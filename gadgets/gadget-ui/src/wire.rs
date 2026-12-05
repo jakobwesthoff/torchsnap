@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The tree as it crosses WIT: one JSON document in a string. A gadget
-//! writes it with `Node::encode_with` and the host reads it with the
+//! writes it with `encode_tree` and the host reads it with the
 //! decoder of `torchsnap-gadget-ui-host`.
 
 use std::hash::{DefaultHasher, Hash, Hasher};

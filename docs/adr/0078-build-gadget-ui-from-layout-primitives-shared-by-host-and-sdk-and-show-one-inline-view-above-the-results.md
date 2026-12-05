@@ -132,15 +132,15 @@ and not part of it. It is a root of the search answer, not a node of a
 view. Only a gadget holding the `inline-view` permission, shown in the
 install review, may send one.
 
-- Each inline carries a score from 0 to 1 000 and the highest wins, with
-  higher scores counting as 1 000. A tie goes to a bundled gadget, then to
+- Each inline carries a score from 0 to 1 000 and the highest wins; a
+  score above 1 000 refuses the view (`MAX_INLINE_SCORE`). A tie goes to a bundled gadget, then to
   the lower gadget id. A bundled gadget is one loaded from the app bundle,
   or from the development root when `gadgets/bundled.toml` lists it.
 - Each winner the launcher is told about carries a serial, and the host
   sends the winners in the order it picked them. An action runs only for
   the owner, key and serial of the view the host holds; a withdrawn or
   replaced view runs nothing.
-- The launcher draws the view as the first tab stop. The frame is 56 to
+- The launcher draws the view as the first entry of the results' selection; the focus stays in the search field. The frame is 56 to
   140 points high (`CARD_MIN_HEIGHT`, `CARD_MAX_HEIGHT`), as its
   content needs; what does not fit is clipped at the bottom. The rows of a
   page give room to the frame's measured height, and to 140 points until

@@ -45,16 +45,17 @@ Excerpted lists:
   visible ones among them.
 - A selected item that the excerpt no longer holds stays selected by its
   key and its place in the whole list.
-- The excerpt's node budget counts the collection only. When the whole
-  tree exceeds `limits::TREE_NODES` (2 000), the SDK and the native view
-  host run the view once more with a smaller excerpt (D18).
+- The excerpt's node budget counts the collection only. A tree that
+  still exceeds `limits::TREE_NODES` (2 000) goes as it is: the host
+  refuses it, and the SDK and the native view host log its node count
+  instead of running the view again with a smaller excerpt (75393cb25).
 
 Caps the host keeps (`Caps::HOST`):
 
 - At most 4 096 sections per collection, `Caps::HOST.sections()`:
-  sections past it join the last one kept, with their items, through one
-  function the SDK runs before it sends a list and the validator runs
-  again (`SectionsMerged` diagnostic). A section table's two lists count
+  sections past it join the last one kept, with their items, through
+  `merge_sections`, which the SDK runs before it sends a list; the host
+  refuses a collection that still has more. A section table's two lists count
   only toward the tree's list elements, so the merge, not the per-list
   cap, applies (D20).
 - At most 200 markdown links per tree, `Caps::HOST.markdown_links()`;

@@ -57,26 +57,32 @@ never runs over a long gadget text. The path is then cut to its last 256 bytes
 behind an ellipsis and the reason to 256 bytes.
 
 **Data rules stay repairs after decoding.** Lengths, counts, text cleaning,
-keys, links, the fraction clamp, highlights past the text, sections, excerpts
-and the calendar range of a time keep their code on the typed tree and report a
-diagnostic. A value the declared type cannot hold is a `Decode` refusal. A value
+keys, links and highlights past the text keep their code on the typed tree and
+report a diagnostic. A value the declared type cannot hold is a `Decode` refusal. A value
 the type holds and the data rules do not accept is repaired. A tree of
 layout primitives (ADR 78) is not repaired: every rule refuses it.
 
 **The bounds on untrusted text.** In this order:
 
 1. A text over `Caps::json_bytes`, 16 MiB, is refused as `TooLarge` before it
-   is parsed. The data caps allow at most 2 MiB of text, JSON escaping makes it
-   at most six times longer, and the largest lists and rows the caps allow add
-   a few MiB of structure, so no tree within the data caps reaches the cap. A
-   test adds these up from the caps and fails when a data cap grows past it.
+   is parsed. The data caps allow at most `tree_text_bytes`, 512 KiB, of text,
+   JSON escaping makes it at most six times longer, and the largest nodes and
+   list elements the caps allow add their structure, so no tree within the data
+   caps reaches the cap. The test
+   `the_byte_cap_is_above_what_the_data_caps_allow` adds these up from the
+   caps and fails when a data cap grows past it.
 2. A pre-scan reads the text without keeping anything and counts objects and
-   array elements. It refuses past `10 * nodes + 3 * tree_list_elements`
+   array elements. It refuses past `67 * nodes + 3 * tree_list_elements`
    objects (`TooManyNodes`) and past `3 * nodes + 3 * tree_list_elements`
-   elements (`TooManyListElements`). The factors are the most objects a counted
-   node writes (a result row with every slot) and the most a list element
-   writes (a fact with a time); tests measure both, and count every tree of the
-   corpus against the bounds. A text the scan cannot read, such as a number
+   elements (`TooManyListElements`). The 67 objects are what the fullest `div`
+   writes: a grid, padding, every size and a look whose base and five states
+   each set a step colour on every border side. A list element writes at most
+   one object per section, highlight offset or keyword, and the bound leaves
+   room for three. A node and a list element each write one array element, its
+   place in its list, and the bound leaves room for three of each. Tests
+   (`the_fullest_div_fits_the_pre_scan_s_bound_per_node`,
+   `the_objects_of_each_shape_stay_within_the_bound_per_unit`) measure these,
+   and `corpus_tests.rs` counts every tree of the corpus against the bounds. A text the scan cannot read, such as a number
    past `f64`, a lone surrogate or nesting past 127 levels, is refused as `Decode` and never decoded.
 3. The typed decode allocates what those counts allow. The test
    `gadgets/gadget-ui-host/tests/decode_alloc.rs` runs hostile texts of each
@@ -120,11 +126,13 @@ the walk's tests, the host check's
 (`every_shared_stop_case_is_accepted_or_refused_as_its_file_says`) and the
 renderer's hold to its verdicts.
 
-**The live corpus is the check.** The hand-written trees of
-`gadgets/gadget-ui-host/corpus/` (a minimal and a maximal tree per kind, one
-tree per closed-set value, an inline view and rows) are JSON that the host has
-to decode. `corpus_tests.rs` decodes them and checks the decoder's pre-scan
-bounds against them. The released-copy check of ADR 100 does not cover the
+**The live corpus is the check.** `gadgets/gadget-ui-host/corpus/`
+holds two hand-written search responses, `results-minimal.json` with only the
+required fields and `results-maximal.json` with every field. `corpus_tests.rs`
+asserts that these two files are the corpus, decodes each with the host's
+decoder and checks the decoder's pre-scan bounds against them. Trees of
+primitives are covered by the host check's tests
+(`primitive_check_tests.rs`), the fullest `div` among them. The released-copy check of ADR 100 does not cover the
 tree.
 
 **The icons of rows are resolved where the rows are checked.** A tree of
@@ -148,19 +156,19 @@ where the table repaired or dropped:
   was refused);
 - a value outside a closed set, which fell back to a default;
 - a property of the wrong type;
-- a negative or past-`u32` number in `max-lines`, a highlight offset, `total`,
-  `offset`, the index fields, an item or inline `score` and a section's
-  `first`;
-- an action slot with a label and no command, and a results or catalog root without `items`.
+- a negative number, or one past the width of its field, in `max_lines`
+  (`u16`), a highlight offset, `total`, `offset`, a section's `first` and an
+  item or inline `score` (`u32`);
+- an action without a `command`, and a results or catalog root without `items`.
 
-A collection without `total` is a whole list, as before, and an offset without
-a total is refused. A badge accessory without `tone` takes its default.
+A collection without `total` is a whole list, and a nonzero `offset` without a
+`total` is refused.
 
-Still repaired: a `max-lines` of 0, highlight offsets past the text, an index
-past the total, a `score` past 1000, a unix time outside the calendar range, a
-blank `alt` and a key that cleans to nothing.
-
-A section counts as one list element, where the table counted two.
+Still repaired, in the rows of a search response or a catalog: highlight
+offsets past the text are dropped, and a row whose key cleans to nothing is
+dropped. A tree of primitives repairs nothing: a `max_lines` of 0, highlight
+offsets past the text, a section's `first` past the total, a blank `alt` text
+and an inline `score` above 1 000 are refused as `BadValue`.
 
 ## Consequences
 
