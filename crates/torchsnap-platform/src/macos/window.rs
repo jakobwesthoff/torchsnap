@@ -7,9 +7,8 @@
 //! areas. All of them run on the main thread, which GPUI's foreground
 //! executor is.
 
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2::runtime::NSObjectProtocol;
-use objc2::{MainThreadMarker, sel};
 use objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSEvent, NSScreen, NSView, NSWindow,
     NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior,
@@ -123,12 +122,7 @@ impl NativeWindow for MacWindow {
     }
 
     fn deactivate_app(&self) {
-        let app = NSApplication::sharedApplication(self.mtm);
-        // `deactivate` exists from macOS 14; asking an older system for it
-        // raises an Objective-C exception.
-        if app.respondsToSelector(sel!(deactivate)) {
-            app.deactivate();
-        }
+        NSApplication::sharedApplication(self.mtm).deactivate();
     }
 
     fn unhide_app(&self) {
