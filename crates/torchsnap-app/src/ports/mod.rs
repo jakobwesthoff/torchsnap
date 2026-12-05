@@ -10,6 +10,7 @@ pub mod console;
 pub mod gadgets;
 pub mod install;
 pub mod launcher;
+pub mod maintenance;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

@@ -42,6 +42,7 @@ use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
+use super::maintenance::CoreMaintenance;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
 use super::welcome::CoreWelcome;
@@ -51,6 +52,7 @@ use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
+use crate::ports::maintenance::MaintenancePort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
 use crate::ports::welcome::WelcomePort;
@@ -94,6 +96,7 @@ pub struct StartedCore {
     pub shortcuts: Arc<dyn ShortcutsPort>,
     pub welcome: Arc<dyn WelcomePort>,
     pub install: Arc<dyn InstallPort>,
+    pub maintenance: Arc<dyn MaintenancePort>,
     pub shutdown: Shutdown,
 }
 
@@ -248,6 +251,10 @@ pub fn start(
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
+    let maintenance: Arc<dyn MaintenancePort> = Arc::new(CoreMaintenance::new(
+        Arc::clone(&frecency),
+        Arc::clone(&metadata_service),
+    ));
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
@@ -329,6 +336,7 @@ pub fn start(
         shortcuts,
         welcome: Arc::new(CoreWelcome::default()),
         install,
+        maintenance,
         shutdown: Box::new(move || shutdown.run()),
     })
 }

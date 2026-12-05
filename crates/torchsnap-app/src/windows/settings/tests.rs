@@ -43,6 +43,7 @@ fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
         });
         cx.set_global(state);
         crate::shortcuts::init(FakeShortcuts::new([]), cx);
+        crate::test_support::maintenance::install_fake(cx);
         cx.set_global(crate::models::login_item::PoolOverride::test_executor());
         init(cx);
     });
