@@ -27,12 +27,12 @@ Verified upstream: `~/.cargo/registry/src/index.crates.io-*/global-hotkey-0.8.0/
 routes Linux to `x11/mod.rs` (x11rb `grab_key`). No Wayland or portal
 backend exists.
 
-Users of the Tauri build relied on a GNOME custom keybinding that invokes
-the Control API over `socat`, documented in `docs/Howto-build-on-fedora-43.md`
-under the troubleshooting heading *"Global shortcut does nothing on
-Wayland"*. That howto describes the Tauri build and is replaced together with
-the Linux build guide (see the todo for the Linux build); the workaround
-itself still applies to the control socket.
+The workaround of the Tauri build was a GNOME custom keybinding that invokes
+the control socket over `socat`. Its recipe lived in the Fedora howto, which is
+deleted, and `docs/control-api.md` documents the socket only with its macOS
+path. Whether the GPUI app's control socket works the same way on Linux is not
+checked, since the app does not build there yet (see the todo for the Linux
+build).
 
 ## Decision
 
@@ -150,13 +150,11 @@ with a portal backend of their own.
 - Replacing `global-hotkey`. Keep it for Windows, macOS and X11-session Linux.
 - Supporting compositors without a `GlobalShortcuts` portal backend, such
   as labwc and other compositors on `xdg-desktop-portal-wlr`. They fall
-  through to the X11 path and live with the same Control API workaround that
-  is documented today.
+  through to the X11 path and live with a keybinding that calls the control
+  socket, once that works on Linux.
 
 ## Pointers
 
-- `docs/Howto-build-on-fedora-43.md`: describes the Tauri build and the
-  Control API socket workaround; replaced with the Linux build guide.
 - `crates/torchsnap-platform/src/lib.rs`, trait `Hotkeys` and
   `crates/torchsnap-platform/src/unsupported/hotkeys.rs`: the seam for the
   Linux implementation.

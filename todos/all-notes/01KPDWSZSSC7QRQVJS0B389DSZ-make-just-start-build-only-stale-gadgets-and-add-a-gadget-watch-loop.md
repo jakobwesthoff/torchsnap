@@ -10,18 +10,18 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 
 ## Pain points
 
-- `just start` does not (re)build gadgets automatically. If a gadget's source changed but the `.wasm` wasn't rebuilt, the running app picks up stale behaviour silently.
+- `just start` is `cargo run --package torchsnap-app --bin torchsnap` (`just/start.just`) and does not (re)build gadgets. In a debug build the app loads the gadget directories of `gadgets/` as its Dev root. If a gadget's source changed but `just build-gadget <name>` was not run, the app picks up the old `.wasm` silently.
 - `just build-gadgets` is all-or-nothing. Iterating on one gadget still rebuilds every other gadget's crate, even ones that didn't change.
 - No watch mode for gadgets.
 - Test fixtures (`crates/torchsnap-core/tests/fixtures/*/`) have their own manual rebuild recipe that is easy to forget when the shared WIT world changes.
-- No `just doctor` check for gadget health (missing `.wasm`, stale `.torchsnap`, etc.). The old `just/doctor.just` exists but does not cover the gadget pipeline.
+- `just doctor` (`just/doctor.just`) checks tools (`rustup`, `cargo`, `wasm-tools`, `zip`, the `wasm32-wasip2` target) but not the gadget pipeline: a missing `.wasm`, a stale `.torchsnap` in `target/bundled-gadgets/`, or WIT formatting (`just fmt-check-wit` exists).
 
 ## Proposed directions
 
 - `just start` becomes a single entry point that detects what's stale, builds only what's needed, and launches the app. The "stale" detection can rely on cargo for Rust crates and file mtimes for assets; no fancy build system required.
 - Per-gadget watch recipe (`just watch-gadget <name>`) that rebuilds the gadget's WASM on change and triggers the app to reload, coordinating with the gadget hot lifecycle work.
 - Global `just watch` that covers the host app *and* every gadget checked into `gadgets/`. Two separate watch loops running in parallel; one hotkey or signal to terminate both.
-- First-run bootstrap: a `just doctor` recipe that inspects toolchain presence (rust, wasm-tools, wasm32-wasip2 target), gadget build state, and WIT formatting, pointing at the fix command for each problem it finds.
+- Extend `just doctor` with gadget build state and WIT formatting checks, pointing at the fix command for each problem it finds. The toolchain checks are there already.
 - Hook gadget build into cargo's workspace invalidation if practical (so `cargo run` rebuilds gadget `.wasm` when their source changed, without a separate Just invocation).
 
 ## Related work

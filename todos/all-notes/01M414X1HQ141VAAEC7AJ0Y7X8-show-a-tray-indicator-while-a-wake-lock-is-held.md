@@ -21,13 +21,8 @@ The `power` host service proposed in `docs/research/native-keep-awake.md`
 
 ## Today
 
-- The tray is built once in `setup()` from the template image
-  `assets/tray-icon/tray-icon-template.png`
-  (`crates/torchsnap-platform/src/macos/tray.rs`). Nothing changes the
-  icon, tooltip or menu after that.
-- `Tray::build` returns only the "Check for Updates..." menu item, which
-  the updater relabels (`crates/torchsnap-core/src/platform/mod.rs:136-153`). There
-  is no handle for changing the icon.
+- The tray is the platform's `Tray` trait (`crates/torchsnap-platform/src/lib.rs`, macOS implementation in `crates/torchsnap-platform/src/macos/tray.rs`). `crates/torchsnap-app/src/tray.rs` owns the menu content and builds it once with the template image `assets/tray-icon/tray-icon-template.png`.
+- `Tray::show(icon_png, menu)` replaces any earlier icon and menu, and `set_label` and `set_visible` change single items. The app uses the setters only for the "Check for Updates..." label and the visibility of "Developer Tools...". No code swaps the icon after the first `show`, so an indicator is a second `show` with another template image, or a new setter on the trait.
 
 ## Discussed shape
 

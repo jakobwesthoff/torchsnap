@@ -21,7 +21,7 @@ first gathering results.
 ## Problem
 
 macOS app discovery is a one-shot `mdfind` subprocess call
-(`MacAppDiscovery::discover` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
+(`MacAppDiscovery::applications` in `crates/torchsnap-platform/src/macos/app_discovery.rs`, query
 `kMDItemContentType == 'com.apple.application-bundle'`), pulled by the
 app-launcher gadget at startup and then at most every 5 minutes,
 triggered only by searches
@@ -59,13 +59,13 @@ entirely.
 
 ## Validated technical grounding (all against the locked dependency set)
 
-`objc2-foundation` 0.3.2 is already a macOS dependency
-(the `objc2-foundation` entry in `crates/torchsnap-platform/Cargo.toml`), and its `NSMetadata` and
-`NSMetadataAttributes` modules ship everything needed. Currently only the
-`NSString`, `NSData`, `NSGeometry` and `NSURL` features are enabled. The
-following must be added: `NSMetadata`, `NSMetadataAttributes`,
-`NSPredicate`, `NSArray`, `NSNotification`, `NSOperation`, and `block2`
-(the `block2` crate itself is already in `Cargo.lock` transitively).
+`objc2-foundation` 0.3.2 is already a dependency of `torchsnap-platform`
+(`crates/torchsnap-platform/Cargo.toml`, `objc2-foundation = "0.3"` with
+default features). Those default features already include `NSMetadata`,
+`NSMetadataAttributes`, `NSPredicate`, `NSArray`, `NSNotification`,
+`NSOperation` and `block2`, so no feature change is needed. Calling `block2`
+directly means adding the crate with `cargo add` after its licence check, as
+it is only in `Cargo.lock` transitively today.
 
 Verified present in the 0.3.2 bindings
 (`src/generated/NSMetadata.rs`, `src/generated/NSMetadataAttributes.rs`):
@@ -92,13 +92,18 @@ Verified present in the 0.3.2 bindings
 
 ## Architectural change: pull to push
 
-The current `AppDiscovery` trait is pull-based
-(the `AppDiscovery` trait in `crates/torchsnap-core/src/platform/app_discovery.rs`):
-`fn discover(&self) -> anyhow::Result<Vec<DiscoveredApp>>` plus
-`fn icon(...)`. A live query is push-based, so the platform API must
-change shape rather than being worked around.
+Two `AppDiscovery` traits are pull-based. The platform crate's
+(`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
+PlatformResult<Vec<DiscoveredApp>>`. Core's
+(`crates/torchsnap-core/src/platform/app_discovery.rs`) has `fn
+discover(&self) -> anyhow::Result<Vec<DiscoveredApp>>` plus `fn icon(...)`,
+and the app adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps
+the first onto the second. A live query is push-based, so the platform API
+has to change shape rather than being worked around, and core's trait and
+the adapter follow.
 
-Proposed trait shape (to be discussed):
+Proposed trait shape (to be discussed), here for core's trait; the platform
+trait takes the same events:
 
 ```rust
 /// Event stream from a discovery backend.
@@ -133,11 +138,10 @@ Open for discussion.
 
 ## Implementation plan (proposed)
 
-### 1. Cargo features
+### 1. Dependencies
 
-Add `NSMetadata`, `NSMetadataAttributes`, `NSPredicate`, `NSArray`,
-`NSNotification`, `NSOperation` and `block2` to the `objc2-foundation`
-feature list in `crates/torchsnap-platform/Cargo.toml`.
+No feature change (see above). Add `block2` as a direct dependency of
+`torchsnap-platform` with `cargo add` once its licence is checked.
 
 ### 2. `MetadataQueryDiscovery` (new macOS backend)
 
@@ -210,15 +214,16 @@ New file replacing the mdfind backend in
   today's `enable()` already establishes this pattern.
 - `entries()` just reads the cache, as today.
 
-### 4. Fallback platform (`crates/torchsnap-platform/src/unsupported/app_discovery.rs`)
+### 4. Fallback platforms (`crates/torchsnap-platform/src/unsupported/app_discovery.rs`, `crates/torchsnap-platform/src/fake/app_discovery.rs`)
 
 Implement the new trait: emit `SnapshotComplete` of whatever the current
-`discover()` stub returns (an empty list), and never emit again.
+`applications()` stub returns (an empty list), and never emit again. The fake
+for tests should emit the list it was given and let a test push `Changed` events.
 
 ### 5. Out of scope
 
 The settings-discovery path (`crates/torchsnap-core/src/platform/settings_discovery.rs`
-and its macOS implementation) is a separate trait and keeps its current
+and `crates/torchsnap-platform/src/macos/settings_discovery.rs`) is a separate trait and keeps its current
 mechanism.
 
 ## Test coverage (to be part of the implementation)
@@ -250,8 +255,9 @@ mechanism.
 
 - Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
   (it currently describes mdfind) and the trait docs in
+  `crates/torchsnap-platform/src/lib.rs` and
   `crates/torchsnap-core/src/platform/app_discovery.rs` (they document the pull
-  contract and name mdfind in the module header).
+  contract).
 - Update the app-launcher module header (`crates/torchsnap-core/src/gadgets/app_launcher.rs`,
   which currently documents the 5-minute refresh).
 - CHANGELOG entry.

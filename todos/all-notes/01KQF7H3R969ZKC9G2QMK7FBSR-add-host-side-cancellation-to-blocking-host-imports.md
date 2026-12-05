@@ -13,11 +13,11 @@ A slow blocking host import holds the gadget instance's mutex for its full durat
 
 WASM gadget instances are single-threaded by component-model spec. The host's `WasmGadgetInstance` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) serializes calls into each instance with a `Mutex<Store>`. When a gadget makes a host import call that blocks for a significant time, the mutex is held for the entire wait. Example: `website_metadata::lookup` with `LookupMode::Blocking` on a cold cache uses `tokio::task::block_in_place` (`crates/torchsnap-core/src/wasm/runtime/host/website_metadata.rs`, `lookup_sync`) to run a 2+ second synchronous network fetch.
 
-The orchestrator (`GadgetHost::search` in `crates/torchsnap-core/src/gadget_host.rs`) dispatches each keystroke's search to all gadgets via `spawn_blocking`. With no preemption, every keystroke during a slow call queues a new task that eventually runs to completion.
+The orchestrator (`GadgetHost::search` in `crates/torchsnap-core/src/gadget_host.rs`) dispatches each keystroke's search to all gadgets via `spawn_blocking`. With no preemption, every keystroke during a slow call queues a new task. The latest-wins check turns the queued ones into empty results, but the call that holds the instance still runs to completion.
 
-A separate, simpler fix (a latest-wins mutex acquire, so older queued calls drop themselves rather than draining the queue) is not yet filed as a todo. It is in scope for short-term implementation and addresses the wasted-compute side of this problem.
+The simpler fix, a latest-wins check so that older queued calls drop themselves rather than draining the queue, is in place: `WasmGadgetInstance::search` bumps `search_generation` and returns an empty result when a newer search arrived while it waited for the instance.
 
-What that simpler fix does NOT solve: **the in-flight slow call cannot be preempted.** If the user types URLs faster than each cold-cache lookup completes (plausible at 2 s per query), the open-url gadget stays 2 to 4 seconds behind the user's current query. Each result that arrives is already stale. The frontend's generation check (`src/launcher/hooks/useSearch.ts`, around line 102) correctly discards it, so from the user's perspective the gadget never produces a fresh result during URL-typing bursts.
+What that fix does NOT solve: **the in-flight slow call cannot be preempted.** If the user types URLs faster than each cold-cache lookup completes (plausible at 2 s per query), the open-url gadget stays 2 to 4 seconds behind the user's current query. Each result that arrives is already stale. The GPUI launcher drops it: `CoreLauncher::search` (`crates/torchsnap-app/src/adapters/launcher.rs`) sets a cancelled flag on the older search's `SearchHandle`, and the entry store ignores results of older generations (`crates/torchsnap-core/src/entry_store.rs`). From the user's perspective the gadget still never produces a fresh result during URL-typing bursts.
 
 This todo addresses **option C** from the design discussion: plumb cancellation through every blocking host import, so that when a search becomes stale the in-flight call can be terminated, the mutex released and the next query's lookup started without waiting for the obsolete one to finish.
 
@@ -67,7 +67,7 @@ When does the orchestrator signal cancellation?
 - **On idle-and-replace**: signal only when the user clears the query or significantly changes it. Less aggressive, and it preserves results for "typing more characters of the same domain".
 - **Gadget-author-controlled**: the gadget opts into cancelability via the manifest. Heavy.
 
-The first option is the most consistent with the generation-based preemption pattern.
+The first option is the most consistent with the generation-based pattern of `search_generation`.
 
 ### Behaviour during cancellation
 
@@ -96,7 +96,7 @@ A `Cancelled` variant could be added explicitly, or absorbed into `Unreachable` 
 
 - **Cross-cutting cost.** It affects the WIT, host imports, the gadget bridge, the metadata service, the SDK wrapper and gadget authors.
 - **Many open questions** above each have several valid answers, and getting any one wrong is expensive to undo.
-- **The short-term symptom is addressable** by the simpler per-instance latest-wins mutex pattern (not yet filed as a todo), plus the open-url-specific Blocking-mode UX trade-off: open-url's row lags the user's current query by up to 2 s, but other gadgets render normally, assuming the investigation todo confirms incremental streaming.
+- **The short-term symptom is bounded** by the per-instance latest-wins check, plus the open-url-specific Blocking-mode UX trade-off: open-url's row lags the user's current query by up to 2 s, but other gadgets render normally, assuming the investigation todo confirms incremental streaming.
 - **Whether cancellation is needed at all** depends on whether per-keystroke URL typing is how users actually use the feature. Most URL entry happens by paste or by typing and then pausing. Rapid typing of multiple URLs is uncommon. Measure before investing.
 
 ## When to revisit
@@ -105,7 +105,7 @@ A `Cancelled` variant could be added explicitly, or absorbed into `Unreachable` 
 - User reports of open-url's row visibly lagging during fast typing become common.
 - A new host import is proposed that is likely to take seconds (for example an LLM call or a translation API).
 
-Until one of those triggers fires, the per-instance latest-wins fix plus the existing UX should be sufficient.
+Until one of those triggers fires, the per-instance latest-wins check plus the existing UX should be sufficient.
 
 ## References
 
@@ -115,7 +115,7 @@ Until one of those triggers fires, the per-instance latest-wins fix plus the exi
 - `crates/torchsnap-core/src/network/website_metadata/`: the service that performs the actual fetch. It would need a cancellation refactor.
 - `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`, the `website-metadata` interface: would need a `Cancelled` variant.
 - `gadgets/gadget-sdk/src/website_metadata.rs`: the SDK wrapper. The `Metadata` enum may grow a `Cancelled` arm or absorb it.
-- `src/launcher/hooks/useSearch.ts`: the frontend generation check. It would still discard stale results, but cancellation prevents the wasted backend work.
+- `crates/torchsnap-app/src/adapters/launcher.rs`, `CoreLauncher::search`: the launcher drops stale results. Cancellation would also prevent the wasted backend work.
 
 ## Relations
 

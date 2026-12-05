@@ -22,9 +22,9 @@ Linux and Windows releases exist.
 
 ## Linux
 
-- The old Tauri updater only installed updates for AppImages, and the own
-  client has no Linux installer at all (`BundleInstaller` of
-  `torchsnap-platform` has no Linux implementation).
+- The own client has no Linux installer at all (`BundleInstaller` of
+  `torchsnap-platform` has no Linux implementation). Only AppImages could be
+  replaced in place by an updater; other formats cannot.
 - Packages from `.deb`, `.rpm` or Flatpak are updated by their package
   manager, so an in-app install would be wrong there. One option: the
   update window only notifies and links to the download page for those
@@ -35,9 +35,9 @@ Linux and Windows releases exist.
 
 ## Windows
 
-- The old Tauri updater installed MSI or NSIS packages, with an install
-  mode setting (`passive`, `basicUi`, `quiet`). The own client needs a
-  Windows `BundleInstaller` and a package format first.
+- The own client needs a Windows `BundleInstaller` and a package format
+  first. MSI and NSIS installers offer install modes (`passive`, `basicUi`,
+  `quiet`) that a Windows installer would have to choose from.
 
 ## What the macOS updater already has
 

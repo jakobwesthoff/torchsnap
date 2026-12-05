@@ -10,16 +10,15 @@ status: blocked
 Opening a `.torchsnap` file in the file manager should hand it to Torchsnap,
 as it already does on macOS (ADR 0052, `CFBundleDocumentTypes` and the exported
 type in `packaging/macos/Info.plist.in`). On Linux nothing exists yet: there is
-no deb, rpm or AppImage packaging for the GPUI app (the Tauri bundler that was
-meant to produce them is gone), and `torchsnap-docs/src/content/docs/start/installation.mdx`
+no deb, rpm or AppImage packaging for the GPUI app, and `torchsnap-docs/src/content/docs/start/installation.mdx`
 lists them as planned. This todo is what a Linux package has to carry for the
 file type once the packaging exists.
 
 ## What a package needs
 
-Checked against the Tauri bundler source (`crates/tauri-bundler/src/bundle/linux/freedesktop/mod.rs`
-on `tauri-apps/tauri` `dev`, 2026-09-24), which shows what a `.desktop` file
-generator does and does not write:
+What a `.desktop` file generator does and does not write, read in the Tauri
+bundler's source (`crates/tauri-bundler/src/bundle/linux/freedesktop/mod.rs`
+on `tauri-apps/tauri` `dev`, 2026-09-24):
 
 - `MimeType=` in the `.desktop` file names the MIME type of the association.
 - Nobody writes a shared-mime-info XML for the app. Without one the system
@@ -83,5 +82,4 @@ snap and flatpak block its endpoint unless the package manifest declares it.
 - Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
 - Blocked by: Linux packaging. No deb, rpm or AppImage config exists yet.
 - Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md), decides whether Linux ships at all
-- Relates to: [Use a dedicated tray icon asset on Linux](01KPV78TC2NCYNRZ1W4XFRSCSX-use-a-dedicated-tray-icon-asset-on-linux.md), decides whether Linux ships at all
 - Relates to: [Register the global shortcut on Wayland through the GlobalShortcuts portal](01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md), decides whether Linux ships at all

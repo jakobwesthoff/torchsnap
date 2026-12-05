@@ -43,7 +43,7 @@ gone.
 
 ### Toolchain pinning
 
-Add (or extend) `gadgets/rust-toolchain.toml`:
+Today one `rust-toolchain.toml` at the repository root pins `channel = "1.98.1"` for the host, the gadget workspace and the test fixtures, and there is none in `gadgets/`. The host has no toolchain of its own. A nightly for the gadgets means the first nested file, `gadgets/rust-toolchain.toml`:
 
 ```toml
 [toolchain]
@@ -52,40 +52,30 @@ components = ["rust-src", "rustfmt", "clippy"]
 targets = ["wasm32-wasip2"]
 ```
 
-`rust-src` is required for `build-std`. Pin a date so CI is
-reproducible; bump intentionally rather than drifting on
-`channel = "nightly"`.
+`rust-src` is required for `build-std`. Pin a date so CI is reproducible, and bump it on purpose instead of floating on `channel = "nightly"`.
 
-The host crate (`src-tauri/`) keeps its own stable toolchain. Cargo
-respects the nearest `rust-toolchain.toml` walking up from the
-invocation directory, so `cd gadgets && cargo build` picks up
-nightly while `cd src-tauri && cargo build` keeps stable. Verify
-this isolation works in CI.
+rustup uses the nearest `rust-toolchain.toml` walking up from the working directory. A `cd gadgets` in a recipe therefore picks the nightly, and the host keeps 1.98.1 from the root file. That isolation has to be verified, and it has consequences to decide on:
+
+- Every recipe that runs in `gadgets/` changes toolchain: `build-gadgets`, `check-gadgets`, `test-gadgets` and `lint-gadgets` (`just/gadgets.just`, `just/quality.just`). Clippy with `-D warnings` then runs on the nightly, which lints differently from the pinned release (the root file's comment names exactly that risk).
+- The test fixtures under `crates/torchsnap-core/tests/fixtures/` are built by `just build-test-fixtures` with the root toolchain. They would differ from the gadgets unless they get the same treatment.
+- The gadget tests run on the host target with the nightly (`cargo test --target <host>`), so `build-std` must not apply to them.
 
 ### Cargo configuration
 
-Extend `gadgets/.cargo/config.toml`:
+Extend `gadgets/.cargo/config.toml`, which sets only `[build] target = "wasm32-wasip2"` today:
 
 ```toml
-[build]
-target = "wasm32-wasip2"
-
 [unstable]
 build-std = ["std", "panic_abort"]
 build-std-features = ["panic_immediate_abort"]
 ```
 
-This makes `cargo build` inside `gadgets/` apply the flags
-automatically. `just build-gadget` does not need new arguments.
+This makes a plain `cargo build --release` inside `gadgets/` apply the flags (the project rule is to build gadgets with plain `cargo build --release` there). A host-target run, as the gadget tests and lint do, would also see `[unstable]`, so check that `--target <host>` runs still work.
 
-### Justfile / CI plumbing
+### Justfile and CI
 
-- `just doctor` should detect the pinned nightly is installed and
-  the `rust-src` component is present.
-- `just check-gadgets` uses the nightly toolchain (transparent via
-  `rust-toolchain.toml`).
-- CI: ensure the GitHub Actions setup-rust step installs the pinned
-  channel + `rust-src`.
+- `just doctor` (`just/doctor.just`) checks `rustup` and the `wasm32-wasip2` target today. It should also detect the pinned nightly and its `rust-src` component.
+- CI (`.github/workflows/ci.yml`) lets rustup install the toolchain from the root file on first use. The nested file makes it install the nightly as well, with `rust-src`.
 
 ## Verification
 
@@ -106,20 +96,18 @@ automatically. `just build-gadget` does not need new arguments.
   `panic_immediate_abort`.
 - All gadgets build with `just build-gadgets` without explicit
   flags.
-- Host crate (`src-tauri/`) is unaffected and continues to build on
-  stable.
+- The host crates are unaffected and keep building with the toolchain of the root `rust-toolchain.toml`.
 - CI installs the right toolchain and runs cleanly.
 - Size delta documented in the commit (expect 30 to 50 % shrink on
   smaller gadgets, less on large dep-dominated ones since their
   size is in the deps, not panic infrastructure).
-- ADR added (or 0044 extended) recording the nightly dependency and
-  the upgrade cadence.
+- An ADR records the nightly dependency and the upgrade cadence.
 
 ## Trade-offs
 
 - **Nightly dependency.** Every contributor and CI runner now needs
-  nightly Rust available for gadget builds. The host crate stays on
-  stable, so day-to-day Tauri development is unaffected.
+  nightly Rust available for gadget builds. The host crates stay on
+  the pinned release, so day-to-day app development is unaffected.
 - **Lossy panic info.** Aborts in gadgets become opaque: no message,
   no file/line, only a wasmtime trap. This is acceptable in
   production but can hurt debugging. Mitigation: provide a

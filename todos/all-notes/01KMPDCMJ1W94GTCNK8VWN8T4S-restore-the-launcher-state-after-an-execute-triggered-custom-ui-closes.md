@@ -10,7 +10,7 @@ When a catalog-mode gadget entry's `execute()` returns `PostAction::ShowCustomUI
 
 ## Current behavior
 
-The GPUI launcher shows no custom views: `ShowCustomUI` becomes `PostAction::ViewUnavailable` (`crates/torchsnap-app/src/adapters/launcher.rs`) and the footer says the view is not available yet (ADR 0078). Nothing is snapshot or restored. In the Tauri build, Escape from an execute-triggered custom UI returned to an empty query state, which was acceptable for the clipboard manager (the entry is always findable) but lost context for drill-in flows where the user was mid-search.
+The GPUI launcher shows no custom views: `ShowCustomUI` becomes `PostAction::ViewUnavailable` (`crates/torchsnap-app/src/adapters/launcher.rs`) and the footer says the view is not available yet (ADR 0078). Nothing is snapshot or restored. Without a snapshot, Escape from an execute-triggered custom UI would return to an empty query state. That is acceptable for the clipboard manager, whose entry is always findable, but loses context for drill-in flows where the user was mid-search.
 
 ## Future implementation
 
@@ -24,4 +24,4 @@ The GPUI launcher shows no custom views: `ShowCustomUI` becomes `PostAction::Vie
 
 ## Relations
 
-- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)
+- Depends on: [Decide how gadgets provide UI without a WebView](01M7G96Y9FAEZ0CXSZ261GQ37P-decide-how-gadgets-provide-ui-without-a-webview.md)

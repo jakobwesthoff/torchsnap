@@ -20,14 +20,17 @@ nothing is decided yet.
   (`crates/torchsnap-core/src/frecency/schema.rs`). `FrecencyStore::stats`
   (`crates/torchsnap-core/src/frecency/mod.rs:327`) already returns totals, unique
   items, events per gadget and the oldest event, and
-  `src/settings/sections/FrecencySection.tsx` shows them.
+  the Frecency page of Settings (`frecency()` in
+  `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`) shows them
+  as a statistics block with a "Clear history" action.
 - Frecency events are deleted after 90 days (`MAX_AGE_MS`,
   `crates/torchsnap-core/src/frecency/mod.rs:46`) and only exist while frecency is
   enabled. Statistics over a longer time, or with frecency switched off,
   need storage of their own.
 - Nothing records that the launcher window was opened. Calls per day
-  need a new event, written wherever the hotkey or tray shows the
-  panel.
+  need a new event, written where the launcher window is shown
+  (`crates/torchsnap-app/src/windows/launcher/`), whether the hotkey or the
+  tray asked for it.
 
 ## Open questions
 
@@ -37,7 +40,7 @@ nothing is decided yet.
   hold less detail about what was searched.
 - Retention, an off switch, and a button that clears the data, like
   the one frecency has.
-- New tab, or an extension of the frecency section?
+- A new Settings page (a host page next to Appearance, Frecency and Website Metadata), or an extension of the Frecency page?
 
 The data stays on the machine like everything else Torchsnap stores,
 since the project promises no telemetry.

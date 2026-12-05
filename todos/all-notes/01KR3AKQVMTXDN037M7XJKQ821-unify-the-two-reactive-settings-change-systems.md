@@ -9,7 +9,7 @@ Settings changes reach subscribers through two separate reactive systems with di
 
 ## Problem
 
-Settings changes flow through two separate reactive pathways, both fed by one dispatch thread (`spawn_settings_dispatch` in `crates/torchsnap-core/src/settings/dispatch.rs`, which replaced the Tauri `settings-changed` listener of `lib.rs`):
+Settings changes flow through two separate reactive pathways, both fed by one dispatch thread (`spawn_settings_dispatch` in `crates/torchsnap-core/src/settings/dispatch.rs`):
 
 1. **`SettingsNotifier` + `SettingsWatch<T>`**: tokio `watch`
    channels for non-gadget subsystems (FrecencyStore,

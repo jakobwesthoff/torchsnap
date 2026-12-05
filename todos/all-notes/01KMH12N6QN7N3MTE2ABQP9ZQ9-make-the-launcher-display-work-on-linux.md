@@ -19,7 +19,7 @@ The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` an
 - Tray icon behavior varies by DE (GNOME removed tray, KDE has it, etc.). It may need `libappindicator` or `StatusNotifierItem`. Raspberry Pi OS's panel `wf-panel-pi` loads a `tray` widget in its default config (read 2026-10-23, not tried with Torchsnap).
 - Global shortcut registration may need `XGrabKey` on X11 or portal-based shortcuts on Wayland.
 - No `ActivationPolicy::Accessory` equivalent, so the app appears in the taskbar. Consider minimizing to tray on close.
-- The auxiliary windows (settings, console, welcome, update) use native title bars through `TitlebarOptions` (ADR 0074), so the double title bar of the Tauri build cannot come back. Check on GNOME that the native bar looks right and that the welcome window, which cannot be closed before it finished, has no usable close button.
+- The auxiliary windows (settings, console, welcome, update) use native title bars through `TitlebarOptions` (ADR 0074). Check on GNOME that the native bar looks right and that the welcome window, which cannot be closed before it finished, has no usable close button.
 
 ## Testing targets
 

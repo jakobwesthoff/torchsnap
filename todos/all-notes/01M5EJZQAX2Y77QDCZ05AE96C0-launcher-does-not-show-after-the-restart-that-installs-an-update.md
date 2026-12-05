@@ -8,7 +8,7 @@ tags: [macos]
 ---
 # Launcher does not show after the restart that installs an update
 
-After an in-app update, Torchsnap restarts into the new version and is meant to show the launcher once as a sign it is back. Jakob confirmed on 2026-10-21 that in-app updates from 0.12.0 on work in the Tauri build, but the launcher did not appear after that restart. Observed in use, not reproduced or diagnosed. The GPUI app takes the marker differently; whether the launcher stays visible after a real restart there is unverified.
+After an in-app update, Torchsnap restarts into the new version and is meant to show the launcher once as a sign it is back. Jakob confirmed on 2026-10-21 that in-app updates from 0.12.0 on work, but the launcher did not appear after that restart. That was before the GPUI rewrite. Observed in use, not reproduced or diagnosed. The GPUI app takes the marker differently, and whether its launcher stays visible after a real restart is unverified.
 
 ## How it is meant to work in the GPUI app
 
