@@ -53,6 +53,20 @@ pub fn decode_icon(icon: &IconBytes, pixel_size: u32) -> Option<RenderImage> {
 // Cache of decoded asset icons
 // =========================================================
 
+/// What the cache is keyed by: the icon and the pixel size it was decoded
+/// at, which follows the window's scale factor.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct IconKey {
+    pub icon: EntryIcon,
+    pub pixel_size: u32,
+}
+
+impl IconKey {
+    pub fn new(icon: EntryIcon, pixel_size: u32) -> Self {
+        Self { icon, pixel_size }
+    }
+}
+
 pub enum IconState {
     /// A decode is running.
     Loading,
@@ -61,11 +75,11 @@ pub enum IconState {
     Failed,
 }
 
-/// Decoded icons by `EntryIcon`, least recently used first in `recency`.
+/// Decoded icons by `IconKey`, least recently used first in `recency`.
 pub struct IconCache {
     capacity: usize,
-    recency: Vec<EntryIcon>,
-    icons: HashMap<EntryIcon, IconState>,
+    recency: Vec<IconKey>,
+    icons: HashMap<IconKey, IconState>,
 }
 
 impl IconCache {
@@ -79,7 +93,7 @@ impl IconCache {
 
     /// The icon's state, marking it as used. `None` means nobody asked for
     /// it yet: the caller starts a decode and records `Loading`.
-    pub fn get(&mut self, icon: &EntryIcon) -> Option<&IconState> {
+    pub fn get(&mut self, icon: &IconKey) -> Option<&IconState> {
         if self.icons.contains_key(icon) {
             self.recency.retain(|known| known != icon);
             self.recency.push(icon.clone());
@@ -88,11 +102,11 @@ impl IconCache {
     }
 
     /// The icon's state without marking it as used, for drawing.
-    pub fn peek(&self, icon: &EntryIcon) -> Option<&IconState> {
+    pub fn peek(&self, icon: &IconKey) -> Option<&IconState> {
         self.icons.get(icon)
     }
 
-    pub fn mark_loading(&mut self, icon: EntryIcon) {
+    pub fn mark_loading(&mut self, icon: IconKey) {
         self.recency.push(icon.clone());
         self.icons.insert(icon, IconState::Loading);
     }
@@ -102,7 +116,7 @@ impl IconCache {
     /// result this cache did not ask for is dropped.
     pub fn finish(
         &mut self,
-        icon: EntryIcon,
+        icon: IconKey,
         image: Option<Arc<RenderImage>>,
         window: &mut Window,
         cx: &mut App,
@@ -165,7 +179,7 @@ mod tests {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             let mut cache = IconCache::new(2);
-            let icon = |name: &str| EntryIcon::AssetIcon(PathBuf::from(name));
+            let icon = |name: &str| IconKey::new(EntryIcon::AssetIcon(PathBuf::from(name)), 4);
             let image = || decode_icon(&png(4, 4), 4).map(Arc::new);
 
             for name in ["a", "b"] {
@@ -185,11 +199,34 @@ mod tests {
     }
 
     #[gpui::test]
+    fn one_icon_at_two_pixel_sizes_is_two_entries(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = IconCache::new(4);
+            let at = |pixel_size| {
+                IconKey::new(EntryIcon::AssetIcon(PathBuf::from("app.png")), pixel_size)
+            };
+            cache.mark_loading(at(36));
+            cache.finish(
+                at(36),
+                decode_icon(&png(4, 4), 36).map(Arc::new),
+                window,
+                cx,
+            );
+
+            // A window on a screen with another scale factor asks for its
+            // own decode instead of drawing the 36 px one.
+            assert!(matches!(cache.peek(&at(36)), Some(IconState::Ready(_))));
+            assert!(cache.peek(&at(72)).is_none());
+        });
+    }
+
+    #[gpui::test]
     fn peeking_does_not_count_as_use(cx: &mut gpui::TestAppContext) {
         let window = cx.add_empty_window();
         window.update(|window, cx| {
             let mut cache = IconCache::new(2);
-            let icon = |name: &str| EntryIcon::AssetIcon(PathBuf::from(name));
+            let icon = |name: &str| IconKey::new(EntryIcon::AssetIcon(PathBuf::from(name)), 4);
             let image = || decode_icon(&png(4, 4), 4).map(Arc::new);
 
             for name in ["a", "b"] {

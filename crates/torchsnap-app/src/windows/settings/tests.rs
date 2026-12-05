@@ -1,0 +1,352 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The shell's window tests (architecture section 9.1): behaviour over
+//! fake ports, bindings, release after close, tab order and the fixed
+//! sizes.
+
+use std::sync::Arc;
+
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use torchsnap_platform::Platform;
+
+use super::*;
+use crate::app_state::{AppState, Models};
+use crate::models::gadgets::MIN_RETRY_DISPLAY;
+use crate::models::launcher_session::LauncherSession;
+use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
+use crate::shell::{registry, testing};
+use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+use crate::test_support::settings::{FakeSettings, settings_model};
+
+/// The sidebar items the shell has before any gadget.
+const FIXED_ITEMS: usize = 5;
+
+/// The app state with models over fakes, and the gadget fake to script.
+fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
+    let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| native(id, name)).collect());
+    cx.update(|cx| {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
+        let launcher_session = cx.new(|_| LauncherSession::default());
+        let mut state = AppState::new(Platform::unsupported());
+        state.models = Some(Models {
+            settings,
+            gadgets,
+            launcher_session,
+        });
+        cx.set_global(state);
+        init(cx);
+    });
+    fake
+}
+
+fn open_at(
+    cx: &mut TestAppContext,
+    section: Option<&str>,
+) -> (WindowHandle<Settings>, VisualTestContext) {
+    let request = OpenRequest::Settings {
+        section: section.map(str::to_owned),
+    };
+    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    let handle = cx
+        .update(|cx| registry::window_handle::<Settings>(cx))
+        .expect("the window is open");
+    let visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+fn snapshot(handle: WindowHandle<Settings>, cx: &mut VisualTestContext) -> serde_json::Value {
+    handle
+        .read_with(cx, |settings, cx| settings.snapshot(cx))
+        .expect("the window is open")
+}
+
+fn section(handle: WindowHandle<Settings>, cx: &mut VisualTestContext) -> String {
+    snapshot(handle, cx)["section"]
+        .as_str()
+        .expect("a section id")
+        .to_owned()
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let bounds = cx.debug_bounds(selector).expect(selector);
+    cx.simulate_click(bounds.center(), Modifiers::none());
+}
+
+// =========================================================
+// Routing
+// =========================================================
+
+#[gpui::test]
+fn a_fresh_window_starts_on_general(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (handle, mut cx) = open_at(cx, None);
+    assert_eq!(section(handle, &mut cx), "general");
+}
+
+#[gpui::test]
+fn the_start_section_names_the_page(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator")]);
+    let (handle, mut cx) = open_at(cx, Some("calculator"));
+    assert_eq!(section(handle, &mut cx), "calculator");
+}
+
+#[gpui::test]
+fn an_unknown_start_section_opens_the_gadgets_page(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator")]);
+    let (handle, mut cx) = open_at(cx, Some("no-such-page"));
+    assert_eq!(section(handle, &mut cx), "gadgets");
+}
+
+/// Asks the registry for the settings window from outside it, as the
+/// tray does.
+fn request(cx: &mut TestAppContext, section: Option<&str>) {
+    let request = OpenRequest::Settings {
+        section: section.map(str::to_owned),
+    };
+    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn reopening_with_a_section_moves_the_open_window(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator")]);
+    let (handle, mut window) = open_at(cx, None);
+    request(cx, Some("calculator"));
+    assert_eq!(section(handle, &mut window), "calculator");
+    request(cx, Some("nowhere"));
+    assert_eq!(section(handle, &mut window), "gadgets");
+}
+
+#[gpui::test]
+fn reopening_without_a_section_keeps_the_page(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (handle, mut window) = open_at(cx, Some("appearance"));
+    request(cx, None);
+    assert_eq!(section(handle, &mut window), "appearance");
+}
+
+#[gpui::test]
+fn a_closed_window_starts_over_on_the_next_open(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (_, cx_visual) = open_at(cx, Some("frecency"));
+    drop(cx_visual);
+    assert!(cx.update(|cx| registry::close(WindowId::Settings, cx)));
+    cx.run_until_parked();
+    let (handle, mut cx) = open_at(cx, None);
+    assert_eq!(section(handle, &mut cx), "general");
+}
+
+#[gpui::test]
+fn the_page_of_a_gadget_that_left_the_list_shows_the_gadgets_page(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    let (handle, mut cx) = open_at(cx, Some("calculator"));
+    fake.set_gadgets(Vec::new());
+    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+    cx.run_until_parked();
+    assert_eq!(section(handle, &mut cx), "gadgets");
+}
+
+#[gpui::test]
+fn an_install_request_switches_to_the_gadgets_page(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (handle, mut cx) = open_at(cx, Some("appearance"));
+    handle
+        .update(&mut cx, |settings, _, cx| settings.show_install_queue(cx))
+        .expect("the window is open");
+    assert_eq!(section(handle, &mut cx), "gadgets");
+}
+
+#[gpui::test]
+fn the_snapshot_lists_the_pages_in_sidebar_order(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
+    let (handle, mut cx) = open_at(cx, None);
+    assert_eq!(
+        snapshot(handle, &mut cx)["sections"],
+        serde_json::json!([
+            "general",
+            "gadgets",
+            "appearance",
+            "frecency",
+            "website-metadata",
+            "calculator",
+            "bangs"
+        ])
+    );
+}
+
+// =========================================================
+// Sidebar
+// =========================================================
+
+#[gpui::test]
+fn clicking_a_sidebar_item_shows_its_page(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator")]);
+    let (handle, mut cx) = open_at(cx, None);
+    click(&mut cx, "sidebar-item-settings-nav-appearance");
+    assert_eq!(section(handle, &mut cx), "appearance");
+    click(&mut cx, "sidebar-item-settings-nav-calculator");
+    assert_eq!(section(handle, &mut cx), "calculator");
+}
+
+#[gpui::test]
+fn without_gadgets_the_sidebar_has_no_gadgets_group(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (_, mut cx) = open_at(cx, None);
+    assert!(
+        cx.debug_bounds("sidebar-item-settings-nav-website-metadata")
+            .is_some()
+    );
+    assert_eq!(navigation::order(&[]).len(), FIXED_ITEMS);
+}
+
+// =========================================================
+// The failed-start card
+// =========================================================
+
+#[gpui::test]
+fn a_failed_gadget_shows_its_reason_and_retry_starts_it_again(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_failures([("calculator", "no memory")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("banner-action").is_some(),
+        "the card shows Retry"
+    );
+
+    click(&mut cx, "banner-action");
+    cx.run_until_parked();
+
+    assert!(fake.calls().contains(&"retry_enable calculator".to_owned()));
+    assert!(
+        cx.debug_bounds("banner-action").is_none(),
+        "Retrying... has no button"
+    );
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("banner-action").is_some());
+}
+
+#[gpui::test]
+fn no_card_shows_for_a_gadget_that_runs_or_on_other_pages(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
+    fake.set_failures([("bangs", "boom")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("banner-action").is_none());
+    click(&mut cx, "sidebar-item-settings-nav-general");
+    assert!(cx.debug_bounds("banner-action").is_none());
+    click(&mut cx, "sidebar-item-settings-nav-bangs");
+    assert!(cx.debug_bounds("banner-action").is_some());
+}
+
+// =========================================================
+// Window contract (architecture 9.1)
+// =========================================================
+
+#[test]
+fn the_bindings_parse() {
+    // `KeyBinding::new` panics on a keystroke it cannot parse.
+    assert_eq!(bindings().len(), 2);
+}
+
+#[gpui::test]
+fn every_binding_has_a_handler(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (handle, mut cx) = open_at(cx, None);
+    let focus = handle
+        .read_with(&cx, |settings, cx| settings.focus_handle(cx))
+        .expect("the window is open");
+    cx.update(|window, _| testing::assert_bindings_have_handlers(window, &focus, &bindings()));
+}
+
+#[gpui::test]
+fn a_closed_window_releases_its_root(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator")]);
+    testing::assert_released_after_close::<Settings>(
+        OpenRequest::Settings { section: None },
+        cx,
+        || {},
+    );
+}
+
+#[gpui::test]
+fn tab_walks_the_sidebar_in_order_and_shift_tab_walks_back(cx: &mut TestAppContext) {
+    app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
+    let (_, mut cx) = open_at(cx, None);
+    let forward = testing::tab_order(&mut cx, true);
+    assert_eq!(forward.len(), FIXED_ITEMS + 2);
+    let mut backward = testing::tab_order(&mut cx, false);
+    backward.reverse();
+    assert_eq!(forward, backward);
+}
+
+#[gpui::test]
+fn tab_reaches_the_retry_button_after_the_sidebar(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_failures([("calculator", "no memory")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+    let order = testing::tab_order(&mut cx, true);
+    assert_eq!(order.len(), FIXED_ITEMS + 1 + 1);
+}
+
+#[gpui::test]
+fn the_window_has_its_size_and_the_page_fills_what_the_sidebar_leaves(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (_, mut cx) = open_at(cx, None);
+    let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+    let content = cx
+        .debug_bounds("settings-content")
+        .expect("the page column");
+    assert_eq!(
+        f32::from(sidebar.size.width),
+        torchsnap_ui::layout::sidebar::Sidebar::WIDTH
+    );
+    assert_eq!(f32::from(sidebar.size.height), WINDOW_SIZE.1);
+    assert_eq!(
+        f32::from(content.size.width),
+        WINDOW_SIZE.0 - f32::from(sidebar.size.width)
+    );
+    assert_eq!(f32::from(content.size.height), WINDOW_SIZE.1);
+}
+
+#[gpui::test]
+fn at_the_minimum_size_the_page_keeps_a_usable_width(cx: &mut TestAppContext) {
+    app(cx, &[]);
+    let (_, mut cx) = open_at(cx, None);
+    cx.simulate_resize(gpui::size(
+        gpui::px(MINIMUM_SIZE.0),
+        gpui::px(MINIMUM_SIZE.1),
+    ));
+    cx.run_until_parked();
+    let content = cx
+        .debug_bounds("settings-content")
+        .expect("the page column");
+    assert_eq!(f32::from(content.size.width), MINIMUM_SIZE.0 - 200.0);
+    assert_eq!(f32::from(content.size.height), MINIMUM_SIZE.1);
+}
+
+#[gpui::test]
+fn the_options_ask_for_the_specified_sizes(cx: &mut TestAppContext) {
+    let options = cx.update(|cx| Settings::options(&None, cx));
+    let Some(gpui::WindowBounds::Windowed(bounds)) = options.window_bounds else {
+        panic!("a windowed window");
+    };
+    assert_eq!(
+        (f32::from(bounds.size.width), f32::from(bounds.size.height)),
+        WINDOW_SIZE
+    );
+    let minimum = options.window_min_size.expect("a minimum size");
+    assert_eq!(
+        (f32::from(minimum.width), f32::from(minimum.height)),
+        MINIMUM_SIZE
+    );
+    let titlebar = options.titlebar.expect("a transparent title bar");
+    assert!(titlebar.appears_transparent);
+    assert!(titlebar.traffic_light_position.is_some());
+}

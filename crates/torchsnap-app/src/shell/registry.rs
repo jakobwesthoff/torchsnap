@@ -158,6 +158,12 @@ pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
 }
 
 fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), ShellError> {
+    if let Some(message) = W::unavailable(cx) {
+        return Err(ShellError::OpenFailed {
+            window: W::ID,
+            message,
+        });
+    }
     let existing = registry(cx)
         .open
         .get(&W::ID)

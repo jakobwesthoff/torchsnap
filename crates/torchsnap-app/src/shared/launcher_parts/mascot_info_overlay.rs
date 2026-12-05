@@ -1,0 +1,230 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The info overlay of the launcher mascot (`MascotInfoOverlay.tsx`,
+//! `useMascotInfo.ts`): a double click on Snappy covers the card with the
+//! variant's `alt` text for three seconds, then fades out. A click on the
+//! overlay closes it, another double click restarts the three seconds.
+//!
+//! The overlay is a view the launcher places inside its card. It fades
+//! unless the theme asks for reduced motion, which makes it appear and
+//! disappear in one frame.
+
+use std::time::Duration;
+
+use gpui::{
+    Animation, AnimationExt as _, Context, MouseButton, SharedString, Task, Window, div,
+    prelude::*, px,
+};
+use torchsnap_ui::theme::Theme;
+
+/// How long the text stays after the last double click.
+pub const VISIBLE_FOR: Duration = Duration::from_secs(3);
+/// Length of the fade in and the fade out.
+pub const FADE: Duration = Duration::from_millis(150);
+
+/// Opacity of the card's surface colour behind the text.
+const BACKDROP_OPACITY: f32 = 0.9;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Hidden,
+    /// Fading in, then holding.
+    Shown,
+    FadingOut,
+}
+
+pub struct MascotInfoOverlay {
+    phase: Phase,
+    text: SharedString,
+    /// Distinguishes the animations of successive phases, which GPUI
+    /// would otherwise not restart.
+    step: u64,
+    /// The timer of the current phase. Replacing it cancels the older one.
+    timer: Option<Task<()>>,
+}
+
+impl MascotInfoOverlay {
+    pub fn new() -> Self {
+        Self {
+            phase: Phase::Hidden,
+            text: SharedString::default(),
+            step: 0,
+            timer: None,
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    /// Shows `text` for [`VISIBLE_FOR`], starting the time again when it
+    /// is already shown.
+    pub fn show(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.text = text.into();
+        self.phase = Phase::Shown;
+        self.step += 1;
+        self.timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(VISIBLE_FOR).await;
+            this.update(cx, |overlay, cx| overlay.hide(cx)).ok();
+        }));
+        cx.notify();
+    }
+
+    /// Starts the fade out, or hides at once under reduced motion.
+    pub fn hide(&mut self, cx: &mut Context<Self>) {
+        if self.phase != Phase::Shown {
+            return;
+        }
+        self.step += 1;
+        if Theme::of(cx).reduce_motion {
+            self.phase = Phase::Hidden;
+            self.timer = None;
+        } else {
+            self.phase = Phase::FadingOut;
+            self.timer = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(FADE).await;
+                this.update(cx, |overlay, cx| {
+                    overlay.phase = Phase::Hidden;
+                    cx.notify();
+                })
+                .ok();
+            }));
+        }
+        cx.notify();
+    }
+}
+
+impl Default for MascotInfoOverlay {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Render for MascotInfoOverlay {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(cx);
+        let palette = theme.colors;
+        let fading_out = self.phase == Phase::FadingOut;
+        let overlay = div()
+            .id(("mascot-info", self.step))
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(32.))
+            .bg(palette.surface.opacity(BACKDROP_OPACITY))
+            .text_size(px(14.))
+            .italic()
+            .text_color(palette.text_secondary)
+            // The overlay swallows presses, so a click on it never
+            // reaches the click-outside handler behind the card.
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
+            .child(self.text.clone());
+
+        if self.phase == Phase::Hidden {
+            return div().hidden().into_any_element();
+        }
+        if theme.reduce_motion {
+            return overlay.into_any_element();
+        }
+        overlay
+            .with_animation(
+                ("mascot-info-fade", self.step),
+                Animation::new(FADE),
+                move |element, progress| {
+                    element.opacity(if fading_out { 1.0 - progress } else { progress })
+                },
+            )
+            .into_any_element()
+    }
+}
+
+impl MascotInfoOverlay {
+    fn on_press(&mut self, _: &gpui::MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.hide(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Entity, TestAppContext};
+
+    use super::*;
+
+    fn overlay(reduce_motion: bool, cx: &mut TestAppContext) -> Entity<MascotInfoOverlay> {
+        cx.update(|cx| {
+            Theme::set_reduce_motion(reduce_motion, cx);
+            cx.new(|_| MascotInfoOverlay::new())
+        })
+    }
+
+    fn phase(overlay: &Entity<MascotInfoOverlay>, cx: &mut TestAppContext) -> Phase {
+        overlay.read_with(cx, |overlay, _| overlay.phase())
+    }
+
+    fn show(overlay: &Entity<MascotInfoOverlay>, cx: &mut TestAppContext) {
+        overlay.update(cx, |overlay, cx| overlay.show("Snappy waves.", cx));
+    }
+
+    #[gpui::test]
+    fn the_text_stays_three_seconds_then_fades_for_a_short_while(cx: &mut TestAppContext) {
+        let overlay = overlay(false, cx);
+        show(&overlay, cx);
+        assert_eq!(phase(&overlay, cx), Phase::Shown);
+
+        cx.executor()
+            .advance_clock(VISIBLE_FOR - Duration::from_millis(1));
+        cx.run_until_parked();
+        assert_eq!(phase(&overlay, cx), Phase::Shown);
+
+        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.run_until_parked();
+        assert_eq!(phase(&overlay, cx), Phase::FadingOut);
+
+        cx.executor().advance_clock(FADE);
+        cx.run_until_parked();
+        assert_eq!(phase(&overlay, cx), Phase::Hidden);
+    }
+
+    #[gpui::test]
+    fn reduced_motion_hides_in_one_step(cx: &mut TestAppContext) {
+        let overlay = overlay(true, cx);
+        show(&overlay, cx);
+        cx.executor().advance_clock(VISIBLE_FOR);
+        cx.run_until_parked();
+        assert_eq!(phase(&overlay, cx), Phase::Hidden);
+    }
+
+    #[gpui::test]
+    fn showing_again_restarts_the_three_seconds(cx: &mut TestAppContext) {
+        let overlay = overlay(false, cx);
+        show(&overlay, cx);
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        show(&overlay, cx);
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(
+            phase(&overlay, cx),
+            Phase::Shown,
+            "4 s after the first show, 2 s after the second"
+        );
+    }
+
+    #[gpui::test]
+    fn hiding_by_hand_fades_out_and_ignores_a_hidden_overlay(cx: &mut TestAppContext) {
+        let overlay = overlay(false, cx);
+        overlay.update(cx, |overlay, cx| overlay.hide(cx));
+        assert_eq!(phase(&overlay, cx), Phase::Hidden);
+        show(&overlay, cx);
+        overlay.update(cx, |overlay, cx| overlay.hide(cx));
+        assert_eq!(phase(&overlay, cx), Phase::FadingOut);
+        cx.executor().advance_clock(FADE);
+        cx.run_until_parked();
+        assert_eq!(phase(&overlay, cx), Phase::Hidden);
+    }
+}

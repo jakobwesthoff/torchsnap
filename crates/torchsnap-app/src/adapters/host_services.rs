@@ -31,6 +31,7 @@ use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform};
 
 use crate::bridge::main_thread::MainThread;
 use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
 
 /// What each registered hotkey does when pressed.
 #[derive(Default)]
@@ -168,13 +169,21 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(crate::app_state::quit);
     }
 
-    // TODO: open the settings, console and gadget-view windows through
-    // `registry::open` once they exist (F6, S1, WC).
     fn show_settings(&self, gadget_id: Option<&str>) {
-        log::warn!("settings window requested ({gadget_id:?}), not available");
+        let section = gadget_id.map(str::to_owned);
+        self.main_thread.post(move |cx| {
+            // `open` logs a failure itself.
+            registry::open(OpenRequest::Settings { section }, cx).ok();
+        });
     }
+    // TODO: open the console and gadget-view windows through
+    // `registry::open` once they exist (WC).
     fn show_devtools(&self) {
-        log::warn!("developer tools requested, not available");
+        self.main_thread.post(|cx| {
+            // A refusal is logged by the registry: the console opens only
+            // while its setting is on.
+            registry::open(crate::shell::spec::OpenRequest::Console, cx).ok();
+        });
     }
     fn show_launcher_with_gadget_view(
         &self,
@@ -187,6 +196,9 @@ impl HostServices for GpuiHostServices {
 
     fn on_launcher_shortcut(&self) {
         self.main_thread.post(|cx| {
+            if crate::welcome::launcher_shortcut_pressed(cx) {
+                return;
+            }
             if let Some(launcher) = registry::launcher_control(cx) {
                 (launcher.toggle)(cx);
             }
@@ -446,6 +458,126 @@ mod tests {
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use crate::shell::spec::{OpenRequest, WindowId};
+
+        let opened: Rc<RefCell<Vec<OpenRequest>>> = Rc::default();
+        let record = opened.clone();
+        cx.update(|cx| {
+            registry::register_opener(
+                WindowId::Settings,
+                move |request, _| {
+                    record.borrow_mut().push(request);
+                    Ok(())
+                },
+                cx,
+            );
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.show_settings(None);
+        services.show_settings(Some("calculator"));
+        assert!(opened.borrow().is_empty(), "the call only posts");
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 2);
+
+        assert_eq!(
+            *opened.borrow(),
+            [
+                OpenRequest::Settings { section: None },
+                OpenRequest::Settings {
+                    section: Some("calculator".into())
+                },
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn show_devtools_asks_the_main_thread_to_open_the_console(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.show_devtools();
+
+        // No console window is registered here, so the open is refused
+        // and logged; the request itself is what the test pins.
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
+    }
+
+    #[gpui::test]
+    fn the_launcher_shortcut_toggles_the_launcher_on_the_main_thread(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        thread_local! {
+            static TOGGLES: Cell<usize> = const { Cell::new(0) };
+        }
+        fn nothing(_: &mut gpui::App) {}
+        TOGGLES.set(0);
+        cx.update(|cx| {
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: nothing,
+                    hide: nothing,
+                    toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
+                    dismiss: nothing,
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("a shortcut never asks for the status"),
+                    snapshot: |_| unreachable!("a shortcut never asks for a snapshot"),
+                },
+                cx,
+            );
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.on_launcher_shortcut();
+        assert_eq!(TOGGLES.get(), 0, "the call only posts");
+        cx.update(|cx| recorder.run_pending(cx));
+        assert_eq!(TOGGLES.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_welcome_that_takes_the_launcher_shortcut_leaves_the_launcher_alone(
+        cx: &mut TestAppContext,
+    ) {
+        use std::cell::Cell;
+
+        thread_local! {
+            static TOGGLES: Cell<usize> = const { Cell::new(0) };
+        }
+        fn nothing(_: &mut gpui::App) {}
+        TOGGLES.set(0);
+        cx.update(|cx| {
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: nothing,
+                    hide: nothing,
+                    toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
+                    dismiss: nothing,
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("a shortcut never asks for the status"),
+                    snapshot: |_| unreachable!("a shortcut never asks for a snapshot"),
+                },
+                cx,
+            );
+            crate::welcome::take_launcher_shortcut_with(|_| true, cx);
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.on_launcher_shortcut();
+        cx.update(|cx| recorder.run_pending(cx));
+        assert_eq!(TOGGLES.get(), 0);
     }
 
     #[test]

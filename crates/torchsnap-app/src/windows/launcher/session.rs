@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher's life outside its view: the one window, showing and
-//! hiding it, the query kept while it is hidden, and the mascot prepared
-//! for the next show.
+//! hiding it and the query kept while it is hidden. The mascot prepared
+//! for the next show is `mascot_lifecycle`'s.
 //!
 //! The window exists only while shown: hiding removes it, which frees its
 //! drawable and atlas, and the next show creates it again. In the
@@ -21,23 +21,21 @@
 //!
 //! TODO: a window-scoped `LauncherModel` (F6).
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui::{App, AppContext as _, Entity, Global, WindowHandle};
+use gpui::{App, Entity, Global, WindowHandle};
 use torchsnap_core::control::host::StatusReport;
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
+use super::mascot_lifecycle;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
-use crate::shared::launcher_parts::mascot::{self, MascotCatalog, MascotDirs, MascotMode};
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, WindowId};
-use torchsnap_core::settings::keys;
 
 /// The launcher window's handles: its port, its window while one exists,
 /// and the process-wide session it reads and writes.
@@ -46,8 +44,6 @@ pub struct LauncherWindow {
     pub hero_icons: Arc<HeroIconAssets>,
     pub session: Entity<LauncherSession>,
     pub settings: Entity<SettingsModel>,
-    mascot_images: Option<PathBuf>,
-    mascots: Option<Arc<MascotCatalog>>,
 }
 
 impl Global for LauncherWindow {}
@@ -56,26 +52,14 @@ impl LauncherWindow {
     pub fn new(
         port: Arc<dyn LauncherPort>,
         hero_icons: Arc<HeroIconAssets>,
-        mascot_dirs: Option<MascotDirs>,
         session: Entity<LauncherSession>,
         settings: Entity<SettingsModel>,
     ) -> Self {
-        let mascots = mascot_dirs.as_ref().and_then(|dirs| {
-            MascotCatalog::load(&dirs.derived)
-                .map(Arc::new)
-                .map_err(|error| log::warn!("no mascots: {error}"))
-                .ok()
-        });
-        if mascot_dirs.is_none() {
-            log::warn!("no mascots: the export is not in the resources");
-        }
         Self {
             port,
             hero_icons,
             session,
             settings,
-            mascot_images: mascot_dirs.map(|dirs| dirs.images),
-            mascots,
         }
     }
 }
@@ -114,6 +98,11 @@ pub fn show(cx: &mut App) {
         return;
     }
     crate::platform::sync_reduce_motion(cx);
+    if let Some(platform) = MainThreadPlatform::current()
+        && let Some(screen) = crate::shell::present::panel_screen(&platform)
+    {
+        mascot_lifecycle::fit_to_screen(screen.scale, cx);
+    }
     // `open` logs a failure itself.
     registry::open(OpenRequest::Launcher, cx).ok();
 }
@@ -155,7 +144,7 @@ pub fn dismiss(cx: &mut App) {
     let session_model = session(cx).session.clone();
     session_model.update(cx, |session, cx| session.clear_query(cx));
     if hide_window(true, cx) {
-        prepare_next_mascot(cx);
+        mascot_lifecycle::prepare_next_mascot(cx);
     }
 }
 
@@ -229,94 +218,20 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
     })
 }
 
-// =========================================================
-// Mascot
-// =========================================================
-
-/// Draws the mascot for the next show and decodes it in the background.
-/// The previous image leaves the atlas once the new one is ready, so only
-/// one mascot's pixels are held at a time.
-pub fn prepare_next_mascot(cx: &mut App) {
-    let session = session(cx);
-    // The settings model, not the store: a switch flipped a moment ago is
-    // in the model at once and in the store only after the quiet period.
-    let settings = session.settings.read(cx);
-    let mode = MascotMode::from_setting(Some(&settings.get::<keys::MascotMode>()));
-    let random_mascots = settings.get::<keys::RandomMascots>();
-    let allow_nsfw = settings.get::<keys::ShowNsfwMascots>();
-
-    let (Some(catalog), Some(images_dir)) =
-        (session.mascots.clone(), session.mascot_images.clone())
-    else {
-        return;
-    };
-    if mode == MascotMode::Off {
-        replace_mascot(None, cx);
-        return;
-    }
-    let variant = if random_mascots {
-        let recent = session.session.read(cx).recent_characters();
-        mascot::draw(&catalog, allow_nsfw, recent, rand::random)
-    } else {
-        mascot::ORIGINAL.to_owned()
-    };
-    let info = catalog.mascots.get(&variant).cloned();
-    // A process without main-thread services (a test) draws for Retina.
-    let scale =
-        MainThreadPlatform::current().map_or(2.0, |platform| platform.window.main_screen_scale());
-    let path = mascot::image_path(
-        &images_dir,
-        &variant,
-        mascot::file_size_for(mode.size(), scale as f32),
-    );
-
-    if let Some(info) = &info {
-        let session_model = session.session.clone();
-        session_model.update(cx, |session, _| {
-            session.push_recent_character(&info.character)
-        });
-    }
-
-    cx.spawn(async move |cx| {
-        let decoded = cx
-            .background_spawn(async move { mascot::decode(&path, mode == MascotMode::Sidekick) })
-            .await;
-        match decoded {
-            Ok(image) => {
-                cx.update(|cx| replace_mascot(Some(PreparedMascot { mode, info, image }), cx))
-            }
-            Err(error) => log::warn!("mascot {variant}: {error}"),
-        }
-    })
-    .detach();
-}
-
-fn replace_mascot(next: Option<PreparedMascot>, cx: &mut App) {
-    let session_model = session(cx).session.clone();
-    let previous = session_model.update(cx, |session, cx| session.replace_mascot(next, cx));
-    if let Some(previous) = previous {
-        cx.drop_image(previous.image, None);
-    }
-    cx.refresh_windows();
-}
-
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
-    use serde_json::json;
+    use gpui::{AppContext as _, TestAppContext};
 
     use super::*;
     use crate::ports::launcher::{
         ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
     };
     use crate::test_support::settings::{FakeSettings, settings_model};
-    use torchsnap_platform::macos::resources::MacResources;
 
-    /// A port whose own settings read says the mascot is centred, so a
-    /// mascot drawn by this port's reading would appear.
-    struct CentredPort;
+    /// A port that finds nothing.
+    struct EmptyPort;
 
-    impl LauncherPort for CentredPort {
+    impl LauncherPort for EmptyPort {
         fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
             SearchHandle::new(|| {})
         }
@@ -326,50 +241,29 @@ mod tests {
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
-        fn setting(&self, key: &str) -> Option<serde_json::Value> {
-            (key == "mascotMode").then(|| json!("center"))
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
         }
     }
 
-    #[gpui::test]
-    fn the_mascot_follows_the_settings_model_before_the_change_is_saved(cx: &mut TestAppContext) {
-        let store = FakeSettings::new([("mascotMode", json!("center"))]);
-        let session = cx.update(|cx| {
-            let settings = settings_model(store.clone(), cx);
-            let session = cx.new(|_| LauncherSession::default());
-            cx.set_global(LauncherWindow::new(
-                Arc::new(CentredPort),
-                Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
-                session.clone(),
-                settings.clone(),
-            ));
-            settings.update(cx, |settings, cx| {
-                settings.set::<keys::MascotMode>("off".to_owned(), cx);
-            });
-            prepare_next_mascot(cx);
-            session
-        });
-        cx.run_until_parked();
-
-        assert!(store.writes().is_empty(), "the change is not saved yet");
-        assert!(session.read_with(cx, |session, _| session.mascot().is_none()));
+    fn install(cx: &mut App) -> Entity<LauncherSession> {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        let session = cx.new(|_| LauncherSession::default());
+        cx.set_global(LauncherWindow::new(
+            Arc::new(EmptyPort),
+            Arc::new(HeroIconAssets::new()),
+            session.clone(),
+            settings,
+        ));
+        session
     }
 
     #[gpui::test]
     fn the_control_snapshot_is_the_open_windows_snapshot(cx: &mut TestAppContext) {
         let fake = torchsnap_platform::fake::Fake::new();
         fake.main_thread().install();
-        let snapshot = cx.update(|cx| {
-            let settings = settings_model(FakeSettings::new([]), cx);
-            let session = cx.new(|_| LauncherSession::default());
-            cx.set_global(LauncherWindow::new(
-                Arc::new(CentredPort),
-                Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
-                session,
-                settings,
-            ));
+        let (window_snapshot, control_snapshot) = cx.update(|cx| {
+            install(cx);
             registry::register::<Launcher>(cx);
             show(cx);
             set_query("fire".to_owned(), cx);
@@ -379,7 +273,6 @@ mod tests {
             )
         });
 
-        let (window_snapshot, control_snapshot) = snapshot;
         assert_eq!(window_snapshot["query"], "fire");
         assert_eq!(
             window_snapshot,
@@ -390,16 +283,8 @@ mod tests {
     #[gpui::test]
     fn without_a_window_the_control_snapshot_is_the_kept_query(cx: &mut TestAppContext) {
         let control_snapshot = cx.update(|cx| {
-            let settings = settings_model(FakeSettings::new([]), cx);
-            let session = cx.new(|_| LauncherSession::default());
+            let session = install(cx);
             session.update(cx, |session, cx| session.keep_query("kept".to_owned(), cx));
-            cx.set_global(LauncherWindow::new(
-                Arc::new(CentredPort),
-                Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
-                session,
-                settings,
-            ));
             snapshot(cx)
         });
 

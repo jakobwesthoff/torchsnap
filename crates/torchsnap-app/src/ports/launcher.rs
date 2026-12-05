@@ -7,8 +7,7 @@
 //! The types mirror the host's search protocol (`src-tauri/src/commands/types.rs`)
 //! in the shape the UI consumes: match positions are char indices, the
 //! actions are the filled slots only, and post actions the launcher cannot
-//! show (custom gadget views, settings windows) are folded into the ones it
-//! can.
+//! show (settings windows) are folded into the ones it can.
 
 use std::path::PathBuf;
 
@@ -123,6 +122,9 @@ pub enum PostAction {
     KeepOpen,
     /// End the process (the "Quit Torchsnap" entry).
     Quit,
+    /// A gadget asked for a custom view, which the launcher cannot show
+    /// yet. The footer says so.
+    ViewUnavailable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

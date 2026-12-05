@@ -13,6 +13,11 @@ use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_core::wasm::source::GadgetSourceKind;
 
+use gpui::{App, AppContext as _, Entity};
+
+use crate::bridge::call::BlockingPool;
+use crate::models::gadgets::GadgetsModel;
+use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
 
@@ -65,6 +70,12 @@ impl FakeGadgets {
         self.lock().calls.clone()
     }
 
+    /// Replaces the gadgets `list` returns. Announce a `Resync` for the
+    /// model to read them.
+    pub fn set_gadgets(&self, gadgets: Vec<GadgetDescription>) {
+        self.lock().gadgets = gadgets;
+    }
+
     /// Sets the failures and announces the change, as the host's
     /// `GadgetEnableFailuresChanged` event does.
     pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
@@ -100,6 +111,17 @@ impl FakeGadgets {
             .filter(|subscriber| !subscriber.is_closed())
             .count()
     }
+}
+
+/// A gadgets model over `fake`, its retries on GPUI's test executor, for
+/// tests of views that read gadgets.
+pub fn gadgets_model(
+    fake: Arc<FakeGadgets>,
+    settings: Entity<SettingsModel>,
+    cx: &mut App,
+) -> Entity<GadgetsModel> {
+    let port: Arc<dyn GadgetsPort> = fake;
+    cx.new(|cx| GadgetsModel::with_pool(port, settings, BlockingPool::TestExecutor, cx))
 }
 
 impl GadgetsPort for FakeGadgets {

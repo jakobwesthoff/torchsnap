@@ -17,12 +17,13 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
-    Subscription, Task, Window, div, prelude::*, px, size,
+    App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, MouseMoveEvent,
+    ScrollEvent, Subscription, Task, Window, div, prelude::*, px, size,
 };
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
+use torchsnap_core::settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use crate::app_state::AppState;
@@ -31,23 +32,25 @@ use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
+use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot::{self, MascotDirs};
+use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
 };
 use crate::shell::registry::{self, LauncherControl};
-use results::{ListState, PAGE_SIZE, ResultSet};
-use search_input::{SearchInput, SearchInputEvent};
+use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
+use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
+mod mascot_data;
+mod mascot_lifecycle;
 pub mod placement;
 pub mod results;
 #[cfg(test)]
 mod screenshots;
-pub mod search_input;
 pub mod session;
 mod window;
 
@@ -67,6 +70,17 @@ pub const WINDOW_WIDTH: f32 = CARD_WIDTH + 2.0 * SHADOW_PADDING;
 /// into the card.
 pub const CARD_TOP_OFFSET: f32 = 192.0 - 10.1;
 
+/// The built-in entry that opens the console, as the core's commands
+/// gadget names it.
+const DEVELOPER_TOOLS_SOURCE: &str = "builtin-commands";
+const DEVELOPER_TOOLS_ID: &str = "devtools";
+
+/// The "Developer Tools" entry, which has no console to open while the dev
+/// console is off.
+fn is_developer_tools(entry: &SourcedEntry) -> bool {
+    entry.source == DEVELOPER_TOOLS_SOURCE && entry.id == DEVELOPER_TOOLS_ID
+}
+
 /// The icon cache holds about four screens of rows.
 const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
 
@@ -83,15 +97,18 @@ struct ActiveSearch {
 
 pub struct Launcher {
     focus_handle: FocusHandle,
-    input: Entity<SearchInput>,
+    input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
     results: ResultSet,
     list: ListState,
+    hover: HoverGate,
     /// A search was started and its `Done` has not arrived.
     searching: bool,
     search: Option<ActiveSearch>,
-    /// `<title> failed: <message>` of the last failed action (ADR 0062).
+    /// The footer's line for the last action that did not run to an end:
+    /// `<title> failed: <message>` (ADR 0062), or `<title>: view not
+    /// available yet` for an entry that asks for a gadget view.
     action_error: Option<String>,
     icons: IconCache,
     /// Last height asked of the window, to resize only on change.
@@ -99,6 +116,9 @@ pub struct Launcher {
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
+    /// The alt text of the mascot, shown over the card after a double
+    /// click on it.
+    mascot_info: Entity<MascotInfoOverlay>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -110,9 +130,19 @@ impl Focusable for Launcher {
 
 impl Launcher {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| SearchInput::new("Type to search", window, cx));
+        let input = cx.new(|cx| {
+            let mut field = TextField::new("launcher-query", "Search", window, cx);
+            field.set_placeholder("Type to search", cx);
+            // The field always holds focus here, so a ring would stay
+            // painted from the first key press on.
+            field.set_focus_ring(false, cx);
+            field
+        });
 
-        let input_changed = cx.subscribe(&input, |this, input, _: &SearchInputEvent, cx| {
+        let input_changed = cx.subscribe(&input, |this, input, event: &TextFieldEvent, cx| {
+            if *event != TextFieldEvent::Changed {
+                return;
+            }
             let text = input.read(cx).text().to_string();
             if text != this.query {
                 this.start_search(text, cx);
@@ -132,9 +162,15 @@ impl Launcher {
 
         // Any key other than a bare modifier clears the footer error. The
         // observer runs after dispatch, so the key that starts a failing
-        // action clears the old error before the new one arrives.
-        let keystrokes = cx.observe_keystrokes(|this, _, _, cx| {
-            if this.action_error.take().is_some() {
+        // action clears the old error before the new one arrives. GPUI
+        // reports a modifier pressed and released on its own as a key
+        // named after the modifier.
+        let keystrokes = cx.observe_keystrokes(|this, event, _, cx| {
+            let lone_modifier = matches!(
+                event.keystroke.key.as_str(),
+                "shift" | "control" | "alt" | "platform" | "function"
+            );
+            if !lone_modifier && this.action_error.take().is_some() {
                 cx.notify();
             }
         });
@@ -157,12 +193,14 @@ impl Launcher {
             query: String::new(),
             results: ResultSet::default(),
             list: ListState::default(),
+            hover: HoverGate::default(),
             searching: false,
             search: None,
             action_error: None,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             requested_height: None,
             rendered_since_show: false,
+            mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             _subscriptions: vec![
                 input_changed,
                 activation,
@@ -199,7 +237,8 @@ impl Launcher {
     /// The reset on dismiss: query, selection and error. The query is set
     /// through the input, which starts the (empty) search.
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.clear(window, cx));
+        self.input
+            .update(cx, |input, cx| input.set_text("", window, cx));
         self.start_search(String::new(), cx);
         self.action_error = None;
         cx.notify();
@@ -280,7 +319,7 @@ impl Launcher {
             while let Some(message) = receiver.next().await {
                 let fresh = std::mem::take(&mut first);
                 let applied = this.update(cx, |this, cx| {
-                    this.apply_message(message, fresh);
+                    this.apply_message(message, fresh, cx);
                     cx.notify();
                 });
                 if applied.is_err() {
@@ -297,14 +336,27 @@ impl Launcher {
 
     /// Applies one message of the current search. `fresh` marks the first
     /// one, which replaces the previous query's rows.
-    fn apply_message(&mut self, message: SearchMessage, fresh: bool) {
+    fn apply_message(&mut self, message: SearchMessage, fresh: bool, cx: &App) {
         match message {
-            SearchMessage::Results { source, entries } => {
+            SearchMessage::Results {
+                source,
+                mut entries,
+            } => {
+                // Read from the settings model, so a switch flipped a moment
+                // ago counts before it is saved.
+                if !session::session(cx)
+                    .settings
+                    .read(cx)
+                    .get::<keys::DevConsoleEnabled>()
+                {
+                    entries.retain(|entry| !is_developer_tools(entry));
+                }
                 if fresh {
                     self.results.clear();
                 }
                 let previous = self.selected_entry().cloned();
                 self.results.apply_batch(source, entries);
+                self.hover.rows_changed();
                 self.list
                     .keep_entry_after_merge(previous.as_ref(), self.results.entries());
             }
@@ -338,18 +390,20 @@ impl Launcher {
             let outcome = cx
                 .background_spawn(async move { backend.execute(&source, &id, slot) })
                 .await;
-            match outcome {
-                Ok(PostAction::Dismiss) => cx.update(session::dismiss),
-                Ok(PostAction::KeepOpen) => {}
-                Ok(PostAction::Quit) => cx.update(|cx| cx.quit()),
-                Err(message) => {
-                    this.update(cx, |this, cx| {
-                        this.action_error = Some(format!("{} failed: {message}", entry.title));
-                        cx.notify();
-                    })
-                    .ok();
+            let footer_line = match outcome {
+                Ok(PostAction::Dismiss) => return cx.update(session::dismiss),
+                Ok(PostAction::KeepOpen) => return,
+                Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),
+                Ok(PostAction::ViewUnavailable) => {
+                    format!("{}: view not available yet", entry.title)
                 }
-            }
+                Err(message) => format!("{} failed: {message}", entry.title),
+            };
+            this.update(cx, |this, cx| {
+                this.action_error = Some(footer_line);
+                cx.notify();
+            })
+            .ok();
         })
         .detach();
     }
@@ -422,9 +476,15 @@ impl Launcher {
 // Rendering
 // =========================================================
 
+/// The size icons are decoded at: the row's icon size in device pixels.
+fn icon_pixel_size(window: &Window) -> u32 {
+    (ResultIcon::SIZE * window.scale_factor()).round() as u32
+}
+
 impl Render for Launcher {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let icon_pixels = icon_pixel_size(window);
 
         let mascot = session::prepared_mascot(cx);
         let mascot_placement = mascot
@@ -433,18 +493,26 @@ impl Render for Launcher {
 
         let search_row = SearchRow::new(self.input.clone())
             .pill_anchor_from_right(mascot_placement.and_then(|p| p.anchor_from_right));
-        let content = (!self.results.is_empty()).then(|| self.render_content(&palette, cx));
+        let content =
+            (!self.results.is_empty()).then(|| self.render_content(&palette, icon_pixels, cx));
 
         let card = Card::new("card")
             .w(px(CARD_WIDTH))
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.mascot_info.clone())
             .child(search_row)
             .children(content);
 
-        let mascot_element = mascot
-            .zip(mascot_placement)
-            .map(|(prepared, placement)| LauncherMascot::new(prepared.image, placement));
+        let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
+            let overlay = self.mascot_info.clone();
+            let alt = prepared.info.map(|info| info.alt).unwrap_or_default();
+            LauncherMascot::new(prepared.image, placement, move |_, cx| {
+                if !alt.is_empty() {
+                    overlay.update(cx, |overlay, cx| overlay.show(alt.clone(), cx));
+                }
+            })
+        });
 
         div()
             .id("launcher-window")
@@ -473,6 +541,7 @@ impl Launcher {
     fn render_content(
         &self,
         palette: &Palette,
+        icon_pixels: u32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let count = self.results.len();
@@ -487,12 +556,13 @@ impl Launcher {
                     .title_matches(entry.title_positions.clone())
                     .when_some(entry.subtitle.clone(), ResultRow::subtitle)
                     .subtitle_matches(entry.subtitle_positions.clone())
-                    .icon(self.result_icon(entry.icon.as_ref(), cx))
+                    .icon(self.result_icon(entry.icon.as_ref(), icon_pixels, cx))
                     .selected(index == selected)
-                    // Hover selects only after the mouse moved (see
-                    // `ResultRow::on_mouse_move`).
-                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
-                        if this.list.selected() != index {
+                    // The pointer selects a row only on arriving at it by a
+                    // move (see `HoverGate`).
+                    .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                        let position = (f32::from(event.position.x), f32::from(event.position.y));
+                        if this.hover.follows(index, position) && this.list.selected() != index {
                             this.list.select(index, this.results.len());
                             cx.notify();
                         }
@@ -526,7 +596,7 @@ impl Launcher {
             .children(footer)
     }
 
-    fn result_icon(&self, icon: Option<&EntryIcon>, cx: &App) -> ResultIcon {
+    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ResultIcon {
         match icon {
             None => ResultIcon::fallback(),
             Some(EntryIcon::HeroIcon(name)) => ResultIcon::hero(
@@ -535,11 +605,13 @@ impl Launcher {
             Some(EntryIcon::Emoji(emoji)) => ResultIcon::emoji(emoji.clone()),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
-            Some(asset @ EntryIcon::AssetIcon(_)) => match self.icons.peek(asset) {
-                Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
-                Some(IconState::Failed) => ResultIcon::fallback(),
-                Some(IconState::Loading) | None => ResultIcon::pending(),
-            },
+            Some(asset @ EntryIcon::AssetIcon(_)) => {
+                match self.icons.peek(&IconKey::new(asset.clone(), icon_pixels)) {
+                    Some(IconState::Ready(image)) => ResultIcon::image(image.clone()),
+                    Some(IconState::Failed) => ResultIcon::fallback(),
+                    Some(IconState::Loading) | None => ResultIcon::pending(),
+                }
+            }
         }
     }
 
@@ -547,7 +619,7 @@ impl Launcher {
     /// cache, and starts a decode for each one not asked for yet, at the
     /// window's pixel size. Starts tasks only and never notifies.
     fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let pixel_size = (ResultIcon::SIZE * window.scale_factor()).round() as u32;
+        let pixel_size = icon_pixel_size(window);
         let visible = self.list.visible(self.results.len());
         let assets: Vec<EntryIcon> = self.results.entries()[visible]
             .iter()
@@ -555,17 +627,19 @@ impl Launcher {
             .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_)))
             .collect();
         for asset in assets {
-            if self.icons.get(&asset).is_none() {
-                self.load_icon(asset, pixel_size, cx);
+            let key = IconKey::new(asset, pixel_size);
+            if self.icons.get(&key).is_none() {
+                self.load_icon(key, cx);
             }
         }
     }
 
-    fn load_icon(&mut self, icon: EntryIcon, pixel_size: u32, cx: &mut Context<Self>) {
-        self.icons.mark_loading(icon.clone());
+    fn load_icon(&mut self, key: IconKey, cx: &mut Context<Self>) {
+        self.icons.mark_loading(key.clone());
         let backend = session::session(cx).port.clone();
         cx.spawn(async move |_, cx| {
-            let request = icon.clone();
+            let request = key.icon.clone();
+            let pixel_size = key.pixel_size;
             let image = cx
                 .background_spawn(async move {
                     backend
@@ -583,7 +657,7 @@ impl Launcher {
                 if let Some(handle) = session::launcher_window(cx) {
                     handle
                         .update(cx, |launcher, window, cx| {
-                            launcher.icons.finish(icon, image, window, cx);
+                            launcher.icons.finish(key, image, window, cx);
                             cx.notify();
                         })
                         .ok();
@@ -614,11 +688,13 @@ pub fn init(
     cx.set_global(session::LauncherWindow::new(
         port,
         Arc::new(HeroIconAssets::new()),
-        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
         launcher_session,
         settings,
     ));
-    session::prepare_next_mascot(cx);
+    mascot_lifecycle::init(
+        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
+        cx,
+    );
     registry::register::<Launcher>(cx);
     registry::register_launcher_control(
         LauncherControl {
@@ -668,7 +744,6 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
     use super::*;
-    use torchsnap_platform::macos::resources::MacResources;
 
     use super::session::LauncherWindow;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
@@ -709,6 +784,10 @@ mod tests {
                 .push((entry_id.to_owned(), slot));
             if entry_id.starts_with("failing") {
                 Err("boom".into())
+            } else if entry_id.starts_with("view") {
+                Ok(PostAction::ViewUnavailable)
+            } else if entry_id.starts_with("dismissing") {
+                Ok(PostAction::Dismiss)
             } else {
                 Ok(PostAction::KeepOpen)
             }
@@ -752,14 +831,26 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
+        launcher_with_settings(
+            backend,
+            crate::test_support::settings::FakeSettings::new([]),
+            cx,
+        )
+    }
+
+    /// Like `launcher`, over a settings model on `store`.
+    fn launcher_with_settings(
+        backend: Arc<TestBackend>,
+        store: Arc<crate::test_support::settings::FakeSettings>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Launcher>, &mut VisualTestContext) {
         cx.update(|cx| {
             cx.bind_keys(bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
-            let settings = test_settings(cx);
+            let settings = crate::test_support::settings::settings_model(store, cx);
             cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
                 launcher_session,
                 settings,
             ));
@@ -849,6 +940,118 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_query_field_edits_by_word_and_undoes(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "foo bar", cx);
+
+        cx.simulate_keystrokes("alt-backspace");
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "foo "));
+        cx.simulate_keystrokes("cmd-z");
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "foo bar"));
+    }
+
+    #[gpui::test]
+    fn cmd_backspace_deletes_the_entry_only_when_it_has_a_delete_slot(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[
+            ("with delete", &[ActionSlot::Delete]),
+            ("without delete", &[]),
+        ]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+
+        type_query(&launcher, "with delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert_eq!(
+            executed(&backend),
+            [("with delete".to_owned(), ActionSlot::Delete)]
+        );
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(launcher.query, "with delete");
+        });
+
+        type_query(&launcher, "without delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert!(executed(&backend).is_empty());
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    /// An entry as the real catalog sends it: `source` is the gadget that
+    /// owns it.
+    fn catalog_entry(index: usize, source: &str, id: &str) -> SourcedEntry {
+        SourcedEntry {
+            source: source.into(),
+            ..entry(index, id, &[ActionSlot::Primary])
+        }
+    }
+
+    #[gpui::test]
+    fn the_developer_tools_entry_is_hidden_while_the_dev_console_is_off(cx: &mut TestAppContext) {
+        use crate::test_support::settings::FakeSettings;
+
+        let entries = || {
+            vec![
+                catalog_entry(0, DEVELOPER_TOOLS_SOURCE, "settings"),
+                catalog_entry(1, DEVELOPER_TOOLS_SOURCE, DEVELOPER_TOOLS_ID),
+            ]
+        };
+        let titles = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, _| {
+                launcher
+                    .results
+                    .entries()
+                    .iter()
+                    .map(|entry| entry.id.clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+
+        let off = backend(entries());
+        let (launcher_off, cx) = launcher_with_settings(
+            off,
+            FakeSettings::new([("devConsole.enabled", serde_json::json!(false))]),
+            cx,
+        );
+        type_query(&launcher_off, "s", cx);
+        assert_eq!(titles(&launcher_off, cx), ["settings"]);
+    }
+
+    #[gpui::test]
+    fn the_developer_tools_entry_is_listed_while_the_dev_console_is_on(cx: &mut TestAppContext) {
+        use crate::test_support::settings::FakeSettings;
+
+        let entries = vec![
+            catalog_entry(0, DEVELOPER_TOOLS_SOURCE, "settings"),
+            catalog_entry(1, DEVELOPER_TOOLS_SOURCE, DEVELOPER_TOOLS_ID),
+        ];
+        let (launcher, cx) = launcher_with_settings(
+            backend(entries),
+            FakeSettings::new([("devConsole.enabled", serde_json::json!(true))]),
+            cx,
+        );
+        type_query(&launcher, "s", cx);
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.results.len(), 2));
+    }
+
+    #[gpui::test]
+    fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppContext) {
+        let entries = vec![catalog_entry(0, "some-gadget", DEVELOPER_TOOLS_ID)];
+        let (launcher, cx) = launcher(backend(entries), cx);
+        type_query(&launcher, "d", cx);
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.results.len(), 1));
+    }
+
+    #[test]
+    fn the_filtered_entry_is_the_one_the_core_ships() {
+        use torchsnap_core::gadgets::{Gadget, Search, commands::BuiltInCommandsGadget};
+
+        assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
+        let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        assert!(ids.contains(&DEVELOPER_TOOLS_ID.to_owned()), "{ids:?}");
+    }
+
+    #[gpui::test]
     fn arrow_and_page_keys_move_the_selection(cx: &mut TestAppContext) {
         let titles: Vec<String> = (0..20).map(|index| format!("app{index:02}")).collect();
         let list: Vec<(&str, &[ActionSlot])> = titles
@@ -876,7 +1079,7 @@ mod tests {
         cx.simulate_keystrokes("escape");
         launcher.read_with(cx, |launcher, cx| {
             assert_eq!(launcher.query, "");
-            assert_eq!(launcher.input.read(cx).text().as_ref(), "");
+            assert_eq!(launcher.input.read(cx).text(), "");
             assert!(launcher.results.is_empty());
         });
     }
@@ -899,6 +1102,79 @@ mod tests {
         });
         cx.simulate_keystrokes("down");
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.action_error, None));
+    }
+
+    #[gpui::test]
+    fn a_lone_modifier_keeps_the_action_error(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("failing", &[ActionSlot::Primary])]));
+        let (launcher, cx) = launcher(backend, cx);
+        type_query(&launcher, "i", cx);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        // Pressing and releasing Shift, Cmd, Alt or Ctrl alone.
+        for modifiers in [
+            gpui::Modifiers::shift(),
+            gpui::Modifiers::command(),
+            gpui::Modifiers::alt(),
+            gpui::Modifiers::control(),
+        ] {
+            cx.simulate_modifiers_change(modifiers);
+            cx.simulate_modifiers_change(gpui::Modifiers::none());
+        }
+        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_some()));
+
+        cx.simulate_keystrokes("down");
+        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_none()));
+    }
+
+    #[gpui::test]
+    fn an_entry_that_asks_for_a_view_says_so_in_the_footer(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("view of things", &[ActionSlot::Primary])]));
+        let (launcher, cx) = launcher(backend, cx);
+        type_query(&launcher, "view", cx);
+
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(
+                launcher.action_error.as_deref(),
+                Some("view of things: view not available yet")
+            );
+        });
+        // The launcher stays open on its results.
+        assert!(!launcher.read_with(cx, |launcher, _| launcher.results.is_empty()));
+    }
+
+    /// The centre of result row `index`, a little right of the card's left
+    /// edge.
+    fn row_point(index: usize) -> gpui::Point<gpui::Pixels> {
+        let top = CARD_TOP_OFFSET + SearchRow::HEIGHT + 1.0 + index as f32 * ResultRow::HEIGHT;
+        gpui::point(px(SHADOW_PADDING + 100.), px(top + ResultRow::HEIGHT / 2.0))
+    }
+
+    #[gpui::test]
+    fn the_pointer_selects_the_row_it_arrives_on_and_no_key_is_undone(cx: &mut TestAppContext) {
+        let titles = ["row a", "row b", "row c"];
+        let list: Vec<(&str, &[ActionSlot])> =
+            titles.iter().map(|title| (*title, &[][..])).collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        type_query(&launcher, "row", cx);
+        let none = gpui::Modifiers::none();
+
+        cx.simulate_mouse_move(row_point(2), None, none);
+        assert_eq!(selected(&launcher, cx), 2);
+
+        // The arrow key moves the selection off the row under the pointer;
+        // a small move inside that row leaves it there.
+        cx.simulate_keystrokes("up");
+        assert_eq!(selected(&launcher, cx), 1);
+        cx.simulate_mouse_move(row_point(2) + gpui::point(px(3.), px(2.)), None, none);
+        assert_eq!(selected(&launcher, cx), 1);
+
+        // Reaching another row selects it again.
+        cx.simulate_mouse_move(row_point(0), None, none);
+        assert_eq!(selected(&launcher, cx), 0);
     }
 
     // ---- window height ----
@@ -993,6 +1269,7 @@ mod tests {
         let mut with_icon = entry(0, "app", &[]);
         with_icon.icon = Some(icon.clone());
         let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        let key = cx.update(|window, _| IconKey::new(icon, icon_pixel_size(window)));
 
         // A row that arrives without a notify, then a draw: render shows
         // the icon as loading but does not ask for it.
@@ -1002,13 +1279,13 @@ mod tests {
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         launcher.read_with(cx, |launcher, _| {
-            assert!(launcher.icons.peek(&icon).is_none())
+            assert!(launcher.icons.peek(&key).is_none())
         });
 
         launcher.update(cx, |_, cx| cx.notify());
         cx.run_until_parked();
         launcher.read_with(cx, |launcher, _| {
-            assert!(launcher.icons.peek(&icon).is_some())
+            assert!(launcher.icons.peek(&key).is_some())
         });
     }
 
@@ -1030,7 +1307,6 @@ mod tests {
             cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
                 launcher_session,
                 settings,
             ));
@@ -1103,6 +1379,246 @@ mod tests {
         assert!(cx.update(|cx| session::is_visible(cx)));
     }
 
+    /// The window of `open_launcher` as a context that keys and mouse
+    /// reach.
+    fn window_of(
+        handle: WindowHandle<Launcher>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Launcher>, VisualTestContext) {
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let launcher = handle.root(&mut window).expect("the root view");
+        (launcher, window)
+    }
+
+    #[gpui::test]
+    fn a_successful_action_dismisses_the_launcher_and_empties_it(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(
+            backend(entries(&[("dismissing entry", &[ActionSlot::Primary])])),
+            cx,
+        );
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "dismissing", &mut window);
+
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        // The session keeps no query: the next show starts empty.
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "");
+    }
+
+    #[gpui::test]
+    fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
+        let (handle, _fake) =
+            open_launcher(backend(entries(&[("failing", &[ActionSlot::Primary])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "failing", &mut window);
+        window.simulate_keystrokes("enter");
+        window.run_until_parked();
+        launcher.read_with(&window, |launcher, _| {
+            assert!(launcher.action_error.is_some())
+        });
+
+        cx.update(session::hide);
+        cx.update(session::show);
+        cx.run_until_parked();
+
+        let reopened = cx.update(|cx| {
+            session::launcher_window(cx)
+                .expect("the launcher shows again")
+                .read(cx)
+                .expect("open")
+                .action_error
+                .clone()
+        });
+        assert_eq!(reopened, None);
+    }
+
+    /// Hands every search's sink to the test, which answers when it
+    /// likes.
+    #[derive(Default)]
+    struct HeldSearches {
+        sinks: Mutex<Vec<crate::ports::launcher::SearchSink>>,
+    }
+
+    impl LauncherPort for HeldSearches {
+        fn search(&self, _query: String, sink: crate::ports::launcher::SearchSink) -> SearchHandle {
+            self.sinks
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push(sink);
+            SearchHandle::new(|| {})
+        }
+
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+            Ok(PostAction::KeepOpen)
+        }
+
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
+        }
+    }
+
+    #[gpui::test]
+    fn a_late_answer_of_a_superseded_search_is_ignored(cx: &mut TestAppContext) {
+        let port = Arc::new(HeldSearches::default());
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                port.clone(),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+        });
+        let (launcher, cx) = cx.add_window_view(Launcher::new);
+        type_query(&launcher, "a", cx);
+        type_query(&launcher, "ab", cx);
+
+        let answer = |sink: usize, title: &str| {
+            let sinks = port
+                .sinks
+                .lock()
+                .expect("no test thread panics while holding the lock");
+            sinks[sink](SearchMessage::Results {
+                source: "test".into(),
+                entries: vec![entry(0, title, &[])],
+            });
+            sinks[sink](SearchMessage::Done);
+        };
+        // The newer search answers first, then the older one, late.
+        answer(1, "answer to ab");
+        cx.run_until_parked();
+        answer(0, "answer to a");
+        cx.run_until_parked();
+
+        launcher.read_with(cx, |launcher, _| {
+            let titles: Vec<&str> = launcher
+                .results
+                .entries()
+                .iter()
+                .map(|entry| entry.title.as_str())
+                .collect();
+            assert_eq!(titles, ["answer to ab"]);
+            assert!(!launcher.searching);
+        });
+    }
+
+    // ---- control channel ----
+
+    #[gpui::test]
+    fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                backend(Vec::new()),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+            registry::register::<Launcher>(cx);
+        });
+
+        let hidden = cx.update(session::status);
+        assert!((hidden.visible, hidden.focused, hidden.ready) == (false, false, true));
+
+        cx.update(session::show);
+        cx.run_until_parked();
+        let shown = cx.update(session::status);
+        assert!(shown.visible);
+    }
+
+    #[gpui::test]
+    fn the_snapshot_reports_query_results_and_selection(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(
+            backend(entries(&[
+                ("alpha one", &[ActionSlot::Primary]),
+                ("alpha two", &[]),
+            ])),
+            cx,
+        );
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+        window.simulate_keystrokes("down");
+
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "alpha");
+        assert!(!snapshot.searching);
+        let titles: Vec<&str> = snapshot
+            .results
+            .iter()
+            .map(|entry| entry.title.as_str())
+            .collect();
+        assert_eq!(titles, ["alpha one", "alpha two"]);
+        assert_eq!(snapshot.results[0].source, "test");
+        assert_eq!(snapshot.selected_index, Some(1));
+        assert!(snapshot.input_focused);
+        assert!(snapshot.inline_view.is_none() && snapshot.gadget_view.is_none());
+    }
+
+    #[gpui::test]
+    fn a_query_set_through_the_control_channel_runs_its_search(cx: &mut TestAppContext) {
+        let (_window, _fake) = open_launcher(backend(entries(&[("alpha one", &[])])), cx);
+
+        cx.update(|cx| session::set_query("alpha".into(), cx));
+        cx.run_until_parked();
+
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "alpha");
+        assert_eq!(snapshot.results.len(), 1);
+    }
+
+    #[gpui::test]
+    fn without_a_window_a_query_waits_and_the_snapshot_shows_it(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                backend(Vec::new()),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+        });
+
+        cx.update(|cx| session::set_query("waiting".into(), cx));
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "waiting");
+        assert!(!snapshot.content_visible && !snapshot.input_focused);
+        assert!(snapshot.results.is_empty());
+        assert!(!cx.update(|cx| session::status(cx).visible));
+
+        // Dismissing a launcher that is not open drops the waiting query.
+        cx.update(session::dismiss);
+        assert_eq!(cx.update(session::snapshot).query, "");
+    }
+
+    #[gpui::test]
+    fn hide_keeps_the_query_and_dismiss_drops_it(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+
+        cx.update(session::hide);
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        assert_eq!(cx.update(session::snapshot).query, "alpha");
+
+        cx.update(session::show);
+        cx.run_until_parked();
+        cx.update(session::dismiss);
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        assert_eq!(cx.update(session::snapshot).query, "");
+    }
+
     #[gpui::test]
     fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
         // 01KMPJRSRETM2SDVM71YKND2K3: a dismiss that runs for a window
@@ -1132,7 +1648,6 @@ mod tests {
             cx.set_global(LauncherWindow::new(
                 backend(Vec::new()),
                 Arc::new(HeroIconAssets::new()),
-                MascotDirs::from_resources(&MacResources::new()),
                 launcher_session,
                 settings,
             ));
@@ -1180,11 +1695,11 @@ mod tests {
         assert_eq!(
             keys,
             [
-                ("ctrl-a", "search_input::Home"),
-                ("ctrl-e", "search_input::End"),
-                ("ctrl-u", "search_input::DeleteToStart"),
-                ("ctrl-k", "search_input::DeleteToEnd"),
-                ("ctrl-w", "search_input::DeleteWordBackward"),
+                ("ctrl-a", "text::Home"),
+                ("ctrl-e", "text::End"),
+                ("ctrl-u", "text::DeleteToStart"),
+                ("ctrl-k", "text::DeleteToEnd"),
+                ("ctrl-w", "text::DeleteToPreviousWhitespace"),
             ]
             .map(|(key, action)| (key.to_owned(), action.to_owned()))
         );
@@ -1227,5 +1742,83 @@ mod tests {
             launcher.snapshot(false, window, cx).content_visible
         });
         assert!(!hidden);
+    }
+
+    // ---- mascot info overlay ----
+
+    fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
+        let path = mascot::image_path(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            "original",
+            192,
+        );
+        let prepared = crate::models::launcher_session::PreparedMascot {
+            mode: mascot::MascotMode::Center,
+            variant: "original".into(),
+            info: Some(mascot::MascotInfo {
+                alt: alt.into(),
+                character: "original".into(),
+                group: "Core".into(),
+                nsfw: false,
+                occasions: Vec::new(),
+                ground_anchor: None,
+                box_left: None,
+            }),
+            image: mascot::decode(&path, false).expect("the export has the file"),
+            file_size: 192,
+            random: true,
+        };
+        cx.update(|_, cx| {
+            let session = cx.global::<LauncherWindow>().session.clone();
+            session.update(cx, |session, cx| {
+                session.replace_mascot(Some(prepared), cx);
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    fn double_click_on_the_mascot(click_count: usize, cx: &mut VisualTestContext) {
+        // Bottom centre anchored: the image's middle is 96 px above the
+        // feet line, which is 10.1 px below the card's top edge.
+        let position = gpui::point(
+            px(SHADOW_PADDING + CARD_WIDTH / 2.0),
+            px(CARD_TOP_OFFSET + 10.1 - 96.0),
+        );
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position,
+            modifiers: gpui::Modifiers::none(),
+            click_count,
+            first_mouse: false,
+        });
+    }
+
+    #[gpui::test]
+    fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) {
+        use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        show_a_mascot_with_alt("Snappy waves.", cx);
+        let phase = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase())
+        };
+        assert_eq!(phase(&launcher, cx), Phase::Hidden);
+        double_click_on_the_mascot(1, cx);
+        assert_eq!(
+            phase(&launcher, cx),
+            Phase::Hidden,
+            "one click is not enough"
+        );
+        double_click_on_the_mascot(2, cx);
+        assert_eq!(phase(&launcher, cx), Phase::Shown);
+    }
+
+    #[gpui::test]
+    fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
+        use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        show_a_mascot_with_alt("", cx);
+        double_click_on_the_mascot(2, cx);
+        let phase = launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase());
+        assert_eq!(phase, Phase::Hidden);
     }
 }

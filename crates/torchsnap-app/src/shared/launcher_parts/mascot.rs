@@ -2,29 +2,22 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Snappy above the card: which variant to show, where it goes, and its
-//! pixels.
+//! Snappy above the card: the facts the launcher needs about a variant,
+//! where it goes, and its pixels.
 //!
-//! The data comes from the mascot export at run time, found through the
-//! platform's `Resources` (`mascot/derived/` and `mascot/images/` in the
-//! bundle, the React build's directories in a debug checkout). The draw is the React launcher's
-//! (`src/mascot/selection.ts`) without its seasonal layer: only the
-//! all-year pool takes part. Placement follows `src/launcher/placement.ts`.
+//! Which variant to show is decided elsewhere: the draw lives in
+//! `torchsnap_core::mascot` and the launcher's lifecycle in
+//! `windows/launcher/mascot_lifecycle.rs`. Placement follows
+//! `src/launcher/placement.ts`.
 
-use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use error_context::Context as _;
 use gpui::RenderImage;
 use serde::Deserialize;
 use torchsnap_platform::{ResourceName, Resources};
 
-/// Always in the all-year pool, and the one shown with `randomMascots` off.
-pub const ORIGINAL: &str = "original";
-
-/// How many recently shown characters the launcher remembers.
-const RECENT_LIMIT: usize = 20;
+use self::error_context::Context as _;
 
 /// How far the centre mascot's feet reach below the card's top edge.
 const CENTER_FEET_Y: f32 = 10.1;
@@ -69,27 +62,22 @@ pub struct Anchor {
     pub y: f32,
 }
 
+/// The fields of a `mascots.json` entry the launcher reads. The draw's
+/// own view of the same file is `torchsnap_core::mascot::pools`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MascotInfo {
+    /// Shown by the info overlay.
+    #[serde(default)]
+    pub alt: String,
     pub character: String,
     pub group: String,
     pub nsfw: bool,
+    /// Seasonal groups the variant joins besides its own group.
+    #[serde(default)]
+    pub occasions: Vec<String>,
     pub ground_anchor: Option<Anchor>,
     pub box_left: Option<f32>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct GroupInfo {
-    #[serde(default)]
-    seasonal: bool,
-}
-
-/// Every variant of the export plus the all-year pool built from it.
-pub struct MascotCatalog {
-    pub mascots: HashMap<String, MascotInfo>,
-    /// Variants outside seasonal groups, sorted, `original` included.
-    pub all_year: Vec<String>,
 }
 
 /// The two directories of the mascot export.
@@ -107,116 +95,6 @@ impl MascotDirs {
             derived: resources.resolve(ResourceName::MascotDerived)?,
         })
     }
-}
-
-impl MascotCatalog {
-    /// Reads `mascots.json` and `mascot-groups.json` from `derived_dir`.
-    pub fn load(derived_dir: &Path) -> Result<Self, String> {
-        let read = |file: &str| {
-            std::fs::read_to_string(derived_dir.join(file)).context(|| format!("read {file}"))
-        };
-        let mascots: HashMap<String, MascotInfo> =
-            serde_json::from_str(&read("mascots.json")?).context(|| "parse mascots.json".into())?;
-        let groups: HashMap<String, GroupInfo> = serde_json::from_str(&read("mascot-groups.json")?)
-            .context(|| "parse mascot-groups.json".into())?;
-        Ok(Self::from_data(mascots, &groups))
-    }
-
-    fn from_data(
-        mascots: HashMap<String, MascotInfo>,
-        groups: &HashMap<String, GroupInfo>,
-    ) -> Self {
-        let mut all_year: Vec<String> = mascots
-            .iter()
-            .filter(|(_, info)| !groups.get(&info.group).is_some_and(|group| group.seasonal))
-            .map(|(variant, _)| variant.clone())
-            .collect();
-        if !all_year.iter().any(|variant| variant == ORIGINAL) {
-            all_year.push(ORIGINAL.to_owned());
-        }
-        all_year.sort();
-        Self { mascots, all_year }
-    }
-
-    fn character_of<'a>(&'a self, variant: &'a str) -> &'a str {
-        self.mascots
-            .get(variant)
-            .map_or(variant, |info| info.character.as_str())
-    }
-
-    fn is_nsfw(&self, variant: &str) -> bool {
-        self.mascots.get(variant).is_some_and(|info| info.nsfw)
-    }
-}
-
-// =========================================================
-// The draw
-// =========================================================
-
-/// Recently shown characters, newest first.
-#[derive(Debug, Default, Clone)]
-pub struct RecentCharacters(Vec<String>);
-
-impl RecentCharacters {
-    /// Records `character` as just shown: moved to the front, no second
-    /// entry, cut to `RECENT_LIMIT`.
-    pub fn push(&mut self, character: &str) {
-        self.0.retain(|recent| recent != character);
-        self.0.insert(0, character.to_owned());
-        self.0.truncate(RECENT_LIMIT);
-    }
-}
-
-/// Picks a character uniformly, leaving out the most recently shown ones,
-/// then one of its variants. `random` returns values in `[0, 1)`.
-pub fn draw(
-    catalog: &MascotCatalog,
-    allow_nsfw: bool,
-    recent: &RecentCharacters,
-    mut random: impl FnMut() -> f64,
-) -> String {
-    // Characters with their eligible variants, both sorted, so one random
-    // number maps to one result.
-    let mut characters: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for variant in &catalog.all_year {
-        if catalog.is_nsfw(variant) && !allow_nsfw {
-            continue;
-        }
-        characters
-            .entry(catalog.character_of(variant))
-            .or_default()
-            .push(variant);
-    }
-
-    // Fewer than half the pool is left out: a pool of 3 drops the last one
-    // shown, a pool of 1 or 2 drops none.
-    let cap = characters.len().saturating_sub(1) / 2;
-    let excluded: Vec<&str> = recent
-        .0
-        .iter()
-        .filter(|character| characters.contains_key(character.as_str()))
-        .take(cap)
-        .map(String::as_str)
-        .collect();
-    let eligible: Vec<&str> = characters
-        .keys()
-        .copied()
-        .filter(|character| !excluded.contains(character))
-        .collect();
-
-    let Some(character) = pick(&eligible, random()) else {
-        return ORIGINAL.to_owned();
-    };
-    let variant = pick(&characters[character], random()).unwrap_or(ORIGINAL);
-    variant.to_owned()
-}
-
-fn pick<'a>(items: &[&'a str], random: f64) -> Option<&'a str> {
-    if items.is_empty() {
-        return None;
-    }
-    let index = ((random * items.len() as f64) as usize).min(items.len() - 1);
-    Some(items[index])
 }
 
 // =========================================================
@@ -282,6 +160,7 @@ pub fn file_size_for(size: f32, scale: f32) -> u32 {
         .unwrap_or(FILE_SIZES[FILE_SIZES.len() - 1])
 }
 
+/// The file of `variant` at `file_size` in the export's image directory.
 pub fn image_path(images_dir: &Path, variant: &str, file_size: u32) -> PathBuf {
     images_dir.join(format!("snappy-{variant}-{file_size}.webp"))
 }
@@ -320,114 +199,14 @@ mod tests {
 
     fn info(character: &str, group: &str, nsfw: bool) -> MascotInfo {
         MascotInfo {
+            alt: String::new(),
+            occasions: Vec::new(),
             character: character.into(),
             group: group.into(),
             nsfw,
             ground_anchor: Some(Anchor { x: 0.5, y: 0.9 }),
             box_left: Some(0.1),
         }
-    }
-
-    fn catalog(entries: &[(&str, MascotInfo)]) -> MascotCatalog {
-        let groups = HashMap::from([
-            ("Christmas".to_owned(), GroupInfo { seasonal: true }),
-            ("Heroes".to_owned(), GroupInfo { seasonal: false }),
-        ]);
-        MascotCatalog::from_data(
-            entries
-                .iter()
-                .map(|(name, info)| ((*name).to_owned(), info.clone()))
-                .collect(),
-            &groups,
-        )
-    }
-
-    #[test]
-    fn the_all_year_pool_leaves_out_seasonal_groups_and_keeps_original() {
-        let catalog = catalog(&[
-            ("claw", info("claw", "Heroes", false)),
-            ("tree", info("tree", "Christmas", false)),
-            ("stray", info("stray", "UnknownGroup", false)),
-        ]);
-        assert_eq!(catalog.all_year, ["claw", "original", "stray"]);
-    }
-
-    #[test]
-    fn nsfw_variants_are_skipped_when_not_allowed() {
-        let catalog = catalog(&[
-            ("claw", info("claw", "Heroes", false)),
-            ("claw-nsfw", info("claw", "Heroes", true)),
-        ]);
-        for step in 0..10 {
-            let random = f64::from(step) / 10.0;
-            let variant = draw(&catalog, false, &RecentCharacters::default(), || random);
-            assert_ne!(variant, "claw-nsfw");
-        }
-        // The last variant of `claw` is the NSFW one when it is allowed.
-        let variant = draw(&catalog, true, &RecentCharacters::default(), || 0.0);
-        assert_eq!(variant, "claw");
-        let mut randoms = [0.0, 0.99].into_iter();
-        let variant = draw(&catalog, true, &RecentCharacters::default(), || {
-            randoms.next().expect("two draws")
-        });
-        assert_eq!(variant, "claw-nsfw");
-    }
-
-    #[test]
-    fn character_first_then_variant() {
-        // `claw` has three variants, `original` one: picking the character
-        // first gives each character half the draws.
-        let catalog = catalog(&[
-            ("claw", info("claw", "Heroes", false)),
-            ("claw-b", info("claw", "Heroes", false)),
-            ("claw-c", info("claw", "Heroes", false)),
-        ]);
-        let mut randoms = [0.6, 0.0].into_iter();
-        let variant = draw(&catalog, true, &RecentCharacters::default(), || {
-            randoms.next().expect("two draws")
-        });
-        assert_eq!(variant, ORIGINAL);
-    }
-
-    #[test]
-    fn recent_characters_are_left_out_below_half_the_pool() {
-        let catalog = catalog(&[
-            ("a", info("a", "Heroes", false)),
-            ("b", info("b", "Heroes", false)),
-            ("c", info("c", "Heroes", false)),
-            ("d", info("d", "Heroes", false)),
-        ]);
-        // Five characters (with `original`): at most two are left out.
-        let mut recent = RecentCharacters::default();
-        for character in ["original", "d", "c", "b", "a"] {
-            recent.push(character);
-        }
-        let mut seen = std::collections::BTreeSet::new();
-        for step in 0..30 {
-            let random = f64::from(step) / 30.0;
-            seen.insert(draw(&catalog, true, &recent, || random));
-        }
-        assert_eq!(seen.into_iter().collect::<Vec<_>>(), ["c", "d", "original"]);
-    }
-
-    #[test]
-    fn a_pool_of_two_excludes_nothing() {
-        let catalog = catalog(&[("a", info("a", "Heroes", false))]);
-        let mut recent = RecentCharacters::default();
-        recent.push("a");
-        assert_eq!(draw(&catalog, true, &recent, || 0.0), "a");
-    }
-
-    #[test]
-    fn recent_list_moves_to_front_and_is_capped() {
-        let mut recent = RecentCharacters::default();
-        for index in 0..25 {
-            recent.push(&format!("c{index}"));
-        }
-        recent.push("c10");
-        assert_eq!(recent.0.len(), RECENT_LIMIT);
-        assert_eq!(recent.0[0], "c10");
-        assert_eq!(recent.0.iter().filter(|c| *c == "c10").count(), 1);
     }
 
     // Expected values from `src/launcher/placement.test.ts` style maths:
@@ -490,13 +269,30 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_export_loads() {
-        let resources = torchsnap_platform::macos::resources::MacResources::new();
-        let dirs = MascotDirs::from_resources(&resources).expect("the checkout has the export");
-        let catalog = MascotCatalog::load(&dirs.derived).expect("the export parses");
-        assert!(catalog.all_year.len() > 100);
-        let variant = draw(&catalog, true, &RecentCharacters::default(), || 0.5);
-        assert!(image_path(&dirs.images, &variant, 384).exists());
+    fn a_mirrored_decode_is_the_plain_decode_flipped_left_to_right() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot");
+        let path = image_path(&dir, "original", 96);
+        let plain = decode(&path, false).expect("the export has the file");
+        let mirrored = decode(&path, true).expect("the export has the file");
+        let size = plain.size(0);
+        let (width, height) = (size.width.0 as usize, size.height.0 as usize);
+        let (plain, mirrored) = (
+            plain.as_bytes(0).expect("one frame"),
+            mirrored.as_bytes(0).expect("one frame"),
+        );
+        assert_eq!(plain.len(), width * height * 4);
+        for row in 0..height {
+            for column in 0..width {
+                let a = (row * width + column) * 4;
+                let b = (row * width + (width - 1 - column)) * 4;
+                assert_eq!(
+                    plain[a..a + 4],
+                    mirrored[b..b + 4],
+                    "row {row} column {column}"
+                );
+            }
+        }
+        assert_ne!(plain, mirrored, "the figure is not symmetric");
     }
 
     #[test]
@@ -511,27 +307,6 @@ mod tests {
         let dirs = MascotDirs::from_resources(&fake).expect("both directories exist");
         assert_eq!(dirs.images, tmp.path().join("mascot/images"));
         assert_eq!(dirs.derived, tmp.path().join("mascot/derived"));
-    }
-
-    #[test]
-    fn the_catalog_reads_its_files_from_the_derived_dir() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        assert!(
-            MascotCatalog::load(tmp.path()).is_err(),
-            "no files, no catalog"
-        );
-        std::fs::write(
-            tmp.path().join("mascots.json"),
-            r#"{"original": {"character": "snappy", "group": "Heroes", "nsfw": false}}"#,
-        )
-        .expect("write mascots");
-        std::fs::write(
-            tmp.path().join("mascot-groups.json"),
-            r#"{"Heroes": {"seasonal": false}}"#,
-        )
-        .expect("write groups");
-        let catalog = MascotCatalog::load(tmp.path()).expect("both files parse");
-        assert_eq!(catalog.all_year, ["original"]);
     }
 
     #[test]

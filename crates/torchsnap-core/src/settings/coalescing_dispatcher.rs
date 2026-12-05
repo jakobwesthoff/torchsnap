@@ -123,10 +123,10 @@ impl<K: PartialEq> CoalescingDispatcher<K> {
     /// then checks again for items that arrived during processing.
     /// This repeats until the queue is empty.
     ///
-    /// A panicking callback is not caught: `draining` stays set,
-    /// every later dispatch returns at once, and the gadget gets no
-    /// further changes. Isolating gadget panics is todo
-    /// 01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md.
+    /// A panicking callback is not caught here: `draining` stays set
+    /// and every later dispatch returns at once. A callback that runs
+    /// foreign code catches its own panics, as `GadgetSlot::submit`
+    /// does.
     pub fn dispatch(&self, callback: impl Fn(&K, &Value)) {
         {
             let mut queue = self.lock_queue();
@@ -522,10 +522,9 @@ mod tests {
     // =====================================================
     // Panics
     //
-    // A panicking callback is not isolated here (todo
-    // 01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md);
-    // the dispatcher must only not make it worse than a dead
-    // dispatcher for that gadget.
+    // A panicking callback is not isolated here; callbacks that run
+    // foreign code catch their own panics. The dispatcher must only
+    // not make it worse than a dead dispatcher for that gadget.
     // =====================================================
 
     #[test]

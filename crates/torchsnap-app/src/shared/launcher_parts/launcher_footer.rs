@@ -10,6 +10,7 @@ use gpui::{App, Div, SharedString, Window, div, prelude::*, px, svg};
 
 use super::KeyBindingPill;
 use crate::shared::launcher_parts::slots::{FooterState, Hint};
+use torchsnap_ui::overlay::tooltip::Tooltip;
 use torchsnap_ui::theme::{self, Palette};
 
 #[derive(IntoElement)]
@@ -110,7 +111,17 @@ fn error_footer(message: SharedString, palette: &Palette) -> Div {
                 .flex_none()
                 .text_color(palette.error),
         )
-        .child(div().flex_1().min_w_0().truncate().child(message))
+        // The line is cut to one row, so the tooltip carries the whole
+        // message.
+        .child(
+            div()
+                .id("footer-error")
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .tooltip(Tooltip::text(message.clone()))
+                .child(message),
+        )
 }
 
 #[cfg(test)]
@@ -143,6 +154,20 @@ mod tests {
             LauncherFooter::hints(state.clone()).into_any_element()
         });
         assert_eq!(height, LauncherFooter::HEIGHT);
+    }
+
+    #[gpui::test]
+    fn the_error_line_shows_its_full_text_as_a_tooltip_on_hover(cx: &mut TestAppContext) {
+        let (bounds, cx) = torchsnap_ui::test_support::probe(cx, || {
+            LauncherFooter::error("Safari failed: no such file or directory").into_any_element()
+        });
+        assert!(cx.debug_bounds("tooltip").is_none());
+
+        cx.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip").is_some(), "no tooltip on hover");
     }
 
     #[gpui::test]

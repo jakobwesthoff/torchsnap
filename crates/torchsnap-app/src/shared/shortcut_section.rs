@@ -63,9 +63,6 @@ pub struct ShortcutSection {
     recorder: Entity<ShortcutRecorder>,
     settings: Entity<SettingsModel>,
     shortcuts: Entity<ShortcutsModel>,
-    /// Set by our own write, cleared when the next one starts: a save
-    /// failure that follows it is ours to show.
-    awaiting_save: bool,
     save_error: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
@@ -99,7 +96,7 @@ impl ShortcutSection {
                 }
             }),
             cx.subscribe(&settings, |this, _, event: &SettingsSaveFailed, cx| {
-                if this.awaiting_save {
+                if event.keys.contains(&this.settings_key) {
                     this.save_error = Some(event.error.message.clone().into());
                     cx.notify();
                 }
@@ -114,7 +111,6 @@ impl ShortcutSection {
             recorder,
             settings,
             shortcuts,
-            awaiting_save: false,
             save_error: None,
             _subscriptions,
         }
@@ -135,13 +131,13 @@ impl ShortcutSection {
             .map(problem_sentence)
     }
 
-    /// Why the last save of a recorded combo failed, until the next one.
+    /// Why the last save that carried this row's combo failed, until the
+    /// next recording.
     pub fn save_error(&self) -> Option<&str> {
         self.save_error.as_deref()
     }
 
     fn write(&mut self, combo: String, cx: &mut Context<Self>) {
-        self.awaiting_save = true;
         self.save_error = None;
         self.settings.update(cx, |settings, cx| {
             settings.set_raw(&self.settings_key, Value::String(combo), cx);
@@ -255,6 +251,7 @@ mod tests {
 
     struct Rig {
         section: Entity<ShortcutSection>,
+        settings_model: Entity<SettingsModel>,
         settings: Arc<FakeSettings>,
         shortcuts: Arc<FakeShortcuts>,
         keys: Rc<FakeKeys>,
@@ -275,6 +272,7 @@ mod tests {
             )
         });
         let source = keys.clone();
+        let for_section = settings_entity.clone();
         let (section, window) = cx.add_window_view(move |window, cx| {
             ShortcutSection::new(
                 ShortcutSpec {
@@ -283,7 +281,7 @@ mod tests {
                     settings_key: KEY.to_owned(),
                 },
                 source,
-                settings_entity,
+                for_section,
                 shortcuts_entity,
                 window,
                 cx,
@@ -293,6 +291,7 @@ mod tests {
         (
             Rig {
                 section,
+                settings_model: settings_entity,
                 settings,
                 shortcuts,
                 keys,
@@ -435,6 +434,24 @@ mod tests {
         rig.record(cx);
         cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
         assert!(cx.debug_bounds("clip-save-error-slot").is_none());
+    }
+
+    #[gpui::test]
+    fn a_failed_save_of_another_key_shows_nothing_on_the_row(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(&[(KEY, json!("Control+Space"))], &[], cx);
+        rig.settings.fail_saves();
+        rig.settings_model.update(cx, |settings, cx| {
+            settings.set_raw("mascotMode", json!("off"), cx);
+        });
+        Rig::settle(cx);
+        cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
+    }
+
+    #[gpui::test]
+    fn a_missing_shortcut_shows_its_note_and_no_blank_cap(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(&[], &[(KEY, ShortcutProblem::Missing)], cx);
+        assert!(rig.caps(cx).is_empty());
+        assert!(cx.debug_bounds("clip-problem-slot").is_some());
     }
 
     #[gpui::test]
