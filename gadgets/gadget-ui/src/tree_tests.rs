@@ -272,23 +272,48 @@ fn value_content_is_a_medium_gap_stack_of_display_and_caption() {
 }
 
 #[test]
-fn error_content_has_the_value_shape_with_a_danger_message() {
+fn error_content_reads_as_a_sentence_behind_a_danger_icon_over_its_caption() {
     let node = ui::content::error("Cannot divide by zero", "1/0");
     let Kind::Stack(stack) = kind_of(&node) else {
         panic!("expected a stack");
     };
-    let Kind::Text(message) = kind_of(&stack.children[0]) else {
+    assert_eq!(stack.axis, Axis::Vertical);
+    let [line, caption] = stack.children.as_slice() else {
+        panic!("expected the message line and the caption");
+    };
+    let Kind::Stack(line) = kind_of(line) else {
+        panic!("expected the message line as a stack");
+    };
+    assert_eq!(line.axis, Axis::Horizontal);
+    let [icon, message] = line.children.as_slice() else {
+        panic!("expected an icon and the message");
+    };
+    let Kind::Icon(icon) = kind_of(icon) else {
+        panic!("expected an icon");
+    };
+    assert_eq!(icon.icon, Icon::HeroIcon("exclamation-circle".into()));
+    assert_eq!(icon.tone, Tone::Danger);
+    assert_eq!(icon.size, IconSize::Small);
+    let Kind::Text(message) = kind_of(message) else {
         panic!("expected text");
     };
-    assert_eq!(message.tone, Tone::Danger);
     assert_eq!(message.content, "Cannot divide by zero");
+    assert_eq!(message.style, TextStyle::Body);
+    assert_eq!(message.tone, Tone::Normal);
+    let Kind::Text(caption) = kind_of(caption) else {
+        panic!("expected text");
+    };
+    assert_eq!(caption.content, "1/0");
+    assert_eq!(caption.style, TextStyle::Caption);
+    assert_eq!(caption.tone, Tone::Muted);
 }
 
 #[test]
-fn value_and_error_content_are_84_points() {
+fn value_content_is_84_points_and_error_content_64() {
     use crate::ui::layout;
     assert_eq!(layout::frame_height(&ui::content::value("4", "2+2")), 84.0);
-    assert_eq!(layout::frame_height(&ui::content::error("No", "1/0")), 84.0);
+    // A body line, a small gap and a caption, inside the frame's padding.
+    assert_eq!(layout::frame_height(&ui::content::error("No", "1/0")), 64.0);
 }
 
 #[test]

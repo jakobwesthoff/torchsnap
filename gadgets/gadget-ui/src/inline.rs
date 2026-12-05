@@ -124,8 +124,9 @@ pub struct ScoredInline<M> {
 
 /// Ready-made content for the common answers.
 pub mod content {
-    use crate::build::{text, vstack};
-    use crate::node::{Content, Gap};
+    use crate::Icon;
+    use crate::build::{hstack, icon, text, vstack};
+    use crate::node::{Align, Content, Gap};
 
     /// A value in display size with a muted caption below it, such as
     /// `4` over `2+2`.
@@ -137,11 +138,25 @@ pub mod content {
             .into()
     }
 
-    /// The shape of [`value`] with the message in the danger tone.
+    /// A message that something went wrong, with a muted caption below it
+    /// that names what was asked, such as a calculator's "Cannot divide by
+    /// zero" over `1/0`. The message is a sentence in body text, which
+    /// wraps at the frame's width; an icon in the danger tone marks it,
+    /// since red text would be hard to read in the dark theme.
     pub fn error(message: impl Into<String>, caption: impl Into<String>) -> Content {
         vstack()
-            .gap(Gap::Medium)
-            .child(text(message).display().danger())
+            .gap(Gap::Small)
+            .child(
+                hstack()
+                    .gap(Gap::Medium)
+                    .align(Align::Center)
+                    .child(
+                        icon(Icon::HeroIcon("exclamation-circle".into()))
+                            .small()
+                            .danger(),
+                    )
+                    .child(text(message)),
+            )
             .child(text(caption).caption().muted())
             .into()
     }
