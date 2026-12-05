@@ -586,7 +586,8 @@ fn a_gadget_without_an_icon_file_stays_without_a_picture(cx: &mut TestAppContext
 
 use std::time::Duration;
 
-use torchsnap_core::runtime::{DecodeSource, HUNG_AFTER, IMAGE_DECODE_THREAD, MAX_PENDING};
+use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER, MAX_PENDING};
+use torchsnap_core::runtime::IMAGE_DECODE_THREAD;
 
 use crate::bridge::call::PrivatePool;
 use crate::test_support::gate::{Gate, HANDOVER_LIMIT};

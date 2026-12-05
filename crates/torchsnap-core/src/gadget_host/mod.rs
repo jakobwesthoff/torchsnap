@@ -554,7 +554,7 @@ impl GadgetSlot {
             Arc::clone(&problems),
             console.for_gadget(gadget.id()),
         );
-        crate::runtime::ImagePool::shared().watch_gadget(host_notes.clone());
+        crate::image_pool::ImagePool::shared().watch_gadget(host_notes.clone());
         gadget.set_host_notes(host_notes);
         gadget.set_crash_hook(crash_hook(
             gadget.id().to_string(),

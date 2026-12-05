@@ -252,7 +252,7 @@ fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
 
 #[test]
 fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
-    use crate::runtime::{DecodeSource, ImagePool, PoolRefused};
+    use crate::image_pool::{DecodeSource, ImagePool, PoolRefused};
     let gadget = TestGadget::new();
     let pool = ImagePool::shared();
     let source = DecodeSource::Gadget(gadget.id().to_owned());

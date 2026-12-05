@@ -20,7 +20,7 @@ use image::ImageReader;
 
 use super::favicon_url::HOST_FAVICON_EXTENSIONS;
 use crate::icons;
-use crate::runtime::{DecodeSource, ImageDecodeError, ImagePool};
+use crate::image_pool::{DecodeSource, ImageDecodeError, ImagePool};
 use crate::storage::{FileStorage, StorageKey};
 
 /// File extension used for raster favicons converted to WebP.
@@ -100,7 +100,7 @@ pub struct FaviconStore {
 type Waiter = std::sync::Arc<
     dyn Fn(
             &std::sync::mpsc::Receiver<Option<Vec<u8>>>,
-            &crate::runtime::JobProbe,
+            &crate::image_pool::JobProbe,
         ) -> Result<Option<Vec<u8>>, std::sync::mpsc::RecvTimeoutError>
         + Send
         + Sync,

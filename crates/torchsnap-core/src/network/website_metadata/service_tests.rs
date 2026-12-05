@@ -537,7 +537,7 @@ async fn a_cached_favicon_tells_the_store_its_website() {
         .to_owned();
     assert_eq!(
         restarted.favicon_store().website_of(key),
-        Some(crate::runtime::DecodeSource::Website(host))
+        Some(crate::image_pool::DecodeSource::Website(host))
     );
 }
 
@@ -702,17 +702,17 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
 
 /// Both threads of a pool of the test's own, held until the gates drop.
 struct HeldPool {
-    pool: &'static crate::runtime::ImagePool,
+    pool: &'static crate::image_pool::ImagePool,
     /// Whether the pool is still held, for the waiter of the favicon store.
     still_held: Arc<std::sync::atomic::AtomicBool>,
     gates: Vec<std::sync::mpsc::Sender<()>>,
-    jobs: Vec<crate::runtime::PoolJob<()>>,
+    jobs: Vec<crate::image_pool::PoolJob<()>>,
 }
 
 impl HeldPool {
     fn new() -> Self {
-        let pool: &'static crate::runtime::ImagePool = Box::leak(Box::new(
-            crate::runtime::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
+        let pool: &'static crate::image_pool::ImagePool = Box::leak(Box::new(
+            crate::image_pool::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
         ));
         let (entered, entered_at) = std::sync::mpsc::channel::<()>();
         let mut gates = Vec::new();
@@ -992,8 +992,8 @@ async fn a_fallback_search_stops_at_a_candidate_that_hangs_the_decoder() {
     let entered = std::sync::Mutex::new(entered);
     let entered_at = std::sync::Mutex::new(entered_at);
     let counted = Arc::clone(&calls);
-    let pool: &'static crate::runtime::ImagePool = Box::leak(Box::new(
-        crate::runtime::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
+    let pool: &'static crate::image_pool::ImagePool = Box::leak(Box::new(
+        crate::image_pool::ImagePool::new(2).with_start_grace(std::time::Duration::ZERO),
     ));
     let env = new_test_env_with_store(move |dir| {
         super::favicon_store::FaviconStore::with_decode_pool(

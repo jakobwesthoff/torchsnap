@@ -117,7 +117,7 @@ pub(super) fn apply_enabled_setting(
             problems.clear(gadget.id());
             // The pool first, so a note it brings up to date after the
             // start finds no hung decode in the gadget's places.
-            crate::runtime::ImagePool::shared().gadget_started(gadget.id());
+            crate::image_pool::ImagePool::shared().gadget_started(gadget.id());
             problems.clear_host_notes_on_start(gadget.id());
             start_gadget(gadget, active, running, failures);
         }

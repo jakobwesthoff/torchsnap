@@ -22,8 +22,8 @@ fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
 
 #[test]
 fn the_favicons_of_one_website_decode_in_that_websites_share() {
+    use torchsnap_core::image_pool::DecodeSource;
     use torchsnap_core::network::website_metadata::favicon_url::host_favicon_url;
-    use torchsnap_core::runtime::DecodeSource;
     use torchsnap_core::storage::StorageKey;
     let fixture = fixture(&[]);
     for url in [
@@ -43,8 +43,8 @@ fn the_favicons_of_one_website_decode_in_that_websites_share() {
 
 #[test]
 fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
+    use torchsnap_core::image_pool::DecodeSource;
     use torchsnap_core::network::website_metadata::favicon_url::host_favicon_url;
-    use torchsnap_core::runtime::DecodeSource;
     use torchsnap_core::storage::StorageKey;
     let fixture = fixture(&[]);
     let key = StorageKey::new("https://unseen.example/i.svg").to_string();
@@ -1882,11 +1882,11 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
 
     assert_eq!(
         launcher.decode_source("views", &asset(&host_favicon_url(&key, "svg"))),
-        runtime::DecodeSource::Website("cdn.example.com".to_owned())
+        image_pool::DecodeSource::Website("cdn.example.com".to_owned())
     );
     assert_eq!(
         launcher.decode_source("views", &EntryIcon::Emoji("x".into())),
-        runtime::DecodeSource::Gadget("views".to_owned())
+        image_pool::DecodeSource::Gadget("views".to_owned())
     );
 }
 

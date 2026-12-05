@@ -13,7 +13,7 @@ use std::future::Future;
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
-use torchsnap_core::runtime::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
+use torchsnap_core::image_pool::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
 
 use super::main_thread::BridgeError;
 

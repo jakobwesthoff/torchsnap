@@ -400,7 +400,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-use crate::runtime::MAX_PENDING;
+use crate::image_pool::MAX_PENDING;
 
 /// The longest a held pool job waits when nobody opens its gate.
 const GATE_LIMIT: Duration = Duration::from_secs(30);

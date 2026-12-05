@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use gpui::{App, ImageFormat, RenderImage, Task};
 use torchsnap_core::error::{Chain, SharedError};
-use torchsnap_core::runtime::DecodeSource;
+use torchsnap_core::image_pool::DecodeSource;
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;

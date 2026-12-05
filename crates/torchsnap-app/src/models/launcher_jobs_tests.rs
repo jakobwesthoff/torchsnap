@@ -6,9 +6,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::TestAppContext;
-use torchsnap_core::runtime::{
-    DEFAULT_RUNTIME_THREAD, DecodeSource, HUNG_AFTER, IMAGE_DECODE_THREAD,
-};
+use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER};
+use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
 
 use super::*;
 use crate::bridge::call::PrivatePool;
@@ -304,8 +303,8 @@ fn icon(path: &str) -> EntryIcon {
 
 /// Holds the threads of `pool` and the room it has left, so that no
 /// further job gets a thread.
-fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_core::runtime::PoolJob<()>> {
-    (0..torchsnap_core::runtime::MAX_PENDING)
+fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_core::image_pool::PoolJob<()>> {
+    (0..torchsnap_core::image_pool::MAX_PENDING)
         .map(|_| {
             let gate = gate.clone();
             pool.pool()

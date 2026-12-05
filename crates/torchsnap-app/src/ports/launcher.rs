@@ -16,7 +16,7 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
 
 use crate::views::activation::UserActivation;
-use torchsnap_core::runtime::DecodeSource;
+use torchsnap_core::image_pool::DecodeSource;
 
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
 /// the key that runs an action.

@@ -139,7 +139,7 @@ async fn a_full_image_pool_answers_pool_full_at_once(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let (hold, _arrivals) = Gate::new();
-    let held: Vec<_> = (0..torchsnap_core::runtime::MAX_PENDING)
+    let held: Vec<_> = (0..torchsnap_core::image_pool::MAX_PENDING)
         .map(|_| {
             let hold = hold.clone();
             private

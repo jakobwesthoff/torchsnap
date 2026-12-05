@@ -19,7 +19,7 @@ use super::*;
 use crate::gadgets::clipboard::formats::CapturedFormat;
 use crate::gadgets::clipboard::preview::{Deadline, Decode, Previews, read_preview};
 use crate::gadgets::clipboard::schema::PLUGIN_ID;
-use crate::runtime::{DecodeSource, ImagePool};
+use crate::image_pool::{DecodeSource, ImagePool};
 use crate::storage::SqlValue;
 use crate::views::{ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent};
 
@@ -920,7 +920,7 @@ fn an_image_the_pool_refuses_has_no_preview_at_once() {
     // One running job and a full queue in the clipboard's share.
     let (release, held) = mpsc::channel::<()>();
     let held = Arc::new(StdMutex::new(held));
-    let jobs: Vec<_> = (0..=crate::runtime::MAX_WAITING_PER_SOURCE)
+    let jobs: Vec<_> = (0..=crate::image_pool::MAX_WAITING_PER_SOURCE)
         .map(|_| {
             let held = Arc::clone(&held);
             rig.pool

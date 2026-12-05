@@ -18,7 +18,7 @@ use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
-use torchsnap_core::runtime::DecodeSource;
+use torchsnap_core::image_pool::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;

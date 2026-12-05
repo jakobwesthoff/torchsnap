@@ -30,7 +30,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use torchsnap_gadget_ui::limits::IMAGE_BYTES;
 
-use crate::runtime::{DecodeSource, ImagePool, PoolJob};
+use crate::image_pool::{DecodeSource, ImagePool, PoolJob};
 
 use super::schema::PLUGIN_ID;
 
@@ -161,7 +161,7 @@ impl Previews {
         Self {
             pool: ImagePool::shared(),
             decode: Arc::new(read_preview),
-            deadline: Arc::new(|| Box::pin(tokio::time::sleep(crate::runtime::HUNG_AFTER))),
+            deadline: Arc::new(|| Box::pin(tokio::time::sleep(crate::image_pool::HUNG_AFTER))),
         }
     }
 

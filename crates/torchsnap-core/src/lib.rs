@@ -30,6 +30,7 @@ pub mod gadget_status;
 pub mod gadgets;
 pub mod host;
 pub mod icons;
+pub mod image_pool;
 pub(crate) mod inline_pool;
 #[cfg(test)]
 mod log_capture;

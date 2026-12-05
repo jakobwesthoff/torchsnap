@@ -158,7 +158,7 @@ impl LauncherPort for CorePort {
         &self,
         owner: &str,
         icon: &EntryIcon,
-    ) -> torchsnap_core::runtime::DecodeSource {
+    ) -> torchsnap_core::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
     }
 

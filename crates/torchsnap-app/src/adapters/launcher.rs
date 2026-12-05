@@ -22,9 +22,9 @@ use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
 use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
-use torchsnap_core::runtime;
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
+use torchsnap_core::{image_pool, runtime};
 
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
 
@@ -147,9 +147,9 @@ impl LauncherPort for CoreLauncher {
         matches!(icon, EntryIcon::AssetIcon(path) if is_below(path, self.icon_cache.root()))
     }
 
-    fn decode_source(&self, owner: &str, icon: &EntryIcon) -> runtime::DecodeSource {
+    fn decode_source(&self, owner: &str, icon: &EntryIcon) -> image_pool::DecodeSource {
         favicon_source(icon, &self.favicons)
-            .unwrap_or_else(|| runtime::DecodeSource::Gadget(owner.to_owned()))
+            .unwrap_or_else(|| image_pool::DecodeSource::Gadget(owner.to_owned()))
     }
 
     fn route(&self, query: &str) -> Route {
@@ -263,14 +263,14 @@ impl LauncherPort for CoreLauncher {
 /// favicons it serves and whichever gadget shows them. A favicon the store
 /// has not learned in this process takes the share of its stored file.
 /// `None` for any other icon.
-fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<runtime::DecodeSource> {
+fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<image_pool::DecodeSource> {
     let EntryIcon::AssetIcon(path) = icon else {
         return None;
     };
     let path = path.to_str()?;
     let stored = path.strip_prefix(HOST_FAVICON_SCHEME)?;
     let website = parse_host_favicon_url(path).and_then(|(key, _)| favicons.website_of(key));
-    Some(website.unwrap_or_else(|| runtime::DecodeSource::Website(stored.to_owned())))
+    Some(website.unwrap_or_else(|| image_pool::DecodeSource::Website(stored.to_owned())))
 }
 
 /// Whether `path` names something below `root`, judged by its components
