@@ -140,8 +140,27 @@ class InstallTest(unittest.TestCase):
     def test_install_makes_the_assets_and_fetches_both_workspaces(self):
         self.assertRegex(self.source, r"(?m)^install: assets install-crates install-cargo-about$")
         body = recipe_body(self.source, "install-crates")
-        self.assertIn("cargo fetch --manifest-path Cargo.toml", body)
-        self.assertIn("cargo fetch --manifest-path gadgets/Cargo.toml", body)
+        self.assertIn("cargo fetch --locked --manifest-path Cargo.toml", body)
+        self.assertIn("cargo fetch --locked --manifest-path gadgets/Cargo.toml", body)
+
+
+    def test_install_crates_fetches_with_the_lock_so_drift_fails_the_setup(self):
+        # A `Cargo.toml` change committed without its `Cargo.lock` change
+        # must fail `just install`, in CI and locally, instead of cargo
+        # rewriting the lock on the runner. A stub `cargo` records its
+        # arguments; the real one would need the network.
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "calls.log"
+            stub = pathlib.Path(directory) / "cargo"
+            stub.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n')
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}"}
+            subprocess.run(["just", "install-crates"], cwd=REPO, env=env, check=True, capture_output=True)
+            calls = log.read_text().splitlines()
+        self.assertEqual(calls, ["fetch --locked --manifest-path Cargo.toml",
+                                 "fetch --locked --manifest-path gadgets/Cargo.toml"])
 
 
 class DoctorTest(unittest.TestCase):

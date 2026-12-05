@@ -15,5 +15,5 @@ install: assets install-crates install-cargo-about
 
 # Fetch Rust dependencies for the root and gadgets/ workspaces
 install-crates:
-    cargo fetch --manifest-path Cargo.toml
-    cargo fetch --manifest-path gadgets/Cargo.toml
+    cargo fetch --locked --manifest-path Cargo.toml
+    cargo fetch --locked --manifest-path gadgets/Cargo.toml
