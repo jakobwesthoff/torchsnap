@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the GPUI release recipes of just/release.just. The recipes run
+# Tests for the release recipes of just/release.just. The recipes run
 # for real, with `just`, in a scratch git repository: its Justfile imports
 # a copy of release.just and stubs the recipes the release calls
 # (`fullcycle`, `bundle`, `sign-bundle`, `notarize-app`), the tools of
@@ -23,12 +23,9 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RELEASE_JUST = REPO / "just/release.just"
 
-# The removal package deletes the Tauri recipes and renames the GPUI ones
-# by dropping `-gpui`; this is the one place the tests name them.
-BUILD = "release-build-gpui"
-PUBLISH = "release-publish-gpui"
-TAURI_BUILD = "release-build"
-TAURI_PUBLISH = "release-publish"
+BUILD = "release-build"
+PUBLISH = "release-publish"
+CHECK_VERSION = "release-check-version"
 
 VERSION = "0.17.0"
 IDENTITY = "Developer ID Application: Example (TEAM123456)"
@@ -318,7 +315,7 @@ class ReleaseCase(unittest.TestCase):
 
 
 # =========================================================
-# release-build-gpui
+# release-build
 # =========================================================
 
 
@@ -328,7 +325,7 @@ class BuildHappyPathTest(ReleaseCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for name in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json"):
             self.assertTrue((self.dist / name).is_file(), name)
-        self.assertIn(f"just release-publish-gpui {VERSION}", result.stdout)
+        self.assertIn(f"just release-publish {VERSION}", result.stdout)
 
     def test_the_steps_run_in_the_documented_order(self):
         self.build()
@@ -609,7 +606,48 @@ class BuildFailureTest(ReleaseCase):
 
 
 # =========================================================
-# release-publish-gpui
+# release-check-version on the real tree
+# =========================================================
+
+
+def crate_version():
+    text = (REPO / "crates/torchsnap-app/Cargo.toml").read_text()
+    return re.search(r'(?m)^version = "([^"]+)"$', text).group(1)
+
+
+class VersionCheckOnTheTreeTest(unittest.TestCase):
+    """The recipe runs against this checkout with its real `cargo metadata`."""
+
+    def check(self, version):
+        if not shutil.which("just"):
+            self.skipTest("needs just")
+        return subprocess.run(
+            ["just", CHECK_VERSION, version], cwd=REPO, capture_output=True, text=True,
+        )
+
+    def test_the_version_of_the_app_crate_passes(self):
+        result = self.check(crate_version())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_planted_mismatch_fails_and_names_the_carrier(self):
+        result = self.check("99.0.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("crates/torchsnap-app/Cargo.toml has version", result.stderr)
+
+    def test_the_lockfile_entry_of_the_app_crate_agrees_with_the_manifest(self):
+        lock = (REPO / "Cargo.lock").read_text()
+        match = re.search(r'name = "torchsnap-app"\nversion = "([^"]+)"', lock)
+        self.assertEqual(match.group(1), crate_version())
+
+    def test_the_plist_template_takes_the_version_from_the_bundle_tool(self):
+        # No literal version lives in the template, so it cannot drift.
+        plist = (REPO / "packaging/macos/Info.plist.in").read_text()
+        for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+            self.assertRegex(plist, rf"<key>{key}</key>\s*<string>@VERSION@</string>")
+
+
+# =========================================================
+# release-publish
 # =========================================================
 
 
@@ -678,7 +716,7 @@ class PublishTest(ReleaseCase):
         (self.dist / "Torchsnap.dmg").write_text("tampered")
         result = self.publish()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("changed since release-build-gpui", result.stderr)
+        self.assertIn("changed since release-build", result.stderr)
 
     def test_a_signature_that_does_not_match_the_feed_fails(self):
         (self.dist / "Torchsnap.app.tar.gz.sig").write_text("OTHER\n")
@@ -741,16 +779,29 @@ def recipe_body(name):
 
 
 class RecipeTextTest(unittest.TestCase):
-    def test_both_generations_of_recipes_are_present(self):
+    def test_only_the_plain_recipe_names_exist(self):
         text = RELEASE_JUST.read_text()
-        for name in (TAURI_BUILD, TAURI_PUBLISH, BUILD, PUBLISH):
+        for name in (BUILD, PUBLISH, CHECK_VERSION):
             self.assertRegex(text, rf"(?m)^{re.escape(name)} version:")
+        self.assertNotRegex(text, r"(?m)^release-[a-z-]*-gpui\b")
+        self.assertNotIn("RELEASE_DIST_GPUI", text)
 
-    def test_the_gpui_recipes_do_not_use_the_tauri_toolchain(self):
-        for name in (BUILD, PUBLISH):
-            body = recipe_body(name)
-            for forbidden in ("tauri", "bun ", "src-tauri", "package.json", "just install", "just build "):
-                self.assertNotIn(forbidden, body, f"{name} mentions {forbidden!r}")
+    def test_no_recipe_reads_the_removed_tauri_files(self):
+        # The password variable keeps its name: the release.env of the
+        # maintainer defines it.
+        text = RELEASE_JUST.read_text().replace("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "")
+        for forbidden in (
+            "src-tauri", "package.json", "tauri.conf", "tauri", "bun ", "just install", "just build ",
+            "bundle/dmg", "TAURI_SIGNING_PRIVATE_KEY=",
+        ):
+            self.assertNotIn(forbidden, text.lower() if forbidden.islower() else text, forbidden)
+
+    def test_no_recipe_names_a_path_that_does_not_exist_in_the_tree(self):
+        text = RELEASE_JUST.read_text()
+        for path in sorted(set(re.findall(r"\b((?:tools|packaging|crates)/[A-Za-z0-9_./-]+)", text))):
+            path = path.rstrip(".,")
+            with self.subTest(path=path):
+                self.assertTrue((REPO / path).exists(), f"just/release.just names {path}, which does not exist")
 
     def test_the_build_goes_through_just_bundle_so_the_path_check_always_runs(self):
         body = recipe_body(BUILD)
@@ -784,7 +835,7 @@ class RecipeTextTest(unittest.TestCase):
             ["just", "--justfile", str(REPO / "Justfile"), "--summary"], cwd=REPO, capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in (TAURI_BUILD, TAURI_PUBLISH, BUILD, PUBLISH):
+        for name in (BUILD, PUBLISH, CHECK_VERSION):
             self.assertIn(name, result.stdout.split())
 
 
