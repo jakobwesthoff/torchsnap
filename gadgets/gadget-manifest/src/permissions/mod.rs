@@ -58,7 +58,7 @@ pub struct PermissionsDef {
     /// `[permissions.http]` — HTTP fetch capability.
     pub http: Option<HttpPermissionsDef>,
     /// `[permissions.filesystem]` — read-only filesystem access
-    /// via the `fs::read-file` / `file-exists` / `metadata` host
+    /// via the `filesystem.read` / `exists` / `metadata` host
     /// imports.
     pub filesystem: Option<FsPermissionsDef>,
     /// `[[permissions.command]]` rules — process-execution

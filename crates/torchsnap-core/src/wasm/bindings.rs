@@ -59,6 +59,7 @@ wasmtime::component::bindgen!({
 
 use crate::wasm::runtime::GadgetState;
 
+impl torchsnap::host::props::Host for GadgetState {}
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
 
@@ -85,8 +86,9 @@ use exports::torchsnap::gadget::query as wit;
 impl From<crate::frecency::FrecencyItem> for torchsnap::host::frecency::FrecencyItem {
     fn from(item: crate::frecency::FrecencyItem) -> Self {
         torchsnap::host::frecency::FrecencyItem {
-            item_id: item.item_id,
+            key: item.item_id,
             score: item.score,
+            props: Vec::new(),
         }
     }
 }
@@ -788,6 +790,102 @@ mod tests {
                 Vec::new()
             },
         })
+    }
+
+    /// A record of the host package ends in `props`: what a newer gadget
+    /// puts there is not read, and what the host sends has none.
+    #[test]
+    fn a_host_record_ignores_props_it_does_not_know() {
+        use torchsnap::host::props::{Prop, Value};
+        use torchsnap::host::{command, filesystem, frecency, http, website_metadata};
+
+        let unknown = || {
+            vec![Prop {
+                name: "future".into(),
+                value: Value::Text("x".into()),
+            }]
+        };
+
+        // What a gadget sends: the props change nothing of the native request.
+        let request = http::HttpRequest {
+            url: "https://a.test/".into(),
+            method: http::HttpMethod::Get,
+            headers: vec![],
+            body: None,
+            timeout_ms: Some(5),
+            max_body_bytes: Some(6),
+            insecure_tls: true,
+            props: unknown(),
+        };
+        let native: crate::caps::HttpRequest = request.into();
+        assert_eq!(native.url, "https://a.test/");
+        assert_eq!(native.timeout_ms, Some(5));
+        assert_eq!(native.max_body_bytes, Some(6));
+        assert!(native.insecure_tls);
+
+        let options = command::CommandOptions {
+            args: vec!["a".into()],
+            cwd: None,
+            env: vec![],
+            stdin: None,
+            timeout_ms: Some(7),
+            max_output_bytes: Some(8),
+            props: unknown(),
+        };
+        let native: crate::caps::CommandOptions = options.into();
+        assert_eq!(native.args, ["a"]);
+        assert_eq!(native.timeout_ms, Some(7));
+
+        // What the host sends: no props.
+        let response: http::HttpResponse = crate::caps::HttpResponse {
+            status: 200,
+            headers: vec![],
+            body: vec![1],
+        }
+        .into();
+        assert_eq!(response.status, 200);
+        assert!(response.props.is_empty());
+
+        let result: command::CommandResult = crate::caps::CommandResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: vec![],
+            stderr: vec![],
+            output_incomplete: false,
+        }
+        .into();
+        assert!(result.props.is_empty());
+
+        let metadata: filesystem::FileMetadata = crate::caps::FileMetadata {
+            size: 3,
+            modified_unix_ms: 4,
+            is_symlink: false,
+        }
+        .into();
+        assert!(metadata.props.is_empty());
+
+        let hit: website_metadata::LookupResult =
+            crate::network::website_metadata::LookupResult::Hit(
+                crate::network::website_metadata::WebsiteMetadata {
+                    title: Some("t".into()),
+                    description: None,
+                    favicon: crate::commands::types::EntryIcon::AssetIcon("f".into()),
+                },
+            )
+            .into();
+        let website_metadata::LookupResult::Hit(entry) = hit else {
+            panic!("a hit stays a hit");
+        };
+        assert!(entry.props.is_empty());
+
+        let item: frecency::FrecencyItem = crate::frecency::FrecencyItem {
+            item_id: "k".into(),
+            score: 9,
+        }
+        .into();
+        assert_eq!(item.key, "k");
+        assert!(item.props.is_empty());
     }
 
     #[test]

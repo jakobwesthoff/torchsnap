@@ -33,6 +33,7 @@ fn request(url: &str) -> HttpRequest {
         timeout_ms: None,
         max_body_bytes: None,
         insecure_tls: false,
+        props: Vec::new(),
     }
 }
 
@@ -44,6 +45,7 @@ fn command_options() -> CommandOptions {
         stdin: None,
         timeout_ms: None,
         max_output_bytes: None,
+        props: Vec::new(),
     }
 }
 
@@ -63,10 +65,7 @@ fn a_failing_clipboard_refuses_the_write_and_keeps_nothing() {
     let fakes = fakes();
     fakes.fail_clipboard(true);
     let error = clipboard::write_text("x").expect_err("the switch makes the write fail");
-    assert!(
-        matches!(error, ClipboardError::BackendFailure(_)),
-        "{error:?}"
-    );
+    assert!(matches!(error, ClipboardError::Other(_)), "{error:?}");
     assert_eq!(fakes.clipboard_text(), None);
 }
 
@@ -92,7 +91,7 @@ fn a_failing_opener_refuses_every_call() {
     fakes.fail_opener(true);
     assert!(matches!(
         opener::open_url("https://example.com"),
-        Err(OpenerError::BackendFailure(_))
+        Err(OpenerError::Other(_))
     ));
     assert!(opener::open_path("/tmp/a").is_err());
     assert!(opener::reveal_path("/tmp/a").is_err());
@@ -114,7 +113,7 @@ fn a_setting_reads_back_as_the_json_that_was_stored() {
 fn frecency_is_on_and_empty_until_the_test_says_otherwise() {
     let fakes = fakes();
     assert!(frecency::is_enabled());
-    assert!(frecency::top_items(5).is_empty());
+    assert!(frecency::top_items(None, 5).is_empty());
     fakes.set_frecency(
         true,
         vec![
@@ -123,17 +122,18 @@ fn frecency_is_on_and_empty_until_the_test_says_otherwise() {
             frecency_item("c", 1),
         ],
     );
-    let top = frecency::top_items(2);
+    let top = frecency::top_items(None, 2);
     assert_eq!(top.len(), 2);
-    assert_eq!(top[0].item_id, "a");
+    assert_eq!(top[0].key, "a");
     fakes.set_frecency(false, Vec::new());
     assert!(!frecency::is_enabled());
 }
 
 fn frecency_item(id: &str, score: u32) -> FrecencyItem {
     FrecencyItem {
-        item_id: id.to_owned(),
+        key: id.to_owned(),
         score,
+        props: Vec::new(),
     }
 }
 
@@ -152,18 +152,20 @@ fn the_platform_is_macos_on_apple_silicon_unless_set() {
 #[test]
 fn a_file_the_test_put_there_can_be_read_and_measured() {
     let fakes = fakes();
-    assert!(!filesystem::file_exists("/etc/token"));
+    assert!(!filesystem::exists("/etc/token"));
     assert!(matches!(
-        filesystem::read_file("/etc/token"),
+        filesystem::read("/etc/token"),
         Err(FsError::NotFound)
     ));
     fakes.put_file("/etc/token", b"abc");
-    assert!(filesystem::file_exists("/etc/token"));
+    assert!(filesystem::exists("/etc/token"));
+    assert_eq!(filesystem::read("/etc/token").expect("present"), b"abc");
     assert_eq!(
-        filesystem::read_file("/etc/token").expect("present"),
-        b"abc"
+        filesystem::metadata("/etc/token")
+            .expect("present")
+            .size_bytes,
+        3
     );
-    assert_eq!(filesystem::metadata("/etc/token").expect("present").size, 3);
     assert!(matches!(
         filesystem::metadata("/etc/other"),
         Err(FsError::NotFound)
@@ -181,19 +183,19 @@ fn a_file_over_the_hosts_read_cap_is_refused_on_read_and_still_measured() {
     fakes.put_file("/over-cap", &vec![0; HOST_CAP + 1]);
 
     assert_eq!(
-        filesystem::read_file("/at-cap").expect("at the cap").len(),
+        filesystem::read("/at-cap").expect("at the cap").len(),
         HOST_CAP
     );
-    match filesystem::read_file("/over-cap") {
-        Err(FsError::Io(text)) => {
-            assert_eq!(text, "the file is longer than the 16777216-byte read limit")
-        }
-        other => panic!("expected the host's io refusal, got {other:?}"),
+    match filesystem::read("/over-cap") {
+        Err(FsError::TooLarge(limit)) => assert_eq!(limit, HOST_CAP as u64),
+        other => panic!("expected the host's too-large refusal, got {other:?}"),
     }
     // The host refuses the read only; it looks the file up without reading.
-    assert!(filesystem::file_exists("/over-cap"));
+    assert!(filesystem::exists("/over-cap"));
     assert_eq!(
-        filesystem::metadata("/over-cap").expect("measured").size,
+        filesystem::metadata("/over-cap")
+            .expect("measured")
+            .size_bytes,
         HOST_CAP as u64 + 1
     );
 }
@@ -275,6 +277,7 @@ fn body_through_the_fake(
             status: 200,
             headers: Vec::new(),
             body: vec![b'x'; len],
+            props: Vec::new(),
         }),
     );
     crate::imports::http::take(id)
@@ -315,7 +318,7 @@ fn a_body_over_the_requests_own_limit_reaches_the_gadget_as_the_hosts_error() {
 fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
     let fakes = fakes();
     match crate::imports::website_metadata::lookup("example.com") {
-        Err(WebsiteMetadataError::PermissionDenied(text)) => {
+        Err(WebsiteMetadataError::Other(text)) => {
             assert!(text.starts_with("not faked in this test"), "{text}");
         }
         other => panic!("expected the not-faked error, got {other:?}"),
@@ -326,6 +329,7 @@ fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
             title: Some("Example".into()),
             description: None,
             favicon: None,
+            props: Vec::new(),
         }),
     );
     fakes.set_website("quiet.example", LookupResult::ReachableNoData);
@@ -1301,7 +1305,7 @@ fn a_fresh_state_forgets_everything_the_thread_stored() {
     let fakes = super::fakes();
     assert_eq!(fakes.clipboard_text(), None);
     assert_eq!(settings::get::<u32>("k"), None);
-    assert!(!filesystem::file_exists("/f"));
+    assert!(!filesystem::exists("/f"));
 }
 
 // ---- the manifest's permissions ---------------------------
@@ -1347,7 +1351,7 @@ fn the_opener_path_calls_need_their_own_grant_and_an_absolute_path() {
         .load_manifest(&fixture("grants-paths"))
         .expect("loads");
     match opener::open_path("relative/x") {
-        Err(OpenerError::BackendFailure(text)) => assert_eq!(text, "relative path"),
+        Err(OpenerError::InvalidPath(text)) => assert_eq!(text, "relative path"),
         other => panic!("expected the relative path refusal, got {other:?}"),
     }
     opener::open_path("/tmp/x").expect("granted");
@@ -1406,8 +1410,8 @@ fn a_read_outside_the_granted_paths_is_refused() {
         "/flat/a.txt",
         "/home/u/.config/app/token",
     ] {
-        assert_eq!(filesystem::read_file(path).expect(path), b"x", "{path}");
-        assert!(filesystem::file_exists(path), "{path}");
+        assert_eq!(filesystem::read(path).expect(path), b"x", "{path}");
+        assert!(filesystem::exists(path), "{path}");
         assert!(filesystem::metadata(path).is_ok(), "{path}");
     }
     for path in [
@@ -1415,13 +1419,13 @@ fn a_read_outside_the_granted_paths_is_refused() {
         "/flat/deeper/a.txt",
         "/allowed/info.plist.bak",
     ] {
-        match filesystem::read_file(path) {
+        match filesystem::read(path) {
             Err(FsError::PermissionDenied(text)) => {
                 assert_eq!(text, "the path is outside the paths the gadget may use");
             }
             other => panic!("{path}: expected the refusal, got {other:?}"),
         }
-        assert!(!filesystem::file_exists(path), "{path}");
+        assert!(!filesystem::exists(path), "{path}");
         assert!(matches!(
             filesystem::metadata(path),
             Err(FsError::PermissionDenied(_))
@@ -1433,16 +1437,16 @@ fn a_read_outside_the_granted_paths_is_refused() {
 fn a_granted_path_that_does_not_exist_is_not_found_and_a_bad_path_is_invalid() {
     narrow();
     assert!(matches!(
-        filesystem::read_file("/tree/missing"),
+        filesystem::read("/tree/missing"),
         Err(FsError::NotFound)
     ));
     assert!(matches!(
-        filesystem::read_file("/elsewhere/missing"),
+        filesystem::read("/elsewhere/missing"),
         Err(FsError::NotFound)
     ));
     for path in ["", "relative", "/tree/../etc", "/tree//x", "/tree/./x"] {
         assert!(
-            matches!(filesystem::read_file(path), Err(FsError::InvalidPath(_))),
+            matches!(filesystem::read(path), Err(FsError::InvalidPath(_))),
             "{path}"
         );
     }
@@ -1458,7 +1462,7 @@ fn a_manifest_without_permissions_denies_every_service() {
 
     assert!(matches!(
         clipboard::write_text("x"),
-        Err(ClipboardError::BackendFailure(_))
+        Err(ClipboardError::Other(_))
     ));
     assert!(matches!(
         opener::open_url("https://example.com"),
@@ -1470,17 +1474,17 @@ fn a_manifest_without_permissions_denies_every_service() {
         StartError::PermissionDenied(text) if text == "gadget manifest declares no permissions.http origins"
     ));
     assert!(matches!(
-        filesystem::read_file("/tree/a"),
+        filesystem::read("/tree/a"),
         Err(FsError::PermissionDenied(_))
     ));
-    assert!(!filesystem::file_exists("/tree/a"));
+    assert!(!filesystem::exists("/tree/a"));
     assert!(matches!(
         crate::imports::command::start("osascript", &command_options()).expect_err("no rules"),
         StartError::PermissionDenied(text) if text == "no `[[permissions.command]]` rules declared"
     ));
     assert!(matches!(
         crate::imports::website_metadata::lookup("example.com"),
-        Err(WebsiteMetadataError::PermissionDenied(text))
+        Err(WebsiteMetadataError::Other(text))
             if text == "gadget manifest does not declare permissions.website-metadata = true"
     ));
     let sql = sql_storage::connection();
@@ -1499,7 +1503,7 @@ fn a_manifest_without_permissions_still_reads_its_own_settings_and_usage() {
 
     assert_eq!(settings::get::<String>("k").as_deref(), Some("v"));
     assert!(frecency::is_enabled());
-    assert_eq!(frecency::top_items(5).len(), 1);
+    assert_eq!(frecency::top_items(None, 5).len(), 1);
 }
 
 #[test]
@@ -1535,6 +1539,37 @@ fn a_failing_statement_carries_the_text_the_host_adds() {
 }
 
 #[test]
+fn the_top_frecency_items_read_the_result_list_or_one_view() {
+    // The same rows as the host's store test: the fake files an item under
+    // the id the store would, and answers each by its key.
+    let fakes = fakes();
+    fakes.set_frecency(
+        true,
+        vec![
+            frecency_item("x", 5),
+            frecency_item("view:picker:a", 4),
+            frecency_item("view:other:b", 3),
+            frecency_item("VIEW:picker:z", 2),
+            frecency_item("View:x", 1),
+        ],
+    );
+    let keys = |view: Option<&str>, limit| -> Vec<String> {
+        frecency::top_items(view, limit)
+            .into_iter()
+            .map(|item| item.key)
+            .collect()
+    };
+    assert_eq!(keys(None, 10), ["x", "VIEW:picker:z", "View:x"]);
+    assert_eq!(keys(Some("picker"), 10), ["a"]);
+    assert!(keys(Some("pi_ker"), 10).is_empty());
+    assert!(keys(Some("pi%"), 10).is_empty());
+    assert!(keys(Some("PICKER"), 10).is_empty());
+    // The limit counts after the filter.
+    assert_eq!(keys(None, 1), ["x"]);
+    assert_eq!(keys(Some("other"), 5), ["b"]);
+}
+
+#[test]
 fn the_top_frecency_items_are_the_highest_scores_first() {
     let fakes = fakes();
     fakes.set_frecency(
@@ -1546,14 +1581,14 @@ fn the_top_frecency_items_are_the_highest_scores_first() {
             frecency_item("mid", 40),
         ],
     );
-    let ids: Vec<String> = frecency::top_items(2)
+    let ids: Vec<String> = frecency::top_items(None, 2)
         .into_iter()
-        .map(|item| item.item_id)
+        .map(|item| item.key)
         .collect();
     assert_eq!(ids, ["high", "mid"]);
-    let all: Vec<String> = frecency::top_items(10)
+    let all: Vec<String> = frecency::top_items(None, 10)
         .into_iter()
-        .map(|item| item.item_id)
+        .map(|item| item.key)
         .collect();
     assert_eq!(
         all,

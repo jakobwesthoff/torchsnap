@@ -155,6 +155,7 @@ mod tests {
                 stdin: None,
                 timeout_ms: None,
                 max_output_bytes: None,
+                props: vec![],
             },
         )
         .expect_err("no rule accepts /bin/ls");
@@ -190,6 +191,7 @@ mod tests {
                 timeout_ms: None,
                 max_body_bytes: None,
                 insecure_tls: false,
+                props: vec![],
             },
         )
         .expect_err("the origin is not granted");
@@ -258,6 +260,7 @@ mod tests {
                 timeout_ms: None,
                 max_body_bytes: None,
                 insecure_tls: false,
+                props: vec![],
             },
         )
         .expect("the origin is granted");
@@ -283,6 +286,7 @@ mod tests {
             timeout_ms: None,
             max_body_bytes: None,
             insecure_tls: false,
+            props: vec![],
         }
     }
 
@@ -294,6 +298,7 @@ mod tests {
             stdin: None,
             timeout_ms: None,
             max_output_bytes: None,
+            props: vec![],
         }
     }
 

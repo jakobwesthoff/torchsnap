@@ -135,7 +135,7 @@ pub(crate) fn select_backend() -> Option<Rc<dyn KeepAwakeBackend>> {
         return None;
     }
 
-    // `file_exists` conflates every failure reason (missing,
+    // `exists` conflates every failure reason (missing,
     // permission-denied, invalid, I/O) into `false`, which is
     // exactly the signal we want: any of them means the backend
     // is unavailable.
@@ -143,7 +143,7 @@ pub(crate) fn select_backend() -> Option<Rc<dyn KeepAwakeBackend>> {
     // TODO: Amphetamine installed outside `/Applications` (for
     // example `~/Applications` or a custom location) is not
     // detected; only the standard install path is probed.
-    if filesystem::file_exists(AMPHETAMINE_INFO_PLIST) {
+    if filesystem::exists(AMPHETAMINE_INFO_PLIST) {
         Some(Rc::new(AmphetamineBackend))
     } else {
         None

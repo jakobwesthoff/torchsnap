@@ -114,9 +114,10 @@ mod tests {
         let error = cap.write_text("anything").expect_err("the backend fails");
 
         match Wit::from(error) {
-            Wit::BackendFailure(message) => {
+            Wit::Other(message) => {
                 assert_eq!(message, "write to clipboard: pasteboard busy");
             }
+            other => panic!("a backend failure is `other`, not {other:?}"),
         }
     }
 

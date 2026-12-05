@@ -724,7 +724,7 @@ mod tests {
             .expect_err("fails");
 
         assert!(
-            matches!(Wit::from(error), Wit::BackendFailure(message) if message == "no handler for the URL")
+            matches!(Wit::from(error), Wit::Other(message) if message == "no handler for the URL")
         );
     }
 

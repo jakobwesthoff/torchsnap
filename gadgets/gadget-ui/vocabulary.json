@@ -1680,6 +1680,34 @@
     {
       "record": "publish-outcome",
       "props": []
+    },
+    {
+      "record": "http-request",
+      "props": []
+    },
+    {
+      "record": "http-response",
+      "props": []
+    },
+    {
+      "record": "command-options",
+      "props": []
+    },
+    {
+      "record": "command-result",
+      "props": []
+    },
+    {
+      "record": "file-metadata",
+      "props": []
+    },
+    {
+      "record": "cache-entry",
+      "props": []
+    },
+    {
+      "record": "frecency-item",
+      "props": []
     }
   ],
   "extensions": [],

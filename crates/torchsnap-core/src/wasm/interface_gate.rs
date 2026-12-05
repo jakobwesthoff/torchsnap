@@ -44,7 +44,7 @@ const GADGET_PACKAGE: &str = "torchsnap:gadget";
 /// `frecency` are scoped to the gadget's own id, so every gadget may read
 /// its own. New host services are gated by default.
 const UNGATED_HOST: &[&str] = &[
-    "logging", "platform", "assets", "requests", "settings", "frecency",
+    "logging", "platform", "assets", "requests", "settings", "frecency", "props",
 ];
 
 /// Interfaces of the gadget package a gadget imports: the type-only ones,
@@ -803,7 +803,7 @@ mod tests {
         // The generated module paths and guest traits of the removed
         // interfaces, the SDK module that served `messaging`, and the
         // names `search` and the `_async` calls had before 0.11.
-        const NAMES: [&str; 29] = [
+        const NAMES: [&str; 31] = [
             "gadget::types",
             "gadget::setting_events",
             "gadget::shortcuts",
@@ -833,6 +833,8 @@ mod tests {
             "take_http",
             "take_command",
             "take_metadata",
+            "filesystem::read_file",
+            "filesystem::file_exists",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut sources = Vec::new();

@@ -18,7 +18,7 @@ use super::super::GadgetState;
 impl From<ClipboardError> for bindings::torchsnap::host::clipboard::ClipboardError {
     fn from(e: ClipboardError) -> Self {
         match e {
-            ClipboardError::BackendFailure(_) => Self::BackendFailure(e.guest_message()),
+            ClipboardError::BackendFailure(_) => Self::Other(e.guest_message()),
         }
     }
 }
@@ -65,7 +65,9 @@ mod tests {
             .write_text("text".into())
             .expect_err("the backend fails");
 
-        let Wit::BackendFailure(message) = error;
+        let Wit::Other(message) = error else {
+            panic!("a backend failure is `other`, not {error:?}");
+        };
         assert_eq!(message, "write to clipboard: pasteboard busy");
         let records = failures(&collector, "gadget.cap.clipboard");
         assert_eq!(records.len(), 1);

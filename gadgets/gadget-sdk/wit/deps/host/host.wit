@@ -8,6 +8,29 @@
 package torchsnap:host@0.11.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
+/// The properties a host record may grow. A record that ends in `props`
+/// can gain a property in a later minor version without a new field: a
+/// host ignores a property it does not know, and a gadget ignores one it
+/// does not know. Type-only, like `tree`'s `prop`; the host package has
+/// its own copy, as a package may not use another package's types.
+interface props {
+  /// The value of a property.
+  variant value {
+    text(string),
+    int(s64),
+    float(f64),
+    flag(bool),
+    texts(list<string>),
+    data(list<u8>),
+  }
+
+  /// One named property of a record.
+  record prop {
+    name: string,
+    value: value,
+  }
+}
+
 interface logging {
   /// Severity of a record.
   enum level {
@@ -26,7 +49,7 @@ interface logging {
     float(f64),
     flag(bool),
     /// A duration in microseconds.
-    duration(u64),
+    duration-us(u64),
   }
 
   /// One typed key-value pair of a record.
@@ -41,11 +64,11 @@ interface logging {
   /// record and does not remember the answer.
   enabled: func(level: level) -> bool;
 
-  /// Write one record. `duration` is the time, in microseconds, of
-  /// the whole thing the record reports. Parts of it are `duration`
+  /// Write one record. `duration-us` is the time, in microseconds, of
+  /// the whole thing the record reports. Parts of it are `duration-us`
   /// fields. The host adds the gadget id and the operation that is
   /// calling the gadget, so a gadget passes no ids.
-  log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
+  log: func(level: level, message: string, fields: list<field>, duration-us: option<u64>);
 }
 
 /// System clipboard write access.
@@ -66,8 +89,12 @@ interface logging {
 interface clipboard {
   /// Error type for clipboard operations.
   variant clipboard-error {
-    /// The host clipboard backend reported a failure.
-    backend-failure(string),
+    /// Reserved for the user-activation rule: a write outside the window
+    /// after a key press. This host does not give it yet.
+    permission-denied(string),
+    /// The host clipboard backend reported a failure; the string is its
+    /// diagnostic.
+    other(string),
   }
 
   /// Write `text` to the system clipboard.
@@ -152,12 +179,15 @@ interface sql-storage {
 /// cannot read other gadgets' frecency data, same guarantee
 /// as the `settings` interface.
 interface frecency {
-  /// A single item with its computed frecency score. `score`
-  /// is opaque — gadgets should treat it as a relative
-  /// ordering key, not an absolute magnitude.
+  use props.{prop};
+
+  /// A single item with its computed frecency score. `key` is the key
+  /// the gadget's tree gave the item. `score` is opaque: gadgets should
+  /// treat it as a relative ordering key, not an absolute magnitude.
   record frecency-item {
-    item-id: string,
+    key: string,
     score: u32,
+    props: list<prop>,
   }
 
   /// Whether frecency tracking is currently enabled. When
@@ -167,8 +197,11 @@ interface frecency {
 
   /// Top-N items by frecency score, highest first. Items
   /// with zero score are omitted. Returns an empty list
-  /// when frecency is disabled or no history exists.
-  top-items: func(limit: u32) -> list<frecency-item>;
+  /// when frecency is disabled or no history exists. `none` reads the
+  /// items of the result list, `some(name)` the items of the view of the
+  /// gadget with that name, each by the key the tree gave it. The name is
+  /// matched byte for byte.
+  top-items: func(view: option<string>, limit: u32) -> list<frecency-item>;
 }
 
 /// Read settings from this gadget's namespace.
@@ -225,9 +258,8 @@ interface settings {
 /// gadget that can `open-path` is trusted to launch arbitrary registered
 /// handlers; a gadget that cannot, cannot.
 interface opener {
-  /// Error variants shared by every `opener` operation. The shape
-  /// mirrors `http-error` and `command-error`: one variant per
-  /// semantic category, no catch-all.
+  /// Error variants shared by every `opener` operation: one variant per
+  /// semantic category, and `other` for what no category names.
   variant opener-error {
     /// The gadget's manifest does not grant the required capability:
     /// the URL's scheme is not in `[permissions.opener] schemes` for
@@ -239,32 +271,33 @@ interface opener {
     /// The URL passed to `open-url` failed to parse. Only emitted by
     /// `open-url`. The string is the offending URL.
     invalid-url(string),
-    /// The host's opener / reveal backend reported a failure (no
+    /// `open-path` or `reveal-path` was given a path that is not
+    /// absolute. The string is `relative path`.
+    invalid-path(string),
+    /// The host's opener / reveal backend reported a failure: no
     /// registered handler for the URL scheme or path type, file
-    /// inaccessible, platform-specific failure mode), or `open-path`
-    /// or `reveal-path` was given a path that is not absolute (the
-    /// string is then `relative path`). Otherwise the string carries
+    /// inaccessible, a platform-specific failure mode. The string carries
     /// the backend's diagnostic message.
-    backend-failure(string),
+    other(string),
   }
 
   /// Open `url` in the OS default handler. Returns
   /// `permission-denied` if the scheme is not in the gadget's
   /// declared allowlist, `invalid-url` if `url` is not parseable,
-  /// or `backend-failure` if the OS-level opener call fails.
+  /// or `other` if the OS-level opener call fails.
   open-url: func(url: string) -> result<_, opener-error>;
 
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
   /// Windows). Requires `open-path = true` in the gadget's
   /// `[permissions.opener]` block. `path` must be absolute; any other
-  /// string, including a URL, fails with `backend-failure`.
+  /// string, including a URL, fails with `invalid-path`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in
   /// Files, Show in Explorer). Requires `reveal-path = true` in the
   /// gadget's `[permissions.opener]` block. `path` must be absolute; any
-  /// other string, including a URL, fails with `backend-failure`.
+  /// other string, including a URL, fails with `invalid-path`.
   reveal-path: func(path: string) -> result<_, opener-error>;
 }
 
@@ -309,8 +342,11 @@ interface opener {
 /// have no async runtime, and the host scheduler keeps other
 /// gadgets responsive while one gadget waits on a read.
 interface filesystem {
-  /// Error variants for `read-file` and `file-metadata`. One variant
-  /// per semantic category; no catch-all.
+  use props.{prop};
+
+  /// Error variants for `read`, `metadata` and the others of this
+  /// interface: one variant per semantic category, and `other` for what no
+  /// category names.
   variant fs-error {
     /// The request path validates and exists, but is not covered by
     /// the gadget's manifest allowlist. Message is the request path
@@ -323,30 +359,43 @@ interface filesystem {
     invalid-path(string),
     /// The request path is well-formed but no such file exists.
     not-found,
+    /// The file is in iCloud and not on this Mac. Only a view's call gets
+    /// this: any other call waits for the download. Read it in a task of
+    /// the gadget, which a view starts through `to_gadget`.
+    not-downloaded,
+    /// The file is longer than the host reads. The number is the limit in
+    /// bytes.
+    too-large(u64),
+    /// The path names something that is not a regular file: a directory,
+    /// a FIFO or a device.
+    not-a-file,
     /// The host's filesystem layer reported an error while reading
     /// (permission failure on the underlying file, I/O error,
     /// canonicalization failure that wasn't `not-found`). Message
     /// captures the OS-level diagnostic.
     io(string),
+    /// A failure no case above names.
+    other(string),
   }
 
-  /// Metadata about a file. `size` is the on-disk byte length;
+  /// Metadata about a file. `size-bytes` is the on-disk byte length;
   /// `modified-unix-ms` is the modification time as Unix epoch
   /// milliseconds; `is-symlink` reports whether the requested
   /// path is itself a symlink — observed *before* symlink
   /// resolution, so a gadget can tell when its allowlist let
   /// it through a symlink rather than a real file.
   record file-metadata {
-    size: u64,
+    size-bytes: u64,
     modified-unix-ms: u64,
     is-symlink: bool,
+    props: list<prop>,
   }
 
   /// Read the full contents of `path`. Resolves symlinks; the real
   /// target must also match the manifest allowlist. Gadgets that
   /// need a string interpret the returned bytes themselves
   /// (`String::from_utf8_lossy` etc.).
-  read-file: func(path: string) -> result<list<u8>, fs-error>;
+  read: func(path: string) -> result<list<u8>, fs-error>;
 
   /// Probe whether `path` is readable by this gadget. Returns
   /// `true` when the path exists and is covered by the manifest
@@ -355,10 +404,10 @@ interface filesystem {
   /// `false` is intentional — it lets a gadget walk a list of
   /// candidate paths and pick the first usable one without
   /// branching on error variants.
-  file-exists: func(path: string) -> bool;
+  exists: func(path: string) -> bool;
 
   /// Return metadata for `path`. Same allowlist gate as
-  /// `read-file`.
+  /// `read`.
   metadata: func(path: string) -> result<file-metadata, fs-error>;
 }
 
@@ -381,8 +430,8 @@ interface filesystem {
 /// let bytes = assets::read("data/bangs.json")?;
 /// ```
 interface assets {
-  /// Error variants for `read` and `exists`. The shape mirrors
-  /// `http-error`: one variant per semantic category, no catch-all.
+  /// Error variants for `read` and `exists`: one variant per semantic
+  /// category, and `other` for what no category names.
   variant assets-error {
     /// The path is outside the gadget root, or syntactically invalid
     /// (absolute, backslash-separated, contains `..` traversal, NUL
@@ -393,7 +442,10 @@ interface assets {
     not-found,
     /// The host's filesystem (or archive) layer reported an error
     /// while reading. Permission problems, corrupt archives, etc.
-    io-error(string),
+    io(string),
+    /// A failure no case above names, such as a call from a gadget the
+    /// host holds no source for.
+    other(string),
   }
 
   /// Read a file inside the gadget. `path` is relative to the gadget
@@ -462,6 +514,8 @@ interface path-resolver {
     /// The string is the partial token (everything after the `${`)
     /// for diagnostic display.
     unterminated(string),
+    /// A failure no case above names.
+    other(string),
   }
 
   /// Substitute every `${name}` token in `template` with the
@@ -526,6 +580,7 @@ interface requests {
 /// load.
 interface website-metadata {
   use requests.{request-id, start-error};
+  use props.{prop};
 
   /// Cached metadata payload.
   record cache-entry {
@@ -535,6 +590,7 @@ interface website-metadata {
     /// `torchsnap-favicon://` URL, to use as an `asset-icon`. `none` when
     /// the site has no favicon.
     favicon: option<string>,
+    props: list<prop>,
   }
 
   /// Result of a lookup. `pending` is only ever returned by `lookup`
@@ -548,13 +604,12 @@ interface website-metadata {
   }
 
   variant website-metadata-error {
-    /// The gadget manifest does not declare
-    /// `[permissions]\nwebsite-metadata = true`.
-    permission-denied(string),
     /// Domain string is empty, oversized, or contains characters
     /// that aren't valid in a bare domain (scheme, path, port,
     /// whitespace, ...). PSL validation is the gadget's job.
     invalid-domain(string),
+    /// A failure no case above names.
+    other(string),
   }
 
   /// Look up metadata for a registrable domain in the cache. `domain` must
@@ -591,6 +646,7 @@ interface website-metadata {
 /// event names the id and `take` reads the outcome (see `requests`).
 interface http {
   use requests.{request-id, start-error};
+  use props.{prop};
 
   /// HTTP method. The six common methods are named variants; `other(string)`
   /// covers non-standard methods (WebDAV, etc.) without exposing the common
@@ -621,6 +677,7 @@ interface http {
     timeout-ms: option<u32>,
     max-body-bytes: option<u64>,
     insecure-tls: bool,
+    props: list<prop>,
   }
 
   /// The HTTP response returned to a WASM gadget. Status `100` to `599`
@@ -631,6 +688,7 @@ interface http {
     status: u16,
     headers: list<tuple<string, string>>,
     body: list<u8>,
+    props: list<prop>,
   }
 
   /// Transport-level errors of an HTTP request. Each variant covers a single
@@ -710,6 +768,7 @@ interface http {
 /// ```
 interface command {
   use requests.{request-id, start-error};
+  use props.{prop};
 
   /// Per-call options. All fields except `args` are optional; omitted
   /// fields fall back to the rule's `[[permissions.command]]` defaults
@@ -743,6 +802,7 @@ interface command {
     /// unset. Cut to the matching rule's `max-output-bytes` and to
     /// 64 MiB.
     max-output-bytes: option<u64>,
+    props: list<prop>,
   }
 
   /// Result of a successful spawn.
@@ -752,13 +812,15 @@ interface command {
     exit-code: option<s32>,
     /// Signal name (e.g. `"TERM"`) if the process was signaled.
     signal: option<string>,
-    /// `true` if the host fired the timeout (always paired with a
-    /// non-`none` `signal`).
-    timed-out: bool,
     /// Captured stdout bytes (up to `max-output-bytes`).
     stdout: list<u8>,
     /// Captured stderr bytes (up to `max-output-bytes`).
     stderr: list<u8>,
+    /// A process the command started still held the pipes when the
+    /// 500 ms drain grace ended. `stdout` and `stderr` hold what was read
+    /// until then.
+    output-incomplete: bool,
+    props: list<prop>,
   }
 
   /// What `take` gives when a started command did not finish with a
@@ -774,6 +836,8 @@ interface command {
     /// captured `(stdout, stderr)` bytes up to the cap are returned for
     /// debugging.
     output-too-large(tuple<list<u8>, list<u8>>),
+    /// A failure no case above names.
+    other(string),
   }
 
   /// Start `binary` with `options`. `err` means the host did not start it:

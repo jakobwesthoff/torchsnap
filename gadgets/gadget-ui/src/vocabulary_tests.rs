@@ -285,36 +285,39 @@ fn the_extensions_of_the_file_are_the_table() {
     assert_eq!(file()["extensions"], json!(expected));
 }
 
-/// The records of the WIT that end in `props`, found by reading the
-/// package: a record added there is added to the table too, or this test
-/// names it. A record is read wherever its line stands and whatever its
+/// The records of both WIT packages that end in `props`, found by reading
+/// them: a record added there is added to the table too, or this test names
+/// it. A record is read wherever its line stands and whatever its
 /// indentation, its body up to the brace that closes it.
 #[test]
 fn every_wit_record_that_ends_in_props_is_registered() {
     use crate::vocabulary::RECORDS;
-    let wit = include_str!("../../gadget-sdk/wit/torchsnap-gadget.wit");
+    let gadget = include_str!("../../gadget-sdk/wit/torchsnap-gadget.wit");
+    let host = include_str!("../../gadget-sdk/wit/deps/host/host.wit");
     let mut found: Vec<&str> = Vec::new();
-    let mut lines = wit.lines();
-    while let Some(line) = lines.next() {
-        let Some(name) = line
-            .trim()
-            .strip_prefix("record ")
-            .and_then(|rest| rest.strip_suffix(" {"))
-        else {
-            continue;
-        };
-        let mut ends_in_props = false;
-        for body in lines.by_ref() {
-            let body = body.trim();
-            if body == "}" {
-                break;
+    for wit in [gadget, host] {
+        let mut lines = wit.lines();
+        while let Some(line) = lines.next() {
+            let Some(name) = line
+                .trim()
+                .strip_prefix("record ")
+                .and_then(|rest| rest.strip_suffix(" {"))
+            else {
+                continue;
+            };
+            let mut ends_in_props = false;
+            for body in lines.by_ref() {
+                let body = body.trim();
+                if body == "}" {
+                    break;
+                }
+                if body.trim_end_matches(',') == "props: list<prop>" {
+                    ends_in_props = true;
+                }
             }
-            if body.trim_end_matches(',') == "props: list<prop>" {
-                ends_in_props = true;
+            if ends_in_props && name != "node" {
+                found.push(name);
             }
-        }
-        if ends_in_props && name != "node" {
-            found.push(name);
         }
     }
     let mut registered: Vec<&str> = RECORDS.iter().map(|record| record.record).collect();

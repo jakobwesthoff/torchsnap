@@ -35,6 +35,7 @@ impl From<bindings::torchsnap::host::command::CommandOptions> for CommandOptions
             stdin: o.stdin,
             timeout_ms: o.timeout_ms,
             max_output_bytes: o.max_output_bytes,
+            // A prop the host does not know is ignored.
         }
     }
 }
@@ -48,9 +49,10 @@ impl From<CommandResult> for bindings::torchsnap::host::command::CommandResult {
         Self {
             exit_code: r.exit_code,
             signal: r.signal,
-            timed_out: r.timed_out,
             stdout: r.stdout,
             stderr: r.stderr,
+            output_incomplete: r.output_incomplete,
+            props: Vec::new(),
         }
     }
 }
@@ -237,6 +239,9 @@ pub(super) fn emit_command_audit(
         Err(Failure::Finished(WitErr::SpawnFailed(_))) => {
             ("spawn-failed".to_string(), "-".to_string(), "-".to_string())
         }
+        Err(Failure::Finished(WitErr::Other(_))) => {
+            ("other".to_string(), "-".to_string(), "-".to_string())
+        }
         Err(Failure::Finished(WitErr::Timeout)) => {
             ("timeout".to_string(), "-".to_string(), "-".to_string())
         }
@@ -314,7 +319,8 @@ mod tests {
         let outcome = Ok(WitResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
+            output_incomplete: false,
+            props: vec![],
             stdout: b"/tmp\n".to_vec(),
             stderr: Vec::new(),
         });
@@ -341,6 +347,35 @@ mod tests {
         assert_eq!(field(&records[0], "exit"), "0");
         assert_eq!(field(&records[0], "output"), "stdout=5b stderr=0b");
         assert!(!records[0].fields.iter().any(|(name, _)| name == "error"));
+    }
+
+    #[test]
+    fn a_command_that_left_a_child_holding_its_pipes_says_so() {
+        let native = CommandResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: b"half".to_vec(),
+            stderr: Vec::new(),
+            output_incomplete: true,
+        };
+        let wit: WitResult = native.into();
+        assert!(wit.output_incomplete);
+        assert_eq!(wit.stdout, b"half");
+    }
+
+    #[test]
+    fn a_command_that_finished_cleanly_has_complete_output() {
+        let native = CommandResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: Vec::new(),
+            stderr: Vec::new(),
+            output_incomplete: false,
+        };
+        let wit: WitResult = native.into();
+        assert!(!wit.output_incomplete);
     }
 
     #[test]
@@ -377,7 +412,8 @@ mod tests {
         let outcome = Ok(WitResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
+            output_incomplete: false,
+            props: vec![],
             stdout: b"done\n".to_vec(),
             stderr: Vec::new(),
         });

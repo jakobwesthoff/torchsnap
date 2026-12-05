@@ -188,6 +188,15 @@ mod tests {
         std::env::var_os("TORCHSNAP_RELEASED_API").map_or_else(repository_copy, PathBuf::from)
     }
 
+    /// Every error variant of the host package has an `other(string)` case,
+    /// so a host that learns a new way to fail has a case to put it in.
+    #[test]
+    fn every_capability_error_variant_has_an_other_case() {
+        let resolve = Contract::live().resolve().expect("the live WIT parses");
+        let missing = lint::error_variants_without_other(&resolve);
+        assert!(missing.is_empty(), "no `other(string)` case: {missing:#?}");
+    }
+
     #[test]
     fn the_contract_is_compatible_with_the_released_copy() {
         let problems = problems(
@@ -254,6 +263,10 @@ mod tests {
                 "R2 torchsnap:gadget/gadget-events/stats",
                 "R2 torchsnap:gadget/gadget-events/update",
                 "R2 torchsnap:gadget/ui/close",
+                "R2 torchsnap:host/filesystem/file-exists",
+                "R2 torchsnap:host/filesystem/read-file",
+                "R2 torchsnap:host/frecency/top-items",
+                "R2 torchsnap:host/logging/log",
                 "R2 torchsnap:host/requests/start-command",
                 "R2 torchsnap:host/requests/start-http",
                 "R2 torchsnap:host/requests/start-metadata",
@@ -269,6 +282,14 @@ mod tests {
                 "R3 torchsnap:gadget/ui-types/timer",
                 "R3 torchsnap:gadget/ui-types/view-info",
                 "R3 torchsnap:gadget/ui-types/view-update",
+                "R3 torchsnap:host/assets/assets-error",
+                "R3 torchsnap:host/clipboard/clipboard-error",
+                "R3 torchsnap:host/filesystem/file-metadata",
+                "R3 torchsnap:host/filesystem/fs-error",
+                "R3 torchsnap:host/frecency/frecency-item",
+                "R3 torchsnap:host/logging/value",
+                "R3 torchsnap:host/opener/opener-error",
+                "R3 torchsnap:host/path-resolver/resolve-error",
                 "R3 torchsnap:host/requests/command-error",
                 "R3 torchsnap:host/requests/command-options",
                 "R3 torchsnap:host/requests/command-result",
@@ -277,6 +298,8 @@ mod tests {
                 "R3 torchsnap:host/requests/http-response",
                 "R3 torchsnap:host/requests/lookup-result",
                 "R3 torchsnap:host/requests/website-metadata-error",
+                "R3 torchsnap:host/website-metadata/cache-entry",
+                "R3 torchsnap:host/website-metadata/website-metadata-error",
                 "R5 torchsnap:gadget/world/gadget/export/search",
                 "R5 torchsnap:gadget/world/gadget/import/torchsnap:host:command-types",
                 "R5 torchsnap:gadget/world/gadget/import/torchsnap:host:http-types",
@@ -309,7 +332,7 @@ mod tests {
             let text = std::fs::read_to_string(live.wit.join(relative)).expect("reads");
             let text = text
                 .replace(&format!("@{now}."), &format!("@{next}."))
-                .replacen("backend-failure(string)", "backend-failure(u32)", 1);
+                .replacen("invalid-url(string)", "invalid-url(u32)", 1);
             let target = mutated.path().join(relative);
             std::fs::create_dir_all(target.parent().expect("a parent")).expect("mkdir");
             std::fs::write(target, text).expect("writes");
@@ -320,6 +343,6 @@ mod tests {
             .push_dir(mutated.path())
             .expect("the mutated WIT parses");
         let found = wit::compare(&released, &current, false);
-        assert_eq!(ids(&found), ["R3 torchsnap:host/clipboard/clipboard-error"]);
+        assert_eq!(ids(&found), ["R3 torchsnap:host/opener/opener-error"]);
     }
 }

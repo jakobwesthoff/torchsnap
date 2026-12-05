@@ -110,6 +110,7 @@ impl From<bindings::torchsnap::host::http::HttpRequest> for HttpRequest {
             timeout_ms: r.timeout_ms,
             max_body_bytes: r.max_body_bytes,
             insecure_tls: r.insecure_tls,
+            // A prop the host does not know is ignored.
         }
     }
 }
@@ -124,6 +125,7 @@ impl From<HttpResponse> for bindings::torchsnap::host::http::HttpResponse {
             status: r.status,
             headers: r.headers,
             body: r.body,
+            props: Vec::new(),
         }
     }
 }

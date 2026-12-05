@@ -508,9 +508,10 @@ fn a_session_answers_its_commands_and_its_lookups() {
         Ok(crate::torchsnap::host::command::CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: Vec::new(),
             stderr: Vec::new(),
+            output_incomplete: false,
+            props: Vec::new(),
         }),
     );
     assert_eq!(status(&page), "Ok(Some(0))");

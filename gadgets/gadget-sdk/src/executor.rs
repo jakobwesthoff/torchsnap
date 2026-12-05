@@ -630,6 +630,7 @@ mod tests {
             timeout_ms: None,
             max_body_bytes: None,
             insecure_tls: false,
+            props: Vec::new(),
         }
     }
 

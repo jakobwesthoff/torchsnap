@@ -287,7 +287,19 @@ impl FrecencyStore {
     ///
     /// Fetches all events for the gadget, groups by item_id,
     /// computes scores, and returns the top N sorted descending.
-    pub fn top_items(&self, gadget_id: &str, limit: usize) -> Vec<FrecencyItem> {
+    ///
+    /// `view` picks the items: `None` reads the result list's, the ids
+    /// that do not start with `view:`; `Some(name)` reads those of the
+    /// view `name`, stored as `view:<name>:<key>`, and returns each by its
+    /// `<key>`. The match is byte for byte and runs here, not in SQL,
+    /// since `LIKE` ignores case and reads `_` and `%` as patterns. The
+    /// limit counts after the filter.
+    pub fn top_items(
+        &self,
+        gadget_id: &str,
+        view: Option<&str>,
+        limit: usize,
+    ) -> Vec<FrecencyItem> {
         if !self.is_enabled() {
             return Vec::new();
         }
@@ -307,9 +319,16 @@ impl FrecencyStore {
             });
 
         // Group timestamps by item_id.
+        let view_prefix = view.map(|name| format!("view:{name}:"));
         let mut grouped: HashMap<String, Vec<i64>> = HashMap::new();
         for (item_id, ts) in rows {
-            grouped.entry(item_id).or_default().push(ts);
+            let key = match &view_prefix {
+                Some(prefix) => item_id.strip_prefix(prefix.as_str()).map(str::to_owned),
+                None => (!item_id.starts_with("view:")).then_some(item_id),
+            };
+            if let Some(key) = key {
+                grouped.entry(key).or_default().push(ts);
+            }
         }
 
         // Score each item and collect.
@@ -618,10 +637,56 @@ mod tests {
             "the test looks at the side effect, not at the result",
         );
 
-        let top = store.top_items("p", 10);
+        let top = store.top_items("p", None, 10);
         assert!(!top.is_empty());
         // "a" should be first since it has more events (3 vs 1).
         assert_eq!(top[0].item_id, "a");
+    }
+
+    /// The ids of `items`, sorted.
+    fn ids(items: Vec<FrecencyItem>) -> Vec<String> {
+        let mut ids: Vec<String> = items.into_iter().map(|item| item.item_id).collect();
+        ids.sort();
+        ids
+    }
+
+    #[test]
+    fn top_items_read_the_result_list_or_one_view() {
+        let (store, _dir) = test_store();
+        for id in [
+            "x",
+            "view:picker:a",
+            "view:other:b",
+            "VIEW:picker:z",
+            "View:x",
+        ] {
+            store.record("p", id);
+        }
+
+        // The result list is every id that does not start with `view:`,
+        // byte for byte: other cases of the prefix are ids of the list.
+        assert_eq!(
+            ids(store.top_items("p", None, 10)),
+            ["VIEW:picker:z", "View:x", "x"]
+        );
+        // A view's items come by the key its tree gave them.
+        assert_eq!(ids(store.top_items("p", Some("picker"), 10)), ["a"]);
+        assert_eq!(ids(store.top_items("p", Some("other"), 10)), ["b"]);
+        // The name is no pattern and no case-insensitive match.
+        assert!(store.top_items("p", Some("pi_ker"), 10).is_empty());
+        assert!(store.top_items("p", Some("pi%"), 10).is_empty());
+        assert!(store.top_items("p", Some("PICKER"), 10).is_empty());
+    }
+
+    #[test]
+    fn the_limit_counts_after_the_scope_filter() {
+        let (store, _dir) = test_store();
+        for id in ["view:o:1", "view:o:2", "view:o:3", "y"] {
+            store.record("q", id);
+        }
+
+        assert_eq!(ids(store.top_items("q", None, 1)), ["y"]);
+        assert_eq!(store.top_items("q", Some("o"), 2).len(), 2);
     }
 
     #[test]
@@ -678,7 +743,7 @@ mod tests {
 
         store.record("p", "a");
         assert_eq!(store.score("p", "a"), 0);
-        assert!(store.top_items("p", 10).is_empty());
+        assert!(store.top_items("p", None, 10).is_empty());
     }
 
     #[test]
@@ -797,7 +862,7 @@ mod tests {
         let warnings = warnings_of(|| {
             single = store.score("gadget", "item");
             batch = store.scores("gadget", &["a", "b"]);
-            for_gadget = store.top_items("gadget", 5);
+            for_gadget = store.top_items("gadget", None, 5);
         });
 
         assert_eq!(single, 0);

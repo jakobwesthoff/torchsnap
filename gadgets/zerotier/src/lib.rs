@@ -263,7 +263,7 @@ fn merge_saved_networks() -> Result<usize, String> {
         torchsnap_gadget_sdk::path_resolver::resolve("${xdg-config}/ZeroTier/saved_networks.json")
             .map_err(|e| format!("resolve saved_networks path: {e:?}"))?;
     let bytes =
-        torchsnap_gadget_sdk::filesystem::read_file(&path).map_err(|e| format!("read: {e:?}"))?;
+        torchsnap_gadget_sdk::filesystem::read(&path).map_err(|e| format!("read: {e:?}"))?;
     let json = String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))?;
     let db = history::connection();
     history::import_saved_networks(&db, &json, now_ms())
@@ -747,6 +747,7 @@ mod tests {
             status,
             headers: Vec::new(),
             body: body.as_bytes().to_vec(),
+            props: Vec::new(),
         })
     }
 
@@ -1372,7 +1373,7 @@ mod tests {
         let _gadget = start_without_token();
         Fakes::current().put_file("/etc/hosts", b"127.0.0.1 localhost");
         assert!(matches!(
-            torchsnap_gadget_sdk::filesystem::read_file("/etc/hosts"),
+            torchsnap_gadget_sdk::filesystem::read("/etc/hosts"),
             Err(FsError::PermissionDenied(_))
         ));
     }

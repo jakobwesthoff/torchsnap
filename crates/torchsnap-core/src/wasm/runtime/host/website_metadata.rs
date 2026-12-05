@@ -42,7 +42,7 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
 
         let Some(cap) = self.caps.website_metadata.as_ref() else {
             self.log_cap_error(TARGET, "lookup", &NOT_DECLARED);
-            return Err(WitError::PermissionDenied(NOT_DECLARED.into()));
+            return Err(WitError::Other(NOT_DECLARED.into()));
         };
 
         self.logged(TARGET, "lookup", cap.lookup_cached(&domain))
@@ -115,6 +115,7 @@ impl From<LookupResult> for bindings::torchsnap::host::website_metadata::LookupR
                     EntryIcon::AssetIcon(reference) => Some(reference),
                     _ => None,
                 },
+                props: Vec::new(),
             }),
             LookupResult::ReachableNoData => WitResult::ReachableNoData,
             LookupResult::Unreachable => WitResult::Unreachable,
@@ -299,8 +300,8 @@ mod tests {
 
         let err = lookup_sync(&mut env.state, "x.test").unwrap_err();
         match err {
-            wit::WebsiteMetadataError::PermissionDenied(_) => {}
-            other => panic!("expected PermissionDenied, got {other:?}"),
+            wit::WebsiteMetadataError::Other(_) => {}
+            other => panic!("expected Other, got {other:?}"),
         }
 
         mock.assert_calls(0);

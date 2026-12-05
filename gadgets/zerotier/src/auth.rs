@@ -16,7 +16,7 @@
 //! 2. The `manualToken` gadget setting.
 //!
 //! Filesystem reads go through the manifest-allowlisted
-//! `filesystem::read_file` host import; paths the gadget's manifest
+//! `filesystem::read` host import; paths the gadget's manifest
 //! does not declare return `permission-denied` and the
 //! resolver falls through to the next candidate.
 
@@ -73,7 +73,7 @@ pub fn candidate_paths(os: &Os, user_config_dir: &str) -> Vec<String> {
 /// file is readable under the gadget's fs allowlist.
 pub fn read_first_readable(paths: &[String]) -> Option<String> {
     for path in paths {
-        if let Ok(bytes) = filesystem::read_file(path)
+        if let Ok(bytes) = filesystem::read(path)
             && let Some(token) = bytes_to_token(&bytes)
         {
             return Some(token);
@@ -125,7 +125,7 @@ pub fn resolve() -> ResolvedToken {
 
 /// Wrapper around `path_resolver::resolve` with a graceful fallback —
 /// an unrecognized variable returns the input unchanged so the
-/// caller still has a string to feed into `filesystem::read_file` (the
+/// caller still has a string to feed into `filesystem::read` (the
 /// fs layer will reject the unsubstituted path with
 /// `permission-denied` and the resolver tries the next
 /// candidate).

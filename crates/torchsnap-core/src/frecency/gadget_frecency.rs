@@ -71,8 +71,8 @@ impl GadgetFrecency {
     }
 
     /// Return the top-N most frequently/recently used items.
-    pub fn top_items(&self, limit: usize) -> Vec<FrecencyItem> {
-        self.store.top_items(&self.gadget_id, limit)
+    pub fn top_items(&self, view: Option<&str>, limit: usize) -> Vec<FrecencyItem> {
+        self.store.top_items(&self.gadget_id, view, limit)
     }
 
     /// Whether frecency tracking is currently enabled.

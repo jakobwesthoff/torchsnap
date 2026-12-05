@@ -788,6 +788,7 @@ mod tests {
             status: 200,
             headers: vec![],
             body: vec![0; bytes],
+            props: vec![],
         }))
     }
 

@@ -214,10 +214,6 @@ async fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult,
         .await
         .map_err(describe_request_error)?;
 
-    if result.timed_out {
-        return Err("Amphetamine did not respond in time".to_string());
-    }
-
     match result.exit_code {
         Some(0) => Ok(result),
         _ => Err(describe_exit_failure(&result)),
@@ -246,6 +242,7 @@ fn describe_command_error(error: CommandError) -> String {
         CommandError::OutputTooLarge(_) => {
             "Amphetamine returned an unexpectedly large response".to_string()
         }
+        CommandError::Other(detail) => format!("osascript failed: {detail}"),
     }
 }
 
@@ -502,10 +499,17 @@ mod tests {
         CommandResult {
             exit_code,
             signal: signal.map(str::to_string),
-            timed_out: false,
             stdout: Vec::new(),
             stderr: stderr.as_bytes().to_vec(),
+            output_incomplete: false,
+            props: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_command_failure_no_case_names_says_osascript_failed() {
+        let msg = describe_command_error(CommandError::Other("disk full".into()));
+        assert_eq!(msg, "osascript failed: disk full");
     }
 
     #[test]

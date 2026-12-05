@@ -91,8 +91,8 @@ pub fn lookup_cached(domain: &str) -> Metadata {
 ///
 /// The host answers from its cache when it can and fetches the page
 /// otherwise, so unlike [`lookup_cached`] this never answers
-/// [`Metadata::Pending`]. A refused grant or a malformed domain is an
-/// error the caller sees, not a folded `Unreachable`.
+/// [`Metadata::Pending`]. A malformed domain is an error the caller
+/// sees, not a folded `Unreachable`.
 pub async fn lookup(domain: &str) -> Result<Metadata, RequestError<WebsiteMetadataError>> {
     let started = host::start_fetch(domain);
     let result = settled(awaited::<Result<LookupResult, WebsiteMetadataError>>(started).await)?;
@@ -145,10 +145,10 @@ fn metadata_of(result: LookupResult) -> Metadata {
 fn dispatch(domain: &str) -> Metadata {
     match host::lookup(domain) {
         Ok(result) => metadata_of(result),
-        Err(WebsiteMetadataError::PermissionDenied(reason)) => {
+        Err(WebsiteMetadataError::Other(reason)) => {
             crate::error!(
                 domain = domain, reason = reason;
-                "website-metadata permission denied, add `website-metadata = true` to [permissions]"
+                "website-metadata lookup failed"
             );
             Metadata::Unreachable
         }
@@ -175,6 +175,7 @@ mod tests {
                 title: None,
                 description: None,
                 favicon: Some("torchsnap-favicon://localhost/e.png".into()),
+                props: Vec::new(),
             }),
         );
         let fallback = Icon::HeroIcon("globe-alt".into());

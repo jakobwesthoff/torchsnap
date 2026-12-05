@@ -489,6 +489,7 @@ pub fn http_ok(body: impl Into<Vec<u8>>) -> Result<HttpResponse, HttpError> {
         status: 200,
         headers: Vec::new(),
         body: body.into(),
+        props: Vec::new(),
     })
 }
 

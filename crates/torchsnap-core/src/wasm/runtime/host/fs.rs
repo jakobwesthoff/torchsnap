@@ -28,11 +28,9 @@ impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
             FilesystemError::InvalidPath(msg) => FsError::InvalidPath(msg),
             FilesystemError::NotFound => FsError::NotFound,
             FilesystemError::Io(source) => FsError::Io(source.to_string()),
-            // The WIT has no variant of its own for these, and the text
-            // names no path.
-            refusal @ (FilesystemError::NotRegularFile
-            | FilesystemError::TooLarge(_)
-            | FilesystemError::Dataless) => FsError::Io(refusal.to_string()),
+            FilesystemError::NotRegularFile => FsError::NotAFile,
+            FilesystemError::TooLarge(limit) => FsError::TooLarge(limit),
+            FilesystemError::Dataless => FsError::NotDownloaded,
         }
     }
 }
@@ -40,9 +38,10 @@ impl From<FilesystemError> for bindings::torchsnap::host::filesystem::FsError {
 impl From<FileMetadata> for bindings::torchsnap::host::filesystem::FileMetadata {
     fn from(m: FileMetadata) -> Self {
         Self {
-            size: m.size,
+            size_bytes: m.size,
             modified_unix_ms: m.modified_unix_ms,
             is_symlink: m.is_symlink,
+            props: Vec::new(),
         }
     }
 }
@@ -63,7 +62,7 @@ fn refuses_dataless(export: Option<super::super::limits::GuestExport>) -> bool {
 }
 
 impl bindings::torchsnap::host::filesystem::Host for GadgetState {
-    fn read_file(
+    fn read(
         &mut self,
         path: String,
     ) -> Result<Vec<u8>, bindings::torchsnap::host::filesystem::FsError> {
@@ -77,7 +76,7 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
             .map_err(bindings::torchsnap::host::filesystem::FsError::from)
     }
 
-    fn file_exists(&mut self, path: String) -> bool {
+    fn exists(&mut self, path: String) -> bool {
         let Some(filesystem) = self.caps().filesystem.as_ref() else {
             return false;
         };
@@ -129,7 +128,7 @@ mod tests {
         let collector = Collector::new(true);
         let mut state = state_with_console(&collector);
 
-        let error = state.read_file("/x".into()).expect_err("no capability");
+        let error = state.read("/x".into()).expect_err("no capability");
 
         assert!(
             matches!(&error, Wit::PermissionDenied(path) if path == "/x"),
@@ -164,9 +163,7 @@ mod tests {
         let collector = Collector::new(true);
         let mut state = state_with_an_empty_allowlist(&collector);
 
-        let error = state
-            .read_file("relative.txt".into())
-            .expect_err("not absolute");
+        let error = state.read("relative.txt".into()).expect_err("not absolute");
 
         assert!(
             matches!(&error, Wit::InvalidPath(why) if why == "must be absolute"),
@@ -185,7 +182,7 @@ mod tests {
         let mut state = state_with_an_empty_allowlist(&collector);
 
         let error = state
-            .read_file("/no-such-dir-for-torchsnap-tests/file".into())
+            .read("/no-such-dir-for-torchsnap-tests/file".into())
             .expect_err("nothing there");
 
         assert!(matches!(error, Wit::NotFound), "{error:?}");
@@ -233,16 +230,51 @@ mod tests {
     }
 
     #[test]
-    fn a_dataless_refusal_tells_the_gadget_to_read_it_in_a_task_of_its_own() {
-        let Wit::Io(message) = Wit::from(FilesystemError::Dataless) else {
-            panic!("an io error");
-        };
+    fn a_dataless_file_is_not_downloaded() {
         // The gadget's `update` that `to_gadget` reaches runs in the same
-        // view call, so only a task of the gadget may wait for the file.
-        assert_eq!(
-            message,
-            "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget"
-        );
+        // view call, so only a task of the gadget may wait for the file:
+        // the case says it, and the SDK's text gives the advice.
+        assert!(matches!(
+            Wit::from(FilesystemError::Dataless),
+            Wit::NotDownloaded
+        ));
+    }
+
+    #[test]
+    fn an_oversized_read_is_too_large() {
+        assert!(matches!(
+            Wit::from(FilesystemError::TooLarge(4_096)),
+            Wit::TooLarge(4_096)
+        ));
+    }
+
+    #[test]
+    fn a_directory_is_not_a_file() {
+        assert!(matches!(
+            Wit::from(FilesystemError::NotRegularFile),
+            Wit::NotAFile
+        ));
+    }
+
+    #[test]
+    fn an_io_failure_stays_io_with_its_text() {
+        let error = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "pipe");
+        assert!(matches!(
+            Wit::from(FilesystemError::Io(error)),
+            Wit::Io(text) if text == "pipe"
+        ));
+    }
+
+    #[test]
+    fn a_metadata_size_is_in_bytes() {
+        let metadata = bindings::torchsnap::host::filesystem::FileMetadata::from(FileMetadata {
+            size: 12,
+            modified_unix_ms: 3,
+            is_symlink: false,
+        });
+        assert_eq!(metadata.size_bytes, 12);
+        assert_eq!(metadata.modified_unix_ms, 3);
+        assert!(metadata.props.is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -265,7 +297,7 @@ mod tests {
 
         for export in [GuestExport::GadgetEventsUpdate, GuestExport::UiUpdate] {
             state.current_export = Some(export);
-            let read = state.read_file(file.to_str().expect("utf-8 path").into());
+            let read = state.read(file.to_str().expect("utf-8 path").into());
             assert_eq!(read.expect("reads"), b"milk", "{export:?}");
         }
     }

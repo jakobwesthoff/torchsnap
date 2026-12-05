@@ -182,12 +182,10 @@ pub mod clipboard {
     pub fn write_text(text: &str) -> Result<(), ClipboardError> {
         state::with(|s| {
             if s.permissions.as_ref().is_some_and(|p| !p.clipboard) {
-                return Err(ClipboardError::BackendFailure(super::not_enabled(
-                    "clipboard",
-                )));
+                return Err(ClipboardError::Other(super::not_enabled("clipboard")));
             }
             if s.clipboard_fails {
-                return Err(ClipboardError::BackendFailure(not_faked(
+                return Err(ClipboardError::Other(not_faked(
                     "clipboard.write-text (the test switched it to fail)",
                 )));
             }
@@ -215,7 +213,12 @@ pub mod frecency {
         state::with(|s| s.frecency_enabled)
     }
 
-    pub fn top_items(limit: u32) -> Vec<FrecencyItem> {
+    /// The test files each item under the id the host's store keeps it
+    /// under: the key of a result-list item as it is, the key of a view
+    /// item as `view:<view>:<key>`. `view` picks one group, matched byte
+    /// for byte, and each item comes back by its key.
+    pub fn top_items(view: Option<&str>, limit: u32) -> Vec<FrecencyItem> {
+        let prefix = view.map(|name| format!("view:{name}:"));
         state::with(|s| {
             // The host lists the best scores first and leaves out an item
             // whose score has decayed to zero.
@@ -223,7 +226,17 @@ pub mod frecency {
                 .frecency_items
                 .iter()
                 .filter(|item| item.score > 0)
-                .cloned()
+                .filter_map(|item| {
+                    let key = match &prefix {
+                        Some(prefix) => item.key.strip_prefix(prefix.as_str())?,
+                        None if item.key.starts_with("view:") => return None,
+                        None => item.key.as_str(),
+                    };
+                    Some(FrecencyItem {
+                        key: key.to_owned(),
+                        ..item.clone()
+                    })
+                })
                 .collect();
             items.sort_by_key(|item| std::cmp::Reverse(item.score));
             items.truncate(limit as usize);
@@ -255,14 +268,14 @@ pub mod opener {
         if std::path::Path::new(path).is_absolute() {
             Ok(())
         } else {
-            Err(OpenerError::BackendFailure("relative path".to_owned()))
+            Err(OpenerError::InvalidPath("relative path".to_owned()))
         }
     }
 
     fn record(call: Opened) -> Result<(), OpenerError> {
         state::with(|s| {
             if s.opener_fails {
-                return Err(OpenerError::BackendFailure(
+                return Err(OpenerError::Other(
                     "the test switched the opener to fail".to_owned(),
                 ));
             }
@@ -531,27 +544,26 @@ pub mod filesystem {
     }
 
     /// The host reads a file of at most the cap and refuses a longer one
-    /// with an `io` error that names no path.
-    pub fn read_file(path: &str) -> Result<Vec<u8>, FsError> {
+    /// with `too-large`, which carries the cap.
+    pub fn read(path: &str) -> Result<Vec<u8>, FsError> {
         let bytes = resolve(path)?;
         let cap = torchsnap_gadget_ui::limits::FILE_READ_BYTES;
         if bytes.len() as u64 > cap {
-            return Err(FsError::Io(format!(
-                "the file is longer than the {cap}-byte read limit"
-            )));
+            return Err(FsError::TooLarge(cap));
         }
         Ok(bytes)
     }
 
-    pub fn file_exists(path: &str) -> bool {
+    pub fn exists(path: &str) -> bool {
         resolve(path).is_ok()
     }
 
     pub fn metadata(path: &str) -> Result<FileMetadata, FsError> {
         resolve(path).map(|bytes| FileMetadata {
-            size: bytes.len() as u64,
+            size_bytes: bytes.len() as u64,
             modified_unix_ms: 0,
             is_symlink: false,
+            props: Vec::new(),
         })
     }
 }
@@ -620,14 +632,12 @@ pub mod website_metadata {
     /// with the not-faked text.
     pub fn lookup(domain: &str) -> Result<LookupResult, WebsiteMetadataError> {
         if super::limited(|p| !p.website_metadata) == Some(true) {
-            return Err(WebsiteMetadataError::PermissionDenied(super::not_enabled(
+            return Err(WebsiteMetadataError::Other(super::not_enabled(
                 "website-metadata",
             )));
         }
         state::with(|s| s.website.get(domain).cloned()).ok_or_else(|| {
-            WebsiteMetadataError::PermissionDenied(not_faked(&format!(
-                "website-metadata.lookup {domain}"
-            )))
+            WebsiteMetadataError::Other(not_faked(&format!("website-metadata.lookup {domain}")))
         })
     }
 

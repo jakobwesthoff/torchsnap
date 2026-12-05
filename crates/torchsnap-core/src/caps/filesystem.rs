@@ -1372,7 +1372,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_refusal_reaches_the_guest_as_an_io_error_without_the_path() {
+    async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
         use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
 
         let tmp = TempDir::new().expect("tempdir");
@@ -1389,14 +1389,8 @@ mod tests {
         let too_large = Wit::from(read(&cap, &over).expect_err("over the cap"));
 
         match (not_regular, too_large) {
-            (Wit::Io(first), Wit::Io(second)) => {
-                assert_eq!(first, "not a regular file");
-                assert_eq!(
-                    second,
-                    "the file is longer than the 16777216-byte read limit"
-                );
-            }
-            other => panic!("expected two Io errors, got {other:?}"),
+            (Wit::NotAFile, Wit::TooLarge(limit)) => assert_eq!(limit, READ_CAP),
+            other => panic!("expected not-a-file and too-large, got {other:?}"),
         }
     }
 }

@@ -286,9 +286,10 @@ fn commands_and_lookups_are_answered_like_requests() {
         Ok(CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: b"awake".to_vec(),
             stderr: Vec::new(),
+            output_incomplete: false,
+            props: Vec::new(),
         }),
     );
     let lookup = answer_metadata(&mut gadget, 0, Ok(LookupResult::Unreachable));

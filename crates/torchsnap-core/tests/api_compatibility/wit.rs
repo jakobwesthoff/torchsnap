@@ -229,7 +229,28 @@ fn signature(resolve: &Resolve, function: &Function) -> String {
         .result
         .map(|ty| format!(" -> {}", type_ref(resolve, &ty)))
         .unwrap_or_default();
-    format!("{:?}({}){result}", function.kind, params.join(", "))
+    format!(
+        "{}({}){result}",
+        kind_name(resolve, &function.kind),
+        params.join(", ")
+    )
+}
+
+/// The kind of a function, a method's resource by its name: the id of a
+/// type moves when another type is declared before it, and a method must
+/// not read as changed for that.
+fn kind_name(resolve: &Resolve, kind: &wit_parser::FunctionKind) -> String {
+    use wit_parser::FunctionKind;
+    let named = |label: &str, id: &TypeId| {
+        let name = resolve.types[*id].name.as_deref().unwrap_or("<anonymous>");
+        format!("{label}({name})")
+    };
+    match kind {
+        FunctionKind::Method(id) => named("Method", id),
+        FunctionKind::Static(id) => named("Static", id),
+        FunctionKind::Constructor(id) => named("Constructor", id),
+        other => format!("{other:?}"),
+    }
 }
 
 /// A type as another type or a function mentions it: by its name when it
@@ -762,6 +783,20 @@ mod tests {
             ids(&findings),
             ["R2 torchsnap:host/things/[method]handle.open"]
         );
+    }
+
+    /// A type declared earlier in the interface moves the ids of the
+    /// types after it. A method names its resource by that id, so the
+    /// signature has to name the resource by its name, or every method
+    /// reads as changed when a type is added above its resource.
+    #[test]
+    fn a_resource_that_gets_another_type_id_leaves_its_methods_unchanged() {
+        let live = bumped(
+            "resource handle { open: func() -> u32; }",
+            "record added { a: u8 }\n resource handle { open: func() -> u32; }",
+        );
+        let findings = compare(&released(), &live, false);
+        assert_eq!(ids(&findings), Vec::<String>::new());
     }
 
     // ----- R3 ----------------------------------------------

@@ -20,7 +20,7 @@ use super::super::GadgetState;
 pub(crate) fn into_assets_io_error(
     e: anyhow::Error,
 ) -> bindings::torchsnap::host::assets::AssetsError {
-    bindings::torchsnap::host::assets::AssetsError::IoError(format!("{e:#}"))
+    bindings::torchsnap::host::assets::AssetsError::Io(format!("{e:#}"))
 }
 
 const TARGET: &str = "gadget.cap.assets";
@@ -48,7 +48,7 @@ impl GadgetState {
 
     fn no_source(&self, call: &str) -> bindings::torchsnap::host::assets::AssetsError {
         self.log_cap_error(TARGET, call, &NO_SOURCE);
-        bindings::torchsnap::host::assets::AssetsError::IoError(NO_SOURCE.into())
+        bindings::torchsnap::host::assets::AssetsError::Other(NO_SOURCE.into())
     }
 }
 
@@ -186,7 +186,7 @@ mod tests {
         let error = state.read("a.txt".into()).expect_err("no source");
 
         assert!(
-            matches!(&error, Wit::IoError(why) if why == "gadget source not set"),
+            matches!(&error, Wit::Other(why) if why == "gadget source not set"),
             "{error:?}"
         );
         assert_eq!(the_record(&collector), "read failed: gadget source not set");
@@ -215,7 +215,7 @@ mod tests {
         let error = state.read("a.bin".into()).expect_err("the check fails");
 
         assert!(
-            matches!(&error, Wit::IoError(why) if why == "the index is gone"),
+            matches!(&error, Wit::Io(why) if why == "the index is gone"),
             "{error:?}"
         );
         assert_eq!(the_record(&collector), "read failed: the index is gone");
@@ -233,7 +233,7 @@ mod tests {
         let error = state.read("a.bin".into()).expect_err("the read fails");
 
         assert!(
-            matches!(&error, Wit::IoError(why) if why == "the disk is gone"),
+            matches!(&error, Wit::Io(why) if why == "the disk is gone"),
             "{error:?}"
         );
         assert_eq!(the_record(&collector), "read failed: the disk is gone");
@@ -281,7 +281,7 @@ mod tests {
         let error = state.exists("a.txt".into()).expect_err("no source");
 
         assert!(
-            matches!(&error, Wit::IoError(why) if why == "gadget source not set"),
+            matches!(&error, Wit::Other(why) if why == "gadget source not set"),
             "{error:?}"
         );
         assert_eq!(

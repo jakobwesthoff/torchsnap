@@ -579,6 +579,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept no outcome), and the prelude no longer re-exports the raw
   `logging_host`, `settings_host`, `website_metadata_host`, `http_types`
   and `command_types`.
+- For gadget authors: every error type of the host services ends in
+  `other`. `backend-failure` is folded into `other`,
+  `assets-error.io-error` is `io`, `opener-error` has `invalid-path` for a
+  relative path and `clipboard-error` has `permission-denied` for a rule
+  the host does not enforce yet. File reads say when a file is not
+  downloaded, too large or not a file. The records of HTTP, commands,
+  files, website metadata and frecency end in `props`, a list of
+  properties that a host or a gadget ignores when it does not know them.
+  `file-metadata.size` is `size-bytes`, the log duration is `duration-us`
+  and `frecency-item.item-id` is `key`. A command result says when its
+  output may be incomplete. `frecency.top-items` reads the result list or
+  one view, and the filesystem calls are `read` and `exists`.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept
@@ -1033,6 +1045,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: `command-error.permission-denied` and
   `http-error.invalid-url`; both were only given when a start was refused,
   which `start-error` now reports.
+- For gadget authors: `command-result.timed-out`, which was never set; a
+  command that runs too long ends with `command-error.timeout`.
+  `website-metadata-error.permission-denied` goes too, since a gadget
+  without the grant is refused at load.
 
 - For gadget authors: the gadget interfaces `types`, `setting-events`,
   `shortcuts`, `messaging` and `tasks` and the `execute` function of

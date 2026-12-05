@@ -742,6 +742,7 @@ mod tests {
                 status: 503,
                 headers: Vec::new(),
                 body: Vec::new(),
+                props: Vec::new(),
             }),
         );
         assert!(cmd.effects().is_empty(), "{cmd:?}");
@@ -869,6 +870,7 @@ mod tests {
                 title: None,
                 description: None,
                 favicon: Some("torchsnap-favicon://localhost/g.png".into()),
+                props: Vec::new(),
             }),
         );
         let (response, _) = testing::query(&gadget, "!g x");
@@ -908,6 +910,7 @@ mod tests {
                 title: None,
                 description: None,
                 favicon: Some("torchsnap-favicon://localhost/g.png".into()),
+                props: Vec::new(),
             })
         };
         Fakes::current().set_website("www.google.com", hit());
@@ -1026,6 +1029,7 @@ mod tests {
                 status: 503,
                 headers: Vec::new(),
                 body: Vec::new(),
+                props: Vec::new(),
             }),
         );
         assert!(

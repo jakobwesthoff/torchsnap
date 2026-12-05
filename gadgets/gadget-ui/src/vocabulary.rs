@@ -441,8 +441,8 @@ pub struct RecordDef {
     pub props: &'static [RecordPropDef],
 }
 
-/// The records that end in `props`. `node` is left out: its properties are
-/// those of the kinds.
+/// The records of the gadget package and of the host package that end in
+/// `props`. `node` is left out: its properties are those of the kinds.
 pub const RECORDS: &[RecordDef] = &[
     RecordDef {
         record: "tree",
@@ -506,6 +506,34 @@ pub const RECORDS: &[RecordDef] = &[
     },
     RecordDef {
         record: "publish-outcome",
+        props: &[],
+    },
+    RecordDef {
+        record: "http-request",
+        props: &[],
+    },
+    RecordDef {
+        record: "http-response",
+        props: &[],
+    },
+    RecordDef {
+        record: "command-options",
+        props: &[],
+    },
+    RecordDef {
+        record: "command-result",
+        props: &[],
+    },
+    RecordDef {
+        record: "file-metadata",
+        props: &[],
+    },
+    RecordDef {
+        record: "cache-entry",
+        props: &[],
+    },
+    RecordDef {
+        record: "frecency-item",
         props: &[],
     },
 ];

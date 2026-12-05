@@ -69,6 +69,7 @@ fn ok(status: u16) -> Result<HttpResponse, crate::torchsnap::host::http::HttpErr
         status,
         headers: Vec::new(),
         body: Vec::new(),
+        props: Vec::new(),
     })
 }
 

@@ -36,7 +36,7 @@ fn value(value: WitValue) -> Value {
         WitValue::Int(n) => Value::Int(n),
         WitValue::Float(x) => Value::Float(x),
         WitValue::Flag(b) => Value::Flag(b),
-        WitValue::Duration(micros) => Value::Duration(Duration::from_micros(micros)),
+        WitValue::DurationUs(micros) => Value::Duration(Duration::from_micros(micros)),
     }
 }
 
@@ -111,7 +111,7 @@ mod tests {
                 },
                 Field {
                     key: "took".into(),
-                    value: WitValue::Duration(1500),
+                    value: WitValue::DurationUs(1500),
                 },
             ],
             Some(2_500),

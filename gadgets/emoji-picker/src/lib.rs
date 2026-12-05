@@ -348,10 +348,10 @@ impl EmojiData {
 // =========================================================
 // Frecency
 //
-// The host keeps a copy from the grid under the cell's key in
-// the view, `view:picker:<emoji>`. A copy from the search rows
-// the picker answered before it had a view was kept under the
-// bare emoji. Both count for the emoji.
+// The host keeps a copy from the grid under the cell's key for
+// the view `picker`. A copy from the search rows the picker
+// answered before it had a view was kept for the result list.
+// Both count for the emoji, so the picker reads both groups.
 // =========================================================
 
 /// The used emoji by entry index with the sum of their frecency scores,
@@ -360,18 +360,15 @@ fn used_emoji(catalogue: &Catalogue) -> Vec<(usize, u32)> {
     if !frecency::is_enabled() {
         return Vec::new();
     }
-    // Every emoji may stand under both of its ids.
-    let limit = u32::try_from(catalogue.entries.len() * 2).unwrap_or(u32::MAX);
-    let view_prefix = format!("view:{}:", PickerView::NAME);
+    // Every emoji may stand in both groups.
+    let limit = u32::try_from(catalogue.entries.len()).unwrap_or(u32::MAX);
 
     let mut used: Vec<(usize, u32)> = Vec::new();
     let mut position: HashMap<usize, usize> = HashMap::new();
-    for item in frecency::top_items(limit) {
-        let emoji = item
-            .item_id
-            .strip_prefix(view_prefix.as_str())
-            .unwrap_or(&item.item_id);
-        let Some(&index) = catalogue.by_emoji.get(emoji) else {
+    let from_view = frecency::top_items(Some(PickerView::NAME), limit);
+    let from_search_rows = frecency::top_items(None, limit);
+    for item in from_view.into_iter().chain(from_search_rows) {
+        let Some(&index) = catalogue.by_emoji.get(item.key.as_str()) else {
             continue;
         };
         match position.get(&index) {
@@ -604,8 +601,9 @@ mod tests {
 
     fn used(id: &str, score: u32) -> FrecencyItem {
         FrecencyItem {
-            item_id: id.to_owned(),
+            key: id.to_owned(),
             score,
+            props: Vec::new(),
         }
     }
 

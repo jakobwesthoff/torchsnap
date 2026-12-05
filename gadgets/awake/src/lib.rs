@@ -546,9 +546,10 @@ mod tests {
         Ok(CommandResult {
             exit_code: Some(0),
             signal: None,
-            timed_out: false,
             stdout: stdout.as_bytes().to_vec(),
             stderr: Vec::new(),
+            output_incomplete: false,
+            props: Vec::new(),
         })
     }
 
@@ -556,9 +557,10 @@ mod tests {
         Ok(CommandResult {
             exit_code: Some(1),
             signal: None,
-            timed_out: false,
             stdout: Vec::new(),
             stderr: stderr.as_bytes().to_vec(),
+            output_incomplete: false,
+            props: Vec::new(),
         })
     }
 

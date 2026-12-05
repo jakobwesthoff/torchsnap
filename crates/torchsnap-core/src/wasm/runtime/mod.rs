@@ -738,7 +738,7 @@ mod tests {
     }
 
     #[test]
-    fn website_metadata_lookup_without_permission_returns_permission_denied() {
+    fn website_metadata_lookup_without_the_grant_returns_other() {
         let (_runtime, instance) = compile_website_metadata_fixture(test_caps());
         instance.enable().expect("enable");
 
@@ -746,8 +746,8 @@ mod tests {
             .probe("lookup", "any.test")
             .expect("the update call succeeded");
 
-        let err = result.expect_err("guest should see PermissionDenied");
-        assert!(err.contains("PermissionDenied"), "unexpected error: {err}");
+        let err = result.expect_err("guest should see Other");
+        assert!(err.contains("Other"), "unexpected error: {err}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -909,7 +909,7 @@ icon = "heroicons:beaker"
 
         for outcome in [exists.map(|_| ()), read.map(|_| ())] {
             match outcome {
-                Err(AssetsError::IoError(message)) => assert!(
+                Err(AssetsError::Io(message)) => assert!(
                     message.starts_with("archive lookup for `damaged.txt` failed: "),
                     "{message}"
                 ),
@@ -1028,7 +1028,7 @@ icon = "heroicons:beaker"
     }
 
     #[test]
-    fn assets_read_without_caps_returns_io_error() {
+    fn assets_read_without_caps_returns_other() {
         use bindings::torchsnap::host::assets::AssetsError;
         use bindings::torchsnap::host::assets::Host;
 
@@ -1039,11 +1039,11 @@ icon = "heroicons:beaker"
             .read("greeting.txt".to_string())
             .expect_err("uninitialized returns Err");
         match err {
-            AssetsError::IoError(msg) => assert!(
+            AssetsError::Other(msg) => assert!(
                 msg.contains("gadget source not set"),
                 "expected gadget source error, got: {msg}"
             ),
-            other => panic!("expected IoError, got {other:?}"),
+            other => panic!("expected Other, got {other:?}"),
         }
     }
 
@@ -1090,7 +1090,7 @@ icon = "heroicons:beaker"
     }
 
     #[test]
-    fn assets_exists_without_gadget_source_returns_io_error() {
+    fn assets_exists_without_gadget_source_returns_other() {
         use bindings::torchsnap::host::assets::AssetsError;
         use bindings::torchsnap::host::assets::Host;
 
@@ -1098,7 +1098,7 @@ icon = "heroicons:beaker"
         let err = state
             .exists("greeting.txt".to_string())
             .expect_err("uninitialized returns Err");
-        assert!(matches!(err, AssetsError::IoError(_)));
+        assert!(matches!(err, AssetsError::Other(_)));
     }
 
     #[test]
@@ -1109,7 +1109,7 @@ icon = "heroicons:beaker"
         let err = anyhow::anyhow!("root cause").context("while doing X");
         let mapped = host::assets::into_assets_io_error(err);
         match mapped {
-            bindings::torchsnap::host::assets::AssetsError::IoError(msg) => {
+            bindings::torchsnap::host::assets::AssetsError::Io(msg) => {
                 assert!(msg.contains("while doing X"), "missing context: {msg}");
                 assert!(msg.contains("root cause"), "missing root: {msg}");
             }
@@ -1321,10 +1321,10 @@ icon = "heroicons:beaker"
     }
 
     #[test]
-    fn wasm_assets_calls_without_gadget_source_return_io_error() {
+    fn wasm_assets_calls_without_gadget_source_return_other() {
         // No `set_gadget_source` call — same shape the bridge
         // would produce if it forgot to stash the source on
-        // enable. The host returns `IoError` and the guest
+        // enable. The host returns `Other` and the guest
         // bubbles the debug form up to our caller.
         let (_runtime, instance) = compile_assets_fixture();
         instance.enable().expect("enable");
@@ -1333,6 +1333,6 @@ icon = "heroicons:beaker"
             .probe("assets.read", "greeting.txt")
             .expect("dispatch succeeded");
         let err = result.expect_err("uninit must error");
-        assert!(err.contains("IoError"), "expected IoError, got: {err}");
+        assert!(err.contains("Other"), "expected Other, got: {err}");
     }
 }

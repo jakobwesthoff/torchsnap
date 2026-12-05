@@ -22,12 +22,16 @@ impl bindings::torchsnap::host::frecency::Host for GadgetState {
         self.caps.frecency.as_ref().is_some_and(|f| f.is_enabled())
     }
 
-    fn top_items(&mut self, limit: u32) -> Vec<bindings::torchsnap::host::frecency::FrecencyItem> {
+    fn top_items(
+        &mut self,
+        view: Option<String>,
+        limit: u32,
+    ) -> Vec<bindings::torchsnap::host::frecency::FrecencyItem> {
         let Some(frecency) = self.caps.frecency.as_ref() else {
             return Vec::new();
         };
         frecency
-            .top_items(limit as usize)
+            .top_items(view.as_deref(), limit as usize)
             .into_iter()
             .map(Into::into)
             .collect()

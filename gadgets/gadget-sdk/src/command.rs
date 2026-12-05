@@ -164,6 +164,7 @@ impl CommandBuilder {
             stdin: self.stdin,
             timeout_ms: self.timeout_ms,
             max_output_bytes: self.max_output_bytes,
+            props: Vec::new(),
         };
         (self.binary, options)
     }

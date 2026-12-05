@@ -116,7 +116,7 @@ impl ToValue for bool {
 
 impl ToValue for Duration {
     fn to_value(&self) -> Value {
-        Value::Duration(micros(*self))
+        Value::DurationUs(micros(*self))
     }
 }
 
@@ -367,7 +367,7 @@ mod tests {
     fn a_duration_is_written_in_microseconds() {
         assert_eq!(
             shown(Duration::from_millis(3).to_value()),
-            shown(Value::Duration(3_000))
+            shown(Value::DurationUs(3_000))
         );
     }
 

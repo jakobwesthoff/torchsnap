@@ -258,6 +258,13 @@ Each record ends in `props`. The host reads the properties listed here and ignor
 | `query-info` | none |
 | `query-response` | none |
 | `publish-outcome` | none |
+| `http-request` | none |
+| `http-response` | none |
+| `command-options` | none |
+| `command-result` | none |
+| `file-metadata` | none |
+| `cache-entry` | none |
+| `frecency-item` | none |
 
 ## Extensions
 

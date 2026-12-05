@@ -394,6 +394,7 @@ mod tests {
             title: title.map(str::to_owned),
             description: None,
             favicon: favicon.map(str::to_owned),
+            props: Vec::new(),
         })
     }
 
@@ -691,7 +692,7 @@ mod tests {
         let cmd = answer_metadata(
             &mut gadget,
             "example.com",
-            Err(WebsiteMetadataError::PermissionDenied("no grant".into())),
+            Err(WebsiteMetadataError::Other("no grant".into())),
         );
         assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(error_records(), 1);

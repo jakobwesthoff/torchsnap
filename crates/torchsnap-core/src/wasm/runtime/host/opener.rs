@@ -26,11 +26,8 @@ impl From<OpenerError> for bindings::torchsnap::host::opener::OpenerError {
         match e {
             OpenerError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
             OpenerError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
-            // A refused relative path reuses this case so the WIT interface stays
-            // as installed gadgets import it.
-            OpenerError::RelativePath | OpenerError::BackendFailure(_) => {
-                Self::BackendFailure(e.guest_message())
-            }
+            OpenerError::RelativePath => Self::InvalidPath(e.guest_message()),
+            OpenerError::BackendFailure(_) => Self::Other(e.guest_message()),
         }
     }
 }
@@ -254,7 +251,7 @@ mod tests {
             .expect_err("the backend fails");
 
         assert!(
-            matches!(&error, Wit::BackendFailure(m) if m == "no handler"),
+            matches!(&error, Wit::Other(m) if m == "no handler"),
             "{error:?}"
         );
         let records = failures(&collector, "gadget.cap.opener");
@@ -357,11 +354,11 @@ mod tests {
             .expect_err("relative");
 
         assert!(
-            matches!(&open, Wit::BackendFailure(m) if m == "relative path"),
+            matches!(&open, Wit::InvalidPath(m) if m == "relative path"),
             "{open:?}"
         );
         assert!(
-            matches!(&reveal, Wit::BackendFailure(m) if m == "relative path"),
+            matches!(&reveal, Wit::InvalidPath(m) if m == "relative path"),
             "{reveal:?}"
         );
         let records = failures(&collector, "gadget.cap.opener");
@@ -578,7 +575,7 @@ mod tests {
             .expect_err("the backend fails");
 
         assert!(
-            matches!(&error, Wit::BackendFailure(m) if m == "no handler"),
+            matches!(&error, Wit::Other(m) if m == "no handler"),
             "{error:?}"
         );
         assert!(!state.budget.stopped_at_ceiling());
