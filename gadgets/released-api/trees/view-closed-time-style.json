@@ -1,0 +1,32 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.time": {
+              "unix-seconds": 5,
+              "style": "relative"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.time": {
+              "unix-seconds": 5,
+              "style": "date"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.time": {
+              "unix-seconds": 5,
+              "style": "date-time"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

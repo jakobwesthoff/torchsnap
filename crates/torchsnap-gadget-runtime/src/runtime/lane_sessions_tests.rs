@@ -252,10 +252,9 @@ fn tree(tag: &str) -> Arc<ValidView<EntryIcon>> {
         )
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 
@@ -969,6 +968,7 @@ fn a_held_back_failure_line_writes_no_record() {
 // ----- the collection window ------------------------------------------
 
 use torchsnap_gadget_ui_host::ValidateView as _;
+use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_host_api::views::{CollectionWindow, HostView};
 
 fn window(start: u32, count: u32) -> CollectionWindow {
@@ -983,38 +983,22 @@ fn window(start: u32, count: u32) -> CollectionWindow {
 /// A valid view holding `delivered` items from `offset` of a list of
 /// `total`, written by hand as a window would arrive.
 fn window_tree(total: u32, offset: u32, delivered: u32) -> Arc<ValidView<EntryIcon>> {
-    use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-    use torchsnap_gadget_ui::{Prop, Value};
-    let mut nodes = vec![WireNode {
-        kind: "ts.collection".into(),
-        key: None,
-        props: vec![
-            Prop::new("label", Value::Text("Letters".into())),
-            Prop::new("total", Value::Int(total.into())),
-            Prop::new("offset", Value::Int(offset.into())),
-        ],
-        children: (1..=delivered).collect(),
-    }];
-    for index in offset..offset + delivered {
-        nodes.push(WireNode {
-            kind: "ts.item".into(),
-            key: Some(format!("l{index}")),
-            props: vec![Prop::new("title", Value::Text(format!("l{index}")))],
-            children: Vec::new(),
-        });
-    }
-    let wire = WireTree {
-        nodes,
-        props: Vec::new(),
-    };
+    use torchsnap_gadget_ui::wire::TreeJson;
+    let items: Vec<String> = (offset..offset + delivered)
+        .map(|index| format!(r#"{{"key":"l{index}","title":"l{index}"}}"#))
+        .collect();
+    let wire = TreeJson::from_json(format!(
+        r#"{{"kind":{{"ts.collection":{{"label":"Letters","total":{total},"offset":{offset},"layout":{{"rows":{{}}}},"items":[{}]}}}}}}"#,
+        items.join(",")
+    ));
     Arc::new(
-        torchsnap_gadget_ui_host::model::validate_view(
+        torchsnap_gadget_ui_host::model::validate_view_with(
             &wire,
             &torchsnap_gadget_ui_host::model::Caps::HOST,
+            &mut Icons::new(|_| None),
         )
         .expect("a valid window")
-        .value
-        .map_icons(&mut |_| None),
+        .value,
     )
 }
 
@@ -1293,10 +1277,9 @@ fn picture_tree(keys: &[&str]) -> Arc<ValidView<EntryIcon>> {
     }
     let node: ui::Node<String> = stack.into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 

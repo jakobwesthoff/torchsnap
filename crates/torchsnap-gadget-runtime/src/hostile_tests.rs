@@ -131,22 +131,22 @@ fn gadget_records(collector: &torchsnap_console::Collector) -> Vec<String> {
 // ---- the structure of a tree -----------------------------
 
 #[test]
-fn a_tree_that_is_its_own_descendant_is_refused_and_the_session_stays_open() {
+fn a_tree_nested_past_the_parsers_limit_is_refused_and_the_session_stays_open() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = default_hostile_bridge(tmp.path());
-    let (id, mut received, first) = open_hostile(&bridge, "cycle");
+    let (id, mut received, first) = open_hostile(&bridge, "deep");
 
     let (accepted, refused) = outcome_of(&first);
     assert!(!accepted);
     let refused = refused.expect("the refusal says why");
     assert!(
-        refused.contains("node 1 refers to node 0, which is not after it"),
-        "the refusal names the cycle: {refused}"
+        refused.contains("recursion limit exceeded"),
+        "the refusal names the limit: {refused}"
     );
     assert!(
         gadget_records(&collector)
             .iter()
-            .any(|record| record.contains("which is not after it")),
+            .any(|record| record.contains("recursion limit exceeded")),
         "and the console has it: {:?}",
         gadget_records(&collector)
     );
@@ -163,20 +163,11 @@ fn a_tree_that_is_its_own_descendant_is_refused_and_the_session_stays_open() {
 }
 
 #[test]
-fn a_node_under_two_parents_is_refused() {
-    let (first, _) = first_of("two-parents");
-
-    let (accepted, refused) = outcome_of(&first);
-    assert!(!accepted);
-    assert!(refused.is_some());
-}
-
-#[test]
-fn a_search_answer_that_is_its_own_descendant_shows_nothing_and_says_why() {
+fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = default_hostile_bridge(tmp.path());
 
-    let answer = bridge.search("hx:cycle", None);
+    let answer = bridge.search("hx:deep", None);
 
     assert!(
         !matches!(
@@ -186,7 +177,7 @@ fn a_search_answer_that_is_its_own_descendant_shows_nothing_and_says_why() {
                 ..
             })
         ),
-        "no inline view of a cycle"
+        "no inline view of a tree that is too deep"
     );
     assert!(!gadget_records(&collector).is_empty());
 }

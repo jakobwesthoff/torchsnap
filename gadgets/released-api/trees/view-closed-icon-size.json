@@ -1,0 +1,28 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.icon": {
+              "icon": {
+                "emoji": "x"
+              },
+              "size": "small"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.icon": {
+              "icon": {
+                "emoji": "x"
+              },
+              "size": "regular"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -20,18 +20,14 @@ fn stats_encode_as_one_facts_node() {
         .row("Total bangs", "1,234")
         .row("Source", "Built-in fallback")
         .into_tree();
-    assert_eq!(tree.nodes.len(), 1);
-    let node = &tree.nodes[0];
-    assert_eq!(node.kind, "ts.facts");
-    let texts = |name: &str| match &node.props.iter().find(|prop| prop.name == name) {
-        Some(prop) => match &prop.value {
-            torchsnap_gadget_ui::Value::Texts(texts) => texts.clone(),
-            other => panic!("{name} is {other:?}"),
-        },
-        None => panic!("no {name}"),
-    };
-    assert_eq!(texts("labels"), ["Total bangs", "Source"]);
-    assert_eq!(texts("values"), ["1,234", "Built-in fallback"]);
+    let written: Value = serde_json::from_str(tree.as_str()).expect("the SDK writes JSON");
+    assert_eq!(
+        written,
+        json!({"kind": {"ts.facts": {"facts": [
+            {"label": "Total bangs", "value": {"text": "1,234"}},
+            {"label": "Source", "value": {"text": "Built-in fallback"}}
+        ]}}})
+    );
 }
 
 #[test]

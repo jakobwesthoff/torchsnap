@@ -118,8 +118,8 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
                 .map(|child| estimate_height(child, metrics)),
             metrics,
         ),
-        Kind::Divider => metrics.divider,
-        Kind::Spacer => 0.0,
+        Kind::Divider(_) => metrics.divider,
+        Kind::Spacer(_) => 0.0,
         Kind::Text(text) => {
             text.max_lines.unwrap_or(1).max(1) as f32 * metrics.line_height(text.style)
         }

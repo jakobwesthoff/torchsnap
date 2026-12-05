@@ -291,13 +291,52 @@ fn a_search_without_repairs_records_none() {
 
 #[test]
 fn dump_writes_the_inline_view_as_the_host_receives_it() {
-    let expected = "\
-ts.inline #result title=\"4\" score=1000 action.primary.label=\"Copy to Clipboard\" \
-action.primary.command=\"{\\\"Copy\\\":\\\"4\\\"}\" action.copy.command=\"{\\\"Copy\\\":\\\"4\\\"}\"
-  ts.stack axis=\"vertical\" gap=\"medium\" align=\"start\"
-    ts.text text=\"4\" style=\"display\" tone=\"normal\"
-    ts.text text=\"2+2\" style=\"caption\" tone=\"muted\"
-";
+    let expected = r#"{
+  "inline": {
+    "actions": {
+      "copy": {
+        "command": "{\"Copy\":\"4\"}"
+      },
+      "primary": {
+        "command": "{\"Copy\":\"4\"}",
+        "label": "Copy to Clipboard"
+      }
+    },
+    "content": {
+      "kind": {
+        "ts.stack": {
+          "align": "start",
+          "axis": "vertical",
+          "children": [
+            {
+              "kind": {
+                "ts.text": {
+                  "style": "display",
+                  "text": "4",
+                  "tone": "normal"
+                }
+              }
+            },
+            {
+              "kind": {
+                "ts.text": {
+                  "style": "caption",
+                  "text": "2+2",
+                  "tone": "muted"
+                }
+              }
+            }
+          ],
+          "gap": "medium"
+        }
+      }
+    },
+    "key": "result",
+    "title": "4"
+  },
+  "score": 1000
+}
+"#;
     assert_eq!(dump(&answer("4", "2+2")), expected);
 }
 

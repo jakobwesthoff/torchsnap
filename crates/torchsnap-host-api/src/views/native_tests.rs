@@ -19,12 +19,39 @@ fn host() -> (ViewHost<NotesView>, Arc<Notes>) {
     (ViewHost::new(Arc::clone(&notes)), notes)
 }
 
-fn keys(tree: &WireTree) -> Vec<String> {
-    tree.nodes
-        .iter()
-        .filter(|node| node.kind == "ts.item")
-        .filter_map(|node| node.key.clone())
-        .collect()
+/// The tree as JSON values, to read what the view sent.
+fn json(tree: &torchsnap_gadget_ui::wire::TreeJson) -> serde_json::Value {
+    serde_json::from_str(tree.as_str()).expect("a tree is JSON")
+}
+
+/// The collection object of a tree: the one that holds `items`.
+fn collection_of(value: &serde_json::Value) -> Option<&serde_json::Value> {
+    match value {
+        serde_json::Value::Object(map) if map.contains_key("items") => Some(value),
+        serde_json::Value::Object(map) => map.values().find_map(collection_of),
+        serde_json::Value::Array(list) => list.iter().find_map(collection_of),
+        _ => None,
+    }
+}
+
+fn keys(tree: &torchsnap_gadget_ui::wire::TreeJson) -> Vec<String> {
+    let value = json(tree);
+    collection_of(&value)
+        .and_then(|collection| collection["items"].as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item["key"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The nodes of a tree, counted as the host caps them.
+fn nodes(tree: &torchsnap_gadget_ui::wire::TreeJson) -> usize {
+    serde_json::from_str::<torchsnap_gadget_ui::ui::Node<String>>(tree.as_str())
+        .expect("a view tree decodes")
+        .wire_nodes()
 }
 
 const ONE: SessionId = SessionId(1);
@@ -598,15 +625,9 @@ impl View for Shelf {
 }
 
 /// The offset of the collection a tree carries.
-fn offset(tree: &WireTree) -> i64 {
-    tree.nodes[0]
-        .props
-        .iter()
-        .find(|prop| prop.name == "offset")
-        .map_or(0, |prop| match prop.value {
-            torchsnap_gadget_ui::Value::Int(offset) => offset,
-            _ => panic!("an int offset"),
-        })
+fn offset(tree: &torchsnap_gadget_ui::wire::TreeJson) -> i64 {
+    let value = json(tree);
+    collection_of(&value).map_or(0, |collection| collection["offset"].as_i64().unwrap_or(0))
 }
 
 fn shown(start: u32, count: u32) -> HostView {
@@ -1062,9 +1083,9 @@ fn a_tree_over_the_node_cap_runs_the_view_again_with_the_room_the_rest_leaves() 
         .tree
         .expect("a tree");
     assert_eq!(keys(&roomy).len(), 512, "little beside the list: no cut");
-    let beside_roomy = roomy.nodes.len() - 512;
+    let beside_roomy = nodes(&roomy) - 512;
     let beside_crowded = beside_roomy + 1_490;
-    assert_eq!(crowded.nodes.len(), TREE_NODES);
+    assert_eq!(nodes(&crowded), TREE_NODES);
     assert_eq!(keys(&crowded).len(), TREE_NODES - beside_crowded);
 }
 

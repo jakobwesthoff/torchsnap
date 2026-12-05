@@ -18,6 +18,7 @@ use crate::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 /// The height class of a list's rows: a title with one, two or three
 /// subtitle lines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum RowSize {
@@ -40,6 +41,7 @@ impl RowSize {
 
 /// The size class of a grid's cells, by the narrowest a cell may get.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum CellSize {
@@ -62,6 +64,7 @@ impl CellSize {
 
 /// The shape of a grid's cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Aspect {

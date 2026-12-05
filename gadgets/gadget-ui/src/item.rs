@@ -2,13 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use serde::{Deserialize, Serialize};
+
 use crate::ScoredInline;
 use crate::node::{Content, Tone};
 use crate::ui::Key;
 use crate::{Action, Actions};
 
 /// An icon for a row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Icon {
     HeroIcon(String),
@@ -40,7 +44,9 @@ impl Icon {
 /// What a row of a view's list shows at its right edge. A row shows at
 /// most three; the host drops the rest with a diagnostic. A row of the
 /// result list shows none.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
 #[non_exhaustive]
 pub enum Accessory {
     Text(String),
@@ -50,12 +56,14 @@ pub enum Accessory {
     },
     Badge {
         label: String,
+        #[serde(default)]
         tone: Tone,
     },
     /// An icon, spoken by its label; without one a screen reader skips it.
     #[non_exhaustive]
     Icon {
         icon: Icon,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
 }
@@ -93,24 +101,39 @@ impl Accessory {
 
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(
+    rename_all = "kebab-case",
+    bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
+)]
 pub struct Item<M> {
     key: Key,
+    #[serde(default)]
     title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     subtitle: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<Icon>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     title_highlights: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     subtitle_highlights: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     accessories: Vec<Accessory>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     cell: Option<Cell>,
+    #[serde(default, skip_serializing_if = "Actions::is_empty")]
     actions: Actions<M>,
 }
 
 /// What a grid's cell shows of its item: an icon, or a few leaves (texts,
 /// icons, badges, times) in stacks. The item's title is the cell's name and
 /// its caption, so a cell need not repeat it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Cell(pub(crate) Content);
 
 impl Cell {
@@ -273,6 +296,36 @@ impl<M> Item<M> {
         &self.actions
     }
 
+    /// The nodes the row takes in a tree: its own, one per accessory and
+    /// those of its cell.
+    pub fn wire_nodes(&self) -> usize {
+        1 + self.accessories.len()
+            + self
+                .cell
+                .as_ref()
+                .map_or(0, |cell| cell.content().wire_nodes())
+    }
+
+    /// The row with every command turned into another by `convert`. A
+    /// command that does not convert fails the row, naming its slot.
+    pub(crate) fn map_commands<D>(
+        &self,
+        convert: &mut crate::encode::Convert<'_, M, D>,
+    ) -> Result<Item<D>, crate::encode::EncodeError> {
+        Ok(Item {
+            key: self.key.clone(),
+            title: self.title.clone(),
+            subtitle: self.subtitle.clone(),
+            icon: self.icon.clone(),
+            keywords: self.keywords.clone(),
+            title_highlights: self.title_highlights.clone(),
+            subtitle_highlights: self.subtitle_highlights.clone(),
+            accessories: self.accessories.clone(),
+            cell: self.cell.clone(),
+            actions: self.actions.map_commands(convert)?,
+        })
+    }
+
     /// The row's parts, for an encoder that takes the row apart.
     pub fn into_parts(self) -> ItemParts<M> {
         ItemParts {
@@ -307,11 +360,45 @@ pub struct ItemParts<M> {
 }
 
 /// A row and its rank. Built with [`Item::scored`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 #[non_exhaustive]
 pub struct Scored<M> {
     pub score: u32,
     pub item: Item<M>,
+}
+
+/// The rows of a search response or of a published catalog, as the tree
+/// carries them: a catalog's rows hold no score, since the host scores
+/// them itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(serialize = "C: Serialize", deserialize = "C: Deserialize<'de>"))]
+pub struct Results<C> {
+    pub items: Vec<ResultItem<C>>,
+}
+
+/// One row of [`Results`] and its score, when it has one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(serialize = "C: Serialize", deserialize = "C: Deserialize<'de>"))]
+pub struct ResultItem<C> {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<u32>,
+    pub item: Item<C>,
+}
+
+impl<C> Results<C> {
+    /// The nodes the rows take: the results root and each row with its
+    /// accessories and cell.
+    pub fn wire_nodes(&self) -> usize {
+        1 + self
+            .items
+            .iter()
+            .map(|row| row.item.wire_nodes())
+            .sum::<usize>()
+    }
 }
 
 /// What a gadget's search answers.

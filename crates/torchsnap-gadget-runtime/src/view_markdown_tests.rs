@@ -5,6 +5,7 @@
 use super::*;
 use std::sync::atomic::Ordering;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui_host::ValidateContent as _;
@@ -13,10 +14,9 @@ use torchsnap_gadget_ui_host::ValidateView as _;
 const ONE: SessionId = SessionId(1);
 
 fn view(node: ui::Node<String>) -> ValidView<EntryIcon> {
-    node.validate_view_with(|message| Ok(message.clone()))
+    node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
         .value
-        .map_icons(&mut |_| None)
 }
 
 fn markdown_view(sources: &[&str]) -> ValidView<EntryIcon> {
@@ -59,10 +59,9 @@ fn an_inline_keeps_the_text_of_each_link_without_its_target() {
                 ui::hstack().child(ui::markdown("[deeper](https://example.com/deep)").key("deep")),
             ),
     )
-    .validate()
+    .validate_resolving(&mut Icons::new(|_| None))
     .expect("valid inline content")
-    .value
-    .map_icons(&mut |_| None);
+    .value;
 
     let documents = inline_documents(&content);
 

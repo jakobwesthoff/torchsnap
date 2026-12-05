@@ -11,6 +11,7 @@ use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowSize, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
+use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_gadget_ui_host::model::ValidView;
 
 use super::super::results::ListState;
@@ -22,13 +23,15 @@ use torchsnap_gadget_ui_host::ValidateView as _;
 /// `node` as the host's validator passes a view.
 pub(super) fn view_of(node: ui::Node<String>) -> Arc<ValidView<EntryIcon>> {
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("a valid view")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 _ => None,
             }),
+        )
+        .expect("a valid view")
+        .value,
     )
 }
 

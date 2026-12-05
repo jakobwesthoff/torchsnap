@@ -7,34 +7,25 @@
 //! accessory icon a screen reader would skip.
 
 use crate::ValidateView as _;
-use crate::model;
-use crate::model::{Caps, DiagnosticKind, ValidAccessory, ValidKind};
+use crate::model::{DiagnosticKind, RefusalKind, ValidAccessory, ValidKind};
+use crate::test_support::{json, refusal_of_view, valid_view, view_json};
+use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::{self, Accessory};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 
-fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
-    node.into()
-        .encode_with(|message| Ok(message.to_string()))
-        .expect("encodes")
+/// The tree a node is written as, as JSON values.
+fn written(node: impl Into<ui::Node<Msg>>) -> serde_json::Value {
+    serde_json::from_str(view_json(node).as_str()).expect("the SDK writes JSON")
 }
 
 fn pin() -> Icon {
     Icon::Emoji("📌".into())
 }
 
-fn label_of(node: &WireNode) -> Option<&Value> {
-    node.props
-        .iter()
-        .find(|prop| prop.name == "label")
-        .map(|prop| &prop.value)
-}
-
 /// The label of the icon a one-node view holds.
 fn valid_label(icon: ui::IconBuilder) -> Option<String> {
-    let view = model::validate_view(&encode(icon), &Caps::HOST).expect("valid");
+    let view = valid_view(icon);
     let [node] = view.value.header() else {
         panic!("one node");
     };
@@ -47,7 +38,7 @@ fn valid_label(icon: ui::IconBuilder) -> Option<String> {
 /// The accessories of the only item of a list.
 fn accessories_of(accessory: Accessory) -> Vec<ValidAccessory<Icon>> {
     let list = ui::list::<Msg>("Notes").item(ui::item("a", "A").accessory(accessory));
-    let view = model::validate_view(&encode(list), &Caps::HOST).expect("valid");
+    let view = valid_view(list);
     view.value.collection().expect("a list").items()[0]
         .item()
         .expect("an item")
@@ -57,18 +48,15 @@ fn accessories_of(accessory: Accessory) -> Vec<ValidAccessory<Icon>> {
 
 #[test]
 fn an_icon_node_carries_its_label_and_is_decorative_without_one() {
-    let wire = encode(ui::icon(pin()).label("Pinned"));
-    assert_eq!(
-        label_of(&wire.nodes[0]),
-        Some(&Value::Text("Pinned".into()))
-    );
+    let labelled = written(ui::icon(pin()).label("Pinned"));
+    assert_eq!(labelled["kind"]["ts.icon"]["label"], "Pinned");
     assert_eq!(
         valid_label(ui::icon(pin()).label("Pinned")),
         Some("Pinned".into())
     );
 
-    let wire = encode(ui::icon(pin()));
-    assert_eq!(label_of(&wire.nodes[0]), None);
+    let bare = written(ui::icon(pin()));
+    assert!(bare["kind"]["ts.icon"].get("label").is_none());
     assert_eq!(valid_label(ui::icon(pin())), None);
 }
 
@@ -80,16 +68,11 @@ fn a_label_is_one_line_and_a_blank_one_leaves_the_icon_decorative() {
 }
 
 #[test]
-fn an_accessory_icon_carries_its_label_onto_the_wire_and_through_the_validator() {
+fn an_accessory_icon_carries_its_label_into_the_tree_and_through_the_validator() {
     let list = ui::list::<Msg>("Notes")
         .item(ui::item("a", "A").accessory(Accessory::labelled_icon(pin(), "Pinned")));
-    let wire = encode(list);
-    let leaf = wire
-        .nodes
-        .iter()
-        .find(|node| node.kind == "ts.icon")
-        .expect("the accessory's leaf");
-    assert_eq!(label_of(leaf), Some(&Value::Text("Pinned".into())));
+    let accessory = &written(list)["kind"]["ts.collection"]["items"][0]["accessories"][0];
+    assert_eq!(accessory["icon"]["label"], "Pinned");
 
     assert_eq!(
         accessories_of(Accessory::labelled_icon(pin(), "Pinned")),
@@ -124,7 +107,7 @@ fn the_author_s_check_warns_for_an_unlabelled_accessory_icon_and_the_host_does_n
     assert_eq!(warned.len(), 1, "one warning for the tree: {warned:?}");
     assert!(warned[0].detail.contains('2'), "{}", warned[0].detail);
 
-    let host = model::validate_view(&encode(unlabelled.clone()), &Caps::HOST).expect("valid");
+    let host = valid_view(unlabelled.clone());
     assert!(
         host.diagnostics
             .iter()
@@ -142,17 +125,13 @@ fn the_author_s_check_warns_for_an_unlabelled_accessory_icon_and_the_host_does_n
 }
 
 #[test]
-fn a_raw_label_prop_of_the_wrong_type_is_ignored() {
-    let mut wire = encode(ui::icon(pin()));
-    let root = 0usize;
-    wire.nodes[root].props.push(Prop {
-        name: "label".into(),
-        value: Value::Int(3),
-    });
-    let view = model::validate_view(&wire, &Caps::HOST).expect("valid");
+fn a_label_of_the_wrong_type_refuses_with_the_field_named() {
+    let tree = json(r#"{"kind":{"ts.icon":{"icon":{"emoji":"x"},"label":3}}}"#);
+    let refusal = refusal_of_view(&tree);
+    assert_eq!(refusal.kind, RefusalKind::Decode);
     assert!(
-        view.diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.kind == DiagnosticKind::WrongPropertyType)
+        refusal.detail.starts_with("view.kind.ts.icon.label: "),
+        "{}",
+        refusal.detail
     );
 }

@@ -128,15 +128,6 @@ fn a_result_of_94_mib_is_past_the_hostcall_fuel() {
 }
 
 #[test]
-fn a_million_aliased_titles_are_past_the_hostcall_fuel() {
-    let (_runtime, instance) = instance_under(GuestLimits::default());
-
-    let error = search(&instance, "alias").expect_err("64 GiB lifted is past 48 MiB");
-
-    assert!(is_guest_call_failure(&error), "{error:#}");
-}
-
-#[test]
 fn a_failed_lift_leaves_the_instance_unusable() {
     let (_runtime, instance) = instance_under(GuestLimits::default());
     search(&instance, "bulk").expect_err("past the hostcall fuel");

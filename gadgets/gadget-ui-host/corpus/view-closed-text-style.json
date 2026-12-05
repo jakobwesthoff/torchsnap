@@ -1,0 +1,48 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x",
+              "style": "body"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x",
+              "style": "caption"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x",
+              "style": "title"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x",
+              "style": "display"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x",
+              "style": "mono"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

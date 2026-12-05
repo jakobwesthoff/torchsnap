@@ -38,7 +38,7 @@ use serde::Serialize;
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES, TREE_NODES};
 use torchsnap_gadget_ui::ui::{self, ImageRef};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Prop, Value, View, ViewInfo};
 
 use crate::executor::Owner;
@@ -219,7 +219,7 @@ pub(crate) fn forget_sessions() {
 #[derive(Debug, Default)]
 pub(crate) struct Answer {
     /// `None` when the tree equals the one the host holds.
-    pub(crate) tree: Option<WireTree>,
+    pub(crate) tree: Option<TreeJson>,
     /// One group per command the view put together.
     pub(crate) effects: Vec<Vec<Effect>>,
     pub(crate) subscriptions: Vec<wit::Subscription>,
@@ -453,8 +453,8 @@ fn render<V: View>(
     // The window keeps its own items under 1 000 nodes, but the rest of
     // the tree can take the whole tree past the host's cap. The view then
     // runs once more with a window that fits beside the rest.
-    if tree.nodes.len() > TREE_NODES {
-        let other = tree.nodes.len() - tree.item_nodes();
+    if node.wire_nodes() > TREE_NODES {
+        let other = node.wire_nodes() - node.item_wire_nodes();
         let budget = TREE_NODES
             .saturating_sub(other)
             .min(window::WINDOW_NODES as usize) as u32;
@@ -462,7 +462,7 @@ fn render<V: View>(
             view = V::NAME;
             "The tree of the view {} has {} nodes, over the {TREE_NODES} the host takes; the SDK ran the view again with a window of at most {budget} nodes",
             V::NAME,
-            tree.nodes.len()
+            node.wire_nodes()
         );
         let (again, retried) = build(WindowRequest {
             node_budget: budget,

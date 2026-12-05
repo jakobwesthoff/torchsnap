@@ -1,0 +1,22 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.stack": {
+              "axis": "vertical"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.stack": {
+              "axis": "horizontal"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

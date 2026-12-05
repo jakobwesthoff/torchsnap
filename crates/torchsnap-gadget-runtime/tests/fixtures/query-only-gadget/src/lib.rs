@@ -15,7 +15,7 @@ wit_bindgen::generate!({
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
-use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
+use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
 
 struct QueryOnly;
@@ -58,33 +58,10 @@ impl QueryGuest for QueryOnly {
                 props: Vec::new(),
             };
         }
-        let text = |name: &str, value: &str| Prop {
-            name: name.to_owned(),
-            value: Value::Text(value.to_owned()),
-        };
-        let item = Node {
-            kind: "ts.item".to_owned(),
-            key: Some(key),
-            props: vec![
-                text("title", &title),
-                Prop {
-                    name: "score".to_owned(),
-                    value: Value::Int(50),
-                },
-            ],
-            children: Vec::new(),
-        };
-        let results = Node {
-            kind: "ts.results".to_owned(),
-            key: None,
-            props: Vec::new(),
-            children: vec![1],
-        };
         QueryResponse {
-            results: Some(Tree {
-                nodes: vec![results, item],
-                props: Vec::new(),
-            }),
+            results: Some(format!(
+                r#"{{"items":[{{"score":50,"item":{{"key":"{key}","title":"{title}"}}}}]}}"#
+            )),
             inline: None,
             wake_gadget: false,
             props: Vec::new(),
@@ -122,26 +99,27 @@ impl GadgetEventsGuest for QueryOnly {
     // date-time and a date fact, and `stack` has a root that is no facts
     // node.
     fn stats(request: StatsRequest) -> Result<Tree, String> {
-        let node = |kind: &str, props: Vec<Prop>| Node {
-            kind: kind.to_owned(),
-            key: None,
-            props,
-            children: Vec::new(),
-        };
-        let texts = |name: &str, values: Vec<String>| Prop {
-            name: name.to_owned(),
-            value: Value::Texts(values),
-        };
-        let facts = |labels: Vec<String>, values: Vec<String>, kinds: Vec<String>| Tree {
-            nodes: vec![node(
-                "ts.facts",
-                vec![
-                    texts("labels", labels),
-                    texts("values", values),
-                    texts("kinds", kinds),
-                ],
-            )],
-            props: Vec::new(),
+        // A facts node: each fact a label and a value, a text or a time
+        // by its kind.
+        let facts = |labels: Vec<String>, values: Vec<String>, kinds: Vec<String>| -> Tree {
+            let lines: Vec<String> = labels
+                .iter()
+                .zip(&values)
+                .enumerate()
+                .map(|(position, (label, value))| {
+                    let value = match kinds.get(position).map(String::as_str) {
+                        Some(style @ ("date-time" | "date" | "relative")) => format!(
+                            r#"{{"time":{{"unix-seconds":{value},"style":"{style}"}}}}"#
+                        ),
+                        _ => format!(r#"{{"text":"{value}"}}"#),
+                    };
+                    format!(r#"{{"label":"{label}","value":{value}}}"#)
+                })
+                .collect();
+            format!(
+                r#"{{"kind":{{"ts.facts":{{"facts":[{}]}}}}}}"#,
+                lines.join(",")
+            )
         };
         match request.item.as_str() {
             "facts" => Ok(facts(
@@ -159,10 +137,7 @@ impl GadgetEventsGuest for QueryOnly {
                 vec!["1704164645".to_owned(), "1704164645".to_owned()],
                 vec!["date-time".to_owned(), "date".to_owned()],
             )),
-            "stack" => Ok(Tree {
-                nodes: vec![node("ts.stack", Vec::new())],
-                props: Vec::new(),
-            }),
+            "stack" => Ok(r#"{"kind":{"ts.stack":{}}}"#.to_owned()),
             other => Err(format!("no stats for {other}")),
         }
     }

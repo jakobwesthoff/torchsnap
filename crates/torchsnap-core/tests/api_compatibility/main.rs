@@ -280,6 +280,7 @@ mod tests {
                 "R3 torchsnap:gadget/gadget-events/gadget-info",
                 "R3 torchsnap:gadget/gadget-events/gadget-update",
                 "R3 torchsnap:gadget/gadget-events/stat-row",
+                "R3 torchsnap:gadget/tree/node",
                 "R3 torchsnap:gadget/tree/tree",
                 "R3 torchsnap:gadget/ui-types/effect",
                 "R3 torchsnap:gadget/ui-types/timer",

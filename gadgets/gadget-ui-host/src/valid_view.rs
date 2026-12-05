@@ -89,7 +89,7 @@ impl<I> ValidView<I> {
     }
 
     /// The same view with every icon passed through `resolve`.
-    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidView<J> {
+    pub(crate) fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidView<J> {
         let nodes = |nodes: Vec<ValidNode<I>>, resolve: &mut _| {
             nodes
                 .into_iter()
@@ -125,7 +125,10 @@ impl<I> ValidView<I> {
 
     /// The same view with every highlight passed through `convert`, as
     /// [`ValidNode::map_highlights`] does.
-    pub fn map_highlights(self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+    pub(crate) fn map_highlights(
+        self,
+        convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>,
+    ) -> Self {
         let nodes = |nodes: Vec<ValidNode<I>>, convert: &mut _| {
             nodes
                 .into_iter()

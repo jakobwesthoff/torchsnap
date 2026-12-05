@@ -7,8 +7,9 @@
 
 use crate::Icon;
 use crate::node::{
-    Align, Axis, BadgeNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, Kind, Node,
-    ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
+    Align, Axis, BadgeNode, DividerNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize,
+    Kind, Node, ProgressNode, SpacerNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle,
+    Tone,
 };
 
 // `key`, `when` and `when_some` are the same on every builder. `when`
@@ -184,7 +185,7 @@ impl Divider {
 
 impl<M> From<Divider> for Node<M> {
     fn from(divider: Divider) -> Self {
-        Node::new(divider.key, Kind::Divider)
+        Node::new(divider.key, Kind::Divider(DividerNode {}))
     }
 }
 
@@ -204,7 +205,7 @@ impl Spacer {
 
 impl<M> From<Spacer> for Node<M> {
     fn from(spacer: Spacer) -> Self {
-        Node::new(spacer.key, Kind::Spacer)
+        Node::new(spacer.key, Kind::Spacer(SpacerNode {}))
     }
 }
 
@@ -399,7 +400,8 @@ pub fn progress(label: impl Into<String>) -> Progress {
 impl Progress {
     common_methods!();
 
-    /// How full the bar is, from 0 to 1.
+    /// How full the bar is, from 0 to 1. A fraction that is not a finite
+    /// number leaves the bar indeterminate.
     pub fn fraction(mut self, fraction: f64) -> Self {
         self.node.fraction = Some(fraction);
         self

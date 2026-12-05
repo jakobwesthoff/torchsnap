@@ -21,9 +21,9 @@
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::Refusal;
-use torchsnap_gadget_ui_host::model::{Caps, validate_results};
+use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
 use super::ui_tree::{UiRecordLimiter, entry_actions, entry_icon, repair_record};
 use torchsnap_console::{Level, Log, OpId};
@@ -78,6 +78,8 @@ pub struct PublishOutcome {
 pub struct ConvertedCatalog {
     pub entries: Vec<CatalogEntry>,
     pub repairs: Option<String>,
+    /// How many entries past the row limit the validator cut.
+    pub cut: usize,
 }
 
 /// Turn a published tree into catalog entries. The tree passes the same
@@ -85,9 +87,10 @@ pub struct ConvertedCatalog {
 /// entry's score and highlights are dropped, since the host scores and
 /// highlights a catalog entry against each query itself. Icons stay as
 /// the gadget sent them.
-pub fn catalog_entries_from_tree(tree: &WireTree) -> Result<ConvertedCatalog, Refusal> {
-    let checked = validate_results(tree, &Caps::HOST)?;
+pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<ConvertedCatalog, Refusal> {
+    let checked = validate_catalog(tree, &Caps::HOST)?;
     let repairs = repair_record("catalog", &checked);
+    let cut = checked.value.cut();
     let entries = checked
         .value
         .into_items()
@@ -104,7 +107,11 @@ pub fn catalog_entries_from_tree(tree: &WireTree) -> Result<ConvertedCatalog, Re
             }
         })
         .collect();
-    Ok(ConvertedCatalog { entries, repairs })
+    Ok(ConvertedCatalog {
+        entries,
+        repairs,
+        cut,
+    })
 }
 
 impl PublishedCatalog {
@@ -129,16 +136,12 @@ impl PublishedCatalog {
     /// not make every entry of the gadget vanish. `op` is the guest call
     /// the publish came from, for its records. The answer is what the
     /// gadget is told of it.
-    pub fn replace(&self, tree: &WireTree, op: Option<OpId>) -> PublishOutcome {
+    pub fn replace(&self, tree: &TreeJson, op: Option<OpId>) -> PublishOutcome {
         let log = self.console.with_op(op);
         match catalog_entries_from_tree(tree) {
             Ok(converted) => {
                 let count = converted.entries.len();
-                let cut = tree.nodes.first().map_or(0, |root| {
-                    root.children
-                        .len()
-                        .saturating_sub(torchsnap_gadget_ui::limits::LIST_ITEMS)
-                });
+                let cut = converted.cut;
                 {
                     let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
                     state.generation += 1;

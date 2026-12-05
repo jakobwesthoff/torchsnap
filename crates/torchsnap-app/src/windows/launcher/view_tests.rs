@@ -350,13 +350,15 @@ fn tree(notes: &[&str]) -> Arc<ViewTree> {
         )
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("a valid view")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 _ => None,
             }),
+        )
+        .expect("a valid view")
+        .value,
     )
 }
 
@@ -687,10 +689,9 @@ fn a_picture_the_session_sent_is_decoded_and_drawn_in_the_view(cx: &mut TestAppC
         .child(ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A cat")).key("photo"))
         .into();
     let tree = Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(image::RgbaImage::new(8, 8))
@@ -888,13 +889,15 @@ fn calc_tree(fruit: &[&str], subscribes: bool) -> (Arc<ViewTree>, bool) {
         )
         .into();
     let tree = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
+                Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                _ => None,
+            }),
+        )
         .expect("a valid view")
-        .value
-        .map_icons(&mut |icon| match icon {
-            Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
-            _ => None,
-        });
+        .value;
     (Arc::new(tree), subscribes)
 }
 
@@ -1824,13 +1827,15 @@ fn fruit_view(result: &str, fruit: &[&str]) -> Arc<ViewTree> {
         ))
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("a valid view")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 _ => None,
             }),
+        )
+        .expect("a valid view")
+        .value,
     )
 }
 
@@ -2055,10 +2060,9 @@ fn picked_list(fruit: &[&str], initial: Option<&str>) -> Arc<ViewTree> {
     }
     let node: ui::Node<String> = list.into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 
@@ -3455,13 +3459,15 @@ fn trash_view(books: &[&str], subtitle: &str) -> Arc<ViewTree> {
         )
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("a valid view")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 _ => None,
             }),
+        )
+        .expect("a valid view")
+        .value,
     )
 }
 
@@ -3907,10 +3913,9 @@ fn emptying_view(subtitle: &str) -> Arc<ViewTree> {
         )
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 
@@ -4024,13 +4029,15 @@ fn status_view(status: &str, notes: &[&str]) -> Arc<ViewTree> {
         )
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("a valid view")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 _ => None,
             }),
+        )
+        .expect("a valid view")
+        .value,
     )
 }
 
@@ -4201,10 +4208,9 @@ fn letters_under(
             None => list,
         };
         let node: ui::Node<String> = list.into();
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
             .value
-            .map_icons(&mut |_| None)
     });
     (Arc::new(tree), true)
 }
@@ -4501,10 +4507,9 @@ fn an_item_without_a_title_is_spoken_untitled(cx: &mut TestAppContext) {
         )
         .into();
     let tree = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
-        .value
-        .map_icons(&mut |_| None);
+        .value;
     port.deliver(1, tree_update(1, 1, (Arc::new(tree), true), 0));
     cx.run_until_parked();
 
@@ -4538,10 +4543,9 @@ fn grid_tree(count: usize, inline: bool) -> (Arc<ViewTree>, bool) {
         grid.into()
     };
     let tree = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
-        .value
-        .map_icons(&mut |_| None);
+        .value;
     (Arc::new(tree), true)
 }
 
@@ -4916,6 +4920,7 @@ fn a_grid_and_a_list_give_the_card_the_same_height(cx: &mut TestAppContext) {
 
 use gpui::Focusable as _;
 use torchsnap_gadget_ui_host::ValidateView as _;
+use torchsnap_gadget_ui_host::model::Icons;
 
 fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update_in(cx, |launcher, window, cx| {
@@ -5221,10 +5226,9 @@ fn split_of(grid: bool, body: ui::Node<String>) -> ui::Node<String> {
 
 fn validated(node: ui::Node<String>) -> Arc<ViewTree> {
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 
@@ -5383,10 +5387,9 @@ fn link_view(result: &str) -> Arc<ViewTree> {
         ))
         .into();
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     )
 }
 
@@ -5561,10 +5564,9 @@ fn a_link_in_the_views_inline_opens_through_the_host_and_a_click_beside_it_copie
         )
         .into();
     let tree = Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     let path = tree
         .inline()
@@ -5905,10 +5907,9 @@ fn inline_link_view() -> (Arc<ViewTree>, String) {
         .child(ui::markdown(LINKS).key("notes"))
         .into();
     let tree = Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     let path = tree
         .inline()
@@ -6092,10 +6093,9 @@ fn on_node(
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);
     let tree = Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     port.deliver(1, update(1, 1, Some(tree), None, None, 0));
     for _ in 0..3 {
@@ -7233,10 +7233,9 @@ fn a_window_is_short_only_against_the_places_the_shown_list_has(cx: &mut TestApp
     // A tree without a list holds no place to come short of.
     let note: ui::Node<String> = ui::text("Nothing to list").into();
     let note = Arc::new(
-        note.validate_view_with(|message| Ok(message.clone()))
+        note.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     port.deliver(1, tree_update(1, 2, (note, false), 0));
     cx.run_until_parked();

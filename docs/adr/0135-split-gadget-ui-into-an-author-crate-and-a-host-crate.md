@@ -8,12 +8,16 @@ Accepted
 
 Amends [126. Check every change of the gadget API against the released copy](0126-check-every-change-of-the-gadget-api-against-the-released-copy.md) (the vocabulary file moves to `gadgets/gadget-ui-host/vocabulary.json`)
 
+Amended by [136. Send the gadget UI tree as strict JSON](0136-send-the-gadget-ui-tree-as-strict-json.md)
+
 ## Context
 
 `torchsnap-gadget-ui` held both sides of gadget UI. The author side is the
 node types, the builders and the wire table. The host side is the
 validator that checks the tree of an untrusted gadget, the validated tree
-and the vocabulary of kinds and properties. Every gadget linked the whole
+and the vocabulary of kinds and properties. ADR 136 replaces the wire
+table with JSON text and the hand-kept vocabulary with one generated from
+the types. Every gadget linked the whole
 crate through the SDK.
 
 ## Decision
@@ -23,14 +27,15 @@ The crate is split in two.
 **`torchsnap-gadget-ui`** keeps what an author uses and what both sides
 share: commands and effects, items and inlines, the node types and
 builders, `geometry`, `layout`, `window`, `filter`, `limits`, `link`,
-`highlight`, `text`, the wire table `wire`, the encoders and `dump`. The
+`highlight`, `text`, the JSON text of a tree `wire`, the encoders and the
+serde types of the nodes. The
 module `geometry` stays here because the nodes, the collection builders
 and the wire names use it, and the SDK, core and the launcher compute the
 same positions from it.
 
 **`torchsnap-gadget-ui-host`** (`gadgets/gadget-ui-host`) holds the
 validator (`validate`), the validated tree (`valid`, `valid_view`), the
-vocabulary (`vocabulary`, `vocabulary.json`, `vocabulary-levels.md`),
+placement rules and the generated vocabulary (`placement`, `vocabulary.json`),
 the report types `Caps`, `Checked`, `Diagnostic` and `Refusal`, and
 `estimate_valid_height`. It depends on `torchsnap-gadget-ui` and on no
 other crate of the workspace. The gadget runtime, the host API and the app

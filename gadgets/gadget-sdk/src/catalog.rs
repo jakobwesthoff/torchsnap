@@ -13,7 +13,7 @@
 use std::cell::{Cell, RefCell};
 
 use torchsnap_gadget_ui::model;
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::catalog_import;
 use crate::{CatalogOutcome, Gadget, data, runtime};
@@ -21,7 +21,7 @@ use crate::{CatalogOutcome, Gadget, data, runtime};
 thread_local! {
     /// The tree the host holds, or `None` when this instance published
     /// nothing yet.
-    static PUBLISHED: RefCell<Option<WireTree>> = const { RefCell::new(None) };
+    static PUBLISHED: RefCell<Option<TreeJson>> = const { RefCell::new(None) };
     /// Set by every call that leased the gadget's value mutably.
     static DIRTY: Cell<bool> = const { Cell::new(false) };
     /// The outcome the gadget was last told of, so one that repeats is
@@ -42,6 +42,11 @@ pub(crate) fn forget_published() {
 
 /// Publish the catalog if the call that ends now may have changed it and
 /// it differs from the list the host holds.
+/// The tree of a catalog without an entry, which clears what the host holds.
+fn empty_catalog() -> TreeJson {
+    model::encode_catalog::<()>(&[], |_| Ok(String::new())).tree
+}
+
 pub(crate) fn sync<G: Gadget>() {
     if !DIRTY.with(|dirty| dirty.replace(false)) {
         return;
@@ -54,7 +59,7 @@ pub(crate) fn sync<G: Gadget>() {
         published
             .borrow()
             .as_ref()
-            .is_none_or(|tree| tree.nodes.len() <= 1)
+            .is_none_or(|tree| *tree == empty_catalog())
     });
     if entries.is_empty() && host_holds_none {
         return;

@@ -11,6 +11,7 @@ use torchsnap_gadget_ui::{Icon, Never, ScoredInline};
 
 use crate::valid::{ValidInline, ValidNode};
 use crate::valid_view::ValidView;
+use crate::validate::{Resolve, resolve_content, resolve_inline, resolve_view};
 use crate::{Caps, Checked, Refusal, RefusalKind};
 
 /// Validates the inline view of a row.
@@ -21,6 +22,16 @@ pub trait ValidateInline<M> {
         &self,
         messages: impl FnMut(&M) -> Result<String, String>,
     ) -> Result<Checked<ValidInline<Icon>>, Refusal>;
+
+    /// [`validate_with`](Self::validate_with), then the resolver over what
+    /// the inline keeps.
+    fn validate_resolving<R: Resolve>(
+        &self,
+        messages: impl FnMut(&M) -> Result<String, String>,
+        resolve: &mut R,
+    ) -> Result<Checked<ValidInline<R::Icon>>, Refusal> {
+        Ok(resolve_inline(self.validate_with(messages)?, resolve))
+    }
 }
 
 impl<M> ValidateInline<M> for ScoredInline<M> {
@@ -167,6 +178,16 @@ pub trait ValidateView<M> {
         &self,
         messages: impl FnMut(&M) -> Result<String, String>,
     ) -> Result<Checked<ValidView<Icon>>, Refusal>;
+
+    /// [`validate_view_with`](Self::validate_view_with), then the resolver
+    /// over what the view keeps.
+    fn validate_view_resolving<R: Resolve>(
+        &self,
+        messages: impl FnMut(&M) -> Result<String, String>,
+        resolve: &mut R,
+    ) -> Result<Checked<ValidView<R::Icon>>, Refusal> {
+        Ok(resolve_view(self.validate_view_with(messages)?, resolve))
+    }
 }
 
 impl<M> ValidateView<M> for Node<M> {
@@ -185,7 +206,7 @@ impl<M> ValidateView<M> for Node<M> {
         // The window keeps a collection's items within 1 000 nodes; the
         // rest of the tree beyond as many leaves the window less room than
         // it asks for, and the SDK shortens it.
-        let other = wire.nodes.len() - wire.item_nodes();
+        let other = self.wire_nodes() - self.item_wire_nodes();
         if other > torchsnap_gadget_ui::window::WINDOW_NODES as usize {
             checked.diagnostics.push(crate::Diagnostic {
                 kind: crate::DiagnosticKind::CrowdedWindow,
@@ -204,6 +225,15 @@ impl<M> ValidateView<M> for Node<M> {
 pub trait ValidateContent {
     /// Encode and validate as a content tree with the host's caps.
     fn validate(&self) -> Result<Checked<ValidNode<Icon>>, Refusal>;
+
+    /// [`validate`](Self::validate), then the resolver over what the tree
+    /// keeps.
+    fn validate_resolving<R: Resolve>(
+        &self,
+        resolve: &mut R,
+    ) -> Result<Checked<ValidNode<R::Icon>>, Refusal> {
+        Ok(resolve_content(self.validate()?, resolve))
+    }
 }
 
 impl ValidateContent for Node<Never> {

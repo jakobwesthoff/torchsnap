@@ -1,0 +1,36 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.stack": {
+              "gap": "none"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.stack": {
+              "gap": "small"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.stack": {
+              "gap": "medium"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.stack": {
+              "gap": "large"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

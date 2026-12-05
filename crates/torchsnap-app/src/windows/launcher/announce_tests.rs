@@ -4,6 +4,7 @@
 
 use super::*;
 use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::model::Icons;
 
 #[test]
 fn a_views_announcement_is_cut_to_160_characters() {
@@ -76,10 +77,9 @@ fn calculator() -> InlineView {
         score: 1000,
         actions: Vec::new(),
         content: model::Content::from(ui::text("2+2").caption().muted())
-            .validate()
+            .validate_resolving(&mut Icons::new(|_| None))
             .expect("the content is valid")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
         refreshed: false,
         markdown: Default::default(),
         images: Default::default(),

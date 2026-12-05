@@ -29,13 +29,17 @@ fn row<C>(id: &str) -> torchsnap_gadget_ui::ui::Item<C> {
     torchsnap_gadget_ui::ui::item(id, format!("Title {id}")).title_highlights(vec![0])
 }
 
-use crate::torchsnap::gadget::tree as wit_tree;
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::model::{Caps, ValidItem, validate_results};
 
-/// The table a gadget sent, as the host reads it.
-fn wire_of(tree: &wit_tree::Tree) -> WireTree {
+/// The tree a gadget sent, as the host reads it.
+fn wire_of(tree: &str) -> TreeJson {
     crate::tree::from_wit(tree)
+}
+
+/// The JSON a gadget sent, parsed for comparing.
+fn written(tree: &str) -> serde_json::Value {
+    serde_json::from_str(tree).expect("the SDK sends JSON")
 }
 
 fn valid_items(response: &wit::QueryResponse) -> Vec<ValidItem<Icon>> {
@@ -124,8 +128,12 @@ fn a_response_without_results_encodes_to_nothing() {
 fn a_response_with_an_empty_list_encodes_to_empty_results() {
     let (response, errors) = encode_response(QueryResponse::<Command>::results(vec![]));
     let tree = response.results.expect("an empty list is still a tree");
-    assert_eq!(tree.nodes.len(), 1);
-    assert_eq!(tree.nodes[0].kind, "ts.results");
+    assert!(
+        written(&tree)["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
     assert!(valid_items_of(&tree).is_empty());
     assert!(response.inline.is_none());
     assert!(errors.is_empty());
@@ -133,7 +141,7 @@ fn a_response_with_an_empty_list_encodes_to_empty_results() {
 
 // ---- The two trees --------------------------------------
 
-fn valid_items_of(tree: &wit_tree::Tree) -> Vec<ValidItem<Icon>> {
+fn valid_items_of(tree: &str) -> Vec<ValidItem<Icon>> {
     validate_results(&wire_of(tree), &Caps::HOST)
         .expect("valid")
         .value
@@ -147,8 +155,7 @@ fn rows_travel_as_items_of_one_results_tree_in_order_with_their_scores() {
         row::<Command>("a").scored(9),
     ]));
     let tree = response.results.expect("rows");
-    assert_eq!(tree.nodes[0].kind, "ts.results");
-    assert_eq!(tree.nodes[0].children, vec![1, 2]);
+    assert_eq!(written(&tree)["items"].as_array().expect("items").len(), 2);
     let items = valid_items_of(&tree);
     let keys: Vec<(&str, u32)> = items.iter().map(|i| (i.key(), i.score())).collect();
     assert_eq!(keys, [("b", 5), ("a", 9)]);

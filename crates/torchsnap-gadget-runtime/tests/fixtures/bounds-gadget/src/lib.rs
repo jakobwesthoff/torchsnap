@@ -23,7 +23,7 @@ use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::catalog::publish;
-use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
+use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::clipboard;
 
@@ -42,36 +42,30 @@ impl LifecycleGuest for BoundsGadget {
             black_box(0u64);
         }
         // The entry a test reads while the lane runs the `loop` action.
-        publish(&rows(vec!["Bounded".to_owned()]).results.expect("rows"));
+        publish(&r#"{"items":[{"item":{"key":"0","title":"Bounded"}}]}"#.to_owned());
         Ok(())
     }
 
     fn disable() {}
 }
 
-/// An answer with these rows: a `ts.results` tree with one `ts.item` per
-/// title.
-fn rows(titles: Vec<String>) -> QueryResponse {
-    let mut nodes = vec![Node {
-        kind: "ts.results".to_owned(),
-        key: None,
-        props: Vec::new(),
-        children: (1..=titles.len() as u32).collect(),
-    }];
-    nodes.extend(titles.into_iter().enumerate().map(|(index, title)| Node {
-        kind: "ts.item".to_owned(),
-        key: Some(index.to_string()),
-        props: vec![Prop {
-            name: "title".to_owned(),
-            value: Value::Text(title),
-        }],
-        children: Vec::new(),
-    }));
+/// An answer with `count` rows, each titled with `size` times `letter`. The
+/// JSON is written row by row into one string, so the guest holds the tree
+/// once.
+fn rows(count: usize, size: usize, letter: &str) -> QueryResponse {
+    let mut tree = String::with_capacity(count * (size + 48) + 16);
+    tree.push_str(r#"{"items":["#);
+    for index in 0..count {
+        if index > 0 {
+            tree.push(',');
+        }
+        tree.push_str(&format!(r#"{{"item":{{"key":"{index}","title":""#));
+        tree.push_str(&letter.repeat(size));
+        tree.push_str(r#""}}"#);
+    }
+    tree.push_str("]}");
     QueryResponse {
-        results: Some(Tree {
-            nodes,
-            props: Vec::new(),
-        }),
+        results: Some(tree),
         inline: None,
         wake_gadget: false,
         props: Vec::new(),
@@ -95,23 +89,6 @@ fn grow(bytes: usize) {
         page[0] = 1;
     }
     black_box(&block);
-}
-
-/// Returns `count` titles that are all one allocation.
-///
-/// # Safety
-/// The titles must never be dropped or freed by the guest: every title
-/// claims ownership of the same buffer. The host fails the lift before the
-/// guest frees anything.
-fn aliased_titles(count: usize, title_bytes: usize) -> Vec<String> {
-    let mut buffer = std::mem::ManuallyDrop::new(vec![b'a'; title_bytes]);
-    let pointer = buffer.as_mut_ptr();
-    (0..count)
-        .map(|_| {
-            // SAFETY: see the function's note; the aliases never reach a free.
-            unsafe { String::from_raw_parts(pointer, title_bytes, title_bytes) }
-        })
-        .collect()
 }
 
 impl QueryGuest for BoundsGadget {
@@ -163,9 +140,8 @@ impl QueryGuest for BoundsGadget {
                     black_box(&mut block);
                 }
             }
-            "bulk" => rows((0..1_500).map(|_| "b".repeat(64 * 1024)).collect()),
-            "alias" => rows(aliased_titles(1_000_000, 64 * 1024)),
-            "fill30" => rows(vec!["f".repeat(30 * MIB)]),
+            "bulk" => rows(1_500, 64 * 1024, "b"),
+            "fill30" => rows(1, 30 * MIB, "f"),
             "clip2" => {
                 let text = "c".repeat(30 * MIB);
                 let _ = black_box(clipboard::write_text(&text));

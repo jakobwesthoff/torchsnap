@@ -2315,10 +2315,9 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         score,
         actions: EntryActions::new().primary("Run", format!("{owner}-run")),
         content: torchsnap_gadget_ui_host::model::Content::from(torchsnap_gadget_ui::ui::divider())
-            .validate()
+            .validate_resolving(&mut Icons::new(|_| None))
             .expect("a divider is valid")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
         markdown: Default::default(),
         images: Default::default(),
     }
@@ -3987,6 +3986,7 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
 // -------------------------------------------------------
 
 use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_host_api::host::testing::{RegisterBehaviour, RegisterScript};
 
 /// A fixture with a launcher combo and one `ShortcutGadget` per id,

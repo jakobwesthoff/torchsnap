@@ -32,6 +32,7 @@ LIVE = {
     "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.11.0;\n",
     "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.11.0;\n",
     "gadgets/gadget-ui-host/vocabulary.json": '{"level": 1}',
+    "gadgets/gadget-ui-host/corpus/view-text.json": '{"kind": {"ts.text": {"text": "x"}}}',
     "gadgets/gadget-manifest/manifest-schema.json": '{"tables": {}}',
     "gadgets/gadget-manifest/tests/all-keys.toml": "# every key\n",
     "gadgets/alpha/manifest.toml": "# alpha\n",
@@ -49,6 +50,7 @@ RELEASED = {
     "vocabulary.json": '{"level": 0}',
     "manifest-schema.json": "{}",
     "manifests/gone.toml": "# a manifest that is gone\n",
+    "trees/gone.json": "a tree that is gone\n",
     "accepted-breaks.toml": "# the list\n",
     "README.md": "The README.\n",
 }
@@ -137,6 +139,8 @@ class ApiSnapshotTest(unittest.TestCase):
         self.assertEqual(copy["manifest-schema.json"], LIVE["gadgets/gadget-manifest/manifest-schema.json"])
         self.assertNotIn("wit/old.wit", copy)
         self.assertNotIn("manifests/gone.toml", copy)
+        self.assertNotIn("trees/gone.json", copy)
+        self.assertEqual(copy["trees/view-text.json"], LIVE["gadgets/gadget-ui-host/corpus/view-text.json"])
 
     def test_the_corpus_holds_each_manifest_once_under_its_name(self):
         self.snapshot()
@@ -159,7 +163,7 @@ class ApiSnapshotTest(unittest.TestCase):
         self.assertEqual(copy["README.md"], RELEASED["README.md"])
         top = sorted({name.split("/")[0] for name in copy})
         self.assertEqual(
-            top, ["README.md", "accepted-breaks.toml", "manifest-schema.json", "manifests", "vocabulary.json", "wit"]
+            top, ["README.md", "accepted-breaks.toml", "manifest-schema.json", "manifests", "trees", "vocabulary.json", "wit"]
         )
 
     def test_the_live_contract_set_matches_the_copy_the_snapshot_leaves(self):

@@ -19,7 +19,7 @@ use exports::torchsnap::gadget::ui::Guest as UiGuest;
 use std::cell::Cell;
 
 use torchsnap::gadget::catalog;
-use torchsnap::gadget::tree::{ImageBytes, Node, Prop, Tree, Value};
+use torchsnap::gadget::tree::{ImageBytes, Tree};
 use torchsnap::gadget::ui_types::{Event, HostState, OpenRequest, ViewInfo, ViewUpdate};
 use torchsnap::host::http::{HttpMethod, HttpRequest};
 
@@ -65,35 +65,18 @@ impl GadgetEventsGuest for Hostile {
     }
 }
 
-fn text_prop(name: &str, value: &str) -> Prop {
-    Prop {
-        name: name.to_owned(),
-        value: Value::Text(value.to_owned()),
-    }
+/// A text node, as the JSON of a tree.
+fn text_node(text: &str) -> String {
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(r#"{{"kind":{{"ts.text":{{"text":"{text}"}}}}}}"#)
 }
 
-fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> Node {
-    Node {
-        kind: kind.to_owned(),
-        key: key.map(str::to_owned),
-        props,
-        children,
-    }
-}
-
-fn text_node(text: &str) -> Node {
-    node("ts.text", None, vec![text_prop("text", text)], Vec::new())
-}
-
-fn stack(children: Vec<u32>) -> Node {
-    node("ts.stack", None, Vec::new(), children)
-}
-
-fn tree(nodes: Vec<Node>) -> Tree {
-    Tree {
-        nodes,
-        props: Vec::new(),
-    }
+/// A stack of `children`, each already the JSON of a node.
+fn stack(children: &[String]) -> String {
+    format!(
+        r#"{{"kind":{{"ts.stack":{{"children":[{}]}}}}}}"#,
+        children.join(",")
+    )
 }
 
 /// A stack of stacks of text with `total` nodes, no stack holding more
@@ -105,37 +88,43 @@ fn many_nodes(total: usize) -> Tree {
         groups += 1;
     }
     let leaves = below_root - groups;
-    let mut nodes = vec![stack((1..=groups as u32).collect())];
-    let mut members: Vec<Vec<u32>> = vec![Vec::new(); groups];
+    let mut members: Vec<Vec<String>> = vec![Vec::new(); groups];
     for leaf in 0..leaves {
-        members[leaf % groups].push((1 + groups + leaf) as u32);
+        members[leaf % groups].push(text_node("x"));
     }
-    for group in members {
-        nodes.push(stack(group));
-    }
-    for _ in 0..leaves {
-        nodes.push(text_node("x"));
-    }
-    tree(nodes)
+    let stacks: Vec<String> = members.iter().map(|group| stack(group)).collect();
+    stack(&stacks)
 }
 
 /// A collection of `count` items, each under a key of its own.
 fn collection_of(count: usize) -> Tree {
-    let mut nodes = vec![node(
-        "ts.collection",
-        None,
-        vec![text_prop("label", "Items")],
-        (1..=count as u32).collect(),
-    )];
-    for index in 0..count {
-        nodes.push(node(
-            "ts.item",
-            Some(&format!("item-{index}")),
-            vec![text_prop("title", "Item")],
-            Vec::new(),
-        ));
+    let items: Vec<String> = (0..count)
+        .map(|index| format!(r#"{{"key":"item-{index}","title":"Item"}}"#))
+        .collect();
+    collection_json(&items)
+}
+
+/// A collection whose items are the JSON of rows.
+fn collection_json(items: &[String]) -> Tree {
+    format!(
+        r#"{{"kind":{{"ts.collection":{{"label":"Items","total":{},"layout":{{"rows":{{}}}},"items":[{}]}}}}}}"#,
+        items.len(),
+        items.join(",")
+    )
+}
+
+/// A decorative image of the bytes sent under `key`.
+fn image_node(key: &str) -> String {
+    format!(r#"{{"kind":{{"ts.image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}}}"#)
+}
+
+/// A stack `depth` levels deep: nested past what the host reads.
+fn deep(depth: usize) -> Tree {
+    let mut node = text_node("bottom");
+    for _ in 0..depth {
+        node = stack(&[node]);
     }
-    tree(nodes)
+    node
 }
 
 /// The tree a mode names, and the image bytes that go with it.
@@ -148,84 +137,34 @@ fn tree_for(mode: &str) -> (Tree, Vec<ImageBytes>) {
         return (collection_of(count.parse().expect("a count")), none());
     }
     if let Some(bytes) = mode.strip_prefix("image:") {
-        let image = node(
-            "ts.image",
-            None,
-            vec![
-                text_prop("source-kind", "key"),
-                text_prop("source", "big"),
-                Prop {
-                    name: "decorative".to_owned(),
-                    value: Value::Flag(true),
-                },
-            ],
-            Vec::new(),
-        );
         let bytes = ImageBytes {
             key: "big".to_owned(),
             bytes: vec![7; bytes.parse().expect("a byte count")],
         };
-        return (tree(vec![stack(vec![1]), image]), vec![bytes]);
+        return (stack(&[image_node("big")]), vec![bytes]);
     }
     match mode {
-        "cycle" => (tree(vec![stack(vec![1]), stack(vec![0])]), none()),
-        "two-parents" => (
-            tree(vec![
-                stack(vec![1, 2]),
-                stack(vec![3]),
-                stack(vec![3]),
-                text_node("shared"),
-            ]),
-            none(),
-        ),
+        "deep" => (deep(200), none()),
+        // U+202E, U+2066, U+200F, U+061C, a zero-width space and a tag
+        // character, among letters.
         "bidi" => (
-            tree(vec![
-                stack(vec![1]),
-                // U+202E, U+2066, U+200F, U+061C, a zero-width space and
-                // a tag character, among letters.
-                text_node("a\u{202e}b\u{2066}c\u{200f}d\u{061c}e\u{200b}f\u{e0041}g"),
-            ]),
+            stack(&[text_node("a\u{202e}b\u{2066}c\u{200f}d\u{061c}e\u{200b}f\u{e0041}g")]),
             none(),
         ),
         "dup-keys" => (
-            tree(vec![
-                node(
-                    "ts.collection",
-                    None,
-                    vec![text_prop("label", "Items")],
-                    vec![1, 2],
-                ),
-                node("ts.item", Some("same"), vec![text_prop("title", "One")], Vec::new()),
-                node("ts.item", Some("same"), vec![text_prop("title", "Two")], Vec::new()),
+            collection_json(&[
+                r#"{"key":"same","title":"One"}"#.to_owned(),
+                r#"{"key":"same","title":"Two"}"#.to_owned(),
             ]),
             none(),
         ),
-        _ => (tree(vec![stack(vec![1]), text_node("nothing hostile")]), none()),
+        _ => (stack(&[text_node("nothing hostile")]), none()),
     }
 }
 
-/// The inline view that holds `inner`, whose nodes follow the inline root.
+/// The inline view that holds `inner`.
 fn inline_around(inner: Tree) -> Tree {
-    let shift = |index: u32| index + 1;
-    let mut nodes = vec![node(
-        "ts.inline",
-        Some("hostile"),
-        vec![
-            text_prop("title", "Hostile"),
-            Prop {
-                name: "score".to_owned(),
-                value: Value::Int(500),
-            },
-        ],
-        vec![1],
-    )];
-    for inner_node in inner.nodes {
-        nodes.push(Node {
-            children: inner_node.children.into_iter().map(shift).collect(),
-            ..inner_node
-        });
-    }
-    tree(nodes)
+    format!(r#"{{"score":500,"inline":{{"key":"hostile","title":"Hostile","content":{inner}}}}}"#)
 }
 
 impl QueryGuest for Hostile {
@@ -240,7 +179,7 @@ impl QueryGuest for Hostile {
         let inline = request
             .query
             .strip_prefix("hx:")
-            .filter(|mode| matches!(*mode, "cycle" | "bidi"))
+            .filter(|mode| matches!(*mode, "deep" | "bidi"))
             .map(|mode| inline_around(tree_for(mode).0));
         QueryResponse {
             results: None,
@@ -269,29 +208,17 @@ fn images_tree(rest: &str) -> (Tree, Vec<ImageBytes>) {
     let (count, bytes) = rest.split_once(':').expect("<count>:<bytes>");
     let count: usize = count.parse().expect("a count");
     let bytes: usize = bytes.parse().expect("a byte count");
-    let mut nodes = vec![stack((1..=count as u32).collect())];
+    let mut nodes = Vec::new();
     let mut images = Vec::new();
     for index in 0..count {
         let key = format!("live-{index}");
-        nodes.push(node(
-            "ts.image",
-            None,
-            vec![
-                text_prop("source-kind", "key"),
-                text_prop("source", &key),
-                Prop {
-                    name: "decorative".to_owned(),
-                    value: Value::Flag(true),
-                },
-            ],
-            Vec::new(),
-        ));
+        nodes.push(image_node(&key));
         images.push(ImageBytes {
             key,
             bytes: vec![7; bytes],
         });
     }
-    (tree(nodes), images)
+    (stack(&nodes), images)
 }
 
 /// Starts `<url>:<count>` requests and says how many started and how the
@@ -337,7 +264,7 @@ fn react(message: &str) -> Option<Tree> {
     }
     if message == "count" {
         let taken = TAKEN.with(Cell::get);
-        return Some(tree(vec![stack(vec![1]), text_node(&format!("taken={taken}"))]));
+        return Some(stack(&[text_node(&format!("taken={taken}"))]));
     }
     if message == "loop" {
         #[allow(clippy::empty_loop)]
@@ -345,32 +272,23 @@ fn react(message: &str) -> Option<Tree> {
     }
     if let Some(rest) = message.strip_prefix("http:") {
         let said = start_requests(rest);
-        return Some(tree(vec![stack(vec![1]), text_node(&said)]));
+        return Some(stack(&[text_node(&said)]));
     }
     if let Some(count) = message.strip_prefix("publish:") {
         let entries = {
             let count: usize = count.parse().expect("a count");
-            let mut nodes = vec![node("ts.results", None, Vec::new(), (1..=count as u32).collect())];
-            for index in 0..count {
-                nodes.push(node(
-                    "ts.item",
-                    Some(&format!("entry-{index}")),
-                    vec![text_prop("title", "Entry")],
-                    Vec::new(),
-                ));
-            }
-            tree(nodes)
+            let rows: Vec<String> = (0..count)
+                .map(|index| format!(r#"{{"item":{{"key":"entry-{index}","title":"Entry"}}}}"#))
+                .collect();
+            format!(r#"{{"items":[{}]}}"#, rows.join(","))
         };
         let outcome = catalog::publish(&entries);
-        return Some(tree(vec![
-            stack(vec![1]),
-            text_node(&format!(
-                "accepted={} cut={} reason={}",
-                outcome.accepted,
-                outcome.cut,
-                outcome.reason.unwrap_or_default()
-            )),
-        ]));
+        return Some(stack(&[text_node(&format!(
+            "accepted={} cut={} reason={}",
+            outcome.accepted,
+            outcome.cut,
+            outcome.reason.unwrap_or_default()
+        ))]));
     }
     None
 }

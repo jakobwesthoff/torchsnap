@@ -9,22 +9,15 @@
 
 use crate::ValidateView as _;
 use crate::model;
-use crate::model::{Caps, DiagnosticKind, ValidKind, ValidNode, ValidPane};
+use crate::model::{DiagnosticKind, ValidKind, ValidNode, ValidPane};
+use crate::test_support::valid_view;
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::wire::WireTree;
 
 type Msg = &'static str;
 
-fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
-    node.into()
-        .encode_with(|message| Ok(message.to_string()))
-        .expect("encodes")
-}
-
 fn view(node: impl Into<ui::Node<Msg>>) -> model::Checked<model::ValidView<Icon>> {
-    model::validate_view(&encode(node), &Caps::HOST)
-        .unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+    valid_view(node)
 }
 
 fn list() -> ui::Collection<'static, Msg> {

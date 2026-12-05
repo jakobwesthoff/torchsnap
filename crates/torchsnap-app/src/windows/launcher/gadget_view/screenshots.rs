@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use crate::test_support::screenshots::check_both;
 use gpui::{
@@ -97,10 +98,9 @@ fn view_scene(
     viewport: f32,
 ) -> RgbaImage {
     let view = Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
+        node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
             .expect("a valid view")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
     );
     let shown: Rc<RefCell<HashMap<ImageRequest, ShownImage>>> = Rc::default();
     let asked: Rc<RefCell<Vec<ImageRequest>>> = Rc::default();

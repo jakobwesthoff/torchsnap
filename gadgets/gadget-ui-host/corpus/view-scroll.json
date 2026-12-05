@@ -1,0 +1,14 @@
+{
+  "kind": {
+    "ts.scroll": {
+      "child": {
+        "kind": {
+          "ts.text": {
+            "text": "x"
+          }
+        }
+      }
+    }
+  },
+  "key": "s"
+}

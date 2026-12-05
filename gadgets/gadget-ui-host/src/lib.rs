@@ -12,15 +12,22 @@
 //! table.
 
 mod check;
+mod decode;
 mod height;
+pub mod placement;
 mod report;
 mod valid;
 mod valid_view;
 mod validate;
-pub mod vocabulary;
 
 #[cfg(test)]
-mod declaration_tests;
+mod caps_tests;
+#[cfg(test)]
+mod contract_tests;
+#[cfg(test)]
+mod corpus_tests;
+#[cfg(test)]
+mod decode_tests;
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
@@ -36,13 +43,15 @@ mod placement_table_tests;
 #[cfg(test)]
 mod placement_tests;
 #[cfg(test)]
+mod resolve_tests;
+#[cfg(test)]
 mod stats_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod valid_view_tests;
 #[cfg(test)]
 mod validate_tests;
-#[cfg(test)]
-mod vocabulary_tests;
 #[cfg(test)]
 mod window_matcher_tests;
 #[cfg(test)]
@@ -68,7 +77,9 @@ pub mod model {
         ValidSplit, ValidView,
     };
     pub use crate::validate::{
-        validate_content, validate_inline, validate_results, validate_stats, validate_view,
+        Icons, KeepIcons, Resolve, validate_catalog, validate_content, validate_content_with,
+        validate_inline, validate_inline_with, validate_results, validate_results_with,
+        validate_stats, validate_view, validate_view_with,
     };
     pub use torchsnap_gadget_ui::model::*;
 }

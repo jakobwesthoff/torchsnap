@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use torchsnap_gadget_ui_host::model;
 
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Action as UiAction, Icon, Prop, Value, ui};
+use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_gadget_ui::{Action as UiAction, Icon, ui};
 
 use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;
@@ -20,7 +20,7 @@ use torchsnap_images::icons::ResolveAppIcon;
 
 // ---- helpers ------------------------------------------------
 
-fn tree(entries: &[ui::Item<&'static str>]) -> WireTree {
+fn tree(entries: &[ui::Item<&'static str>]) -> TreeJson {
     model::encode_catalog(entries, |message| Ok((*message).to_owned())).tree
 }
 
@@ -54,12 +54,12 @@ impl Rig {
         *self.clock.lock().expect("clock not poisoned") += by;
     }
 
-    fn publish(&self, tree: &WireTree) {
+    fn publish(&self, tree: &TreeJson) {
         self.catalog.replace(tree, Some(7));
     }
 
     /// The outcome the gadget is told of a publish.
-    fn outcome_of(&self, tree: &WireTree) -> PublishOutcome {
+    fn outcome_of(&self, tree: &TreeJson) -> PublishOutcome {
         self.catalog.replace(tree, Some(7))
     }
 
@@ -79,19 +79,6 @@ impl Rig {
             .filter(|record| record.target == "gadget.catalog" && record.level == level)
             .collect()
     }
-}
-
-fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
-    WireNode {
-        kind: kind.to_owned(),
-        key: key.map(str::to_owned),
-        props,
-        children,
-    }
-}
-
-fn title(text: &str) -> Prop {
-    Prop::new("title", Value::Text(text.to_owned()))
 }
 
 // ---- conversion ---------------------------------------------
@@ -202,7 +189,7 @@ fn score_and_highlights_of_an_item_are_dropped() {
 
 /// Publish a good list, then `refused`: the good list stays and one warn
 /// record says what was refused.
-fn assert_refused_keeps_the_list(refused: WireTree, rule: &str) {
+fn assert_refused_keeps_the_list(refused: TreeJson, rule: &str) {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("a"), titled("b")]));
     rig.publish(&refused);
@@ -225,56 +212,33 @@ fn assert_refused_keeps_the_list(refused: WireTree, rule: &str) {
 }
 
 #[test]
-fn a_tree_with_the_wrong_root_kind_is_refused_and_the_list_stays() {
+fn a_tree_of_the_wrong_shape_is_refused_and_the_list_stays() {
     assert_refused_keeps_the_list(
-        WireTree {
-            nodes: vec![node("ts.inline", Some("x"), vec![title("x")], vec![])],
-            props: vec![],
-        },
-        "the root of a results tree is ts.results",
+        TreeJson::from_json(r#"{"items":5}"#),
+        "catalog.items: invalid type",
     );
 }
 
 #[test]
-fn a_tree_with_an_orphan_node_is_refused_and_the_list_stays() {
+fn a_row_without_a_key_is_refused_and_the_list_stays() {
     assert_refused_keeps_the_list(
-        WireTree {
-            nodes: vec![
-                node("ts.results", None, vec![], vec![]),
-                node("ts.item", Some("x"), vec![title("x")], vec![]),
-            ],
-            props: vec![],
-        },
-        "not referred to by any node",
+        TreeJson::from_json(r#"{"items":[{"item":{"title":"x"}}]}"#),
+        "missing field `key`",
     );
 }
 
 #[test]
-fn a_tree_with_a_backward_reference_is_refused_and_the_list_stays() {
-    assert_refused_keeps_the_list(
-        WireTree {
-            nodes: vec![
-                node("ts.results", None, vec![], vec![2]),
-                node("ts.item", Some("x"), vec![title("x")], vec![]),
-                node("ts.item", Some("y"), vec![title("y")], vec![1]),
-            ],
-            props: vec![],
-        },
-        "which is not after it",
-    );
+fn text_that_is_no_json_is_refused_and_the_list_stays() {
+    assert_refused_keeps_the_list(TreeJson::from_json("{"), "catalog: ");
 }
 
 #[test]
 fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
-    let mut nodes = vec![node("ts.results", None, vec![], (1..=2_000).collect())];
-    nodes.extend(
-        (0..2_000).map(|i| node("ts.item", Some(&format!("k{i}")), vec![title("x")], vec![])),
-    );
+    let rows: Vec<String> = (0..2_000)
+        .map(|i| format!(r#"{{"item":{{"key":"k{i}","title":"x"}}}}"#))
+        .collect();
     assert_refused_keeps_the_list(
-        WireTree {
-            nodes,
-            props: vec![],
-        },
+        TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(","))),
         "2001 nodes, the limit is 2000",
     );
 }
@@ -282,10 +246,7 @@ fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
 #[test]
 fn refusal_records_are_limited_to_one_per_second() {
     let rig = Rig::new();
-    let refused = WireTree {
-        nodes: vec![],
-        props: vec![],
-    };
+    let refused = TreeJson::from_json("{");
     rig.publish(&refused);
     rig.advance(Duration::from_millis(400));
     rig.publish(&refused);
@@ -569,8 +530,7 @@ fn a_catalog_over_the_cap_reports_how_many_items_it_cut() {
 fn a_refused_publish_says_why_and_keeps_the_previous_entries() {
     let rig = Rig::new();
     rig.publish(&tree(&[titled("a")]));
-    let mut broken = tree(&[titled("b")]);
-    broken.nodes[0].kind = "ts.stack".into();
+    let broken = TreeJson::from_json(tree(&[titled("b")]).as_str().replace("\"key\"", "\"kee\""));
 
     let outcome = rig.outcome_of(&broken);
 

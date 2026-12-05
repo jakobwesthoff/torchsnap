@@ -14,6 +14,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 use torchsnap_gadget_ui::ui;
@@ -164,10 +165,9 @@ fn rows(count: usize) -> Vec<SourcedEntry> {
 /// `content` as the host's validator passes it, without icons.
 fn valid(content: impl Into<Content>) -> InlineContent {
     let content: Content = content.into();
-    model::validate_content(&content.encode(), &Caps::HOST)
+    model::validate_content_with(&content.encode(), &Caps::HOST, &mut Icons::new(|_| None))
         .expect("the content is valid")
         .value
-        .map_icons(&mut |_| None)
 }
 
 /// The calculator's answer `4` to `2+2`, shown as `serial`, with the

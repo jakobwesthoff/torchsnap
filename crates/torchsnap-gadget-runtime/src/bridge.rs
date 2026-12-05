@@ -1778,8 +1778,9 @@ impl Gadget for WasmGadgetBridge {
         let tree = lane
             .run_stats(item, instance.answer_wait())
             .map_err(|error| self.lane_failure("stats", error))?;
-        let (rows, repaired) = crate::ui_tree::convert_stats(tree.into())
-            .map_err(|message| anyhow::anyhow!("{message}"))?;
+        let (rows, repaired) =
+            crate::ui_tree::convert_stats(torchsnap_gadget_ui::wire::TreeJson::from_json(tree))
+                .map_err(|message| anyhow::anyhow!("{message}"))?;
         if let Some(repaired) = repaired {
             torchsnap_console::record!(
                 self.console,

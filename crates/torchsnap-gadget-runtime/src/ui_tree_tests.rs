@@ -5,15 +5,14 @@
 use super::*;
 use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Prop, Value};
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::model;
 
-fn rows_tree(rows: Vec<Scored<&'static str>>) -> WireTree {
+fn rows_tree(rows: Vec<Scored<&'static str>>) -> TreeJson {
     model::encode_results(&rows, |command| Ok((*command).to_owned())).tree
 }
 
-fn inline_tree(title: &str) -> WireTree {
+fn inline_tree(title: &str) -> TreeJson {
     ui::inline("answer", title, ui::content::value("4", "2+2"))
         .primary("Copy to Clipboard", "copy")
         .copy("copy")
@@ -32,7 +31,7 @@ fn a_rows_action_that_cannot_be_undone_keeps_its_flag() {
     assert!(converted.delete.expect("filled").destructive);
 }
 
-fn answer(results: Option<WireTree>, inline: Option<WireTree>) -> SearchAnswer {
+fn answer(results: Option<TreeJson>, inline: Option<TreeJson>) -> SearchAnswer {
     SearchAnswer { results, inline }
 }
 
@@ -121,8 +120,11 @@ fn a_gadget_with_the_inline_permission_that_sends_nothing_takes_its_inline_back(
 
 #[test]
 fn a_rows_tree_the_validator_refuses_counts_as_no_rows_and_is_recorded() {
-    let mut tree = rows_tree(vec![ui::item("a", "A").scored(1)]);
-    tree.nodes[0].kind = "ts.stack".into();
+    let tree = TreeJson::from_json(
+        rows_tree(vec![ui::item("a", "A").scored(1)])
+            .as_str()
+            .replace("\"key\"", "\"kee\""),
+    );
     let converted = convert(answer(Some(tree), None), false);
     assert!(converted.response.is_none());
     assert_eq!(converted.ui_records.len(), 1);
@@ -162,38 +164,21 @@ fn a_destructive_row_action_keeps_its_flag_without_a_repair_record() {
 
 #[test]
 fn repairs_are_summed_up_in_one_record_with_the_first_cases() {
-    let items: Vec<WireNode> = (0..40)
-        .map(|n| WireNode {
-            kind: "ts.item".into(),
-            key: Some(format!("k{n}")),
-            props: vec![
-                Prop::new("title", Value::Text("T".into())),
-                Prop::new("sparkle", Value::Text("x".into())),
-            ],
-            children: vec![],
-        })
+    // Forty rows under one key: the first stays and 39 repairs follow.
+    let rows: Vec<String> = (0..40)
+        .map(|_| r#"{"item":{"key":"same","title":"T"}}"#.to_owned())
         .collect();
-    let mut nodes = vec![WireNode {
-        kind: "ts.results".into(),
-        key: None,
-        props: vec![],
-        children: (1..=40).collect(),
-    }];
-    nodes.extend(items);
-    let tree = WireTree {
-        nodes,
-        props: vec![],
-    };
+    let tree = TreeJson::from_json(format!(r#"{{"items":[{}]}}"#, rows.join(",")));
     let converted = convert(answer(Some(tree), None), false);
-    assert_eq!(entries(&converted).len(), 40);
+    assert_eq!(entries(&converted).len(), 1);
     assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
     assert!(
-        converted.ui_records[0].contains("and 24 more"),
+        converted.ui_records[0].contains("and 23 more"),
         "{}",
         converted.ui_records[0]
     );
     assert!(
-        converted.ui_records[0].contains("sparkle"),
+        converted.ui_records[0].contains("same"),
         "{}",
         converted.ui_records[0]
     );
@@ -278,7 +263,7 @@ fn the_highlights_of_a_view_text_leave_the_gate_as_char_indices() {
 }
 
 /// An inline of a package picture above a note with a link.
-fn picture_inline_tree() -> WireTree {
+fn picture_inline_tree() -> TreeJson {
     let content = ui::vstack::<torchsnap_gadget_ui::Never>()
         .child(ui::image(
             ui::ImageRef::asset("pic.png"),

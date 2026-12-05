@@ -32,7 +32,7 @@ use super::runtime::lane::{
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::{UiRecordLimiter, convert_view};
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
     HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
@@ -203,9 +203,9 @@ impl GuestTarget {
                 };
             }
         };
-        let tree = match &update.render {
+        let tree = match update.render {
             None => TreeReply::Same,
-            Some(tree) => self.view_tree(&WireTree::from(tree.clone())),
+            Some(tree) => self.view_tree(&TreeJson::from_json(tree)),
         };
         let sent = update
             .images
@@ -233,7 +233,7 @@ impl GuestTarget {
         }
     }
 
-    fn view_tree(&self, tree: &WireTree) -> TreeReply {
+    fn view_tree(&self, tree: &TreeJson) -> TreeReply {
         view_tree(&self.views, &*self.clock, &self.console, tree)
     }
 }
@@ -245,7 +245,7 @@ pub(crate) fn view_tree(
     views: &ViewTrees,
     clock: &dyn Clock,
     console: &Log,
-    tree: &WireTree,
+    tree: &TreeJson,
 ) -> TreeReply {
     let converted = convert_view(
         tree,

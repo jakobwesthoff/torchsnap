@@ -118,7 +118,8 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
 
 use torchsnap_gadget_ui::Icon as GadgetIcon;
 use torchsnap_gadget_ui::ui::{self as gadget_ui};
-use torchsnap_gadget_ui_host::model::ValidNode;
+use torchsnap_gadget_ui_host::model::Icons;
+use torchsnap_gadget_ui_host::model::{Resolve, ValidNode};
 
 /// `content` as the host's validator passes it, with its icons
 /// resolved in order to `icons`.
@@ -129,10 +130,9 @@ fn valid(
     let mut icons = icons.into_iter();
     content
         .into()
-        .validate()
+        .validate_resolving(&mut Icons::new(|_| icons.next()))
         .expect("the content is valid")
         .value
-        .map_icons(&mut |_| icons.next())
 }
 
 /// A valid stack with one text.
@@ -1155,15 +1155,26 @@ fn core_tree() -> Arc<torchsnap_gadget_ui_host::model::ValidView<core_types::Ent
                 .primary("Copy", "copy".to_owned()),
         )
         .into();
+    /// Every highlight lands on offset 3, whatever the text.
+    struct HighlightThree;
+    impl Resolve for HighlightThree {
+        type Icon = core_types::EntryIcon;
+
+        fn icon(&mut self, icon: GadgetIcon) -> Option<Self::Icon> {
+            match icon {
+                GadgetIcon::HeroIcon(name) => Some(core_types::EntryIcon::HeroIcon(name)),
+                _ => None,
+            }
+        }
+
+        fn highlights(&mut self, _text: &str, _offsets: Vec<u32>) -> Vec<u32> {
+            vec![3]
+        }
+    }
     let view = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut HighlightThree)
         .expect("a valid view")
-        .value
-        .map_icons(&mut |icon| match icon {
-            GadgetIcon::HeroIcon(name) => Some(core_types::EntryIcon::HeroIcon(name)),
-            _ => None,
-        })
-        .map_highlights(&mut |_, _| vec![3]);
+        .value;
     Arc::new(view)
 }
 

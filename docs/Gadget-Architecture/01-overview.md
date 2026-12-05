@@ -458,7 +458,7 @@ uses when it starts.
 | `http` | `[permissions.http] origins` | An allowlist or `"*"`; `start` and `take`. |
 | `command` | a matching `[[permissions.command]]` rule | `start` and `take`. |
 | `requests` | always | `start-sleep` needs no grant; `cancel` stops any of the gadget's requests. |
-| `catalog` | always | `publish` replaces the gadget's catalog with a `ts.results` tree; the host validates it and keeps it per instance (ADR 0121). |
+| `catalog` | always | `publish` replaces the gadget's catalog with a tree `{"items": [...]}`; the host validates it and keeps it per instance (ADR 0121). |
 | `ui-host` | always | `notify` queues a message for one session of the gadget's views, or for all of them. |
 
 The `${gadget-data}`, `${gadget-archive}`, `${home}`,

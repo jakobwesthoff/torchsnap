@@ -5,47 +5,21 @@
 //! The tree a settings page `stats` item is answered with: one `ts.facts`
 //! node at the root and nothing else.
 
-use crate::model::{self, Caps, DiagnosticKind, RefusalKind};
-use torchsnap_gadget_ui::ui::FactValue;
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Prop, Value};
+use crate::model::{Caps, DiagnosticKind, RefusalKind};
+use crate::test_support::{content_json, refusal_of_stats, valid_stats};
+use torchsnap_gadget_ui::Never;
+use torchsnap_gadget_ui::ui::{self, FactValue};
 
-fn node(kind: &str, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
-    WireNode {
-        kind: kind.into(),
-        key: None,
-        props,
-        children,
-    }
-}
-
-fn facts(count: usize) -> WireNode {
-    node(
-        "ts.facts",
-        vec![
-            Prop::new(
-                "labels",
-                Value::Texts((0..count).map(|n| format!("label {n}")).collect()),
-            ),
-            Prop::new(
-                "values",
-                Value::Texts((0..count).map(|n| format!("value {n}")).collect()),
-            ),
-        ],
-        vec![],
-    )
-}
-
-fn tree(nodes: Vec<WireNode>) -> WireTree {
-    WireTree {
-        nodes,
-        props: vec![],
-    }
+/// A facts node of `count` text facts, as the host receives it.
+fn facts(count: usize) -> torchsnap_gadget_ui::wire::TreeJson {
+    content_json(ui::facts((0..count).map(|n| {
+        (format!("label {n}"), FactValue::from(format!("value {n}")))
+    })))
 }
 
 #[test]
 fn a_facts_root_gives_its_rows_in_order() {
-    let checked = model::validate_stats(&tree(vec![facts(2)]), &Caps::HOST).expect("a valid tree");
+    let checked = valid_stats(&facts(2));
     assert_eq!(
         checked.value,
         [
@@ -58,37 +32,16 @@ fn a_facts_root_gives_its_rows_in_order() {
 
 #[test]
 fn a_stats_tree_with_another_root_is_refused() {
-    for root in [
-        node(
-            "ts.text",
-            vec![Prop::new("text", Value::Text("x".into()))],
-            vec![],
-        ),
-        node("ts.stack", vec![], vec![]),
-    ] {
-        let wire = tree(vec![root]);
-        let refusal = model::validate_stats(&wire, &Caps::HOST).expect_err("not a facts root");
+    for root in [ui::Node::<Never>::from(ui::text("x")), ui::vstack().into()] {
+        let refusal = refusal_of_stats(&content_json(root));
         assert_eq!(refusal.kind, RefusalKind::WrongRoot);
     }
 }
 
 #[test]
-fn a_node_beside_the_facts_is_refused() {
-    let wire = tree(vec![facts(1), facts(1)]);
-    let refusal = model::validate_stats(&wire, &Caps::HOST).expect_err("a second node");
-    assert_eq!(refusal.kind, RefusalKind::Orphan);
-}
-
-#[test]
-fn a_table_without_nodes_is_refused() {
-    let refusal = model::validate_stats(&tree(vec![]), &Caps::HOST).expect_err("no root");
-    assert_eq!(refusal.kind, RefusalKind::EmptyTable);
-}
-
-#[test]
 fn facts_over_the_cap_are_cut_and_reported() {
     let over = Caps::HOST.facts + 1;
-    let checked = model::validate_stats(&tree(vec![facts(over)]), &Caps::HOST).expect("valid");
+    let checked = valid_stats(&facts(over));
     assert_eq!(checked.value.len(), Caps::HOST.facts);
     let kinds: Vec<_> = checked.diagnostics.iter().map(|d| d.kind).collect();
     assert_eq!(kinds, [DiagnosticKind::FactsCut]);

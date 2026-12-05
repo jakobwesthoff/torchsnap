@@ -1,0 +1,10 @@
+{
+  "kind": {
+    "ts.image": {
+      "source": {
+        "asset": "a.png"
+      },
+      "alt": "decorative"
+    }
+  }
+}

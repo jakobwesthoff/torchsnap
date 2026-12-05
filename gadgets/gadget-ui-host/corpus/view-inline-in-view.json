@@ -1,0 +1,24 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.inline": {
+              "key": "k",
+              "title": "T",
+              "content": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              }
+            }
+          },
+          "key": "k"
+        }
+      ]
+    }
+  }
+}

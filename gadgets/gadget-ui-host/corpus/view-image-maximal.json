@@ -1,0 +1,13 @@
+{
+  "kind": {
+    "ts.image": {
+      "source": {
+        "key": "k"
+      },
+      "alt": {
+        "text": "alt"
+      },
+      "fit": "cover"
+    }
+  }
+}

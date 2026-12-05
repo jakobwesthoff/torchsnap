@@ -478,8 +478,10 @@ them in themselves.
 
 The host checks every answer against one set of limits (ADR 0120),
 among them 2 000 nodes and 2 MiB of text per tree and at most 512 rows;
-rows past 512 are cut. A rule about the shape of the tree refuses it,
-and the gadget's rows for that query show as if it had answered
+rows past 512 are cut. A tree that does not decode as the types declare
+(a wrong type, a missing field, an unknown kind, a value outside a closed
+set) and a rule about the shape of the tree refuse it, the console names the
+path and the reason, and the gadget's rows for that query show as if it had answered
 `nothing()`. A rule about data repairs the tree, such as a text cut to
 its length. Refusals and repairs are `gadget.ui` warn records, the
 repairs at most one a second per gadget.
@@ -1886,8 +1888,8 @@ The drivers fail the test, as the host would fail the call, when:
 
 `testing::validate(&response)` returns the rows and the inline view of a
 query answer as the host takes them, with the repairs it made.
-`testing::dump(&inline)` writes an inline view as indented text, for
-snapshot tests, and `testing::content_text(&content)` lists the texts of
+`testing::dump(&inline)` writes an inline view as the indented JSON the
+host receives, for snapshot tests, and `testing::content_text(&content)` lists the texts of
 a validated view in reading order.
 
 ### Views
@@ -1934,7 +1936,7 @@ accepts and shows:
 - data it cuts or drops: a text or a list past its limit, a highlight
   outside its text, images past the cap, an item whose key is unusable or
   repeated, an action too large;
-- a node or property it ignores or finds in the wrong place;
+- a node it finds in the wrong place, or a field of a node it ignores;
 - a value it clamps;
 - content taller than its frame, which the frame clips.
 

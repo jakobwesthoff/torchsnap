@@ -270,13 +270,13 @@ api-snapshot:
 
     # Only the contract changes: the list of accepted breaks and the
     # README stay.
-    rm -rf "$release/wit" "$release/manifests" "$release/vocabulary.json" "$release/manifest-schema.json"
+    rm -rf "$release/wit" "$release/manifests" "$release/trees" "$release/vocabulary.json" "$release/manifest-schema.json"
     mkdir -p "$release"
-    mv "$stage/wit" "$stage/manifests" "$stage/vocabulary.json" "$stage/manifest-schema.json" "$release/"
+    mv "$stage/wit" "$stage/manifests" "$stage/trees" "$stage/vocabulary.json" "$stage/manifest-schema.json" "$release/"
     echo "api-snapshot: $release holds the live contract"
 
 # Write the live contract into `dest` in the layout of the released copy:
-# `wit/`, `vocabulary.json`, `manifest-schema.json` and `manifests/`
+# `wit/`, `vocabulary.json`, `manifest-schema.json`, `manifests/` and `trees/`
 [private]
 api-live-set dest:
     #!/usr/bin/env bash
@@ -284,6 +284,8 @@ api-live-set dest:
     dest="{{ dest }}"
     cp -R gadgets/gadget-sdk/wit "$dest/wit"
     cp gadgets/gadget-ui-host/vocabulary.json "$dest/vocabulary.json"
+    # The trees of the corpus: hand-written JSON the host has to keep decoding.
+    cp -R gadgets/gadget-ui-host/corpus "$dest/trees"
     cp gadgets/gadget-manifest/manifest-schema.json "$dest/manifest-schema.json"
 
     # The corpus: every gadget's manifest, every fixture's, and the one that

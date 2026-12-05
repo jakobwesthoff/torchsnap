@@ -8,7 +8,10 @@ description = "The host's side of gadget UI: the validator that checks an untrus
 
 [dependencies]
 serde = "1"
+serde_json = "1.0.154"
+serde_path_to_error = "0.1.20"
 torchsnap-gadget-ui = { version = "0.11.0", path = "../gadget-ui" }
 
 [dev-dependencies]
-serde_json = "1.0.154"
+schemars = "=1.2.3"
+torchsnap-gadget-ui = { version = "0.11.0", path = "../gadget-ui", features = ["schema"] }

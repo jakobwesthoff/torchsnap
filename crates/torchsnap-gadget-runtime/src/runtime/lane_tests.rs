@@ -1148,10 +1148,9 @@ fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutc
     }
     let node: ui::Node<String> = stack.into();
     let tree = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
-        .value
-        .map_icons(&mut |_| None);
+        .value;
     SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Valid(Arc::new(tree)),
@@ -1200,10 +1199,9 @@ fn link_reply(url: &str) -> SessionOutcome {
     use torchsnap_gadget_ui::ui;
     let node: ui::Node<String> = ui::markdown(format!("[go]({url})")).key("md").into();
     let tree = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
-        .value
-        .map_icons(&mut |_| None);
+        .value;
     SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Valid(Arc::new(tree)),
@@ -2267,10 +2265,9 @@ fn a_valid_tree_raises_the_version() {
     let view = torchsnap_gadget_ui::ui::Node::<torchsnap_gadget_ui::Never>::from(
         torchsnap_gadget_ui::ui::text("x"),
     )
-    .validate_view_with(|never| match *never {})
+    .validate_view_resolving(|never| match *never {}, &mut Icons::new(|_| None))
     .expect("a view")
-    .value
-    .map_icons(&mut |_| None);
+    .value;
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
             tree: TreeReply::Valid(Arc::new(view)),
@@ -2602,6 +2599,7 @@ fn wake_gadget_runs_one_gadget_scope_update_without_events() {
 // ----- subscriptions and notify ---------------------------------------
 
 use torchsnap_gadget_ui_host::ValidateView as _;
+use torchsnap_gadget_ui_host::model::Icons;
 use torchsnap_host_api::views::ViewSubscription;
 
 fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {
@@ -3287,10 +3285,9 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
         .child(ui::inline("result", "4", ui::text("4")).primary("Copy", "go".to_owned()))
         .into();
     let view = node
-        .validate_view_with(|message| Ok(message.clone()))
+        .validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
-        .value
-        .map_icons(&mut |_| None);
+        .value;
     let path = view.inline().expect("an inline").path().to_owned();
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {

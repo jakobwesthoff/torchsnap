@@ -18,7 +18,7 @@ use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::ui::Guest as UiGuest;
-use torchsnap::gadget::tree::{ImageBytes, Node, Prop, Tree, Value};
+use torchsnap::gadget::tree::{ImageBytes, Tree};
 use torchsnap::gadget::ui_types::{Event, HostState, OpenRequest, ViewInfo, ViewUpdate};
 
 /// One byte over the 8 MiB the host takes for one image.
@@ -52,45 +52,18 @@ impl GadgetEventsGuest for Images {
     }
 }
 
-fn text(name: &str, value: &str) -> Prop {
-    Prop {
-        name: name.to_owned(),
-        value: Value::Text(value.to_owned()),
-    }
-}
-
 /// An image node showing the bytes under `key`.
-fn image(key: &str) -> Node {
-    Node {
-        kind: "ts.image".to_owned(),
-        key: None,
-        props: vec![
-            text("source-kind", "key"),
-            text("source", key),
-            Prop {
-                name: "decorative".to_owned(),
-                value: Value::Flag(true),
-            },
-        ],
-        children: Vec::new(),
-    }
+fn image(key: &str) -> String {
+    format!(r#"{{"kind":{{"ts.image":{{"source":{{"key":"{key}"}},"alt":"decorative"}}}}}}"#)
 }
 
 /// A stack of the two images.
 fn pictures() -> Tree {
-    Tree {
-        nodes: vec![
-            Node {
-                kind: "ts.stack".to_owned(),
-                key: None,
-                props: Vec::new(),
-                children: vec![1, 2],
-            },
-            image("small"),
-            image("large"),
-        ],
-        props: Vec::new(),
-    }
+    format!(
+        r#"{{"kind":{{"ts.stack":{{"children":[{},{}]}}}}}}"#,
+        image("small"),
+        image("large")
+    )
 }
 
 /// Three links: one the host opens, one whose target the link rule
@@ -101,23 +74,9 @@ const NOTES: &str = "[docs](https://example.com/docs) \
 
 /// A stack holding the markdown under the key `md`.
 fn notes() -> Tree {
-    Tree {
-        nodes: vec![
-            Node {
-                kind: "ts.stack".to_owned(),
-                key: None,
-                props: Vec::new(),
-                children: vec![1],
-            },
-            Node {
-                kind: "ts.markdown".to_owned(),
-                key: Some("md".to_owned()),
-                props: vec![text("source", NOTES)],
-                children: Vec::new(),
-            },
-        ],
-        props: Vec::new(),
-    }
+    format!(
+        r#"{{"kind":{{"ts.stack":{{"children":[{{"key":"md","kind":{{"ts.markdown":{{"source":"{NOTES}"}}}}}}]}}}}}}"#
+    )
 }
 
 /// A link the host strips in a search's inline view, which has no session
@@ -126,45 +85,9 @@ const INLINE_NOTE: &str = "See [docs](https://example.com/docs) for more";
 
 /// An inline view of the package's `pic.png` above a note with a link.
 fn inline_view() -> Tree {
-    Tree {
-        nodes: vec![
-            Node {
-                kind: "ts.inline".to_owned(),
-                key: Some("picture".to_owned()),
-                props: vec![
-                    text("title", "Picture"),
-                    Prop {
-                        name: "score".to_owned(),
-                        value: Value::Int(500),
-                    },
-                ],
-                children: vec![1],
-            },
-            Node {
-                kind: "ts.stack".to_owned(),
-                key: None,
-                props: Vec::new(),
-                children: vec![2, 3],
-            },
-            Node {
-                kind: "ts.image".to_owned(),
-                key: None,
-                props: vec![
-                    text("source-kind", "asset"),
-                    text("source", "pic.png"),
-                    text("alt", "A red picture"),
-                ],
-                children: Vec::new(),
-            },
-            Node {
-                kind: "ts.markdown".to_owned(),
-                key: Some("note".to_owned()),
-                props: vec![text("source", INLINE_NOTE)],
-                children: Vec::new(),
-            },
-        ],
-        props: Vec::new(),
-    }
+    format!(
+        r#"{{"score":500,"inline":{{"key":"picture","title":"Picture","content":{{"kind":{{"ts.stack":{{"children":[{{"kind":{{"ts.image":{{"source":{{"asset":"pic.png"}},"alt":{{"text":"A red picture"}}}}}}}},{{"key":"note","kind":{{"ts.markdown":{{"source":"{INLINE_NOTE}"}}}}}}]}}}}}}}}}}"#
+    )
 }
 
 impl QueryGuest for Images {

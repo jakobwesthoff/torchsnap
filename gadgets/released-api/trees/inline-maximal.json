@@ -1,0 +1,39 @@
+{
+  "score": 500,
+  "inline": {
+    "key": "k",
+    "title": "T",
+    "content": {
+      "kind": {
+        "ts.stack": {
+          "children": [
+            {
+              "kind": {
+                "ts.text": {
+                  "text": "x"
+                }
+              }
+            },
+            {
+              "kind": {
+                "ts.badge": {
+                  "label": "b"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "actions": {
+      "primary": {
+        "label": "Go",
+        "command": "\"x\"",
+        "destructive": true
+      },
+      "copy": {
+        "command": "\"c\""
+      }
+    }
+  }
+}

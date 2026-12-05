@@ -297,11 +297,12 @@ fn open_routes_by_the_view_name_and_refuses_an_unknown_one() {
     started();
     let opened = <NotesWiring as UiGuest>::open(1, request("list", "mi")).expect("opens");
     let tree = opened.render.expect("the first tree");
-    let titles: Vec<_> = crate::tree::from_wit(&tree)
-        .nodes
+    let written: serde_json::Value = serde_json::from_str(&tree).expect("the SDK writes JSON");
+    let titles: Vec<_> = written["kind"]["ts.collection"]["items"]
+        .as_array()
+        .expect("the list's items")
         .iter()
-        .filter(|node| node.kind == "ts.item")
-        .map(|node| node.key.clone())
+        .map(|item| item["key"].as_str().map(str::to_owned))
         .collect();
     assert_eq!(titles, [Some("milk".to_owned())]);
     assert_eq!(log(), ["open:mi", "view"]);

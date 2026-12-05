@@ -66,26 +66,14 @@ fn settings_action_effects(item: &str) -> Vec<Effect> {
 
 /// The rows of a stats answer: one `ts.facts` node.
 fn facts(rows: Vec<(String, String)>) -> Tree {
-    use torchsnap::gadget::tree::{Node, Prop, Value};
-    let (labels, values): (Vec<String>, Vec<String>) = rows.into_iter().unzip();
-    Tree {
-        nodes: vec![Node {
-            kind: "ts.facts".to_owned(),
-            key: None,
-            props: vec![
-                Prop {
-                    name: "labels".to_owned(),
-                    value: Value::Texts(labels),
-                },
-                Prop {
-                    name: "values".to_owned(),
-                    value: Value::Texts(values),
-                },
-            ],
-            children: Vec::new(),
-        }],
-        props: Vec::new(),
-    }
+    let lines: Vec<String> = rows
+        .into_iter()
+        .map(|(label, value)| format!(r#"{{"label":"{label}","value":{{"text":"{value}"}}}}"#))
+        .collect();
+    format!(
+        r#"{{"kind":{{"ts.facts":{{"facts":[{}]}}}}}}"#,
+        lines.join(",")
+    )
 }
 
 impl LifecycleGuest for RequestsGadget {

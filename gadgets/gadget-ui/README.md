@@ -11,14 +11,15 @@ values without a WIT boundary in between. The SDK encodes them into the
 generated bindings, and core decodes the bindings back into them.
 
 The crate holds what a gadget links: the node types, the builders and the
-wire table. The validator, the checked tree and the vocabulary are in
+JSON text of a tree. The validator, the checked tree and the vocabulary are in
 `torchsnap-gadget-ui-host`, which no gadget depends on.
 
-The properties of each node kind are declared once, as a serde struct in
-`src/declare.rs`. The encoder writes a struct into the property list of a
-wire node with `to_props`, and the host's validator reads it back with
-`from_props` (`src/props.rs`). `src/wire_pin.golden` holds the table of one
-tree per kind, so a change of the wire fails `wire_pin_tests`.
+Each node kind is declared once, as a serde type in `src/node.rs`. A node is
+`{"key": ..., "kind": {"ts.badge": {...}}}`, and the encoder
+(`Node::encode_with`) maps the gadget's messages to command strings with
+`map_commands` and writes the text with `serde_json`. The same types decode
+the tree on the host (ADR 0136). The types use no `#[serde(flatten)]`, which
+an architecture test checks.
 
 The main types are:
 

@@ -8,8 +8,9 @@ use crate::syntax::*;
 use crate::workspace::*;
 use proc_macro2::Ident;
 use std::path::PathBuf;
+use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{ItemEnum, ItemStruct, ItemTrait, ItemType, ItemUnion, LitStr, Macro};
+use syn::{Field, ItemEnum, ItemStruct, ItemTrait, ItemType, ItemUnion, LitStr, Macro};
 
 /// Finds the definitions of a type named `SelectableText`, as the 1-based
 /// line of the name: a struct, enum, union, type alias or trait, at any
@@ -108,6 +109,56 @@ fn order_out_names(file: &syn::File) -> Vec<usize> {
     let mut names = OrderOutNames::default();
     names.visit_file(file);
     names.0
+}
+
+/// Finds `#[serde(flatten)]` on a field, as the 1-based line of the attribute.
+/// A flattened field makes serde buffer every key it does not know, with
+/// its whole value, before it decodes, so the decoder's count of a tree's
+/// objects and lists no longer bounds what it allocates, and an error
+/// loses its path.
+#[derive(Default)]
+struct FlattenedFields(Vec<usize>);
+
+impl<'ast> Visit<'ast> for FlattenedFields {
+    fn visit_field(&mut self, field: &'ast Field) {
+        for attribute in field
+            .attrs
+            .iter()
+            .filter(|attribute| attribute.path().is_ident("serde"))
+        {
+            let mut flattened = false;
+            let parsed = attribute.parse_nested_meta(|meta| {
+                flattened |= meta.path.is_ident("flatten");
+                if meta.input.peek(syn::Token![=]) {
+                    meta.value()?.parse::<syn::Expr>()?;
+                }
+                Ok(())
+            });
+            // An attribute serde itself would reject is no flatten here.
+            if parsed.is_err() {
+                continue;
+            }
+            if flattened {
+                self.0.push(line_of(attribute.span()));
+            }
+        }
+        visit::visit_field(self, field);
+    }
+}
+
+fn flattened_fields(file: &syn::File) -> Vec<usize> {
+    let mut fields = FlattenedFields::default();
+    fields.visit_file(file);
+    fields.0
+}
+
+#[test]
+fn the_model_crate_flattens_no_serde_field() {
+    let offenders: Vec<PathBuf> = rust_files(&workspace_root().join("gadgets/gadget-ui/src"))
+        .into_iter()
+        .filter(|file| !flattened_fields(&parse_rust_file(file)).is_empty())
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
 fn has_mpl_header(text: &str) -> bool {
@@ -270,6 +321,25 @@ fn no_source_prints_to_a_terminal() {
 
 mod planted {
     use super::*;
+
+    #[test]
+    fn a_flattened_serde_field_is_caught_among_other_options_and_a_plain_field_is_not() {
+        let found = |text: &str| flattened_fields(&snippet(text));
+        assert_eq!(
+            found("struct A {\n    #[serde(flatten)]\n    b: B,\n}"),
+            [2]
+        );
+        assert_eq!(
+            found("struct A {\n    #[serde(default, flatten)]\n    b: B,\n}"),
+            [2]
+        );
+        assert_eq!(
+            found("struct A {\n    #[serde(rename = \"x\", flatten)]\n    b: B,\n}"),
+            [2]
+        );
+        assert!(found("struct A {\n    #[serde(default)]\n    b: B,\n}").is_empty());
+        assert!(found("fn f(v: Vec<Vec<u8>>) {\n    v.iter().flatten();\n}").is_empty());
+    }
 
     #[test]
     fn a_selectable_text_type_is_caught_in_every_form_and_a_longer_name_is_not() {

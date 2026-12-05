@@ -5,6 +5,8 @@
 //! The inline view: one framed answer the launcher shows above the
 //! results.
 
+use serde::{Deserialize, Serialize};
+
 use crate::node::Content;
 use crate::ui::Key;
 use crate::{Action, Actions};
@@ -12,11 +14,15 @@ use crate::{Action, Actions};
 /// An inline view: a title, content to draw and the actions the user
 /// can run on it. The fields are private so it can grow without a
 /// source change in gadgets: they build it with [`inline`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 pub struct Inline<M> {
     key: Key,
+    #[serde(default)]
     title: String,
     content: Content,
+    #[serde(default, skip_serializing_if = "Actions::is_empty")]
     actions: Actions<M>,
 }
 
@@ -93,6 +99,24 @@ impl<M> Inline<M> {
         &self.actions
     }
 
+    /// The nodes the inline takes in a tree: its own and its content's.
+    pub fn wire_nodes(&self) -> usize {
+        1 + self.content.wire_nodes()
+    }
+
+    /// The inline with every command turned into another by `convert`.
+    pub(crate) fn map_commands<D>(
+        &self,
+        convert: &mut crate::encode::Convert<'_, M, D>,
+    ) -> Result<Inline<D>, crate::encode::EncodeError> {
+        Ok(Inline {
+            key: self.key.clone(),
+            title: self.title.clone(),
+            content: self.content.clone(),
+            actions: self.actions.map_commands(convert)?,
+        })
+    }
+
     /// The parts, for an encoder that takes the inline apart.
     pub fn into_parts(self) -> InlineParts<M> {
         InlineParts {
@@ -115,9 +139,12 @@ pub struct InlineParts<M> {
 }
 
 /// An inline view and its rank. Built with [`Inline::scored`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 #[non_exhaustive]
 pub struct ScoredInline<M> {
+    #[serde(default)]
     pub score: u32,
     pub inline: Inline<M>,
 }

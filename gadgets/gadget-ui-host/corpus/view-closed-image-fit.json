@@ -1,0 +1,30 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.image": {
+              "source": {
+                "key": "k"
+              },
+              "alt": "decorative",
+              "fit": "contain"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.image": {
+              "source": {
+                "key": "k"
+              },
+              "alt": "decorative",
+              "fit": "cover"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -60,7 +60,7 @@ impl StatsReply {
 
     /// The reply as the tree the host reads: one `ts.facts` node whose
     /// facts are the rows.
-    pub fn into_tree(self) -> torchsnap_gadget_ui::wire::WireTree {
+    pub fn into_tree(self) -> torchsnap_gadget_ui::wire::TreeJson {
         let facts = torchsnap_gadget_ui::ui::facts(self.rows.into_iter().map(|row| {
             (
                 row.label,

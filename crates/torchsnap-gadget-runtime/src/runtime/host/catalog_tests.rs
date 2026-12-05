@@ -10,49 +10,16 @@ use torchsnap_gadget_ui_host::model;
 use super::super::test_support::{OP, failures, state_with_console};
 use super::*;
 use crate::bindings::torchsnap::gadget::catalog::Host;
-use crate::bindings::torchsnap::gadget::tree as wit_tree;
 use crate::published_catalog::PublishedCatalog;
 use torchsnap_console::Collector;
 
-/// The table as the guest sends it.
-fn wit_of(tree: WireTree) -> Tree {
-    let props = |props: Vec<torchsnap_gadget_ui::Prop>| {
-        props
-            .into_iter()
-            .map(|prop| wit_tree::Prop {
-                name: prop.name,
-                value: match prop.value {
-                    torchsnap_gadget_ui::Value::Text(text) => wit_tree::Value::Text(text),
-                    torchsnap_gadget_ui::Value::Texts(texts) => wit_tree::Value::Texts(texts),
-                    torchsnap_gadget_ui::Value::Int(int) => wit_tree::Value::Int(int),
-                    other => panic!("the test trees hold no {other:?}"),
-                },
-            })
-            .collect()
-    };
-    Tree {
-        nodes: tree
-            .nodes
-            .into_iter()
-            .map(|node| wit_tree::Node {
-                kind: node.kind,
-                key: node.key,
-                props: props(node.props),
-                children: node.children,
-            })
-            .collect(),
-        props: props(tree.props),
-    }
-}
-
 fn one_entry() -> Tree {
-    wit_of(
-        model::encode_catalog(
-            &[ui::item("greet", "Say Hello").primary("Run", "run")],
-            |m| Ok((*m).to_owned()),
-        )
-        .tree,
+    model::encode_catalog(
+        &[ui::item("greet", "Say Hello").primary("Run", "run")],
+        |m| Ok((*m).to_owned()),
     )
+    .tree
+    .into_string()
 }
 
 #[test]
@@ -87,8 +54,7 @@ fn a_publish_tells_the_gadget_what_the_host_did() {
     assert_eq!(taken.cut, 0);
     assert_eq!(taken.reason, None);
 
-    let mut broken = one_entry();
-    broken.nodes[0].kind = "ts.stack".to_owned();
+    let broken = one_entry().replace("\"key\"", "\"kee\"");
     let refused = state.publish(broken);
     assert!(!refused.accepted);
     assert!(refused.reason.is_some_and(|reason| !reason.is_empty()));

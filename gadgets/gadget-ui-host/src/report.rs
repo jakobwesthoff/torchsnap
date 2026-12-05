@@ -10,6 +10,11 @@ use std::fmt;
 /// [`Caps::HOST`], so a validated tree proves it fits the host's limits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caps {
+    /// The most bytes of JSON one tree may take. A transport guard above
+    /// anything the data caps below allow: their text alone is at most
+    /// 2 MiB, which JSON escaping makes at most 6 times longer, and the
+    /// structure around it takes about 1 MiB more.
+    pub(crate) json_bytes: usize,
     pub(crate) nodes: usize,
     pub(crate) depth: usize,
     pub(crate) container_children: usize,
@@ -17,8 +22,6 @@ pub struct Caps {
     /// A key longer than this is refused before it is cleaned, so
     /// cleaning never runs over megabytes.
     pub(crate) raw_key_bytes: usize,
-    pub(crate) kind_bytes: usize,
-    pub(crate) props_per_node: usize,
     pub(crate) list_elements: usize,
     /// The elements of every list property of the tree together. Empty
     /// strings cost no text bytes, so without this a tree of a few
@@ -41,13 +44,12 @@ pub struct Caps {
 impl Caps {
     /// The limits the host enforces.
     pub const HOST: Caps = Caps {
+        json_bytes: 16 * 1024 * 1024,
         nodes: torchsnap_gadget_ui::limits::TREE_NODES,
         depth: 24,
         container_children: 256,
         key_bytes: 128,
         raw_key_bytes: 512,
-        kind_bytes: 64,
-        props_per_node: 64,
         list_elements: 4_096,
         tree_list_elements: 16_384,
         facts: 64,
@@ -77,30 +79,25 @@ impl Caps {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RefusalKind {
-    EmptyTable,
+    /// The text of the tree is longer than the byte cap.
+    TooLarge,
+    /// The text of the tree does not read as the typed tree: malformed
+    /// JSON, a wrong type, a missing field, a value outside a closed set or
+    /// an unknown kind. The detail names the path and the reason.
+    Decode,
     TooManyNodes,
     TooMuchText,
     KeyTooLong,
-    KindTooLong,
-    TooManyProperties,
     ListTooLong,
     TooManyListElements,
-    DataNotSupported,
-    TreePropertyHoldsNodes,
-    IndexOutOfRange,
-    SharedReference,
-    BackwardReference,
-    Orphan,
     TooDeep,
     RootUnusable,
-    RequiredNodeUnusable,
     WrongRoot,
     BlankTitle,
     MissingKey,
     InlineContent,
     LaterStep,
     MisplacedKind,
-    ActionInContent,
     ActionTooLarge,
     ActionNotEncodable,
     /// A collection or the action of its empty state has no label a
@@ -137,13 +134,8 @@ impl std::error::Error for Refusal {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DiagnosticKind {
-    UnknownProperty,
-    WrongPropertyType,
     BadPropertyValue,
-    DuplicateProperty,
     MissingProperty,
-    UnknownKind,
-    UnusableKind,
     KeyRejected,
     DuplicateKey,
     ChildrenCut,
@@ -151,7 +143,6 @@ pub enum DiagnosticKind {
     HighlightsDropped,
     FractionClamped,
     TimeOutOfRange,
-    FactsMismatch,
     FactsCut,
     MisplacedKind,
     ActionTooLarge,
@@ -210,6 +201,17 @@ pub struct Checked<T> {
     pub diagnostics: Vec<Diagnostic>,
     /// How many further diagnostics were not kept.
     pub omitted: usize,
+}
+
+impl<T> Checked<T> {
+    /// The same report around what `change` makes of the value.
+    pub(crate) fn map<U>(self, change: impl FnOnce(T) -> U) -> Checked<U> {
+        Checked {
+            value: change(self.value),
+            diagnostics: self.diagnostics,
+            omitted: self.omitted,
+        }
+    }
 }
 
 #[derive(Debug, Default)]

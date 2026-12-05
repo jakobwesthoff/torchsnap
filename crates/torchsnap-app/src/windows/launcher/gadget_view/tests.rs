@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use gpui::{IntoElement, TestAppContext, px};
 use torchsnap_gadget_ui::Icon;
@@ -36,25 +37,26 @@ fn view_of(node: ui::Node<String>, count: u32) -> ValidView<String> {
             ..WindowRequest::default()
         },
         || {
-            node.validate_view_with(|message| Ok(message.clone()))
-                .expect("a valid view")
-                .value
-                .map_icons(&mut |icon| match icon {
+            node.validate_view_resolving(
+                |message| Ok(message.clone()),
+                &mut Icons::new(|icon| match icon {
                     Icon::HeroIcon(name) => Some(name),
                     _ => None,
-                })
+                }),
+            )
+            .expect("a valid view")
+            .value
         },
     )
 }
 
 fn content_of(node: model::Content) -> ValidNode<String> {
-    node.validate()
-        .expect("valid content")
-        .value
-        .map_icons(&mut |icon| match icon {
-            Icon::HeroIcon(name) => Some(name),
-            _ => None,
-        })
+    node.validate_resolving(&mut Icons::new(|icon| match icon {
+        Icon::HeroIcon(name) => Some(name),
+        _ => None,
+    }))
+    .expect("valid content")
+    .value
 }
 
 const NOW: Now = Now {

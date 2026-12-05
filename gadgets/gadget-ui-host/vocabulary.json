@@ -1,1952 +1,5106 @@
 {
-  "level": 1,
-  "common": [
-    {
-      "name": "requires-ui",
-      "type": "int",
-      "required": false,
-      "default": null,
-      "values": [],
-      "class": "decorative",
-      "since": 1
+  "format": 2,
+  "placement": {
+    "ts.badge": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
     },
-    {
-      "name": "fallback",
-      "type": "nodes",
-      "required": false,
-      "default": null,
-      "values": [],
-      "class": "decorative",
-      "since": 1
+    "ts.code": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
     },
-    {
-      "name": "required",
-      "type": "flag",
-      "required": false,
-      "default": null,
-      "values": [],
-      "class": "decorative",
-      "since": 1
+    "ts.collection": {
+      "children": {
+        "max": null,
+        "min": 0
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": 1,
+      "needs-key": false
+    },
+    "ts.detail": {
+      "children": {
+        "max": 1,
+        "min": 0
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": 1,
+      "needs-key": false
+    },
+    "ts.divider": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.empty": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.facts": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline",
+        "stats"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.group": {
+      "children": {
+        "max": null,
+        "min": 1
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.icon": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.image": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.inline": {
+      "children": {
+        "max": 1,
+        "min": 1
+      },
+      "contexts": [
+        "view",
+        "inline"
+      ],
+      "max-per-tree": 1,
+      "needs-key": true
+    },
+    "ts.item": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "view",
+        "results"
+      ],
+      "max-per-tree": null,
+      "needs-key": true
+    },
+    "ts.markdown": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.progress": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.results": {
+      "children": {
+        "max": null,
+        "min": 0
+      },
+      "contexts": [
+        "results"
+      ],
+      "max-per-tree": 1,
+      "needs-key": false
+    },
+    "ts.scroll": {
+      "children": {
+        "max": 1,
+        "min": 1
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": null,
+      "needs-key": true
+    },
+    "ts.spacer": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.split": {
+      "children": {
+        "max": 2,
+        "min": 2
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": 1,
+      "needs-key": false
+    },
+    "ts.stack": {
+      "children": {
+        "max": null,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.status": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "view"
+      ],
+      "max-per-tree": 1,
+      "needs-key": false
+    },
+    "ts.text": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
+    },
+    "ts.time": {
+      "children": {
+        "max": 0,
+        "min": 0
+      },
+      "contexts": [
+        "content",
+        "view",
+        "inline"
+      ],
+      "max-per-tree": null,
+      "needs-key": false
     }
-  ],
-  "kinds": [
-    {
-      "kind": "ts.stack",
-      "since": 1,
-      "props": [
-        {
-          "name": "axis",
-          "type": "text",
-          "required": false,
-          "default": "vertical",
-          "values": [
+  },
+  "roots": {
+    "inline": {
+      "$defs": {
+        "Accessory": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "badge": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "$ref": "#/$defs/Tone",
+                      "default": "normal"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "icon": {
+                  "properties": {
+                    "icon": {
+                      "$ref": "#/$defs/Icon"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "icon"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "icon"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Action": {
+          "properties": {
+            "command": {
+              "$ref": "#/$defs/Never"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "Action2": {
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        },
+        "Actions": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "Actions2": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "Align": {
+          "oneOf": [
+            {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "stretch",
+              "type": "string"
+            }
+          ]
+        },
+        "Alt": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "decorative",
+              "type": "string"
+            }
+          ]
+        },
+        "Aspect": {
+          "oneOf": [
+            {
+              "enum": [
+                "square"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "landscape",
+              "type": "string"
+            },
+            {
+              "const": "portrait",
+              "type": "string"
+            }
+          ]
+        },
+        "Axis": {
+          "enum": [
             "vertical",
             "horizontal"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
         },
-        {
-          "name": "gap",
-          "type": "text",
-          "required": false,
-          "default": "small",
-          "values": [
+        "BadgeNode": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "Cell": {
+          "$ref": "#/$defs/Node"
+        },
+        "CellSize": {
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "type": "string"
+        },
+        "CodeNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "wrap": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "CollectionNode": {
+          "properties": {
+            "empty": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmptyNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "empty-action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "initial": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "initial-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Item"
+              },
+              "type": "array"
+            },
+            "label": {
+              "default": "",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/Shape"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "matcher": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "matcher-applied": {
+              "type": "boolean"
+            },
+            "no-matches": {
+              "type": "boolean"
+            },
+            "offset": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SectionStart"
+              },
+              "type": "array"
+            },
+            "select-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "selected-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "layout"
+          ],
+          "type": "object"
+        },
+        "DetailNode": {
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Node"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "for": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "DividerNode": {
+          "type": "object"
+        },
+        "EmptyNode": {
+          "properties": {
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "FactValue": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "style": {
+                      "$ref": "#/$defs/TimeStyle",
+                      "default": "relative"
+                    },
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "FactsNode": {
+          "properties": {
+            "facts": {
+              "items": {
+                "$ref": "#/$defs/Line"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "facts"
+          ],
+          "type": "object"
+        },
+        "Gap": {
+          "enum": [
             "none",
             "small",
             "medium",
             "large"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
         },
-        {
-          "name": "align",
-          "type": "text",
-          "required": false,
-          "default": "start",
-          "values": [
-            "start",
-            "center",
-            "end",
-            "stretch"
+        "GroupNode": {
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
           ],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": null,
-          "min": 0
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.group",
-      "since": 1,
-      "props": [
-        {
-          "name": "title",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": null,
-          "min": 1
+        "Icon": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "hero-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hero-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "data-url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data-url"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "emoji": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "emoji"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "app-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "app-icon"
+              ],
+              "type": "object"
+            }
+          ]
         },
-        "outcomes": {
-          "children": "repair",
-          "contexts": "refuse",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.divider",
-      "since": 1,
-      "props": [],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "IconNode": {
+          "properties": {
+            "icon": {
+              "$ref": "#/$defs/Icon"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "$ref": "#/$defs/IconSize",
+              "default": "regular"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "icon"
+          ],
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.spacer",
-      "since": 1,
-      "props": [],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "IconSize": {
+          "enum": [
+            "small",
+            "regular"
+          ],
+          "type": "string"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.text",
-      "since": 1,
-      "props": [
-        {
-          "name": "text",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
+        "ImageFit": {
+          "oneOf": [
+            {
+              "const": "contain",
+              "type": "string"
+            },
+            {
+              "const": "cover",
+              "type": "string"
+            }
+          ]
         },
-        {
-          "name": "style",
-          "type": "text",
-          "required": false,
-          "default": "body",
-          "values": [
+        "ImageNode": {
+          "properties": {
+            "alt": {
+              "$ref": "#/$defs/Alt"
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit",
+              "default": "contain"
+            },
+            "source": {
+              "$ref": "#/$defs/Shape2"
+            }
+          },
+          "required": [
+            "source",
+            "alt"
+          ],
+          "type": "object"
+        },
+        "Inline": {
+          "properties": {
+            "actions": {
+              "$ref": "#/$defs/Actions2"
+            },
+            "content": {
+              "$ref": "#/$defs/Node"
+            },
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ],
+          "type": "object"
+        },
+        "Inline2": {
+          "properties": {
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "content": {
+              "$ref": "#/$defs/Node"
+            },
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ],
+          "type": "object"
+        },
+        "Item": {
+          "properties": {
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/Accessory"
+              },
+              "type": "array"
+            },
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "cell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Cell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "type": "string"
+            },
+            "keywords": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "subtitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subtitle-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            },
+            "title-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "type": "object"
+        },
+        "Kind": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.stack": {
+                  "$ref": "#/$defs/StackNode"
+                }
+              },
+              "required": [
+                "ts.stack"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.group": {
+                  "$ref": "#/$defs/GroupNode"
+                }
+              },
+              "required": [
+                "ts.group"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.divider": {
+                  "$ref": "#/$defs/DividerNode"
+                }
+              },
+              "required": [
+                "ts.divider"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.spacer": {
+                  "$ref": "#/$defs/SpacerNode"
+                }
+              },
+              "required": [
+                "ts.spacer"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.text": {
+                  "$ref": "#/$defs/TextNode"
+                }
+              },
+              "required": [
+                "ts.text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.icon": {
+                  "$ref": "#/$defs/IconNode"
+                }
+              },
+              "required": [
+                "ts.icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.badge": {
+                  "$ref": "#/$defs/BadgeNode"
+                }
+              },
+              "required": [
+                "ts.badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.facts": {
+                  "$ref": "#/$defs/FactsNode"
+                }
+              },
+              "required": [
+                "ts.facts"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.progress": {
+                  "$ref": "#/$defs/ProgressNode"
+                }
+              },
+              "required": [
+                "ts.progress"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.time": {
+                  "$ref": "#/$defs/TimeNode"
+                }
+              },
+              "required": [
+                "ts.time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.inline": {
+                  "$ref": "#/$defs/Inline2"
+                }
+              },
+              "required": [
+                "ts.inline"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.collection": {
+                  "$ref": "#/$defs/CollectionNode"
+                }
+              },
+              "required": [
+                "ts.collection"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.empty": {
+                  "$ref": "#/$defs/EmptyNode"
+                }
+              },
+              "required": [
+                "ts.empty"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.status": {
+                  "$ref": "#/$defs/StatusNode"
+                }
+              },
+              "required": [
+                "ts.status"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.split": {
+                  "$ref": "#/$defs/SplitNode"
+                }
+              },
+              "required": [
+                "ts.split"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.detail": {
+                  "$ref": "#/$defs/DetailNode"
+                }
+              },
+              "required": [
+                "ts.detail"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.scroll": {
+                  "$ref": "#/$defs/ScrollNode"
+                }
+              },
+              "required": [
+                "ts.scroll"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.code": {
+                  "$ref": "#/$defs/CodeNode"
+                }
+              },
+              "required": [
+                "ts.code"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.markdown": {
+                  "$ref": "#/$defs/MarkdownNode"
+                }
+              },
+              "required": [
+                "ts.markdown"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.image": {
+                  "$ref": "#/$defs/ImageNode"
+                }
+              },
+              "required": [
+                "ts.image"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Line": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/FactValue"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "type": "object"
+        },
+        "MarkdownNode": {
+          "properties": {
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "Never": false,
+        "Node": {
+          "properties": {
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "$ref": "#/$defs/Kind"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "ProgressNode": {
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "RowSize": {
+          "enum": [
+            "single",
+            "double",
+            "triple"
+          ],
+          "type": "string"
+        },
+        "ScrollNode": {
+          "properties": {
+            "child": {
+              "$ref": "#/$defs/Node"
+            }
+          },
+          "required": [
+            "child"
+          ],
+          "type": "object"
+        },
+        "SectionStart": {
+          "properties": {
+            "first": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "first"
+          ],
+          "type": "object"
+        },
+        "Shape": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "properties": {
+                    "size": {
+                      "$ref": "#/$defs/RowSize",
+                      "default": "single"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "rows"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "grid": {
+                  "properties": {
+                    "aspect": {
+                      "$ref": "#/$defs/Aspect"
+                    },
+                    "size": {
+                      "$ref": "#/$defs/CellSize"
+                    }
+                  },
+                  "required": [
+                    "size",
+                    "aspect"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "grid"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Shape2": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Share": {
+          "enum": [
+            "third",
+            "two-fifths",
+            "half"
+          ],
+          "type": "string"
+        },
+        "SpacerNode": {
+          "type": "object"
+        },
+        "SplitNode": {
+          "properties": {
+            "first": {
+              "$ref": "#/$defs/Node"
+            },
+            "second": {
+              "$ref": "#/$defs/Node"
+            },
+            "share": {
+              "$ref": "#/$defs/Share",
+              "default": "two-fifths"
+            }
+          },
+          "required": [
+            "first",
+            "second"
+          ],
+          "type": "object"
+        },
+        "StackNode": {
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "start"
+            },
+            "axis": {
+              "$ref": "#/$defs/Axis",
+              "default": "vertical"
+            },
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap",
+              "default": "small"
+            }
+          },
+          "type": "object"
+        },
+        "StatusNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextNode": {
+          "properties": {
+            "highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "max-lines": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle",
+              "default": "body"
+            },
+            "text": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextStyle": {
+          "enum": [
             "body",
             "caption",
             "title",
             "display",
             "mono"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
         },
-        {
-          "name": "tone",
-          "type": "text",
-          "required": false,
-          "default": "normal",
-          "values": [
-            "normal",
-            "muted",
-            "accent",
-            "success",
-            "warning",
-            "danger"
+        "TimeNode": {
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/TimeStyle",
+              "default": "relative"
+            },
+            "unix-seconds": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "unix-seconds"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "highlights",
-          "type": "ints",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "max-lines",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.icon",
-      "since": 1,
-      "props": [
-        {
-          "name": "icon-kind",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [
-            "hero-icon",
-            "data-url",
-            "asset-icon",
-            "emoji",
-            "app-icon"
-          ],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "icon",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "size",
-          "type": "text",
-          "required": false,
-          "default": "regular",
-          "values": [
-            "small",
-            "regular"
-          ],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "tone",
-          "type": "text",
-          "required": false,
-          "default": "normal",
-          "values": [
-            "normal",
-            "muted",
-            "accent",
-            "success",
-            "warning",
-            "danger"
-          ],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.badge",
-      "since": 1,
-      "props": [
-        {
-          "name": "label",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "tone",
-          "type": "text",
-          "required": false,
-          "default": "normal",
-          "values": [
-            "normal",
-            "muted",
-            "accent",
-            "success",
-            "warning",
-            "danger"
-          ],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.facts",
-      "since": 1,
-      "props": [
-        {
-          "name": "labels",
-          "type": "texts",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "values",
-          "type": "texts",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "kinds",
-          "type": "texts",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline",
-          "stats"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.progress",
-      "since": 1,
-      "props": [
-        {
-          "name": "label",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "fraction",
-          "type": "float",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.time",
-      "since": 1,
-      "props": [
-        {
-          "name": "unix-seconds",
-          "type": "int",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "style",
-          "type": "text",
-          "required": false,
-          "default": "relative",
-          "values": [
+        "TimeStyle": {
+          "enum": [
             "relative",
             "date",
             "date-time"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
+        },
+        "Tone": {
+          "enum": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "type": "string"
         }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "inline": {
+          "$ref": "#/$defs/Inline"
+        },
+        "score": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "inline"
       ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
+      "type": "object"
     },
-    {
-      "kind": "ts.inline",
-      "since": 1,
-      "props": [
-        {
-          "name": "title",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
+    "results": {
+      "$defs": {
+        "Accessory": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "badge": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "$ref": "#/$defs/Tone",
+                      "default": "normal"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "icon": {
+                  "properties": {
+                    "icon": {
+                      "$ref": "#/$defs/Icon"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "icon"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "icon"
+              ],
+              "type": "object"
+            }
+          ]
         },
-        {
-          "name": "score",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view",
-          "inline"
-        ],
-        "max-per-tree": 1,
-        "needs-key": true,
-        "children": {
-          "max": 1,
-          "min": 1
-        },
-        "outcomes": {
-          "children": "refuse",
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": "refuse"
-        }
-      }
-    },
-    {
-      "kind": "ts.results",
-      "since": 1,
-      "props": [],
-      "placement": {
-        "contexts": [
-          "results"
-        ],
-        "max-per-tree": 1,
-        "needs-key": false,
-        "children": {
-          "max": null,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.item",
-      "since": 1,
-      "props": [
-        {
-          "name": "title",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "subtitle",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "score",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "title-highlights",
-          "type": "ints",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "subtitle-highlights",
-          "type": "ints",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "keywords",
-          "type": "texts",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "icon-kind",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [
-            "hero-icon",
-            "data-url",
-            "asset-icon",
-            "emoji",
-            "app-icon"
+        "Action": {
+          "properties": {
+            "command": {
+              "$ref": "#/$defs/Never"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "icon",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "accessories",
-          "type": "nodes",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "cell",
-          "type": "nodes",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.primary.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.secondary.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.copy.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.reveal.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.delete.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "action.open-settings.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view",
-          "results"
-        ],
-        "max-per-tree": null,
-        "needs-key": true,
-        "children": {
-          "max": 0,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "refuse",
-          "max-per-tree": null,
-          "needs-key": "repair"
-        }
-      }
-    },
-    {
-      "kind": "ts.collection",
-      "since": 1,
-      "props": [
-        {
-          "name": "label",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "layout",
-          "type": "text",
-          "required": false,
-          "default": "rows",
-          "values": [
-            "rows",
-            "grid"
+        "Action2": {
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "initial",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
+        "Actions": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
         },
-        {
-          "name": "filter",
-          "type": "text",
-          "required": false,
-          "default": "gadget",
-          "values": [
-            "gadget",
-            "matcher"
+        "Actions2": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "Align": {
+          "oneOf": [
+            {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "stretch",
+              "type": "string"
+            }
+          ]
+        },
+        "Alt": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "decorative",
+              "type": "string"
+            }
+          ]
+        },
+        "Aspect": {
+          "oneOf": [
+            {
+              "enum": [
+                "square"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "landscape",
+              "type": "string"
+            },
+            {
+              "const": "portrait",
+              "type": "string"
+            }
+          ]
+        },
+        "Axis": {
+          "enum": [
+            "vertical",
+            "horizontal"
           ],
-          "class": "must-understand",
-          "since": 1
+          "type": "string"
         },
-        {
-          "name": "loading",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "empty",
-          "type": "nodes",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "section-titles",
-          "type": "texts",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "section-firsts",
-          "type": "ints",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "total",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "offset",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "selected-index",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "select-index",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "initial-index",
-          "type": "int",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "row-size",
-          "type": "text",
-          "required": false,
-          "default": "single",
-          "values": [
-            "single",
-            "double",
-            "triple"
+        "BadgeNode": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "label"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "cell-size",
-          "type": "text",
-          "required": false,
-          "default": "small",
-          "values": [
+        "Cell": {
+          "$ref": "#/$defs/Node"
+        },
+        "CellSize": {
+          "enum": [
             "small",
             "medium",
             "large"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
         },
-        {
-          "name": "aspect",
-          "type": "text",
-          "required": false,
-          "default": "square",
-          "values": [
-            "square",
-            "landscape",
-            "portrait"
+        "CodeNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "wrap": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "matcher-applied",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "no-matches",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": 1,
-        "needs-key": false,
-        "children": {
-          "max": null,
-          "min": 0
-        },
-        "outcomes": {
-          "children": null,
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.empty",
-      "since": 1,
-      "props": [
-        {
-          "name": "title",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "description",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "icon-kind",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [
-            "hero-icon",
-            "data-url",
-            "asset-icon",
-            "emoji",
-            "app-icon"
+        "CollectionNode": {
+          "properties": {
+            "empty": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmptyNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "empty-action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "initial": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "initial-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Item2"
+              },
+              "type": "array"
+            },
+            "label": {
+              "default": "",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/Shape"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "matcher": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "matcher-applied": {
+              "type": "boolean"
+            },
+            "no-matches": {
+              "type": "boolean"
+            },
+            "offset": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SectionStart"
+              },
+              "type": "array"
+            },
+            "select-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "selected-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "layout"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "icon",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
+        "DetailNode": {
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Node"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "for": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
         },
-        {
-          "name": "action.primary.label",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
+        "DividerNode": {
+          "type": "object"
         },
-        {
-          "name": "action.primary.command",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
+        "EmptyNode": {
+          "properties": {
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
-        {
-          "name": "action.primary.destructive",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "FactValue": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "style": {
+                      "$ref": "#/$defs/TimeStyle",
+                      "default": "relative"
+                    },
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            }
+          ]
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "refuse",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.status",
-      "since": 1,
-      "props": [
-        {
-          "name": "text",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": 1,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "FactsNode": {
+          "properties": {
+            "facts": {
+              "items": {
+                "$ref": "#/$defs/Line"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "facts"
+          ],
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.split",
-      "since": 1,
-      "props": [
-        {
-          "name": "share",
-          "type": "text",
-          "required": false,
-          "default": "two-fifths",
-          "values": [
+        "Gap": {
+          "enum": [
+            "none",
+            "small",
+            "medium",
+            "large"
+          ],
+          "type": "string"
+        },
+        "GroupNode": {
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        },
+        "Icon": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "hero-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hero-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "data-url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data-url"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "emoji": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "emoji"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "app-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "app-icon"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "IconNode": {
+          "properties": {
+            "icon": {
+              "$ref": "#/$defs/Icon"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "$ref": "#/$defs/IconSize",
+              "default": "regular"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "icon"
+          ],
+          "type": "object"
+        },
+        "IconSize": {
+          "enum": [
+            "small",
+            "regular"
+          ],
+          "type": "string"
+        },
+        "ImageFit": {
+          "oneOf": [
+            {
+              "const": "contain",
+              "type": "string"
+            },
+            {
+              "const": "cover",
+              "type": "string"
+            }
+          ]
+        },
+        "ImageNode": {
+          "properties": {
+            "alt": {
+              "$ref": "#/$defs/Alt"
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit",
+              "default": "contain"
+            },
+            "source": {
+              "$ref": "#/$defs/Shape2"
+            }
+          },
+          "required": [
+            "source",
+            "alt"
+          ],
+          "type": "object"
+        },
+        "Inline": {
+          "properties": {
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "content": {
+              "$ref": "#/$defs/Node"
+            },
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ],
+          "type": "object"
+        },
+        "Item": {
+          "properties": {
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/Accessory"
+              },
+              "type": "array"
+            },
+            "actions": {
+              "$ref": "#/$defs/Actions2"
+            },
+            "cell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Cell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "type": "string"
+            },
+            "keywords": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "subtitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subtitle-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            },
+            "title-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "type": "object"
+        },
+        "Item2": {
+          "properties": {
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/Accessory"
+              },
+              "type": "array"
+            },
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "cell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Cell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "type": "string"
+            },
+            "keywords": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "subtitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subtitle-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            },
+            "title-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "key"
+          ],
+          "type": "object"
+        },
+        "Kind": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.stack": {
+                  "$ref": "#/$defs/StackNode"
+                }
+              },
+              "required": [
+                "ts.stack"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.group": {
+                  "$ref": "#/$defs/GroupNode"
+                }
+              },
+              "required": [
+                "ts.group"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.divider": {
+                  "$ref": "#/$defs/DividerNode"
+                }
+              },
+              "required": [
+                "ts.divider"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.spacer": {
+                  "$ref": "#/$defs/SpacerNode"
+                }
+              },
+              "required": [
+                "ts.spacer"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.text": {
+                  "$ref": "#/$defs/TextNode"
+                }
+              },
+              "required": [
+                "ts.text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.icon": {
+                  "$ref": "#/$defs/IconNode"
+                }
+              },
+              "required": [
+                "ts.icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.badge": {
+                  "$ref": "#/$defs/BadgeNode"
+                }
+              },
+              "required": [
+                "ts.badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.facts": {
+                  "$ref": "#/$defs/FactsNode"
+                }
+              },
+              "required": [
+                "ts.facts"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.progress": {
+                  "$ref": "#/$defs/ProgressNode"
+                }
+              },
+              "required": [
+                "ts.progress"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.time": {
+                  "$ref": "#/$defs/TimeNode"
+                }
+              },
+              "required": [
+                "ts.time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.inline": {
+                  "$ref": "#/$defs/Inline"
+                }
+              },
+              "required": [
+                "ts.inline"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.collection": {
+                  "$ref": "#/$defs/CollectionNode"
+                }
+              },
+              "required": [
+                "ts.collection"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.empty": {
+                  "$ref": "#/$defs/EmptyNode"
+                }
+              },
+              "required": [
+                "ts.empty"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.status": {
+                  "$ref": "#/$defs/StatusNode"
+                }
+              },
+              "required": [
+                "ts.status"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.split": {
+                  "$ref": "#/$defs/SplitNode"
+                }
+              },
+              "required": [
+                "ts.split"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.detail": {
+                  "$ref": "#/$defs/DetailNode"
+                }
+              },
+              "required": [
+                "ts.detail"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.scroll": {
+                  "$ref": "#/$defs/ScrollNode"
+                }
+              },
+              "required": [
+                "ts.scroll"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.code": {
+                  "$ref": "#/$defs/CodeNode"
+                }
+              },
+              "required": [
+                "ts.code"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.markdown": {
+                  "$ref": "#/$defs/MarkdownNode"
+                }
+              },
+              "required": [
+                "ts.markdown"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.image": {
+                  "$ref": "#/$defs/ImageNode"
+                }
+              },
+              "required": [
+                "ts.image"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Line": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/FactValue"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "type": "object"
+        },
+        "MarkdownNode": {
+          "properties": {
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "Never": false,
+        "Node": {
+          "properties": {
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "$ref": "#/$defs/Kind"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "ProgressNode": {
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "ResultItem": {
+          "properties": {
+            "item": {
+              "$ref": "#/$defs/Item"
+            },
+            "score": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "item"
+          ],
+          "type": "object"
+        },
+        "RowSize": {
+          "enum": [
+            "single",
+            "double",
+            "triple"
+          ],
+          "type": "string"
+        },
+        "ScrollNode": {
+          "properties": {
+            "child": {
+              "$ref": "#/$defs/Node"
+            }
+          },
+          "required": [
+            "child"
+          ],
+          "type": "object"
+        },
+        "SectionStart": {
+          "properties": {
+            "first": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "first"
+          ],
+          "type": "object"
+        },
+        "Shape": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "properties": {
+                    "size": {
+                      "$ref": "#/$defs/RowSize",
+                      "default": "single"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "rows"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "grid": {
+                  "properties": {
+                    "aspect": {
+                      "$ref": "#/$defs/Aspect"
+                    },
+                    "size": {
+                      "$ref": "#/$defs/CellSize"
+                    }
+                  },
+                  "required": [
+                    "size",
+                    "aspect"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "grid"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Shape2": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Share": {
+          "enum": [
             "third",
             "two-fifths",
             "half"
           ],
-          "class": "decorative",
-          "since": 1
+          "type": "string"
+        },
+        "SpacerNode": {
+          "type": "object"
+        },
+        "SplitNode": {
+          "properties": {
+            "first": {
+              "$ref": "#/$defs/Node"
+            },
+            "second": {
+              "$ref": "#/$defs/Node"
+            },
+            "share": {
+              "$ref": "#/$defs/Share",
+              "default": "two-fifths"
+            }
+          },
+          "required": [
+            "first",
+            "second"
+          ],
+          "type": "object"
+        },
+        "StackNode": {
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "start"
+            },
+            "axis": {
+              "$ref": "#/$defs/Axis",
+              "default": "vertical"
+            },
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap",
+              "default": "small"
+            }
+          },
+          "type": "object"
+        },
+        "StatusNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextNode": {
+          "properties": {
+            "highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "max-lines": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle",
+              "default": "body"
+            },
+            "text": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextStyle": {
+          "enum": [
+            "body",
+            "caption",
+            "title",
+            "display",
+            "mono"
+          ],
+          "type": "string"
+        },
+        "TimeNode": {
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/TimeStyle",
+              "default": "relative"
+            },
+            "unix-seconds": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "unix-seconds"
+          ],
+          "type": "object"
+        },
+        "TimeStyle": {
+          "enum": [
+            "relative",
+            "date",
+            "date-time"
+          ],
+          "type": "string"
+        },
+        "Tone": {
+          "enum": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "type": "string"
         }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ResultItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
       ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": 1,
-        "needs-key": false,
-        "children": {
-          "max": 2,
-          "min": 2
-        },
-        "outcomes": {
-          "children": "refuse",
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": null
-        }
-      }
+      "type": "object"
     },
-    {
-      "kind": "ts.detail",
-      "since": 1,
-      "props": [
-        {
-          "name": "for",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": 1,
-        "needs-key": false,
-        "children": {
-          "max": 1,
-          "min": 0
+    "view": {
+      "$defs": {
+        "Accessory": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "badge": {
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "$ref": "#/$defs/Tone",
+                      "default": "normal"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "icon": {
+                  "properties": {
+                    "icon": {
+                      "$ref": "#/$defs/Icon"
+                    },
+                    "label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "icon"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "icon"
+              ],
+              "type": "object"
+            }
+          ]
         },
-        "outcomes": {
-          "children": "refuse",
-          "contexts": "refuse",
-          "max-per-tree": "refuse",
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.scroll",
-      "since": 1,
-      "props": [],
-      "placement": {
-        "contexts": [
-          "view"
-        ],
-        "max-per-tree": null,
-        "needs-key": true,
-        "children": {
-          "max": 1,
-          "min": 1
+        "Action": {
+          "properties": {
+            "command": {
+              "$ref": "#/$defs/Never"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
         },
-        "outcomes": {
-          "children": "refuse",
-          "contexts": "refuse",
-          "max-per-tree": null,
-          "needs-key": "refuse"
-        }
-      }
-    },
-    {
-      "kind": "ts.code",
-      "since": 1,
-      "props": [
-        {
-          "name": "text",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
+        "Action2": {
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "destructive": {
+              "type": "boolean"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
         },
-        {
-          "name": "wrap",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "Actions": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.markdown",
-      "since": 1,
-      "props": [
-        {
-          "name": "source",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+        "Actions2": {
+          "properties": {
+            "copy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "delete": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "open-settings": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "reveal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secondary": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
-        }
-      }
-    },
-    {
-      "kind": "ts.image",
-      "since": 1,
-      "props": [
-        {
-          "name": "source-kind",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [
-            "asset",
+        "Align": {
+          "oneOf": [
+            {
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "stretch",
+              "type": "string"
+            }
+          ]
+        },
+        "Alt": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "const": "decorative",
+              "type": "string"
+            }
+          ]
+        },
+        "Aspect": {
+          "oneOf": [
+            {
+              "enum": [
+                "square"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "landscape",
+              "type": "string"
+            },
+            {
+              "const": "portrait",
+              "type": "string"
+            }
+          ]
+        },
+        "Axis": {
+          "enum": [
+            "vertical",
+            "horizontal"
+          ],
+          "type": "string"
+        },
+        "BadgeNode": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "Cell": {
+          "$ref": "#/$defs/Node"
+        },
+        "CellSize": {
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "type": "string"
+        },
+        "CodeNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "wrap": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "CollectionNode": {
+          "properties": {
+            "empty": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmptyNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "empty-action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "initial": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "initial-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Item"
+              },
+              "type": "array"
+            },
+            "label": {
+              "default": "",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/Shape"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "matcher": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "matcher-applied": {
+              "type": "boolean"
+            },
+            "no-matches": {
+              "type": "boolean"
+            },
+            "offset": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SectionStart"
+              },
+              "type": "array"
+            },
+            "select-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "selected-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "layout"
+          ],
+          "type": "object"
+        },
+        "CollectionNode2": {
+          "properties": {
+            "empty": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EmptyNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "empty-action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Action2"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "initial": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "initial-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "items": {
+              "items": {
+                "$ref": "#/$defs/Item2"
+              },
+              "type": "array"
+            },
+            "label": {
+              "default": "",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/Shape"
+            },
+            "loading": {
+              "type": "boolean"
+            },
+            "matcher": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "matcher-applied": {
+              "type": "boolean"
+            },
+            "no-matches": {
+              "type": "boolean"
+            },
+            "offset": {
+              "default": 0,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sections": {
+              "items": {
+                "$ref": "#/$defs/SectionStart"
+              },
+              "type": "array"
+            },
+            "select-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "selected-index": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "total": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "layout"
+          ],
+          "type": "object"
+        },
+        "DetailNode": {
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Node"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "for": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "DetailNode2": {
+          "properties": {
+            "content": {
+              "anyOf": [
+                {
+                  "$ref": "#"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "for": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "DividerNode": {
+          "type": "object"
+        },
+        "EmptyNode": {
+          "properties": {
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "FactValue": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time": {
+                  "properties": {
+                    "style": {
+                      "$ref": "#/$defs/TimeStyle",
+                      "default": "relative"
+                    },
+                    "unix-seconds": {
+                      "format": "int64",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "unix-seconds"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "time"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "FactsNode": {
+          "properties": {
+            "facts": {
+              "items": {
+                "$ref": "#/$defs/Line"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "facts"
+          ],
+          "type": "object"
+        },
+        "Gap": {
+          "enum": [
+            "none",
+            "small",
+            "medium",
+            "large"
+          ],
+          "type": "string"
+        },
+        "GroupNode": {
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#"
+              },
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        },
+        "GroupNode2": {
+          "properties": {
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title"
+          ],
+          "type": "object"
+        },
+        "Icon": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "hero-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "hero-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "data-url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "data-url"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset-icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "emoji": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "emoji"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "app-icon": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "app-icon"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "IconNode": {
+          "properties": {
+            "icon": {
+              "$ref": "#/$defs/Icon"
+            },
+            "label": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "$ref": "#/$defs/IconSize",
+              "default": "regular"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "icon"
+          ],
+          "type": "object"
+        },
+        "IconSize": {
+          "enum": [
+            "small",
+            "regular"
+          ],
+          "type": "string"
+        },
+        "ImageFit": {
+          "oneOf": [
+            {
+              "const": "contain",
+              "type": "string"
+            },
+            {
+              "const": "cover",
+              "type": "string"
+            }
+          ]
+        },
+        "ImageNode": {
+          "properties": {
+            "alt": {
+              "$ref": "#/$defs/Alt"
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit",
+              "default": "contain"
+            },
+            "source": {
+              "$ref": "#/$defs/Shape2"
+            }
+          },
+          "required": [
+            "source",
+            "alt"
+          ],
+          "type": "object"
+        },
+        "Inline": {
+          "properties": {
+            "actions": {
+              "$ref": "#/$defs/Actions2"
+            },
+            "content": {
+              "$ref": "#/$defs/Node"
+            },
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ],
+          "type": "object"
+        },
+        "Inline2": {
+          "properties": {
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "content": {
+              "$ref": "#/$defs/Node"
+            },
+            "key": {
+              "type": "string"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "content"
+          ],
+          "type": "object"
+        },
+        "Item": {
+          "properties": {
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/Accessory"
+              },
+              "type": "array"
+            },
+            "actions": {
+              "$ref": "#/$defs/Actions"
+            },
+            "cell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Cell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "type": "string"
+            },
+            "keywords": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "subtitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subtitle-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            },
+            "title-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
             "key"
           ],
-          "class": "must-understand",
-          "since": 1
+          "type": "object"
         },
-        {
-          "name": "source",
-          "type": "text",
-          "required": true,
-          "default": null,
-          "values": [],
-          "class": "must-understand",
-          "since": 1
-        },
-        {
-          "name": "alt",
-          "type": "text",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "decorative",
-          "type": "flag",
-          "required": false,
-          "default": null,
-          "values": [],
-          "class": "decorative",
-          "since": 1
-        },
-        {
-          "name": "fit",
-          "type": "text",
-          "required": false,
-          "default": "contain",
-          "values": [
-            "contain",
-            "cover"
+        "Item2": {
+          "properties": {
+            "accessories": {
+              "items": {
+                "$ref": "#/$defs/Accessory"
+              },
+              "type": "array"
+            },
+            "actions": {
+              "$ref": "#/$defs/Actions2"
+            },
+            "cell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Cell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Icon"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "key": {
+              "type": "string"
+            },
+            "keywords": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "subtitle": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subtitle-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": {
+              "default": "",
+              "type": "string"
+            },
+            "title-highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "key"
           ],
-          "class": "decorative",
-          "since": 1
-        }
-      ],
-      "placement": {
-        "contexts": [
-          "content",
-          "view",
-          "inline"
-        ],
-        "max-per-tree": null,
-        "needs-key": false,
-        "children": {
-          "max": 0,
-          "min": 0
+          "type": "object"
         },
-        "outcomes": {
-          "children": null,
-          "contexts": "repair",
-          "max-per-tree": null,
-          "needs-key": null
+        "Kind": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.stack": {
+                  "$ref": "#/$defs/StackNode"
+                }
+              },
+              "required": [
+                "ts.stack"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.group": {
+                  "$ref": "#/$defs/GroupNode"
+                }
+              },
+              "required": [
+                "ts.group"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.divider": {
+                  "$ref": "#/$defs/DividerNode"
+                }
+              },
+              "required": [
+                "ts.divider"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.spacer": {
+                  "$ref": "#/$defs/SpacerNode"
+                }
+              },
+              "required": [
+                "ts.spacer"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.text": {
+                  "$ref": "#/$defs/TextNode"
+                }
+              },
+              "required": [
+                "ts.text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.icon": {
+                  "$ref": "#/$defs/IconNode"
+                }
+              },
+              "required": [
+                "ts.icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.badge": {
+                  "$ref": "#/$defs/BadgeNode"
+                }
+              },
+              "required": [
+                "ts.badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.facts": {
+                  "$ref": "#/$defs/FactsNode"
+                }
+              },
+              "required": [
+                "ts.facts"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.progress": {
+                  "$ref": "#/$defs/ProgressNode"
+                }
+              },
+              "required": [
+                "ts.progress"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.time": {
+                  "$ref": "#/$defs/TimeNode"
+                }
+              },
+              "required": [
+                "ts.time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.inline": {
+                  "$ref": "#/$defs/Inline"
+                }
+              },
+              "required": [
+                "ts.inline"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.collection": {
+                  "$ref": "#/$defs/CollectionNode2"
+                }
+              },
+              "required": [
+                "ts.collection"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.empty": {
+                  "$ref": "#/$defs/EmptyNode"
+                }
+              },
+              "required": [
+                "ts.empty"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.status": {
+                  "$ref": "#/$defs/StatusNode"
+                }
+              },
+              "required": [
+                "ts.status"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.split": {
+                  "$ref": "#/$defs/SplitNode2"
+                }
+              },
+              "required": [
+                "ts.split"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.detail": {
+                  "$ref": "#/$defs/DetailNode2"
+                }
+              },
+              "required": [
+                "ts.detail"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.scroll": {
+                  "$ref": "#/$defs/ScrollNode2"
+                }
+              },
+              "required": [
+                "ts.scroll"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.code": {
+                  "$ref": "#/$defs/CodeNode"
+                }
+              },
+              "required": [
+                "ts.code"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.markdown": {
+                  "$ref": "#/$defs/MarkdownNode"
+                }
+              },
+              "required": [
+                "ts.markdown"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.image": {
+                  "$ref": "#/$defs/ImageNode"
+                }
+              },
+              "required": [
+                "ts.image"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Kind2": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.stack": {
+                  "$ref": "#/$defs/StackNode2"
+                }
+              },
+              "required": [
+                "ts.stack"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.group": {
+                  "$ref": "#/$defs/GroupNode2"
+                }
+              },
+              "required": [
+                "ts.group"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.divider": {
+                  "$ref": "#/$defs/DividerNode"
+                }
+              },
+              "required": [
+                "ts.divider"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.spacer": {
+                  "$ref": "#/$defs/SpacerNode"
+                }
+              },
+              "required": [
+                "ts.spacer"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.text": {
+                  "$ref": "#/$defs/TextNode"
+                }
+              },
+              "required": [
+                "ts.text"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.icon": {
+                  "$ref": "#/$defs/IconNode"
+                }
+              },
+              "required": [
+                "ts.icon"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.badge": {
+                  "$ref": "#/$defs/BadgeNode"
+                }
+              },
+              "required": [
+                "ts.badge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.facts": {
+                  "$ref": "#/$defs/FactsNode"
+                }
+              },
+              "required": [
+                "ts.facts"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.progress": {
+                  "$ref": "#/$defs/ProgressNode"
+                }
+              },
+              "required": [
+                "ts.progress"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.time": {
+                  "$ref": "#/$defs/TimeNode"
+                }
+              },
+              "required": [
+                "ts.time"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.inline": {
+                  "$ref": "#/$defs/Inline2"
+                }
+              },
+              "required": [
+                "ts.inline"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.collection": {
+                  "$ref": "#/$defs/CollectionNode"
+                }
+              },
+              "required": [
+                "ts.collection"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.empty": {
+                  "$ref": "#/$defs/EmptyNode"
+                }
+              },
+              "required": [
+                "ts.empty"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.status": {
+                  "$ref": "#/$defs/StatusNode"
+                }
+              },
+              "required": [
+                "ts.status"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.split": {
+                  "$ref": "#/$defs/SplitNode"
+                }
+              },
+              "required": [
+                "ts.split"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.detail": {
+                  "$ref": "#/$defs/DetailNode"
+                }
+              },
+              "required": [
+                "ts.detail"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.scroll": {
+                  "$ref": "#/$defs/ScrollNode"
+                }
+              },
+              "required": [
+                "ts.scroll"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.code": {
+                  "$ref": "#/$defs/CodeNode"
+                }
+              },
+              "required": [
+                "ts.code"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.markdown": {
+                  "$ref": "#/$defs/MarkdownNode"
+                }
+              },
+              "required": [
+                "ts.markdown"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "ts.image": {
+                  "$ref": "#/$defs/ImageNode"
+                }
+              },
+              "required": [
+                "ts.image"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Line": {
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/FactValue"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "type": "object"
+        },
+        "MarkdownNode": {
+          "properties": {
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source"
+          ],
+          "type": "object"
+        },
+        "Never": false,
+        "Node": {
+          "properties": {
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "$ref": "#/$defs/Kind2"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        "ProgressNode": {
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "RowSize": {
+          "enum": [
+            "single",
+            "double",
+            "triple"
+          ],
+          "type": "string"
+        },
+        "ScrollNode": {
+          "properties": {
+            "child": {
+              "$ref": "#/$defs/Node"
+            }
+          },
+          "required": [
+            "child"
+          ],
+          "type": "object"
+        },
+        "ScrollNode2": {
+          "properties": {
+            "child": {
+              "$ref": "#"
+            }
+          },
+          "required": [
+            "child"
+          ],
+          "type": "object"
+        },
+        "SectionStart": {
+          "properties": {
+            "first": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "title",
+            "first"
+          ],
+          "type": "object"
+        },
+        "Shape": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "rows": {
+                  "properties": {
+                    "size": {
+                      "$ref": "#/$defs/RowSize",
+                      "default": "single"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "required": [
+                "rows"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "grid": {
+                  "properties": {
+                    "aspect": {
+                      "$ref": "#/$defs/Aspect"
+                    },
+                    "size": {
+                      "$ref": "#/$defs/CellSize"
+                    }
+                  },
+                  "required": [
+                    "size",
+                    "aspect"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "grid"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Shape2": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "asset": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "asset"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "Share": {
+          "enum": [
+            "third",
+            "two-fifths",
+            "half"
+          ],
+          "type": "string"
+        },
+        "SpacerNode": {
+          "type": "object"
+        },
+        "SplitNode": {
+          "properties": {
+            "first": {
+              "$ref": "#/$defs/Node"
+            },
+            "second": {
+              "$ref": "#/$defs/Node"
+            },
+            "share": {
+              "$ref": "#/$defs/Share",
+              "default": "two-fifths"
+            }
+          },
+          "required": [
+            "first",
+            "second"
+          ],
+          "type": "object"
+        },
+        "SplitNode2": {
+          "properties": {
+            "first": {
+              "$ref": "#"
+            },
+            "second": {
+              "$ref": "#"
+            },
+            "share": {
+              "$ref": "#/$defs/Share",
+              "default": "two-fifths"
+            }
+          },
+          "required": [
+            "first",
+            "second"
+          ],
+          "type": "object"
+        },
+        "StackNode": {
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "start"
+            },
+            "axis": {
+              "$ref": "#/$defs/Axis",
+              "default": "vertical"
+            },
+            "children": {
+              "items": {
+                "$ref": "#"
+              },
+              "type": "array"
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap",
+              "default": "small"
+            }
+          },
+          "type": "object"
+        },
+        "StackNode2": {
+          "properties": {
+            "align": {
+              "$ref": "#/$defs/Align",
+              "default": "start"
+            },
+            "axis": {
+              "$ref": "#/$defs/Axis",
+              "default": "vertical"
+            },
+            "children": {
+              "items": {
+                "$ref": "#/$defs/Node"
+              },
+              "type": "array"
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap",
+              "default": "small"
+            }
+          },
+          "type": "object"
+        },
+        "StatusNode": {
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextNode": {
+          "properties": {
+            "highlights": {
+              "items": {
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "max-lines": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle",
+              "default": "body"
+            },
+            "text": {
+              "type": "string"
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone",
+              "default": "normal"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "TextStyle": {
+          "enum": [
+            "body",
+            "caption",
+            "title",
+            "display",
+            "mono"
+          ],
+          "type": "string"
+        },
+        "TimeNode": {
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/TimeStyle",
+              "default": "relative"
+            },
+            "unix-seconds": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "unix-seconds"
+          ],
+          "type": "object"
+        },
+        "TimeStyle": {
+          "enum": [
+            "relative",
+            "date",
+            "date-time"
+          ],
+          "type": "string"
+        },
+        "Tone": {
+          "enum": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "type": "string"
         }
-      }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
     }
-  ],
-  "records": [
-    {
-      "record": "tree",
-      "props": []
-    },
-    {
-      "record": "view-request",
-      "props": []
-    },
-    {
-      "record": "view-info",
-      "props": []
-    },
-    {
-      "record": "collection-state",
-      "props": []
-    },
-    {
-      "record": "open-request",
-      "props": []
-    },
-    {
-      "record": "close-info",
-      "props": []
-    },
-    {
-      "record": "host-state",
-      "props": []
-    },
-    {
-      "record": "view-update",
-      "props": []
-    },
-    {
-      "record": "update-request",
-      "props": []
-    },
-    {
-      "record": "gadget-update",
-      "props": []
-    },
-    {
-      "record": "stats-request",
-      "props": []
-    },
-    {
-      "record": "timer",
-      "props": []
-    },
-    {
-      "record": "query-request",
-      "props": []
-    },
-    {
-      "record": "query-info",
-      "props": []
-    },
-    {
-      "record": "query-response",
-      "props": []
-    },
-    {
-      "record": "publish-outcome",
-      "props": []
-    },
-    {
-      "record": "http-request",
-      "props": []
-    },
-    {
-      "record": "http-response",
-      "props": []
-    },
-    {
-      "record": "command-options",
-      "props": []
-    },
-    {
-      "record": "command-result",
-      "props": []
-    },
-    {
-      "record": "file-metadata",
-      "props": []
-    },
-    {
-      "record": "cache-entry",
-      "props": []
-    },
-    {
-      "record": "frecency-item",
-      "props": []
-    }
-  ],
-  "extensions": [],
-  "rules": [
-    {
-      "id": "refusal/empty-table",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/too-many-nodes",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/too-much-text",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/key-too-long",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/kind-too-long",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/too-many-properties",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/list-too-long",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/too-many-list-elements",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/data-not-supported",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/tree-property-holds-nodes",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/index-out-of-range",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/shared-reference",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/backward-reference",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/orphan",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/too-deep",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/root-unusable",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/required-node-unusable",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/wrong-root",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/blank-title",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/missing-key",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/inline-content",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/later-step",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/misplaced-kind",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/action-in-content",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/action-too-large",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/action-not-encodable",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/missing-label",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/section-table",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/window",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/missing-alt",
-      "outcome": "refuse"
-    },
-    {
-      "id": "diagnostic/unknown-property",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/wrong-property-type",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/bad-property-value",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/duplicate-property",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/missing-property",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/unknown-kind",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/unusable-kind",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/key-rejected",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/duplicate-key",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/children-cut",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/text-cut",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/highlights-dropped",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/fraction-clamped",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/time-out-of-range",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/facts-mismatch",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/facts-cut",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/misplaced-kind",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/action-too-large",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/taller-than-frame",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/view-only",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/empty-section",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/sections-merged",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/empty-group",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/unlabelled-icon",
-      "outcome": "notice"
-    },
-    {
-      "id": "diagnostic/tall-above-split",
-      "outcome": "notice"
-    },
-    {
-      "id": "diagnostic/state-key-taken",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/unkeyed-state",
-      "outcome": "notice"
-    },
-    {
-      "id": "diagnostic/images-cut",
-      "outcome": "repair"
-    },
-    {
-      "id": "diagnostic/crowded-window",
-      "outcome": "repair"
-    }
-  ]
+  }
 }

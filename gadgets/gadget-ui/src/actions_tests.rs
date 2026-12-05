@@ -57,3 +57,10 @@ fn an_empty_set_needs_no_default_command() {
     let actions: Actions<NoDefault> = Actions::new();
     assert_eq!(actions.iter().count(), 0);
 }
+
+#[test]
+fn a_set_is_empty_until_a_slot_is_filled() {
+    let empty: Actions<i32> = Actions::new();
+    assert!(empty.is_empty());
+    assert!(!Actions::new().open_settings(1).is_empty());
+}

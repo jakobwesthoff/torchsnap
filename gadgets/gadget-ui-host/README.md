@@ -1,30 +1,34 @@
 # torchsnap-gadget-ui-host
 
-The host's side of gadget UI: the validator that checks the tree of an
-untrusted gadget, the checked tree it produces, and the vocabulary of
-kinds and properties the host knows.
+The host's side of gadget UI: the decoder and the validator that check the
+tree of an untrusted gadget, and the checked tree they produce.
 
 ## How it works
 
-A gadget builds its tree with `torchsnap-gadget-ui` and the SDK writes it
-into the flat wire table. The host reads that table through this crate.
-`validate_view`, `validate_content`, `validate_inline` and
-`validate_results` check every node against the rules of `Caps::HOST`,
-clean its text and repair what user data can break. Structural faults
-refuse the tree with a `Refusal`. Data faults are repaired, and each
-repair is a `Diagnostic` in the returned `Checked` value.
+A gadget builds its tree with `torchsnap-gadget-ui` and the SDK writes it as
+JSON text. The host decodes that text through this crate. `decode.rs` refuses
+text over `Caps::json_bytes`, counts the objects and list elements without
+keeping them, and decodes the types of `torchsnap-gadget-ui` strictly: a wrong
+type, a missing field, a value outside a closed set and an unknown kind refuse
+the tree with the path and the reason (`RefusalKind::Decode`). A field the
+types do not know is ignored.
 
-The validator reads the properties of a node as the struct its kind declares
-in `torchsnap-gadget-ui` (`model::declare`). `vocabulary` still filters the
-properties first, so an unknown, wrong-typed or repeated property keeps its
-diagnostic.
+`validate_view`, `validate_content`, `validate_inline`, `validate_results`,
+`validate_catalog` and `validate_stats` then check the decoded tree against
+the rules of `Caps::HOST`, clean its text and repair what user data can break.
+Structural faults refuse the tree with a `Refusal`. Data faults are repaired,
+and each repair is a `Diagnostic` in the returned `Checked` value. The
+`validate_*_with` variants take a `Resolve` that maps the icons and highlights
+the tree keeps to the host's own types.
 
 What passes comes out as `ValidNode`, `ValidView`, `ValidItem` and the
 other `Valid*` types. Their fields are private to this crate, so a value
-of those types proves the validator passed it. `vocabulary` lists the
-kinds and properties with the level they need. `vocabulary.json` holds
-the same table in a machine-readable form, and a test keeps the two
-equal.
+of those types proves the validator passed it. `vocabulary.json` holds the
+JSON Schema of each root and the placement rules of `src/placement.rs`. It is
+generated from the types, and `contract_tests` fails when the file differs
+(`UPDATE_CONTRACT=1` rewrites it). `corpus/` holds hand-written trees that the
+host must decode; they are copied to `gadgets/released-api/trees/` with each
+release.
 
 No gadget depends on this crate: its `.wasm` would otherwise carry the
 validator, and the architecture test fails on a gadget manifest that
@@ -69,5 +73,6 @@ them.
   laid out as the host draws it.
 - `src/report.rs`: `Caps`, `Checked`, `Diagnostic` and `Refusal`.
 - `src/check.rs`: the traits for a gadget's tests.
-- `src/vocabulary.rs`, `vocabulary.json` and `vocabulary-levels.md`: the
-  kinds, properties and levels.
+- `src/decode.rs`: the byte cap, the pre-scan and the strict decode.
+- `src/placement.rs` and `vocabulary.json`: where each kind may stand, and the
+  generated schema.

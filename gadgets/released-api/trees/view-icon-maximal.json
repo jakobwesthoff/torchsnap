@@ -1,0 +1,13 @@
+{
+  "kind": {
+    "ts.icon": {
+      "icon": {
+        "hero-icon": "bolt"
+      },
+      "size": "small",
+      "tone": "accent",
+      "label": "bolt"
+    }
+  },
+  "key": "i"
+}

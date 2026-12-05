@@ -109,9 +109,10 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
 
 use crate::runtime::clock::FakeClock;
 use torchsnap_console::Collector;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{Icon, ui};
 
-fn encoded(node: ui::Node<()>) -> WireTree {
+fn encoded(node: ui::Node<()>) -> TreeJson {
     node.encode_with(|()| Ok(String::new())).expect("encodes")
 }
 
@@ -127,7 +128,7 @@ fn written(collector: &Collector, target: &str) -> Vec<(Level, String)> {
 
 /// A list whose rows all carry the key `same`: the validator keeps the
 /// first and repairs the tree.
-fn tree_to_repair() -> WireTree {
+fn tree_to_repair() -> TreeJson {
     encoded(
         ui::list("Notes")
             .items(&["a", "b"], |_| "same", |text| ui::item("same", *text))
@@ -190,10 +191,7 @@ fn a_tree_the_validator_refuses_is_written_every_time() {
     let collector = Collector::new(true);
     let clock = FakeClock::new();
     let views = ViewTrees::default();
-    let refused = WireTree {
-        nodes: Vec::new(),
-        props: Vec::new(),
-    };
+    let refused = TreeJson::from_json("{}");
 
     for _ in 0..2 {
         let reply = view_tree(&views, &*clock, &collector.log(), &refused);

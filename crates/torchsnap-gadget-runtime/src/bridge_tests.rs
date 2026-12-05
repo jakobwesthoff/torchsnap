@@ -3645,7 +3645,7 @@ fn a_refused_publish_keeps_the_list_and_the_gadget_running() {
     assert_eq!(catalog_ids(&bridge), ["greet"]);
     let warnings = catalog_records(&collector, Level::Warn);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("ts.results"), "{}", warnings[0]);
+    assert!(warnings[0].contains("catalog.items"), "{}", warnings[0]);
     assert!(bridge.instance_is_some(), "a refusal is no crash");
     bridge.disable();
 }

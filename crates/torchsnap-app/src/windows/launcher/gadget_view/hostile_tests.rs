@@ -15,84 +15,58 @@ use std::sync::Arc;
 
 use gpui::{IntoElement, TestAppContext};
 use torchsnap_gadget_ui::limits::{LIST_ITEMS, TREE_NODES};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Prop, Value};
-use torchsnap_gadget_ui_host::model::{Caps, ValidView, validate_view};
+use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_gadget_ui_host::model::Icons;
+use torchsnap_gadget_ui_host::model::{Caps, ValidView, validate_view_with};
 use torchsnap_ui::controls::time_label::SystemClock;
 
 use super::*;
 
-fn text(name: &str, value: &str) -> Prop {
-    Prop::new(name, Value::Text(value.to_owned()))
+/// A text node, as the JSON of a tree.
+fn text_node(text: &str) -> String {
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+    format!(r#"{{"kind":{{"ts.text":{{"text":"{text}"}}}}}}"#)
 }
 
-fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
-    WireNode {
-        kind: kind.to_owned(),
-        key: key.map(str::to_owned),
-        props,
-        children,
-    }
-}
-
-fn tree(nodes: Vec<WireNode>) -> WireTree {
-    WireTree {
-        nodes,
-        props: Vec::new(),
-    }
+/// A stack of `children`, each already the JSON of a node.
+fn stack(children: &[String]) -> String {
+    format!(
+        r#"{{"kind":{{"ts.stack":{{"children":[{}]}}}}}}"#,
+        children.join(",")
+    )
 }
 
 /// A stack of stacks of text with `total` nodes, none holding over 200.
-fn many_nodes(total: usize) -> WireTree {
+fn many_nodes(total: usize) -> TreeJson {
     let below_root = total - 1;
     let mut groups = 1;
     while groups * 200 + groups < below_root {
         groups += 1;
     }
     let leaves = below_root - groups;
-    let mut members: Vec<Vec<u32>> = vec![Vec::new(); groups];
+    let mut members: Vec<Vec<String>> = vec![Vec::new(); groups];
     for leaf in 0..leaves {
-        members[leaf % groups].push((1 + groups + leaf) as u32);
+        members[leaf % groups].push(text_node("x"));
     }
-    let mut nodes = vec![node(
-        "ts.stack",
-        None,
-        Vec::new(),
-        (1..=groups as u32).collect(),
-    )];
-    nodes.extend(
-        members
-            .into_iter()
-            .map(|group| node("ts.stack", None, Vec::new(), group)),
-    );
-    nodes.extend((0..leaves).map(|_| node("ts.text", None, vec![text("text", "x")], Vec::new())));
-    tree(nodes)
+    let stacks: Vec<String> = members.iter().map(|group| stack(group)).collect();
+    TreeJson::from_json(stack(&stacks))
 }
 
-fn collection_of(count: usize, key: impl Fn(usize) -> String) -> WireTree {
-    let mut nodes = vec![node(
-        "ts.collection",
-        None,
-        vec![text("label", "Items")],
-        (1..=count as u32).collect(),
-    )];
-    nodes.extend((0..count).map(|index| {
-        node(
-            "ts.item",
-            Some(&key(index)),
-            vec![text("title", "Item")],
-            Vec::new(),
-        )
-    }));
-    tree(nodes)
+fn collection_of(count: usize, key: impl Fn(usize) -> String) -> TreeJson {
+    let items: Vec<String> = (0..count)
+        .map(|index| format!(r#"{{"key":"{}","title":"Item"}}"#, key(index)))
+        .collect();
+    TreeJson::from_json(format!(
+        r#"{{"kind":{{"ts.collection":{{"label":"Items","total":{count},"layout":{{"rows":{{}}}},"items":[{}]}}}}}}"#,
+        items.join(",")
+    ))
 }
 
 /// The tree as the host's validator passes it.
-fn accepted(wire: &WireTree) -> ValidView<String> {
-    validate_view(wire, &Caps::HOST)
+fn accepted(wire: &TreeJson) -> ValidView<String> {
+    validate_view_with(wire, &Caps::HOST, &mut Icons::new(|_| None))
         .expect("the host takes the tree")
         .value
-        .map_icons(&mut |_| None)
 }
 
 /// How many items the host kept of the collection of `view`.
@@ -186,10 +160,7 @@ fn two_items_with_one_key_are_drawn_as_one_item_and_one_placeholder(cx: &mut Tes
 #[gpui::test]
 fn text_with_bidirectional_controls_is_announced_and_drawn_without_them(cx: &mut TestAppContext) {
     let hostile = "a\u{202e}b\u{2066}c\u{200f}d\u{061c}e\u{200b}f\u{e0041}g";
-    let wire = tree(vec![
-        node("ts.stack", None, Vec::new(), vec![1]),
-        node("ts.text", None, vec![text("text", hostile)], Vec::new()),
-    ]);
+    let wire = TreeJson::from_json(stack(&[text_node(hostile)]));
     let view = accepted(&wire);
 
     let spoken = announced_text(&view).expect("the text is announced");

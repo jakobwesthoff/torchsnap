@@ -30,6 +30,7 @@ use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
 use torchsnap_gadget_ui_host::ValidateView as _;
+use torchsnap_gadget_ui_host::model::Icons;
 
 /// Answers every query with the same fixed entries.
 struct FixtureBackend(Vec<SourcedEntry>);
@@ -182,7 +183,7 @@ impl LauncherPort for InlineFixtureBackend {
 /// An inline view of the calculator with `content`, as the host's
 /// validator passes it.
 fn fixture_view(title: &str, content: torchsnap_gadget_ui_host::model::Content) -> InlineView {
-    use torchsnap_gadget_ui_host::model::{Caps, validate_content};
+    use torchsnap_gadget_ui_host::model::{Caps, validate_content_with};
     InlineView {
         owner: "calculator".into(),
         key: "result".into(),
@@ -193,10 +194,9 @@ fn fixture_view(title: &str, content: torchsnap_gadget_ui_host::model::Content) 
             Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
             Action::unlabeled(ActionSlot::Copy),
         ],
-        content: validate_content(&content.encode(), &Caps::HOST)
+        content: validate_content_with(&content.encode(), &Caps::HOST, &mut Icons::new(|_| None))
             .expect("the fixture is valid")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
         refreshed: false,
         markdown: Default::default(),
         images: Default::default(),
@@ -534,11 +534,14 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                         },
                     )
                     .into();
-                node.validate_view_with(|message| Ok(message.clone()))
-                    .expect("the fixture is valid")
-                    .value
+                node.validate_view_resolving(
+                    |message| Ok(message.clone()),
+                    &mut Icons::new(|_| None),
+                )
+                .expect("the fixture is valid")
+                .value
             });
-            return Arc::new(tree.map_icons(&mut |_| None));
+            return Arc::new(tree);
         }
         ViewScene::Grid => {
             let emoji = [
@@ -621,14 +624,16 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
         )),
     };
     Arc::new(
-        node.validate_view_with(|message| Ok(message.clone()))
-            .expect("the fixture is valid")
-            .value
-            .map_icons(&mut |icon| match icon {
+        node.validate_view_resolving(
+            |message| Ok(message.clone()),
+            &mut Icons::new(|icon| match icon {
                 torchsnap_gadget_ui::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
                 torchsnap_gadget_ui::Icon::Emoji(glyph) => Some(EntryIcon::Emoji(glyph)),
                 _ => None,
             }),
+        )
+        .expect("the fixture is valid")
+        .value,
     )
 }
 

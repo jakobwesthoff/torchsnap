@@ -8,6 +8,8 @@ Accepted
 
 Amended by [126. Check every change of the gadget API against the released copy](0126-check-every-change-of-the-gadget-api-against-the-released-copy.md)
 
+Amended by [136. Send the gadget UI tree as strict JSON](0136-send-the-gadget-ui-tree-as-strict-json.md)
+
 ## Context
 
 The 0.3 WIT is one package, `torchsnap:gadget@0.3.0`, and the package

@@ -1,0 +1,71 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.split": {
+              "share": "third",
+              "first": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              },
+              "second": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.split": {
+              "share": "two-fifths",
+              "first": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              },
+              "second": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.split": {
+              "share": "half",
+              "first": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              },
+              "second": {
+                "kind": {
+                  "ts.text": {
+                    "text": "x"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

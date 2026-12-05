@@ -59,22 +59,17 @@ reason = "close is close-view and refresh-search is rerun-query (P17, P1)"
 [[break]]
 released = "0.10.0"
 finding = "R3 torchsnap:gadget/tree/tree"
-reason = "a tree has no root field: the first node is the root (P12)"
+reason = "the tree is the JSON text of a view, an inline, rows or stats (ADR 0136)"
 
 [[break]]
 released = "0.10.0"
-finding = "V3 records/search-response"
-reason = "search-response is query-response (P1)"
+finding = "R3 torchsnap:gadget/tree/node"
+reason = "the node table is gone, the tree is JSON (ADR 0136)"
 
 [[break]]
 released = "0.10.0"
-finding = "V3 records/gadget-info"
-reason = "gadget-info is query-info (P7)"
-
-[[break]]
-released = "0.10.0"
-finding = "V4 rules/refusal/root-not-zero"
-reason = "a tree has no root field, so no root can be other than node 0 (P12)"
+finding = "V1 format"
+reason = "the contract file lists the JSON Schema of the tree and no longer the table of kinds and properties (ADR 0136)"
 
 [[break]]
 released = "0.10.0"

@@ -14,8 +14,6 @@
 
 pub mod limits;
 
-pub mod declare;
-
 mod actions;
 #[macro_use]
 mod build;
@@ -23,7 +21,6 @@ mod cmd;
 mod collection;
 #[cfg(test)]
 mod collection_tests;
-mod dump;
 mod encode;
 #[cfg(test)]
 mod encode_tests;
@@ -43,7 +40,7 @@ mod link_tests;
 mod node;
 mod panes;
 mod prop;
-mod props;
+mod shapes;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
@@ -58,13 +55,10 @@ pub mod window;
 mod window_counters_tests;
 pub mod wire;
 #[cfg(test)]
-mod wire_pin_tests;
-#[cfg(test)]
-mod wire_tests;
+mod wire_nodes_tests;
 
 pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, MaybeSend, Never, Standing, TaskKind, TaskSpec, TaskWork, ViewRequest};
-pub use dump::dump;
 pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, QueryResponse, Scored};
@@ -111,19 +105,21 @@ pub mod ui {
 /// these names. A gadget builds with [`ui`] and never names these. Nothing
 /// here is promised to stay as it is.
 pub mod model {
+    pub use crate::actions::{Action, Actions, Slot};
+    pub use crate::cmd::Never;
     pub use crate::collection::merge_sections;
-    pub use crate::declare;
-    pub use crate::dump;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
+    pub use crate::inline::{Inline, ScoredInline};
+    pub use crate::item::{Accessory, Cell, Icon, Item, ResultItem, Results};
     pub use crate::node::{
-        Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, EmptyNode,
-        FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind, MarkdownNode,
-        ProgressNode, ScrollNode, SplitNode, StackNode, StatusNode, TextNode, TextStyle, TimeNode,
-        TimeStyle, Tone,
+        Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, DividerNode,
+        EmptyNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind,
+        MarkdownNode, Node, ProgressNode, ScrollNode, SectionStart, SpacerNode, SplitNode,
+        StackNode, StatusNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
     };
-    pub use crate::panes::{ImageFit, Share};
-    pub use crate::props::{PropError, declared_fields, from_prop_list, from_props, to_props};
+    pub use crate::panes::{Alt, ImageFit, ImageRef, Share};
     pub use crate::text::{clean_block_text, clean_line, clean_text, cut_graphemes, is_blank};
+    pub use crate::wire::TreeJson;
 }

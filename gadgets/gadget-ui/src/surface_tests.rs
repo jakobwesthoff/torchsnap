@@ -55,7 +55,6 @@ const MODEL_ONLY: &[&str] = &[
     "EncodedResults",
     "DroppedRow",
     "EncodeError",
-    "dump",
     "BadgeNode",
     "CodeNode",
     "CollectionNode",

@@ -323,6 +323,7 @@ class ReleaseCase(unittest.TestCase):
             "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.10.0;\n",
             "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.10.0;\n",
             "gadgets/gadget-ui-host/vocabulary.json": vocabulary,
+            "gadgets/gadget-ui-host/corpus/view-text.json": "{}",
             "gadgets/gadget-manifest/manifest-schema.json": "{}",
             "gadgets/gadget-manifest/tests/all-keys.toml": "[gadget]\n",
             "gadgets/alpha/manifest.toml": "[gadget]\nid = \"alpha\"\n",
@@ -341,7 +342,7 @@ class ReleaseCase(unittest.TestCase):
         copy.mkdir(parents=True, exist_ok=True)
         (copy / "accepted-breaks.toml").write_text("# none\n")
         (copy / "README.md").write_text("The released copy.\n")
-        for name in ("wit", "manifests", "vocabulary.json", "manifest-schema.json"):
+        for name in ("wit", "manifests", "trees", "vocabulary.json", "manifest-schema.json"):
             target = copy / name
             if target.is_dir():
                 shutil.rmtree(target)

@@ -20,10 +20,11 @@
 use std::time::{Duration, Instant};
 
 use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{Actions, Icon};
 use torchsnap_gadget_ui_host::model::{
-    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_stats, validate_view,
+    Caps, Checked, Diagnostic, validate_inline_with, validate_results_with, validate_stats,
+    validate_view_with,
 };
 
 use super::bindings::resolve_entry_icon;
@@ -36,8 +37,8 @@ use torchsnap_images::icons::ResolveAppIcon;
 /// The tables of one search answer, as lifted from the guest.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SearchAnswer {
-    pub results: Option<WireTree>,
-    pub inline: Option<WireTree>,
+    pub results: Option<TreeJson>,
+    pub inline: Option<TreeJson>,
 }
 
 /// What the host makes of a search answer.
@@ -110,6 +111,27 @@ fn gate_icon(
     slot
 }
 
+/// What the launcher makes of an icon and the highlights of a checked tree:
+/// the gate every icon of `gadget_id` passes and the char indices it marks
+/// by. The validator runs it once, over what the tree keeps.
+struct Gate<'a> {
+    gadget_id: &'a str,
+    app_icons: Option<&'a dyn ResolveAppIcon>,
+    warnings: &'a mut Vec<String>,
+}
+
+impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
+    type Icon = EntryIcon;
+
+    fn icon(&mut self, icon: Icon) -> Option<EntryIcon> {
+        gate_icon(icon, self.gadget_id, self.app_icons, self.warnings)
+    }
+
+    fn highlights(&mut self, text: &str, offsets: Vec<u32>) -> Vec<u32> {
+        char_index_highlights(text, offsets)
+    }
+}
+
 /// The highlights of a text in the unit the launcher marks by, a char
 /// index. The validator counts UTF-16 units, as a row's positions do.
 fn char_index_highlights(text: &str, utf16_offsets: Vec<u32>) -> Vec<u32> {
@@ -174,7 +196,7 @@ fn time_text(unix_seconds: i64, style: TimeStyle) -> String {
 /// validator repaired, when it repaired something. A tree it refuses is
 /// the error the settings page shows.
 pub(crate) fn convert_stats(
-    tree: WireTree,
+    tree: TreeJson,
 ) -> Result<
     (
         Vec<torchsnap_host_api::gadget_contract::StatLine>,
@@ -224,9 +246,13 @@ pub(crate) fn convert_answer(
     // A rows tree that fails validation answers like no rows at all: the
     // gadget keeps its earlier rows on a refresh and takes no part in a
     // new search.
-    let results = answer
-        .results
-        .and_then(|tree| match validate_results(&tree, &Caps::HOST) {
+    let results = answer.results.and_then(|tree| {
+        let mut gate = Gate {
+            gadget_id,
+            app_icons,
+            warnings: &mut warnings,
+        };
+        match validate_results_with(&tree, &Caps::HOST, &mut gate) {
             Ok(checked) => {
                 ui_records.extend(repair_record("rows", &checked));
                 let entries: Vec<ScoredEntry> = checked
@@ -239,9 +265,7 @@ pub(crate) fn convert_answer(
                             id: item.key,
                             title: item.title,
                             subtitle: item.subtitle,
-                            icon: item.icon.and_then(|icon| {
-                                gate_icon(icon, gadget_id, app_icons, &mut warnings)
-                            }),
+                            icon: item.icon,
                             score: item.score,
                             title_positions: Utf16Positions(item.title_highlights),
                             subtitle_positions: Utf16Positions(item.subtitle_highlights),
@@ -255,7 +279,8 @@ pub(crate) fn convert_answer(
                 ui_records.push(format!("refused the rows tree: {refusal}"));
                 None
             }
-        });
+        }
+    });
 
     let inline = match answer.inline {
         None => InlineAnswer::None,
@@ -265,14 +290,19 @@ pub(crate) fn convert_answer(
             );
             InlineAnswer::None
         }
-        Some(tree) => match validate_inline(&tree, &Caps::HOST) {
+        Some(tree) => match validate_inline_with(
+            &tree,
+            &Caps::HOST,
+            &mut Gate {
+                gadget_id,
+                app_icons,
+                warnings: &mut warnings,
+            },
+        ) {
             Ok(checked) => {
                 ui_records.extend(repair_record("inline view", &checked));
                 let inline = checked.value.into_parts();
-                let content = inline
-                    .content
-                    .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings))
-                    .map_highlights(&mut char_index_highlights);
+                let content = inline.content;
                 InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.to_owned(),
                     key: inline.key,
@@ -341,21 +371,25 @@ pub(crate) struct ConvertedView {
 /// Validate a view's tree with the host's caps and pass its icons through
 /// the gate every icon of `gadget_id` passes.
 pub(crate) fn convert_view(
-    tree: &WireTree,
+    tree: &TreeJson,
     gadget_id: &str,
     app_icons: Option<&dyn ResolveAppIcon>,
 ) -> ConvertedView {
     use torchsnap_host_api::views::TreeReply;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
-    let tree = match validate_view(tree, &Caps::HOST) {
+    let tree = match validate_view_with(
+        tree,
+        &Caps::HOST,
+        &mut Gate {
+            gadget_id,
+            app_icons,
+            warnings: &mut warnings,
+        },
+    ) {
         Ok(checked) => {
             ui_records.extend(repair_record("view", &checked));
-            let view = checked
-                .value
-                .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings))
-                .map_highlights(&mut char_index_highlights);
-            TreeReply::Valid(std::sync::Arc::new(view))
+            TreeReply::Valid(std::sync::Arc::new(checked.value))
         }
         Err(refusal) => {
             ui_records.push(format!("refused the view's tree: {refusal}"));

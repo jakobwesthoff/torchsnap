@@ -7,13 +7,14 @@
 //! window holds matches only.
 
 use crate::model;
+use crate::test_support::valid_view_of;
 use std::cell::Cell;
 
-use crate::model::{Caps, DiagnosticKind, ValidCollection};
+use crate::model::{DiagnosticKind, ValidCollection};
+use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::{self, WindowRequest};
-use torchsnap_gadget_ui::{Icon, Value};
 
 type Msg = String;
 
@@ -63,10 +64,10 @@ fn titles(collection: &CollectionNode<Msg>) -> Vec<&str> {
 }
 
 fn valid(node: &ui::Node<Msg>) -> model::Checked<model::ValidView<Icon>> {
-    let wire = node
+    let tree = node
         .encode_with(|message| Ok(message.clone()))
         .expect("encodes");
-    model::validate_view(&wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+    valid_view_of(&tree)
 }
 
 fn collection(view: &model::ValidView<Icon>) -> &ValidCollection<Icon> {
@@ -82,7 +83,11 @@ fn a_long_matcher_list_sends_only_matches_best_first() {
     let node = node_of(query("crab"), list);
     let built = collection_of(&node);
 
-    assert_eq!(built.total, 20, "one crab in every hundred");
+    assert_eq!(
+        built.total.unwrap_or_default(),
+        20,
+        "one crab in every hundred"
+    );
     assert_eq!(
         built.items.len(),
         20,
@@ -124,7 +129,7 @@ fn a_filtered_list_too_long_to_send_whole_is_windowed_over_the_matches() {
     };
     let node = node_of(request, list);
     let built = collection_of(&node);
-    assert_eq!(built.total, 1_980);
+    assert_eq!(built.total.unwrap_or_default(), 1_980);
     assert_eq!(built.offset, 100);
     assert_eq!(built.items.len(), 50);
     assert!(
@@ -163,7 +168,7 @@ fn the_matcher_orders_matches_inside_each_section_and_drops_empty_ones() {
         ["Crab", "Big crab"],
         "a match at the start ranks first"
     );
-    let table: Vec<(&str, usize)> = built
+    let table: Vec<(&str, u32)> = built
         .sections
         .iter()
         .map(|section| (section.title.as_str(), section.first))
@@ -179,7 +184,7 @@ fn a_query_that_matches_nothing_says_so() {
         .items(&animals, |entry| entry.0.as_str(), row);
     let node = node_of(query("zebra"), list);
     let built = collection_of(&node);
-    assert_eq!(built.total, 0);
+    assert_eq!(built.total.unwrap_or_default(), 0);
     assert!(built.no_matches);
     assert!(collection(&valid(&node).value).no_matches());
 
@@ -199,7 +204,7 @@ fn a_list_short_enough_to_send_whole_is_left_to_the_host() {
             .items(&animals[..100], |entry| entry.0.as_str(), row);
     let node = node_of(query("crab"), list);
     let built = collection_of(&node);
-    assert_eq!(built.total, 100);
+    assert_eq!(built.total.unwrap_or_default(), 100);
     assert!(!built.matcher_applied);
     let checked = valid(&node);
     let filtered = collection(&checked.value)
@@ -215,12 +220,12 @@ fn a_blank_query_or_a_list_without_the_matcher_is_not_filtered() {
         .filter_matcher()
         .items(&animals, |entry| entry.0.as_str(), row);
     let built = node_of(query("  "), blank);
-    assert_eq!(collection_of(&built).total, 2_000);
+    assert_eq!(collection_of(&built).total.unwrap_or_default(), 2_000);
     assert!(!collection_of(&built).matcher_applied);
 
     let gadget = ui::list("Animals").items(&animals, |entry| entry.0.as_str(), row);
     let built = node_of(query("crab"), gadget);
-    assert_eq!(collection_of(&built).total, 2_000);
+    assert_eq!(collection_of(&built).total.unwrap_or_default(), 2_000);
 }
 
 #[test]
@@ -340,23 +345,19 @@ fn the_validator_drops_highlights_on_a_matcher_list_it_filters_itself() {
 }
 
 #[test]
-fn matcher_applied_and_no_matches_are_flags_on_the_wire() {
+fn matcher_applied_and_no_matches_are_flags_in_the_tree() {
     let animals = animals();
     let list = ui::list("Animals")
         .filter_matcher()
         .items(&animals, |entry| entry.0.as_str(), row);
-    let wire = node_of(query("zebra"), list)
+    let tree = node_of(query("zebra"), list)
         .encode_with(|message| Ok(message.clone()))
         .expect("encodes");
-    let flag = |name: &str| {
-        wire.nodes[0]
-            .props
-            .iter()
-            .find(|prop| prop.name == name)
-            .map(|prop| prop.value.clone())
-    };
-    assert_eq!(flag("matcher-applied"), Some(Value::Flag(true)));
-    assert_eq!(flag("no-matches"), Some(Value::Flag(true)));
+    let written: serde_json::Value =
+        serde_json::from_str(tree.as_str()).expect("the SDK writes JSON");
+    let root = &written["kind"]["ts.collection"];
+    assert_eq!(root["matcher-applied"], true);
+    assert_eq!(root["no-matches"], true);
 }
 
 // --- the filter result a session keeps ------------------------------------------
@@ -440,7 +441,7 @@ fn a_new_query_or_a_changed_list_runs_the_matcher_again() {
     built.set(0);
     let crabs = under_memo(moved("crab", 0), &mut memo, counted(&entries, &built));
     assert_eq!(built.get(), 2_000, "a new query matches again");
-    assert_eq!(crabs.total, 20);
+    assert_eq!(crabs.total.unwrap_or_default(), 20);
     assert_eq!(crabs.items.len(), 20, "a few matches go whole");
 
     let mut changed = entries.clone();
@@ -459,7 +460,7 @@ fn a_changed_title_under_the_same_keys_and_query_is_matched_again() {
         &mut memo,
         counted(&entries, &Cell::new(0)),
     );
-    assert_eq!(before.total, 20);
+    assert_eq!(before.total.unwrap_or_default(), 20);
 
     // The gadget's update renamed an animal; its key stays.
     entries[8].1 = "Crab 8".into();
@@ -468,7 +469,11 @@ fn a_changed_title_under_the_same_keys_and_query_is_matched_again() {
         &mut memo,
         counted(&entries, &Cell::new(0)),
     );
-    assert_eq!(after.total, 21, "the renamed animal matches");
+    assert_eq!(
+        after.total.unwrap_or_default(),
+        21,
+        "the renamed animal matches"
+    );
     assert!(titles(&after).contains(&"Crab 8"));
 }
 
@@ -486,7 +491,7 @@ fn build_and_match_ten_thousand_items() {
     let elapsed = started.elapsed();
     println!(
         "build and match of 10 000 items: {elapsed:?}, {} matches",
-        collection_of(&node).total
+        collection_of(&node).total.unwrap_or_default()
     );
 }
 
@@ -537,7 +542,7 @@ fn the_parts_of_a_matcher_call_over_ten_thousand_items() {
         let matched = started.elapsed();
         println!(
             "round {round}: build {built:?}, build and hash the texts {hashed:?}, build and match {matched:?} ({} matches, {} hash)",
-            collection_of(&node).total,
+            collection_of(&node).total.unwrap_or_default(),
             hasher.finish() % 10
         );
         drop(items);

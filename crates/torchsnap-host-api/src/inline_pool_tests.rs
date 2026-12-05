@@ -7,6 +7,7 @@ use crate::commands::types::EntryActions;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui_host::ValidateContent as _;
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
     InlineOffer {
@@ -16,10 +17,9 @@ fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         score,
         actions: EntryActions::new(),
         content: model::Content::from(ui::divider())
-            .validate()
+            .validate_resolving(&mut Icons::new(|_| None))
             .expect("a divider is valid")
-            .value
-            .map_icons(&mut |_| None),
+            .value,
         markdown: Default::default(),
         images: Default::default(),
     }

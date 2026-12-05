@@ -123,7 +123,7 @@ fn collection<'a, M, L>(
         node: CollectionNode {
             label: label.into(),
             items: Vec::new(),
-            total: 0,
+            total: None,
             offset: 0,
             sections: Vec::new(),
             empty: None,
@@ -196,7 +196,7 @@ impl<'a, M, L> Collection<'a, M, L> {
         key: impl Fn(&'a T) -> K + 'a,
         build: impl Fn(&T) -> Item<M> + 'a,
     ) -> Self {
-        let first = self.total() as usize;
+        let first = self.total();
         self.node.sections.push(SectionStart {
             title: title.into(),
             first,
@@ -445,7 +445,12 @@ impl<'a, M, L> Collection<'a, M, L> {
         // to the next one's first item.
         let total = texts.len();
         let mut bounds: Vec<usize> = vec![0];
-        bounds.extend(self.node.sections.iter().map(|section| section.first));
+        bounds.extend(
+            self.node
+                .sections
+                .iter()
+                .map(|section| section.first as usize),
+        );
         bounds.push(total);
         let ranges: Vec<Range<usize>> = bounds.windows(2).map(|pair| pair[0]..pair[1]).collect();
         let found = matcher.filter(&ranges, &texts, query);
@@ -456,7 +461,7 @@ impl<'a, M, L> Collection<'a, M, L> {
             if section.section > 0 {
                 sections.push(SectionStart {
                     title: self.node.sections[section.section - 1].title.clone(),
-                    first: hits.len(),
+                    first: hits.len() as u32,
                 });
             }
             for hit in &section.items {
@@ -537,7 +542,7 @@ impl<'a, M, L> Collection<'a, M, L> {
 
         let mut node = self.node;
         node.items = items;
-        node.total = total;
+        node.total = Some(total);
         node.offset = start;
         // A window carries the initial key as an index only, since it may
         // not hold the item the key names.
@@ -573,7 +578,8 @@ impl<M, L> From<Collection<'_, M, L>> for Node<M> {
         let request = window::current();
         let scoped = request.is_some();
         let mut node = collection.finish(request.unwrap_or_default());
-        node.unscoped = !scoped && (node.offset > 0 || (node.items.len() as u32) < node.total);
+        node.unscoped = !scoped
+            && (node.offset > 0 || (node.items.len() as u32) < node.total.unwrap_or_default());
         Node::new(key, Kind::Collection(node))
     }
 }

@@ -261,27 +261,7 @@ pub(crate) fn outcome_of(
     }
 }
 
-impl From<torchsnap::gadget::tree::Node> for torchsnap_gadget_ui::wire::WireNode {
-    fn from(node: torchsnap::gadget::tree::Node) -> Self {
-        Self {
-            kind: node.kind,
-            key: node.key,
-            props: node.props.into_iter().map(Into::into).collect(),
-            children: node.children,
-        }
-    }
-}
-
-impl From<torchsnap::gadget::tree::Tree> for torchsnap_gadget_ui::wire::WireTree {
-    fn from(tree: torchsnap::gadget::tree::Tree) -> Self {
-        Self {
-            nodes: tree.nodes.into_iter().map(Into::into).collect(),
-            props: tree.props.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-/// The two tables of a search response and whether it asks the host to
+/// The two trees of a search response and whether it asks the host to
 /// call the gadget again: tasks the search started were still ready when
 /// the call had to stop.
 pub(crate) fn lift_search_response(
@@ -289,8 +269,12 @@ pub(crate) fn lift_search_response(
 ) -> (super::ui_tree::SearchAnswer, bool) {
     let wake = response.wake_gadget;
     let answer = super::ui_tree::SearchAnswer {
-        results: response.results.map(Into::into),
-        inline: response.inline.map(Into::into),
+        results: response
+            .results
+            .map(torchsnap_gadget_ui::wire::TreeJson::from_json),
+        inline: response
+            .inline
+            .map(torchsnap_gadget_ui::wire::TreeJson::from_json),
     };
     (answer, wake)
 }

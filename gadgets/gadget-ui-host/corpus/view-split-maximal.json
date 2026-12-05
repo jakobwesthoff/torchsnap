@@ -1,0 +1,28 @@
+{
+  "kind": {
+    "ts.split": {
+      "share": "third",
+      "first": {
+        "kind": {
+          "ts.text": {
+            "text": "x"
+          }
+        }
+      },
+      "second": {
+        "kind": {
+          "ts.detail": {
+            "for": "a",
+            "content": {
+              "kind": {
+                "ts.text": {
+                  "text": "x"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

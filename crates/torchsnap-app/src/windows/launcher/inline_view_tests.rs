@@ -5,6 +5,7 @@
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::{self, Gap, Tone};
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use super::*;
 use torchsnap_gadget_ui_host::ValidateContent as _;
@@ -24,10 +25,9 @@ fn valid(
     resolve: &mut impl FnMut(Icon) -> Option<EntryIcon>,
 ) -> InlineContent {
     content
-        .validate()
+        .validate_resolving(&mut Icons::new(resolve))
         .expect("the content is valid")
         .value
-        .map_icons(resolve)
 }
 
 fn view(content: model::Content) -> InlineView {

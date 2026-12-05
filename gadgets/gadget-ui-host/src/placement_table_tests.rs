@@ -2,519 +2,274 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `vocabulary.json` says where each kind may stand and how many of them a
-//! tree may hold. The validator holds those rules as literals in its arms,
-//! so this test reads them off the validator: for every kind and every
-//! entry point it builds the tree that puts the kind there and compares the
-//! outcome with the file.
+//! `vocabulary.json` says where each kind may stand: `placement.rs` is the
+//! table, and the validator holds the same rules as literals in its arms.
+//! This test puts each kind of the table into each entry point, in the
+//! place the kind needs (a detail below a split, a scroll with its key) and
+//! compares what the validator does with what the table says. A table that
+//! drifts from the validator would let the release check compare two wrong
+//! tables, so a kind placed in a place the table does not list fails here,
+//! and so does a place the table lists and the validator refuses.
+//!
+//! The test reads the entry points, the number of a kind per tree, whether
+//! a kind needs a key and how many children it takes.
 
-use crate::model;
-use serde_json::{Value as Json, json};
+use crate::model::{
+    Caps, DiagnosticKind, validate_content, validate_inline, validate_stats, validate_view,
+};
+use crate::placement::PLACEMENT;
+use crate::test_support::json;
 
-use crate::model::{Caps, DiagnosticKind};
-use crate::vocabulary::KINDS;
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Prop, Value};
-
-fn prop(name: &str, value: Value) -> Prop {
-    Prop::new(name, value)
-}
-
-/// The value that makes a required property of `ty` valid.
-fn filler(def: &crate::vocabulary::PropDef) -> Value {
-    use crate::vocabulary::PropType;
-    match def.ty {
-        PropType::Text => Value::Text(def.values.first().copied().unwrap_or("x").to_owned()),
-        PropType::Int => Value::Int(1),
-        PropType::Float => Value::Float(0.5),
-        PropType::Flag => Value::Flag(true),
-        PropType::Nodes => Value::Nodes(Vec::new()),
-        PropType::Texts => Value::Texts(vec!["x".to_owned()]),
-        PropType::Ints => Value::Ints(Vec::new()),
-        PropType::Floats => Value::Floats(Vec::new()),
+/// The smallest valid node of each kind, with the key its kind needs.
+fn node(kind: &str) -> String {
+    let text = r#"{"kind":{"ts.text":{"text":"x"}}}"#;
+    match kind {
+        "ts.stack" => r#"{"kind":{"ts.stack":{}}}"#.to_owned(),
+        "ts.group" => format!(r#"{{"kind":{{"ts.group":{{"title":"G","children":[{text}]}}}}}}"#),
+        "ts.divider" | "ts.spacer" => format!(r#"{{"kind":{{"{kind}":{{}}}}}}"#),
+        "ts.text" => text.to_owned(),
+        "ts.icon" => r#"{"kind":{"ts.icon":{"icon":{"emoji":"x"}}}}"#.to_owned(),
+        "ts.badge" => r#"{"kind":{"ts.badge":{"label":"x"}}}"#.to_owned(),
+        "ts.facts" => r#"{"kind":{"ts.facts":{"facts":[]}}}"#.to_owned(),
+        "ts.progress" => r#"{"kind":{"ts.progress":{"label":"x"}}}"#.to_owned(),
+        "ts.time" => r#"{"kind":{"ts.time":{"unix-seconds":0}}}"#.to_owned(),
+        "ts.inline" => format!(
+            r#"{{"key":"i","kind":{{"ts.inline":{{"key":"i","title":"T","content":{text}}}}}}}"#
+        ),
+        "ts.collection" => {
+            r#"{"kind":{"ts.collection":{"label":"L","layout":{"rows":{}}}}}"#.to_owned()
+        }
+        "ts.empty" => r#"{"kind":{"ts.empty":{"title":"E"}}}"#.to_owned(),
+        "ts.status" => r#"{"kind":{"ts.status":{"text":"x"}}}"#.to_owned(),
+        "ts.split" => format!(r#"{{"kind":{{"ts.split":{{"first":{text},"second":{text}}}}}}}"#),
+        "ts.detail" => format!(r#"{{"kind":{{"ts.detail":{{"for":"a","content":{text}}}}}}}"#),
+        "ts.scroll" => format!(r#"{{"key":"s","kind":{{"ts.scroll":{{"child":{text}}}}}}}"#),
+        "ts.code" => r#"{"kind":{"ts.code":{"text":"x"}}}"#.to_owned(),
+        "ts.markdown" => r#"{"kind":{"ts.markdown":{"source":"x"}}}"#.to_owned(),
+        "ts.image" => {
+            r#"{"kind":{"ts.image":{"source":{"asset":"a.png"},"alt":"decorative"}}}"#.to_owned()
+        }
+        other => panic!("no node for {other}"),
     }
 }
 
-/// A node of `kind` with every required property, the key `key` when given
-/// and no children yet.
-fn bare(kind: &str, key: Option<&str>) -> WireNode {
-    let def = crate::vocabulary::find(kind).expect("a kind of the table");
-    let mut props: Vec<Prop> = def
-        .props
+/// `nodes` below one stack.
+fn stack_of(nodes: &[String]) -> String {
+    format!(
+        r#"{{"kind":{{"ts.stack":{{"children":[{}]}}}}}}"#,
+        nodes.join(",")
+    )
+}
+
+/// Whether the entry point takes the tree as it is, with no node dropped
+/// or refused for where it stands.
+fn view_accepts(tree: &str) -> bool {
+    validate_view(&json(tree), &Caps::HOST).is_ok_and(|checked| !misplaced(&checked.diagnostics))
+}
+
+fn misplaced(diagnostics: &[crate::model::Diagnostic]) -> bool {
+    diagnostics
         .iter()
-        .filter(|prop| prop.required)
-        .map(|prop| Prop::new(prop.name, filler(prop)))
-        .collect();
-    if kind == "ts.image" {
-        props.push(prop("alt", Value::Text("x".into())));
+        .any(|diagnostic| diagnostic.kind == DiagnosticKind::MisplacedKind)
+}
+
+/// Whether the entry point `context` takes `kind` standing where it
+/// belongs there.
+fn accepts(kind: &str, context: &str, copies: usize) -> bool {
+    let one = node(kind);
+    let many = vec![one.clone(); copies];
+    // An inline view is the node `ts.inline` at its entry point, and the
+    // content of one holds none.
+    if kind == "ts.inline" && context == "inline" {
+        let tree = format!(
+            r#"{{"inline":{{"key":"k","title":"T","content":{}}}}}"#,
+            node("ts.text")
+        );
+        return copies == 1 && validate_inline(&json(tree), &Caps::HOST).is_ok();
     }
-    WireNode {
-        kind: kind.to_owned(),
-        key: key.map(str::to_owned),
-        props,
-        children: Vec::new(),
-    }
-}
-
-/// A node to build: its kind, key and children.
-#[derive(Clone)]
-struct Spec {
-    kind: &'static str,
-    key: Option<&'static str>,
-    kids: Vec<Spec>,
-}
-
-fn spec(kind: &'static str, key: Option<&'static str>, kids: Vec<Spec>) -> Spec {
-    Spec { kind, key, kids }
-}
-
-fn leaf() -> Spec {
-    spec("ts.text", None, vec![])
-}
-
-/// Writes `spec` and its children into `nodes`, parent first, and returns
-/// the index of the parent.
-fn emit(nodes: &mut Vec<WireNode>, spec: &Spec) -> u32 {
-    let index = nodes.len();
-    nodes.push(bare(spec.kind, spec.key));
-    let kids: Vec<u32> = spec.kids.iter().map(|kid| emit(nodes, kid)).collect();
-    nodes[index].children = kids;
-    u32::try_from(index).expect("a small tree")
-}
-
-fn wire(root: &Spec) -> WireTree {
-    let mut nodes = Vec::new();
-    emit(&mut nodes, root);
-    WireTree {
-        nodes,
-        props: Vec::new(),
-    }
-}
-
-/// What a kind needs below it to be a whole node, and the children it reads.
-fn natural(kind: &'static str) -> Vec<Spec> {
-    match kind {
-        "ts.scroll" | "ts.group" | "ts.inline" | "ts.detail" => vec![leaf()],
-        "ts.split" => vec![leaf(), leaf()],
-        "ts.collection" | "ts.results" => vec![spec("ts.item", Some("i"), vec![])],
-        _ => vec![],
-    }
-}
-
-/// The key a kind needs when it is probed, if it can have one.
-fn key_of(kind: &str) -> Option<&'static str> {
-    match kind {
-        "ts.inline" => Some("k"),
-        "ts.item" => Some("i"),
-        "ts.collection" => Some("c"),
-        "ts.scroll" => Some("s"),
-        _ => None,
-    }
-}
-
-/// The keys the copies of one kind get: each its own, so a second copy is
-/// never dropped for taking the first one's.
-const COPY_KEYS: [&str; PROBE_CAP] = ["k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7"];
-
-/// How many copies of a kind and how many children of a container the
-/// probes try. A limit that is not below this reads as "no limit" in the
-/// table, so the cap stays above the largest limit the validator has
-/// (`MAX_ACCESSORIES` and the child counts of the containers) with room
-/// for a new rule.
-const PROBE_CAP: usize = 8;
-
-/// `count` copies of `kind` below `context`'s root, each with `kids` as its
-/// children and its own key when the kind takes one. A kind that only
-/// stands inside another one (a detail in a split, an item in a
-/// collection) gets that one around it. A kind that is the root of its
-/// tree has a second copy beside the root, which nothing refers to.
-fn tree_in(
-    context: &str,
-    kind: &'static str,
-    key: Option<&'static str>,
-    kids: Vec<Spec>,
-    count: usize,
-) -> WireTree {
-    let copy = |index: usize| spec(kind, key.map(|_| COPY_KEYS[index]), kids.clone());
-    let copies: Vec<Spec> = (0..count).map(copy).collect();
-    // Display content is its own root alone; several copies stand in a
-    // stack, as nodes of a tree do.
-    let is_root = match (context, kind) {
-        ("content", _) => count == 1,
-        ("inline", "ts.inline") | ("results", "ts.results") => true,
-        _ => false,
-    };
-    if is_root {
-        let mut wire = wire(&copy(0));
-        for index in 1..count {
-            emit(&mut wire.nodes, &copy(index));
-        }
-        return wire;
-    }
-    let root = match (context, kind) {
-        ("content", _) => spec("ts.stack", None, copies),
-        ("view", "ts.detail") => spec(
-            "ts.split",
-            None,
-            std::iter::once(spec("ts.collection", Some("c"), natural("ts.collection")))
-                .chain(copies)
-                .collect(),
-        ),
-        ("view", "ts.item") => spec("ts.collection", Some("c"), copies),
-        ("view", _) => spec("ts.stack", None, copies),
-        // An inline holds one content node: copies stand in a stack in it.
-        ("inline", _) => spec(
-            "ts.inline",
-            Some("root"),
-            vec![spec("ts.stack", None, copies)],
-        ),
-        ("results", _) => spec("ts.results", None, copies),
-        _ => panic!("no entry point for {context}"),
-    };
-    wire(&root)
-}
-
-/// What validating a tree came to for the kind probed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
-    /// The kind stands where it was put.
-    Placed,
-    /// The tree is refused.
-    Refused,
-    /// The tree is accepted and the kind, or a copy of it, is dropped.
-    Repaired,
-}
-
-fn outcome(
-    context: &str,
-    kind: &'static str,
-    key: Option<&'static str>,
-    kids: Vec<Spec>,
-    count: usize,
-) -> Outcome {
-    let wire = tree_in(context, kind, key, kids, count);
     match context {
-        "content" => judge(&model::validate_content(&wire, &Caps::HOST)),
-        "view" => judge(&model::validate_view(&wire, &Caps::HOST)),
-        "inline" => judge(&model::validate_inline(&wire, &Caps::HOST)),
-        "results" => judge(&model::validate_results(&wire, &Caps::HOST)),
-        other => panic!("no entry point for {other}"),
-    }
-}
-
-/// Whether a tree of this kind alone is a valid answer to a `stats` item.
-fn stats_accepts(kind: &'static str) -> bool {
-    let wire = wire(&spec(kind, key_of(kind), natural(kind)));
-    model::validate_stats(&wire, &Caps::HOST).is_ok()
-}
-
-fn accepted(
-    context: &str,
-    kind: &'static str,
-    key: Option<&'static str>,
-    kids: Vec<Spec>,
-    count: usize,
-) -> bool {
-    outcome(context, kind, key, kids, count) == Outcome::Placed
-}
-
-/// Whether a validation placed what was put in the tree. A diagnostic that
-/// drops a node, a key or a section means it did not.
-fn judge<T>(outcome: &Result<model::Checked<T>, model::Refusal>) -> Outcome {
-    match outcome {
-        Err(_) => Outcome::Refused,
-        Ok(checked) => {
-            let dropped = checked.diagnostics.iter().any(|diagnostic| {
-                matches!(
-                    diagnostic.kind,
-                    DiagnosticKind::UnknownKind
-                        | DiagnosticKind::UnusableKind
-                        | DiagnosticKind::MisplacedKind
-                        | DiagnosticKind::MissingProperty
-                        | DiagnosticKind::KeyRejected
-                        | DiagnosticKind::DuplicateKey
-                        | DiagnosticKind::EmptyGroup
-                        | DiagnosticKind::EmptySection
-                        | DiagnosticKind::ChildrenCut
-                )
-            });
-            if dropped {
-                Outcome::Repaired
-            } else {
-                Outcome::Placed
-            }
+        "content" => validate_content(&json(stack_of(&many)), &Caps::HOST)
+            .is_ok_and(|checked| !misplaced(&checked.diagnostics)),
+        "stats" => validate_stats(&json(one), &Caps::HOST).is_ok(),
+        "inline" => {
+            let tree = format!(
+                r#"{{"inline":{{"key":"k","title":"T","content":{}}}}}"#,
+                stack_of(&many)
+            );
+            validate_inline(&json(tree), &Caps::HOST)
+                .is_ok_and(|checked| !misplaced(&checked.diagnostics))
         }
-    }
-}
-
-const CONTEXTS: [&str; 4] = ["content", "view", "inline", "results"];
-
-/// The kinds that read their children: the rest ignore any they are given.
-const CONTAINERS: [&str; 8] = [
-    "ts.stack",
-    "ts.group",
-    "ts.scroll",
-    "ts.inline",
-    "ts.split",
-    "ts.detail",
-    "ts.collection",
-    "ts.results",
-];
-
-/// `count` children for `kind`: items for the kinds that hold items, text
-/// leaves for the others.
-fn kids(kind: &str, count: usize) -> Vec<Spec> {
-    const KEYS: [&str; PROBE_CAP] = ["i0", "i1", "i2", "i3", "i4", "i5", "i6", "i7"];
-    (0..count)
-        .map(|index| match kind {
-            "ts.collection" | "ts.results" => spec("ts.item", Some(KEYS[index]), vec![]),
-            _ => leaf(),
-        })
-        .collect()
-}
-
-/// The name a violation is recorded under: `refuse` when some way of
-/// breaking the rule refuses the tree, `repair` when every way is mended,
-/// `null` when the rule cannot be broken.
-fn name_of(outcomes: &[Outcome]) -> Json {
-    if outcomes.contains(&Outcome::Refused) {
-        json!("refuse")
-    } else if outcomes.contains(&Outcome::Repaired) {
-        json!("repair")
-    } else {
-        Json::Null
-    }
-}
-
-/// What the validator does with `kind`, read in every context that takes
-/// it. A limit holds for the kind when it holds in each of them, so the
-/// strictest reading of each column counts.
-fn observed(kind: &'static str) -> Json {
-    let key = key_of(kind);
-    let contexts: Vec<&str> = CONTEXTS
-        .into_iter()
-        .filter(|context| accepted(context, kind, key, natural(kind), 1))
-        .collect();
-    let outside: Vec<Outcome> = CONTEXTS
-        .into_iter()
-        .filter(|context| !contexts.contains(context))
-        .map(|context| outcome(context, kind, key, natural(kind), 1))
-        .collect();
-
-    // A stats answer is one root and nothing beside it, so it only says
-    // whether the kind may be that root. It takes no part in the limits
-    // below, which read trees that hold more than one node.
-    let mut listed = contexts.clone();
-    if stats_accepts(kind) {
-        listed.push("stats");
-    }
-
-    let mut needs_key = false;
-    let mut key_outcomes = Vec::new();
-    let mut max_per_tree: Option<usize> = None;
-    let mut max_outcomes = Vec::new();
-    let mut min_children = 0;
-    let mut max_children: Option<usize> = None;
-    let mut children_outcomes = Vec::new();
-    for context in &contexts {
-        if key.is_some() {
-            let without = outcome(context, kind, None, natural(kind), 1);
-            if without != Outcome::Placed {
-                needs_key = true;
-                key_outcomes.push(without);
-            }
-        }
-        // How many copies fit: up to `PROBE_CAP` are tried.
-        let fit = (1..=PROBE_CAP)
-            .take_while(|count| accepted(context, kind, key, natural(kind), *count))
-            .last()
-            .unwrap_or(0);
-        if fit < PROBE_CAP {
-            max_per_tree = Some(max_per_tree.map_or(fit, |known| known.min(fit)));
-            max_outcomes.push(outcome(context, kind, key, natural(kind), fit + 1));
-        }
-        if CONTAINERS.contains(&kind) {
-            let taken: Vec<usize> = (0..=PROBE_CAP)
-                .filter(|count| accepted(context, kind, key, kids(kind, *count), 1))
-                .collect();
-            let (low, high) = (taken[0], *taken.last().expect("some count fits"));
-            min_children = min_children.max(low);
-            if high < PROBE_CAP {
-                max_children = Some(max_children.map_or(high, |known| known.min(high)));
-                children_outcomes.push(outcome(context, kind, key, kids(kind, high + 1), 1));
-            }
-            if low > 0 {
-                children_outcomes.push(outcome(context, kind, key, kids(kind, low - 1), 1));
-            }
-        }
-    }
-    let max_children = if CONTAINERS.contains(&kind) {
-        max_children.map_or(Json::Null, |max| json!(max))
-    } else {
-        json!(0)
-    };
-    json!({
-        "contexts": listed,
-        "max-per-tree": max_per_tree.map_or(Json::Null, |max| json!(max)),
-        "needs-key": needs_key,
-        "children": { "min": min_children, "max": max_children },
-        "outcomes": {
-            "contexts": name_of(&outside),
-            "max-per-tree": name_of(&max_outcomes),
-            "needs-key": name_of(&key_outcomes),
-            "children": name_of(&children_outcomes),
+        "view" => match kind {
+            // A split has one second pane, so a second detail has no place.
+            "ts.detail" => copies == 1 && view_accepts(&node_in_split(&one)),
+            _ => view_accepts(&stack_of(&many)),
         },
-    })
+        other => panic!("no entry point {other}"),
+    }
 }
 
-fn file() -> Json {
-    serde_json::from_str(include_str!("../vocabulary.json")).expect("vocabulary.json is JSON")
+/// A split of the list and `detail`, the detail of the row `a`.
+fn node_in_split(detail: &str) -> String {
+    let list = node("ts.collection");
+    format!(r#"{{"kind":{{"ts.split":{{"first":{list},"second":{detail}}}}}}}"#)
 }
 
 #[test]
-fn the_placement_table_matches_the_validator() {
-    let file = file();
-    let mut wrong = Vec::new();
-    for def in KINDS {
-        let listed = file["kinds"]
-            .as_array()
-            .expect("kinds")
-            .iter()
-            .find(|kind| kind["kind"] == def.kind)
-            .unwrap_or_else(|| panic!("the file lists {}", def.kind));
-        let found = observed(def.kind);
-        if listed["placement"] != found {
-            wrong.push(format!(
-                "{}: the file says {}, the validator does {found}",
-                def.kind, listed["placement"]
+fn every_kind_stands_exactly_in_the_entry_points_the_table_lists() {
+    let mut drift = Vec::new();
+    for place in PLACEMENT {
+        // Rows are no nodes: the results root and its items are checked
+        // by the rows' own tests.
+        if matches!(place.kind, "ts.results" | "ts.item") {
+            continue;
+        }
+        for context in ["content", "view", "inline", "stats"] {
+            let listed = place.contexts.contains(&context);
+            let accepted = accepts(place.kind, context, 1);
+            if listed != accepted {
+                drift.push(format!(
+                    "{} in {context}: the table says {listed}, the validator {accepted}",
+                    place.kind
+                ));
+            }
+        }
+    }
+    assert!(drift.is_empty(), "{drift:#?}");
+}
+
+#[test]
+fn a_kind_with_a_limit_per_tree_stands_up_to_it_and_no_more() {
+    let mut drift = Vec::new();
+    for place in PLACEMENT {
+        let (Some(limit), Some(context)) = (place.max_per_tree, place.contexts.first()) else {
+            continue;
+        };
+        if matches!(place.kind, "ts.results" | "ts.item") || *context == "stats" {
+            continue;
+        }
+        let limit = limit as usize;
+        if !accepts(place.kind, context, limit) {
+            drift.push(format!("{} refused at its limit of {limit}", place.kind));
+        }
+        if accepts(place.kind, context, limit + 1) {
+            drift.push(format!("{} accepted past its limit of {limit}", place.kind));
+        }
+    }
+    assert!(drift.is_empty(), "{drift:#?}");
+}
+
+/// The entry point a kind is first listed for, which the checks below
+/// stand it in.
+fn first_context(kind: &str) -> &'static str {
+    PLACEMENT
+        .iter()
+        .find(|place| place.kind == kind)
+        .and_then(|place| place.contexts.first().copied())
+        .expect("a placed kind stands somewhere")
+}
+
+/// `tree` with the key of its outermost node left out.
+fn without_the_key(tree: &str) -> String {
+    let key = tree
+        .find(r#""key":"#)
+        .filter(|at| *at < tree.find(r#""kind":"#).unwrap_or(0));
+    let Some(at) = key else {
+        return tree.to_owned();
+    };
+    let end = tree[at..].find(',').expect("a key is followed by the kind") + at + 1;
+    format!("{}{}", &tree[..at], &tree[end..])
+}
+
+/// Whether the entry point of `kind` takes it as `tree`.
+fn accepts_tree(kind: &str, tree: &str) -> bool {
+    match first_context(kind) {
+        "view" if kind == "ts.detail" => view_accepts(tree),
+        "view" => view_accepts(&stack_of(&[tree.to_owned()])),
+        "content" => validate_content(&json(stack_of(&[tree.to_owned()])), &Caps::HOST)
+            .is_ok_and(|checked| !misplaced(&checked.diagnostics)),
+        other => panic!("no check for {other}"),
+    }
+}
+
+#[test]
+fn a_kind_the_table_says_needs_a_key_is_refused_without_one() {
+    let mut drift = Vec::new();
+    for place in PLACEMENT {
+        if matches!(place.kind, "ts.results" | "ts.item" | "ts.inline") {
+            // Rows and inline views are checked by their own tests: the key
+            // of an inline view is a field of its type.
+            continue;
+        }
+        let keyed = node(place.kind);
+        let bare = without_the_key(&keyed);
+        let needs = bare != keyed && !accepts_tree(place.kind, &bare);
+        let has_key = keyed.starts_with(r#"{"key":"#);
+        if has_key && place.needs_key != needs {
+            drift.push(format!(
+                "{}: the table says needs-key {}, the validator {needs}",
+                place.kind, place.needs_key
+            ));
+        }
+        if !has_key && place.needs_key {
+            drift.push(format!(
+                "{}: the table needs a key, the test node has none",
+                place.kind
             ));
         }
     }
-    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(drift.is_empty(), "{drift:#?}");
 }
 
-/// Prints the table the validator gives, for writing `vocabulary.json`:
-/// `PRINT_PLACEMENT=1 cargo test print_the_observed_placement -- --nocapture`.
 #[test]
-fn print_the_observed_placement() {
-    if std::env::var_os("PRINT_PLACEMENT").is_none() {
-        return;
-    }
-    let mut table = serde_json::Map::new();
-    for def in KINDS {
-        table.insert(def.kind.to_owned(), observed(def.kind));
-    }
-    println!(
-        "PLACEMENT {}",
-        serde_json::to_string(&table).expect("the table is JSON")
-    );
-}
-
-fn contexts_of<'a>(file: &'a Json, kind: &str) -> Vec<&'a str> {
-    file["kinds"]
-        .as_array()
-        .expect("kinds")
-        .iter()
-        .find(|entry| entry["kind"] == kind)
-        .unwrap_or_else(|| panic!("the file lists {kind}"))["placement"]["contexts"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{kind} has no contexts"))
-        .iter()
-        .map(|context| context.as_str().expect("a context"))
-        .collect()
-}
-
-/// The constants the validator keeps beside its arms say the same about
-/// the contexts as the table does.
-#[test]
-fn the_contexts_agree_with_the_constants_of_the_vocabulary() {
-    use crate::validate::{CELL_KINDS, VIEW_PLACED_KINDS};
-    use crate::vocabulary::{LATER_KINDS, NOT_INLINE_KINDS, PLACEMENT_KINDS};
-    let file = file();
-    for def in KINDS {
-        let name = def.kind;
-        let contexts = contexts_of(&file, name);
-        let in_content = contexts.contains(&"content");
-        // Display content stands in a tree of any kind; the placement kinds
-        // never decode as content nodes.
-        if PLACEMENT_KINDS.contains(&name) && !matches!(name, "ts.empty" | "ts.status") {
-            assert!(!in_content, "{name} is a placement kind, not content");
-        }
-        if NOT_INLINE_KINDS.contains(&name) || LATER_KINDS.contains(&name) {
-            assert!(!in_content, "{name} cannot be inline content");
-        }
-        if VIEW_PLACED_KINDS.contains(&name) {
-            assert!(!in_content, "{name} is placed by the view pass only");
-        }
-        if CELL_KINDS.contains(&name) {
-            assert!(
-                in_content && contexts.contains(&"view"),
-                "{name} is display content a cell may hold"
-            );
-        }
-        if !PLACEMENT_KINDS.contains(&name) && !LATER_KINDS.contains(&name) {
-            assert!(in_content, "{name} is display content");
-        }
-    }
-}
-
-/// A row shows `MAX_ACCESSORIES` accessories and drops the rest with a
-/// diagnostic, so the number is part of what a kind accepts.
-#[test]
-fn an_item_keeps_at_most_max_accessories_accessories() {
-    use crate::validate::MAX_ACCESSORIES;
-    // Accessories draw only in a view's list.
-    let accessories = |count: usize| {
-        let mut nodes = vec![bare("ts.collection", Some("c")), bare("ts.item", Some("i"))];
-        nodes[0].children = vec![1];
-        let mut ids = Vec::new();
-        for _ in 0..count {
-            nodes.push(bare("ts.badge", None));
-            ids.push(u32::try_from(nodes.len() - 1).expect("small"));
-        }
-        nodes[1].props.push(prop("accessories", Value::Nodes(ids)));
-        WireTree {
-            nodes,
-            props: Vec::new(),
+fn the_children_the_table_lists_are_the_child_slots_of_the_kind() {
+    // How many child nodes the type of each kind holds: fields that are a
+    // node, as `(required, optional)`. A stack and a group hold any number.
+    let slots = |kind: &str| -> (u32, u32) {
+        match kind {
+            "ts.inline" | "ts.scroll" => (1, 0),
+            "ts.split" => (2, 0),
+            "ts.detail" => (0, 1),
+            _ => (0, 0),
         }
     };
-    let kept =
-        model::validate_view(&accessories(MAX_ACCESSORIES), &Caps::HOST).expect("a valid view");
-    assert_eq!(kept.diagnostics, []);
-    let cut =
-        model::validate_view(&accessories(MAX_ACCESSORIES + 1), &Caps::HOST).expect("a valid view");
-    assert!(
-        cut.diagnostics
+    let mut drift = Vec::new();
+    for place in PLACEMENT {
+        if matches!(place.kind, "ts.results" | "ts.item" | "ts.collection") {
+            continue;
+        }
+        let (required, optional) = slots(place.kind);
+        let (min, max) = match place.kind {
+            "ts.stack" | "ts.group" => (place.min_children, None),
+            _ => (required, Some(required + optional)),
+        };
+        if place.min_children != min || place.max_children != max {
+            drift.push(format!(
+                "{}: the table says {}..{:?}, the type holds {min}..{max:?}",
+                place.kind, place.min_children, place.max_children
+            ));
+        }
+    }
+    assert!(drift.is_empty(), "{drift:#?}");
+}
+
+#[test]
+fn a_container_with_a_minimum_of_children_does_not_stand_empty() {
+    for kind in ["ts.stack", "ts.group"] {
+        let place = PLACEMENT
             .iter()
-            .any(|diagnostic| diagnostic.kind == DiagnosticKind::ChildrenCut),
-        "{:?}",
-        cut.diagnostics
-    );
-}
-
-/// A second copy of a kind with a limit per tree shows up: a key of its own
-/// is no excuse, and a group nothing stands in is dropped, not kept empty.
-#[test]
-fn a_second_copy_with_its_own_key_is_counted_and_an_empty_group_does_not_count() {
-    assert!(accepted(
-        "view",
-        "ts.scroll",
-        Some("s"),
-        natural("ts.scroll"),
-        2
-    ));
-    assert!(!accepted("view", "ts.group", None, Vec::new(), 1));
-    assert!(accepted("view", "ts.group", None, natural("ts.group"), 1));
-}
-
-/// Only the facts node stands alone as the answer to a `stats` item, so it
-/// is the only kind whose contexts name `stats`.
-#[test]
-fn only_a_facts_node_is_a_stats_answer() {
-    let file = file();
-    for def in KINDS {
-        let listed = contexts_of(&file, def.kind).contains(&"stats");
-        assert_eq!(listed, def.kind == "ts.facts", "{}", def.kind);
-        assert_eq!(stats_accepts(def.kind), listed, "{}", def.kind);
+            .find(|place| place.kind == kind)
+            .expect("placed");
+        let empty = match kind {
+            "ts.stack" => stack_of(&[]),
+            _ => r#"{"kind":{"ts.group":{"title":"G"}}}"#.to_owned(),
+        };
+        let tree = stack_of(&[empty]);
+        let standing = validate_view(&json(tree), &Caps::HOST).is_ok_and(|checked| {
+            !checked
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.kind == DiagnosticKind::EmptyGroup)
+        });
+        assert_eq!(standing, place.min_children == 0, "{kind}");
     }
 }

@@ -346,11 +346,11 @@ WIT differences worth noting:
   distinct: it means "I am participating but have no entries", and is
   forwarded so per-source eviction works. A `wake-gadget` flag also
   asks the lane for another `gadget-events.update` call.
-- A `ts.item` carries `title-highlights` and `subtitle-highlights` as
+- An item carries `title-highlights` and `subtitle-highlights` as
   UTF-16 offsets, which match the host's `Utf16Positions`.
-- A `ts.item` and a `ts.inline` carry their actions as
-  `action.<slot>.label` and `action.<slot>.command` properties. Each
-  command string round-trips unchanged to the gadget's `action` event.
+- An item and an inline view carry their actions in an `actions` object,
+  one `{command, label}` object per slot. Each command string round-trips
+  unchanged to the gadget's `action` event.
 
 ## Sample gadget shapes
 

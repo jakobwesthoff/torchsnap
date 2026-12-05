@@ -14,7 +14,7 @@
 // how often it can publish.
 // =========================================================
 
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::bindings;
 use crate::bindings::torchsnap::gadget::catalog::PublishOutcome;
@@ -34,7 +34,7 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
                 props: Vec::new(),
             };
         };
-        let outcome = catalog.replace(&WireTree::from(entries), self.current_op);
+        let outcome = catalog.replace(&TreeJson::from_json(entries), self.current_op);
         PublishOutcome {
             accepted: outcome.accepted,
             cut: outcome.cut,

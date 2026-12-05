@@ -9,57 +9,28 @@
 use crate::ValidateView as _;
 use crate::model;
 use crate::model::{
-    Caps, Checked, DiagnosticKind, RefusalKind, ValidAccessory, ValidKind, ValidView,
+    Caps, Checked, DiagnosticKind, Icons, RefusalKind, Resolve, ValidAccessory, ValidKind,
+    ValidView, validate_view_with,
+};
+use crate::test_support::{
+    json, refusal_of_view, valid_view, valid_view_of, view_json, view_refusal,
 };
 use torchsnap_gadget_ui::ui::{self, Accessory};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Action, Icon, Prop, Slot, Value};
+use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_gadget_ui::{Action, Icon, Never, Slot};
 
 type Msg = &'static str;
 
-fn wire(node: impl Into<ui::Node<Msg>>) -> WireTree {
-    node.into()
-        .encode_with(|message| Ok(message.to_string()))
-        .expect("every message encodes")
+fn ok(node: impl Into<ui::Node<Msg>>) -> Checked<ValidView<Icon>> {
+    valid_view(node)
 }
 
-fn view_of(wire: &WireTree) -> Result<Checked<ValidView<Icon>>, model::Refusal> {
-    model::validate_view(wire, &Caps::HOST)
-}
-
-fn ok(wire: &WireTree) -> Checked<ValidView<Icon>> {
-    view_of(wire).unwrap_or_else(|refusal| panic!("expected a valid view, got {refusal}"))
-}
-
-fn refusal(wire: &WireTree) -> RefusalKind {
-    match view_of(wire) {
-        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
-        Err(refusal) => refusal.kind,
-    }
+fn refusal(node: impl Into<ui::Node<Msg>>) -> RefusalKind {
+    view_refusal(node).kind
 }
 
 fn kinds<T>(checked: &Checked<T>) -> Vec<DiagnosticKind> {
     checked.diagnostics.iter().map(|d| d.kind).collect()
-}
-
-fn t(name: &str, value: &str) -> Prop {
-    Prop::new(name, Value::Text(value.into()))
-}
-
-fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
-    WireNode {
-        kind: kind.into(),
-        key: key.map(str::to_owned),
-        props,
-        children,
-    }
-}
-
-fn tree(nodes: Vec<WireNode>) -> WireTree {
-    WireTree {
-        nodes,
-        props: Vec::new(),
-    }
 }
 
 fn item(key: &str) -> ui::Item<Msg> {
@@ -118,13 +89,11 @@ fn a_calculator_like_view_decodes_without_diagnostics() {
 
 #[test]
 fn display_nodes_split_into_header_and_footer_around_the_list() {
-    let view = ok(&wire(
-        ui::vstack()
-            .child(ui::text("Today").title())
-            .child(ui::vstack().child(ui::text("above")).child(inline()))
-            .child(list())
-            .child(ui::text("below")),
-    ))
+    let view = ok(ui::vstack()
+        .child(ui::text("Today").title())
+        .child(ui::vstack().child(ui::text("above")).child(inline()))
+        .child(list())
+        .child(ui::text("below")))
     .value;
 
     let texts = |nodes: &[model::ValidNode<Icon>]| -> Vec<String> {
@@ -142,12 +111,10 @@ fn display_nodes_split_into_header_and_footer_around_the_list() {
     assert!(view.collection().is_some());
     assert_eq!(texts(view.footer()), ["below"]);
 
-    let view = ok(&wire(
-        ui::vstack()
-            .child(inline())
-            .child(ui::text("between"))
-            .child(list()),
-    ))
+    let view = ok(ui::vstack()
+        .child(inline())
+        .child(ui::text("between"))
+        .child(list()))
     .value;
     assert_eq!(texts(view.between()), ["between"]);
     assert!(view.header().is_empty());
@@ -156,12 +123,10 @@ fn display_nodes_split_into_header_and_footer_around_the_list() {
 
 #[test]
 fn a_document_without_collection_is_all_header() {
-    let view = ok(&wire(
-        ui::vstack()
-            .child(ui::text("a"))
-            .child(ui::status("b"))
-            .child(ui::text("c")),
-    ))
+    let view = ok(ui::vstack()
+        .child(ui::text("a"))
+        .child(ui::status("b"))
+        .child(ui::text("c")))
     .value;
 
     assert_eq!(view.header().len(), 1, "the root stack stays whole");
@@ -173,10 +138,10 @@ fn a_document_without_collection_is_all_header() {
 
 #[test]
 fn a_lone_collection_or_empty_state_is_a_view() {
-    let view = ok(&wire(list())).value;
+    let view = ok(list()).value;
     assert_eq!(item_keys(&view), ["a", "b"]);
 
-    let view = ok(&wire(ui::empty("Gone").description("It was deleted"))).value;
+    let view = ok(ui::empty("Gone").description("It was deleted")).value;
     let [empty] = view.header() else {
         panic!("one node");
     };
@@ -222,186 +187,63 @@ fn placement_mistakes_refuse_the_tree() {
         ),
     ];
     for (case, node) in cases {
-        assert_eq!(refusal(&wire(node)), RefusalKind::MisplacedKind, "{case}");
+        assert_eq!(refusal(node), RefusalKind::MisplacedKind, "{case}");
     }
 }
 
 #[test]
 fn a_status_or_a_collection_inside_an_inline_is_refused() {
-    let content: model::Content = ui::vstack().child(ui::status("x")).into();
-    let wire_status = wire(ui::inline::<Msg>("i", "t", content));
-    assert_eq!(refusal(&wire_status), RefusalKind::MisplacedKind);
+    let status: model::Content = ui::vstack().child(ui::status("x")).into();
+    assert_eq!(
+        refusal(ui::inline::<Msg>("i", "t", status)),
+        RefusalKind::MisplacedKind
+    );
 
-    let collection_inside = tree(vec![
-        node("ts.inline", Some("i"), vec![t("title", "t")], vec![1]),
-        node("ts.collection", None, vec![t("label", "l")], vec![]),
-    ]);
-    assert_eq!(refusal(&collection_inside), RefusalKind::MisplacedKind);
+    let collection: model::Content = ui::list::<Never>("l").into();
+    assert_eq!(
+        refusal(ui::inline::<Msg>("i", "t", collection)),
+        RefusalKind::MisplacedKind
+    );
 }
 
 #[test]
 fn a_grid_is_a_collection_of_a_view() {
-    let grid = tree(vec![node(
-        "ts.collection",
-        None,
-        vec![t("label", "Emoji"), t("layout", "grid")],
-        vec![],
-    )]);
-    let view = ok(&grid).value;
+    let view = ok(ui::grid::<Msg>(
+        "Emoji",
+        ui::CellSize::Medium,
+        ui::Aspect::Portrait,
+    ))
+    .value;
     assert_eq!(
         view.collection().expect("a collection").layout(),
-        ui::CollectionLayout::Grid(ui::CellSize::Small, ui::Aspect::Square),
-        "the defaults"
+        ui::CollectionLayout::Grid(ui::CellSize::Medium, ui::Aspect::Portrait)
     );
 }
 
 #[test]
-fn rows_outside_a_collection_are_refused() {
-    for kind in ["ts.item", "ts.results"] {
-        let wire = tree(vec![
-            node("ts.stack", None, vec![], vec![1]),
-            node(kind, Some("k"), vec![t("title", "T")], vec![]),
-        ]);
-        assert_eq!(refusal(&wire), RefusalKind::MisplacedKind, "{kind}");
+fn a_grid_without_its_size_and_aspect_refuses_with_the_field_named() {
+    for (grid, field) in [
+        (r#"{"grid":{}}"#, "size"),
+        (r#"{"grid":{"size":"small"}}"#, "aspect"),
+    ] {
+        let tree = json(format!(
+            r#"{{"kind":{{"ts.collection":{{"label":"Emoji","layout":{grid}}}}}}}"#
+        ));
+        let refusal = refusal_of_view(&tree);
+        assert_eq!(refusal.kind, RefusalKind::Decode, "{grid}");
+        assert!(
+            refusal.detail.contains(&format!("missing field `{field}`")),
+            "{grid}: {}",
+            refusal.detail
+        );
     }
-}
-
-#[test]
-fn a_form_is_an_unknown_kind_in_a_view() {
-    let wire = tree(vec![
-        node("ts.stack", None, vec![], vec![1, 2]),
-        node("ts.form", None, vec![], vec![]),
-        node("ts.text", None, vec![t("text", "x")], vec![]),
-    ]);
-    let checked = ok(&wire);
-    assert_eq!(kinds(&checked), [DiagnosticKind::UnknownKind]);
 }
 
 #[test]
 fn a_collection_needs_a_label_and_an_empty_action_needs_one_too() {
-    assert_eq!(
-        refusal(&wire(ui::list::<Msg>("  "))),
-        RefusalKind::MissingLabel
-    );
+    assert_eq!(refusal(ui::list::<Msg>("  ")), RefusalKind::MissingLabel);
     let blank_action = ui::list("History").empty(ui::empty("Nothing").action(" ", "help"));
-    assert_eq!(refusal(&wire(blank_action)), RefusalKind::MissingLabel);
-}
-
-/// A wire placement node that asks for a newer vocabulary level, with or
-/// without a fallback and the `required` flag, inside a vertical stack.
-fn newer(kind: &str, fallback: bool, required: bool) -> WireTree {
-    let mut props = vec![
-        t("label", "L"),
-        t("title", "T"),
-        t("text", "S"),
-        Prop::new("requires-ui", Value::Int(2)),
-    ];
-    if fallback {
-        props.push(Prop::new("fallback", Value::Nodes(vec![2])));
-    }
-    if required {
-        props.push(Prop::new("required", Value::Flag(true)));
-    }
-    let mut nodes = vec![
-        node("ts.stack", None, vec![], vec![1]),
-        node(kind, Some("k"), props, vec![]),
-    ];
-    if fallback {
-        nodes.push(node("ts.text", None, vec![t("text", "older")], vec![]));
-    }
-    tree(nodes)
-}
-
-#[test]
-fn a_placement_node_of_a_newer_level_takes_its_fallback_or_is_dropped_or_refuses() {
-    for kind in ["ts.collection", "ts.inline", "ts.empty", "ts.status"] {
-        let dropped = ok(&newer(kind, false, false));
-        assert!(
-            kinds(&dropped).contains(&DiagnosticKind::UnusableKind),
-            "{kind}: {dropped:?}"
-        );
-        assert!(dropped.value.collection().is_none(), "{kind}");
-        assert!(dropped.value.inline().is_none(), "{kind}");
-
-        let fallen_back = ok(&newer(kind, true, false)).value;
-        let texts: Vec<_> = fallen_back
-            .header()
-            .iter()
-            .flat_map(|node| match node.kind() {
-                ValidKind::Stack { children, .. } => children.clone(),
-                _ => vec![node.clone()],
-            })
-            .filter_map(|node| match node.kind() {
-                ValidKind::Text { content, .. } => Some(content.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, ["older"], "{kind}");
-
-        assert_eq!(
-            refusal(&newer(kind, false, true)),
-            RefusalKind::RequiredNodeUnusable,
-            "{kind}"
-        );
-        let detail = view_of(&newer(kind, false, true))
-            .expect_err("a required node of a newer level refuses the view")
-            .detail;
-        assert!(
-            detail.ends_with(&format!(
-                "a required node is unusable: {kind} needs a newer vocabulary level than 1"
-            )),
-            "{kind}: {detail}"
-        );
-    }
-}
-
-#[test]
-fn an_item_of_a_newer_level_follows_the_same_rule() {
-    let collection = |child: WireNode, extra: Vec<WireNode>| {
-        let mut nodes = vec![
-            node("ts.collection", None, vec![t("label", "L")], vec![1, 2]),
-            child,
-            node("ts.item", Some("b"), vec![t("title", "B")], vec![]),
-        ];
-        nodes.extend(extra);
-        tree(nodes)
-    };
-    let newer_item = |props: Vec<Prop>| {
-        let mut all = vec![t("title", "A"), Prop::new("requires-ui", Value::Int(2))];
-        all.extend(props);
-        node("ts.item", Some("a"), all, vec![])
-    };
-
-    let dropped = ok(&collection(newer_item(vec![]), vec![]));
-    assert_eq!(
-        item_keys(&dropped.value),
-        ["-", "b"],
-        "the unusable item keeps its place"
-    );
-    assert_eq!(kinds(&dropped), [DiagnosticKind::UnusableKind]);
-
-    let fallback = ok(&collection(
-        newer_item(vec![Prop::new("fallback", Value::Nodes(vec![3]))]),
-        vec![node(
-            "ts.item",
-            Some("a"),
-            vec![t("title", "Older A")],
-            vec![],
-        )],
-    ));
-    assert_eq!(item_keys(&fallback.value), ["a", "b"]);
-
-    let required = collection(
-        newer_item(vec![Prop::new("required", Value::Flag(true))]),
-        vec![],
-    );
-    assert_eq!(refusal(&required), RefusalKind::RequiredNodeUnusable);
-    assert_eq!(
-        view_of(&required)
-            .expect_err("a required row refuses the view")
-            .detail,
-        "/a: a required row is unusable: ts.item needs a newer vocabulary level than 1"
-    );
+    assert_eq!(refusal(blank_action), RefusalKind::MissingLabel);
 }
 
 // --- repairs ---------------------------------------------------------------
@@ -410,11 +252,7 @@ fn an_item_of_a_newer_level_follows_the_same_rule() {
 fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
     let keys: Vec<String> = (0..513).map(|n| format!("k{n}")).collect();
     let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let view = ok(&sectioned(
-        vec![Value::Texts(vec!["Last".into()])],
-        vec![Value::Ints(vec![512])],
-        &refs,
-    ));
+    let view = valid_view_of(&sectioned(r#"[{"title":"Last","first":512}]"#, &refs));
     let collection = view.value.collection().expect("kept");
     assert_eq!(collection.items().len(), 512);
     assert_eq!(
@@ -435,22 +273,13 @@ fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
 
 #[test]
 fn the_cut_row_of_a_views_header_stack_has_its_own_path() {
-    let mut nodes = vec![WireNode {
-        kind: "ts.stack".into(),
-        key: None,
-        props: Vec::new(),
-        children: (1..=258).collect(),
-    }];
-    nodes.extend((0..258).map(|position| WireNode {
-        kind: "ts.text".into(),
-        key: (position == 1).then(|| "more".to_owned()),
-        props: vec![Prop::new("text", Value::Text("x".into()))],
-        children: Vec::new(),
+    let root = ui::vstack().children((0..258).map(|position| -> ui::Node<Msg> {
+        match position {
+            1 => ui::text("x").key("more").into(),
+            _ => ui::text("x").into(),
+        }
     }));
-    let view = ok(&WireTree {
-        nodes,
-        props: Vec::new(),
-    });
+    let view = ok(root);
     let ValidKind::Stack { children, .. } = view.value.header()[0].kind() else {
         panic!("the header holds the root stack");
     };
@@ -463,11 +292,9 @@ fn the_cut_row_of_a_views_header_stack_has_its_own_path() {
 /// title. A search row with a blank title is dropped as before.
 #[test]
 fn a_list_item_with_a_blank_title_stays_a_stop_with_its_slots() {
-    let view = ok(&wire(
-        ui::list("Clipboard")
-            .item(ui::item("a", "First"))
-            .item(ui::item("blank", " \n ").primary("Paste", "paste")),
-    ));
+    let view = ok(ui::list("Clipboard")
+        .item(ui::item("a", "First"))
+        .item(ui::item("blank", " \n ").primary("Paste", "paste")));
     assert_eq!(kinds(&view), [DiagnosticKind::MissingProperty]);
     let blank = view.value.collection().expect("kept").items()[1]
         .item()
@@ -518,7 +345,7 @@ fn a_repaired_item_keeps_its_index_as_an_inert_slot() {
         ),
     ];
     for (case, list, diagnostic) in cases {
-        let view = ok(&wire(list.item(ui::item("c", "Third"))));
+        let view = ok(list.item(ui::item("c", "Third")));
         assert_eq!(item_keys(&view.value), ["a", "-", "c"], "{case}");
         assert_eq!(kinds(&view), [diagnostic], "{case}");
         let collection = view.value.collection().expect("kept");
@@ -532,22 +359,19 @@ fn a_repaired_item_keeps_its_index_as_an_inert_slot() {
 
 #[test]
 fn an_item_with_the_inline_key_becomes_an_inert_slot() {
-    let view =
-        ok(&wire(ui::vstack().child(inline()).child(
-            ui::list("History").item(item("result")).item(item("b")),
-        )));
+    let view = ok(ui::vstack()
+        .child(inline())
+        .child(ui::list("History").item(item("result")).item(item("b"))));
     assert_eq!(item_keys(&view.value), ["-", "b"]);
     assert_eq!(kinds(&view), [DiagnosticKind::DuplicateKey]);
 }
 
 #[test]
 fn a_later_item_with_a_taken_key_never_hides_the_first() {
-    let view = ok(&wire(
-        ui::list("History")
-            .item(ui::item("a", "First"))
-            .item(ui::item("a", "Second"))
-            .initial("a"),
-    ));
+    let view = ok(ui::list("History")
+        .item(ui::item("a", "First"))
+        .item(ui::item("a", "Second"))
+        .initial("a"));
     let collection = view.value.collection().expect("kept");
     assert_eq!(collection.initial(), Some("a"));
     assert_eq!(
@@ -558,23 +382,21 @@ fn a_later_item_with_a_taken_key_never_hides_the_first() {
 
 #[test]
 fn an_initial_key_naming_no_item_is_dropped() {
-    let view = ok(&wire(list().initial("gone")));
+    let view = ok(list().initial("gone"));
     assert_eq!(view.value.collection().expect("kept").initial(), None);
     assert_eq!(kinds(&view), [DiagnosticKind::BadPropertyValue]);
 
-    let view = ok(&wire(list().initial("b")));
+    let view = ok(list().initial("b"));
     assert_eq!(view.value.collection().expect("kept").initial(), Some("b"));
 }
 
 #[test]
 fn sections_become_runs_and_an_empty_section_is_dropped() {
-    let view = ok(&wire(
-        ui::list("Parcels")
-            .item(item("loose"))
-            .section("On the way", &["p1", "p2"], |key| *key, |key| item(key))
-            .section("Delayed", &[] as &[&str], |key| *key, |key| item(key))
-            .section("Delivered", &["p3"], |key| *key, |key| item(key)),
-    ));
+    let view = ok(ui::list("Parcels")
+        .item(item("loose"))
+        .section("On the way", &["p1", "p2"], |key| *key, |key| item(key))
+        .section("Delayed", &[] as &[&str], |key| *key, |key| item(key))
+        .section("Delivered", &["p3"], |key| *key, |key| item(key)));
     let collection = view.value.collection().expect("kept");
     let runs: Vec<(Option<&str>, std::ops::Range<usize>)> = collection
         .sections()
@@ -594,7 +416,7 @@ fn sections_become_runs_and_an_empty_section_is_dropped() {
 
 #[test]
 fn a_flat_list_is_one_untitled_run() {
-    let view = ok(&wire(list())).value;
+    let view = ok(list()).value;
     let collection = view.collection().expect("kept");
     let [run] = collection.sections() else {
         panic!("one run");
@@ -603,30 +425,19 @@ fn a_flat_list_is_one_untitled_run() {
     assert_eq!(run.items(), 0..2);
 }
 
-/// A collection written by hand, with the section table `titles` and
-/// `firsts` and one item per key.
-fn sectioned(titles: Vec<Value>, firsts: Vec<Value>, keys: &[&str]) -> WireTree {
-    let mut props = vec![t("label", "Parcels")];
-    props.extend(
-        titles
-            .into_iter()
-            .map(|value| Prop::new("section-titles", value)),
-    );
-    props.extend(
-        firsts
-            .into_iter()
-            .map(|value| Prop::new("section-firsts", value)),
-    );
-    let children = (1..=keys.len() as u32).collect();
-    let mut nodes = vec![node("ts.collection", None, props, children)];
-    for key in keys {
-        nodes.push(node("ts.item", Some(key), vec![t("title", key)], vec![]));
-    }
-    tree(nodes)
-}
-
-fn texts(values: &[&str]) -> Value {
-    Value::Texts(values.iter().map(|value| value.to_string()).collect())
+/// A collection written by hand: one item per key, `total` items in all
+/// and the section table `sections`, a JSON list of `{"title", "first"}`.
+fn sectioned(sections: &str, keys: &[&str]) -> TreeJson {
+    let items: Vec<String> = keys
+        .iter()
+        .map(|key| format!(r#"{{"key":"{key}","title":"{key}"}}"#))
+        .collect();
+    json(format!(
+        r#"{{"kind":{{"ts.collection":{{"label":"Parcels","layout":{{"rows":{{}}}},
+            "total":{},"items":[{}],"sections":{sections}}}}}}}"#,
+        keys.len(),
+        items.join(",")
+    ))
 }
 
 fn runs(view: &ValidView<Icon>) -> Vec<(Option<&str>, std::ops::Range<usize>)> {
@@ -640,9 +451,8 @@ fn runs(view: &ValidView<Icon>) -> Vec<(Option<&str>, std::ops::Range<usize>)> {
 
 #[test]
 fn the_section_table_gives_the_runs() {
-    let view = ok(&sectioned(
-        vec![texts(&["On the way", "Delivered"])],
-        vec![Value::Ints(vec![1, 3])],
+    let view = valid_view_of(&sectioned(
+        r#"[{"title":"On the way","first":1},{"title":"Delivered","first":3}]"#,
         &["a", "b", "c", "d"],
     ))
     .value;
@@ -661,31 +471,14 @@ fn a_section_table_that_does_not_fit_the_items_refuses_the_tree() {
     let keys = ["a", "b", "c"];
     let cases = [
         (
-            "more titles than firsts",
-            vec![texts(&["S", "T"])],
-            vec![Value::Ints(vec![0])],
-        ),
-        ("titles without firsts", vec![texts(&["S"])], vec![]),
-        ("firsts without titles", vec![], vec![Value::Ints(vec![0])]),
-        (
             "firsts going back",
-            vec![texts(&["S", "T"])],
-            vec![Value::Ints(vec![2, 1])],
+            r#"[{"title":"S","first":2},{"title":"T","first":1}]"#,
         ),
-        (
-            "a first past the items",
-            vec![texts(&["S"])],
-            vec![Value::Ints(vec![4])],
-        ),
-        (
-            "a negative first",
-            vec![texts(&["S"])],
-            vec![Value::Ints(vec![-1])],
-        ),
+        ("a first past the items", r#"[{"title":"S","first":4}]"#),
     ];
-    for (case, titles, firsts) in cases {
+    for (case, sections) in cases {
         assert_eq!(
-            refusal(&sectioned(titles, firsts, &keys)),
+            refusal_of_view(&sectioned(sections, &keys)).kind,
             RefusalKind::SectionTable,
             "{case}"
         );
@@ -693,10 +486,36 @@ fn a_section_table_that_does_not_fit_the_items_refuses_the_tree() {
 }
 
 #[test]
+fn a_section_the_types_cannot_hold_refuses_with_its_place() {
+    let keys = ["a", "b", "c"];
+    let cases = [
+        (
+            "a negative first",
+            r#"[{"title":"S","first":-1}]"#,
+            "kind.ts.collection.sections[0].first",
+        ),
+        (
+            "a title without its first",
+            r#"[{"title":"S"}]"#,
+            "kind.ts.collection.sections[0]",
+        ),
+        (
+            "a first without its title",
+            r#"[{"first":0}]"#,
+            "kind.ts.collection.sections[0]",
+        ),
+    ];
+    for (case, sections, path) in cases {
+        let refusal = refusal_of_view(&sectioned(sections, &keys));
+        assert_eq!(refusal.kind, RefusalKind::Decode, "{case}");
+        assert!(refusal.detail.contains(path), "{case}: {}", refusal.detail);
+    }
+}
+
+#[test]
 fn a_section_that_starts_after_the_last_item_or_holds_none_is_dropped() {
-    let view = ok(&sectioned(
-        vec![texts(&["Empty", "Full", "After"])],
-        vec![Value::Ints(vec![0, 0, 2])],
+    let view = valid_view_of(&sectioned(
+        r#"[{"title":"Empty","first":0},{"title":"Full","first":0},{"title":"After","first":2}]"#,
         &["a", "b"],
     ));
     assert_eq!(runs(&view.value), [(Some("Full"), 0..2)]);
@@ -708,9 +527,8 @@ fn a_section_that_starts_after_the_last_item_or_holds_none_is_dropped() {
 
 #[test]
 fn a_section_with_a_blank_title_is_dropped_and_its_items_join_the_run_before() {
-    let view = ok(&sectioned(
-        vec![texts(&["Today", " ", "Older"])],
-        vec![Value::Ints(vec![0, 1, 2])],
+    let view = valid_view_of(&sectioned(
+        r#"[{"title":"Today","first":0},{"title":" ","first":1},{"title":"Older","first":2}]"#,
         &["a", "b", "c"],
     ));
     assert_eq!(
@@ -723,9 +541,8 @@ fn a_section_with_a_blank_title_is_dropped_and_its_items_join_the_run_before() {
 #[test]
 fn a_section_title_is_one_cleaned_line() {
     let long = "x".repeat(300);
-    let view = ok(&sectioned(
-        vec![texts(&["\u{202e}Today", &long])],
-        vec![Value::Ints(vec![0, 1])],
+    let view = valid_view_of(&sectioned(
+        &format!(r#"[{{"title":"\u202eToday","first":0}},{{"title":"{long}","first":1}}]"#),
         &["a", "b"],
     ));
     let runs = runs(&view.value);
@@ -735,24 +552,12 @@ fn a_section_title_is_one_cleaned_line() {
 }
 
 #[test]
-fn a_section_node_among_the_items_is_refused() {
-    let wire = tree(vec![
-        node("ts.collection", None, vec![t("label", "L")], vec![1, 2]),
-        node("ts.section", None, vec![t("title", "S")], vec![]),
-        node("ts.item", Some("a"), vec![t("title", "A")], vec![]),
-    ]);
-    assert_eq!(refusal(&wire), RefusalKind::MisplacedKind);
-}
-
-#[test]
 fn the_matcher_never_matches_an_inert_slot_and_keeps_the_indices() {
-    let view = ok(&wire(
-        ui::list("Fruit")
-            .filter_matcher()
-            .item(ui::item("a", "Apple"))
-            .item(ui::item("a", "Apricot"))
-            .item(ui::item("b", "Banana apple")),
-    ))
+    let view = ok(ui::list("Fruit")
+        .filter_matcher()
+        .item(ui::item("a", "Apple"))
+        .item(ui::item("a", "Apricot"))
+        .item(ui::item("b", "Banana apple")))
     .value;
     let filtered = view
         .collection()
@@ -769,14 +574,15 @@ fn the_matcher_never_matches_an_inert_slot_and_keeps_the_indices() {
 
 #[test]
 fn the_matcher_filters_a_collection_whatever_its_icon_type() {
-    let view = ok(&wire(
+    let tree = view_json(
         ui::list("Fruit")
             .filter_matcher()
             .item(ui::item("a", "Apple"))
             .item(ui::item("b", "Banana")),
-    ))
-    .value
-    .map_icons(&mut |_| Some("host icon"));
+    );
+    let view = validate_view_with(&tree, &Caps::HOST, &mut Icons::new(|_| Some("host icon")))
+        .expect("a valid view")
+        .value;
     let filtered = view
         .collection()
         .expect("kept")
@@ -792,7 +598,7 @@ fn accessories_decode_and_the_fourth_is_dropped() {
         .accessory(Accessory::time(1_700_000_000))
         .accessory(Accessory::badge("Late", ui::Tone::Warning))
         .accessory(Accessory::icon(Icon::Emoji("📦".into())));
-    let view = ok(&wire(ui::list("Parcels").item(row)));
+    let view = ok(ui::list("Parcels").item(row));
     let item = &view.value.collection().expect("kept").items()[0]
         .item()
         .expect("an item");
@@ -813,33 +619,9 @@ fn accessories_decode_and_the_fourth_is_dropped() {
 }
 
 #[test]
-fn an_accessory_of_another_kind_is_dropped() {
-    let wire = tree(vec![
-        node("ts.collection", None, vec![t("label", "L")], vec![1]),
-        node(
-            "ts.item",
-            Some("a"),
-            vec![
-                t("title", "A"),
-                Prop::new("accessories", Value::Nodes(vec![2, 3])),
-            ],
-            vec![],
-        ),
-        node("ts.progress", None, vec![t("label", "p")], vec![]),
-        node("ts.badge", None, vec![t("label", "ok")], vec![]),
-    ]);
-    let view = ok(&wire);
-    let item = &view.value.collection().expect("kept").items()[0]
-        .item()
-        .expect("an item");
-    assert_eq!(item.accessories().len(), 1);
-    assert_eq!(kinds(&view), [DiagnosticKind::MisplacedKind]);
-}
-
-#[test]
 fn highlights_on_a_matcher_list_are_dropped() {
     let row = ui::item("a", "Apple").title_highlights(vec![0, 1]);
-    let view = ok(&wire(ui::list("Fruit").filter_matcher().item(row)));
+    let view = ok(ui::list("Fruit").filter_matcher().item(row));
     let item = &view.value.collection().expect("kept").items()[0]
         .item()
         .expect("an item");
@@ -847,7 +629,7 @@ fn highlights_on_a_matcher_list_are_dropped() {
     assert_eq!(kinds(&view), [DiagnosticKind::HighlightsDropped]);
 
     let row = ui::item("a", "Apple").title_highlights(vec![0, 1]);
-    let view = ok(&wire(ui::list("Fruit").item(row)));
+    let view = ok(ui::list("Fruit").item(row));
     assert_eq!(
         view.value.collection().expect("kept").items()[0]
             .item()
@@ -859,17 +641,13 @@ fn highlights_on_a_matcher_list_are_dropped() {
 
 #[test]
 fn destructive_flags_reach_the_view_items_inline_and_empty_state() {
-    let view = ok(&wire(
-        ui::vstack()
-            .child(
-                ui::inline("result", "4", ui::text("4")).delete(Action::new("clear").destructive()),
-            )
-            .child(
-                ui::list("History")
-                    .item(ui::item("a", "A").delete(Action::new("remove").destructive()))
-                    .empty(ui::empty("Nothing")),
-            ),
-    ));
+    let view = ok(ui::vstack()
+        .child(ui::inline("result", "4", ui::text("4")).delete(Action::new("clear").destructive()))
+        .child(
+            ui::list("History")
+                .item(ui::item("a", "A").delete(Action::new("remove").destructive()))
+                .empty(ui::empty("Nothing")),
+        ));
     assert!(view.diagnostics.is_empty(), "{:?}", view.diagnostics);
     let inline = view.value.inline().expect("an inline");
     assert!(inline.actions().delete.as_ref().expect("set").destructive);
@@ -881,12 +659,10 @@ fn destructive_flags_reach_the_view_items_inline_and_empty_state() {
 
 #[test]
 fn the_empty_state_of_a_list_carries_its_action() {
-    let view = ok(&wire(
-        ui::list("History").empty(
-            ui::empty("Nothing yet")
-                .action("Open help", "help")
-                .description("Copy a result"),
-        ),
+    let view = ok(ui::list("History").empty(
+        ui::empty("Nothing yet")
+            .action("Open help", "help")
+            .description("Copy a result"),
     ))
     .value;
     let empty = view.collection().expect("kept").empty().expect("set");
@@ -901,13 +677,11 @@ fn the_empty_state_of_a_list_carries_its_action() {
 
 #[test]
 fn an_item_path_is_the_collection_path_plus_its_key() {
-    let view = ok(&wire(
-        ui::vstack().child(inline()).child(
-            ui::list("History")
-                .key("history")
-                .item(item("a/b"))
-                .item(item("c")),
-        ),
+    let view = ok(ui::vstack().child(inline()).child(
+        ui::list("History")
+            .key("history")
+            .item(item("a/b"))
+            .item(item("c")),
     ))
     .value;
     let collection = view.collection().expect("kept");
@@ -927,7 +701,7 @@ fn an_item_path_is_the_collection_path_plus_its_key() {
 }
 
 fn first_item(node: ui::Item<Msg>) -> model::ValidItem<Icon> {
-    ok(&wire(ui::list("L").item(node)))
+    ok(ui::list("L").item(node))
         .value
         .collection()
         .expect("kept")
@@ -988,13 +762,8 @@ fn an_item_fingerprint_changes_with_what_the_user_reads_or_runs() {
 
 #[test]
 fn an_inline_fingerprint_changes_with_its_title_content_and_actions() {
-    let print_of = |inline: ui::Inline<Msg>| {
-        ok(&wire(inline))
-            .value
-            .inline()
-            .expect("an inline")
-            .fingerprint()
-    };
+    let print_of =
+        |inline: ui::Inline<Msg>| ok(inline).value.inline().expect("an inline").fingerprint();
     let base = || ui::inline("r", "4", ui::content::value("4", "2+2")).primary("Copy", "copy");
     let print = print_of(base());
     assert_eq!(print_of(base()), print);
@@ -1014,24 +783,42 @@ fn an_inline_fingerprint_changes_with_its_title_content_and_actions() {
 
 #[test]
 fn the_matcher_filters_a_valid_collection() {
-    let view = ok(&wire(
-        ui::list("Fruit")
-            .filter_matcher()
-            .item(ui::item("a", "Apple"))
-            .item(ui::item("b", "Banana")),
-    ))
+    let view = ok(ui::list("Fruit")
+        .filter_matcher()
+        .item(ui::item("a", "Apple"))
+        .item(ui::item("b", "Banana")))
     .value;
     let collection = view.collection().expect("kept");
     let filtered = collection.filter_by("ban").expect("a matcher list");
     assert_eq!(filtered.sections[0].items[0].index, 1);
 
-    let view = ok(&wire(list())).value;
+    let view = ok(list()).value;
     assert!(view.collection().expect("kept").filter_by("x").is_none());
 }
 
+/// Records every icon it is asked about, answers `1` for each, and moves
+/// the offsets by ten.
+#[derive(Default)]
+struct Counting {
+    icons: Vec<Icon>,
+}
+
+impl Resolve for Counting {
+    type Icon = u8;
+
+    fn icon(&mut self, icon: Icon) -> Option<u8> {
+        self.icons.push(icon);
+        Some(1)
+    }
+
+    fn highlights(&mut self, _text: &str, offsets: Vec<u32>) -> Vec<u32> {
+        offsets.into_iter().map(|offset| offset + 10).collect()
+    }
+}
+
 #[test]
-fn map_icons_and_highlights_reach_every_part_of_a_view() {
-    let view = ok(&wire(
+fn the_resolver_reaches_every_part_of_a_view() {
+    let tree = view_json(
         ui::vstack()
             .child(ui::icon(Icon::Emoji("x".into())))
             .child(ui::inline("r", "4", ui::icon(Icon::Emoji("y".into()))))
@@ -1045,15 +832,13 @@ fn map_icons_and_highlights_reach_every_part_of_a_view() {
                     )
                     .empty(ui::empty("Nothing").icon(Icon::Emoji("v".into()))),
             ),
-    ))
-    .value;
-    let mut seen = Vec::new();
-    let mapped = view.map_icons(&mut |icon| {
-        seen.push(icon);
-        Some(1_u8)
-    });
-    assert_eq!(seen.len(), 5, "{seen:?}");
-    let item = &mapped.collection().expect("kept").items()[0]
+    );
+    let mut resolve = Counting::default();
+    let resolved = validate_view_with(&tree, &Caps::HOST, &mut resolve)
+        .expect("a valid view")
+        .value;
+    assert_eq!(resolve.icons.len(), 5, "{:?}", resolve.icons);
+    let item = &resolved.collection().expect("kept").items()[0]
         .item()
         .expect("an item");
     assert_eq!(item.icon(), Some(&1));
@@ -1064,16 +849,7 @@ fn map_icons_and_highlights_reach_every_part_of_a_view() {
             label: None
         }]
     );
-
-    let doubled = mapped
-        .map_highlights(&mut |_, offsets| offsets.into_iter().map(|offset| offset + 10).collect());
-    assert_eq!(
-        doubled.collection().expect("kept").items()[0]
-            .item()
-            .expect("an item")
-            .title_highlights(),
-        [10]
-    );
+    assert_eq!(item.title_highlights(), [10]);
 }
 
 #[test]
@@ -1090,7 +866,7 @@ fn slots_of_view_stops_keep_their_order() {
 #[test]
 fn an_empty_state_fingerprint_changes_with_its_text_and_action() {
     let print_of = |list: ui::Collection<'static, Msg>| {
-        ok(&wire(list))
+        ok(list)
             .value
             .collection()
             .expect("kept")
@@ -1110,26 +886,14 @@ fn an_empty_state_fingerprint_changes_with_its_text_and_action() {
 
 #[test]
 fn a_view_nested_too_deep_names_the_path_where_it_goes_too_deep() {
-    let mut nodes: Vec<WireNode> = (0..25u32)
-        .map(|level| WireNode {
-            kind: "ts.stack".into(),
-            key: None,
-            props: Vec::new(),
-            children: if level < 24 { vec![level + 1] } else { vec![] },
-        })
-        .collect();
-    nodes[24].children = Vec::new();
-    let detail = view_of(&WireTree {
-        nodes,
-        props: Vec::new(),
-    })
-    .expect_err("25 levels are over the cap")
-    .detail;
+    let mut node: ui::Node<Msg> = ui::vstack().into();
+    for _ in 1..25 {
+        node = ui::vstack().child(node).into();
+    }
     assert_eq!(
-        detail,
+        view_refusal(node).detail,
         format!(
-            "/{}: the content nests to depth 25, counting each fallback as a level, \
-             the limit is 24",
+            "/{}: the content nests to depth 25, the limit is 24",
             ["#0"; 23].join("/")
         )
     );

@@ -9,7 +9,8 @@ a gadget built for the release is refused, or accepted on purpose in
 | Path | What it holds |
 |---|---|
 | `wit/` | a copy of `gadgets/gadget-sdk/wit/`, both packages |
-| `vocabulary.json` | a copy of `gadgets/gadget-ui-host/vocabulary.json` |
+| `vocabulary.json` | a copy of `gadgets/gadget-ui-host/vocabulary.json`, the JSON Schema of the tree's roots and the placement rules |
+| `trees/` | a copy of `gadgets/gadget-ui-host/corpus/`: hand-written trees the live host has to decode |
 | `manifest-schema.json` | a copy of `gadgets/gadget-manifest/manifest-schema.json` |
 | `manifests/` | a corpus: the manifest of every gadget and every test fixture, and `all-keys.toml` |
 | `accepted-breaks.toml` | the breaks made on purpose |
@@ -40,11 +41,12 @@ The check names a finding as `<rule> <path>`, for example
   one is not below the released one, and any change of the WIT, the
   vocabulary or the manifest schema comes with a higher `major.minor`. A
   new major is the finding `R6 major`.
-- `V1` to `V4` the vocabulary of the gadget UI may only loosen: kinds and
-  properties stay, closed sets only grow, a property added to a released
-  kind is optional, records and extensions stay, and a kind's placement
-  (where it may stand, how many, whether it needs a key, how many children)
-  never tightens.
+- `V1` to `V4` the vocabulary of the gadget UI may only loosen: types and
+  fields stay, closed sets and the kinds of a tagged enum only grow, a field
+  added to a released type is optional, a root stays an object, and a kind's
+  placement (where it may stand, how many, whether it needs a key, how many
+  children) never tightens. A copy in an older file format cannot be
+  compared and is the one finding `V1 format`.
 - `M1` to `M4` the manifest schema may only grow in ways an old manifest
   does not notice, and every manifest of the corpus still parses with the
   current parser.

@@ -17,17 +17,24 @@
 ///     destructive: false,
 /// };
 /// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(bound(
+    serialize = "C: serde::Serialize",
+    deserialize = "C: serde::Deserialize<'de>"
+))]
 #[non_exhaustive]
 pub struct Action<C> {
     /// What the launcher shows. `None` shows the slot's default label,
     /// which exists for every slot but `primary` and `secondary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// What running the action does.
     pub command: C,
     /// The action cannot be undone. On a result row or a view's stop the
     /// launcher asks the user to confirm it first, when they turned that on
     /// in Settings; a search's inline view drops the flag.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub destructive: bool,
 }
 
@@ -79,14 +86,28 @@ pub enum Slot {
 
 /// The actions of a row, one optional field per slot. A second call for
 /// the same slot replaces the first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(
+    rename_all = "kebab-case",
+    bound(
+        serialize = "C: serde::Serialize",
+        deserialize = "C: serde::Deserialize<'de>"
+    )
+)]
 #[non_exhaustive]
 pub struct Actions<C> {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<Action<C>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary: Option<Action<C>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copy: Option<Action<C>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<Action<C>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delete: Option<Action<C>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_settings: Option<Action<C>>,
 }
 
@@ -108,6 +129,39 @@ impl<C> Default for Actions<C> {
 impl<C> Actions<C> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The actions with every command turned into another by `convert`.
+    /// A command that does not convert fails the whole set, naming its
+    /// slot.
+    pub(crate) fn map_commands<D>(
+        &self,
+        convert: &mut crate::encode::Convert<'_, C, D>,
+    ) -> Result<Actions<D>, crate::encode::EncodeError> {
+        let mut mapped = Actions::new();
+        for (slot, action) in self.iter() {
+            let command = convert(&action.command)
+                .map_err(|reason| crate::encode::EncodeError { slot, reason })?;
+            let action = Action {
+                label: action.label.clone(),
+                command,
+                destructive: action.destructive,
+            };
+            match slot {
+                Slot::Primary => mapped.primary = Some(action),
+                Slot::Secondary => mapped.secondary = Some(action),
+                Slot::Copy => mapped.copy = Some(action),
+                Slot::Reveal => mapped.reveal = Some(action),
+                Slot::Delete => mapped.delete = Some(action),
+                Slot::OpenSettings => mapped.open_settings = Some(action),
+            }
+        }
+        Ok(mapped)
+    }
+
+    /// No slot is filled.
+    pub fn is_empty(&self) -> bool {
+        self.iter().next().is_none()
     }
 
     /// The Enter action. The launcher has no default label for it.

@@ -1,0 +1,56 @@
+{
+  "kind": {
+    "ts.stack": {
+      "children": [
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "normal"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "muted"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "accent"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "success"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "warning"
+            }
+          }
+        },
+        {
+          "kind": {
+            "ts.badge": {
+              "label": "b",
+              "tone": "danger"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

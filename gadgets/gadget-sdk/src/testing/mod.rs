@@ -36,7 +36,7 @@
 
 use std::path::Path;
 
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::command::{CommandError, CommandResult};
 use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
@@ -309,7 +309,7 @@ impl Fakes {
 
     /// Every catalog the gadget published, oldest first, as the host
     /// lifts it.
-    pub fn published_catalogs(&self) -> Vec<WireTree> {
+    pub fn published_catalogs(&self) -> Vec<TreeJson> {
         state::with(|s| s.published.clone())
     }
 

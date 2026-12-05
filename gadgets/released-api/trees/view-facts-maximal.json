@@ -1,0 +1,23 @@
+{
+  "kind": {
+    "ts.facts": {
+      "facts": [
+        {
+          "label": "a",
+          "value": {
+            "text": "x"
+          }
+        },
+        {
+          "label": "b",
+          "value": {
+            "time": {
+              "unix-seconds": 5,
+              "style": "date-time"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

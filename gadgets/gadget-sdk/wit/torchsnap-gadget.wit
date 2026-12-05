@@ -8,7 +8,7 @@
 /// required; the host treats every other export as optional.
 package torchsnap:gadget@0.11.0;
 
-/// The generic property list the UI model builds on.
+/// The property list the records that grow end in, and the tree.
 interface tree {
   variant value {
     text(string),
@@ -27,22 +27,13 @@ interface tree {
     value: value,
   }
 
-  /// One node of a tree. `kind` names a kind of the host's vocabulary,
-  /// `key` is its identity among its siblings, and `children` index into
-  /// the node table of the tree.
-  record node {
-    kind: string,
-    key: option<string>,
-    props: list<prop>,
-    children: list<u32>,
-  }
-
-  /// A tree as a flat table. Every node is referenced at most once, only
-  /// from a lower index, and the root is index 0.
-  record tree {
-    nodes: list<node>,
-    props: list<prop>,
-  }
+  /// A tree: the JSON text of a view, an inline, the rows of a search
+  /// response, a published catalog or a stats list. Every node, kind,
+  /// property and closed set of the JSON is declared by the
+  /// `torchsnap-gadget-ui` crate, whose types the SDK writes it with and
+  /// the host decodes it with. A tree the host cannot read is refused with
+  /// the path and the reason in the gadget's console.
+  type tree = string;
 
   /// Image bytes, sent once per session under a key.
   record image-bytes {
@@ -318,13 +309,13 @@ interface catalog {
     props: list<prop>,
   }
 
-  /// Replaces the published entries: a `ts.results` tree of `ts.item`
-  /// nodes, the gadget's whole catalog. An empty tree clears it.
+  /// Replaces the published entries: a tree `{"items": [...]}`, the
+  /// gadget's whole catalog. An empty list clears it.
   ///
-  /// The host ignores an item's `score` and highlight properties and
+  /// The host ignores a row's `score` and an item's highlights and
   /// scores each entry against the query itself. It keeps at most 512
-  /// items and cuts the rest. A tree it refuses (another root, a broken
-  /// table, over the node, text or property caps) leaves the previous
+  /// items and cuts the rest. A tree it refuses (JSON it cannot read as the
+  /// types declare, or over the node, text or list caps) leaves the previous
   /// entries in place and writes a `gadget.catalog` record; it never traps
   /// the call. A tree too large to lift within the hostcall fuel fails the
   /// call like the arguments of any other import. The entries count from
@@ -355,14 +346,14 @@ interface query {
 
   /// What `answer` returns: up to two trees.
   record query-response {
-    /// The rows, a `ts.results` tree of `ts.item` nodes. `none` means
+    /// The rows, a tree `{"items": [...]}`. `none` means
     /// the gadget takes no part in the list: the host sends no batch for
     /// it, and on a rerun the rows it sent before stay. `some` with no
     /// items is an answer of no rows, which removes the rows it sent
     /// before.
     results: option<tree>,
-    /// An inline view for the space above the results, a `ts.inline`
-    /// tree. Needs the `inline-view` permission. `none` removes the
+    /// An inline view for the space above the results, a tree
+    /// `{"inline": {...}}`. Needs the `inline-view` permission. `none` removes the
     /// gadget's inline view for the query, on a rerun too: a gadget that
     /// wants to keep it sends it again.
     inline: option<tree>,

@@ -25,7 +25,7 @@ use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
 use torchsnap_console::{Level, Log};
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::gadget_contract::GadgetEffectSink;
 use torchsnap_host_api::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
@@ -75,7 +75,7 @@ impl NativeUiTarget {
         }
     }
 
-    fn view_tree(&self, tree: &WireTree) -> TreeReply {
+    fn view_tree(&self, tree: &TreeJson) -> TreeReply {
         view_tree(&self.views, &*self.clock, &self.console, tree)
     }
 }

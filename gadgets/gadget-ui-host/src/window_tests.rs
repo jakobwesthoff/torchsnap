@@ -8,15 +8,16 @@
 
 use crate::ValidateView as _;
 use crate::model;
+use crate::test_support::{json, refusal_of_view, valid_view_of, view_json};
 use std::cell::Cell;
 
 use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidCollection};
+use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::geometry::{CollectionLayout, RowSize};
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui::{self, Accessory};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Icon, Prop, Value};
+use torchsnap_gadget_ui::wire::TreeJson;
 
 type Msg = &'static str;
 
@@ -72,7 +73,7 @@ fn a_long_list_crosses_as_one_window_of_at_most_512_items() {
     let keys = keys(10_000);
     let collection = under(ask(0, 600), list(&keys, 0));
     assert_eq!(collection.items.len(), 512);
-    assert_eq!(collection.total, 10_000);
+    assert_eq!(collection.total.unwrap_or_default(), 10_000);
     assert_eq!(collection.offset, 0);
 }
 
@@ -81,7 +82,7 @@ fn a_list_within_the_inline_budget_crosses_whole() {
     let keys = keys(300);
     let collection = alone(list(&keys, 0));
     assert_eq!(collection.items.len(), 300);
-    assert_eq!(collection.total, 300);
+    assert_eq!(collection.total.unwrap_or_default(), 300);
 
     let collection = under(ask(100, 10), list(&keys, 0));
     assert_eq!(
@@ -98,7 +99,7 @@ fn a_list_over_300_items_crosses_as_a_window() {
     let collection = alone(list(&keys, 0));
     assert_eq!(collection.items.len(), window::DEFAULT_COUNT as usize);
     assert_eq!(item_keys(&collection)[0], "k0");
-    assert_eq!(collection.total, 301);
+    assert_eq!(collection.total.unwrap_or_default(), 301);
 }
 
 #[test]
@@ -107,7 +108,7 @@ fn a_list_whose_nodes_reach_1000_crosses_as_a_window() {
     let keys300 = keys(300);
     let collection = alone(list(&keys300, 3));
     assert_eq!(collection.items.len(), 50);
-    assert_eq!(collection.total, 300);
+    assert_eq!(collection.total.unwrap_or_default(), 300);
 
     // 249 items of 4 nodes and one of 3 take 999 and go whole.
     let keys250 = keys(250);
@@ -120,7 +121,7 @@ fn a_list_whose_nodes_reach_1000_crosses_as_a_window() {
 
     // 250 items of 4 nodes take exactly 1 000, which is too many.
     let at_1000 = alone(list(&keys250, 3));
-    assert_eq!(at_1000.total, 250);
+    assert_eq!(at_1000.total.unwrap_or_default(), 250);
     assert_eq!(at_1000.items.len(), 50);
 }
 
@@ -148,7 +149,7 @@ fn the_node_budget_stops_a_window_at_or_under_1000_nodes() {
 #[test]
 fn an_empty_list_has_a_total_of_0() {
     let collection = alone(ui::list::<Msg>("Nothing"));
-    assert_eq!(collection.total, 0);
+    assert_eq!(collection.total.unwrap_or_default(), 0);
     assert!(collection.items.is_empty());
 }
 
@@ -348,7 +349,11 @@ fn the_section_table_is_whole_while_the_window_holds_one_section_s_tail() {
     }
     let collection = under(ask(1_990, 50), sectioned);
     assert_eq!(collection.offset, 1_990);
-    let firsts: Vec<usize> = collection.sections.iter().map(|s| s.first).collect();
+    let firsts: Vec<usize> = collection
+        .sections
+        .iter()
+        .map(|s| s.first as usize)
+        .collect();
     assert_eq!(firsts, (0..10).map(|n| n * 1_000).collect::<Vec<_>>());
 }
 
@@ -366,25 +371,22 @@ fn sections_after_the_4096th_join_the_last() {
     }
     let collection = alone(sectioned);
     assert_eq!(collection.sections.len(), 4_096);
-    assert_eq!(collection.total, 4_100);
+    assert_eq!(collection.total.unwrap_or_default(), 4_100);
 }
 
 // --- the wire and the validator -------------------------------------------------
 
-fn prop<'a>(node: &'a WireNode, name: &str) -> Option<&'a Value> {
-    node.props
-        .iter()
-        .find(|prop| prop.name == name)
-        .map(|prop| &prop.value)
+/// The tree as JSON values, for asserting what the SDK writes.
+fn parsed(tree: &TreeJson) -> serde_json::Value {
+    serde_json::from_str(tree.as_str()).expect("the SDK writes JSON")
 }
 
-fn encode(node: ui::Node<Msg>) -> WireTree {
-    node.encode_with(|message| Ok(message.to_string()))
-        .expect("encodes")
+fn encode(node: ui::Node<Msg>) -> TreeJson {
+    view_json(node)
 }
 
-fn valid(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
-    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
+fn valid(tree: &TreeJson) -> model::Checked<model::ValidView<Icon>> {
+    valid_view_of(tree)
 }
 
 fn collection(view: &model::ValidView<Icon>) -> &ValidCollection<Icon> {
@@ -400,17 +402,18 @@ fn a_window_writes_its_total_offset_and_indices() {
         ..ask(5_000, 24)
     };
     let node = window::scope(request, || list(&keys, 0).initial("k4").into());
-    let wire = encode(node);
-    let root = &wire.nodes[0];
-    assert_eq!(prop(root, "total"), Some(&Value::Int(10_000)));
-    assert_eq!(prop(root, "offset"), Some(&Value::Int(5_008)));
-    assert_eq!(prop(root, "selected-index"), Some(&Value::Int(5_010)));
-    assert_eq!(prop(root, "select-index"), Some(&Value::Int(5_020)));
-    assert_eq!(prop(root, "initial-index"), Some(&Value::Int(4)));
-    assert_eq!(prop(root, "initial"), None);
-    assert_eq!(root.children.len(), 24);
+    let tree = encode(node);
+    let written = parsed(&tree);
+    let root = &written["kind"]["ts.collection"];
+    assert_eq!(root["total"], 10_000);
+    assert_eq!(root["offset"], 5_008);
+    assert_eq!(root["selected-index"], 5_010);
+    assert_eq!(root["select-index"], 5_020);
+    assert_eq!(root["initial-index"], 4);
+    assert!(root.get("initial").is_none());
+    assert_eq!(root["items"].as_array().expect("items").len(), 24);
 
-    let checked = valid(&wire);
+    let checked = valid(&tree);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
     let collection = collection(&checked.value);
     assert_eq!(collection.total(), 10_000);
@@ -423,14 +426,18 @@ fn a_window_writes_its_total_offset_and_indices() {
 }
 
 #[test]
-fn a_whole_list_writes_its_total_and_no_offset() {
+fn a_whole_list_writes_its_total_and_an_offset_of_zero() {
     let keys = keys(3);
-    let wire = encode(list(&keys, 0).into());
-    let root = &wire.nodes[0];
-    assert_eq!(prop(root, "total"), Some(&Value::Int(3)));
-    assert_eq!(prop(root, "offset"), None);
-    assert_eq!(prop(root, "row-size"), None, "single rows are the default");
-    let checked = valid(&wire);
+    let tree = encode(list(&keys, 0).into());
+    let written = parsed(&tree);
+    let root = &written["kind"]["ts.collection"];
+    assert_eq!(root["total"], 3);
+    assert_eq!(root["offset"], 0);
+    assert_eq!(
+        root["layout"],
+        serde_json::json!({"rows": {"size": "single"}})
+    );
+    let checked = valid(&tree);
     assert!(collection(&checked.value).is_whole());
 }
 
@@ -442,68 +449,45 @@ fn rows_writes_the_row_size_class() {
         collection_of(node.clone()).layout,
         CollectionLayout::Rows(RowSize::Triple)
     );
-    let wire = encode(node);
+    let tree = encode(node);
     assert_eq!(
-        prop(&wire.nodes[0], "row-size"),
-        Some(&Value::Text("triple".into()))
+        parsed(&tree)["kind"]["ts.collection"]["layout"],
+        serde_json::json!({"rows": {"size": "triple"}})
     );
     assert_eq!(
-        collection(&valid(&wire).value).layout(),
+        collection(&valid(&tree).value).layout(),
         CollectionLayout::Rows(RowSize::Triple)
     );
 }
 
-fn t(name: &str, value: &str) -> Prop {
-    Prop::new(name, Value::Text(value.into()))
+/// A collection written by hand: `fields` are further members of the
+/// collection object, such as `"total":10`, and each key is an item.
+fn by_hand(fields: &str, keys: &[&str]) -> TreeJson {
+    let items: Vec<String> = keys
+        .iter()
+        .map(|key| format!(r#"{{"key":"{key}","title":"{key}"}}"#))
+        .collect();
+    let comma = if fields.is_empty() { "" } else { "," };
+    json(format!(
+        r#"{{"kind":{{"ts.collection":{{"label":"L","layout":{{"rows":{{}}}},"items":[{}]{comma}{fields}}}}}}}"#,
+        items.join(",")
+    ))
 }
 
-fn i(name: &str, value: i64) -> Prop {
-    Prop::new(name, Value::Int(value))
-}
-
-/// A collection written by hand with `props` and one item per key.
-fn by_hand(props: Vec<Prop>, keys: &[&str]) -> WireTree {
-    let mut all = vec![t("label", "L")];
-    all.extend(props);
-    let mut nodes = vec![WireNode {
-        kind: "ts.collection".into(),
-        key: None,
-        props: all,
-        children: (1..=keys.len() as u32).collect(),
-    }];
-    for key in keys {
-        nodes.push(WireNode {
-            kind: "ts.item".into(),
-            key: Some((*key).into()),
-            props: vec![t("title", key)],
-            children: Vec::new(),
-        });
-    }
-    WireTree {
-        nodes,
-        props: Vec::new(),
-    }
-}
-
-fn refusal(wire: &WireTree) -> RefusalKind {
-    match model::validate_view(wire, &Caps::HOST) {
-        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
-        Err(refusal) => refusal.kind,
-    }
+fn refusal(tree: &TreeJson) -> RefusalKind {
+    refusal_of_view(tree).kind
 }
 
 #[test]
 fn a_window_that_does_not_fit_its_total_refuses_the_tree() {
     let cases = [
-        ("past the total", vec![i("total", 10), i("offset", 9)]),
-        ("an offset without a total", vec![i("offset", 1)]),
-        ("a negative total", vec![i("total", -1)]),
-        ("a negative offset", vec![i("total", 10), i("offset", -1)]),
-        ("fewer items than sent", vec![i("total", 1)]),
+        ("past the total", r#""total":10,"offset":9"#),
+        ("an offset without a total", r#""offset":1"#),
+        ("fewer items than sent", r#""total":1"#),
     ];
-    for (case, props) in cases {
+    for (case, fields) in cases {
         assert_eq!(
-            refusal(&by_hand(props, &["a", "b"])),
+            refusal(&by_hand(fields, &["a", "b"])),
             RefusalKind::Window,
             "{case}"
         );
@@ -511,9 +495,29 @@ fn a_window_that_does_not_fit_its_total_refuses_the_tree() {
 }
 
 #[test]
+fn a_window_the_types_cannot_hold_refuses_with_the_field_named() {
+    let cases = [
+        ("a negative total", r#""total":-1"#, "total"),
+        ("a negative offset", r#""total":10,"offset":-1"#, "offset"),
+        ("a total past u32", r#""total":4294967296"#, "total"),
+    ];
+    for (case, fields, name) in cases {
+        let refusal = refusal_of_view(&by_hand(fields, &["a", "b"]));
+        assert_eq!(refusal.kind, RefusalKind::Decode, "{case}");
+        assert!(
+            refusal
+                .detail
+                .starts_with(&format!("view.kind.ts.collection.{name}: ")),
+            "{case}: {}",
+            refusal.detail
+        );
+    }
+}
+
+#[test]
 fn an_index_past_the_total_is_dropped() {
     for name in ["selected-index", "select-index", "initial-index"] {
-        let checked = valid(&by_hand(vec![i("total", 5), i(name, 5)], &["a"]));
+        let checked = valid(&by_hand(&format!(r#""total":5,"{name}":5"#), &["a"]));
         let collection = collection(&checked.value);
         assert_eq!(collection.selected_index(), None, "{name}");
         assert_eq!(collection.select_index(), None, "{name}");
@@ -526,12 +530,8 @@ fn an_index_past_the_total_is_dropped() {
 #[test]
 fn a_window_s_sections_count_over_the_whole_list() {
     let checked = valid(&by_hand(
-        vec![
-            i("total", 100),
-            i("offset", 40),
-            Prop::new("section-titles", Value::Texts(vec!["A".into(), "B".into()])),
-            Prop::new("section-firsts", Value::Ints(vec![0, 50])),
-        ],
+        r#""total":100,"offset":40,
+           "sections":[{"title":"A","first":0},{"title":"B","first":50}]"#,
         &["x", "y"],
     ));
     let runs: Vec<_> = collection(&checked.value)
@@ -544,11 +544,7 @@ fn a_window_s_sections_count_over_the_whole_list() {
 
     assert_eq!(
         refusal(&by_hand(
-            vec![
-                i("total", 100),
-                Prop::new("section-titles", Value::Texts(vec!["A".into()])),
-                Prop::new("section-firsts", Value::Ints(vec![101])),
-            ],
+            r#""total":100,"sections":[{"title":"A","first":101}]"#,
             &["x"],
         )),
         RefusalKind::SectionTable
@@ -559,7 +555,7 @@ fn a_window_s_sections_count_over_the_whole_list() {
 fn a_window_keeps_its_total_when_items_past_512_are_cut() {
     let keys = keys(600);
     let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-    let checked = valid(&by_hand(vec![i("total", 1_000)], &refs));
+    let checked = valid(&by_hand(r#""total":1000"#, &refs));
     let collection = collection(&checked.value);
     assert_eq!(collection.items().len(), 512);
     assert_eq!(collection.total(), 1_000);
@@ -618,14 +614,12 @@ fn validate_view_with_warns_when_the_rest_of_the_tree_crowds_the_window() {
 #[test]
 fn item_nodes_count_items_with_their_accessories() {
     let keys = keys(4);
-    let wire = encode(
-        ui::vstack()
-            .child(ui::text("above"))
-            .child(list(&keys, 2))
-            .into(),
-    );
-    assert_eq!(wire.item_nodes(), 12);
-    assert_eq!(encode(ui::text("x").into()).item_nodes(), 0);
+    let node: ui::Node<Msg> = ui::vstack()
+        .child(ui::text("above"))
+        .child(list(&keys, 2))
+        .into();
+    assert_eq!(node.item_wire_nodes(), 12);
+    assert_eq!(ui::Node::<Msg>::from(ui::text("x")).item_wire_nodes(), 0);
 }
 
 #[test]
@@ -641,7 +635,11 @@ fn a_whole_list_also_keeps_at_most_4096_sections() {
         );
     }
     let collection = alone(sectioned.items(&one, |key| key.as_str(), |key| item(key, 0)));
-    assert_eq!(collection.total, 1, "the list goes whole");
+    assert_eq!(
+        collection.total.unwrap_or_default(),
+        1,
+        "the list goes whole"
+    );
     assert_eq!(collection.sections.len(), 4_096);
 }
 
@@ -718,19 +716,21 @@ fn a_long_list_converted_outside_a_scope_is_marked() {
     assert!(!window::built_outside_scope(&scoped));
 }
 
+/// `count` sections, each starting one item further, over a list of two
+/// items that claims `total` of them.
+fn many_sections(count: usize) -> TreeJson {
+    let sections: Vec<String> = (0..count)
+        .map(|n| format!(r#"{{"title":"S{n}","first":{n}}}"#))
+        .collect();
+    by_hand(
+        &format!(r#""total":20000,"sections":[{}]"#, sections.join(",")),
+        &["x", "y"],
+    )
+}
+
 #[test]
 fn sections_past_the_4096th_join_the_last_one() {
-    let sections = 5_000_usize;
-    let titles: Vec<String> = (0..sections).map(|n| format!("S{n}")).collect();
-    let firsts: Vec<i64> = (0..sections as i64).collect();
-    let checked = valid(&by_hand(
-        vec![
-            i("total", 10_000),
-            Prop::new("section-titles", Value::Texts(titles)),
-            Prop::new("section-firsts", Value::Ints(firsts)),
-        ],
-        &["x", "y"],
-    ));
+    let checked = valid(&many_sections(5_000));
 
     let runs = collection(&checked.value).sections();
     assert_eq!(runs.len(), Caps::HOST.sections());
@@ -738,25 +738,18 @@ fn sections_past_the_4096th_join_the_last_one() {
     assert_eq!(last.title(), Some("S4095"));
     assert_eq!(
         last.items(),
-        4_095..10_000,
+        4_095..20_000,
         "the later sections' items join it"
     );
     let kinds: Vec<_> = checked.diagnostics.iter().map(|d| d.kind).collect();
     assert_eq!(kinds, [DiagnosticKind::SectionsMerged]);
+}
 
-    // The whole tree's list elements still bound the table.
-    let sections = 9_000_usize;
-    let titles: Vec<String> = (0..sections).map(|n| format!("S{n}")).collect();
-    let firsts: Vec<i64> = (0..sections as i64).collect();
+#[test]
+fn the_sections_of_a_whole_tree_are_capped_at_16384_list_elements() {
+    valid(&many_sections(16_384));
     assert_eq!(
-        refusal(&by_hand(
-            vec![
-                i("total", 10_000),
-                Prop::new("section-titles", Value::Texts(titles)),
-                Prop::new("section-firsts", Value::Ints(firsts)),
-            ],
-            &["x", "y"],
-        )),
+        refusal(&many_sections(16_385)),
         RefusalKind::TooManyListElements
     );
 }
@@ -775,14 +768,19 @@ fn the_sdk_sends_at_most_the_sections_the_host_keeps() {
 }
 
 #[test]
-fn a_negative_or_oversized_index_is_dropped() {
+fn an_index_the_type_cannot_hold_refuses_with_the_field_named() {
     for name in ["selected-index", "select-index", "initial-index"] {
         for raw in [-1, i64::MIN, i64::from(u32::MAX) + 1] {
-            let checked = valid(&by_hand(vec![i("total", 5), i(name, raw)], &["a"]));
-            let collection = collection(&checked.value);
-            assert_eq!(collection.selected_index(), None, "{name} {raw}");
-            assert_eq!(collection.select_index(), None, "{name} {raw}");
-            assert_eq!(collection.initial_index(), None, "{name} {raw}");
+            let refusal =
+                refusal_of_view(&by_hand(&format!(r#""total":5,"{name}":{raw}"#), &["a"]));
+            assert_eq!(refusal.kind, RefusalKind::Decode, "{name} {raw}");
+            assert!(
+                refusal
+                    .detail
+                    .starts_with(&format!("view.kind.ts.collection.{name}: ")),
+                "{name} {raw}: {}",
+                refusal.detail
+            );
         }
     }
 }

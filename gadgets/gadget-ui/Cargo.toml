@@ -7,6 +7,10 @@ publish = false
 description = "The model of gadget UI: commands, effects, result rows and the text cleaning every gadget string passes"
 
 [features]
+# Derives the JSON Schema of the tree, which the host crate writes into the
+# contract file. Only the host crate's tests and `just api-snapshot` turn it on.
+schema = ["dep:schemars"]
+
 # The futures of `Cmd::task` and `Cmd::run` must be `Send`. Only the host's
 # crates turn it on, for the tasks of native views; a WASM component runs
 # its tasks on one thread.
@@ -17,4 +21,5 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
+schemars = { version = "=1.2.3", optional = true }
 nucleo-matcher = "0.3.1"

@@ -267,25 +267,36 @@ fn enter_on_a_comparison_copies_it_and_records_it_as_a_boolean() {
 
 #[test]
 fn the_inline_view_is_the_value_over_its_expression() {
-    let command =
-        r#""{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}""#;
-    let open = r#""{\"OpenCalculator\":\"2+2\"}""#;
-    let expected = [
-        format!(
-            "ts.inline #result title=\"4\" score=1000 \
-                 action.primary.label=\"Copy to Clipboard\" \
-                 action.primary.command={command} \
-                 action.secondary.label=\"Open in Calculator\" \
-                 action.secondary.command={open} action.copy.command={command}"
-        ),
-        r#"  ts.stack axis="vertical" gap="medium" align="start""#.to_owned(),
-        r#"    ts.text text="4" style="display" tone="normal""#.to_owned(),
-        r#"    ts.text text="2+2" style="caption" tone="muted""#.to_owned(),
-    ];
+    let copy = r#"{"Copy":{"expression":"2+2","result":"4","result_type":"number"}}"#;
+    let open = r#"{"OpenCalculator":"2+2"}"#;
+    let expected = serde_json::json!({
+        "score": 1000,
+        "inline": {
+            "key": "result",
+            "title": "4",
+            "actions": {
+                "primary": {"label": "Copy to Clipboard", "command": copy},
+                "secondary": {"label": "Open in Calculator", "command": open},
+                "copy": {"command": copy}
+            },
+            "content": {"kind": {"ts.stack": {
+                "axis": "vertical",
+                "gap": "medium",
+                "align": "start",
+                "children": [
+                    {"kind": {"ts.text": {"text": "4", "style": "display", "tone": "normal"}}},
+                    {"kind": {"ts.text": {"text": "2+2", "style": "caption", "tone": "muted"}}}
+                ]
+            }}}
+        }
+    });
     let gadget = started();
     let (response, _) = testing::query(&gadget, "2+2");
     let inline = response.inline.as_ref().expect("an inline view");
-    assert_eq!(testing::dump(inline), expected.join("\n") + "\n");
+    assert_eq!(
+        testing::dump(inline),
+        serde_json::to_string_pretty(&expected).expect("a JSON value writes") + "\n"
+    );
 }
 
 #[test]

@@ -1,0 +1,20 @@
+{
+  "kind": {
+    "ts.split": {
+      "first": {
+        "kind": {
+          "ts.text": {
+            "text": "x"
+          }
+        }
+      },
+      "second": {
+        "kind": {
+          "ts.text": {
+            "text": "x"
+          }
+        }
+      }
+    }
+  }
+}

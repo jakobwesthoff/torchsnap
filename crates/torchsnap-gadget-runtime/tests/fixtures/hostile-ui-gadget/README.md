@@ -10,8 +10,7 @@ Its view `hx` shows the tree its argument names when it opens:
 
 | Argument | Tree |
 |---|---|
-| `cycle` | a stack that is its own descendant |
-| `two-parents` | one node under two parents |
+| `deep` | a stack of 200 nested stacks, past the parser's depth limit |
 | `bidi` | text with bidirectional controls, a zero-width space and a tag character |
 | `dup-keys` | two items with one key |
 | `nodes:<n>` | `n` nodes: a stack of stacks of text |

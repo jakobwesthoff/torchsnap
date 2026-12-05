@@ -90,14 +90,21 @@ pub(super) fn checked_trees<M: Serialize>(
     Ok(CheckedTrees { rows, inline })
 }
 
-/// The inline view as indented text, as the host receives it: one line
-/// per node with its properties, the actions' messages as the JSON the
-/// SDK sends. For snapshot tests of a gadget's view.
+/// The inline view as the JSON the host receives, indented: every node
+/// with its properties, the actions' messages as the JSON the SDK sends.
+/// For snapshot tests of a gadget's view.
 pub fn dump<M: Serialize>(inline: &ui::ScoredInline<M>) -> String {
     match inline.encode_with(|message| data::encode(message)) {
-        Ok(tree) => model::dump(&tree),
+        Ok(tree) => pretty(&tree),
         Err(error) => format!("<not encodable: {error}>"),
     }
+}
+
+/// The JSON of a tree, indented.
+fn pretty(tree: &torchsnap_gadget_ui::wire::TreeJson) -> String {
+    let value: serde_json::Value =
+        serde_json::from_str(tree.as_str()).expect("the SDK writes valid JSON");
+    serde_json::to_string_pretty(&value).expect("a JSON value writes") + "\n"
 }
 
 /// Every text of `content`, depth first, as the validator passed it: what

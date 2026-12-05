@@ -20,14 +20,14 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 
 | Concept | WIT (guest-visible) | Host Rust |
 |---|---|---|
-| Tree | `tree.tree`, `tree.node` | `WireTree`, `WireNode` (`torchsnap-gadget-ui`, `wire.rs`) |
-| Property list | `tree.prop`, `tree.value` | `Prop`, `Value` (`torchsnap-gadget-ui`) |
+| Tree | `tree.tree`, a `string` of JSON | `TreeJson` (`torchsnap-gadget-ui`, `wire.rs`) |
+| Property list of a record that grows | `tree.prop`, `tree.value` | `Prop`, `Value` (`torchsnap-gadget-ui`) |
 | Answer to a query | `query.query-response` | `Option<GadgetResponse>` |
-| Rows of a query answer | a `ts.results` tree of `ts.item` nodes in `query-response.results` | `ScoredEntry` |
-| Inline view | a `ts.inline` tree in `query-response.inline` | `InlineOffer`, `InlineAnswer` |
-| Catalog | a `ts.results` tree passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
-| Action, action slots | the `action.<slot>.label` and `action.<slot>.command` properties of `ts.item` and `ts.inline` | `Action<C>`, `EntryActions<C>`, `Slot` |
-| Icon | the `icon-kind` and `icon` properties | `EntryIcon` |
+| Rows of a query answer | a tree `{"items": [...]}` in `query-response.results` | `ScoredEntry` |
+| Inline view | a tree `{"inline": {...}}` in `query-response.inline` | `InlineOffer`, `InlineAnswer` |
+| Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`wasm/published_catalog.rs`) |
+| Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` |
+| Icon | the `icon` object, such as `{"hero-icon": "bolt"}` | `EntryIcon` |
 | Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`wasm/timer_set.rs`) |
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`wasm/runtime/lane.rs`) |
@@ -37,75 +37,79 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 ## Trees (`tree` interface)
 
 Rows, a catalog, an inline view and the rows of a stats item cross the
-boundary as trees (ADR 0114, ADR 0120). A tree is a flat table:
+boundary as trees (ADR 0114, ADR 0120). In WIT a tree is `type tree = string`:
+the JSON text of the tree (ADR 0136). A node is an object with an optional
+`key` (its identity among its siblings) and a `kind` object that holds one
+entry, the kind's name and its fields:
 
-```wit
-record node {
-  kind: string,            // a kind of the host's vocabulary, such as "ts.item"
-  key: option<string>,     // identity among its siblings
-  props: list<prop>,
-  children: list<u32>,     // indexes into the node table
-}
-
-record tree {
-  nodes: list<node>,       // each node referenced at most once, only from a lower index; the root is index 0
-  props: list<prop>,
-}
+```json
+{"key": "row-1", "kind": {"ts.badge": {"label": "new", "tone": "accent"}}}
 ```
 
-A `prop` is a `name` and a `value` (`text`, `int`, `float`, `flag`,
-`nodes`, `texts`, `ints`, `floats`, `data`). The kinds and properties
-the host knows are listed in `gadgets/gadget-ui-host/vocabulary.json`, at
-level 1, and `gadgets/gadget-ui-host/vocabulary-levels.md` shows each kind
-with where it may stand; a test keeps the file equal to `vocabulary.rs`.
-The model crate's validator checks every tree a gadget sends with one set
-of limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule
+Every kind is an object, `ts.divider` and `ts.spacer` as `{}`, and so is
+every root, so a field can be added later without breaking a gadget built
+before it. Children nest in the fields of their container (`children`,
+`first`, `second`, `child`, `content`, `items`). A field the host does not
+know is ignored. The SDK writes the text; a gadget in another language writes
+it by the schema in `gadgets/gadget-ui-host/vocabulary.json`, which is generated
+from the Rust types.
+
+The host decodes strictly (ADR 0136). Text that is not JSON, a wrong type, a
+number outside the width of its field, a missing required field, a value
+outside a closed set and an unknown kind refuse the tree, and the gadget's
+console shows the root, the path and the reason, such as
+`view.kind.ts.badge.tone: unknown variant`. Before it parses, the host refuses
+text over 16 MiB (`Caps::json_bytes`) and text with more objects or list
+elements than the node and list limits allow, and the parser refuses nesting
+past 127 levels. The model crate's validator then checks every tree with one
+set of limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule
 refuses the tree, a broken data rule is repaired and reported as a
 diagnostic.
 
-### `ts.item`
+### Rows
 
-A row of a search answer or an entry of a catalog. The root of the tree
-is a `ts.results` node without properties, and its children are the
-`ts.item` nodes; the key of an item is its id.
+A row of a search answer or an entry of a catalog is an `item` inside a
+tree whose root is `{"items": [...]}`. `items` is required. Each element is
+`{"item": {...}, "score": 900}`, where `score` is optional, a `u32`, and ignored
+in a catalog, where the host scores each entry. The key of an item is its id.
 
-| Property | Type | |
+| Field of `item` | Type | |
 |---|---|---|
-| `title` | text | required |
-| `subtitle` | text | |
-| `score` | int | ignored in a catalog, where the host scores each entry |
-| `title-highlights`, `subtitle-highlights` | ints | UTF-16 code unit offsets the launcher draws in bold; ignored in a catalog |
-| `keywords` | texts | matched after the title in a catalog |
-| `icon-kind`, `icon` | text | see [Icons](#icons) |
-| `action.<slot>.label`, `action.<slot>.command` | text | one pair per filled slot, see [Actions](#actions) |
+| `key` | string | required |
+| `title` | string | |
+| `subtitle` | string | |
+| `title-highlights`, `subtitle-highlights` | list of `u32` | UTF-16 code unit offsets the launcher draws in bold; ignored in a catalog |
+| `keywords` | list of strings | matched after the title in a catalog |
+| `icon` | object | see [Icons](#icons) |
+| `actions` | object | one object per filled slot, see [Actions](#actions) |
 
 A results tree holds at most 512 items; the rest are cut. The host
 converts a valid item of a search answer into a `ScoredEntry` and one of
 a catalog into a `CatalogEntry`
 (`crates/torchsnap-host-api/src/commands/types.rs`).
 
-### `ts.inline`
+### Inline views
 
-The root of an inline view, with a key of 1 to 128 bytes. Its
-properties are `title` (required), `score` (0 to 1 000) and the action
-pairs of `ts.item`; its one child is the content, built from the display
-kinds `ts.stack`, `ts.divider`, `ts.spacer`, `ts.text`, `ts.icon`,
-`ts.badge`, `ts.facts`, `ts.progress`, `ts.time`, `ts.code`,
-`ts.markdown` and `ts.image`. A content node with an action property
-refuses the view, and so do `ts.collection`, `ts.empty`, `ts.status`,
-`ts.detail`, `ts.split`, `ts.scroll`, `ts.group`, `ts.item`,
-`ts.results` and a nested `ts.inline`. Content
+The root of an inline view is `{"inline": {...}, "score": 0}`, where `score`
+is a `u32` that defaults to 0 and is clamped to 1 000. The `inline` object has
+a `key` of 1 to 128 bytes, a `title`, `actions` as an item has and a
+`content`, built from the display kinds `ts.stack`, `ts.divider`,
+`ts.spacer`, `ts.text`, `ts.icon`, `ts.badge`, `ts.facts`, `ts.progress`,
+`ts.time`, `ts.code`, `ts.markdown` and `ts.image`. The content types hold no
+command, so an action inside the content refuses the view. `ts.collection`,
+`ts.empty`, `ts.status`, `ts.detail`, `ts.split`, `ts.scroll`, `ts.group` and
+a nested `ts.inline` refuse it too. Content
 estimated taller than 140 points is clipped, and the validator reports
 it. The host converts a valid view into an `InlineOffer` with the gadget id, key,
 title, score, actions and the validated content.
 
 ### Icons
 
-`icon-kind` is one of `hero-icon` (a Heroicons name), `data-url` (an
-inline image), `asset-icon` (a path relative to the gadget root, or a
-favicon reference the website-metadata service returned), `emoji` (one
-emoji drawn as text) and `app-icon` (a platform application identifier,
-such as a macOS bundle id); `icon` is its value. The SDK's `Icon` has
+An `icon` is an object with one entry: `hero-icon` (a Heroicons name),
+`data-url` (an inline image), `asset-icon` (a path relative to the gadget
+root, or a favicon reference the website-metadata service returned), `emoji`
+(one emoji drawn as text) or `app-icon` (a platform application identifier,
+such as a macOS bundle id), with the value as a string. The SDK's `Icon` has
 the same five cases, and the host maps them to `EntryIcon`. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
@@ -118,11 +122,12 @@ missing (`resolve_entry_icon` in `crates/torchsnap-gadget-runtime/src/bindings.r
 
 ### Actions
 
-Each filled slot of an item or an inline view is a pair of properties:
-`action.<slot>.command` and an optional `action.<slot>.label`, where
-`<slot>` is `primary` (Enter, or a click on the entry), `secondary`
+The `actions` object of an item or an inline view holds one object per filled
+slot, `{"command": ..., "label": ..., "destructive": ...}`, where `command` is
+required, and the slot is `primary` (Enter, or a click on the entry), `secondary`
 (Cmd+Enter), `copy` (Cmd+C), `reveal` (Cmd+Shift+R), `delete`
-(Cmd+Backspace) or `open-settings` (Cmd+,). A command is at most 4 KiB.
+(Cmd+Backspace) or `open-settings` (Cmd+,). A command is a string of at most
+4 KiB.
 
 `command` is a gadget-defined value that says what running the
 action does. The host stores it with the entry, never inspects it,
@@ -154,8 +159,7 @@ slot order, without the command.
 ## Catalog mode
 
 A WASM gadget publishes its catalog with the imported, ungated
-`catalog.publish(entries: tree)`: a `ts.results` tree of `ts.item`
-nodes, the whole list, which replaces the one published before; an
+`catalog.publish(entries: tree)`: a tree `{"items": [...]}`, the whole list, which replaces the one published before; an
 empty tree clears it (ADR 0121). The host validates the tree like the
 rows of a search answer, keeps the entries per instance in a
 `PublishedCatalog` and drops them when the gadget stops. A refused tree
@@ -193,8 +197,8 @@ record query-info {
 }
 
 record query-response {
-  results: option<tree>,   // a ts.results tree of ts.item nodes
-  inline: option<tree>,    // a ts.inline tree; needs the inline-view permission
+  results: option<tree>,   // a tree {"items": [...]}
+  inline: option<tree>,    // a tree {"inline": {...}}; needs the inline-view permission
   wake-gadget: bool,       // call gadget-events.update again
   props: list<prop>,
 }
@@ -435,19 +439,19 @@ The validator checks a view's tree with `validate_view` against
 `ts.inline`, display nodes between, at most one `ts.collection`, display
 nodes after, at most one `ts.status` and, last, an optional `ts.split`.
 
-| Kind | Properties and children |
+| Kind | Fields |
 |---|---|
-| `ts.collection` | `label` (required), `layout` (`rows` or `grid`), `row-size` (`single`, `double`, `triple`), `cell-size` (`small`, `medium`, `large`), `aspect` (`square`, `landscape`, `portrait`), `initial`, `filter` (`gadget` or `matcher`), `loading`, `empty` (a `ts.empty`), `section-titles`, `section-firsts`, `total`, `offset`, `selected-index`, `select-index`, `initial-index`, `matcher-applied`, `no-matches`. Its children are `ts.item` nodes. |
-| `ts.item` in a collection | The properties of a result row, and `accessories` (at most three nodes) and `cell` (a grid's cell content, which a list's row ignores). |
-| `ts.empty` | `title` (required), `description`, `icon-kind`, `icon`, and in a collection's `empty` the `action.primary` pair. |
+| `ts.collection` | `label`, `layout` (`{"rows": {"size": "single"}}`, sizes `single`, `double`, `triple`, or `{"grid": {"size": "small", "aspect": "square"}}`, sizes `small`, `medium`, `large`, aspects `square`, `landscape`, `portrait`; both fields of a grid are required), `items`, `initial`, `matcher` (`true` when the host filters with the matcher), `loading`, `empty` (a `ts.empty` object), `empty-action`, `sections` (a list of `{"title": ..., "first": ...}`), `total`, `offset`, `selected-index`, `select-index`, `initial-index`, `matcher-applied`, `no-matches`. |
+| item in `items` | The fields of a result row, and `accessories` (at most three; `{"text": ...}`, `{"time": ...}`, `{"badge": ...}` or `{"icon": ...}`) and `cell` (a grid's cell content, a node, which a list's row ignores). |
+| `ts.empty` | `title`, `description`, `icon`. |
 | `ts.status` | `text` (required), one caption line. |
-| `ts.split` | `share` (`third`, `two-fifths`, `half`) and two children: the first pane, which holds the collection when the view has one, and the second, a `ts.detail` or display content. |
-| `ts.detail` | `for`, the key of the item it shows, and one content child. |
-| `ts.scroll` | One child; it needs a key. |
-| `ts.group` | `title` (required) and display-node children. |
+| `ts.split` | `first` and `second` (required nodes) and `share` (`third`, `two-fifths`, `half`). The first pane holds the collection when the view has one, and the second is a `ts.detail` or display content. |
+| `ts.detail` | `for`, the key of the item it shows, and `content`. |
+| `ts.scroll` | `child` (required); the node needs a key. |
+| `ts.group` | `title` (required) and `children`. |
 | `ts.code` | `text` (required) and `wrap`. |
 | `ts.markdown` | `source` (required). |
-| `ts.image` | `source-kind` (`asset` or `key`) and `source` (both required), `alt`, `decorative` and `fit` (`contain` or `cover`). |
+| `ts.image` | `source` (`{"asset": path}` or `{"key": key}`, required), `alt` (`{"text": ...}` or `"decorative"`, required) and `fit` (`contain` or `cover`). |
 
 `ts.icon` has an optional `label`, which a screen reader speaks. An icon
 without one is skipped.
@@ -458,9 +462,9 @@ How a collection travels:
   index of the first item the tree carries. An offset without a total,
   or items from the offset on that do not fit the total, refuses the
   tree. A list sent whole has neither.
-- `section-titles` and `section-firsts` name the same sections, with the
-  index of each section's first item in the whole list. The table always
-  goes whole. A table that does not fit the items refuses the tree. A
+- `sections` names the sections, each with the index (`first`) of its first
+  item in the whole list. The list always goes whole. A list that does not
+  fit the items refuses the tree. A
   section that holds no item is dropped, and sections past the 4 096th
   join the last one.
 - `selected-index` answers the host's selected key, `select-index` the key
@@ -475,10 +479,10 @@ How a collection travels:
   host draws a placeholder title. In a result list's tree both are
   dropped.
 
-An image names its pixels by `source-kind`: `asset` is a path inside the
+An image names its pixels by `source`: `asset` is a path inside the
 gadget's package, `key` names bytes the session sent in a `view-update`'s
 `images`. A tree names at most 256 image sources, and the rest show the
-host's placeholder. An image needs `alt` or `decorative`, or the tree is
+host's placeholder. An image needs an `alt` that is a text or `"decorative"`, or the tree is
 refused. The host keeps the bytes of every key the trees from the shown
 one to the newest name, 8 MiB per image and 32 MiB per session.
 
@@ -638,5 +642,5 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
   char indices (`utf16_to_char_indices`).
 - Type sync: the host Rust structs of rows, entries and inline views
   are built from the validated trees by hand (`wasm/ui_tree.rs`,
-  `wasm/published_catalog.rs`); `vocabulary.json` and `vocabulary.rs`
-  are kept equal by a test.
+  `wasm/published_catalog.rs`); a test keeps `vocabulary.json` equal to
+  the schema of the Rust types.

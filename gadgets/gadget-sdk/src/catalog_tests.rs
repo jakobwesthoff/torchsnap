@@ -9,8 +9,8 @@ use crate::test_support::without_views;
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
-use torchsnap_gadget_ui::wire::WireTree;
-use torchsnap_gadget_ui::{Cmd, Icon, Value, ui};
+use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_gadget_ui::{Cmd, Icon, ui};
 use torchsnap_gadget_ui_host::model::DiagnosticKind;
 
 use crate::exports::torchsnap::gadget::gadget_events::GadgetEvent as Wit;
@@ -203,15 +203,33 @@ impl Gadget for Bare {
 
 // ---- helpers ------------------------------------------------
 
-fn published() -> Vec<WireTree> {
+fn published() -> Vec<TreeJson> {
     Fakes::current().published_catalogs()
 }
 
+/// The JSON of a published tree, parsed for comparing.
+fn written(tree: &TreeJson) -> serde_json::Value {
+    serde_json::from_str(tree.as_str()).expect("the SDK writes JSON")
+}
+
+/// The entries of a published tree.
+fn entries(tree: &TreeJson) -> Vec<serde_json::Value> {
+    written(tree)["items"]
+        .as_array()
+        .expect("a catalog lists its items")
+        .clone()
+}
+
 /// The keys of the items of a published tree.
-fn keys(tree: &WireTree) -> Vec<String> {
-    tree.nodes[1..]
+fn keys(tree: &TreeJson) -> Vec<String> {
+    entries(tree)
         .iter()
-        .map(|node| node.key.clone().expect("an item has a key"))
+        .map(|entry| {
+            entry["item"]["key"]
+                .as_str()
+                .expect("an item has a key")
+                .to_owned()
+        })
         .collect()
 }
 
@@ -282,8 +300,7 @@ fn a_catalog_that_becomes_empty_publishes_the_empty_tree() {
     let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Clear));
     assert_eq!(testing::published(&gadget), 2);
     let empty = published().pop().expect("published");
-    assert_eq!(empty.nodes.len(), 1);
-    assert_eq!(empty.nodes[0].kind, "ts.results");
+    assert!(entries(&empty).is_empty());
 
     let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Keep));
     assert_eq!(testing::published(&gadget), 2, "empty stays empty");
@@ -399,27 +416,18 @@ fn stop_then_enable_publishes_again() {
 fn the_published_tree_holds_every_field_of_an_entry_and_no_score() {
     enabled::<Shelf>();
     let tree = published().pop().expect("published");
-    let item = &tree.nodes[1];
-    let prop = |name: &str| {
-        item.props
-            .iter()
-            .find(|prop| prop.name == name)
-            .map(|prop| prop.value.clone())
-    };
-    assert_eq!(item.kind, "ts.item");
-    assert_eq!(prop("title"), Some(Value::Text("Item a".into())));
-    assert_eq!(prop("subtitle"), Some(Value::Text("on the shelf".into())));
-    assert_eq!(prop("icon-kind"), Some(Value::Text("emoji".into())));
-    assert_eq!(prop("keywords"), Some(Value::Texts(vec!["shelf".into()])));
-    assert_eq!(
-        prop("action.primary.label"),
-        Some(Value::Text("Open".into()))
-    );
-    assert_eq!(prop("score"), None);
-    let Some(Value::Text(command)) = prop("action.primary.command") else {
-        panic!("the primary action has a command");
-    };
-    assert_eq!(data::decode::<Msg>(&command), Ok(Msg::Open("a".into())));
+    let entry = &entries(&tree)[0];
+    let item = &entry["item"];
+    assert_eq!(item["title"], "Item a");
+    assert_eq!(item["subtitle"], "on the shelf");
+    assert!(item["icon"]["emoji"].is_string());
+    assert_eq!(item["keywords"], serde_json::json!(["shelf"]));
+    assert_eq!(item["actions"]["primary"]["label"], "Open");
+    assert!(entry.get("score").is_none(), "{entry}");
+    let command = item["actions"]["primary"]["command"]
+        .as_str()
+        .expect("the primary action has a command");
+    assert_eq!(data::decode::<Msg>(command), Ok(Msg::Open("a".into())));
 }
 
 #[test]
@@ -556,9 +564,9 @@ fn a_refused_catalog_leaves_the_list_the_host_holds_as_published() {
     let last = published().pop().expect("something was published");
     assert_eq!(published().len(), 3);
     assert!(
-        last.nodes.len() <= 1,
-        "the host still holds the first list: {} nodes",
-        last.nodes.len()
+        entries(&last).len() <= 1,
+        "the host still holds the first list: {} entries",
+        entries(&last).len()
     );
 }
 

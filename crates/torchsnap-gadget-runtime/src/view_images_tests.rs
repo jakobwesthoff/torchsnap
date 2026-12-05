@@ -5,6 +5,7 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use torchsnap_gadget_ui_host::model;
+use torchsnap_gadget_ui_host::model::Icons;
 
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui_host::ValidateContent as _;
@@ -17,10 +18,9 @@ fn bytes(content: &[u8]) -> Arc<[u8]> {
 }
 
 fn view(node: ui::Node<String>) -> ValidView<EntryIcon> {
-    node.validate_view_with(|message| Ok(message.clone()))
+    node.validate_view_resolving(|message| Ok(message.clone()), &mut Icons::new(|_| None))
         .expect("a valid view")
         .value
-        .map_icons(&mut |_| None)
 }
 
 fn asset_view(paths: &[String]) -> ValidView<EntryIcon> {
@@ -200,10 +200,9 @@ fn inline_content(paths: &[&str]) -> ValidNode<EntryIcon> {
         stack = stack.child(ui::image(ui::ImageRef::asset(*path), ui::Alt::decorative()));
     }
     model::Content::from(stack)
-        .validate()
+        .validate_resolving(&mut Icons::new(|_| None))
         .expect("valid inline content")
         .value
-        .map_icons(&mut |_| None)
 }
 
 #[test]

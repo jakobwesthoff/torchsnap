@@ -13,12 +13,12 @@ use torchsnap_gadget_ui::model::{
 };
 
 /// A node that passed the validator, with its path from the root. `I`
-/// is the icon type: the validator produces [`torchsnap_gadget_ui::Icon`], core swaps
-/// it for its resolved icon with [`ValidNode::map_icons`].
+/// is the icon type: the validator produces [`torchsnap_gadget_ui::Icon`], and
+/// a [`Resolve`](crate::validate::Resolve) passed to a `validate_*_with`
+/// function swaps it for the host's resolved icon.
 ///
 /// Only this crate builds one, so a `ValidNode` outside it is always a
-/// tree the validator passed. The host reads it through the accessors
-/// and changes it only through the `map_` methods.
+/// tree the validator passed. The host reads it through the accessors.
 ///
 /// ```compile_fail,E0451
 /// // The fields are private, so even with a kind taken from a valid
@@ -190,7 +190,7 @@ impl<I> ValidNode<I> {
 
     /// The same tree with every icon passed through `resolve`. An icon
     /// `resolve` returns `None` for is dropped; its node stays.
-    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidNode<J> {
+    pub(crate) fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidNode<J> {
         let kind = match self.kind {
             ValidKind::Stack {
                 axis,
@@ -279,7 +279,10 @@ impl<I> ValidNode<I> {
     /// through `convert`, which gets the text and its offsets. The
     /// validator's offsets count UTF-16 units; a host that marks text by
     /// another unit converts them here.
-    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+    pub(crate) fn map_highlights(
+        mut self,
+        convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>,
+    ) -> Self {
         self.convert_highlights(convert);
         self
     }
@@ -465,7 +468,7 @@ impl<I> ValidInline<I> {
 
     /// The same inline with every icon of its content passed through
     /// `resolve`.
-    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidInline<J> {
+    pub(crate) fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidInline<J> {
         ValidInline {
             key: self.key,
             path: self.path,
@@ -478,7 +481,10 @@ impl<I> ValidInline<I> {
 
     /// The same inline with the highlights of its content passed through
     /// `convert`, as [`ValidNode::map_highlights`] does.
-    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+    pub(crate) fn map_highlights(
+        mut self,
+        convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>,
+    ) -> Self {
         self.content = self.content.map_highlights(convert);
         self
     }
@@ -662,7 +668,7 @@ impl<I> ValidItem<I> {
 
     /// The same row with its icons passed through `resolve`. An icon
     /// `resolve` refuses is dropped; the row stays.
-    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidItem<J> {
+    pub(crate) fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidItem<J> {
         ValidItem {
             key: self.key,
             path: self.path,
@@ -685,7 +691,10 @@ impl<I> ValidItem<I> {
 
     /// The same row with its title and subtitle highlights passed through
     /// `convert`, as [`ValidNode::map_highlights`] does.
-    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+    pub(crate) fn map_highlights(
+        mut self,
+        convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>,
+    ) -> Self {
         self.title_highlights = convert(&self.title, std::mem::take(&mut self.title_highlights));
         if let Some(subtitle) = &self.subtitle {
             self.subtitle_highlights =
@@ -737,12 +746,19 @@ impl<I> ValidItem<I> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidResults<I> {
     pub(crate) items: Vec<ValidItem<I>>,
+    /// How many rows past the row limit the validator cut.
+    pub(crate) cut: usize,
 }
 
 impl<I> ValidResults<I> {
     /// The rows in the gadget's order.
     pub fn items(&self) -> &[ValidItem<I>] {
         &self.items
+    }
+
+    /// How many rows past the row limit the validator cut.
+    pub fn cut(&self) -> usize {
+        self.cut
     }
 
     /// The rows in the gadget's order, for a host that moves them into
@@ -753,13 +769,14 @@ impl<I> ValidResults<I> {
 
     /// The same rows with every icon passed through `resolve`. A row
     /// whose icon `resolve` refuses stays and has no icon.
-    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidResults<J> {
+    pub(crate) fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidResults<J> {
         ValidResults {
             items: self
                 .items
                 .into_iter()
                 .map(|item| item.map_icons(resolve))
                 .collect(),
+            cut: self.cut,
         }
     }
 }

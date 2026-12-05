@@ -267,7 +267,9 @@ fn a_detail_too_large_beside_the_window_shortens_the_window() {
     // with the 496 the other 1 504 nodes leave.
     let shortened = send(&ShelfMsg::Detail(1_500), window(0, 512, None));
     let tree = crate::tree::from_wit(shortened.render.as_ref().expect("a tree"));
-    assert_eq!(tree.nodes.len(), 2_000);
+    let node: torchsnap_gadget_ui::ui::Node<String> =
+        serde_json::from_str(tree.as_str()).expect("a view's tree");
+    assert_eq!(node.wire_nodes(), 2_000);
     assert_eq!(collection(&valid(&shortened)).items().len(), 496);
     let warned = Fakes::current()
         .take_logs()
@@ -281,6 +283,24 @@ fn a_detail_too_large_beside_the_window_shortens_the_window() {
         model::validate_view(&tree, &Caps::HOST).is_err(),
         "a detail of its own over the cap is refused as before"
     );
+}
+
+#[test]
+fn a_tree_of_exactly_the_host_s_node_cap_keeps_its_window() {
+    opened(None);
+    // 1 484 texts, the split, the grid, the detail and its stack, and 512
+    // cells: 2 000 nodes, which the host takes.
+    let exact = send(&ShelfMsg::Detail(1_484), window(0, 512, None));
+    let tree = crate::tree::from_wit(exact.render.as_ref().expect("a tree"));
+    let node: torchsnap_gadget_ui::ui::Node<String> =
+        serde_json::from_str(tree.as_str()).expect("a view's tree");
+    assert_eq!(node.wire_nodes(), 2_000);
+    assert_eq!(collection(&valid(&exact)).items().len(), 512);
+    let warned = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .any(|record| record.message.contains("ran the view again"));
+    assert!(!warned);
 }
 
 // --- image bytes -------------------------------------------------------------------

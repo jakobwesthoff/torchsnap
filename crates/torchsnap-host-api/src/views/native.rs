@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use torchsnap_gadget_ui::limits::TREE_NODES;
 use torchsnap_gadget_ui::ui::{self, ImageRef};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
     Cmd, Effect, Event, OpenRequest, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
 };
@@ -111,7 +111,7 @@ pub type TaskSink = Arc<dyn Fn(SessionId, TaskSignal) + Send + Sync>;
 #[derive(Debug, Default)]
 pub struct NativeReply {
     /// `None` when the tree equals the one the host holds.
-    pub tree: Option<WireTree>,
+    pub tree: Option<TreeJson>,
     pub effects: Vec<Effect>,
     pub subscriptions: Vec<ViewSubscription>,
     /// The bytes of every `ImageRef::bytes` the view's tree names. They
@@ -655,10 +655,10 @@ fn render<V: View>(
         // The window keeps its items under its own budget, but the rest of
         // the tree can take the whole past the host's cap; the view then
         // runs once more with a window that fits beside the rest.
-        if tree.nodes.len() <= TREE_NODES {
+        if node.wire_nodes() <= TREE_NODES {
             return Ok((node, tree));
         }
-        let other = tree.nodes.len() - tree.item_nodes();
+        let other = node.wire_nodes() - node.item_wire_nodes();
         let budget = TREE_NODES
             .saturating_sub(other)
             .min(window::WINDOW_NODES as usize) as u32;

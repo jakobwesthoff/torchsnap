@@ -10,6 +10,8 @@ Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (its "no catch-a
 
 Amended by [135. Split gadget-ui into an author crate and a host crate](0135-split-gadget-ui-into-an-author-crate-and-a-host-crate.md)
 
+Amended by [136. Send the gadget UI tree as strict JSON](0136-send-the-gadget-ui-tree-as-strict-json.md)
+
 ## Context
 
 A gadget built against one release has to keep loading until the API declares a
@@ -23,9 +25,10 @@ rule of the version scheme and is not what the check records.
 
 ## Decision
 
-**The contract** is the WIT of both packages, `gadgets/gadget-ui/vocabulary.json`,
-`gadgets/gadget-manifest/manifest-schema.json` and a corpus: the manifest of
-every gadget and every test fixture, and `all-keys.toml`. A copy of the last
+**The contract** is the WIT of both packages, `gadgets/gadget-ui-host/vocabulary.json`,
+`gadgets/gadget-manifest/manifest-schema.json` and two corpora: the manifest of
+every gadget and every test fixture, and `all-keys.toml`; and the hand-written
+trees of `gadgets/released-api/trees/`, which the live host has to decode. A copy of the last
 release lives in `gadgets/released-api/`. Every `just test` compares the live
 contract with it (`crates/torchsnap-core/tests/api_compatibility`).
 
@@ -43,9 +46,11 @@ contract with it (`crates/torchsnap-core/tests/api_compatibility`).
 - R6 both packages carry one `major.minor`, the live one is not below the
   released one, and any change of the WIT, the vocabulary or the manifest
   schema comes with a higher `major.minor`. A new major is the finding `R6 major`.
-- V1 to V4 the vocabulary may only loosen: kinds and properties stay, closed
-  sets only grow, a property added to a released kind is optional, records
-  and extensions stay, and a kind's placement never tightens.
+- V1 to V4 the vocabulary may only loosen: types and fields stay, closed
+  sets and the kinds of a tagged enum only grow, a field added to a released
+  type is optional, a root stays an object, and a kind's placement never
+  tightens. The vocabulary is the JSON Schema of the roots of the tree and is
+  generated from the types (ADR 136).
 - M1 to M4 the manifest schema may only grow in ways an old manifest does not
   notice, and every manifest of the corpus still parses with the current parser.
 

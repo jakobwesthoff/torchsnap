@@ -110,9 +110,9 @@ fn gaps_have_fixed_point_values() {
 #[test]
 fn divider_and_spacer_have_no_fields() {
     let divider: ui::Node<Never> = ui::divider().into();
-    assert!(matches!(kind_of(&divider), Kind::Divider));
+    assert!(matches!(kind_of(&divider), Kind::Divider(_)));
     let spacer: ui::Node<Never> = ui::spacer().key("s").into();
-    assert!(matches!(kind_of(&spacer), Kind::Spacer));
+    assert!(matches!(kind_of(&spacer), Kind::Spacer(_)));
     assert_eq!(spacer.key(), Some("s"));
 }
 

@@ -1,0 +1,17 @@
+{
+  "kind": {
+    "ts.group": {
+      "title": "G",
+      "children": [
+        {
+          "kind": {
+            "ts.text": {
+              "text": "x"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "key": "g"
+}

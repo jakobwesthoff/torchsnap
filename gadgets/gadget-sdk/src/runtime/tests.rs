@@ -741,7 +741,9 @@ fn the_catalog_hook_reaches_the_gadget() {
     adapter::enable::<Counter>().expect("starts");
     let published = Fakes::current().published_catalogs();
     assert_eq!(published.len(), 1, "the start publishes the catalog");
-    assert_eq!(published[0].nodes[1].key.as_deref(), Some("counter"));
+    let written: serde_json::Value =
+        serde_json::from_str(published[0].as_str()).expect("the SDK writes JSON");
+    assert_eq!(written["items"][0]["item"]["key"], "counter");
 }
 
 #[test]
@@ -824,18 +826,16 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
 // =========================================================
 
 /// The label and value of each fact of a stats tree.
-fn rows_of(tree: &crate::wit_tree::Tree) -> Vec<(String, String)> {
-    let texts = |name: &str| match &tree.nodes[0]
-        .props
+fn rows_of(tree: &str) -> Vec<(String, String)> {
+    let written: serde_json::Value = serde_json::from_str(tree).expect("the SDK writes JSON");
+    let facts = written["kind"]["ts.facts"]["facts"]
+        .as_array()
+        .expect("the facts node names its facts");
+    let text = |value: &serde_json::Value| value.as_str().expect("a text").to_owned();
+    facts
         .iter()
-        .find(|prop| prop.name == name)
-        .expect("the facts node names its labels and values")
-        .value
-    {
-        crate::wit_tree::Value::Texts(texts) => texts.clone(),
-        other => panic!("{name} is {other:?}"),
-    };
-    texts("labels").into_iter().zip(texts("values")).collect()
+        .map(|fact| (text(&fact["label"]), text(&fact["value"]["text"])))
+        .collect()
 }
 
 fn settings_stats(item: &str) -> Result<Vec<(String, String)>, String> {

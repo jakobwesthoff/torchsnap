@@ -31,7 +31,7 @@ use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use torchsnap::gadget::catalog::publish;
-use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
+use torchsnap::gadget::tree::Tree;
 
 struct CatalogGadget;
 
@@ -39,37 +39,14 @@ export!(CatalogGadget);
 
 // ---- trees ----------------------------------------------------
 
-fn text(name: &str, value: &str) -> Prop {
-    Prop {
-        name: name.to_owned(),
-        value: Value::Text(value.to_owned()),
-    }
+/// A results tree of `rows`, each already the JSON of one row.
+fn results(rows: Vec<String>) -> Tree {
+    format!(r#"{{"items":[{}]}}"#, rows.join(","))
 }
 
-/// A `ts.item` with a key, a title and the props after them.
-fn item(key: &str, title: &str, mut props: Vec<Prop>) -> Node {
-    props.insert(0, text("title", title));
-    Node {
-        kind: "ts.item".to_owned(),
-        key: Some(key.to_owned()),
-        props,
-        children: Vec::new(),
-    }
-}
-
-/// A `ts.results` tree of `items`, in order.
-fn results(items: Vec<Node>) -> Tree {
-    let mut nodes = vec![Node {
-        kind: "ts.results".to_owned(),
-        key: None,
-        props: Vec::new(),
-        children: (1..=items.len() as u32).collect(),
-    }];
-    nodes.extend(items);
-    Tree {
-        nodes,
-        props: Vec::new(),
-    }
+/// A row with a key, a title and the JSON fields after them.
+fn item(key: &str, title: &str, rest: &str) -> String {
+    format!(r#"{{"item":{{"key":"{key}","title":"{title}"{rest}}}}}"#)
 }
 
 /// hello-world's catalog entry, as its SDK encodes it.
@@ -77,34 +54,17 @@ fn greeting() -> Tree {
     results(vec![item(
         "greet",
         "Say Hello",
-        vec![
-            text("subtitle", "Hello World WASM gadget"),
-            Prop {
-                name: "keywords".to_owned(),
-                value: Value::Texts(vec!["hello".into(), "greet".into(), "test".into()]),
-            },
-            text("icon-kind", "hero-icon"),
-            text("icon", "hand-raised"),
-            text("action.primary.label", "Run"),
-            text("action.primary.command", "\"Greet\""),
-        ],
+        r#","subtitle":"Hello World WASM gadget","keywords":["hello","greet","test"],"icon":{"hero-icon":"hand-raised"},"actions":{"primary":{"label":"Run","command":"\"Greet\""}}"#,
     )])
 }
 
 fn one(key: &str) -> Tree {
-    results(vec![item(key, key, Vec::new())])
+    results(vec![item(key, key, "")])
 }
 
+/// A tree the host refuses: a title that is a number.
 fn wrong_root() -> Tree {
-    Tree {
-        nodes: vec![Node {
-            kind: "ts.inline".to_owned(),
-            key: Some("x".to_owned()),
-            props: vec![text("title", "x")],
-            children: Vec::new(),
-        }],
-        props: Vec::new(),
-    }
+    r#"{"items":[{"item":{"key":"x","title":5}}]}"#.to_owned()
 }
 
 // ---- exports --------------------------------------------------

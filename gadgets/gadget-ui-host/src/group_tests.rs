@@ -7,29 +7,22 @@
 
 use crate::ValidateContent as _;
 use crate::model;
-use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind, ValidNode};
+use crate::model::{DiagnosticKind, RefusalKind, ValidKind, ValidNode};
+use crate::test_support::{
+    inline_refusal, json, refusal_of_view, valid_view, view_json, view_refusal,
+};
 use torchsnap_gadget_ui::layout::{HOST, estimate_height};
 use torchsnap_gadget_ui::ui::{self, Align, ImageRef};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Icon, Never, Prop, Value};
+use torchsnap_gadget_ui::{Icon, Never};
 
 type Msg = &'static str;
 
-fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
-    node.into()
-        .encode_with(|message| Ok(message.to_string()))
-        .expect("encodes")
+fn ok(node: impl Into<ui::Node<Msg>>) -> model::Checked<model::ValidView<Icon>> {
+    valid_view(node)
 }
 
-fn ok(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
-    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
-}
-
-fn refusal(wire: &WireTree) -> RefusalKind {
-    match model::validate_view(wire, &Caps::HOST) {
-        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
-        Err(refusal) => refusal.kind,
-    }
+fn refusal(node: impl Into<ui::Node<Msg>>) -> RefusalKind {
+    view_refusal(node).kind
 }
 
 fn kinds<T>(checked: &model::Checked<T>) -> Vec<DiagnosticKind> {
@@ -60,46 +53,28 @@ fn stacked(view: &model::ValidView<Icon>) -> &[ValidNode<Icon>] {
     children
 }
 
-fn wire_node(kind: &str, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
-    WireNode {
-        kind: kind.into(),
-        key: None,
-        props,
-        children,
-    }
-}
-
-fn text_prop(name: &str, value: &str) -> Prop {
-    Prop {
-        name: name.into(),
-        value: Value::Text(value.into()),
-    }
-}
-
 // --- the group ------------------------------------------------------------------
 
 #[test]
 fn a_group_encodes_its_title_and_its_children() {
-    let wire = encode(
-        ui::group("Totals")
-            .key("totals")
-            .child(ui::text("one"))
-            .children([ui::text("two"), ui::text("three")]),
-    );
-    let root = &wire.nodes[0];
-    assert_eq!(root.kind, "ts.group");
-    assert_eq!(root.key.as_deref(), Some("totals"));
-    assert_eq!(root.props, [text_prop("title", "Totals")]);
-    assert_eq!(root.children.len(), 3);
+    let node: ui::Node<Msg> = ui::group("Totals")
+        .key("totals")
+        .child(ui::text("one"))
+        .children([ui::text("two"), ui::text("three")])
+        .into();
+    let written: serde_json::Value =
+        serde_json::from_str(view_json(node).as_str()).expect("the SDK writes JSON");
+    assert_eq!(written["key"], "totals");
+    let group = &written["kind"]["ts.group"];
+    assert_eq!(group["title"], "Totals");
+    assert_eq!(group["children"].as_array().expect("children").len(), 3);
 }
 
 #[test]
 fn a_group_validates_with_its_cleaned_title_and_its_children() {
-    let checked = ok(&encode(
-        ui::vstack()
-            .child(ui::group("Totals\ntoday").child(ui::text("one")))
-            .child(list()),
-    ));
+    let checked = ok(ui::vstack()
+        .child(ui::group("Totals\ntoday").child(ui::text("one")))
+        .child(list()));
     let [group] = checked.value.header() else {
         panic!("one header node: {:?}", checked.value.header());
     };
@@ -112,7 +87,7 @@ fn a_group_validates_with_its_cleaned_title_and_its_children() {
 #[test]
 fn a_group_stands_in_a_detail() {
     let detail = ui::detail("a", ui::group("About").child(ui::text("y")));
-    let view = ok(&encode(ui::with_detail(list(), Some(detail))));
+    let view = ok(ui::with_detail(list(), Some(detail)));
     let model::ValidPane::Detail(detail) = view.value.split().expect("a split").second() else {
         panic!("a detail");
     };
@@ -122,57 +97,50 @@ fn a_group_stands_in_a_detail() {
 
 #[test]
 fn a_blank_title_refuses_the_tree() {
-    let wire = encode(
-        ui::vstack()
-            .child(ui::group(" \u{200b} ").child(ui::text("x")))
-            .child(list()),
-    );
-    assert_eq!(refusal(&wire), RefusalKind::MissingLabel);
+    let node = ui::vstack()
+        .child(ui::group(" \u{200b} ").child(ui::text("x")))
+        .child(list());
+    assert_eq!(refusal(node), RefusalKind::MissingLabel);
 }
 
 #[test]
-fn a_group_without_a_title_on_the_wire_is_dropped() {
-    let wire = WireTree {
-        nodes: vec![
-            wire_node("ts.stack", vec![], vec![1, 3]),
-            wire_node("ts.group", vec![], vec![2]),
-            wire_node("ts.text", vec![text_prop("text", "x")], vec![]),
-            wire_node("ts.text", vec![text_prop("text", "kept")], vec![]),
-        ],
-        props: Vec::new(),
-    };
-    let checked = ok(&wire);
-    assert_eq!(kinds(&checked), [DiagnosticKind::MissingProperty]);
-    let [kept] = stacked(&checked.value) else {
-        panic!("the text after the group stays");
-    };
-    assert!(matches!(kept.kind(), ValidKind::Text { content, .. } if content == "kept"));
+fn a_group_without_a_title_refuses_with_the_field_named() {
+    let tree = json(
+        r#"{"kind":{"ts.stack":{"children":[
+            {"kind":{"ts.group":{"children":[{"kind":{"ts.text":{"text":"x"}}}]}}},
+            {"kind":{"ts.text":{"text":"kept"}}}]}}}"#,
+    );
+    let refusal = refusal_of_view(&tree);
+    assert_eq!(refusal.kind, RefusalKind::Decode);
+    assert!(
+        refusal
+            .detail
+            .starts_with("view.kind.ts.stack.children[0].kind.ts.group: "),
+        "{}",
+        refusal.detail
+    );
+    assert!(
+        refusal.detail.contains("missing field `title`"),
+        "{}",
+        refusal.detail
+    );
 }
 
 #[test]
 fn an_empty_group_is_dropped_as_a_repair() {
-    let empty = ok(&encode(
-        ui::vstack()
-            .child(ui::group::<Msg>("Nothing"))
-            .child(ui::text("kept")),
-    ));
+    let empty = ok(ui::vstack()
+        .child(ui::group::<Msg>("Nothing"))
+        .child(ui::text("kept")));
     assert_eq!(kinds(&empty), [DiagnosticKind::EmptyGroup]);
     assert_eq!(stacked(&empty.value).len(), 1);
 
     // A group whose only child the validator drops is empty as well.
-    let wire = WireTree {
-        nodes: vec![
-            wire_node("ts.stack", vec![], vec![1, 3]),
-            wire_node("ts.group", vec![text_prop("title", "T")], vec![2]),
-            wire_node("x.unknown", vec![], vec![]),
-            wire_node("ts.text", vec![text_prop("text", "kept")], vec![]),
-        ],
-        props: Vec::new(),
-    };
-    let checked = ok(&wire);
+    let checked = ok(ui::vstack()
+        .child(ui::group::<Msg>("T").child(ui::text("dropped").key("\u{200b}")))
+        .child(ui::text("kept")));
     assert_eq!(
         kinds(&checked),
-        [DiagnosticKind::UnknownKind, DiagnosticKind::EmptyGroup]
+        [DiagnosticKind::KeyRejected, DiagnosticKind::EmptyGroup]
     );
     assert_eq!(stacked(&checked.value).len(), 1);
 }
@@ -194,18 +162,17 @@ fn a_group_holds_no_collection_inline_or_split() {
         ),
     ];
     for (case, node) in cases {
-        assert_eq!(refusal(&encode(node)), RefusalKind::MisplacedKind, "{case}");
+        assert_eq!(refusal(node), RefusalKind::MisplacedKind, "{case}");
     }
 }
 
 #[test]
 fn a_group_refuses_an_inline_view_until_the_inline_draws_it() {
-    let inline = ui::inline("k", "Title", ui::group("G").child(ui::text("x")));
-    let wire = inline
-        .encode_with(|message: &Msg| Ok(message.to_string()))
-        .expect("encodes");
-    let refused = model::validate_inline(&wire, &Caps::HOST).expect_err("refused");
-    assert_eq!(refused.kind, RefusalKind::LaterStep);
+    let inline = ui::inline::<Msg>("k", "Title", ui::group("G").child(ui::text("x")));
+    assert_eq!(
+        inline_refusal(inline.scored(1)).kind,
+        RefusalKind::LaterStep
+    );
 }
 
 #[test]
@@ -232,14 +199,14 @@ fn an_image_in_a_group_is_one_of_the_tree_s_images() {
 
 #[test]
 fn a_stack_may_stretch_its_children_across_its_cross_axis() {
-    let wire = encode(
-        ui::vstack()
-            .align(Align::Stretch)
-            .child(ui::text("x"))
-            .child(list()),
-    );
-    let root = &wire.nodes[0];
-    assert!(root.props.contains(&text_prop("align", "stretch")));
+    let node: ui::Node<Msg> = ui::vstack()
+        .align(Align::Stretch)
+        .child(ui::text("x"))
+        .child(list())
+        .into();
+    let written: serde_json::Value =
+        serde_json::from_str(view_json(node).as_str()).expect("the SDK writes JSON");
+    assert_eq!(written["kind"]["ts.stack"]["align"], "stretch");
 
     let content: ui::Node<Never> = ui::hstack()
         .align(Align::Stretch)

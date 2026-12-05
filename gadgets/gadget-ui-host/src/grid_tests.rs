@@ -6,46 +6,31 @@
 //! what the validator accepts in a cell.
 
 use crate::model;
-use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind};
+use crate::model::{DiagnosticKind, RefusalKind, ValidKind};
+use crate::test_support::{results_json, valid_results, valid_view, view_json, view_refusal};
+use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use torchsnap_gadget_ui::model::CollectionNode;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::{self, WindowRequest};
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 
-fn encode(node: impl Into<ui::Node<Msg>>) -> WireTree {
-    node.into()
-        .encode_with(|message| Ok(message.to_string()))
-        .expect("encodes")
+fn view(node: impl Into<ui::Node<Msg>>) -> model::Checked<model::ValidView<Icon>> {
+    valid_view(node)
 }
 
-fn prop<'a>(node: &'a WireNode, name: &str) -> Option<&'a Value> {
-    node.props
-        .iter()
-        .find(|prop| prop.name == name)
-        .map(|prop| &prop.value)
-}
-
-fn text(value: &str) -> Value {
-    Value::Text(value.into())
-}
-
-fn view(wire: &WireTree) -> model::Checked<model::ValidView<Icon>> {
-    model::validate_view(wire, &Caps::HOST).unwrap_or_else(|refusal| panic!("refused: {refusal}"))
-}
-
-fn refusal(wire: &WireTree) -> RefusalKind {
-    match model::validate_view(wire, &Caps::HOST) {
-        Ok(checked) => panic!("expected a refusal, got {checked:?}"),
-        Err(refusal) => refusal.kind,
-    }
+fn refusal(node: impl Into<ui::Node<Msg>>) -> RefusalKind {
+    view_refusal(node).kind
 }
 
 fn kinds<T>(checked: &model::Checked<T>) -> Vec<DiagnosticKind> {
     checked.diagnostics.iter().map(|d| d.kind).collect()
+}
+
+/// The tree a node is written as, as JSON values.
+fn written(node: impl Into<ui::Node<Msg>>) -> serde_json::Value {
+    serde_json::from_str(view_json(node).as_str()).expect("the SDK writes JSON")
 }
 
 fn emoji(key: &'static str, glyph: &str) -> ui::Item<Msg> {
@@ -54,15 +39,15 @@ fn emoji(key: &'static str, glyph: &str) -> ui::Item<Msg> {
 
 #[test]
 fn a_grid_writes_its_layout_cell_size_and_aspect() {
-    let wire =
-        encode(ui::grid("Emoji", CellSize::Medium, Aspect::Landscape).item(emoji("crab", "🦀")));
-    let root = &wire.nodes[0];
-    assert_eq!(prop(root, "layout"), Some(&text("grid")));
-    assert_eq!(prop(root, "cell-size"), Some(&text("medium")));
-    assert_eq!(prop(root, "aspect"), Some(&text("landscape")));
-    assert_eq!(prop(root, "row-size"), None);
+    let node: ui::Node<Msg> = ui::grid("Emoji", CellSize::Medium, Aspect::Landscape)
+        .item(emoji("crab", "🦀"))
+        .into();
+    assert_eq!(
+        written(node.clone())["kind"]["ts.collection"]["layout"],
+        serde_json::json!({"grid": {"size": "medium", "aspect": "landscape"}})
+    );
 
-    let checked = view(&wire);
+    let checked = view(node);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
     let collection = checked.value.collection().expect("a collection");
     assert_eq!(
@@ -73,8 +58,7 @@ fn a_grid_writes_its_layout_cell_size_and_aspect() {
 
 #[test]
 fn a_list_lays_out_rows_of_its_size() {
-    let wire = encode(ui::list::<Msg>("History").rows(RowSize::Double));
-    let collection = view(&wire).value;
+    let collection = view(ui::list::<Msg>("History").rows(RowSize::Double)).value;
     assert_eq!(
         collection.collection().expect("a collection").layout(),
         CollectionLayout::Rows(RowSize::Double)
@@ -82,13 +66,17 @@ fn a_list_lays_out_rows_of_its_size() {
 }
 
 #[test]
-fn a_cell_is_a_subtree_after_its_item() {
-    let wire = encode(ui::grid("Emoji", CellSize::Small, Aspect::Square).item(emoji("crab", "🦀")));
-    let kinds: Vec<&str> = wire.nodes.iter().map(|node| node.kind.as_str()).collect();
-    assert_eq!(kinds, ["ts.collection", "ts.item", "ts.icon"]);
-    assert_eq!(prop(&wire.nodes[1], "cell"), Some(&Value::Nodes(vec![2])));
+fn a_cell_is_a_node_inside_its_item() {
+    let node: ui::Node<Msg> = ui::grid("Emoji", CellSize::Small, Aspect::Square)
+        .item(emoji("crab", "🦀"))
+        .into();
+    let item = &written(node.clone())["kind"]["ts.collection"]["items"][0];
+    assert_eq!(
+        item["cell"]["kind"]["ts.icon"]["icon"],
+        serde_json::json!({"emoji": "🦀"})
+    );
 
-    let checked = view(&wire);
+    let checked = view(node);
     let item = checked.value.collection().expect("a collection").items()[0]
         .item()
         .expect("an item")
@@ -107,11 +95,10 @@ fn a_cell_holds_leaves_in_stacks() {
         .child(ui::badge("New"))
         .child(ui::time(1_700_000_000))
         .into();
-    let wire = encode(
+    let checked = view(
         ui::grid("Pictures", CellSize::Large, Aspect::Square)
             .item(ui::item("p", "Holiday").cell(ui::Cell::leaves(leaves))),
     );
-    let checked = view(&wire);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
 }
 
@@ -122,18 +109,15 @@ fn a_cell_with_more_than_leaves_refuses_the_tree() {
         ui::progress("Busy").into(),
         ui::divider().into(),
     ] {
-        let wire = encode(
-            ui::grid("Pictures", CellSize::Small, Aspect::Square)
-                .item(ui::item("p", "P").cell(ui::Cell::leaves(leaf))),
-        );
-        assert_eq!(refusal(&wire), RefusalKind::MisplacedKind);
+        let grid = ui::grid("Pictures", CellSize::Small, Aspect::Square)
+            .item(ui::item("p", "P").cell(ui::Cell::leaves(leaf)));
+        assert_eq!(refusal(grid), RefusalKind::MisplacedKind);
     }
 }
 
 #[test]
 fn a_cell_on_a_row_is_dropped() {
-    let wire = encode(ui::list("History").item(emoji("crab", "🦀")));
-    let checked = view(&wire);
+    let checked = view(ui::list("History").item(emoji("crab", "🦀")));
     assert_eq!(kinds(&checked), [DiagnosticKind::MisplacedKind]);
     let item = checked.value.collection().expect("a collection").items()[0]
         .item()
@@ -145,19 +129,9 @@ fn a_cell_on_a_row_is_dropped() {
 #[test]
 fn a_result_row_ignores_its_cell() {
     let rows = [emoji("crab", "🦀").scored(1)];
-    let encoded = model::encode_results(&rows, |message| Ok(message.to_string()));
-    let checked = model::validate_results(&encoded.tree, &Caps::HOST).expect("valid");
+    let checked = valid_results(&results_json(&rows));
     assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
     assert!(checked.value.items()[0].cell().is_none());
-}
-
-#[test]
-fn a_grid_with_a_row_size_refuses_the_tree() {
-    let mut wire = encode(ui::grid::<Msg>("Emoji", CellSize::Small, Aspect::Square));
-    wire.nodes[0]
-        .props
-        .push(Prop::new("row-size", Value::Text("double".into())));
-    assert_eq!(refusal(&wire), RefusalKind::MisplacedKind);
 }
 
 #[test]

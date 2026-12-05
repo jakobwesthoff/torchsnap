@@ -9,8 +9,7 @@ use super::*;
 // =====================================================
 
 use torchsnap::gadget::tree as wit_tree;
-use torchsnap_gadget_ui::wire::{WireNode, WireTree};
-use torchsnap_gadget_ui::{Prop, Value};
+use torchsnap_gadget_ui::wire::TreeJson;
 
 fn wit_prop(name: &str, value: wit_tree::Value) -> wit_tree::Prop {
     wit_tree::Prop {
@@ -19,25 +18,9 @@ fn wit_prop(name: &str, value: wit_tree::Value) -> wit_tree::Prop {
     }
 }
 
-fn wit_leaf(kind: &str) -> wit_tree::Node {
-    wit_tree::Node {
-        kind: kind.to_owned(),
-        key: None,
-        props: Vec::new(),
-        children: Vec::new(),
-    }
-}
-
-fn wit_tree_of(nodes: Vec<wit_tree::Node>) -> wit_tree::Tree {
-    wit_tree::Tree {
-        nodes,
-        props: Vec::new(),
-    }
-}
-
 fn response(
-    results: Option<wit_tree::Tree>,
-    inline: Option<wit_tree::Tree>,
+    results: Option<String>,
+    inline: Option<String>,
     props: Vec<wit_tree::Prop>,
 ) -> wit::QueryResponse {
     wit::QueryResponse {
@@ -49,72 +32,16 @@ fn response(
 }
 
 #[test]
-fn a_response_lifts_into_the_two_tables_in_the_validators_shape() {
-    let tree = wit_tree::Tree {
-        nodes: vec![
-            wit_tree::Node {
-                kind: "ts.results".into(),
-                key: Some("k".into()),
-                props: vec![
-                    wit_prop("a", wit_tree::Value::Text("x".into())),
-                    wit_prop("b", wit_tree::Value::Int(-3)),
-                    wit_prop("c", wit_tree::Value::Float(0.5)),
-                    wit_prop("d", wit_tree::Value::Flag(true)),
-                    wit_prop("e", wit_tree::Value::Nodes(vec![1])),
-                    wit_prop("f", wit_tree::Value::Texts(vec!["t".into()])),
-                    wit_prop("g", wit_tree::Value::Ints(vec![1, 2])),
-                    wit_prop("h", wit_tree::Value::Floats(vec![1.5])),
-                    wit_prop("i", wit_tree::Value::Data(vec![9])),
-                ],
-                children: vec![1],
-            },
-            wit_leaf("ts.item"),
-        ],
-        props: vec![wit_prop("level", wit_tree::Value::Int(1))],
-    };
-
+fn a_response_lifts_its_two_trees_as_the_text_the_gadget_sent() {
     let (answer, wake) = lift_search_response(response(
-        Some(tree),
-        Some(wit_tree_of(vec![wit_leaf("ts.inline")])),
+        Some(r#"{"items":[]}"#.to_owned()),
+        Some(r#"{"inline":{}}"#.to_owned()),
         vec![],
     ));
 
     assert!(!wake);
-    let rows = answer.results.expect("a rows table");
-    assert_eq!(
-        rows,
-        WireTree {
-            nodes: vec![
-                WireNode {
-                    kind: "ts.results".into(),
-                    key: Some("k".into()),
-                    props: vec![
-                        Prop::new("a", Value::Text("x".into())),
-                        Prop::new("b", Value::Int(-3)),
-                        Prop::new("c", Value::Float(0.5)),
-                        Prop::new("d", Value::Flag(true)),
-                        Prop::new("e", Value::Nodes(vec![1])),
-                        Prop::new("f", Value::Texts(vec!["t".into()])),
-                        Prop::new("g", Value::Ints(vec![1, 2])),
-                        Prop::new("h", Value::Floats(vec![1.5])),
-                        Prop::new("i", Value::Data(vec![9])),
-                    ],
-                    children: vec![1],
-                },
-                WireNode {
-                    kind: "ts.item".into(),
-                    key: None,
-                    props: vec![],
-                    children: vec![],
-                },
-            ],
-            props: vec![Prop::new("level", Value::Int(1))],
-        }
-    );
-    assert_eq!(
-        answer.inline.expect("an inline table").nodes[0].kind,
-        "ts.inline"
-    );
+    assert_eq!(answer.results, Some(TreeJson::from_json(r#"{"items":[]}"#)));
+    assert_eq!(answer.inline, Some(TreeJson::from_json(r#"{"inline":{}}"#)));
 }
 
 #[test]

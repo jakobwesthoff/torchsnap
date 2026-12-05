@@ -13,7 +13,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::model::Diagnostic;
 
 use crate::command::CommandOptions;
@@ -157,7 +157,7 @@ pub(crate) struct State {
     pub sql: Option<Rc<rusqlite::Connection>>,
     /// Every catalog the gadget published, oldest first, as the host
     /// lifts it.
-    pub published: Vec<WireTree>,
+    pub published: Vec<TreeJson>,
     /// Where in `published` the running instance's publishes start. A
     /// restart builds a new instance on the host, which holds nothing of
     /// what the one before it was sent.
