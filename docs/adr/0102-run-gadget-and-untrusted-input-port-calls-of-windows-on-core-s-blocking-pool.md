@@ -95,7 +95,7 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   decode and is stored as downloaded, and the launcher refuses it.
 - Files under `src/windows/` do not start GPUI background tasks
   (`background_spawn`, `background_executor().spawn`) except the ones
-  `tests/architecture.rs` lists with their reason: the three `Opener`
+  `tests/architecture/modules.rs` lists with their reason: the three `Opener`
   calls, the awaits of model futures, and the emblem rasteriser.
 - The launcher view owns the task of an icon load, which starts its job
   when first polled, so a launcher that closes before that starts no

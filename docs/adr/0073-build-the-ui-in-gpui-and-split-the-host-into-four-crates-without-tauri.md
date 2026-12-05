@@ -75,7 +75,7 @@ no window. Only `adapters/` names core handle types such as
 `GadgetHost` or the settings store. Only the window registry calls
 GPUI's `remove_window`.
 
-`crates/torchsnap-app/tests/architecture.rs` checks the dependency table
+`crates/torchsnap-app/tests/architecture/` checks the dependency table
 over `cargo metadata` and the module rules over the source parsed with
 `syn`. Each
 GPUI crate has a `clippy.toml` with `disallowed-methods` (blocking

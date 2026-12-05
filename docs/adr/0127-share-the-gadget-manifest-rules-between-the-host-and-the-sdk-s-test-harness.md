@@ -37,7 +37,7 @@ the schema, `Manifest::parse` and every check it runs, the error types
 that word a refusal, the settings page model, the `${...}` path
 variables and the path guard. It is native only, empty on WebAssembly,
 and depends on no other `torchsnap-*` crate (the crate rules of ADR
-0073 and `tests/architecture.rs`). Core re-exports it under its old
+0073 and `tests/architecture/dependencies.rs`). Core re-exports it under its old
 module paths and keeps what only the host does with a manifest: the
 rules for the prefixes a gadget names in code, the capability requests
 built from its tables, and finding the manifest error in a failed load.

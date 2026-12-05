@@ -82,7 +82,7 @@ Screenshots. The app has a Cargo feature `window-screenshot` that turns on
 `gpui/test-support` and `gpui_platform/test-support`. Only a build with it
 answers `window.screenshot`; every other build answers error `-1` naming
 the feature. No default feature and no normal dependency of any crate
-enables it, `tests/architecture.rs` checks that, and only the
+enables it, `tests/architecture/manifests.rs` checks that, and only the
 `test-control` recipe builds with it. The documentation's screenshots are
 taken from such a build.
 

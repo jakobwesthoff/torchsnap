@@ -43,7 +43,7 @@ outside.
 - `ShortcutRecorder` takes a `RecorderText` for every string it shows or
   speaks. The key names of a spoken combination stay English in
   `torchsnap_ui::keys`.
-- `tests/architecture.rs` checks the boundary: the ui crate names none of
+- `tests/architecture/` checks the boundary: the ui crate names none of
   the words Torchsnap, gadget, launcher, React and Tailwind outside its
   gallery, test support, theme, `lib.rs`, `assets.rs` and test modules;
   `src/shared` names `crate::ports` or `crate::models` only in listed

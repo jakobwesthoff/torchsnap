@@ -23,9 +23,9 @@ and `cargo torchsnap pack`).
 | `torchsnap-ui` | GPUI components, theme, text editing, the Markdown view and the gallery of stories. |
 | `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
 
-`crates/torchsnap-app/tests/architecture.rs` fails when a rule below is
+`crates/torchsnap-app/tests/architecture/` fails when a rule below is
 broken. Each rule is a function over a parsed file (`syn`) or plain data
-with a planted violation in the same file, so you can see what it
+with a planted violation in the same module, so you can see what it
 matches. The calls that only named places may make are clippy lints
 instead (`clippy.toml` of the crate).
 
@@ -50,7 +50,7 @@ together, and calls into the operating system go through
 ban is on direct dependencies only.
 
 The ui crate may use `torchsnap-markdown` (`UI_MAY_USE` in
-`tests/architecture.rs`) and bans every other `torchsnap-*` crate by
+`tests/architecture/dependencies.rs`) and bans every other `torchsnap-*` crate by
 name. A new `torchsnap-*` crate in the workspace fails the test until it
 is added to one of the two lists.
 
@@ -71,12 +71,12 @@ Other rules the test checks:
   the crates it may use (`torchsnap_markdown`). Components take their
   strings as parameters and know no product.
 - Files under `torchsnap-app/src/shared/` name `crate::ports` or
-  `crate::models` only if they are on the list in `tests/architecture.rs`,
+  `crate::models` only if they are on the list in `tests/architecture/imports.rs`,
   each entry with its reason. The list may only shrink. Sources under
   `src/ports/` name neither `torchsnap_ui` nor `gpui`.
 - The app's windows and shared components hold at most 60 literal
   `text_size(px(<number>))` and `rounded(px(<number>))` sites outside
-  their tests (the ceiling in `tests/architecture.rs`, which may only go
+  their tests (the ceiling in `tests/architecture/sizes.rs`, which may only go
   down). Sizes come from `Metrics` or a named constant.
 - Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's
   `disallowed-methods` in `crates/torchsnap-app/clippy.toml` enforces it,

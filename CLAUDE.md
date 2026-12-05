@@ -23,7 +23,7 @@
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
 - The crates of the root workspace keep their direction (ADR 0073):
-  `crates/torchsnap-app/tests/architecture.rs` checks which crate may
+  `crates/torchsnap-app/tests/architecture/` checks which crate may
   depend on which and which modules of the app may name which.
 - `docs/development.md` lists the lints, the environment variables, how
   to add a dependency or a runtime file, the platform and bridge

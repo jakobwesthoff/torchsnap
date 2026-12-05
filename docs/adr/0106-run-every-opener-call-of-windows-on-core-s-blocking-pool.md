@@ -46,7 +46,7 @@ on such a link or path holds another.
   Settings (open a pane) give their opens the same bound, counted from the
   open. Their time-out reaches the launcher's footer as the action's
   failure.
-- `BACKGROUND_ALLOWLIST` in `tests/architecture.rs` has no opener entries.
+- `BACKGROUND_ALLOWLIST` in `tests/architecture/modules.rs` has no opener entries.
   The remaining entries are the awaits of model futures and the emblem
   rasteriser.
 

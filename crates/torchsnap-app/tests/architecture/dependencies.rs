@@ -1,0 +1,520 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Dependency direction of the crates, from `cargo metadata`.
+
+use crate::workspace::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::process::Command;
+
+/// The normal dependencies of each package in the resolve graph, by
+/// package name. Dev-dependencies do not ship, and build-dependencies run
+/// on the build machine only.
+type Graph = BTreeMap<String, BTreeSet<String>>;
+
+/// The targets Torchsnap ships for. The graph is resolved per target:
+/// GPUI pulls `tauri-winrt-notification` on Windows only, which Torchsnap
+/// does not build for.
+const SHIPPED_TARGETS: &[&str] = &["aarch64-apple-darwin"];
+
+fn resolve_graph(target: &str) -> Graph {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test reads cargo's resolve graph once"
+    )]
+    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--offline",
+            "--filter-platform",
+            target,
+            "--manifest-path",
+        ])
+        .arg(workspace_root().join("Cargo.toml"))
+        .output()
+        .expect("cargo metadata runs");
+    assert!(
+        output.status.success(),
+        "cargo metadata failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let metadata: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("cargo metadata prints JSON");
+
+    let names: BTreeMap<String, String> = metadata["packages"]
+        .as_array()
+        .expect("packages is a list")
+        .iter()
+        .map(|package| {
+            (
+                package["id"].as_str().expect("ids are strings").to_owned(),
+                package["name"]
+                    .as_str()
+                    .expect("names are strings")
+                    .to_owned(),
+            )
+        })
+        .collect();
+
+    let mut graph = Graph::new();
+    for node in metadata["resolve"]["nodes"]
+        .as_array()
+        .expect("the resolve graph is there")
+    {
+        let name = names[node["id"].as_str().expect("ids are strings")].clone();
+        let deps = graph.entry(name).or_default();
+        for dep in node["deps"].as_array().expect("deps is a list") {
+            let normal = dep["dep_kinds"]
+                .as_array()
+                .expect("dep_kinds is a list")
+                .iter()
+                .any(|kind| kind["kind"].is_null());
+            if normal {
+                deps.insert(names[dep["pkg"].as_str().expect("ids are strings")].clone());
+            }
+        }
+    }
+    graph
+}
+
+fn transitive(graph: &Graph, root: &str) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<&str> = graph
+        .get(root)
+        .map(|deps| deps.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    while let Some(name) = stack.pop() {
+        if seen.insert(name.to_owned())
+            && let Some(deps) = graph.get(name)
+        {
+            stack.extend(deps.iter().map(String::as_str));
+        }
+    }
+    seen
+}
+
+/// A dependency name matches a ban that ends in `*` by prefix, any other
+/// ban exactly.
+fn matches_ban(name: &str, ban: &str) -> bool {
+    match ban.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => name == ban,
+    }
+}
+
+struct CrateRule {
+    name: &'static str,
+    transitive_bans: &'static [&'static str],
+    direct_bans: &'static [&'static str],
+}
+
+/// Table 4.1 of the architecture and ADR 73. `gpui` itself depends on
+/// `objc2`, so `objc2` is banned only as a direct dependency.
+const CRATE_RULES: &[CrateRule] = &[
+    CrateRule {
+        name: "torchsnap-core",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+        ],
+        direct_bans: &[],
+    },
+    CrateRule {
+        name: "torchsnap-platform",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-ui",
+            "torchsnap-app",
+        ],
+        direct_bans: &[],
+    },
+    // The other `torchsnap-*` crates by name, because the ui crate may use
+    // the ones in `UI_MAY_USE`. `rule_gaps` fails on a crate in
+    // neither list.
+    CrateRule {
+        name: "torchsnap-ui",
+        transitive_bans: &[
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-app",
+            "torchsnap-gadget-ui",
+            "torchsnap-gadget-sql",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-tool",
+            "torchsnap-sign-update",
+        ],
+        direct_bans: &["objc2*"],
+    },
+    CrateRule {
+        name: "torchsnap-app",
+        transitive_bans: &["tauri*"],
+        direct_bans: &["objc2*"],
+    },
+    CrateRule {
+        name: "torchsnap-gadget-ui",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The SQL rules of a gadget's connection, which the SDK's fake takes
+    // as well, so it may use only the model crate's limits: every other
+    // `torchsnap-*` crate by name, and `rule_gaps` fails on a crate the
+    // list does not name.
+    CrateRule {
+        name: "torchsnap-gadget-sql",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+            "torchsnap-markdown",
+            "torchsnap-sign-update",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-tool",
+        ],
+        direct_bans: &[],
+    },
+    // The rules of a gadget's manifest, which the SDK's test harness takes
+    // as well, so it depends on no other `torchsnap-*` crate.
+    CrateRule {
+        name: "torchsnap-gadget-manifest",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The author tool checks a gadget's manifest with the host's own rules
+    // and nothing else of the product, so it names every other
+    // `torchsnap-*` crate as banned; `rule_gaps` fails on a crate the list
+    // does not name.
+    CrateRule {
+        name: "torchsnap-gadget-tool",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+            "torchsnap-markdown",
+            "torchsnap-gadget-ui",
+            "torchsnap-gadget-sql",
+            "torchsnap-sign-update",
+        ],
+        direct_bans: &[],
+    },
+    CrateRule {
+        name: "torchsnap-markdown",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+];
+
+fn dependency_violations(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for rule in rules {
+        let direct = graph.get(rule.name).cloned().unwrap_or_default();
+        for dep in transitive(graph, rule.name) {
+            if let Some(ban) = rule
+                .transitive_bans
+                .iter()
+                .find(|ban| matches_ban(&dep, ban))
+            {
+                violations.push(format!("{} depends on {dep} (banned: {ban})", rule.name));
+            }
+        }
+        for dep in &direct {
+            if let Some(ban) = rule.direct_bans.iter().find(|ban| matches_ban(dep, ban)) {
+                violations.push(format!(
+                    "{} depends directly on {dep} (banned: {ban})",
+                    rule.name
+                ));
+            }
+        }
+    }
+    violations
+}
+
+/// The `torchsnap-*` crates that `torchsnap-ui` may depend on: host-only
+/// crates free of GPUI and of the product's domain.
+pub(crate) const UI_MAY_USE: &[&str] = &["torchsnap-markdown"];
+
+/// The `torchsnap-*` crates that the SQL rules crate may depend on: the
+/// model crate, whose limits it shares.
+pub(crate) const SQL_RULES_MAY_USE: &[&str] = &["torchsnap-gadget-ui"];
+
+/// The `torchsnap-*` crates that the author tool may depend on: the
+/// manifest rules, which are what it checks a gadget against.
+pub(crate) const GADGET_TOOL_MAY_USE: &[&str] = &["torchsnap-gadget-manifest"];
+
+/// The `torchsnap-*` crates of `graph` that the rule of `crate_name`
+/// neither bans nor allows (`may_use`, named `list` in the message). Every
+/// crate of the workspace counts, used by that crate or not, so a new
+/// crate is sorted into one of the two lists when it is added.
+fn rule_gaps(
+    graph: &Graph,
+    rules: &[CrateRule],
+    crate_name: &str,
+    may_use: &[&str],
+    list: &str,
+) -> Vec<String> {
+    let rule = rules
+        .iter()
+        .find(|rule| rule.name == crate_name)
+        .expect("the table has a rule for the crate");
+    graph
+        .keys()
+        .filter(|name| name.starts_with("torchsnap-") && *name != rule.name)
+        .filter(|name| !may_use.contains(&name.as_str()))
+        .filter(|name| {
+            !rule
+                .transitive_bans
+                .iter()
+                .any(|ban| matches_ban(name, ban))
+        })
+        .map(|name| format!("{name} is neither banned for {crate_name} nor in {list}"))
+        .collect()
+}
+
+fn crate_rule_violations(graph: &Graph) -> Vec<String> {
+    let mut violations = dependency_violations(graph, CRATE_RULES);
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-ui",
+        UI_MAY_USE,
+        "UI_MAY_USE",
+    ));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-gadget-sql",
+        SQL_RULES_MAY_USE,
+        "SQL_RULES_MAY_USE",
+    ));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-gadget-tool",
+        GADGET_TOOL_MAY_USE,
+        "GADGET_TOOL_MAY_USE",
+    ));
+    violations
+}
+
+#[test]
+fn crates_depend_only_in_the_allowed_direction() {
+    for target in SHIPPED_TARGETS {
+        let graph = resolve_graph(target);
+        for rule in CRATE_RULES {
+            assert!(
+                graph.contains_key(rule.name),
+                "{} is in the workspace",
+                rule.name
+            );
+        }
+        let violations = crate_rule_violations(&graph);
+        assert!(violations.is_empty(), "{target}: {violations:#?}");
+    }
+}
+
+mod planted {
+    use super::*;
+
+    fn graph(edges: &[(&str, &str)]) -> Graph {
+        let mut graph = Graph::new();
+        for (from, to) in edges {
+            graph
+                .entry((*from).to_owned())
+                .or_default()
+                .insert((*to).to_owned());
+            graph.entry((*to).to_owned()).or_default();
+        }
+        graph
+    }
+
+    /// The model crate is shared by the host and every gadget, which
+    /// build it for `wasm32-wasip2`: it may depend on no other crate of
+    /// the workspace and on no GPUI crate.
+    #[test]
+    fn the_model_crate_depending_on_core_the_ui_crate_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-ui", "torchsnap-core"),
+            ("torchsnap-gadget-ui", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-ui depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-ui depends on torchsnap-core (banned: torchsnap-*)",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_sql_rules_crate_depending_on_core_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-sql", "torchsnap-core"),
+            ("torchsnap-gadget-sql", "torchsnap-gadget-ui"),
+            ("torchsnap-gadget-sql", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-sql depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-sql depends on torchsnap-core (banned: torchsnap-core)",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_manifest_rules_crate_depending_on_core_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-manifest", "torchsnap-core"),
+            ("torchsnap-gadget-manifest", "torchsnap-gadget-ui"),
+            ("torchsnap-gadget-manifest", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-manifest depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-manifest depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-manifest depends on torchsnap-gadget-ui (banned: torchsnap-*)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_transitive_gpui_dependency_of_core_is_caught() {
+        let graph = graph(&[("torchsnap-core", "helper"), ("helper", "gpui_macos")]);
+        let violations = dependency_violations(&graph, CRATE_RULES);
+        assert_eq!(
+            violations,
+            ["torchsnap-core depends on gpui_macos (banned: gpui*)"]
+        );
+    }
+
+    #[test]
+    fn platform_depending_on_core_is_caught() {
+        let graph = graph(&[("torchsnap-platform", "torchsnap-core")]);
+        assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
+    }
+
+    #[test]
+    fn objc2_is_banned_for_ui_directly_but_not_through_gpui() {
+        let through_gpui = graph(&[("torchsnap-ui", "gpui"), ("gpui", "objc2")]);
+        assert!(dependency_violations(&through_gpui, CRATE_RULES).is_empty());
+        let direct = graph(&[("torchsnap-app", "objc2-app-kit")]);
+        assert_eq!(
+            dependency_violations(&direct, CRATE_RULES),
+            ["torchsnap-app depends directly on objc2-app-kit (banned: objc2*)"]
+        );
+    }
+
+    #[test]
+    fn ui_depending_on_another_torchsnap_crate_is_caught() {
+        let graph = graph(&[("torchsnap-ui", "torchsnap-core")]);
+        assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
+    }
+
+    /// Core and the ui crate both use the Markdown crate, so it may use
+    /// neither them nor GPUI.
+    #[test]
+    fn the_markdown_crate_depending_on_gpui_or_another_torchsnap_crate_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-markdown", "torchsnap-gadget-ui"),
+            ("torchsnap-markdown", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = crate_rule_violations(&graph);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-markdown depends on gpui (banned: gpui*)",
+                "torchsnap-markdown depends on torchsnap-gadget-ui (banned: torchsnap-*)",
+            ]
+        );
+    }
+
+    #[test]
+    fn ui_may_depend_on_the_markdown_crate() {
+        let graph = graph(&[("torchsnap-ui", "torchsnap-markdown")]);
+        assert!(crate_rule_violations(&graph).is_empty());
+    }
+
+    #[test]
+    fn ui_depending_on_the_model_crate_is_caught() {
+        let graph = graph(&[("torchsnap-ui", "torchsnap-gadget-ui")]);
+        assert_eq!(
+            crate_rule_violations(&graph),
+            ["torchsnap-ui depends on torchsnap-gadget-ui (banned: torchsnap-gadget-ui)"]
+        );
+    }
+
+    /// The named bans do not catch a crate they do not name, so a new
+    /// `torchsnap-*` crate fails until it is sorted into the bans or into
+    /// `UI_MAY_USE`, whether the ui crate uses it or not.
+    #[test]
+    fn a_new_torchsnap_crate_fails_until_the_ui_rule_names_it() {
+        // The rule of the SQL rules crate names its bans too.
+        let gaps = [
+            "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+            "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
+            "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
+        ];
+        for user in ["torchsnap-ui", "torchsnap-app"] {
+            let mut violations = crate_rule_violations(&graph(&[(user, "torchsnap-foo")]));
+            violations.sort();
+            assert_eq!(violations, gaps, "used by {user}");
+        }
+    }
+
+    /// The rule of the SQL rules crate names its bans as well, so a new
+    /// `torchsnap-*` crate fails until it is banned there or put into
+    /// `SQL_RULES_MAY_USE`.
+    #[test]
+    fn a_new_torchsnap_crate_fails_until_the_sql_rules_crate_s_rule_names_it() {
+        let graph = graph(&[("torchsnap-core", "torchsnap-foo")]);
+        let mut violations = crate_rule_violations(&graph);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
+                "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
+                "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
+            ]
+        );
+    }
+
+    /// The author tool may take the manifest rules and nothing else of the
+    /// product.
+    #[test]
+    fn the_author_tool_may_use_the_manifest_rules_only() {
+        let allowed = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-manifest")]);
+        assert!(crate_rule_violations(&allowed).is_empty());
+        let banned = graph(&[("torchsnap-gadget-tool", "torchsnap-core")]);
+        assert_eq!(
+            crate_rule_violations(&banned),
+            ["torchsnap-gadget-tool depends on torchsnap-core (banned: torchsnap-core)"]
+        );
+    }
+}
