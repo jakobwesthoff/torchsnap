@@ -1295,6 +1295,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Blobs of the clipboard history, the icon cache and the favicon store are
+  written to a temporary file and moved into place, so a crash or power
+  loss while saving no longer leaves a truncated file that later loads as
+  valid.
+
 - In the launcher, the highlighted letters of an app or settings pane
   whose name holds an invisible or bidi control character are the
   matched ones, not their neighbours.

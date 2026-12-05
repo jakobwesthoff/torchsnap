@@ -19,6 +19,7 @@
 // =========================================================
 
 use std::fs;
+use std::io::Write;
 use std::ops::Deref;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -132,12 +133,31 @@ impl FileStorage {
     /// Write `data` to the storage location for `key` with
     /// the given file extension, creating shard directories
     /// as needed.
+    ///
+    /// The bytes go to a temporary file in the shard directory, which
+    /// replaces the blob by a rename once it is on disk. The key hashes
+    /// the lookup input and not the content, so a blob cut short by a
+    /// crash could not be told from a whole one when it is loaded. A
+    /// crash leaves the old blob, or none, plus at most a stray
+    /// temporary file that [`FileStorage::entries`] does not list.
     pub fn store(&self, key: &StorageKey, data: &[u8], ext: &str) -> Result<()> {
         let path = self.resolve(key, ext);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).context("create storage shard directory")?;
-        }
-        fs::write(&path, data).with_context(|| format!("write {}", path.display()))
+        let shard = path.parent().expect("a resolved path lies in a shard");
+        fs::create_dir_all(shard).context("create storage shard directory")?;
+
+        let mut staged = tempfile::NamedTempFile::new_in(shard)
+            .with_context(|| format!("create a temporary file in {}", shard.display()))?;
+        staged
+            .write_all(data)
+            .with_context(|| format!("write {}", path.display()))?;
+        staged
+            .as_file()
+            .sync_all()
+            .with_context(|| format!("flush {}", path.display()))?;
+        staged
+            .persist(&path)
+            .with_context(|| format!("move the temporary file to {}", path.display()))?;
+        Ok(())
     }
 
     /// Read the stored data for `key`, returning `Ok(None)` if
