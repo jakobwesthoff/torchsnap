@@ -12,13 +12,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use unicode_segmentation::UnicodeSegmentation;
-
 use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 use crate::panes::{ImageFit, Share};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
-use crate::text::{clean_block_text, clean_text, is_blank};
+use crate::text::{clean_block_text, clean_text, cut_graphemes, is_blank};
 use crate::valid::{
     ImageSource, ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults,
 };
@@ -458,24 +456,6 @@ struct Walker<'a> {
     status: Option<String>,
     /// How many image sources the walk met.
     images: usize,
-}
-
-fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
-    let mut graphemes = text.graphemes(true);
-    let kept: Vec<&str> = graphemes.by_ref().take(limit).collect();
-    graphemes.next()?;
-    // The ellipsis takes the place of the last kept grapheme, so the cut
-    // line is exactly `limit` graphemes long.
-    let mut cut: String = kept[..limit - 1].concat();
-    cut.push('…');
-    Some(cut)
-}
-
-/// A line of text as the validator cleans it: cleaned, and cut at the
-/// host's grapheme limit of a line.
-pub(crate) fn clean_line(raw: &str) -> String {
-    let cleaned = clean_text(raw);
-    cut_graphemes(&cleaned, Caps::HOST.line_graphemes).unwrap_or(cleaned)
 }
 
 fn cut_block(text: &str, limit: usize) -> Option<String> {

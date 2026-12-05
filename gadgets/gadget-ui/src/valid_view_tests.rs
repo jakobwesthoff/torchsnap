@@ -1129,7 +1129,7 @@ fn a_view_nested_too_deep_names_the_path_where_it_goes_too_deep() {
         format!(
             "/{}: the content nests to depth 25, counting each fallback as a level, \
              the limit is 24",
-            vec!["#0"; 23].join("/")
+            ["#0"; 23].join("/")
         )
     );
 }

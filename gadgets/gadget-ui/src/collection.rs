@@ -24,7 +24,7 @@ use crate::{Action, Icon};
 
 /// The most sections one collection sends, the host's cap. Sections after
 /// the last of them join it, so a list never loses an item to the cap.
-pub const MAX_SECTIONS: usize = crate::report::Caps::HOST.sections();
+pub const MAX_SECTIONS: usize = crate::limits::SECTIONS;
 
 /// Keeps the first `cap` of `starts`, the sections of a list by where
 /// they start. A section is its start up to the next one's, so the items of

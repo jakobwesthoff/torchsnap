@@ -52,11 +52,11 @@ impl Caps {
         tree_list_elements: 16_384,
         facts: 64,
         tree_text_bytes: 2 * 1024 * 1024,
-        line_graphemes: 256,
+        line_graphemes: crate::limits::LINE_GRAPHEMES,
         block_chars: 128_000,
         items: crate::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
-        sections: 4_096,
+        sections: crate::limits::SECTIONS,
         markdown_links: 200,
     };
 
