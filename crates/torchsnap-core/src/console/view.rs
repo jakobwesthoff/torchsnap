@@ -53,6 +53,15 @@ pub enum Row {
     },
 }
 
+/// What [`View::apply`] changed in the visible rows.
+#[derive(Debug, Clone, Default)]
+pub struct Applied {
+    /// Visible rows that joined the back, in order.
+    pub added: Vec<Row>,
+    /// Visible rows that left the front because the view is full.
+    pub removed_front: usize,
+}
+
 pub struct View {
     rows: VecDeque<Row>,
     /// Over every held record, whatever the other filters say.
@@ -95,22 +104,45 @@ impl View {
 
     /// Append what one read of the subscription returned. A batch that
     /// missed records puts one gap marker in front of its first record.
-    pub fn apply(&mut self, batch: Batch) {
+    /// The answer says what changed in [`visible_rows`](Self::visible_rows),
+    /// so a list that mirrors it need not filter every row again.
+    pub fn apply(&mut self, batch: Batch) -> Applied {
+        let mut applied = Applied::default();
         if batch.missed > 0 {
             self.missed += batch.missed;
-            self.rows.push_back(Row::Gap {
+            let gap = Row::Gap {
                 missed: batch.missed,
-            });
+            };
+            applied.added.push(gap.clone());
+            self.rows.push_back(gap);
         }
         for record in batch.records {
             self.level_counts[record.level.index()] += 1;
             *self.source_counts.entry(Source::of(&record)).or_default() += 1;
-            self.rows.push_back(Row::Record(record));
+            let row = Row::Record(record);
+            if self.row_passes(&row) {
+                applied.added.push(row.clone());
+            }
+            self.rows.push_back(row);
         }
         while self.rows.len() > MAX_ROWS {
-            if let Some(Row::Record(record)) = self.rows.pop_front() {
-                self.forget(&record);
+            let Some(evicted) = self.rows.pop_front() else {
+                break;
+            };
+            if self.row_passes(&evicted) {
+                applied.removed_front += 1;
             }
+            if let Row::Record(record) = &evicted {
+                self.forget(record);
+            }
+        }
+        applied
+    }
+
+    fn row_passes(&self, row: &Row) -> bool {
+        match row {
+            Row::Record(record) => self.passes(record),
+            Row::Gap { .. } => true,
         }
     }
 
@@ -218,10 +250,7 @@ impl View {
     pub fn visible_rows(&self) -> Vec<&Row> {
         self.rows
             .iter()
-            .filter(|row| match row {
-                Row::Record(record) => self.passes(record),
-                Row::Gap { .. } => true,
-            })
+            .filter(|row| self.row_passes(row))
             .collect()
     }
 
@@ -400,6 +429,46 @@ mod tests {
         view.apply(batch(vec![record(Level::Info, Some("a"), "a")], 0));
         view.clear();
         assert!(view.sources().is_empty());
+    }
+
+    // ---- what a batch changed in the visible list ---------------
+
+    fn shown(rows: &[Row]) -> Vec<String> {
+        rows.iter()
+            .map(|row| match row {
+                Row::Record(record) => record.message.clone(),
+                Row::Gap { missed } => format!("gap {missed}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_batch_reports_the_visible_rows_it_added_and_none_that_a_filter_hides() {
+        let mut view = View::new();
+        view.set_level_shown(Level::Info, false);
+        let applied = view.apply(batch(
+            vec![
+                record(Level::Info, None, "hidden"),
+                record(Level::Error, None, "shown"),
+            ],
+            2,
+        ));
+        assert_eq!(shown(&applied.added), ["gap 2", "shown"]);
+        assert_eq!(applied.removed_front, 0);
+    }
+
+    #[test]
+    fn evicting_the_oldest_rows_reports_how_many_visible_rows_left_the_front() {
+        let mut view = View::new();
+        view.set_level_shown(Level::Info, false);
+        view.apply(batch(vec![record(Level::Error, None, "old error")], 0));
+        let records: Vec<_> = (0..MAX_ROWS)
+            .map(|i| record(Level::Info, None, &format!("info {i}")))
+            .collect();
+        let applied = view.apply(batch(records, 0));
+        assert!(applied.added.is_empty());
+        assert_eq!(applied.removed_front, 1, "the error row was evicted");
+        assert!(view.visible_rows().is_empty());
     }
 
     // ---- gaps ----------------------------------------------------
