@@ -40,11 +40,21 @@ pub const STORIES: &[Story] = &[
 pub(super) struct StoryHost;
 
 impl TreeOwner<String> for StoryHost {
-    fn run(&self, _: &String, _: &mut Window, _: &mut App) {}
+    fn run(
+        &self,
+        _: &str,
+        _: torchsnap_ui_kit::Slot,
+        _: &torchsnap_ui_kit::Action<String>,
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
 
-    fn actionable_state(&self, key: &str) -> ActionableState {
+    fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
+
+    fn actionable_state(&self, path: &str) -> ActionableState {
         ActionableState {
-            selected: key == "row-2",
+            selected: path.ends_with("/row-2"),
             ..ActionableState::default()
         }
     }
@@ -57,7 +67,7 @@ impl TreeOwner<String> for StoryHost {
         None
     }
 
-    fn open_link(&self, _: &str, _: &mut Window, _: &mut App) {}
+    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
 
     fn now(&self) -> Now {
         Now {

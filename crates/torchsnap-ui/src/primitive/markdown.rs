@@ -22,8 +22,11 @@ pub(super) fn render<A: Clone + 'static>(
 ) -> AnyElement {
     let document = Arc::new(torchsnap_markdown::parse(&props.source));
     let owner = owner.clone();
-    crate::markdown::view::MarkdownView::new(context.id(), document, move |_, url, window, cx| {
-        owner.open_link(url, window, cx)
-    })
+    let path = context.path.clone();
+    crate::markdown::view::MarkdownView::new(
+        context.id(),
+        document,
+        move |index, url, window, cx| owner.open_link(&path, index, url, window, cx),
+    )
     .into_any_element()
 }

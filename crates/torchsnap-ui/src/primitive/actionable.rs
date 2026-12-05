@@ -12,8 +12,8 @@ use gpui::{
     AnyElement, App, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Window, div,
 };
-use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::ActionableProps;
+use torchsnap_ui_kit::{Primitive, Slot};
 
 use super::{Context, TreeOwner, only_child};
 
@@ -24,7 +24,7 @@ pub(super) fn render<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let mut state = owner.actionable_state(&props.key);
+    let mut state = owner.actionable_state(&context.path);
     state.disabled |= props.disabled;
     let group: SharedString = format!("actionable:{}", context.path).into();
     let inner = Context {
@@ -42,7 +42,9 @@ pub(super) fn render<A: Clone + 'static>(
         .child(child);
     if let (false, Some(primary)) = (state.disabled, props.actions.primary.clone()) {
         let owner = owner.clone();
-        element = element.on_click(move |_, window, cx| owner.run(&primary.command, window, cx));
+        let path = context.path.clone();
+        element = element
+            .on_click(move |_, window, cx| owner.run(&path, Slot::Primary, &primary, window, cx));
     }
     element.into_any_element()
 }

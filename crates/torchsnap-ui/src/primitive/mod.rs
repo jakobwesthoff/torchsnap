@@ -40,7 +40,7 @@ use gpui::{
     AnyElement, App, ElementId, IntoElement, RenderImage, RenderOnce, SharedString, Window,
 };
 use torchsnap_ui_kit::primitives::*;
-use torchsnap_ui_kit::{Icon, Primitive};
+use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
 use crate::controls::time_label::Now;
 
@@ -56,13 +56,23 @@ pub struct ActionableState {
     pub disabled: bool,
 }
 
-/// What the owner of a tree provides to its primitives.
+/// What the owner of a tree provides to its primitives. A primitive names
+/// itself to the owner by its path, the one [`stops`] gives it too, since a
+/// key is unique only among its siblings.
 pub trait TreeOwner<A> {
-    /// Runs the command of an actionable or of a closed overlay.
-    fn run(&self, command: &A, window: &mut Window, cx: &mut App);
+    /// The user ran the action in `slot` of the actionable at `path`, such
+    /// as its primary action with a click. `action` is that action in the
+    /// tree drawn; an owner that does not trust the tree, such as one
+    /// drawing a tree another process sent, runs what it holds for `path`
+    /// and `slot` instead.
+    fn run(&self, path: &str, slot: Slot, action: &Action<A>, window: &mut Window, cx: &mut App);
 
-    /// The state of the actionable keyed `key`.
-    fn actionable_state(&self, key: &str) -> ActionableState;
+    /// The user closed the overlay at `path` without one of its actions;
+    /// `command` is its dismiss command in the tree drawn.
+    fn dismiss(&self, path: &str, command: &A, window: &mut Window, cx: &mut App);
+
+    /// The state of the actionable at `path`.
+    fn actionable_state(&self, path: &str) -> ActionableState;
 
     /// The pixels of an image, once they are loaded.
     fn image(&self, source: &ImageSource) -> Option<Arc<RenderImage>>;
@@ -71,8 +81,9 @@ pub trait TreeOwner<A> {
     /// an emoji, once they are loaded.
     fn icon_image(&self, icon: &Icon) -> Option<Arc<RenderImage>>;
 
-    /// Opens the target of a link in a `markdown`.
-    fn open_link(&self, url: &str, window: &mut Window, cx: &mut App);
+    /// Opens link `index`, in reading order, of the markdown at `path`,
+    /// whose target in the tree drawn is `url`.
+    fn open_link(&self, path: &str, index: usize, url: &str, window: &mut Window, cx: &mut App);
 
     /// The present, for a `time`.
     fn now(&self) -> Now;

@@ -25,24 +25,45 @@ fn line(text: &str) -> Line {
     Line::new(text).expect("a test's line fits")
 }
 
-/// A host that records the commands it runs and reports `selected` for
-/// the keys it is given.
+/// A host that records the commands it runs, with the path and slot they
+/// came from, and reports `selected` for the keys it is given.
 #[derive(Default)]
 struct TestHost {
     ran: RefCell<Vec<String>>,
+    ran_at: RefCell<Vec<(String, torchsnap_ui_kit::Slot)>>,
     selected: Vec<String>,
     /// Seconds the clock stands past its start.
     later: std::cell::Cell<i64>,
 }
 
+/// The key of the node at `path`: its last segment.
+fn key_of(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
 impl TreeOwner<String> for TestHost {
-    fn run(&self, command: &String, _: &mut Window, _: &mut App) {
+    fn run(
+        &self,
+        path: &str,
+        slot: torchsnap_ui_kit::Slot,
+        action: &torchsnap_ui_kit::Action<String>,
+        _: &mut Window,
+        _: &mut App,
+    ) {
+        self.ran.borrow_mut().push(action.command.clone());
+        self.ran_at.borrow_mut().push((path.to_owned(), slot));
+    }
+
+    fn dismiss(&self, _: &str, command: &String, _: &mut Window, _: &mut App) {
         self.ran.borrow_mut().push(command.clone());
     }
 
-    fn actionable_state(&self, key: &str) -> ActionableState {
+    fn actionable_state(&self, path: &str) -> ActionableState {
         ActionableState {
-            selected: self.selected.iter().any(|selected| selected == key),
+            selected: self
+                .selected
+                .iter()
+                .any(|selected| selected == key_of(path)),
             ..ActionableState::default()
         }
     }
@@ -55,7 +76,7 @@ impl TreeOwner<String> for TestHost {
         None
     }
 
-    fn open_link(&self, _: &str, _: &mut Window, _: &mut App) {}
+    fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
 
     fn now(&self) -> Now {
         Now {
@@ -389,6 +410,80 @@ fn a_click_runs_the_primary_command(cx: &mut TestAppContext) {
     let cx = draw(cx, host.clone(), selectable_entry());
     click_selector(cx, "entry");
     assert_eq!(*host.ran.borrow(), ["open"]);
+    assert_eq!(
+        *host.ran_at.borrow(),
+        [("test/entry".to_owned(), torchsnap_ui_kit::Slot::Primary)],
+        "the owner learns the actionable's path and slot"
+    );
+}
+
+#[gpui::test]
+fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
+    // Two actionables keyed "entry" under different parents: only the one
+    // whose path the owner names as selected takes the selection.
+    struct ByPath;
+    impl TreeOwner<String> for ByPath {
+        fn run(
+            &self,
+            _: &str,
+            _: torchsnap_ui_kit::Slot,
+            _: &torchsnap_ui_kit::Action<String>,
+            _: &mut Window,
+            _: &mut App,
+        ) {
+        }
+        fn dismiss(&self, _: &str, _: &String, _: &mut Window, _: &mut App) {}
+        fn actionable_state(&self, path: &str) -> ActionableState {
+            ActionableState {
+                selected: path == "test/root/second/entry",
+                ..ActionableState::default()
+            }
+        }
+        fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
+            None
+        }
+        fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
+            None
+        }
+        fn open_link(&self, _: &str, _: usize, _: &str, _: &mut Window, _: &mut App) {}
+        fn now(&self) -> Now {
+            Now {
+                unix_seconds: 0,
+                utc_offset_seconds: 0,
+            }
+        }
+    }
+    let first = keyed(
+        "first",
+        Sizing::default(),
+        Overflow::default(),
+        vec![selectable_entry()],
+    );
+    let second = keyed(
+        "second",
+        Sizing::default(),
+        Overflow::default(),
+        vec![selectable_entry()],
+    );
+    let tree = keyed(
+        "root",
+        Sizing::default(),
+        Overflow::default(),
+        vec![first, second],
+    );
+    let (_, cx) = probe(cx, move || {
+        let owner = Rc::new(ByPath) as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(tree.clone()), owner).into_any_element()
+    });
+    let selection = Colors::light().selection;
+    let painted = cx.update(|window, _| {
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| quad.background.as_solid() == Some(selection))
+            .count()
+    });
+    assert_eq!(painted, 1, "only the second entry is selected");
 }
 
 #[test]
