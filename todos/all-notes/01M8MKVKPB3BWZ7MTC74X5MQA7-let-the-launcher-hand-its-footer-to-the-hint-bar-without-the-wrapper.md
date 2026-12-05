@@ -20,7 +20,7 @@ The launcher's footer passes through three sets of types that say the same thing
 
 ## Why it is worth less than it costs
 
-Each layer was reasonable when it was added (a shared part for the preview, a level for the warning), but together a footer text is wrapped three times before it is drawn, and a new kind of footer line (the planned status node of todo `01M7H1V5DRDY2E6DNPNB5YBVGK`, a view's own actions in the footer of `01M85WCRF6QN5KDEGX6H0GDN4V`) has to be added in three enums and two matches.
+Each layer was reasonable when it was added (a shared part for the preview, a level for the warning), but together a footer text is wrapped three times before it is drawn, and a new kind of footer line (the alert or status node the line has had since `89a458e0`, a view's own actions in the footer of `01M85WCRF6QN5KDEGX6H0GDN4V`) has to be added in three enums and two matches.
 
 ## Proposal
 
