@@ -227,6 +227,19 @@ pub fn load_wasm_gadgets(
                 continue;
             }
 
+            // A key the host does not read is most likely a typo. The
+            // gadget loads all the same; its console names each key.
+            for warning in source.manifest().unknown_key_warnings() {
+                crate::record!(
+                    console.for_gadget(&gadget_id),
+                    Warn,
+                    "gadget.load",
+                    path = path;
+                    "{}",
+                    warning
+                );
+            }
+
             let version = source.manifest().gadget.version.clone();
             let name = source.manifest().gadget.name.clone();
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
@@ -1385,6 +1398,60 @@ mod tests {
         assert!(
             matches!(&path.1, Value::Text(p) if p.ends_with("gadgets/broken")),
             "{path:?}"
+        );
+    }
+
+    /// A key the host does not read is a likely typo, so the gadget's
+    /// console gets one warn record per key while the gadget loads.
+    #[test]
+    fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let manifest = fixture
+            .dir
+            .path()
+            .join("gadgets/minimal-gadget/manifest.toml");
+        let text = std::fs::read_to_string(&manifest).expect("read manifest");
+        let text = text.replace("[gadget]\n", "[gadget]\nauthor = \"Jane\"\n")
+            + "\n[frontend]\nlauncher-bundle = \"x.js\"\n";
+        std::fs::write(&manifest, text).expect("write manifest");
+        let (log_ctx, collector) = LogContext::test_context_collecting();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &log_ctx,
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let warnings: Vec<_> = written(&collector)
+            .into_iter()
+            .filter(|r| r.level == Level::Warn && r.gadget.as_deref() == Some("minimal-gadget"))
+            .map(|r| (r.target.clone(), r.message.clone()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [
+                (
+                    "gadget.load".to_owned(),
+                    "manifest.toml has the key `frontend`, which this Torchsnap does not know \
+                     and ignores"
+                        .to_owned()
+                ),
+                (
+                    "gadget.load".to_owned(),
+                    "manifest.toml has the key `gadget.author`, which this Torchsnap does not \
+                     know and ignores"
+                        .to_owned()
+                ),
+            ]
+        );
+        assert!(
+            fixture.host.gadget_sources().contains_key("minimal-gadget"),
+            "the gadget loads all the same"
         );
     }
 

@@ -120,6 +120,14 @@ pub struct Manifest {
     /// Read only by the Rust host, so it is left out of the JSON.
     #[serde(skip)]
     pub settings_page: Option<crate::page::SettingsPage>,
+
+    /// The keys of the manifest's root and of its `[gadget]` table that
+    /// this host does not read, as `key` or `gadget.key`, sorted. The host
+    /// ignores them and warns about each in the gadget's console, since a
+    /// misspelt key would otherwise go unnoticed. Empty for a gadget built
+    /// for another API, whose manifest is read no further than its header.
+    #[serde(skip)]
+    pub unknown_keys: Vec<String>,
 }
 
 // =========================================================
@@ -315,6 +323,18 @@ struct Header {
 }
 
 impl Manifest {
+    /// One warning per key of [`Manifest::unknown_keys`], in the words the
+    /// host writes to the gadget's console and the SDK's test harness
+    /// prints.
+    pub fn unknown_key_warnings(&self) -> Vec<String> {
+        self.unknown_keys
+            .iter()
+            .map(|key| {
+                format!("manifest.toml has the key `{key}`, which this Torchsnap does not know and ignores")
+            })
+            .collect()
+    }
+
     /// Whether the gadget API the manifest declares is the host's.
     ///
     /// The `api` is judged first, then the `level`.
@@ -371,6 +391,7 @@ impl Manifest {
             tasks: Vec::new(),
             permissions: None,
             settings_page: None,
+            unknown_keys: Vec::new(),
         };
         if header_only.check_gadget_api().is_err() {
             paths::validate_manifest_paths(&header_only)?;
@@ -436,9 +457,49 @@ impl Manifest {
 
         Ok(Manifest {
             settings_page,
+            unknown_keys: unknown_keys(&raw),
             ..manifest
         })
     }
+}
+
+/// The keys of the manifest's root and of its `[gadget]` table that no
+/// field of [`Manifest`] or [`GadgetMeta`] reads, as `key` or
+/// `gadget.key`, sorted. The two lists follow the fields' TOML names.
+fn unknown_keys(raw: &toml::Table) -> Vec<String> {
+    const ROOT: &[&str] = &[
+        "gadget",
+        "settings",
+        "shortcuts",
+        "storage",
+        "tasks",
+        "permissions",
+        "settings-page",
+    ];
+    const GADGET: &[&str] = &[
+        "id",
+        "name",
+        "description",
+        "version",
+        "wasm",
+        "icon",
+        "api",
+        "level",
+    ];
+    let root = raw
+        .keys()
+        .filter(|key| !ROOT.contains(&key.as_str()))
+        .cloned();
+    let gadget = raw
+        .get("gadget")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flat_map(toml::Table::keys)
+        .filter(|key| !GADGET.contains(&key.as_str()))
+        .map(|key| format!("gadget.{key}"));
+    let mut keys: Vec<String> = root.chain(gadget).collect();
+    keys.sort();
+    keys
 }
 
 #[cfg(test)]
@@ -491,5 +552,78 @@ mod tests {
         let error = Manifest::parse(&with_version("latest", "api = \"0.2\""))
             .expect_err("the version is checked for every API");
         assert_eq!(error.to_string(), version_refusal("latest"));
+    }
+
+    // ----- unknown keys ------------------------------------------------
+
+    #[test]
+    fn unknown_keys_of_the_root_and_the_gadget_table_are_listed() {
+        let manifest = Manifest::parse(&minimal(
+            "author = \"Jane\"\nprefixs = [\"!\"]\n[frontend]\nlauncher-bundle = \"x.js\"\n[permission]\nclipboard = true",
+        ))
+        .expect("unknown keys are no reason to refuse");
+        assert_eq!(
+            manifest.unknown_keys,
+            ["frontend", "gadget.author", "gadget.prefixs", "permission"]
+        );
+        assert_eq!(
+            manifest.unknown_key_warnings()[0],
+            "manifest.toml has the key `frontend`, which this Torchsnap does not know and ignores"
+        );
+    }
+
+    /// A manifest that uses every table and every `[gadget]` key this host
+    /// reads has no unknown key.
+    #[test]
+    fn every_key_the_host_reads_is_known() {
+        let manifest = Manifest::parse(&minimal(&format!(
+            "api = \"{}\"\nlevel = 1\n\
+             [settings]\nflag = true\n\
+             [shortcuts]\nopen = {{ label = \"Open\", default = \"CmdOrCtrl+O\" }}\n\
+             [storage.sql]\nmigrations = []\n\
+             [[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\n\
+             [permissions]\nsql-storage = true\nsettings = true\n\
+             [[settings-page.section]]\ntitle = \"Main\"\n\
+             [[settings-page.section.item]]\ntype = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"",
+            api::HOST_GADGET_API
+        )))
+        .expect("the manifest parses");
+        assert!(
+            manifest.unknown_keys.is_empty(),
+            "{:?}",
+            manifest.unknown_keys
+        );
+    }
+
+    /// Only the root and `[gadget]` are looked at; a key the host does not
+    /// read inside another table is ignored without a word.
+    #[test]
+    fn keys_inside_other_tables_are_not_listed() {
+        let manifest = Manifest::parse(&minimal(
+            "[storage]\nkv = true\n\
+             [[tasks]]\nid = \"a\"\nschedule = \"* * * * *\"\nnote = \"x\"\n\
+             [shortcuts]\nopen = { label = \"Open\", default = \"CmdOrCtrl+O\", hint = \"x\" }",
+        ))
+        .expect("the manifest parses");
+        assert!(
+            manifest.unknown_keys.is_empty(),
+            "{:?}",
+            manifest.unknown_keys
+        );
+    }
+
+    /// The manifest of a gadget for another API is read no further than
+    /// its header, so none of its keys is judged.
+    #[test]
+    fn a_gadget_for_another_api_lists_no_unknown_key() {
+        let manifest = Manifest::parse(&minimal(
+            "api = \"0.2\"\nauthor = \"Jane\"\n[frontend]\nx = 1",
+        ))
+        .expect("the header parses");
+        assert!(
+            manifest.unknown_keys.is_empty(),
+            "{:?}",
+            manifest.unknown_keys
+        );
     }
 }

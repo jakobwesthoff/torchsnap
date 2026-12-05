@@ -589,10 +589,10 @@ mod tests {
             author = "Unknown Author"
             license = "MIT"
         "#;
-        // Unknown fields should not cause a parse error —
-        // this ensures forward compatibility when new manifest
-        // fields are added in later versions.
-        Manifest::parse(toml).expect("should parse despite unknown fields");
+        // Unknown keys do not refuse the manifest; the host warns about
+        // each in the gadget's console.
+        let manifest = Manifest::parse(toml).expect("should parse despite unknown fields");
+        assert_eq!(manifest.unknown_keys, ["gadget.author", "gadget.license"]);
     }
 
     /// Gadget views are out of scope (ADR 78), but a manifest written
@@ -624,6 +624,7 @@ mod tests {
         "#;
         let manifest = Manifest::parse(toml).expect("a manifest with frontend tables parses");
         assert_eq!(manifest.gadget.id.as_str(), "test");
+        assert_eq!(manifest.unknown_keys, ["frontend"]);
     }
 
     // =====================================================
