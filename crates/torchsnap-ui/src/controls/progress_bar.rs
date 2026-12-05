@@ -98,8 +98,10 @@ impl RenderOnce for ProgressBar {
             Progress::Pulsing => track.child(
                 fill.w_full().with_animation(
                     (self.id, "pulse"),
+                    // Phase-locked to the app's clock: a test controls that
+                    // clock, and every bar on screen pulses in step.
                     Animation::new(PULSE_PERIOD)
-                        .repeat()
+                        .repeat_synced()
                         .with_easing(pulsating_between(0.35, 1.0)),
                     |fill, opacity| fill.opacity(opacity),
                 ),
@@ -114,16 +116,32 @@ const PULSE_PERIOD: Duration = Duration::from_millis(1400);
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
     use crate::test_support::{laid_out_height, probe};
     use crate::theme::Theme;
     use gpui::WindowAppearance;
 
-    /// The opacity the fill of a pulsing bar is painted at, with Reduce
-    /// Motion as given.
-    fn pulsing_fill_alpha(cx: &mut TestAppContext, reduce_motion: bool) -> f32 {
+    /// The opacity the fill in the accent colour is painted at in the
+    /// window's last frame.
+    fn fill_alpha(cx: &mut VisualTestContext, accent: gpui::Hsla) -> f32 {
+        cx.update(|window, _| {
+            window
+                .painted_quads()
+                .iter()
+                .filter_map(|quad| quad.background.as_solid())
+                .find(|colour| colour.h == accent.h && colour.s == accent.s)
+                .map(|colour| colour.a)
+                .expect("the fill is painted in the accent colour")
+        })
+    }
+
+    /// Opens a window with a pulsing bar and returns the accent colour.
+    fn open_pulsing(
+        cx: &mut TestAppContext,
+        reduce_motion: bool,
+    ) -> (gpui::Hsla, &mut VisualTestContext) {
         let accent = cx.update(|cx| {
             Theme::force(WindowAppearance::Light, cx);
             Theme::set_reduce_motion(reduce_motion, cx);
@@ -134,15 +152,43 @@ mod tests {
                 .pulsing()
                 .into_any_element()
         });
-        cx.update(|window, _| {
-            window
-                .painted_quads()
-                .iter()
-                .filter_map(|quad| quad.background.as_solid())
-                .find(|colour| colour.h == accent.h && colour.s == accent.s)
-                .map(|colour| colour.a)
-                .expect("the fill is painted in the accent colour")
-        })
+        (accent, cx)
+    }
+
+    /// The opacity the fill of a pulsing bar is painted at, with Reduce
+    /// Motion as given.
+    fn pulsing_fill_alpha(cx: &mut TestAppContext, reduce_motion: bool) -> f32 {
+        let (accent, cx) = open_pulsing(cx, reduce_motion);
+        fill_alpha(cx, accent)
+    }
+
+    /// The visual tests render a story twice and compare the pixels, so
+    /// the pulse follows the app's clock, which a test controls, and not
+    /// the wall clock, which differs between two renderings.
+    #[gpui::test]
+    fn the_pulse_does_not_move_with_wall_clock_time(cx: &mut TestAppContext) {
+        let (accent, cx) = open_pulsing(cx, false);
+        let first = fill_alpha(cx, accent);
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(150) {
+            std::hint::spin_loop();
+        }
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert_eq!(fill_alpha(cx, accent), first);
+    }
+
+    #[gpui::test]
+    fn the_pulse_moves_with_the_app_clock(cx: &mut TestAppContext) {
+        let (accent, cx) = open_pulsing(cx, false);
+        let first = fill_alpha(cx, accent);
+        cx.executor().advance_clock(PULSE_PERIOD / 4);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(
+            fill_alpha(cx, accent) > first,
+            "a quarter period after the start the fill is brighter than at the start"
+        );
     }
 
     #[gpui::test]
