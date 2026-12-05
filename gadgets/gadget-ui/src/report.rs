@@ -32,6 +32,10 @@ pub struct Caps {
     pub(crate) action_payload: usize,
     /// Sections of one collection; later ones join the last.
     pub(crate) sections: usize,
+    /// The most markdown links one tree opens. Each link is a stop of the
+    /// launcher's Tab walk, which has room for 256 with the launcher's
+    /// own stops.
+    pub(crate) markdown_links: usize,
 }
 
 impl Caps {
@@ -53,11 +57,18 @@ impl Caps {
         items: crate::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
         sections: 4_096,
+        markdown_links: 200,
     };
 
     /// How many sections one collection keeps; later ones join the last.
     pub const fn sections(&self) -> usize {
         self.sections
+    }
+
+    /// The most markdown links one tree opens; later links keep their
+    /// text without a target.
+    pub const fn markdown_links(&self) -> usize {
+        self.markdown_links
     }
 }
 

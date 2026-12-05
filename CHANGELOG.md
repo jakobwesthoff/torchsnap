@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it. A
   click on one of its links opens it when the gadget's permissions allow
   the link's scheme; a click right after the view changed on its own is
-  held back like Enter, and the footer says "Changed, press again".
+  held back like Enter, and the footer says "Changed, press again". A
+  view opens the first 200 links of its tree; later links show as text.
 - Gadget views draw pictures (`ui::image`) the gadget sent or ships in its
   package, in a box across the view's width at 4:3, no taller than the
   launcher's room, whole (`contain`) or filling the box (`cover`). A

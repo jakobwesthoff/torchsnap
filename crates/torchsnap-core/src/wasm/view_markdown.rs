@@ -18,16 +18,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::link::{self, ValidLink};
-use torchsnap_gadget_ui::ui::{ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui::ui::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
 use torchsnap_markdown::{Block, Document, Inline};
 
 use crate::commands::types::EntryIcon;
 use crate::views::SessionId;
-
-/// The most links one tree opens. Each is a stop of the launcher's Tab
-/// walk, which has room for 256 with the launcher's own; later links keep
-/// their text without a target.
-pub(crate) const MAX_LINKS: usize = 200;
 
 /// The documents of a tree by node path, and its links by their path.
 #[derive(Debug, Default)]
@@ -69,6 +64,7 @@ impl MarkdownIntake {
         let mut earlier = all.remove(&session).unwrap_or_default();
         let mut newest = HashMap::new();
         let mut parsed = ParsedMarkdown::default();
+        let cap = Caps::HOST.markdown_links();
         let mut cut = false;
         for (path, source) in nodes {
             let hash = *blake3::hash(source.as_bytes()).as_bytes();
@@ -76,7 +72,7 @@ impl MarkdownIntake {
                 Some(kept) if kept.hash == hash => kept,
                 _ => self.parse(source, hash),
             };
-            let room = MAX_LINKS.saturating_sub(parsed.links.len());
+            let room = cap.saturating_sub(parsed.links.len());
             let document = if node.links.len() > room {
                 cut = true;
                 Arc::new(keep_links(&node.document, room))
@@ -95,7 +91,7 @@ impl MarkdownIntake {
         }
         if cut {
             warnings.push(format!(
-                "A view's tree has more than {MAX_LINKS} links; the later ones keep their text without a target"
+                "A view's tree has more than {cap} links; the later ones keep their text without a target"
             ));
         }
         all.insert(session, newest);
@@ -355,7 +351,8 @@ mod tests {
             .collect();
         let mut warnings = Vec::new();
         let parsed = intake.take(ONE, &markdown_view(&[&source]), &mut warnings);
-        assert_eq!(parsed.links.len(), MAX_LINKS);
+        let cap = Caps::HOST.markdown_links();
+        assert_eq!(parsed.links.len(), cap);
         let document = &parsed.documents["/md0"];
         let Block::Paragraph(inlines) = &document.blocks[0] else {
             panic!("a paragraph");
@@ -364,7 +361,7 @@ mod tests {
             .iter()
             .filter(|inline| inline.link.is_some())
             .count();
-        assert_eq!(targets, MAX_LINKS);
+        assert_eq!(targets, cap);
         assert_eq!(warnings.len(), 1);
     }
 

@@ -1125,3 +1125,9 @@ fn mapping_highlights_rewrites_the_offsets_of_every_text_and_keeps_the_tree() {
         "a badge stays"
     );
 }
+
+#[test]
+fn the_host_opens_at_most_200_markdown_links_per_tree() {
+    // The launcher's Tab walk has room for 256 stops, its own among them.
+    assert_eq!(Caps::HOST.markdown_links(), 200);
+}
