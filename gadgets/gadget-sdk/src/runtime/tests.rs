@@ -10,11 +10,12 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Action, Actions, Cmd, Effect, SearchResponse, ui};
 
 use super::*;
+use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::testing::{self, Fakes};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{
-    CatalogEntry, Gadget, GadgetEvent, LifecycleGuest, MessagingGuest, SearchGuest,
-    SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
+    CatalogEntry, Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, MessagingGuest,
+    SearchGuest, SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
 };
 
 thread_local! {
@@ -156,10 +157,8 @@ impl Gadget for Counter {
                         Cmd::batch([Cmd::show_message("both"), Cmd::open_settings()])
                     }
                     "settings_reenter" => {
-                        let inner = adapter::handle_message::<Counter>(
-                            "settings_counts".into(),
-                            r#"{"kind":"stats"}"#.into(),
-                        );
+                        let inner =
+                            adapter::gadget_events_stats::<Counter>("settings_counts".into());
                         self.seen.push(format!("reenter:{inner:?}"));
                         Cmd::none()
                     }
@@ -787,21 +786,52 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
 
 // =========================================================
 // Settings page calls
+//
+// The host asks for a settings item's rows through `stats` and runs an
+// action item as a `SettingsAction` event of `update`.
 // =========================================================
 
-const STATS_CALL: &str = r#"{"kind":"stats"}"#;
-const ACTION_CALL: &str = r#"{"kind":"action"}"#;
+fn settings_stats(item: &str) -> Result<Vec<wit_events::StatRow>, String> {
+    adapter::gadget_events_stats::<Counter>(item.into())
+}
 
-fn settings_call(method: &str, payload: &str) -> Result<String, String> {
-    adapter::handle_message::<Counter>(method.into(), payload.into())
+fn settings_action(item: &str) -> wit_events::GadgetUpdate {
+    adapter::gadget_events_update::<Counter>(vec![wit_events::GadgetEvent::SettingsAction(
+        item.into(),
+    )])
+    .expect("the update succeeds")
+}
+
+fn shown_messages(update: &wit_events::GadgetUpdate) -> Vec<&str> {
+    update
+        .effects
+        .iter()
+        .filter_map(|effect| match effect {
+            WitEffect::ShowMessage(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_method_named_like_a_settings_item_reaches_the_message_hook_like_any_other() {
+    start_counter();
+    assert_eq!(
+        adapter::handle_message::<Counter>("settings_x".into(), "{}".into()),
+        Ok("settings_x:{}".to_string())
+    );
+    assert_eq!(seen(), ["message:settings_x"]);
 }
 
 #[test]
 fn a_stats_call_answers_the_rows_of_the_gadget() {
     start_counter();
+    let rows = settings_stats("settings_counts").expect("known item");
     assert_eq!(
-        settings_call("settings_counts", STATS_CALL),
-        Ok(r#"{"rows":[{"label":"Count","value":"0"}]}"#.to_string())
+        rows.iter()
+            .map(|row| (row.label.as_str(), row.value.as_str()))
+            .collect::<Vec<_>>(),
+        [("Count", "0")]
     );
     assert!(seen().is_empty(), "the hook is not asked: {:?}", seen());
 }
@@ -810,24 +840,21 @@ fn a_stats_call_answers_the_rows_of_the_gadget() {
 fn a_stats_call_for_an_item_the_gadget_does_not_know_is_its_error() {
     start_counter();
     assert_eq!(
-        settings_call("settings_other", STATS_CALL),
-        Err("no statistics: settings_other".to_string())
+        settings_stats("settings_other").expect_err("unknown item"),
+        "no statistics: settings_other"
     );
     fakes_fresh();
     start::<Quiet>().expect("starts");
     assert_eq!(
-        adapter::handle_message::<Quiet>("settings_nope".into(), STATS_CALL.into()),
-        Err("gadget has no statistics: settings_nope".to_string())
+        adapter::gadget_events_stats::<Quiet>("settings_nope".into()).expect_err("no statistics"),
+        "gadget has no statistics: settings_nope"
     );
 }
 
 #[test]
-fn an_action_call_reaches_the_gadget_as_a_settings_action_and_answers_empty() {
+fn an_action_call_reaches_the_gadget_as_a_settings_action_and_answers_without_effects() {
     start_counter();
-    assert_eq!(
-        settings_call("settings_clear", ACTION_CALL),
-        Ok("{}".to_string())
-    );
+    assert!(settings_action("settings_clear").effects.is_empty());
     assert_eq!(seen(), ["settings-action:settings_clear"]);
 }
 
@@ -835,8 +862,8 @@ fn an_action_call_reaches_the_gadget_as_a_settings_action_and_answers_empty() {
 fn a_message_of_a_failed_settings_action_is_the_error_the_page_shows() {
     start_counter();
     assert_eq!(
-        settings_call("settings_fail", ACTION_CALL),
-        Err("clear failed".to_string())
+        shown_messages(&settings_action("settings_fail")),
+        ["clear failed"]
     );
 }
 
@@ -844,8 +871,8 @@ fn a_message_of_a_failed_settings_action_is_the_error_the_page_shows() {
 fn a_blank_message_still_gives_the_page_an_error_text() {
     start_counter();
     assert_eq!(
-        settings_call("settings_blank", ACTION_CALL),
-        Err("The settings action failed".to_string())
+        shown_messages(&settings_action("settings_blank")),
+        ["The settings action failed"]
     );
 }
 
@@ -853,8 +880,8 @@ fn a_blank_message_still_gives_the_page_an_error_text() {
 fn the_first_of_several_messages_is_the_error_and_the_rest_warn() {
     start_counter();
     assert_eq!(
-        settings_call("settings_twice", ACTION_CALL),
-        Err("first".to_string())
+        shown_messages(&settings_action("settings_twice")),
+        ["first"]
     );
     let warned = warnings();
     assert!(
@@ -875,7 +902,7 @@ fn a_settings_action_drops_the_effects_the_settings_page_cannot_use() {
     ] {
         start_counter();
         let item = format!("settings_{}", effect.replace('-', "_"));
-        assert_eq!(settings_call(&item, ACTION_CALL), Ok("{}".to_string()));
+        assert!(settings_action(&item).effects.is_empty(), "{effect}");
         let warned = warnings();
         assert!(
             warned
@@ -889,20 +916,17 @@ fn a_settings_action_drops_the_effects_the_settings_page_cannot_use() {
 #[test]
 fn a_settings_action_may_open_settings_which_is_where_the_user_already_is() {
     start_counter();
-    assert_eq!(
-        settings_call("settings_open_settings", ACTION_CALL),
-        Ok("{}".to_string())
-    );
+    let update = settings_action("settings_open_settings");
+    assert!(matches!(update.effects[..], [WitEffect::OpenSettings]));
     assert!(warnings().is_empty());
 }
 
 #[test]
 fn a_message_beside_another_effect_is_the_error_and_the_effect_is_dropped_with_a_warn() {
     start_counter();
-    assert_eq!(
-        settings_call("settings_both", ACTION_CALL),
-        Err("both".to_string())
-    );
+    let update = settings_action("settings_both");
+    assert_eq!(shown_messages(&update), ["both"]);
+    assert_eq!(update.effects.len(), 1, "{:?}", update.effects);
     let warned = warnings();
     assert!(
         warned.iter().any(|w| w.contains("dismiss")),
@@ -936,81 +960,35 @@ fn the_host_honours_a_message_and_open_settings_from_a_settings_action() {
 }
 
 #[test]
-fn a_settings_call_that_is_not_valid_never_reaches_the_gadget() {
-    start_counter();
-    for payload in [
-        "{broken",
-        "[]",
-        r#""stats""#,
-        r#"{"kind":"sideways"}"#,
-        r#"{"kind":"Stats"}"#,
-        r#"{"kind":4}"#,
-    ] {
-        let error = settings_call("settings_counts", payload).expect_err(payload);
-        assert!(
-            error.contains("invalid settings call `settings_counts`"),
-            "{payload}: {error}"
-        );
-    }
-    assert!(seen().is_empty(), "{:?}", seen());
-}
-
-#[test]
-fn a_settings_call_never_reaches_the_hook_and_another_method_always_does() {
-    start_counter();
-    settings_call("settings_counts", STATS_CALL).expect("stats");
-    settings_call("settings_x", ACTION_CALL).expect("action");
-    assert_eq!(
-        settings_call("echo", ACTION_CALL),
-        Ok(format!("echo:{ACTION_CALL}"))
-    );
-    assert_eq!(seen(), ["settings-action:settings_x", "message:echo"]);
-}
-
-#[test]
-fn a_settings_call_that_names_no_kind_is_refused_and_never_reaches_the_gadget() {
-    start_counter();
-    for payload in ["{}", r#"{"other":1}"#] {
-        let error = settings_call("settings_legacy", payload).expect_err(payload);
-        assert!(
-            error.contains("invalid settings call `settings_legacy`") && error.contains("kind"),
-            "{payload}: {error}"
-        );
-    }
-    assert!(seen().is_empty(), "{:?}", seen());
-}
-
-#[test]
 fn a_settings_call_from_inside_a_call_finds_the_gadget_busy() {
     start_counter();
-    settings_call("settings_reenter", ACTION_CALL).expect("the outer action answers");
+    settings_action("settings_reenter");
     let inner = seen()
         .into_iter()
         .find(|entry| entry.starts_with("reenter:"))
         .expect("the action recorded the inner answer");
     assert!(inner.contains("busy"), "{inner}");
-    assert!(settings_call("settings_counts", STATS_CALL).is_ok());
+    assert!(settings_stats("settings_counts").is_ok());
 }
 
 #[test]
-fn a_settings_call_before_start_says_the_gadget_is_not_started() {
+fn a_stats_call_before_start_says_the_gadget_is_not_started() {
     fakes_fresh();
-    for payload in [STATS_CALL, ACTION_CALL] {
-        let error = settings_call("settings_counts", payload).expect_err("not started");
-        assert!(error.contains("not started"), "{error}");
-    }
+    let error = settings_stats("settings_counts").expect_err("not started");
+    assert!(error.contains("not started"), "{error}");
 }
 
 #[test]
-fn the_wiring_forwards_a_settings_call() {
+fn the_wiring_forwards_a_stats_call_and_a_settings_action() {
     start_counter();
-    assert_eq!(
-        <CounterWiring as MessagingGuest>::handle_message(
-            "settings_counts".into(),
-            STATS_CALL.into()
-        ),
-        Ok(r#"{"rows":[{"label":"Count","value":"0"}]}"#.to_string())
-    );
+    let rows =
+        <CounterWiring as GadgetEventsGuest>::stats("settings_counts".into()).expect("known item");
+    assert_eq!(rows.len(), 1);
+    let update = <CounterWiring as GadgetEventsGuest>::update(vec![
+        wit_events::GadgetEvent::SettingsAction("settings_fail".into()),
+    ])
+    .expect("the update succeeds");
+    assert_eq!(shown_messages(&update), ["clear failed"]);
 }
 
 // =========================================================
