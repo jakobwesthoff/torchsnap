@@ -10,7 +10,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::{HotKey, HotkeyBinding, PlatformError, PlatformResult};
+use global_hotkey::hotkey::Modifiers;
+
+use crate::{HotKey, HotkeyBinding, PlatformError, PlatformResult, Resumed};
 
 /// The OS side of a registration. The error is the one of the
 /// `global-hotkey` crate, which the macOS manager returns.
@@ -22,17 +24,57 @@ pub trait HotkeyRegistrar {
     fn unregister(&self, hotkey: HotKey) -> global_hotkey::Result<()>;
 }
 
-/// What is registered and what should be. `wanted` is the set the next
-/// registration round tries, `live` is what the OS holds right now. While
-/// paused, `live` is empty and a replacement set only lands in `wanted`.
-/// No accelerator is in `live` twice, because the OS manager overwrites
-/// the reference of the first registration and nothing can unregister it
-/// again.
+/// What is registered and what should be. `wanted` is the set the host
+/// asked for last, refused keys included, so every `resume` tries them
+/// again. `live` is what the OS holds right now. While paused, `live` is
+/// empty and a replacement set only lands in `wanted`. No combination is
+/// in `live` twice, because the OS manager overwrites the reference of
+/// the first registration and nothing can unregister it again.
 pub struct HotkeyLedger<R: HotkeyRegistrar> {
     registrar: R,
     wanted: Vec<HotkeyBinding>,
     live: Vec<HotKey>,
+    /// The refusals of the last judgement: an unpaused `replace` or a
+    /// `resume`.
+    refused: Vec<Refusal>,
     paused: bool,
+}
+
+/// A key the OS refused, with the reason, so a `replace` while paused can
+/// repeat it.
+struct Refusal {
+    key: String,
+    accelerator: HotKey,
+    operation: &'static str,
+    cause: Arc<SharedCause>,
+}
+
+impl Refusal {
+    fn error(&self) -> PlatformError {
+        PlatformError::failed(self.operation, Arc::clone(&self.cause))
+    }
+}
+
+fn report(refusals: &[Refusal]) -> BTreeMap<String, PlatformError> {
+    refusals
+        .iter()
+        .map(|refusal| (refusal.key.clone(), refusal.error()))
+        .collect()
+}
+
+/// Whether the OS manager registers both as the same combination. It
+/// reads SUPER and META as one modifier.
+fn same_combination(a: HotKey, b: HotKey) -> bool {
+    let command = Modifiers::SUPER | Modifiers::META;
+    let modifiers = |hotkey: HotKey| {
+        (
+            hotkey.mods.contains(Modifiers::SHIFT),
+            hotkey.mods.intersects(command),
+            hotkey.mods.contains(Modifiers::ALT),
+            hotkey.mods.contains(Modifiers::CONTROL),
+        )
+    };
+    a.key == b.key && modifiers(a) == modifiers(b)
 }
 
 impl<R: HotkeyRegistrar> HotkeyLedger<R> {
@@ -41,32 +83,38 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
             registrar,
             wanted: Vec::new(),
             live: Vec::new(),
+            refused: Vec::new(),
             paused: false,
         }
     }
 
     /// Replaces every registration at once. Returns the keys the OS
-    /// refused. While paused the OS is not asked, so nothing is refused
-    /// yet: `resume` judges the stored set.
+    /// refused. While paused the OS is not asked: a key whose combination
+    /// the last judgement refused keeps its refusal, so the host does not
+    /// show it as working. Any other key waits for `resume` to judge it.
     pub fn replace(&mut self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         for error in self.unregister_live() {
             log::warn!("cannot unregister an old global shortcut: {error}");
         }
         if self.paused {
+            self.refused.retain(|refusal| {
+                bindings.iter().any(|binding| {
+                    binding.key == refusal.key && binding.accelerator == refusal.accelerator
+                })
+            });
             self.wanted = bindings;
-            return BTreeMap::new();
+            return report(&self.refused);
         }
-        let refused = self.register(&bindings, "Hotkeys::replace");
-        self.wanted = bindings
-            .into_iter()
-            .filter(|binding| !refused.contains_key(&binding.key))
-            .collect();
-        refused
+        self.refused = self.register(&bindings, "Hotkeys::replace");
+        self.wanted = bindings;
+        report(&self.refused)
     }
 
     /// Unregisters everything. Every key is tried even when one fails. A
     /// failure is reported after the last key: that shortcut stays
-    /// registered with the OS and may fire during the recording.
+    /// registered with the OS and may fire during the recording. The
+    /// ledger does not track it any more, so the `resume` registers it
+    /// again and the OS decides whether that works.
     pub fn pause(&mut self) -> PlatformResult<()> {
         if std::mem::replace(&mut self.paused, true) {
             return Ok(());
@@ -83,12 +131,22 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
     /// Registers the stored set one key at a time and returns the keys the
     /// OS refused. A refused key stays stored, so the next resume tries it
     /// again.
-    pub fn resume(&mut self) -> BTreeMap<String, PlatformError> {
+    pub fn resume(&mut self) -> Resumed {
         if !std::mem::replace(&mut self.paused, false) {
-            return BTreeMap::new();
+            return Resumed::default();
         }
+        let before = std::mem::take(&mut self.refused);
         let wanted = self.wanted.clone();
-        self.register(&wanted, "Hotkeys::resume")
+        self.refused = self.register(&wanted, "Hotkeys::resume");
+        let recovered = before
+            .into_iter()
+            .map(|refusal| refusal.key)
+            .filter(|key| self.refused.iter().all(|refusal| refusal.key != *key))
+            .collect();
+        Resumed {
+            refused: report(&self.refused),
+            recovered,
+        }
     }
 
     /// Unregisters every live key and empties `live`: a key whose
@@ -102,27 +160,41 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
             .collect()
     }
 
-    /// Registers `bindings` one at a time and returns the refused keys.
-    /// The manager starts once and only when there is something to
-    /// register, so a process without shortcuts installs no OS handler.
-    fn register(
-        &mut self,
-        bindings: &[HotkeyBinding],
-        operation: &'static str,
-    ) -> BTreeMap<String, PlatformError> {
+    /// Registers `bindings` one at a time and returns the refusals. The
+    /// manager starts once and only when there is something to register,
+    /// so a process without shortcuts installs no OS handler.
+    fn register(&mut self, bindings: &[HotkeyBinding], operation: &'static str) -> Vec<Refusal> {
         if bindings.is_empty() {
-            return BTreeMap::new();
+            return Vec::new();
         }
+        let refuse = |binding: &HotkeyBinding, cause: crate::Cause| Refusal {
+            key: binding.key.clone(),
+            accelerator: binding.accelerator,
+            operation,
+            cause: Arc::new(SharedCause(cause)),
+        };
         if let Err(error) = self.registrar.start() {
-            return refuse_all(bindings, operation, error);
+            // One failure is the reason for every key, and an error holds
+            // its cause once, so the keys share it.
+            let cause = Arc::new(SharedCause(Box::new(error)));
+            return bindings
+                .iter()
+                .map(|binding| Refusal {
+                    key: binding.key.clone(),
+                    accelerator: binding.accelerator,
+                    operation,
+                    cause: Arc::clone(&cause),
+                })
+                .collect();
         }
-        let mut refused = BTreeMap::new();
+        let mut refused = Vec::new();
         for binding in bindings {
-            if self.live.contains(&binding.accelerator) {
-                refused.insert(
-                    binding.key.clone(),
-                    PlatformError::failed(operation, RepeatedInRegistration),
-                );
+            if self
+                .live
+                .iter()
+                .any(|live| same_combination(*live, binding.accelerator))
+            {
+                refused.push(refuse(binding, Box::new(RepeatedInRegistration)));
                 continue;
             }
             match self.registrar.register(binding.accelerator) {
@@ -134,7 +206,7 @@ impl<R: HotkeyRegistrar> HotkeyLedger<R> {
                     if let Err(unregister) = self.registrar.unregister(binding.accelerator) {
                         log::debug!("cannot unregister a refused global shortcut: {unregister}");
                     }
-                    refused.insert(binding.key.clone(), PlatformError::failed(operation, error));
+                    refused.push(refuse(binding, Box::new(error)));
                 }
             }
         }
@@ -151,27 +223,6 @@ struct StillRegistered(global_hotkey::Error);
 #[derive(Debug, thiserror::Error)]
 #[error("the combination is repeated in this registration")]
 struct RepeatedInRegistration;
-
-/// The refusal of every key when the manager did not start. One failure
-/// is the reason for all of them, and an error holds its cause once, so
-/// the keys share `error` behind one `Arc`: the OS's reason, without a
-/// second `operation failed` around it.
-fn refuse_all(
-    bindings: &[HotkeyBinding],
-    operation: &'static str,
-    error: impl Into<crate::Cause>,
-) -> BTreeMap<String, PlatformError> {
-    let shared = Arc::new(SharedCause(error.into()));
-    bindings
-        .iter()
-        .map(|binding| {
-            (
-                binding.key.clone(),
-                PlatformError::failed(operation, Arc::clone(&shared)),
-            )
-        })
-        .collect()
-}
 
 /// A cause that several errors hold. A `Box<dyn Error>` is not `Clone`, so
 /// the keys share it behind an `Arc`. `Display` and `source` forward to
@@ -202,8 +253,12 @@ mod tests {
     use crate::error_summary::chain;
 
     /// Logs every call the ledger makes to the OS and answers like the
-    /// OS does: it refuses the combinations it was told another app owns,
-    /// and it fails the test when a combination is registered twice.
+    /// `global-hotkey` manager: it refuses the combinations it was told
+    /// another app owns, and it refuses a combination it holds already
+    /// (`AlreadyRegistered`). A failed unregistration leaves the
+    /// combination held. With `holds_refused` a refused registration
+    /// leaves the combination held too, as the manager does for a media
+    /// key whose event tap did not start.
     #[derive(Default)]
     struct Recorder {
         calls: RefCell<Vec<String>>,
@@ -212,6 +267,7 @@ mod tests {
         refusing: RefCell<Vec<HotKey>>,
         failing_unregister: RefCell<Vec<HotKey>>,
         start_fails: Cell<bool>,
+        holds_refused: Cell<bool>,
     }
 
     impl Recorder {
@@ -223,6 +279,12 @@ mod tests {
 
         fn refuse(&self, letter: char) {
             self.refusing.borrow_mut().push(accelerator(letter));
+        }
+
+        fn free(&self, letter: char) {
+            self.refusing
+                .borrow_mut()
+                .retain(|hotkey| *hotkey != accelerator(letter));
         }
 
         fn fail_unregister(&self, letter: char) {
@@ -244,14 +306,15 @@ mod tests {
         }
         fn register(&self, hotkey: HotKey) -> global_hotkey::Result<()> {
             self.log("register", hotkey);
+            if self.live.borrow().contains(&hotkey) {
+                return Err(global_hotkey::Error::AlreadyRegistered(hotkey));
+            }
             if self.refusing.borrow().contains(&hotkey) {
+                if self.holds_refused.get() {
+                    self.live.borrow_mut().push(hotkey);
+                }
                 return Err(global_hotkey::Error::FailedToRegister("taken".into()));
             }
-            assert!(
-                !self.live.borrow().contains(&hotkey),
-                "{} was registered twice",
-                name(hotkey)
-            );
             self.live.borrow_mut().push(hotkey);
             Ok(())
         }
@@ -389,7 +452,7 @@ mod tests {
         ledger.pause().expect("pause succeeds");
         ledger.replace(vec![binding("one", 'a')]);
 
-        let refused = ledger.resume();
+        let refused = ledger.resume().refused;
 
         assert_eq!(
             chain(&refused["one"]),
@@ -398,7 +461,7 @@ mod tests {
         assert!(calls(&recorder).is_empty());
         recorder.start_fails.set(false);
         ledger.pause().expect("pause succeeds");
-        assert!(ledger.resume().is_empty());
+        assert!(ledger.resume().refused.is_empty());
         assert_eq!(calls(&recorder), ["register a"]);
     }
 
@@ -462,7 +525,7 @@ mod tests {
             binding("two", 'c'),
         ]);
 
-        let refused = ledger.resume();
+        let refused = ledger.resume().refused;
 
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["bad"]);
         assert_eq!(
@@ -557,5 +620,161 @@ mod tests {
         ledger.replace(vec![binding("one", 'a'), binding("again", 'a')]);
 
         assert_eq!(calls(&recorder), ["register a"]);
+    }
+
+    #[test]
+    fn a_key_refused_on_resume_registers_once_its_combination_is_free_again() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        let set = || {
+            vec![
+                binding("one", 'a'),
+                binding("bad", 'b'),
+                binding("two", 'c'),
+            ]
+        };
+        ledger.pause().expect("pause succeeds");
+        ledger.replace(set());
+        assert_eq!(ledger.resume().refused.keys().collect::<Vec<_>>(), ["bad"]);
+
+        // The host registers the shortcuts again after the refusal.
+        let again = ledger.replace(set());
+        assert_eq!(again.keys().collect::<Vec<_>>(), ["bad"]);
+
+        recorder.free('b');
+        ledger.pause().expect("pause succeeds");
+        let refused = ledger.resume().refused;
+
+        assert!(refused.is_empty(), "{:?}", refused.keys());
+        assert_eq!(
+            *recorder.live.borrow(),
+            [accelerator('a'), accelerator('b'), accelerator('c')]
+        );
+    }
+
+    #[test]
+    fn a_replace_while_paused_repeats_the_refusals_of_unchanged_shortcuts() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        ledger.replace(vec![binding("one", 'a'), binding("bad", 'b')]);
+        ledger.pause().expect("pause succeeds");
+
+        let refused = ledger.replace(vec![
+            binding("one", 'a'),
+            binding("bad", 'b'),
+            binding("new", 'c'),
+        ]);
+
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["bad"]);
+        assert_eq!(
+            chain(&refused["bad"]),
+            "Hotkeys::replace failed: Unable to register hotkey: taken"
+        );
+    }
+
+    #[test]
+    fn a_replace_while_paused_leaves_a_changed_shortcut_to_the_resume() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        ledger.replace(vec![binding("bad", 'b')]);
+        ledger.pause().expect("pause succeeds");
+
+        let refused = ledger.replace(vec![binding("bad", 'c')]);
+
+        assert!(refused.is_empty());
+    }
+
+    #[test]
+    fn super_and_meta_are_one_combination() {
+        let (mut ledger, recorder) = ledger();
+        // `HotKey::new` turns META into SUPER, but the fields are public.
+        let meta = HotKey {
+            mods: Modifiers::META,
+            key: Code::KeyA,
+            id: 0,
+        };
+
+        let refused = ledger.replace(vec![
+            binding("super", 'a'),
+            HotkeyBinding {
+                key: "meta".to_string(),
+                accelerator: meta,
+            },
+        ]);
+
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["meta"]);
+        assert_eq!(calls(&recorder), ["register a"]);
+    }
+
+    #[test]
+    fn a_pause_whose_unregistration_failed_is_followed_by_a_register_the_os_judges() {
+        let (mut ledger, recorder) = ledger();
+        ledger.replace(vec![binding("one", 'a')]);
+        recorder.fail_unregister('a');
+        ledger.pause().expect_err("the unregistration failed");
+
+        let refused = ledger.resume().refused;
+
+        // The OS still holds the combination, so the double refuses it
+        // as it would refuse a second registration.
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["one"]);
+        assert_eq!(
+            calls(&recorder),
+            ["register a", "unregister a", "register a", "unregister a"]
+        );
+    }
+
+    #[test]
+    fn a_refused_key_the_manager_holds_can_register_later() {
+        let (mut ledger, recorder) = ledger();
+        recorder.holds_refused.set(true);
+        recorder.refuse('b');
+        let set = || vec![binding("bad", 'b')];
+        assert_eq!(ledger.replace(set()).keys().collect::<Vec<_>>(), ["bad"]);
+
+        recorder.free('b');
+        let refused = ledger.replace(set());
+
+        assert!(refused.is_empty(), "{:?}", refused.keys());
+    }
+
+    #[test]
+    fn a_key_refused_before_and_registered_by_the_resume_is_reported_as_recovered() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        ledger.replace(vec![binding("one", 'a'), binding("bad", 'b')]);
+        ledger.pause().expect("pause succeeds");
+        recorder.free('b');
+
+        let resumed = ledger.resume();
+
+        assert!(resumed.refused.is_empty());
+        assert_eq!(resumed.recovered, ["bad"]);
+    }
+
+    #[test]
+    fn a_key_that_stays_refused_is_not_recovered() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        ledger.replace(vec![binding("bad", 'b')]);
+        ledger.pause().expect("pause succeeds");
+
+        let resumed = ledger.resume();
+
+        assert_eq!(resumed.refused.keys().collect::<Vec<_>>(), ["bad"]);
+        assert!(resumed.recovered.is_empty());
+    }
+
+    #[test]
+    fn a_key_refused_before_and_dropped_while_paused_is_not_recovered() {
+        let (mut ledger, recorder) = ledger();
+        recorder.refuse('b');
+        ledger.replace(vec![binding("bad", 'b')]);
+        ledger.pause().expect("pause succeeds");
+        ledger.replace(vec![binding("one", 'a')]);
+
+        let resumed = ledger.resume();
+
+        assert!(resumed.recovered.is_empty());
     }
 }

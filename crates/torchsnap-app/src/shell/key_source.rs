@@ -67,12 +67,18 @@ impl KeySource for PlatformKeySource {
 
     /// The shortcuts come back even if the capture was never started, so a
     /// recording never leaves the launcher shortcut dead.
+    ///
+    /// Settings does not read the refusals from here. Asking the host to
+    /// register again makes its next round the one that reports them, and
+    /// that round's refusals are what the rows show. The round also
+    /// clears the row of a key an earlier round refused and this resume
+    /// registered. The log lines below name the reason for the console.
     fn resume_hotkeys(&self) {
         self.capture.end();
         match self.hotkeys.resume() {
-            Ok(refused) if refused.is_empty() => {}
-            Ok(refused) => {
-                for (key, error) in &refused {
+            Ok(resumed) if resumed.refused.is_empty() && resumed.recovered.is_empty() => {}
+            Ok(resumed) => {
+                for (key, error) in &resumed.refused {
                     log::warn!(
                         "cannot register the global shortcut {key} after recording: {}",
                         Chain(error)
@@ -249,5 +255,28 @@ mod tests {
         source.resume_hotkeys();
 
         assert_eq!(shortcuts.reregisters(), 1);
+    }
+
+    #[test]
+    fn a_refusal_the_recording_cleared_asks_the_host_to_register_again() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.bad".into(), "taken".into());
+        let hotkeys = fake.main_thread().hotkeys;
+        hotkeys.replace(vec![binding("gadget.bad", "Alt+KeyB")]);
+        let shortcuts = FakeShortcuts::new([]);
+        let source = source_with(&fake, Arc::clone(&shortcuts));
+        source.pause_hotkeys();
+        // The other app let go of the combination during the recording.
+        fake.state().refused_hotkeys.clear();
+
+        source.resume_hotkeys();
+
+        assert_eq!(shortcuts.reregisters(), 1);
+        assert_eq!(
+            fake.state().live_hotkeys(),
+            [binding("gadget.bad", "Alt+KeyB")]
+        );
     }
 }

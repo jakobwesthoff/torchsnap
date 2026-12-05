@@ -601,6 +601,39 @@ mod tests {
         );
     }
 
+    /// A round that lands while a recording holds the shortcuts paused
+    /// reports the refusal of a shortcut that did not change, so Settings
+    /// keeps showing it until the resume judges it.
+    #[gpui::test]
+    fn a_round_during_a_recording_keeps_the_refusal_of_an_unchanged_shortcut(
+        _cx: &mut TestAppContext,
+    ) {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("globalShortcut".into(), "HotKey already registered".into());
+        fake.main_thread().install();
+        let (main_thread, _recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+        let presses = Arc::new(AtomicUsize::new(0));
+        let round = || {
+            services
+                .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+                .expect("the main thread answers itself")
+        };
+        assert_eq!(round().len(), 1);
+        fake.main_thread().hotkeys.pause().expect("fake pauses");
+
+        let during_the_recording = round();
+
+        assert_eq!(
+            during_the_recording
+                .get("globalShortcut")
+                .map(ToString::to_string),
+            Some("HotKey already registered".to_owned())
+        );
+    }
+
     /// When the hotkey manager did not start, the platform refuses every
     /// key with errors that share one cause behind an `Arc`. Settings
     /// shows each key that cause alone, and the chain holds the reason

@@ -379,16 +379,31 @@ pub struct HotkeyBinding {
 /// Global shortcuts. Presses leave through [`PlatformSinks::on_hotkey`].
 pub trait Hotkeys {
     /// Replaces every registration. Returns the keys the OS refused, with
-    /// the reason. While paused the OS is not asked: the set registers on
-    /// [`Hotkeys::resume`], which reports the refusals.
+    /// the reason. A refused key stays in the set, so the next
+    /// [`Hotkeys::resume`] tries it again. While paused the OS is not
+    /// asked: the set registers on `resume`, which reports the refusals,
+    /// and a key refused before keeps its refusal until then.
     fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError>;
     /// Unregisters everything until [`Hotkeys::resume`], so the shortcut
-    /// recorder can capture a combination that is registered.
+    /// recorder can capture a combination that is registered. Every key
+    /// is tried. When the OS cannot unregister one, that shortcut stays
+    /// registered and may fire during the recording, and the error says
+    /// so; `resume` registers it again and the OS decides whether that
+    /// works.
     fn pause(&self) -> PlatformResult<()>;
-    /// Registers the set again, one key at a time. Returns the keys the OS
-    /// refused, with the reason. A refused key stays in the set, so the
-    /// next `resume` tries it again.
-    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>>;
+    /// Registers the set again, one key at a time. A refused key stays in
+    /// the set, so the next `resume` tries it again.
+    fn resume(&self) -> PlatformResult<Resumed>;
+}
+
+/// What [`Hotkeys::resume`] found when it registered the set again.
+#[derive(Debug, Default)]
+pub struct Resumed {
+    /// The keys the OS refused, with the reason.
+    pub refused: BTreeMap<String, PlatformError>,
+    /// Keys an earlier registration refused and this one registered, so a
+    /// refusal shown for them is stale.
+    pub recovered: Vec<String>,
 }
 
 /// One entry of the tray menu.

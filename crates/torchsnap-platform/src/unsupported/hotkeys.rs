@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult};
+use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult, Resumed};
 
 use super::Unsupported;
 
@@ -27,7 +27,7 @@ impl Hotkeys for Unsupported {
             operation: "Hotkeys::pause",
         })
     }
-    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>> {
+    fn resume(&self) -> PlatformResult<Resumed> {
         Err(PlatformError::Unsupported {
             operation: "Hotkeys::resume",
         })

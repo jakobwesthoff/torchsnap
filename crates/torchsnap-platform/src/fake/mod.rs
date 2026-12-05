@@ -30,8 +30,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    Alert, DiscoveredApp, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform, Platform,
-    PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+    Alert, DiscoveredApp, HotKey, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform,
+    Platform, PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -81,6 +81,12 @@ pub struct FakeState {
     pub os_version: (u32, u32, u32),
     /// The bindings `Hotkeys::replace` accepted last.
     pub hotkeys: Vec<HotkeyBinding>,
+    /// The set `Hotkeys::replace` got last, refused bindings included.
+    /// `resume` judges it again.
+    pub hotkeys_wanted: Vec<HotkeyBinding>,
+    /// The bindings the last judgement refused, with the accelerator they
+    /// had and the reason.
+    pub hotkeys_refusals: BTreeMap<String, (HotKey, String)>,
     /// Keys `Hotkeys::replace` refuses, with the reason.
     pub refused_hotkeys: BTreeMap<String, String>,
     pub hotkeys_paused: bool,
@@ -124,6 +130,8 @@ impl Default for FakeState {
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
             hotkeys: Vec::new(),
+            hotkeys_wanted: Vec::new(),
+            hotkeys_refusals: BTreeMap::new(),
             refused_hotkeys: BTreeMap::new(),
             hotkeys_paused: false,
             tray_menu: Vec::new(),
@@ -235,7 +243,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::{HotKey, RawWindowHandle};
+    use crate::RawWindowHandle;
 
     #[test]
     fn calls_are_recorded_in_order_with_their_arguments() {
@@ -316,20 +324,27 @@ mod tests {
         );
     }
 
+    /// A binding whose accelerator differs per letter, so a repeated
+    /// combination is never the reason of a refusal.
+    fn hotkey_binding(key: &str, letter: char) -> HotkeyBinding {
+        HotkeyBinding {
+            key: key.into(),
+            accelerator: format!("Alt+Key{letter}")
+                .parse::<HotKey>()
+                .expect("accelerator parses"),
+        }
+    }
+
     #[test]
     fn hotkeys_keep_the_accepted_bindings_and_report_refused_ones() {
         let fake = Fake::new();
         fake.state()
             .refused_hotkeys
             .insert("gadget.b".into(), "taken".into());
-        let binding = |key: &str| HotkeyBinding {
-            key: key.into(),
-            accelerator: "Alt+KeyA".parse::<HotKey>().expect("accelerator parses"),
-        };
-        let refused = fake
-            .main_thread()
-            .hotkeys
-            .replace(vec![binding("gadget.a"), binding("gadget.b")]);
+        let refused = fake.main_thread().hotkeys.replace(vec![
+            hotkey_binding("gadget.a", 'A'),
+            hotkey_binding("gadget.b", 'B'),
+        ]);
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
         let reason = &refused["gadget.b"];
         assert!(matches!(
@@ -343,7 +358,7 @@ mod tests {
             std::error::Error::source(reason).map(ToString::to_string),
             Some("taken".to_owned())
         );
-        assert_eq!(fake.state().hotkeys, vec![binding("gadget.a")]);
+        assert_eq!(fake.state().hotkeys, vec![hotkey_binding("gadget.a", 'A')]);
     }
 
     #[test]
@@ -352,29 +367,66 @@ mod tests {
         fake.state()
             .refused_hotkeys
             .insert("gadget.b".into(), "taken".into());
-        let binding = |key: &str| HotkeyBinding {
-            key: key.into(),
-            accelerator: "Alt+KeyA".parse::<HotKey>().expect("accelerator parses"),
-        };
         let hotkeys = fake.main_thread().hotkeys;
         hotkeys.pause().expect("fake pauses");
 
-        let refused = hotkeys.replace(vec![binding("gadget.a"), binding("gadget.b")]);
+        let refused = hotkeys.replace(vec![
+            hotkey_binding("gadget.a", 'A'),
+            hotkey_binding("gadget.b", 'B'),
+        ]);
 
         assert!(refused.is_empty(), "the OS is not asked while paused");
         assert!(fake.state().live_hotkeys().is_empty());
 
-        let refused = hotkeys.resume().expect("fake resumes");
+        let resumed = hotkeys.resume().expect("fake resumes");
 
-        assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
+        assert_eq!(resumed.refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
         assert!(matches!(
-            refused["gadget.b"],
+            resumed.refused["gadget.b"],
             PlatformError::Failed {
                 operation: "Hotkeys::resume",
                 ..
             }
         ));
-        assert_eq!(fake.state().live_hotkeys(), [binding("gadget.a")]);
+        assert_eq!(
+            fake.state().live_hotkeys(),
+            [hotkey_binding("gadget.a", 'A')]
+        );
+        assert_eq!(fake.state().hotkeys_wanted.len(), 2);
+    }
+
+    #[test]
+    fn a_replace_while_paused_repeats_the_refusal_of_an_unchanged_binding() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.b".into(), "taken".into());
+        let hotkeys = fake.main_thread().hotkeys;
+        hotkeys.replace(vec![hotkey_binding("gadget.b", 'B')]);
+        hotkeys.pause().expect("fake pauses");
+
+        let unchanged = hotkeys.replace(vec![hotkey_binding("gadget.b", 'B')]);
+        let changed = hotkeys.replace(vec![hotkey_binding("gadget.b", 'C')]);
+
+        assert_eq!(unchanged.keys().collect::<Vec<_>>(), ["gadget.b"]);
+        assert!(changed.is_empty());
+    }
+
+    #[test]
+    fn a_resume_reports_a_key_that_was_refused_and_works_now() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.b".into(), "taken".into());
+        let hotkeys = fake.main_thread().hotkeys;
+        hotkeys.replace(vec![hotkey_binding("gadget.b", 'B')]);
+        hotkeys.pause().expect("fake pauses");
+        fake.state().refused_hotkeys.clear();
+
+        let resumed = hotkeys.resume().expect("fake resumes");
+
+        assert!(resumed.refused.is_empty());
+        assert_eq!(resumed.recovered, ["gadget.b"]);
     }
 
     #[test]
@@ -384,9 +436,10 @@ mod tests {
             .refused_hotkeys
             .insert("gadget.b".into(), "taken".into());
 
-        let refused = fake.main_thread().hotkeys.resume().expect("fake resumes");
+        let resumed = fake.main_thread().hotkeys.resume().expect("fake resumes");
 
-        assert!(refused.is_empty());
+        assert!(resumed.refused.is_empty());
+        assert!(resumed.recovered.is_empty());
     }
 
     #[test]

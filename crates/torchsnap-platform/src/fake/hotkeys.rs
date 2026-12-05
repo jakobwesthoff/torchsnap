@@ -4,12 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult};
+use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult, Resumed};
 
 use super::{Fake, FakeState};
 
 impl FakeState {
-    /// The bindings the OS holds now: the stored set, except while paused.
+    /// The bindings the OS holds now: the accepted set, except while
+    /// paused.
     pub fn live_hotkeys(&self) -> &[HotkeyBinding] {
         if self.hotkeys_paused {
             &[]
@@ -18,21 +19,42 @@ impl FakeState {
         }
     }
 
-    /// Drops the bindings listed in `refused_hotkeys` from the stored set
-    /// and returns them with the reason of `operation`.
-    fn refuse_hotkeys(&mut self, operation: &'static str) -> BTreeMap<String, PlatformError> {
-        let refused: BTreeMap<String, PlatformError> = self
-            .hotkeys
+    /// Registers the wanted set against `refused_hotkeys`. Returns the
+    /// refusals and the keys an earlier judgement refused that work now.
+    fn judge_hotkeys(
+        &mut self,
+        operation: &'static str,
+    ) -> (BTreeMap<String, PlatformError>, Vec<String>) {
+        let before = std::mem::take(&mut self.hotkeys_refusals);
+        for binding in &self.hotkeys_wanted {
+            if let Some(reason) = self.refused_hotkeys.get(&binding.key) {
+                self.hotkeys_refusals
+                    .insert(binding.key.clone(), (binding.accelerator, reason.clone()));
+            }
+        }
+        self.hotkeys = self
+            .hotkeys_wanted
             .iter()
-            .filter_map(|binding| {
-                let reason = self.refused_hotkeys.get(&binding.key)?;
-                let error = PlatformError::failed(operation, reason.clone());
-                Some((binding.key.clone(), error))
-            })
+            .filter(|binding| !self.hotkeys_refusals.contains_key(&binding.key))
+            .cloned()
             .collect();
-        self.hotkeys
-            .retain(|binding| !refused.contains_key(&binding.key));
-        refused
+        let recovered = before
+            .into_keys()
+            .filter(|key| !self.hotkeys_refusals.contains_key(key))
+            .collect();
+        (self.refusals(operation), recovered)
+    }
+
+    fn refusals(&self, operation: &'static str) -> BTreeMap<String, PlatformError> {
+        self.hotkeys_refusals
+            .iter()
+            .map(|(key, (_, reason))| {
+                (
+                    key.clone(),
+                    PlatformError::failed(operation, reason.clone()),
+                )
+            })
+            .collect()
     }
 }
 
@@ -45,26 +67,34 @@ impl Hotkeys for Fake {
         // A refused registration is the result, not a failure of the call.
         self.record_infallible("Hotkeys::replace", keys.join(","));
         let mut state = self.state();
-        state.hotkeys = bindings;
-        // While paused the OS is not asked, so the whole set is kept and
-        // `resume` judges it.
+        state.hotkeys_wanted = bindings;
+        // While paused the OS is not asked: a key refused before keeps its
+        // refusal while its accelerator is unchanged, and the rest waits
+        // for `resume`.
         if state.hotkeys_paused {
-            return BTreeMap::new();
+            let wanted = state.hotkeys_wanted.clone();
+            state.hotkeys_refusals.retain(|key, (accelerator, _)| {
+                wanted
+                    .iter()
+                    .any(|binding| binding.key == *key && binding.accelerator == *accelerator)
+            });
+            return state.refusals("Hotkeys::replace");
         }
-        state.refuse_hotkeys("Hotkeys::replace")
+        state.judge_hotkeys("Hotkeys::replace").0
     }
     fn pause(&self) -> PlatformResult<()> {
         self.record("Hotkeys::pause", "")?;
         self.state().hotkeys_paused = true;
         Ok(())
     }
-    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>> {
+    fn resume(&self) -> PlatformResult<Resumed> {
         self.record("Hotkeys::resume", "")?;
         let mut state = self.state();
         if !state.hotkeys_paused {
-            return Ok(BTreeMap::new());
+            return Ok(Resumed::default());
         }
         state.hotkeys_paused = false;
-        Ok(state.refuse_hotkeys("Hotkeys::resume"))
+        let (refused, recovered) = state.judge_hotkeys("Hotkeys::resume");
+        Ok(Resumed { refused, recovered })
     }
 }

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 
 use crate::hotkey_ledger::{HotkeyLedger, HotkeyRegistrar};
-use crate::{HotKey, HotkeyBinding, HotkeyId, Hotkeys, PlatformError, PlatformResult};
+use crate::{HotKey, HotkeyBinding, HotkeyId, Hotkeys, PlatformError, PlatformResult, Resumed};
 
 pub struct MacHotkeys {
     ledger: RefCell<HotkeyLedger<LazyManager>>,
@@ -83,7 +83,7 @@ impl Hotkeys for MacHotkeys {
         self.ledger.borrow_mut().pause()
     }
 
-    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>> {
+    fn resume(&self) -> PlatformResult<Resumed> {
         Ok(self.ledger.borrow_mut().resume())
     }
 }
