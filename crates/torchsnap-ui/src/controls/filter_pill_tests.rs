@@ -110,7 +110,10 @@ fn the_pill_takes_its_fixed_height_and_a_count_widens_it(cx: &mut TestAppContext
     let height = laid_out_height(cx, || {
         FilterPill::new("f", "Errors", false).into_any_element()
     });
-    assert_eq!(height, FilterPill::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
     let plain = laid_out_width(cx, || FilterPill::new("f", "Errors", false));
     let counted = laid_out_width(cx, || FilterPill::new("f", "Errors", false).count(12));
     assert!(counted > plain, "{counted} is not wider than {plain}");

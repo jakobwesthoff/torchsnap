@@ -48,7 +48,6 @@ pub struct Switch {
 }
 
 impl Switch {
-    pub const HEIGHT: f32 = 24.0;
     pub const WIDTH: f32 = 44.0;
     const THUMB: f32 = 20.0;
     const INSET: f32 = 2.0;
@@ -89,6 +88,7 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let height = crate::theme::metrics(cx).control_sm;
         let checked = self.checked;
         let thumb = window.use_keyed_state((self.id.clone(), "slide"), cx, |_, _| {
             Tween::new(if checked { 1.0 } else { 0.0 })
@@ -125,7 +125,7 @@ impl RenderOnce for Switch {
             .items_center()
             .flex_none()
             .w(px(Self::WIDTH))
-            .h(px(Self::HEIGHT))
+            .h(height)
             .px(px(Self::INSET))
             .rounded_full()
             .bg(if checked {
@@ -135,7 +135,7 @@ impl RenderOnce for Switch {
             })
             .child(thumb)
             .aria_toggled(Toggled::from(checked));
-        let ring = Ring::kept((self.id, "focus"), Self::HEIGHT / 2., window, cx);
+        let ring = Ring::kept((self.id, "focus"), f32::from(height) / 2., window, cx);
         interactive(track, self.accessible, handler, ring, cx)
     }
 }

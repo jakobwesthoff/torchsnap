@@ -60,10 +60,6 @@ pub struct SegmentedControl {
 }
 
 impl SegmentedControl {
-    /// The track's height: a segment plus the track's padding.
-    pub const HEIGHT: f32 = 28.0;
-    const SEGMENT_HEIGHT: f32 = 24.0;
-
     /// A control choosing between `options`, showing the one whose value
     /// is `selected`. The group has no text of its own, so `aria_label`
     /// names it. Meant for up to four options.
@@ -161,7 +157,7 @@ impl RenderOnce for SegmentedControl {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .h(px(Self::SEGMENT_HEIGHT))
+                    .h(metrics.control_sm)
                     .px(px(10.))
                     .rounded(metrics.radius_md)
                     .text_scale(TextSize::Md, &crate::theme::metrics(cx))
@@ -215,7 +211,7 @@ impl RenderOnce for SegmentedControl {
             .flex()
             .items_center()
             .gap(px(2.))
-            .h(px(Self::HEIGHT))
+            .h(metrics.control_md)
             .p(px(2.))
             .rounded(metrics.radius_lg)
             .bg(palette.active)

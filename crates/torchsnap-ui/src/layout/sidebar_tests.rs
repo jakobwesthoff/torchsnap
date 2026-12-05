@@ -41,14 +41,14 @@ fn the_groups_keep_their_gaps_in_the_scrolling_column(cx: &mut TestAppContext) {
         top(cx, "sidebar-item-c"),
         top(cx, "sidebar-item-d"),
     );
-    let step = SidebarItem::HEIGHT + SidebarGroup::ITEM_GAP;
+    let step = f32::from(crate::theme::Metrics::standard().control_lg) + SidebarGroup::ITEM_GAP;
     assert_eq!(a, Sidebar::PADDING);
     assert_eq!(b - a, step);
     // The next group starts one `GROUP_GAP` below the last item, and
     // its first item sits below the heading.
     assert_eq!(
         c - b,
-        SidebarItem::HEIGHT
+        f32::from(crate::theme::Metrics::standard().control_lg)
             + Sidebar::GROUP_GAP
             + SidebarGroup::TITLE_HEIGHT
             + SidebarGroup::ITEM_GAP
@@ -80,7 +80,10 @@ fn a_long_name_stays_on_one_line_inside_its_item(cx: &mut TestAppContext) {
     let label = cx
         .debug_bounds("sidebar-item-label-long")
         .expect("the label");
-    assert_eq!(f32::from(item.size.height), SidebarItem::HEIGHT);
+    assert_eq!(
+        f32::from(item.size.height),
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
     assert!(
         label.size.height <= px(20.),
         "the label wrapped onto {:?} of height",

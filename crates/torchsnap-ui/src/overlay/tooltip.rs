@@ -30,8 +30,6 @@ pub struct Tooltip {
 impl Tooltip {
     /// The widest a tooltip grows before its text wraps.
     pub const MAX_WIDTH: f32 = 280.0;
-    /// The space kept free on each side of the window.
-    pub const WINDOW_MARGIN: f32 = 8.0;
 
     /// The builder `.tooltip(...)` of an element takes.
     pub fn text(
@@ -110,7 +108,10 @@ impl RenderOnce for TooltipButton {
 /// window's own tree and not by GPUI's hover tooltip.
 fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
     let palette = theme::palette(cx);
-    let max_width = max_width_for(f32::from(window.viewport_size().width));
+    let max_width = max_width_for(
+        f32::from(window.viewport_size().width),
+        f32::from(crate::theme::metrics(cx).window_margin),
+    );
 
     // The tooltip inverts the window: light text on a dark pill in the
     // light appearance and the other way round in the dark one.
@@ -127,8 +128,8 @@ fn bubble(text: &SharedString, window: &Window, cx: &App) -> Div {
 }
 
 /// The widest a tooltip may be in a window `window_width` points wide.
-fn max_width_for(window_width: f32) -> f32 {
-    Tooltip::MAX_WIDTH.min((window_width - 2.0 * Tooltip::WINDOW_MARGIN).max(0.0))
+fn max_width_for(window_width: f32, window_margin: f32) -> f32 {
+    Tooltip::MAX_WIDTH.min((window_width - 2.0 * window_margin).max(0.0))
 }
 
 impl Render for Tooltip {

@@ -84,17 +84,17 @@ fn the_pointer_still_shows_the_tooltip(cx: &mut TestAppContext) {
 
 #[test]
 fn a_wide_window_leaves_the_cap_alone() {
-    assert_eq!(max_width_for(1024.0), Tooltip::MAX_WIDTH);
+    assert_eq!(max_width_for(1024.0, 8.0), Tooltip::MAX_WIDTH);
 }
 
 #[test]
 fn a_narrow_window_keeps_its_margins_free() {
-    assert_eq!(max_width_for(200.0), 200.0 - 2.0 * Tooltip::WINDOW_MARGIN);
+    assert_eq!(max_width_for(200.0, 8.0), 200.0 - 2.0 * 8.0);
 }
 
 #[test]
 fn a_window_smaller_than_the_margins_gives_zero() {
-    assert_eq!(max_width_for(10.0), 0.0);
+    assert_eq!(max_width_for(10.0, 8.0), 0.0);
 }
 
 #[gpui::test]

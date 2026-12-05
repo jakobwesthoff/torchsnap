@@ -37,14 +37,20 @@ fn closed_it_is_a_header_and_open_it_adds_its_content(cx: &mut TestAppContext) {
             .child(body())
             .into_any_element()
     });
-    assert_eq!(closed, Disclosure::HEIGHT);
+    assert_eq!(
+        closed,
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
     let open = laid_out_height(cx, || {
         Disclosure::new("d", "Permissions")
             .default_open(true)
             .child(body())
             .into_any_element()
     });
-    assert_eq!(open, Disclosure::HEIGHT + 20.0);
+    assert_eq!(
+        open,
+        f32::from(crate::theme::Metrics::standard().control_lg) + 20.0
+    );
 }
 
 fn header(cx: &mut gpui::VisualTestContext) -> Bounds<Pixels> {

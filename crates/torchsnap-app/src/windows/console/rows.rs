@@ -609,7 +609,7 @@ fn record_row(
         div()
             .debug_selector(cell_selector("console-copy-slot", seq))
             .flex_none()
-            .w(px(Button::SMALL_HEIGHT))
+            .w(theme.metrics.control_sm)
             .h(px(LINE_HEIGHT))
             .flex()
             .items_center()

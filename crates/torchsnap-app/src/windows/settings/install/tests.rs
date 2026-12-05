@@ -395,7 +395,6 @@ fn enter_installs_a_request_that_arrives_while_the_window_is_open(cx: &mut TestA
 
 #[gpui::test]
 fn the_ring_of_the_copy_button_in_the_review_body_is_not_cut_off(cx: &mut TestAppContext) {
-    use torchsnap_ui::controls::Button;
     use torchsnap_ui::test_support::ring::{ring_is_clipped, ring_quad};
 
     let mut failed = request("req-1");
@@ -405,7 +404,8 @@ fn the_ring_of_the_copy_button_in_the_review_body_is_not_cut_off(cx: &mut TestAp
     let (_, mut cx) = open_with(cx, vec![failed], Vec::new());
     // The modal focuses its footer button. Tab reaches the copy button, a
     // small button in the body.
-    let small = Button::SMALL_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH;
+    let small = f32::from(torchsnap_ui::theme::Metrics::standard().control_sm)
+        + 2. * torchsnap_ui::focus_ring::REACH;
     let mut ring = None;
     for _ in 0..4 {
         ring = ring_quad(&mut cx).map(|(ring, _)| ring);

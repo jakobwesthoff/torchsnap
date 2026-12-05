@@ -29,7 +29,10 @@ fn the_track_takes_its_fixed_height(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         SegmentedControl::new("v", "View", options(), "list").into_any_element()
     });
-    assert_eq!(height, SegmentedControl::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().control_md)
+    );
 }
 
 #[gpui::test]

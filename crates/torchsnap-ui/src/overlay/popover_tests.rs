@@ -147,7 +147,10 @@ fn a_trigger_at_the_right_edge_keeps_the_content_inside_the_window(cx: &mut Test
     };
     let (cx, _, _) = host(cx, |count| Host::at(width - TRIGGER.0, 100.0, count));
     let content = bounds(cx, "popover-content");
-    assert_eq!(f32::from(content.right()), width - Popover::WINDOW_MARGIN);
+    assert_eq!(
+        f32::from(content.right()),
+        width - f32::from(crate::theme::Metrics::standard().window_margin)
+    );
 }
 
 #[gpui::test]
@@ -167,7 +170,10 @@ fn content_taller_than_the_room_is_capped_to_the_window(cx: &mut TestAppContext)
     let (_, height) = window_size(cx);
     let content = bounds(cx, "popover-content");
     assert!(content.top() >= px(0.));
-    assert!(f32::from(content.bottom()) <= height - Popover::WINDOW_MARGIN);
+    assert!(
+        f32::from(content.bottom())
+            <= height - f32::from(crate::theme::Metrics::standard().window_margin)
+    );
 }
 
 #[gpui::test]

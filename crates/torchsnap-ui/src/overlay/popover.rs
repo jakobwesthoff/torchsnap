@@ -91,8 +91,6 @@ pub struct Popover {
 impl Popover {
     /// The space between the trigger and the content.
     pub const GAP: f32 = 4.0;
-    /// The space kept free between the content and the window's edges.
-    pub const WINDOW_MARGIN: f32 = 8.0;
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -172,6 +170,8 @@ impl RenderOnce for Popover {
             .clone();
         let trigger_bounds = measured.get();
         let window_height = f32::from(window.viewport_size().height);
+        // The space kept free between the content and the window's edges.
+        let window_margin = crate::theme::metrics(cx).window_margin;
         let open = self.open;
         let on_dismiss = self.on_dismiss;
 
@@ -192,7 +192,7 @@ impl RenderOnce for Popover {
                     window_height,
                     wanted,
                     Self::GAP,
-                    Self::WINDOW_MARGIN,
+                    f32::from(window_margin),
                 );
                 let (anchor, y) = match placement.side {
                     Side::Below => (Anchor::TopLeft, trigger.bottom() + px(Self::GAP)),
@@ -223,7 +223,7 @@ impl RenderOnce for Popover {
                         anchored()
                             .anchor(anchor)
                             .position(point(trigger.left(), y))
-                            .snap_to_window_with_margin(px(Self::WINDOW_MARGIN))
+                            .snap_to_window_with_margin(window_margin)
                             .child(panel),
                     )
                     .with_priority(1),

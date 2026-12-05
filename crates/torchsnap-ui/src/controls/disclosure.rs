@@ -40,9 +40,6 @@ pub struct Disclosure {
 }
 
 impl Disclosure {
-    /// The height of the header row.
-    pub const HEIGHT: f32 = 32.0;
-
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
@@ -130,7 +127,7 @@ impl RenderOnce for Disclosure {
         .flex()
         .items_center()
         .gap(px(6.))
-        .h(px(Self::HEIGHT))
+        .h(metrics.control_lg)
         .px(px(6.))
         .rounded(metrics.radius_md)
         .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))

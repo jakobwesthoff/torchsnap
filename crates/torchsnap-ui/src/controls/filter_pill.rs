@@ -75,8 +75,6 @@ fn pill_colors(palette: &Colors, tint: Option<Hsla>, active: bool) -> PillColors
 }
 
 impl FilterPill {
-    pub const HEIGHT: f32 = 24.0;
-
     /// The colours a pill with `tint` draws in the given state, so a
     /// caller that picks tints can check them against its theme.
     pub fn colors(palette: &Colors, tint: Option<Hsla>, active: bool) -> PillColors {
@@ -134,6 +132,7 @@ impl FilterPill {
 impl RenderOnce for FilterPill {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let height = crate::theme::metrics(cx).control_sm;
         let active = self.active;
         let handler: Option<Handler> = self.on_change.map(|on_change| -> Handler {
             Rc::new(move |window, cx| on_change(&!active, window, cx))
@@ -145,7 +144,7 @@ impl RenderOnce for FilterPill {
             .flex_none()
             .items_center()
             .gap(px(6.))
-            .h(px(Self::HEIGHT))
+            .h(height)
             .px(px(10.))
             .rounded_full()
             .border_1()
@@ -179,7 +178,7 @@ impl RenderOnce for FilterPill {
         if let Some(count) = self.count {
             pill = pill.child(div().opacity(0.7).child(count.to_string()));
         }
-        let ring = Ring::kept((self.id, "focus"), Self::HEIGHT / 2., window, cx).bordered(1.);
+        let ring = Ring::kept((self.id, "focus"), f32::from(height) / 2., window, cx).bordered(1.);
         interactive(pill, self.accessible, handler, ring, cx)
     }
 }

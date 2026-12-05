@@ -108,10 +108,16 @@ fn copied_survives_a_redraw_and_ends_with_a_changed_id(cx: &mut TestAppContext) 
 fn both_states_take_the_height_of_the_button(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(copy_button("key")));
     let idle = cx.debug_bounds("target").expect("laid out").size.height;
-    assert_eq!(f32::from(idle), Button::SMALL_HEIGHT);
+    assert_eq!(
+        f32::from(idle),
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
     click_selector(cx, "copy-idle");
     let copied = cx.debug_bounds("target").expect("laid out").size.height;
-    assert_eq!(f32::from(copied), Button::SMALL_HEIGHT);
+    assert_eq!(
+        f32::from(copied),
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
 }
 
 // ---- the icon form ----
@@ -124,8 +130,15 @@ fn icon_button(id: &'static str) -> CopyButton {
 fn an_icon_button_is_a_square_that_keeps_its_size_when_copied(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(icon_button("key")));
     let idle = cx.debug_bounds("target").expect("laid out").size;
-    assert_eq!(f32::from(idle.width), Button::SMALL_HEIGHT, "a square");
-    assert_eq!(f32::from(idle.height), Button::SMALL_HEIGHT);
+    assert_eq!(
+        f32::from(idle.width),
+        f32::from(crate::theme::Metrics::standard().control_sm),
+        "a square"
+    );
+    assert_eq!(
+        f32::from(idle.height),
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
     click_selector(cx, "copy-idle");
     let copied = cx.debug_bounds("target").expect("laid out").size;
     assert_eq!(copied, idle);

@@ -170,8 +170,6 @@ struct Roving {
 }
 
 impl SidebarItem {
-    pub const HEIGHT: f32 = 32.0;
-
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
@@ -467,7 +465,7 @@ impl RenderOnce for SidebarItem {
             .flex()
             .items_center()
             .gap(px(8.))
-            .h(px(Self::HEIGHT))
+            .h(crate::theme::metrics(cx).control_lg)
             .px(px(8.))
             .rounded(item_radius)
             .text_scale(TextSize::Base, &crate::theme::metrics(cx))

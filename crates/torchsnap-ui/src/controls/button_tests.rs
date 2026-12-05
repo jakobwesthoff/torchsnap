@@ -21,8 +21,14 @@ fn counted(count: &Count) -> Button {
 fn each_size_takes_its_fixed_height(cx: &mut TestAppContext) {
     let regular = laid_out_height(cx, || Button::new("b", "Save").into_any_element());
     let small = laid_out_height(cx, || Button::new("b", "Save").small().into_any_element());
-    assert_eq!(regular, Button::HEIGHT);
-    assert_eq!(small, Button::SMALL_HEIGHT);
+    assert_eq!(
+        regular,
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
+    assert_eq!(
+        small,
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
 }
 
 #[gpui::test]
@@ -35,8 +41,14 @@ fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
         ))
     });
     let bounds = cx.debug_bounds("target").expect("laid out");
-    assert_eq!(f32::from(bounds.size.width), Button::HEIGHT);
-    assert_eq!(f32::from(bounds.size.height), Button::HEIGHT);
+    assert_eq!(
+        f32::from(bounds.size.width),
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
+    assert_eq!(
+        f32::from(bounds.size.height),
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
 }
 
 #[gpui::test]

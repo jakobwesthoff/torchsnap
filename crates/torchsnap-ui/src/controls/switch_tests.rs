@@ -223,9 +223,15 @@ fn the_switch_takes_its_fixed_size(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(Switch::new("s", false, "Enabled")));
     let bounds = cx.debug_bounds("target").expect("laid out");
     assert_eq!(f32::from(bounds.size.width), Switch::WIDTH);
-    assert_eq!(f32::from(bounds.size.height), Switch::HEIGHT);
+    assert_eq!(
+        f32::from(bounds.size.height),
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
     let height = laid_out_height(cx, || Switch::new("s", true, "Enabled").into_any_element());
-    assert_eq!(height, Switch::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().control_sm)
+    );
 }
 
 #[gpui::test]

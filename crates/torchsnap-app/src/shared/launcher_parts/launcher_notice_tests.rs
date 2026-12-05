@@ -12,7 +12,7 @@ fn the_notice_has_its_fixed_height(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         LauncherNotice::new("Clipboard failed to start").into_any_element()
     });
-    assert_eq!(height, LauncherNotice::HEIGHT);
+    assert_eq!(height, LauncherNotice::height());
 }
 
 #[gpui::test]
@@ -20,7 +20,7 @@ fn a_busy_notice_has_its_fixed_height_too(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         LauncherNotice::new("Retrying...").busy().into_any_element()
     });
-    assert_eq!(height, LauncherNotice::HEIGHT);
+    assert_eq!(height, LauncherNotice::height());
 }
 
 #[test]

@@ -158,20 +158,30 @@ fn the_keys_scroll_the_focused_view(cx: &mut TestAppContext) {
 
         cx.simulate_keystrokes("down down");
         assert!(
-            (scrolled(&pane, cx) - 2.0 * CODE_LINE_HEIGHT).abs() < 0.5,
+            (scrolled(&pane, cx)
+                - 2.0 * f32::from(crate::theme::Metrics::standard().code_line_height))
+            .abs()
+                < 0.5,
             "wrap {wrap}"
         );
         cx.simulate_keystrokes("up");
         assert!(
-            (scrolled(&pane, cx) - CODE_LINE_HEIGHT).abs() < 0.5,
+            (scrolled(&pane, cx) - f32::from(crate::theme::Metrics::standard().code_line_height))
+                .abs()
+                < 0.5,
             "wrap {wrap}"
         );
         cx.simulate_keystrokes("pagedown");
         let paged = scrolled(&pane, cx);
-        assert!(paged > CODE_LINE_HEIGHT + 100.0, "wrap {wrap}: {paged}");
+        assert!(
+            paged > f32::from(crate::theme::Metrics::standard().code_line_height) + 100.0,
+            "wrap {wrap}: {paged}"
+        );
         cx.simulate_keystrokes("pageup");
         assert!(
-            (scrolled(&pane, cx) - CODE_LINE_HEIGHT).abs() < 0.5,
+            (scrolled(&pane, cx) - f32::from(crate::theme::Metrics::standard().code_line_height))
+                .abs()
+                < 0.5,
             "wrap {wrap}"
         );
         cx.simulate_keystrokes("up up up");
@@ -214,7 +224,9 @@ impl Render for Exact {
         };
         div()
             .w(px(320.))
-            .h(px(CODE_LINE_HEIGHT * self.list.read(cx).row_count() as f32))
+            .h(px(f32::from(
+                crate::theme::Metrics::standard().code_line_height,
+            ) * self.list.read(cx).row_count() as f32))
             .child(view)
     }
 }

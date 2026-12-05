@@ -1436,7 +1436,7 @@ impl Launcher {
 
     fn notice_height(&self) -> f32 {
         if self.notice.is_some() || self.recovery.is_some() || self.save_failure.is_some() {
-            LauncherNotice::HEIGHT
+            LauncherNotice::height()
         } else {
             0.0
         }

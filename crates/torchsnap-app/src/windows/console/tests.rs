@@ -426,7 +426,6 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
 
 #[gpui::test]
 fn the_ring_of_the_copy_button_paints_over_the_hovered_row_below(cx: &mut TestAppContext) {
-    use torchsnap_ui::controls::Button;
     use torchsnap_ui::focus_ring::REACH;
     use torchsnap_ui::test_support::ring::{fill_order, ring_order, ring_quad};
 
@@ -455,7 +454,7 @@ fn the_ring_of_the_copy_button_paints_over_the_hovered_row_below(cx: &mut TestAp
     let (ring, _) = ring_quad(visual).expect("a ring round the copy button");
     assert_eq!(
         f32::from(ring.size.height),
-        Button::SMALL_HEIGHT + 2. * REACH,
+        f32::from(torchsnap_ui::theme::Metrics::standard().control_sm) + 2. * REACH,
         "the focus is not on the copy button: {ring:?}"
     );
     let fill = fill_order(visual, "console-row-2").expect("the hovered row has a fill");

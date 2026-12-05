@@ -84,6 +84,30 @@ fn every_wire_radius_has_its_metrics_step() {
 }
 
 #[test]
+fn the_control_heights_are_24_28_and_32_points() {
+    let m = Metrics::standard();
+    assert_eq!(
+        [m.control_sm, m.control_md, m.control_lg],
+        [px(24.0), px(28.0), px(32.0)]
+    );
+}
+
+#[test]
+fn a_regular_button_is_control_lg_high_and_a_small_one_control_sm() {
+    use torchsnap_ui_kit::components::ButtonSize;
+
+    let m = Metrics::standard();
+    assert_eq!(
+        crate::controls::Button::height(ButtonSize::Regular, &m),
+        m.control_lg
+    );
+    assert_eq!(
+        crate::controls::Button::height(ButtonSize::Small, &m),
+        m.control_sm
+    );
+}
+
+#[test]
 fn a_default_button_is_the_sm_step_with_padding_1_5() {
     let m = Metrics::standard();
     assert_eq!(
@@ -100,16 +124,36 @@ fn spacing_steps_are_four_pixels() {
     assert_eq!(Metrics::space(6.0), px(24.0));
 }
 
+/// Each height the kit states in points for a gadget's tree is the host's
+/// own metric: the kit may not depend on `Metrics`, so this test is what
+/// keeps the two from drifting apart.
+#[test]
+fn the_kits_heights_are_the_metrics() {
+    use torchsnap_ui_kit::components::{
+        BADGE_HEIGHT, BUTTON_HEIGHT, CODE_LINE_HEIGHT, SMALL_BUTTON_HEIGHT,
+    };
+
+    let metrics = Metrics::standard();
+    assert_eq!(px(BUTTON_HEIGHT), metrics.control_lg);
+    assert_eq!(px(SMALL_BUTTON_HEIGHT), metrics.control_sm);
+    assert_eq!(px(BADGE_HEIGHT), metrics.badge_height);
+    assert_eq!(px(CODE_LINE_HEIGHT), metrics.code_line_height);
+}
+
+#[test]
+fn an_overlay_keeps_two_spacing_steps_from_the_window() {
+    assert_eq!(Metrics::standard().window_margin, Metrics::space(2.0));
+}
+
 /// A line of a long text or of code sits in a row of the kit's
 /// `CODE_LINE_HEIGHT`: `text_base` for the normal font, `text_sm` for the
 /// monospaced one. A taller line height would cut the line in its row.
 #[test]
 fn the_lines_of_a_long_text_fit_their_row() {
-    use torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
     use torchsnap_ui_kit::tokens::TextSize;
 
     let metrics = Metrics::standard();
-    let row = px(CODE_LINE_HEIGHT);
+    let row = metrics.code_line_height;
     assert!(metrics.text_base.line_height <= row);
     assert!(metrics.text_sm.line_height <= row);
     assert_eq!(metrics.text(TextSize::Base), metrics.text_base);

@@ -15,7 +15,10 @@ use torchsnap_ui_kit::tokens::Step;
 #[gpui::test]
 fn the_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || Badge::new("badge", "Bundled").into_any_element());
-    assert_eq!(height, Badge::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().badge_height)
+    );
     let short = laid_out_width(cx, || Badge::new("badge", "Local"));
     let long = laid_out_width(cx, || Badge::new("badge", "Installed from a file"));
     assert!(short < long && long < 680.0);
@@ -124,7 +127,10 @@ fn an_outlined_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppCo
     let height = laid_out_height(cx, || {
         Badge::new("badge", "Network").outlined().into_any_element()
     });
-    assert_eq!(height, Badge::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().badge_height)
+    );
     let short = laid_out_width(cx, || Badge::new("badge", "Files").outlined());
     let long = laid_out_width(cx, || Badge::new("badge", "Clipboard and files").outlined());
     assert!(short < long && long < 680.0);

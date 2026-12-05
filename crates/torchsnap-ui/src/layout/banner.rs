@@ -56,8 +56,6 @@ pub struct Banner {
 impl Banner {
     /// The height of a banner whose message fits one line.
     pub const HEIGHT: f32 = 40.0;
-    /// The side of the dismiss button.
-    pub const BUTTON_SIZE: f32 = 24.0;
 
     pub fn new(
         id: impl Into<ElementId>,
@@ -223,7 +221,7 @@ impl RenderOnce for Banner {
             ))
             .debug_selector(move || format!("{selector}-action"))
             .flex_none()
-            .h(px(Self::BUTTON_SIZE))
+            .h(metrics.control_sm)
             .px(px(6.))
             .flex()
             .items_center()
@@ -250,7 +248,7 @@ impl RenderOnce for Banner {
             ))
             .debug_selector(move || format!("{selector}-dismiss"))
             .flex_none()
-            .size(px(Self::BUTTON_SIZE))
+            .size(metrics.control_sm)
             .flex()
             .items_center()
             .justify_center()

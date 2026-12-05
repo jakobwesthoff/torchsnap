@@ -32,15 +32,24 @@ fn both_steps_take_the_height_of_their_buttons(cx: &mut TestAppContext) {
             target(ConfirmButton::new("c", "Clear", "Confirm", "Cancel").with_size(size))
         });
         let rest = cx.debug_bounds("target").expect("laid out").size.height;
-        assert_eq!(f32::from(rest), Button::height(size));
+        assert_eq!(
+            f32::from(rest),
+            f32::from(Button::height(size, &crate::theme::Metrics::standard()))
+        );
         click_selector(cx, "confirm-arm");
         let armed = cx.debug_bounds("target").expect("laid out").size.height;
-        assert_eq!(f32::from(armed), Button::height(size));
+        assert_eq!(
+            f32::from(armed),
+            f32::from(Button::height(size, &crate::theme::Metrics::standard()))
+        );
     }
     let height = laid_out_height(cx, || {
         ConfirmButton::new("c", "Clear", "Confirm", "Cancel").into_any_element()
     });
-    assert_eq!(height, Button::HEIGHT);
+    assert_eq!(
+        height,
+        f32::from(crate::theme::Metrics::standard().control_lg)
+    );
 }
 
 #[gpui::test]

@@ -203,8 +203,6 @@ pub struct Select {
 }
 
 impl Select {
-    /// The height of the closed control.
-    pub const HEIGHT: f32 = 28.0;
     /// The height of one row of the list.
     pub const ROW_HEIGHT: f32 = 28.0;
     /// The rows the list shows before it scrolls.
@@ -552,7 +550,7 @@ impl RenderOnce for Select {
             .id((id.clone(), "trigger"))
             .debug_selector(|| "select-trigger".into())
             .w_full()
-            .h(px(Self::HEIGHT))
+            .h(metrics.control_md)
             .border(px(Self::RING))
             .border_color(transparent_black())
             .rounded(metrics.radius_lg)

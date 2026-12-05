@@ -27,10 +27,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::scroll::VirtualList;
-use crate::theme::{self, Theme};
-
-/// The height of one line of code.
-pub const CODE_LINE_HEIGHT: f32 = 20.0;
+use crate::theme::{self, Metrics, Theme};
 
 /// The space between the pane's edge and the text.
 const PADDING_X: f32 = 12.0;
@@ -69,7 +66,7 @@ fn code_list_observed(
         code_line(line, wrap, cx)
     };
     if wrap {
-        VirtualList::variable(id, count, px(CODE_LINE_HEIGHT), render_row)
+        VirtualList::variable(id, count, Metrics::standard().code_line_height, render_row)
     } else {
         VirtualList::uniform(id, count, render_row)
     }
@@ -77,17 +74,18 @@ fn code_list_observed(
 
 fn code_line(line: SharedString, wrap: bool, cx: &App) -> AnyElement {
     let theme = Theme::of(cx);
+    let metrics = theme.metrics;
     let row = div()
         .w_full()
         .px(px(PADDING_X))
         .font_family(theme.fonts.mono)
-        .text_scale_size(TextSize::Sm, &crate::theme::metrics(cx))
-        .line_height(px(CODE_LINE_HEIGHT))
+        .text_scale_size(TextSize::Sm, &metrics)
+        .line_height(metrics.code_line_height)
         .text_color(theme::palette(cx).text);
     let row = if wrap {
-        row.min_h(px(CODE_LINE_HEIGHT))
+        row.min_h(metrics.code_line_height)
     } else {
-        row.h(px(CODE_LINE_HEIGHT))
+        row.h(metrics.code_line_height)
             .whitespace_nowrap()
             .overflow_hidden()
     };
@@ -173,9 +171,10 @@ impl RenderOnce for CodeView {
                         return;
                     }
                     let page = list.read(cx).metrics().viewport;
+                    let line = f32::from(theme::metrics(cx).code_line_height);
                     let distance = match event.keystroke.key.as_str() {
-                        "up" => -CODE_LINE_HEIGHT,
-                        "down" => CODE_LINE_HEIGHT,
+                        "up" => -line,
+                        "down" => line,
                         "pageup" => -page,
                         "pagedown" => page,
                         _ => return,

@@ -43,6 +43,13 @@ pub struct Metrics {
     pub control_sm: Pixels,
     pub control_md: Pixels,
     pub control_lg: Pixels,
+    /// The height of a badge.
+    pub badge_height: Pixels,
+    /// The row of one line of code or of a long text, taller than the line
+    /// of `text_base` so that line fits it.
+    pub code_line_height: Pixels,
+    /// The room an overlay keeps from the window's edge.
+    pub window_margin: Pixels,
 
     // The nine text steps, `2xs` (10 px) to `3xl` (28 px), with `base` at
     // 14 px. Gadget UI's text sizes name the same steps.
@@ -106,6 +113,9 @@ impl Metrics {
             control_sm: px(24.0),
             control_md: px(28.0),
             control_lg: px(32.0),
+            badge_height: px(20.0),
+            code_line_height: px(20.0),
+            window_margin: px(8.0),
 
             text_2xs: text(10.0, 14.0),
             text_xs: text(11.0, 16.0),

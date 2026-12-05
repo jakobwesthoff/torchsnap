@@ -61,8 +61,6 @@ pub struct Badge {
 }
 
 impl Badge {
-    pub const HEIGHT: f32 = 20.0;
-
     /// `id` must differ from the id of every other badge in the window.
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
         Self {
@@ -125,7 +123,7 @@ impl RenderOnce for Badge {
         let text_node = self.text_node();
         let badge = match self.look {
             Look::Tinted => div()
-                .h(px(Self::HEIGHT))
+                .h(metrics.badge_height)
                 .px(px(6.))
                 .flex()
                 .flex_none()
@@ -139,7 +137,7 @@ impl RenderOnce for Badge {
             Look::Outlined => {
                 let outline = outline(self.scale, &theme);
                 div()
-                    .h(px(Self::HEIGHT))
+                    .h(metrics.badge_height)
                     .px(px(6.))
                     .flex()
                     .flex_none()

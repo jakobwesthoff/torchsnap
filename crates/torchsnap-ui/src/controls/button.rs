@@ -8,14 +8,14 @@ use std::rc::Rc;
 
 use gpui::{
     App, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::primitive::style;
-use crate::theme::Theme;
+use crate::theme::{Metrics, Theme};
 use crate::traits::{Disableable, Sizable};
 use torchsnap_ui_kit::components::{ButtonKind, ButtonSize};
 use torchsnap_ui_kit::tokens::{Color, Scale, Step};
@@ -40,16 +40,12 @@ pub struct Button {
 }
 
 impl Button {
-    /// Height of a regular button.
-    pub const HEIGHT: f32 = 32.0;
-    /// Height of a small button.
-    pub const SMALL_HEIGHT: f32 = 24.0;
-
-    /// The height a button of `size` has.
-    pub fn height(size: ButtonSize) -> f32 {
+    /// The height a button of `size` has: `control_lg` for a regular one,
+    /// `control_sm` for a small one.
+    pub fn height(size: ButtonSize, metrics: &Metrics) -> Pixels {
         match size {
-            ButtonSize::Regular => Self::HEIGHT,
-            ButtonSize::Small => Self::SMALL_HEIGHT,
+            ButtonSize::Regular => metrics.control_lg,
+            ButtonSize::Small => metrics.control_sm,
         }
     }
 
@@ -179,7 +175,7 @@ impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let palette = &theme.colors;
-        let height = Button::height(self.size);
+        let height = Button::height(self.size, &theme.metrics);
         let (text_size, line_height, padding) = match self.size {
             ButtonSize::Regular => (14., 20., 12.),
             ButtonSize::Small => (12., 16., 10.),
@@ -195,7 +191,7 @@ impl RenderOnce for Button {
             .flex_none()
             .items_center()
             .justify_center()
-            .h(px(height))
+            .h(height)
             .rounded(corner)
             .text_size(px(text_size))
             .line_height(px(line_height))
@@ -210,7 +206,7 @@ impl RenderOnce for Button {
         }
         match self.content {
             Content::Label(label) => button = button.px(px(padding)).child(label),
-            Content::Icon(icon) => button = button.w(px(height)).child(icon),
+            Content::Icon(icon) => button = button.w(height).child(icon),
         }
         let disabled = self.accessible.disabled;
         if !disabled {

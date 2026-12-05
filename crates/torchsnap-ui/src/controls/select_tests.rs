@@ -101,7 +101,7 @@ fn the_closed_control_is_one_line_high_and_draws_no_list(cx: &mut TestAppContext
     let (_, cx) = probe(cx, || target(single(3, None, &reports())));
     assert_eq!(
         f32::from(bounds(cx, "select-trigger").size.height),
-        Select::HEIGHT
+        f32::from(crate::theme::Metrics::standard().control_md)
     );
     assert!(!is_open(cx));
 }
@@ -635,7 +635,9 @@ struct AtBottom {
 
 impl Render for AtBottom {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let top = f32::from(window.viewport_size().height) - Select::HEIGHT - 4.0;
+        let top = f32::from(window.viewport_size().height)
+            - f32::from(crate::theme::Metrics::standard().control_md)
+            - 4.0;
         div().size_full().child(
             div()
                 .absolute()

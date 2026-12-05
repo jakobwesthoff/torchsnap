@@ -16,6 +16,8 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::Button;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
+use torchsnap_ui::theme::Metrics;
+use torchsnap_ui_kit::components::ButtonSize;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 
@@ -36,8 +38,12 @@ pub struct LauncherNotice {
 }
 
 impl LauncherNotice {
-    /// Padding, the small buttons and the divider below.
-    pub const HEIGHT: f32 = 8.0 + Button::SMALL_HEIGHT + 8.0 + 1.0;
+    /// Padding, the small buttons and the divider below. The window's
+    /// geometry has no theme to ask, so it takes the standard metrics, which
+    /// every theme has.
+    pub fn height() -> f32 {
+        8.0 + f32::from(Button::height(ButtonSize::Small, &Metrics::standard())) + 8.0 + 1.0
+    }
 
     pub fn new(message: impl Into<SharedString>) -> Self {
         Self {
@@ -139,7 +145,7 @@ impl RenderOnce for LauncherNotice {
             .flex()
             .items_center()
             .gap(px(8.))
-            .h(px(Self::HEIGHT))
+            .h(px(Self::height()))
             .flex_none()
             .px(px(20.))
             .border_b(px(1.))
