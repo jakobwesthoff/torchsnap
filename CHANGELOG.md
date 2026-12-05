@@ -882,8 +882,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the other children leave and wraps there, instead of keeping its whole
   line and running past the row's edge. A short label beside it breaks
   mid-word unless it is in a `div` with `shrink: 0`.
-- For gadget authors: the host refuses a `virtual_grid` with `sections`,
-  which only a list has, and a list or grid taller than 2^24 (16 777 216)
+- For gadget authors: the host refuses a list or grid taller than 2^24 (16 777 216)
   points: a list's rows times its row height plus its section headers, a
   grid's cells at `2 × min_cell_width / aspect` points each.
 - For gadget authors: the host refuses two scrolling `div`s, tabgroups,
@@ -1568,6 +1567,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   removed interfaces does not load.
 - ZeroTier's settings-panel message `forget`; the Forget row action covers
   it.
+- For gadget authors: the fields `sections` and `section_height` of
+  `VirtualGridProps`. A grid has no sections, and a tree that sets either
+  field on a `virtual_grid` is refused as an unknown field.
 
 ### Fixed
 

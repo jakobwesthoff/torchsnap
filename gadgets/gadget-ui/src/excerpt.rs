@@ -237,10 +237,10 @@ struct Walk<'a> {
 }
 
 /// The rows of a list or the cells of a grid with what frames them, so
-/// one cut serves both.
+/// one cut serves both. Only a list has `sections`.
 struct Items<'p, A> {
     rows: &'p mut RowSource<Primitive<A>>,
-    sections: &'p mut Vec<Section>,
+    sections: Option<&'p mut Vec<Section>>,
     total: &'p mut Option<u32>,
     offset: &'p mut u32,
     /// How many points the whole collection is high, reckoned before the
@@ -263,7 +263,7 @@ impl Walk<'_> {
                 let points = props.content_points();
                 let items = Items {
                     rows: &mut props.rows,
-                    sections: &mut props.sections,
+                    sections: Some(&mut props.sections),
                     total: &mut props.total,
                     offset: &mut props.offset,
                     points,
@@ -275,7 +275,7 @@ impl Walk<'_> {
                 let points = props.content_points();
                 let items = Items {
                     rows: &mut props.cells,
-                    sections: &mut props.sections,
+                    sections: None,
                     total: &mut props.total,
                     offset: &mut props.offset,
                     points,
@@ -326,7 +326,9 @@ impl Walk<'_> {
             _ => self.excerpt(rows, total, &self.asks.ask(key_path)),
         };
 
-        merge_sections(items.sections, MAX_SECTIONS);
+        if let Some(sections) = items.sections {
+            merge_sections(sections, MAX_SECTIONS);
+        }
         if whole {
             *items.total = None;
             *items.offset = 0;

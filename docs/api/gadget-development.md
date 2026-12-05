@@ -1295,7 +1295,7 @@ list of a `ui::ListWithDetail` take a source too.
 `ui::grid(ui::Grid::new(key, label, min_cell_width, aspect, cells))` is
 a virtual grid. The host takes as many columns as cells of
 `min_cell_width` points fit, shares the width evenly between them and
-makes each cell `aspect` times as wide as high. A grid has no sections.
+makes each cell `aspect` times as wide as high.
 `active` marks the grid as `ui::List`'s does. A cell is any tree; an
 actionable makes it an entry to pick:
 

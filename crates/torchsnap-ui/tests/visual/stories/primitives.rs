@@ -508,11 +508,9 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         label: line("Symbols"),
         min_cell_width: 48.0,
         aspect: 1.0,
-        section_height: None,
         total: Some(14),
         offset: 0,
         cells,
-        sections: Vec::new(),
         placeholder: placeholder_cell(),
         active: false,
     });

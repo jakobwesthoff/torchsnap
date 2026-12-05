@@ -26,7 +26,7 @@ pub(super) fn render<A: Clone + 'static>(
             min_cell_width: props.min_cell_width,
             aspect: props.aspect,
         },
-        // The host refuses a grid with sections.
+        // A grid has no sections, so nothing takes header room.
         header_height: 0.0,
         total: props.total.unwrap_or(props.cells.len() as u32),
         offset: props.offset,

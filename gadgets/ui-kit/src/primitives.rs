@@ -617,14 +617,8 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualListProp
         if let Some(height) = self.section_height {
             report.within("section_height", height, &ROW_HEIGHT);
         }
-        check_excerpt(
-            report,
-            self.total,
-            self.offset,
-            self.rows.len(),
-            &self.sections,
-            self.section_height,
-        );
+        let total = check_excerpt(report, self.total, self.offset, self.rows.len());
+        check_sections(report, total, &self.sections, self.section_height);
         if self.active && self.reading {
             report.problem("active", "a list of lines to read is never the active stop");
         }
@@ -643,9 +637,6 @@ pub struct VirtualGridProps<N> {
     pub min_cell_width: f32,
     /// The cell's width over its height.
     pub aspect: f32,
-    /// A grid has no sections, so the host draws no header of this height.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub section_height: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total: Option<u32>,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -657,9 +648,6 @@ pub struct VirtualGridProps<N> {
         skip_serializing_if = "RowSource::is_empty"
     )]
     pub cells: RowSource<N>,
-    /// The host refuses a grid with sections; only a list has them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub sections: Vec<Section>,
     pub placeholder: N,
     /// The grid takes the search field's keys, as a tabgroup marked
     /// `active` does. Without a marked stop the first tabgroup, list or
@@ -686,7 +674,6 @@ impl<N> VirtualGridProps<N> {
             label: self.label,
             min_cell_width: self.min_cell_width,
             aspect: self.aspect,
-            section_height: self.section_height,
             total: self.total,
             offset: self.offset,
             cells: self
@@ -695,7 +682,6 @@ impl<N> VirtualGridProps<N> {
                 .into_iter()
                 .map(&mut convert)
                 .collect(),
-            sections: self.sections,
             placeholder: convert(self.placeholder),
             active: self.active,
         }
@@ -712,33 +698,14 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProp
     fn check(&self, report: &mut Report) {
         report.within("min_cell_width", self.min_cell_width, &CELL_WIDTH);
         report.within("aspect", self.aspect, &ASPECT);
-        if !self.sections.is_empty() {
-            report.problem("sections", "a grid has no sections; a list has them");
-        }
-        if let Some(height) = self.section_height {
-            report.within("section_height", height, &ROW_HEIGHT);
-        }
-        check_excerpt(
-            report,
-            self.total,
-            self.offset,
-            self.cells.len(),
-            &self.sections,
-            self.section_height,
-        );
+        check_excerpt(report, self.total, self.offset, self.cells.len());
     }
 }
 
-/// The excerpt of a virtual collection lies inside the whole, and its
-/// sections start in order inside the whole and have a header height.
-fn check_excerpt(
-    report: &mut Report,
-    total: Option<u32>,
-    offset: u32,
-    sent: usize,
-    sections: &[Section],
-    section_height: Option<f32>,
-) {
+/// The excerpt of a virtual collection lies inside the whole. Returns the
+/// rows of the whole: `total`, or the rows sent when the collection is sent
+/// whole.
+fn check_excerpt(report: &mut Report, total: Option<u32>, offset: u32, sent: usize) -> u64 {
     let end = u64::from(offset) + sent as u64;
     let total = match total {
         Some(total) => u64::from(total),
@@ -755,6 +722,17 @@ fn check_excerpt(
             format!("the excerpt ends at {end}, past the {total} of the whole"),
         );
     }
+    total
+}
+
+/// The sections of a list start in order inside the whole and have a
+/// header height.
+fn check_sections(
+    report: &mut Report,
+    total: u64,
+    sections: &[Section],
+    section_height: Option<f32>,
+) {
     if !sections.is_empty() && section_height.is_none() {
         report.problem("section_height", "a collection with sections needs it");
     }

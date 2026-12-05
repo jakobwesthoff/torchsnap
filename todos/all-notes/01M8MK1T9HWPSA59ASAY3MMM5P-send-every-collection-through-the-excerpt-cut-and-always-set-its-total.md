@@ -96,4 +96,4 @@ I agree with one mode. One more piece of the cut that handles a case instead of 
 
 - Verdict: do. Effort: small to medium. Wire change of 0.12.
 - Both reviewers agree on one mode. Take Fable's addition too: `merge_sections` silently truncates past 4 096 sections, which makes the host's refusal unreachable; leave sections alone and let the host refuse.
-- On the open question I would start an un-asked collection at the node budget, not at 50: the node and text caps bound the first tree either way. Batch with 01M8MJDTBG.
+- On the open question I would start an un-asked collection at the node budget, not at 50: the node and text caps bound the first tree either way. The grid section fields are already gone.

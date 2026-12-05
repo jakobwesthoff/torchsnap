@@ -320,11 +320,9 @@ fn a_grid_walks_its_cells_by_its_columns() {
         label: line("Cells"),
         min_cell_width: 40.0,
         aspect: 1.0,
-        section_height: None,
         total: None,
         offset: 0,
         cells: keys.iter().map(|key| entry(key)).collect(),
-        sections: Vec::new(),
         placeholder: text(""),
         active: false,
     });

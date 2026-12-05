@@ -120,11 +120,9 @@ pub fn grid<A>(grid: Grid<A>) -> Primitive<A> {
         label: grid.label,
         min_cell_width: grid.min_cell_width,
         aspect: grid.aspect,
-        section_height: None,
         total: None,
         offset: 0,
         cells: grid.cells,
-        sections: Vec::new(),
         placeholder: placeholder_cell(),
         active: grid.active,
     })

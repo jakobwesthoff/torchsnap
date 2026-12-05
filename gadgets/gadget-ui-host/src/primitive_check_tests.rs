@@ -652,18 +652,6 @@ fn a_grid_is_as_tall_as_its_cells_at_their_largest_in_one_column() {
     );
 }
 
-#[test]
-fn a_grid_with_sections_is_refused() {
-    let tree = json!({ "virtual_grid": {
-        "key": "cells", "min_cell_width": 40.0, "aspect": 1.0, "total": 10,
-        "section_height": 28.0, "sections": [{ "title": "Smileys", "first": 0 }],
-        "placeholder": { "text": { "text": "" } }
-    } });
-    let (kind, detail) = refused(tree);
-    assert_eq!(kind, RefusalKind::BadValue);
-    assert!(detail.starts_with("/cells: sections:"), "{detail}");
-}
-
 // =========================================================
 // Display-only roots
 // =========================================================

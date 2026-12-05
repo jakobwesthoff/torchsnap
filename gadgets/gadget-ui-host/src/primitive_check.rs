@@ -358,7 +358,6 @@ impl<'a> Walk<'a> {
             Primitive::VirtualGrid(grid) => {
                 self.collection_height(grid.content_points(), &path)?;
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
-                list(grid.sections.len(), self.caps.sections, &path, "sections")?;
                 self.children(grid.cells.built(), &below, grid.offset as usize, within)?;
                 self.placeholder(&grid.placeholder, &below)
             }
@@ -631,15 +630,13 @@ fn own_text_bytes(node: &Primitive<String>) -> usize {
                 label,
                 min_cell_width: _,
                 aspect: _,
-                section_height: _,
                 total: _,
                 offset: _,
                 cells: _,
-                sections: grid_sections,
                 placeholder: _,
                 active: _,
             } = &**props;
-            key.len() + label.len() + sections(grid_sections)
+            key.len() + label.len()
         }
         Primitive::Actionable(props) => {
             let ActionableProps {

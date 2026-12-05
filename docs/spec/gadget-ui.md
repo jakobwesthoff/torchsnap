@@ -353,8 +353,7 @@ pub struct Style {
   and an aspect ratio, from 0.25 to 4. The host takes as many columns as
   cells of the minimum width fit, at least one, shares the width evenly
   between them and derives the cell height from the aspect ratio. It
-  takes `active` as a list does. A grid has no sections: the host
-  refuses a grid with `sections`.
+  takes `active` as a list does.
 - The bounds keep every size of a collection above 0: the host refuses a
   row height or section height outside 16 to 400 points, a minimum cell
   width outside 16 to 400 points and an aspect outside 0.25 to 4, and so

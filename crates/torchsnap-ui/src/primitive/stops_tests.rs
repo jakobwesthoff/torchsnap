@@ -293,11 +293,9 @@ fn a_list_or_grid_marked_active_is_the_active_stop() {
                 label: props.label,
                 min_cell_width: 40.0,
                 aspect: 1.0,
-                section_height: None,
                 total: None,
                 offset: 0,
                 cells: props.rows,
-                sections: Vec::new(),
                 placeholder: props.placeholder,
                 active: true,
             })

@@ -90,11 +90,9 @@ fn map<A, B, E>(
                 label: props.label.clone(),
                 min_cell_width: props.min_cell_width,
                 aspect: props.aspect,
-                section_height: props.section_height,
                 total: props.total,
                 offset: props.offset,
                 cells: cells.into(),
-                sections: props.sections.clone(),
                 placeholder: map(&props.placeholder, convert, failed),
                 active: props.active,
             }))
