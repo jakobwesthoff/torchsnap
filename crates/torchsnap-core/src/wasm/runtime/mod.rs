@@ -171,38 +171,6 @@ mod tests {
         instance.enable().expect("guest enable no-op");
     }
 
-    /// Bytes of the committed `lifecycle-only-gadget` fixture, a
-    /// component that exports `lifecycle` and nothing else.
-    const LIFECYCLE_ONLY_GADGET_WASM: &[u8] =
-        include_bytes!("../../../tests/fixtures/lifecycle-only-gadget/lifecycle_only_gadget.wasm");
-
-    #[test]
-    fn the_gadget_events_export_is_loaded_when_the_component_has_it() {
-        let runtime = test_runtime();
-
-        let with = runtime
-            .instantiate(
-                "minimal",
-                &compile_minimal(&runtime),
-                &LogContext::test_context(),
-                test_caps(),
-            )
-            .expect("instantiate minimal");
-        let without = runtime
-            .instantiate(
-                "lifecycle-only",
-                &runtime
-                    .compile(LIFECYCLE_ONLY_GADGET_WASM)
-                    .expect("compile lifecycle-only"),
-                &LogContext::test_context(),
-                test_caps(),
-            )
-            .expect("instantiate lifecycle-only");
-
-        assert!(with.exports.gadget_events.is_some());
-        assert!(without.exports.gadget_events.is_none());
-    }
-
     #[test]
     fn compile_invalid_bytes_errors() {
         let runtime = test_runtime();

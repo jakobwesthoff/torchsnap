@@ -3,13 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::fmt;
-use std::marker::PhantomData;
+use std::future::Future;
+use std::pin::Pin;
 
 use crate::Prop;
 use crate::ui::Key;
 
-/// A type with no values. `Cmd<Never>` is a command that carries no task,
-/// which is all an entry point without a message loop can run.
+/// A type with no values. `Cmd<Never>` is a command whose tasks deliver no
+/// message, which is all an entry point without a message loop can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Never {}
 
@@ -88,20 +89,66 @@ impl Effect {
     }
 }
 
-/// What gadget code asks the host to do. A value, so tests assert on it.
+/// Work that runs on the gadget's executor. The futures are not `Send`:
+/// a component has one thread and the executor never moves them.
+type Work<T> = Pin<Box<dyn Future<Output = T>>>;
+
+/// What a started task does when it finishes.
+#[non_exhaustive]
+pub enum TaskWork<M> {
+    /// The output becomes a message for the owner's `update`.
+    Message(Work<M>),
+    /// No message: an `Err` is a warn record naming the task's key.
+    Run(Work<Result<(), String>>),
+    /// Stop the running task under the key; starts nothing.
+    Cancel,
+}
+
+/// The kind of a [`TaskWork`], which is all a test can compare.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskKind {
+    Message,
+    Run,
+    Cancel,
+}
+
+/// One task a [`Cmd`] starts or cancels, under its key.
+#[non_exhaustive]
+pub struct TaskSpec<M> {
+    pub key: String,
+    pub work: TaskWork<M>,
+}
+
+impl<M> TaskSpec<M> {
+    pub fn kind(&self) -> TaskKind {
+        match self.work {
+            TaskWork::Message(_) => TaskKind::Message,
+            TaskWork::Run(_) => TaskKind::Run,
+            TaskWork::Cancel => TaskKind::Cancel,
+        }
+    }
+}
+
+/// What gadget code asks the host to do, and the tasks it starts. A
+/// value, so tests assert on it.
 #[must_use]
 pub struct Cmd<M> {
     effects: Vec<Effect>,
-    // The message type is only a promise about tasks, which arrive
-    // later; `fn() -> M` keeps `Cmd` free of `M`'s auto traits and bounds.
-    message: PhantomData<fn() -> M>,
+    tasks: Vec<TaskSpec<M>>,
 }
 
 impl<M> Cmd<M> {
     fn of(effects: Vec<Effect>) -> Self {
         Self {
             effects,
-            message: PhantomData,
+            tasks: Vec::new(),
+        }
+    }
+
+    fn of_task(key: String, work: TaskWork<M>) -> Self {
+        Self {
+            effects: Vec::new(),
+            tasks: vec![TaskSpec { key, work }],
         }
     }
 
@@ -109,9 +156,18 @@ impl<M> Cmd<M> {
         Self::of(Vec::new())
     }
 
-    /// All the commands, in order.
+    /// All the commands, in order. A task replaces an earlier one of the
+    /// batch under the same key, as it would replace a running one.
     pub fn batch(commands: impl IntoIterator<Item = Cmd<M>>) -> Self {
-        Self::of(commands.into_iter().flat_map(|cmd| cmd.effects).collect())
+        let mut batch = Self::none();
+        for command in commands {
+            batch.effects.extend(command.effects);
+            for task in command.tasks {
+                batch.tasks.retain(|earlier| earlier.key != task.key);
+                batch.tasks.push(task);
+            }
+        }
+        batch
     }
 
     pub fn dismiss() -> Self {
@@ -142,6 +198,18 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::Select(key.into())])
     }
 
+    /// Gadget scope: ask the gadget's `search` again for the query on
+    /// screen.
+    pub fn refresh_search() -> Self {
+        Self::of(vec![Effect::RefreshSearch])
+    }
+
+    /// Gadget scope: a failure after `start`, shown on the gadget's card
+    /// in Settings.
+    pub fn report_problem(text: impl Into<String>) -> Self {
+        Self::of(vec![Effect::ReportProblem(text.into())])
+    }
+
     pub fn extension(kind: impl Into<String>, args: Vec<Prop>) -> Self {
         Self::of(vec![Effect::Extension {
             kind: kind.into(),
@@ -149,18 +217,55 @@ impl<M> Cmd<M> {
         }])
     }
 
+    /// Run `work` for its owner and deliver its output as a message, at
+    /// the completion's place among the owner's events. A task under a key
+    /// that is still running is dropped and replaced; a dropped task never
+    /// delivers and its requests are cancelled. `work` owns what it needs
+    /// and cannot borrow the model.
+    pub fn task(key: impl Into<String>, work: impl Future<Output = M> + 'static) -> Self {
+        Self::of_task(key.into(), TaskWork::Message(Box::pin(work)))
+    }
+
+    /// Run `work` without a message, for work whose result lands in a
+    /// capability such as rows stored in SQL. It changes no model and
+    /// returns no effects; an `Err` is a warn record naming `key`. Keys and
+    /// replacement as for [`Cmd::task`].
+    pub fn run(
+        key: impl Into<String>,
+        work: impl Future<Output = Result<(), String>> + 'static,
+    ) -> Self {
+        Self::of_task(key.into(), TaskWork::Run(Box::pin(work)))
+    }
+
+    /// Stop the running task under `key`. Nothing happens when none runs.
+    pub fn cancel(key: impl Into<String>) -> Self {
+        Self::of_task(key.into(), TaskWork::Cancel)
+    }
+
     /// The effects, in the order they were asked for.
     pub fn effects(&self) -> &[Effect] {
         &self.effects
     }
 
+    /// The keys of the tasks started or cancelled, in order.
+    pub fn task_keys(&self) -> impl Iterator<Item = &str> {
+        self.tasks.iter().map(|task| task.key.as_str())
+    }
+
+    /// The effects without the tasks. A caller that cannot run tasks drops
+    /// them here, so it checks [`Cmd::task_keys`] first.
     pub fn into_effects(self) -> Vec<Effect> {
         self.effects
     }
+
+    /// The effects and the tasks, in the order they were asked for.
+    pub fn into_parts(self) -> (Vec<Effect>, Vec<TaskSpec<M>>) {
+        (self.effects, self.tasks)
+    }
 }
 
-// Written by hand: derives would demand `M: Debug`, `M: Clone` and
-// `M: PartialEq` although `M` is never stored.
+// Written by hand: derives would demand `M: Debug` and `M: PartialEq`
+// although `M` is only the output of futures, which neither can see.
 impl<M> Default for Cmd<M> {
     fn default() -> Self {
         Self::none()
@@ -169,21 +274,29 @@ impl<M> Default for Cmd<M> {
 
 impl<M> fmt::Debug for Cmd<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let tasks: Vec<String> = self
+            .tasks
+            .iter()
+            .map(|task| format!("{:?}:{}", task.kind(), task.key))
+            .collect();
         f.debug_struct("Cmd")
             .field("effects", &self.effects)
+            .field("tasks", &tasks)
             .finish()
     }
 }
 
-impl<M> Clone for Cmd<M> {
-    fn clone(&self) -> Self {
-        Self::of(self.effects.clone())
-    }
-}
-
+/// Futures cannot be compared, so two commands are equal when their
+/// effects are and they start or cancel the same keys by the same kind.
 impl<M> PartialEq for Cmd<M> {
     fn eq(&self, other: &Self) -> bool {
         self.effects == other.effects
+            && self.tasks.len() == other.tasks.len()
+            && self
+                .tasks
+                .iter()
+                .zip(&other.tasks)
+                .all(|(a, b)| a.key == b.key && a.kind() == b.kind())
     }
 }
 
@@ -234,6 +347,11 @@ mod tests {
             (Cmd::show_message("hi"), Effect::ShowMessage("hi".into())),
             (Cmd::set_query("q"), Effect::SetQuery("q".into())),
             (Cmd::select("row-1"), Effect::Select("row-1".into())),
+            (Cmd::refresh_search(), Effect::RefreshSearch),
+            (
+                Cmd::report_problem("daemon gone"),
+                Effect::ReportProblem("daemon gone".into()),
+            ),
             (
                 Cmd::extension("later", vec![Prop::new("n", Value::Int(3))]),
                 Effect::Extension {
@@ -272,7 +390,138 @@ mod tests {
     fn a_command_needs_nothing_of_its_message_type() {
         struct NoTraits;
         let cmd: Cmd<NoTraits> = Cmd::dismiss();
-        assert_eq!(cmd.clone(), cmd);
+        assert_eq!(cmd, Cmd::dismiss());
         assert!(format!("{cmd:?}").contains("Dismiss"));
+    }
+
+    /// Runs a future that needs no wake-up to its output.
+    fn ready<T>(work: Pin<Box<dyn Future<Output = T>>>) -> T {
+        let mut work = work;
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match work.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(output) => output,
+            std::task::Poll::Pending => panic!("the future was not ready"),
+        }
+    }
+
+    #[test]
+    fn a_task_names_its_key_and_carries_no_effect() {
+        let cmd = Cmd::task("poll", async { 7_u32 });
+
+        assert_eq!(cmd.effects(), []);
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["poll"]);
+        let (effects, tasks) = cmd.into_parts();
+        assert!(effects.is_empty());
+        let [spec] = <[TaskSpec<u32>; 1]>::try_from(tasks)
+            .ok()
+            .expect("one task");
+        assert_eq!(spec.kind(), TaskKind::Message);
+        let TaskWork::Message(work) = spec.work else {
+            panic!("a message task");
+        };
+        assert_eq!(ready(work), 7);
+    }
+
+    #[test]
+    fn a_run_task_has_no_message_and_reports_its_result() {
+        let cmd = Cmd::<Never>::run("refresh", async { Err("offline".to_owned()) });
+
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["refresh"]);
+        let (_, mut tasks) = cmd.into_parts();
+        let spec = tasks.pop().expect("one task");
+        assert_eq!(spec.kind(), TaskKind::Run);
+        let TaskWork::Run(work) = spec.work else {
+            panic!("a run task");
+        };
+        assert_eq!(ready(work), Err("offline".to_owned()));
+    }
+
+    #[test]
+    fn cancel_names_a_key_and_starts_nothing() {
+        let cmd = Cmd::<Never>::cancel("poll");
+
+        let (effects, tasks) = cmd.into_parts();
+        assert!(effects.is_empty());
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].key, "poll");
+        assert_eq!(tasks[0].kind(), TaskKind::Cancel);
+    }
+
+    #[test]
+    fn batch_keeps_the_order_of_tasks_and_effects_apart() {
+        let cmd = Cmd::batch([
+            Cmd::task("b", async { 1_u8 }),
+            Cmd::show_message("m"),
+            Cmd::task("a", async { 2 }),
+            Cmd::dismiss(),
+        ]);
+
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["b", "a"]);
+        assert_eq!(
+            cmd.effects(),
+            [Effect::ShowMessage("m".into()), Effect::Dismiss]
+        );
+    }
+
+    #[test]
+    fn a_later_task_under_the_same_key_replaces_the_earlier_one_of_the_batch() {
+        let cmd = Cmd::batch([
+            Cmd::task("poll", async { 1_u8 }),
+            Cmd::task("other", async { 2 }),
+            Cmd::run("poll", async { Ok(()) }),
+        ]);
+
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["other", "poll"]);
+        let (_, tasks) = cmd.into_parts();
+        assert_eq!(tasks[1].kind(), TaskKind::Run);
+    }
+
+    #[test]
+    fn a_cancel_after_a_task_of_the_same_key_leaves_only_the_cancel() {
+        let cmd = Cmd::batch([Cmd::task("poll", async { 1_u8 }), Cmd::cancel("poll")]);
+
+        let (_, tasks) = cmd.into_parts();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].kind(), TaskKind::Cancel);
+    }
+
+    #[test]
+    fn commands_compare_by_effects_and_by_kind_and_key_of_their_tasks() {
+        let same = |a: Cmd<u8>, b: Cmd<u8>| a == b;
+
+        assert!(same(
+            Cmd::task("k", async { 1 }),
+            Cmd::task("k", async { 2 })
+        ));
+        assert!(!same(
+            Cmd::task("k", async { 1 }),
+            Cmd::task("other", async { 1 })
+        ));
+        assert!(!same(
+            Cmd::task("k", async { 1 }),
+            Cmd::run("k", async { Ok(()) })
+        ));
+        assert!(!same(Cmd::task("k", async { 1 }), Cmd::none()));
+        assert!(!same(
+            Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1 })]),
+            Cmd::task("k", async { 1 })
+        ));
+    }
+
+    #[test]
+    fn debug_lists_the_tasks_by_kind_and_key() {
+        let cmd = Cmd::batch([Cmd::task("poll", async { 1_u8 }), Cmd::cancel("old")]);
+
+        let text = format!("{cmd:?}");
+
+        assert!(text.contains("Message:poll"), "{text}");
+        assert!(text.contains("Cancel:old"), "{text}");
+    }
+
+    #[test]
+    fn into_effects_drops_the_tasks() {
+        let cmd = Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1_u8 })]);
+
+        assert_eq!(cmd.into_effects(), vec![Effect::Dismiss]);
     }
 }

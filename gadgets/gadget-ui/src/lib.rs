@@ -16,12 +16,14 @@ mod actions;
 mod cmd;
 mod item;
 mod prop;
+mod sub;
 mod text;
 
 pub use actions::{Action, Actions, Slot};
-pub use cmd::{Cmd, Effect, Never, ViewRequest};
+pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
+pub use sub::{Sub, SubEntry};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
 /// later step; the names the final API uses are fixed here so gadget
