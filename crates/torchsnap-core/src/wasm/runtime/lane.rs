@@ -4690,4 +4690,49 @@ mod tests {
         );
         assert!(updates_of(&rig).is_empty());
     }
+
+    #[test]
+    fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action() {
+        use torchsnap_gadget_ui::ui;
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        let node: ui::Node<String> = ui::vstack()
+            .child(ui::inline("result", "4", ui::text("4")).primary("Copy", "go".to_owned()))
+            .into();
+        let view = node
+            .validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None);
+        let path = view.inline().expect("an inline").path().to_owned();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(Arc::new(view)),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+        received.wait(2);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        let activated = ViewSessions::activate(
+            &*rig.lane,
+            id,
+            1,
+            &path,
+            torchsnap_gadget_ui::Slot::Primary,
+            stamp(&rig.clock, 1),
+        )
+        .expect("the painted version holds the action");
+
+        assert_eq!(activated.view, "list");
+        assert_eq!(activated.item_key, None);
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(
+            updates_of(&rig),
+            [vec![query("a")], vec![UiEvent::Action("go".into())]]
+        );
+        assert!(rig.fake.debugs.lock().unwrap().is_empty(), "no drop record");
+    }
 }
