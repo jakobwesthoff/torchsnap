@@ -616,24 +616,53 @@ fn start_server(
     }
 }
 
+/// What the reactor and the handle share, behind one lock.
+struct ReactorState {
+    server: Option<ControlServer>,
+    /// Set by `ControlHandle::stop`. The reactor starts no server once it
+    /// is set, since a quit that comes before the reactor's first start, or
+    /// between two of them, finds no server to stop.
+    stopped: bool,
+}
+
+impl ReactorState {
+    /// Starts a server unless the handle was stopped or one runs already.
+    fn start_unless_stopped(
+        &mut self,
+        registry: &Arc<HandlerRegistry>,
+        host: &Arc<dyn ControlHost>,
+    ) {
+        if self.stopped || self.server.is_some() {
+            return;
+        }
+        self.server = start_server(registry, host);
+    }
+}
+
 /// What stops the control server from outside the reactor, at quit.
 #[derive(Clone)]
 pub struct ControlHandle {
-    server: Arc<std::sync::Mutex<Option<ControlServer>>>,
+    state: Arc<std::sync::Mutex<ReactorState>>,
 }
 
 impl ControlHandle {
     fn new() -> Self {
         Self {
-            server: Arc::default(),
+            state: Arc::new(std::sync::Mutex::new(ReactorState {
+                server: None,
+                stopped: false,
+            })),
         }
     }
 
     /// Stops the server and removes its socket file, unless another
     /// process has bound the path since: a predecessor that quits after
     /// an update restarted the app must leave its successor's socket.
+    /// The reactor starts no server after this.
     pub fn stop(&self) {
-        if let Some(mut server) = self.server.lock().expect("not poisoned").take() {
+        let mut state = self.state.lock().expect("not poisoned");
+        state.stopped = true;
+        if let Some(mut server) = state.server.take() {
             server.stop();
         }
     }
@@ -670,7 +699,7 @@ async fn run_reactor(
     mut enabled_watch: SettingsWatch<bool>,
     initial_enabled: bool,
 ) {
-    let server = &handle.server;
+    let state = &handle.state;
 
     // Build the handler registry once and share it across
     // server restarts.
@@ -683,8 +712,10 @@ async fn run_reactor(
     // `ControlHandle::stop` that comes while the socket file appears
     // waits and then stops this server instead of finding none.
     if initial_enabled {
-        let mut current = server.lock().expect("not poisoned");
-        *current = start_server(&registry, &host);
+        state
+            .lock()
+            .expect("not poisoned")
+            .start_unless_stopped(&registry, &host);
     }
 
     // React to setting changes for the lifetime of the app.
@@ -693,16 +724,16 @@ async fn run_reactor(
             break; // Notifier dropped, the app is shutting down.
         };
 
-        let mut current = server.lock().expect("not poisoned");
-        if new_enabled && current.is_none() {
-            *current = start_server(&registry, &host);
-        } else if !new_enabled && let Some(mut s) = current.take() {
+        let mut state = state.lock().expect("not poisoned");
+        if new_enabled {
+            state.start_unless_stopped(&registry, &host);
+        } else if let Some(mut s) = state.server.take() {
             s.stop();
         }
     }
 
     // Final cleanup on exit.
-    if let Some(mut s) = server.lock().expect("not poisoned").take() {
+    if let Some(mut s) = state.lock().expect("not poisoned").server.take() {
         s.stop();
     }
 }
@@ -1650,6 +1681,107 @@ mod server_tests {
             .recv()
             .expect("stop returns once the start is done");
         assert!(!socket.exists(), "the server it waited for was stopped");
+    }
+
+    /// Runs `run_reactor` over a watch that starts at `enabled`, and returns
+    /// once the reactor has ended. It ends when the notifier is dropped
+    /// after it has delivered `changes`, so everything the reactor does
+    /// about the setting has happened by then.
+    async fn run_reactor_to_its_end(
+        handle: &ControlHandle,
+        host: &Arc<MockControlHost>,
+        enabled: bool,
+        changes: &[bool],
+    ) {
+        let notifier = SettingsNotifier::new();
+        let watch = notifier.watch_with_initial("controlChannel.enabled", json!(enabled));
+        for change in changes {
+            notifier.notify("controlChannel.enabled", json!(change));
+        }
+        let task = crate::runtime::spawn(run_reactor(
+            handle.clone(),
+            host.clone() as Arc<dyn ControlHost>,
+            watch,
+            enabled,
+        ));
+        drop(notifier);
+        tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .expect("the reactor ends once the notifier is gone")
+            .expect("the reactor does not panic");
+    }
+
+    fn mock_host_at(socket: &std::path::Path) -> Arc<MockControlHost> {
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.to_path_buf());
+        host
+    }
+
+    fn start_attempts(host: &MockControlHost) -> usize {
+        host.prepare_calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// `stop` can run before the reactor task takes the lock for the first
+    /// time, as when the app quits right after it started. The reactor
+    /// must not start a server afterwards. The socket file alone cannot
+    /// tell: the reactor stops a server it started when it ends.
+    #[tokio::test]
+    async fn a_handle_stopped_before_the_reactor_runs_starts_no_server() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = mock_host_at(&socket);
+        let handle = ControlHandle::new();
+        handle.stop();
+
+        run_reactor_to_its_end(&handle, &host, true, &[]).await;
+
+        assert_eq!(
+            start_attempts(&host),
+            0,
+            "the reactor started a server after stop"
+        );
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn a_setting_turned_on_after_stop_starts_no_server() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = mock_host_at(&socket);
+        let handle = ControlHandle::new();
+        handle.stop();
+
+        run_reactor_to_its_end(&handle, &host, false, &[true]).await;
+
+        assert_eq!(
+            start_attempts(&host),
+            0,
+            "the reactor started a server after stop"
+        );
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn stopping_twice_stops_the_server_once_and_harms_nothing() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = mock_host_at(&socket);
+        let handle = ControlHandle::new();
+        let notifier = SettingsNotifier::new();
+        let watch = notifier.watch_with_initial("controlChannel.enabled", json!(true));
+        crate::runtime::spawn(run_reactor(
+            handle.clone(),
+            host.clone() as Arc<dyn ControlHost>,
+            watch,
+            true,
+        ));
+        wait_for(&socket, true).await;
+
+        handle.stop();
+        handle.stop();
+
+        assert!(!socket.exists());
+        drop(notifier);
     }
 
     #[tokio::test]
