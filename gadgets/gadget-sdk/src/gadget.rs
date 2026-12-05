@@ -105,7 +105,7 @@ pub trait Gadget: Sized + 'static {
     /// default answers every item with an error; a gadget answers the
     /// items it declares and returns an error for the rest.
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
-        Err(format!("gadget has no statistics: {item}"))
+        StatsReply::unknown_item(item)
     }
 
     /// The entries the host matches on its own, without calling

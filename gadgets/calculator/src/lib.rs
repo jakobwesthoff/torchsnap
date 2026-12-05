@@ -147,7 +147,29 @@ impl Gadget for CalculatorPlugin {
                 }
                 Cmd::none()
             }
+            // The settings page asked for confirmation before it sent this.
+            // A failure is the message, which the page shows as the
+            // action's error.
+            GadgetEvent::SettingsAction(action) => match action.as_str() {
+                "settings_clear_history" => match clear_history() {
+                    Ok(()) => Cmd::none(),
+                    Err(failure) => Cmd::show_message(failure),
+                },
+                other => {
+                    warn!(
+                        "The settings page ran an action the calculator does not declare: {other}"
+                    );
+                    Cmd::show_message(format!("unknown settings action: {other}"))
+                }
+            },
             _ => Cmd::none(),
+        }
+    }
+
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        match item {
+            "settings_stats" => history_entry_count().map(settings_stats_reply),
+            other => StatsReply::unknown_item(other),
         }
     }
 
@@ -890,6 +912,105 @@ mod tests {
         );
         testing::message(&mut gadget, "settings_clear_history", "{}").expect("clears");
         assert!(history_titles(&gadget, "").is_empty());
+    }
+
+    fn stats_rows(gadget: &testing::TestGadget<CalculatorPlugin>) -> serde_json::Value {
+        serde_json::Value::from(
+            testing::stats(gadget, "settings_stats").expect("the stats item answers"),
+        )
+    }
+
+    #[test]
+    fn the_statistics_item_counts_the_history_entries() {
+        let mut gadget = started();
+        assert_eq!(
+            stats_rows(&gadget),
+            json!({ "rows": [{ "label": "History entries", "value": "0" }] })
+        );
+        let _ = testing::update(&mut gadget, copy("2+2", "4"));
+        let _ = testing::update(&mut gadget, copy("6*7", "42"));
+        assert_eq!(
+            stats_rows(&gadget),
+            json!({ "rows": [{ "label": "History entries", "value": "2" }] })
+        );
+    }
+
+    #[test]
+    fn a_statistics_item_the_calculator_does_not_declare_is_an_error() {
+        let gadget = started();
+        assert_eq!(
+            testing::stats(&gadget, "settings_nope").map(|_| ()),
+            Err("gadget has no statistics: settings_nope".to_string())
+        );
+    }
+
+    #[test]
+    fn the_clear_action_empties_the_history_and_has_nothing_to_say() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("2+2", "4"));
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_clear_history".into()),
+        );
+        assert!(cmd.effects().is_empty(), "{cmd:?}");
+        assert!(history_titles(&gadget, "").is_empty());
+        assert_eq!(
+            stats_rows(&gadget),
+            json!({ "rows": [{ "label": "History entries", "value": "0" }] })
+        );
+    }
+
+    #[test]
+    fn the_clear_action_works_while_the_history_is_switched_off() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("2+2", "4"));
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::Setting {
+                key: "historyEnabled".into(),
+                value: json!(false),
+            },
+        );
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_clear_history".into()),
+        );
+        assert_eq!(
+            stats_rows(&gadget),
+            json!({ "rows": [{ "label": "History entries", "value": "0" }] })
+        );
+    }
+
+    #[test]
+    fn a_clear_that_fails_returns_its_reason_as_a_message_and_logs_no_error() {
+        let mut gadget = started();
+        sql_storage::connection()
+            .execute("DROP TABLE calc_history", &[])
+            .expect("drops");
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_clear_history".into()),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => assert!(text.starts_with("delete: "), "{text}"),
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert!(errors().is_empty());
+    }
+
+    #[test]
+    fn an_action_the_calculator_does_not_declare_says_so() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_nope".into()),
+        );
+        assert_eq!(
+            cmd.effects(),
+            [Effect::ShowMessage(
+                "unknown settings action: settings_nope".into()
+            )]
+        );
     }
 
     #[test]

@@ -39,6 +39,13 @@ impl StatsReply {
         Self::default()
     }
 
+    /// The error for an item the gadget declares no statistics for. It is
+    /// the answer of `Gadget::stats`'s default, for a gadget's own
+    /// fall-through arm to share.
+    pub fn unknown_item(item: &str) -> Result<Self, String> {
+        Err(format!("gadget has no statistics: {item}"))
+    }
+
     /// Append a row.
     pub fn row(mut self, label: impl Into<String>, value: impl Into<String>) -> Self {
         self.rows.push(StatRow {
@@ -89,6 +96,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn an_unknown_item_is_an_error_naming_it() {
+        assert_eq!(
+            StatsReply::unknown_item("settings_nope"),
+            Err("gadget has no statistics: settings_nope".to_string())
+        );
+    }
 
     #[test]
     fn stats_rows_serialize_in_the_order_they_were_added() {
