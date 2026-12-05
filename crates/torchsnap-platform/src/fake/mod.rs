@@ -56,7 +56,7 @@ pub struct FakeState {
     pub settings_panes: Vec<SettingsPane>,
     pub file_icons: HashMap<PathBuf, Vec<u8>>,
     pub locale: Option<String>,
-    pub os_version: String,
+    pub os_version: (u32, u32, u32),
     /// The bindings `Hotkeys::replace` accepted last.
     pub hotkeys: Vec<HotkeyBinding>,
     /// Keys `Hotkeys::replace` refuses, with the reason.
@@ -97,7 +97,7 @@ impl Default for FakeState {
             settings_panes: Vec::new(),
             file_icons: HashMap::new(),
             locale: Some("en-US".to_owned()),
-            os_version: "15.0".to_owned(),
+            os_version: (15, 0, 0),
             hotkeys: Vec::new(),
             refused_hotkeys: BTreeMap::new(),
             hotkeys_paused: false,

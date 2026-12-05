@@ -228,9 +228,15 @@ pub trait AppDiscovery: Send + Sync {
 /// A pane of the system settings app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPane {
+    /// The pane's own identifier, the `CFBundleIdentifier` of its
+    /// extension on macOS.
+    pub id: String,
+    /// The display name in the user's language.
     pub name: String,
     /// What `Opener::open_url` opens to show the pane.
     pub url: String,
+    /// The bundle the pane's icon is drawn from, which `Icons` renders.
+    pub bundle: PathBuf,
 }
 
 pub trait SettingsDiscovery: Send + Sync {
@@ -247,8 +253,8 @@ pub trait Icons: Send + Sync {
 pub trait SystemInfo: Send + Sync {
     /// BCP 47 tag of the user's preferred locale.
     fn locale(&self) -> Option<String>;
-    /// The OS version as dotted numbers, such as `15.4.1`.
-    fn os_version(&self) -> PlatformResult<String>;
+    /// The OS version as (major, minor, patch), such as `(15, 4, 1)`.
+    fn os_version(&self) -> PlatformResult<(u32, u32, u32)>;
 }
 
 // =========================================================

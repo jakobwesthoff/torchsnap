@@ -33,6 +33,7 @@ use crate::{MainThreadPlatform, Platform, PlatformError, PlatformResult, Platfor
 /// The `Send + Sync` services of macOS.
 pub fn platform(sinks: &PlatformSinks) -> Platform {
     let unsupported = Arc::new(Unsupported);
+    let system = Arc::new(system::MacSystemInfo);
     Platform {
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
@@ -42,11 +43,12 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         resources: unsupported.clone(),
         single_instance: attached_single_instance(sinks, &unsupported),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
-        // TODO: app and settings discovery and system info (F8e).
-        app_discovery: unsupported.clone(),
-        settings_discovery: unsupported.clone(),
+        app_discovery: Arc::new(app_discovery::MacAppDiscovery),
+        settings_discovery: Arc::new(settings_discovery::MacSettingsDiscovery::new(
+            system.clone(),
+        )),
         icons: Arc::new(icons::MacIcons),
-        system: unsupported,
+        system,
     }
 }
 
