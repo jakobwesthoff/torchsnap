@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The confirmation of a view's destructive action: "<slot label>: <stop
-//! title>?" over the view, with Confirm and Cancel.
+//! The confirmation of a view's destructive action: `<slot label>: <stop
+//! title>?` over the view, with Confirm and Cancel.
 //!
 //! The launcher draws it from host strings, so a gadget never sees or
 //! shapes it. Focus stays in the query field: Return confirms through the
@@ -41,7 +41,7 @@ pub(super) struct Confirmation {
 }
 
 impl Confirmation {
-    /// "<slot label>: <stop title>?"
+    /// `<slot label>: <stop title>?`
     pub(super) fn question(&self) -> String {
         format!("{}: {}?", self.label, self.title)
     }
