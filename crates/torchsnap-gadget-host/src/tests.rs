@@ -285,6 +285,25 @@ fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
     wasm.disable();
 }
 
+#[test]
+fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
+    // A zero-width space and a bidi override ahead of the match: the row
+    // draws the cleaned title, so the highlight counts its characters.
+    let mut native = MockGadget::new("apps");
+    native.catalog_entries = vec![CatalogEntry {
+        title: "\u{200b}\u{202e}Safari".to_owned(),
+        ..greeting_entry()
+    }];
+    let native: Arc<dyn Gadget> = Arc::new(native);
+    let (frecency, _dir) = FrecencyStore::for_tests();
+
+    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "saf");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].inner.title, "Safari");
+    assert_eq!(hits[0].inner.title_positions.0, vec![0, 1, 2]);
+}
+
 // ---- resolve_command -------------------------------------
 
 fn store_with_entry(actions: EntryActions) -> EntryStore {

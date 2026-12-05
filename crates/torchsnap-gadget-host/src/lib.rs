@@ -2417,7 +2417,12 @@ impl GadgetHost {
             // apply frecency scores to just this slice afterwards.
             let gadget_start = results.len();
 
-            for entry in gadget.entries() {
+            for mut entry in gadget.entries() {
+                // The row draws the title cleaned. Highlight offsets must
+                // count the characters it keeps, so the match runs on the
+                // cleaned title. Titles of WASM catalogs are cleaned
+                // already and stay as they are.
+                entry.title = torchsnap_ui_kit::text::clean_line(&entry.title);
                 title_indices.clear();
                 let title_haystack = Utf32Str::new(&entry.title, &mut char_buf);
                 let title_score = pattern.indices(title_haystack, &mut matcher, &mut title_indices);

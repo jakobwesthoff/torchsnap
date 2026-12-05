@@ -1295,6 +1295,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the launcher, the highlighted letters of an app or settings pane
+  whose name holds an invisible or bidi control character are the
+  matched ones, not their neighbours.
+
 - Undoing a gadget replace or uninstall no longer reports "The change
   was not undone" when the restored archive's manifest cannot be read.
   The files were already back by then, so the undo had happened. Undoing
