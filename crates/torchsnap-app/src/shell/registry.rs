@@ -580,7 +580,7 @@ mod tests {
             WindowOptions::default()
         }
 
-        fn place(&self, work_area: Rect) -> Option<Rect> {
+        fn place(&mut self, work_area: Rect) -> Option<Rect> {
             Some(Rect::new(work_area.x, work_area.y, 100.0, 50.0))
         }
 

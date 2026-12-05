@@ -46,12 +46,14 @@ impl WindowSpec for Launcher {
         }
     }
 
-    fn place(&self, work_area: Rect) -> Option<Rect> {
+    fn place(&mut self, work_area: Rect) -> Option<Rect> {
+        self.fit_to_work_height(work_area.height);
         Some(placement::launcher_frame(
             work_area,
             f64::from(WINDOW_WIDTH),
             f64::from(self.window_height()),
             f64::from(CARD_TOP_OFFSET),
+            f64::from(self.card_height()),
         ))
     }
 

@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The control API's `snapshot` lists each result's `icon` and filled
   `actions` in the GPUI build.
 
+### Changed
+
+- On a small work area the GPUI launcher keeps the card 16 points above
+  the bottom of the work area. It shows fewer than 8 result rows when
+  they do not fit, scrolls the rest, and PageUp/PageDown move by the
+  visible rows.
+
 ### Fixed
 
 - A gadget whose manifest names an image file as its icon shows that image

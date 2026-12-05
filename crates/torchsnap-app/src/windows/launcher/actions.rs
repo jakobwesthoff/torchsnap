@@ -12,7 +12,6 @@ use gpui::{Context, InteractiveElement, KeyBinding, Window, actions};
 use torchsnap_ui::text::text_field;
 
 use super::Launcher;
-use super::results::PAGE_SIZE;
 use super::session;
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
@@ -37,13 +36,13 @@ impl Step {
         ("pageup", Step::PageUp),
     ];
 
-    /// Rows to move: one for the arrows, a page for the page keys.
-    fn delta(self) -> isize {
+    /// Rows to move: one for the arrows, `page` for the page keys.
+    fn delta(self, page: usize) -> isize {
         match self {
             Step::Next => 1,
             Step::Previous => -1,
-            Step::PageDown => PAGE_SIZE as isize,
-            Step::PageUp => -(PAGE_SIZE as isize),
+            Step::PageDown => page as isize,
+            Step::PageUp => -(page as isize),
         }
     }
 }
@@ -134,7 +133,8 @@ impl Launcher {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.list.move_by(action.0.delta(), self.results.len());
+        self.list
+            .move_by(action.0.delta(self.list.page_size()), self.results.len());
         cx.notify();
     }
 
@@ -156,18 +156,26 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
+    use super::super::results::PAGE_SIZE;
     use super::*;
 
     #[test]
     fn arrows_move_one_row_and_page_keys_a_page() {
         let deltas: Vec<(&str, isize)> = Step::BINDINGS
             .iter()
-            .map(|(keystroke, step)| (*keystroke, step.delta()))
+            .map(|(keystroke, step)| (*keystroke, step.delta(PAGE_SIZE)))
             .collect();
         assert_eq!(
             deltas,
             [("down", 1), ("up", -1), ("pagedown", 8), ("pageup", -8)]
         );
+    }
+
+    #[test]
+    fn page_keys_move_by_the_page_they_are_given() {
+        assert_eq!(Step::PageDown.delta(3), 3);
+        assert_eq!(Step::PageUp.delta(3), -3);
+        assert_eq!(Step::Next.delta(3), 1);
     }
 
     #[test]
