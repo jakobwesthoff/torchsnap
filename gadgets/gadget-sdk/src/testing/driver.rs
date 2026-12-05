@@ -85,6 +85,7 @@ pub fn start_from_with<G: Gadget + GadgetViews>(
     let fakes = super::fakes();
     fakes.load_manifest(manifest_dir)?;
     check_prefixes::<G>(manifest_dir)?;
+    state::with(|s| s.views = G::views().into_iter().map(|view| view.name).collect());
     setup(&fakes);
     let start_effects = start_and_drive::<G>()?;
     Ok(TestGadget {
@@ -102,7 +103,9 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
     runtime::end_of_call::<G>();
-    Ok(runtime::take_held_effects())
+    let effects = runtime::take_held_effects();
+    fail_on_unknown_views(&effects);
+    Ok(effects)
 }
 
 /// Stop the gadget and start a new value of it on the same fakes, as the
@@ -236,7 +239,7 @@ fn search_for<G: Gadget>(
     let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    (done.value, Cmd::from_effects(driven.effects))
+    (done.value, checked(Cmd::from_effects(driven.effects)))
 }
 
 /// Deliver `event` and return what the host would act on.
@@ -273,7 +276,7 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         _ => Entry::Unstamped,
     };
     let driven = drive::<G>(tasks_entry);
-    Cmd::batch([done.value, driven])
+    checked(Cmd::batch([done.value, driven]))
 }
 
 /// Run the tasks that are ready and return the effects their messages
@@ -282,7 +285,7 @@ fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    Cmd::from_effects(driven.effects)
+    checked(Cmd::from_effects(driven.effects))
 }
 
 /// How many calls the host would make for one wake before a test calls the
@@ -533,7 +536,7 @@ pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
     let done = runtime::dispatch::<G>(Entry::Tick, GadgetEvent::Msg(message))
         .unwrap_or_else(|why| panic!("the tick did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
-    Cmd::batch([done.value, drive::<G>(Entry::Unstamped)])
+    checked(Cmd::batch([done.value, drive::<G>(Entry::Unstamped)]))
 }
 
 pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsReply, String> {
@@ -617,6 +620,28 @@ pub fn published<G: Gadget>(_gadget: &TestGadget<G>) -> usize {
 // =========================================================
 // What the host would object to
 // =========================================================
+
+/// The host opens only a view the gadget lists; an `open-view` that names
+/// another one shows the user that the view is not available.
+pub(super) fn fail_on_unknown_views(effects: &[Effect]) {
+    let listed = state::with(|s| s.views.clone());
+    for effect in effects {
+        if let Effect::OpenView(request) = effect {
+            assert!(
+                listed.contains(&request.view),
+                "the gadget asked to open the view `{}`, which the gadget does not define: list it \
+                 in define_gadget!(.., views: [..])",
+                request.view
+            );
+        }
+    }
+}
+
+/// `cmd`, once its `open-view` effects named views the gadget lists.
+fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
+    fail_on_unknown_views(cmd.effects());
+    cmd
+}
 
 pub(super) fn fail_on_drops(dropped: &[Dropped]) {
     if let Some(Dropped { effect, entry }) = dropped.first() {

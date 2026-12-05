@@ -67,6 +67,20 @@ pub fn to_gadget<G: Gadget, M>(message: G::Msg) -> Cmd<M> {
     }
 }
 
+/// What the SDK adds to every [`View`] of a gadget.
+pub trait ViewExt: View {
+    /// [`to_gadget`] for the view's own gadget: `Self::to_gadget(message)`
+    /// in a view's `update` delivers `message` to the gadget's `update`.
+    fn to_gadget(message: <Self::Context as Gadget>::Msg) -> Cmd<Self::Msg>
+    where
+        Self::Context: Gadget,
+    {
+        to_gadget::<Self::Context, Self::Msg>(message)
+    }
+}
+
+impl<V: View> ViewExt for V {}
+
 /// The envelope a `notify` travels in. The host delivers it to every open
 /// session of the gadget, as it does not know the views' types; each
 /// session's loop keeps only the envelopes of its own view.

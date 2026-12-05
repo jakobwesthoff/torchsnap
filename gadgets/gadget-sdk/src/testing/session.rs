@@ -19,7 +19,7 @@ use torchsnap_gadget_ui::ui::{
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
-use super::driver::{TestGadget, drive_until_idle, fail_on_drops};
+use super::driver::{TestGadget, drive_until_idle, fail_on_drops, fail_on_unknown_views};
 use super::state;
 use crate::Gadget;
 use crate::runtime::{self, Entry};
@@ -97,6 +97,12 @@ where
     V: View,
     V::Context: Gadget,
 {
+    let listed = state::with(|s| s.views.iter().any(|name| name == V::NAME));
+    assert!(
+        listed,
+        "the view {} is not one of the gadget's views: list it in define_gadget!(.., views: [..])",
+        V::NAME
+    );
     let id = state::with(|s| {
         s.next_session += 1;
         s.next_session
@@ -394,6 +400,7 @@ where
             runtime::end_of_call::<V::Context>();
             effects.extend(driven.effects);
         }
+        fail_on_unknown_views(&effects);
         Cmd::from_effects(effects)
     }
 }

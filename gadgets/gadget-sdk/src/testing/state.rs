@@ -141,6 +141,8 @@ pub(crate) struct State {
     pub notified: Vec<(Option<u64>, String)>,
     /// The id the last session `testing::open` opened got.
     pub next_session: u64,
+    /// The names of the views the started gadget lists.
+    pub views: Vec<String>,
 }
 
 impl Default for State {
@@ -170,6 +172,7 @@ impl Default for State {
             instance_publishes_from: 0,
             notified: Vec::new(),
             next_session: 0,
+            views: Vec::new(),
         }
     }
 }

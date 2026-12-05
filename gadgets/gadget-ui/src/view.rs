@@ -142,8 +142,10 @@ pub enum Event<M> {
 }
 
 impl ViewRequest {
-    /// A request for the view `V` of the calling gadget. Typed, so a
-    /// gadget can only name a view it defines.
+    /// A request for the view `V` of the calling gadget. The type names a
+    /// view that exists, not one the gadget lists: the host opens only
+    /// the views in `define_gadget!(.., views: [..])` and answers any
+    /// other with "this view is not available".
     pub fn new<V: View>() -> Self {
         Self::named(V::NAME)
     }

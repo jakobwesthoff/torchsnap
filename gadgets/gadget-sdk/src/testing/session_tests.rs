@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Slot, Sub, View, ui};
 
 use crate::testing;
-use crate::{Gadget, GadgetEvent, StartContext, time};
+use crate::{Gadget, GadgetEvent, StartContext, ViewExt, time};
 
 struct Tasks {
     done: Vec<String>,
@@ -21,6 +21,8 @@ enum TasksMsg {
     Finish(String),
     Later,
     Slept,
+    /// Ask the launcher for the view of this name.
+    Show(String),
 }
 
 impl Gadget for Tasks {
@@ -40,6 +42,9 @@ impl Gadget for Tasks {
                 let _ = time::sleep(Duration::from_secs(5)).await;
                 TasksMsg::Slept
             }),
+            GadgetEvent::Msg(TasksMsg::Show(view)) => {
+                Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named(view))
+            }
             _ => Cmd::none(),
         }
     }
@@ -69,6 +74,8 @@ enum ChecklistMsg {
     Copy(String),
     Make(Mistake),
     Tick,
+    /// Open the view of this name, from the view.
+    Show(String),
 }
 
 impl View for Checklist {
@@ -96,7 +103,7 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Finish) => {
                 let task = self.query.clone();
                 self.done.push(task.clone());
-                crate::to_gadget::<Tasks, _>(TasksMsg::Finish(task))
+                Self::to_gadget(TasksMsg::Finish(task))
             }
             Event::Msg(ChecklistMsg::Later) => crate::to_gadget::<Tasks, _>(TasksMsg::Later),
             Event::Msg(ChecklistMsg::Spawn) => Cmd::task("mine", async { ChecklistMsg::Tick }),
@@ -104,6 +111,9 @@ impl View for Checklist {
             Event::Msg(ChecklistMsg::Copy(text)) => {
                 crate::clipboard::write_text(&text).ok();
                 Cmd::dismiss()
+            }
+            Event::Msg(ChecklistMsg::Show(view)) => {
+                Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named(view))
             }
             Event::Msg(ChecklistMsg::Make(mistake)) => {
                 self.mistake = Some(mistake);
@@ -297,4 +307,75 @@ fn subscriptions_are_the_view_s_own() {
     assert_eq!(checklist.subscriptions(), Sub::none());
     let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
     assert_eq!(checklist.subscriptions().entries().len(), 1);
+}
+
+/// A view of `Tasks` that its wiring does not list.
+struct Stray;
+
+impl View for Stray {
+    const NAME: &'static str = "stray";
+    type Context = Tasks;
+    type Msg = ChecklistMsg;
+
+    fn open(_tasks: &Tasks, _request: OpenRequest) -> Result<(Self, Cmd<ChecklistMsg>), String> {
+        Ok((Stray, Cmd::none()))
+    }
+
+    fn update(&mut self, _tasks: &Tasks, _event: Event<ChecklistMsg>) -> Cmd<ChecklistMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Node<ChecklistMsg> {
+        ui::vstack().into()
+    }
+}
+
+#[test]
+#[should_panic(
+    expected = "the view stray is not one of the gadget's views: list it in define_gadget!(.., views: [..])"
+)]
+fn opening_a_view_the_gadget_does_not_list_fails_the_test() {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    let _ = testing::open::<Stray>(&tasks, OpenRequest::new(""));
+}
+
+#[test]
+fn a_view_may_open_a_view_of_its_gadget() {
+    let mut checklist = session("");
+    let cmd = checklist.send(ChecklistMsg::Show("checklist".into()));
+    assert_eq!(
+        cmd.effects(),
+        [Effect::OpenView(torchsnap_gadget_ui::ViewRequest::named(
+            "checklist"
+        ))]
+    );
+}
+
+#[test]
+#[should_panic(
+    expected = "asked to open the view `elsewhere`, which the gadget does not define: list it in define_gadget!(.., views: [..])"
+)]
+fn a_view_that_opens_an_undefined_view_fails_the_test() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::Show("elsewhere".into()));
+}
+
+#[test]
+#[should_panic(expected = "asked to open the view `elsewhere`, which the gadget does not define")]
+fn a_gadget_that_opens_an_undefined_view_fails_the_test() {
+    let mut tasks = testing::start::<Tasks>().expect("starts");
+    let _ = testing::update(
+        &mut tasks,
+        GadgetEvent::Msg(TasksMsg::Show("elsewhere".into())),
+    );
+}
+
+#[test]
+fn a_gadget_may_open_one_of_its_views() {
+    let mut tasks = testing::start::<Tasks>().expect("starts");
+    let cmd = testing::update(
+        &mut tasks,
+        GadgetEvent::Msg(TasksMsg::Show("checklist".into())),
+    );
+    assert_eq!(cmd.effects().len(), 1);
 }

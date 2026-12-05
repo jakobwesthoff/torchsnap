@@ -11,11 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - For gadget authors: the SDK runs views. A view implements the `View`
   trait (a model, `update` per event, `view` for the tree) and the gadget
-  lists it in `define_gadget!(MyGadget, views: [MyView])`. `to_gadget`
-  hands a message to the gadget's `update` in the same call, `notify`
-  reaches every open session of a view, and `testing::open` drives a view
-  in a test, failing it when Torchsnap would refuse the tree or drop an
-  effect.
+  lists it in `define_gadget!(MyGadget, views: [MyView])`. `to_gadget`,
+  in a view also `Self::to_gadget(message)`, hands a message to the
+  gadget's `update` in the same call, `notify` reaches every open session
+  of a view, and `testing::open` drives a view in a test, failing it when
+  Torchsnap would refuse the tree or drop an effect, when the view is not
+  in the gadget's list, or when the gadget or a view asks to open a view
+  that is not.
   A view's own call that reads a file still in iCloud and not downloaded
   gets an error at once instead of holding the launcher; the gadget reads
   such a file in a task of its own, which the view starts through
