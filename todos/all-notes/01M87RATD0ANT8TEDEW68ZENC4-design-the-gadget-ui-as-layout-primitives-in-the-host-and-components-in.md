@@ -152,6 +152,16 @@ wieder Dinge, die hinterher wieder doch nicht gut sind"). The points:
 8. Which of today's kinds become SDK components.
 9. The code size: count before and after; no large growth.
 10. Migration of the bundled gadgets, the SDK and the released-API check.
+11. Default sizing without special rules (Jakob, 2026-11-25, asqr
+    01M88ZFENNXC4FTJ1MHG5MH9XY): today a view without a split keeps at
+    least one list row and lets the text above give way, a rule of our
+    own. Jakob asks what a person would expect from flexbox when no sizes
+    are set, whether such special rules are needed at all, and wants the
+    primitives to let an author set the sizing rules that the defaults
+    do not give. For reference, CSS flexbox by default does not shrink an
+    item below its content (`min-height: auto`), so a tall text would
+    push the list out of a fixed-height column; giving way needs
+    `min-height: 0` on the text and a minimum on the list.
 
 ## Open questions
 
