@@ -1855,13 +1855,19 @@ fn the_row_button_of_a_record_with_details_copies_the_same_text(cx: &mut TestApp
 
 #[gpui::test]
 fn a_record_without_details_still_copies_at_once_as_one_line(cx: &mut TestAppContext) {
-    let (handle, visual) = open_with_detailed(cx);
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
+    visual.run_until_parked();
     focus_list(handle, visual);
+    // Every copy that goes through the port waits; this one must not.
+    let release = fake.hold_copies();
 
     visual.simulate_keystrokes("down c");
 
-    // No run_until_parked: nothing waits for a background task.
     let copied = clipboard_text(visual).expect("copied at once");
+    drop(release);
     assert_eq!(copied.lines().count(), 1, "{copied}");
 }
 

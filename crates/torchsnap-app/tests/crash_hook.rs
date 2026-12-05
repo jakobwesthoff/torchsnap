@@ -38,6 +38,10 @@ fn panics_when_asked() {
             torchsnap_app::log::init();
             torchsnap_app::log::attach_file(Path::new(&dir));
             in_scope("recovered in a scope");
+            // The hook captured the stack once and logged the panic with
+            // it: the logger must not capture a second one. A failed
+            // assertion is a crash, which the parent test looks for.
+            assert_eq!(torchsnap_core::console::Stack::captured_by_this_thread(), 1);
         }
         "recovered-only" => {
             in_scope("recovered in a scope");
@@ -251,6 +255,11 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
     let scratch = recovered_dir();
 
     run_child(scratch.path(), "scope-with-file");
+
+    assert!(
+        !crash::crash_file(scratch.path()).exists(),
+        "the child's own check that one panic captures one stack failed"
+    );
 
     let log = std::fs::read_to_string(scratch.path().join("torchsnap.log"))
         .expect("the error reaches the log file");

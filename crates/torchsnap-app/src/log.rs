@@ -971,13 +971,17 @@ mod tests {
 
     #[test]
     fn a_hostile_symbol_cannot_break_the_line_or_leak_a_url_query() {
-        let backtrace =
-            "   0: evil\n2026-11-17T10:00:00+01:00 ERROR forged: x https://h.invalid/?key=SECRET\n";
+        let backtrace = "   0: evil https://h.invalid/?key=SECRET \u{1b}[31m and\\more\n";
 
         let stack = file_stack(backtrace);
 
-        assert!(!stack.contains('\n'), "{stack}");
+        assert!(stack.starts_with("evil "), "{stack}");
         assert!(!stack.contains("SECRET"), "{stack}");
+        assert!(!stack.contains('\u{1b}'), "{stack}");
+        assert!(
+            stack.contains("and\\\\more"),
+            "the backslash is escaped: {stack}"
+        );
     }
 
     #[test]
@@ -1004,7 +1008,13 @@ mod tests {
         logger.attach_file(file_sink(&path));
 
         let stack = Stack::capture_unbudgeted();
+        let captured = Stack::captured_by_this_thread();
         logger.panic_record("boom\nsecond line", "src/x.rs:1:1", Some(&stack));
+        assert_eq!(
+            Stack::captured_by_this_thread(),
+            captured,
+            "the record uses the stack it is given and captures none"
+        );
 
         let text = flushed_file(&logger, &path);
         assert_eq!(text.lines().count(), 1, "{text}");
