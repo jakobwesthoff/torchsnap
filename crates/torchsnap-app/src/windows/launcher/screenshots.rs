@@ -519,6 +519,12 @@ enum ViewScene {
     /// An emoji grid with the seal selected and named in the caption
     /// under the grid, the query's letters marked in its shortcode.
     Grid,
+    /// A grid of 96 emoji, more than its window shows, with the seal
+    /// selected: the rows that fit fill the grid's height.
+    GridFull,
+    /// The grid of [`ViewScene::GridFull`] scrolled by the wheel to its
+    /// end: the last row is whole.
+    GridFullEnd,
     /// A list of double-height rows with long subtitles.
     RowsDouble,
     /// The calculator's history with the second row selected by the user:
@@ -544,7 +550,7 @@ enum ViewScene {
 fn scene_query(scene: ViewScene) -> &'static str {
     match scene {
         ViewScene::Calc | ViewScene::CalcPreview | ViewScene::Busy | ViewScene::Error => "=2+2",
-        ViewScene::Grid => ":sea",
+        ViewScene::Grid | ViewScene::GridFull | ViewScene::GridFullEnd => ":sea",
         ViewScene::CalcHint => "=",
         ViewScene::CalcError => "=s",
         ViewScene::Sections
@@ -888,8 +894,8 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                 ..List::new("notes", line("Notes"), rows)
             })
         }
-        ViewScene::Grid => {
-            let emoji = [
+        ViewScene::Grid | ViewScene::GridFull | ViewScene::GridFullEnd => {
+            let few = [
                 ("🦀", "crab"),
                 ("🐙", "octopus"),
                 ("🦑", "squid"),
@@ -905,6 +911,108 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                 ("🐟", "fish"),
                 ("🦈", "shark"),
             ];
+            let many = [
+                ("🦀", "crab"),
+                ("🐙", "octopus"),
+                ("🦑", "squid"),
+                ("🐠", "tropical fish"),
+                ("🐡", "blowfish"),
+                ("🐬", "dolphin"),
+                ("🐳", "spouting whale"),
+                ("🐚", "spiral shell"),
+                ("🪸", "coral"),
+                ("🦐", "shrimp"),
+                ("🦞", "lobster"),
+                ("🐟", "fish"),
+                ("🦭", "seal"),
+                ("🦈", "shark"),
+                ("🐋", "whale"),
+                ("🐢", "turtle"),
+                ("🐊", "crocodile"),
+                ("🦦", "otter"),
+                ("🦩", "flamingo"),
+                ("🦆", "duck"),
+                ("🐧", "penguin"),
+                ("🦢", "swan"),
+                ("🐸", "frog"),
+                ("🦎", "lizard"),
+                ("🐍", "snake"),
+                ("🐉", "dragon"),
+                ("🦕", "sauropod"),
+                ("🦖", "t-rex"),
+                ("🐘", "elephant"),
+                ("🦏", "rhinoceros"),
+                ("🦛", "hippopotamus"),
+                ("🐪", "camel"),
+                ("🦒", "giraffe"),
+                ("🦘", "kangaroo"),
+                ("🦬", "bison"),
+                ("🐂", "ox"),
+                ("🐄", "cow"),
+                ("🐎", "horse"),
+                ("🐖", "pig"),
+                ("🐏", "ram"),
+                ("🐑", "ewe"),
+                ("🦙", "llama"),
+                ("🐐", "goat"),
+                ("🦌", "deer"),
+                ("🐕", "dog"),
+                ("🐩", "poodle"),
+                ("🐈", "cat"),
+                ("🐓", "rooster"),
+                ("🦃", "turkey"),
+                ("🦚", "peacock"),
+                ("🦜", "parrot"),
+                ("🦅", "eagle"),
+                ("🐇", "rabbit"),
+                ("🦝", "raccoon"),
+                ("🦨", "skunk"),
+                ("🦡", "badger"),
+                ("🐁", "mouse"),
+                ("🐀", "rat"),
+                ("🐿️", "chipmunk"),
+                ("🦔", "hedgehog"),
+                ("🦇", "bat"),
+                ("🐻", "bear"),
+                ("🐨", "koala"),
+                ("🐼", "panda"),
+                ("🦥", "sloth"),
+                ("🦫", "beaver"),
+                ("🦄", "unicorn"),
+                ("🐺", "wolf"),
+                ("🦊", "fox"),
+                ("🦁", "lion"),
+                ("🐯", "tiger"),
+                ("🐆", "leopard"),
+                ("🐒", "monkey"),
+                ("🦍", "gorilla"),
+                ("🦧", "orangutan"),
+                ("🐗", "boar"),
+                ("🐃", "water buffalo"),
+                ("🦓", "zebra"),
+                ("🦤", "dodo"),
+                ("🦉", "owl"),
+                ("🐝", "honeybee"),
+                ("🐞", "lady beetle"),
+                ("🦋", "butterfly"),
+                ("🐌", "snail"),
+                ("🐛", "bug"),
+                ("🐜", "ant"),
+                ("🦗", "cricket"),
+                ("🦂", "scorpion"),
+                ("🦟", "mosquito"),
+                ("🪲", "beetle"),
+                ("🪱", "worm"),
+                ("🐣", "hatching chick"),
+                ("🐥", "front-facing chick"),
+                ("🐦", "bird"),
+                ("🐲", "dragon face"),
+                ("🐾", "paw prints"),
+            ];
+            let emoji: &[(&str, &str)] = match scene {
+                ViewScene::Grid => &few,
+                _ => &many,
+            };
             let grid = grid(Grid::new(
                 "emoji",
                 line("Emoji"),
@@ -1371,13 +1479,19 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         .expect("the window is open");
                     draw_frames(cx, handle, 2);
                 }
-                ViewScene::Grid => {
+                ViewScene::Grid | ViewScene::GridFull | ViewScene::GridFullEnd => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
                     // The keys take the grid's columns from a drawn frame.
                     draw_frames(cx, handle, 3);
-                    // From the crab to the seal, the eighth cell, which the
-                    // caption names.
-                    for _ in 0..7 {
+                    // From the crab to the seal, which the caption names:
+                    // the eighth cell of the short grid, the thirteenth of
+                    // the long one.
+                    let to_the_seal = if matches!(scene, ViewScene::Grid) {
+                        7
+                    } else {
+                        12
+                    };
+                    for _ in 0..to_the_seal {
                         handle
                             .update(cx, |_, window, cx| {
                                 window.dispatch_action(
@@ -1389,6 +1503,22 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                             })
                             .expect("the window is open");
                         draw_frames(cx, handle, 1);
+                    }
+                    if matches!(scene, ViewScene::GridFullEnd) {
+                        // Far more lines down than the grid holds rows.
+                        handle
+                            .update(cx, |_, window, cx| {
+                                window.dispatch_event(
+                                    gpui::InputEvent::to_platform_input(gpui::ScrollEvent {
+                                        position: point(px(WINDOW_WIDTH / 2.0), px(450.0)),
+                                        delta: gpui::ScrollDelta::Lines(point(0.0, -100.0)),
+                                        ..Default::default()
+                                    }),
+                                    cx,
+                                );
+                            })
+                            .expect("the window is open");
+                        draw_frames(cx, handle, 3);
                     }
                 }
                 ViewScene::Confirm => {
@@ -2073,6 +2203,20 @@ fn launcher_view_list_end() {
 fn launcher_view_grid() {
     check_both("launcher-view-grid", |appearance| {
         launcher_view(appearance, ViewScene::Grid)
+    });
+}
+
+#[test]
+fn launcher_view_grid_full() {
+    check_both("launcher-view-grid-full", |appearance| {
+        launcher_view(appearance, ViewScene::GridFull)
+    });
+}
+
+#[test]
+fn launcher_view_grid_full_end() {
+    check_both("launcher-view-grid-full-end", |appearance| {
+        launcher_view(appearance, ViewScene::GridFullEnd)
     });
 }
 

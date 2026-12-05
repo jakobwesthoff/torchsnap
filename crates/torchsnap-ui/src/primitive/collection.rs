@@ -4,7 +4,8 @@
 
 //! The virtual collections: a list and a grid that draw only the lines in
 //! view. Every row of a list is `row_height` high, every row of a grid
-//! one cell, and every section header `section_height`, so the place of
+//! one cell plus its share of the viewport's spare height, and every
+//! section header `section_height`, so the place of
 //! each line follows from the order of rows and headers alone, without
 //! measuring.
 
@@ -37,6 +38,27 @@ const OVERSCAN: f32 = 200.0;
 /// Offsets closer than this, in points, are the same place: line tops
 /// come from `f32` heights.
 const SAME_PLACE: f32 = 0.5;
+
+/// How many rows of `natural` points a viewport `viewport` high shows
+/// whole, and at least one so a viewport shorter than a row still shows
+/// the first row.
+pub(crate) fn whole_rows(natural: f32, viewport: f32) -> u32 {
+    if natural <= 0.0 {
+        return 1;
+    }
+    // Row heights come from a width divided into columns, so a viewport
+    // that fits N rows by design can fall a hair short of N of them.
+    let fitting = ((viewport + SAME_PLACE) / natural).floor();
+    (fitting as u32).max(1)
+}
+
+/// The distance from one grid row's top to the next: the viewport divided
+/// among the whole rows it shows, so the rows fill its height and none is
+/// cut at the bottom. A viewport shorter than a row leaves the row at its
+/// natural height.
+pub(crate) fn grid_pitch(natural: f32, viewport: f32) -> f32 {
+    (viewport / whole_rows(natural, viewport) as f32).max(natural)
+}
 
 /// One line of a collection.
 #[derive(Debug, Clone, PartialEq)]
@@ -546,14 +568,18 @@ impl<A: Clone + 'static> Collection<'_, A> {
         let viewport = handle.bounds();
         let width = f32::from(viewport.size.width);
         let height = f32::from(viewport.size.height);
-        let (per_row, row_height) = match self.shape {
-            Shape::List { row_height } => (1, row_height),
+        // A cell is `cell_height` high; its row is `row_height`, which in a
+        // grid is taller when the viewport holds a fraction of a row more
+        // than whole ones. The cell stays in the middle of its row.
+        let (per_row, cell_height, row_height) = match self.shape {
+            Shape::List { row_height } => (1, row_height, row_height),
             Shape::Grid {
                 min_cell_width,
                 aspect,
             } => {
                 let columns = (width / min_cell_width).floor().max(1.0);
-                (columns as u32, width / columns / aspect)
+                let cell_height = width / columns / aspect;
+                (columns as u32, cell_height, grid_pitch(cell_height, height))
             }
         };
         // A grid's rows take their height from its width, so a grid draws
@@ -562,7 +588,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
         // draws its first rows before the layout, which a list sized by
         // its content needs.
         let total = match self.shape {
-            Shape::Grid { .. } if !known || row_height <= 0.0 => 0,
+            Shape::Grid { .. } if !known || cell_height <= 0.0 => 0,
             _ => self.total,
         };
         let lines = Rc::new(lines(
@@ -689,7 +715,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         item_context.leaf = true;
                         item_context.fills_cell = true;
                         let cell = draw(item, &item_context, owner, window, cx);
-                        let frame = div().w(share).h_full();
+                        let frame = div().w(share).h(px(cell_height));
                         let frame = match &widest {
                             // The cell keeps its item's whole width: the
                             // frame holds it in a column as wide as the
@@ -735,7 +761,11 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         };
                         cells.push(frame);
                     }
-                    place.h(px(row_height)).flex().children(cells)
+                    place
+                        .h(px(row_height))
+                        .flex()
+                        .items_center()
+                        .children(cells)
                 }
             };
             drawn.push(element);

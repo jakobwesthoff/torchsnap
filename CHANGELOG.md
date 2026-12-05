@@ -1568,6 +1568,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A grid, such as the emoji picker's, no longer cuts its last row at the
+  bottom edge. It shows as many whole rows as fit and spreads the spare
+  height between them, while each cell keeps its square.
 - A selected result at the bottom of the launcher card, where no footer
   follows it (an entry with no action and no hint), follows the card's
   rounded corners. Its selection fill and accent bar no longer stick out

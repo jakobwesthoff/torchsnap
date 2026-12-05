@@ -92,6 +92,9 @@ What remains:
 - The console's thread scene (2026-12-02, `da6ff4be`): create the macOS
   references `console-threads-{light,dark}` and
   `console-threads-filtered-{light,dark}` (Linux has them).
+- Grids fill their height with whole rows (2026-12-02): update the macOS references
+  `launcher-view-grid-*` and `primitives-virtual-grid-*`, and create
+  `launcher-view-grid-full-*` and `launcher-view-grid-full-end-*` (Linux has them).
 - Updates in threads (2026-12-02, thread step 5): `macos/bundle_tests.rs`
   in `torchsnap-platform` does not compile on Linux (blake3 needs the Apple
   C compiler), so its changes are unbuilt: the `THREAD` const, the

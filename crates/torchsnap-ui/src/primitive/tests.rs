@@ -1038,6 +1038,12 @@ fn a_virtual_list_draws_the_sent_rows_and_the_placeholder_after_them(cx: &mut Te
 /// A grid of square cells, each an actionable around a div that fills
 /// the cell.
 fn grid_of_filled_cells() -> Primitive<String> {
+    grid_of_square_cells(3, 100.0)
+}
+
+/// `count` square cells, 50 points wide, in a 200 wide pane `pane_height`
+/// high: four columns, each cell's face as big as the cell.
+fn grid_of_square_cells(count: u32, pane_height: f32) -> Primitive<String> {
     let fill = Sizing {
         size: Dimensions {
             width: Size::Fraction(1.0),
@@ -1045,7 +1051,7 @@ fn grid_of_filled_cells() -> Primitive<String> {
         },
         ..Sizing::default()
     };
-    let cells = (0..3)
+    let cells = (0..count)
         .map(|n| {
             Primitive::from(ActionableProps {
                 key: format!("cell-{n}"),
@@ -1063,7 +1069,7 @@ fn grid_of_filled_cells() -> Primitive<String> {
         min_cell_width: 50.0,
         aspect: 1.0,
         section_height: None,
-        total: Some(3),
+        total: Some(count),
         offset: 0,
         cells,
         sections: Vec::new(),
@@ -1073,7 +1079,7 @@ fn grid_of_filled_cells() -> Primitive<String> {
     let pane = Sizing {
         size: Dimensions {
             width: Size::Points(200.0),
-            height: Size::Points(100.0),
+            height: Size::Points(pane_height),
         },
         ..Sizing::default()
     };
@@ -1088,6 +1094,44 @@ fn a_cells_actionable_fills_the_cell_so_a_full_size_child_does(cx: &mut TestAppC
     let face = cx.debug_bounds("face-1").expect("laid out");
     assert_eq!(face.size.width, px(50.0));
     assert_eq!(face.size.height, px(50.0));
+}
+
+#[gpui::test]
+fn a_grid_spreads_its_spare_height_between_whole_rows_and_keeps_its_cells_square(
+    cx: &mut TestAppContext,
+) {
+    // 130 points hold 2.6 rows of 50: two rows, 65 apart.
+    let cx = draw(cx, Rc::default(), grid_of_square_cells(12, 130.0));
+    settle(cx);
+    let mut top = |key: &'static str| {
+        let pane = cx.debug_bounds("pane").expect("laid out");
+        let face = cx.debug_bounds(key).expect("drawn");
+        assert_eq!(face.size.width, px(50.0), "{key} keeps its width");
+        assert_eq!(face.size.height, px(50.0), "{key} stays square");
+        f32::from(face.origin.y - pane.origin.y)
+    };
+    // A cell sits in the middle of its row: 7.5 above and 7.5 below.
+    assert_eq!(top("face-0"), 7.5);
+    assert_eq!(top("face-4"), 65.0 + 7.5);
+}
+
+#[gpui::test]
+fn a_grid_in_an_exactly_fitting_pane_adds_no_space_between_its_rows(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), grid_of_square_cells(12, 150.0));
+    settle(cx);
+    let pane = cx.debug_bounds("pane").expect("laid out");
+    let face = cx.debug_bounds("face-8").expect("the third row is whole");
+    assert_eq!(f32::from(face.origin.y - pane.origin.y), 100.0);
+}
+
+#[gpui::test]
+fn a_grid_in_a_pane_shorter_than_a_row_draws_a_natural_row_at_the_top(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), grid_of_square_cells(12, 30.0));
+    settle(cx);
+    let pane = cx.debug_bounds("pane").expect("laid out");
+    let face = cx.debug_bounds("face-0").expect("drawn");
+    assert_eq!(face.size.height, px(50.0));
+    assert_eq!(face.origin.y, pane.origin.y);
 }
 
 #[gpui::test]

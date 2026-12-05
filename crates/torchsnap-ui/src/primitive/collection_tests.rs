@@ -489,3 +489,42 @@ fn a_list_that_does_not_scroll_sideways_takes_a_sideways_delta_for_its_rows() {
 fn an_empty_delta_scrolls_nothing() {
     assert_eq!(parts(rows_delta(pixels(0.0, 0.0), false)), None);
 }
+
+#[test]
+fn a_viewport_shows_the_rows_that_fit_whole() {
+    assert_eq!(whole_rows(50.0, 310.0), 6, "6.2 natural rows show 6");
+    assert_eq!(whole_rows(50.0, 349.0), 6);
+}
+
+#[test]
+fn an_exact_fit_shows_every_row_whole_even_when_the_division_falls_short() {
+    assert_eq!(whole_rows(50.0, 300.0), 6);
+    // Rows a hair taller than a third of the viewport, as a width divided
+    // into columns leaves them, still count as 3. A plain floor shows 2.
+    assert_eq!(whole_rows(100.0 / 3.0 + 0.001, 100.0), 3);
+    assert_eq!(
+        whole_rows(34.0, 100.0),
+        2,
+        "a whole point short is not a fit"
+    );
+}
+
+#[test]
+fn a_viewport_shorter_than_a_row_shows_one_row_and_divides_by_nothing() {
+    assert_eq!(whole_rows(50.0, 20.0), 1);
+    assert_eq!(whole_rows(50.0, 0.0), 1);
+    assert_eq!(whole_rows(0.0, 100.0), 1, "a row without height is one row");
+    assert_eq!(grid_pitch(50.0, 0.0), 50.0);
+}
+
+#[test]
+fn the_pitch_spreads_the_leftover_height_over_the_rows() {
+    // 6.2 rows of 50: the 10 spare points go to the 6 rows.
+    assert!((grid_pitch(50.0, 310.0) - 310.0 / 6.0).abs() < 1e-4);
+    assert_eq!(grid_pitch(50.0, 300.0), 50.0, "an exact fit adds nothing");
+}
+
+#[test]
+fn a_viewport_shorter_than_a_row_keeps_the_natural_pitch() {
+    assert_eq!(grid_pitch(50.0, 20.0), 50.0);
+}
