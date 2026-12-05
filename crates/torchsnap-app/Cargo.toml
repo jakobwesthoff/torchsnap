@@ -12,6 +12,10 @@ description = "Torchsnap's windows, models and bridge over GPUI, and the `torchs
 # The fake launcher port and the platform fakes for tests of models and
 # windows.
 test-support = ["torchsnap-ui/test-support"]
+# The updater accepts the rehearsal's throwaway key and a feed on
+# 127.0.0.1 (core's feature of the same name). Never part of a release
+# build.
+test-update-trust = ["torchsnap-core/test-update-trust"]
 
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.
 [[bin]]

@@ -118,6 +118,22 @@ pub(super) fn opened_parts(cx: &App) -> Option<(PathBuf, Arc<dyn SettingsStore>)
     Some((dirs.app_data_dir.clone(), Arc::clone(store)))
 }
 
+/// The data directory and the settings store `start` took, for the steps
+/// after core's start that build on them (the updater).
+struct StartedStore {
+    data_dir: PathBuf,
+    settings: Arc<dyn SettingsStore>,
+}
+
+impl Global for StartedStore {}
+
+/// The data directory and the settings store core runs on. `None` before
+/// core started.
+pub(crate) fn started_store(cx: &App) -> Option<(PathBuf, Arc<dyn SettingsStore>)> {
+    let started = cx.try_global::<StartedStore>()?;
+    Some((started.data_dir.clone(), Arc::clone(&started.settings)))
+}
+
 /// The runtime built by [`start_runtime`], until `start` takes it.
 struct EarlyRuntime(Option<tokio::runtime::Runtime>);
 
@@ -168,6 +184,10 @@ pub fn start(
     };
 
     let app_data_dir = dirs.app_data_dir.clone();
+    cx.set_global(StartedStore {
+        data_dir: app_data_dir.clone(),
+        settings: Arc::clone(&settings),
+    });
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 

@@ -2,13 +2,46 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The update model and the start-up steps of the updater.
-//!
-//! TODO: R8m fills every function here.
+//! The process-wide `UpdateModel` and the start steps of the updater:
+//! the hidden verify mode (step 1), the model (step 15), the marker that
+//! shows the launcher once after an update (step 20) and the schedule of
+//! automatic checks (step 22).
 
+pub mod commands;
 pub mod verify_mode;
 
-use gpui::App;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{App, AppContext as _, Entity, Global};
+use torchsnap_core::updates::marker;
+use torchsnap_core::updates::schedule::{
+    INTERVAL_OVERRIDE_VAR, SCHEDULER_TICK, STARTUP_DELAY, interval_from_env,
+};
+
+use crate::adapters::update::{
+    CoreUpdate, UnavailableBackend, UpdateParts, check_context, feed_backend,
+};
+use crate::app_state::{self, AppState};
+use crate::bridge::call::BlockingPool;
+use crate::models::settings::SettingsModel;
+use crate::models::update::{UpdateModel, UpdateModelEvent};
+use crate::ports::update::UpdatePort;
+use crate::shell::registry;
+
+struct UpdateGlobal(Entity<UpdateModel>);
+
+impl Global for UpdateGlobal {}
+
+/// The update model. Panics before start step 15.
+pub fn model(cx: &App) -> Entity<UpdateModel> {
+    cx.global::<UpdateGlobal>().0.clone()
+}
+
+// =========================================================
+// Step 1: the hidden verify mode
+// =========================================================
 
 /// The hidden `--verify-update` mode of `release-build`: verifies an
 /// archive with the compiled-in key. Returns the exit code when this run
@@ -17,11 +50,268 @@ pub fn verify_mode() -> Option<i32> {
     verify_mode::run()
 }
 
-/// Builds the update model.
-pub fn init(_cx: &mut App) {}
+// =========================================================
+// Step 15: the model
+// =========================================================
+
+/// Builds the update model over core's state machine and the feed
+/// backend.
+pub fn init(cx: &mut App) {
+    let Some((data_dir, settings_store)) = crate::adapters::core::started_store(cx) else {
+        log::error!("core did not start, so there is no update model");
+        return;
+    };
+    let platform = cx.global::<AppState>().platform.clone();
+    let backend = feed_backend(&platform).unwrap_or_else(|error| {
+        log::error!("the updater is unavailable: {error}");
+        Arc::new(UnavailableBackend::new(error.to_string()))
+    });
+    let port = Arc::new(CoreUpdate::new(
+        backend,
+        UpdateParts {
+            settings: settings_store,
+            data_dir,
+            context: check_context(&platform),
+            // TODO: S5 counts the install queue here once `InstallModel`
+            // exists.
+            pending_gadget_changes: Box::new(|| 0),
+        },
+    ));
+    let settings = app_state::models(cx).settings;
+    init_with(port, settings, BlockingPool::Core, app_state::quit, cx);
+}
+
+/// Builds the model over `port` and makes the app quit through
+/// `on_installed` once an install has put the new bundle in place.
+pub fn init_with(
+    port: Arc<dyn UpdatePort>,
+    settings: Entity<SettingsModel>,
+    pool: BlockingPool,
+    on_installed: fn(&mut App),
+    cx: &mut App,
+) -> Entity<UpdateModel> {
+    let model = cx.new(|cx| UpdateModel::with_pool(port, settings, pool, cx));
+    cx.subscribe(&model, move |_, event, cx| {
+        if *event == UpdateModelEvent::Installed {
+            on_installed(cx);
+        }
+    })
+    .detach();
+    cx.set_global(UpdateGlobal(model.clone()));
+    model
+}
+
+// =========================================================
+// Step 20: the marker
+// =========================================================
 
 /// Takes `.show-launcher-after-update` and shows the launcher once.
-pub fn take_marker(_cx: &mut App) {}
+pub fn take_marker(cx: &mut App) {
+    let Some((data_dir, _)) = crate::adapters::core::started_store(cx) else {
+        return;
+    };
+    take_marker_with(&data_dir, show_launcher, cx);
+}
 
-/// Starts the automatic checks, after the welcome's first-check delay.
-pub fn start_schedule(_cx: &mut App) {}
+/// Shows the launcher the way a hotkey would, so the update marker needs
+/// no path of its own into the launcher.
+fn show_launcher(cx: &mut App) {
+    match registry::launcher_control(cx) {
+        Some(launcher) => (launcher.show)(cx),
+        None => log::warn!("the launcher is not registered, so it stays hidden after the update"),
+    }
+}
+
+/// Removes the marker in `data_dir`. When it was there, calls `show`.
+/// The marker is gone either way, so a launcher that fails to show does
+/// not come back on every start.
+pub fn take_marker_with(data_dir: &Path, show: impl FnOnce(&mut App), cx: &mut App) {
+    if marker::take(data_dir) {
+        show(cx);
+    }
+}
+
+// =========================================================
+// Step 22: the schedule
+// =========================================================
+
+/// Starts the automatic checks: the first one after the start-up delay,
+/// then one look at the clock every tick.
+pub fn start_schedule(cx: &mut App) {
+    let interval = interval_from_env(std::env::var(INTERVAL_OVERRIDE_VAR).ok().as_deref());
+    run_schedule(model(cx), STARTUP_DELAY, interval, SCHEDULER_TICK, cx);
+}
+
+/// Asks the model for a due check after `first_delay` and then every
+/// `tick`, until the model is gone.
+pub fn run_schedule(
+    model: Entity<UpdateModel>,
+    first_delay: Duration,
+    interval: Duration,
+    tick: Duration,
+    cx: &mut App,
+) {
+    // The task holds the model weakly: it ends with the model instead of
+    // keeping it alive.
+    let model = model.downgrade();
+    cx.spawn(async move |cx| {
+        cx.background_executor().timer(first_delay).await;
+        loop {
+            if model
+                .update(cx, |model, cx| model.check_if_due(interval, cx))
+                .is_err()
+            {
+                break;
+            }
+            cx.background_executor().timer(tick).await;
+        }
+    })
+    .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use gpui::TestAppContext;
+    use torchsnap_core::updates::state::{InstallOutcome, Phase};
+
+    use super::*;
+    use crate::test_support::settings::{FakeSettings, settings_model};
+    use crate::test_support::update::FakeUpdate;
+
+    static SHOWN: AtomicUsize = AtomicUsize::new(0);
+    static QUIT: AtomicUsize = AtomicUsize::new(0);
+
+    fn count_show(_: &mut App) {
+        SHOWN.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[gpui::test]
+    fn the_marker_shows_the_launcher_once_and_is_consumed(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        marker::write(dir.path()).expect("writes");
+        SHOWN.store(0, Ordering::SeqCst);
+
+        cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
+        assert_eq!(SHOWN.load(Ordering::SeqCst), 1, "the marker shows it");
+        assert!(!dir.path().join(".show-launcher-after-update").exists());
+
+        cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
+        assert_eq!(
+            SHOWN.load(Ordering::SeqCst),
+            1,
+            "a second start shows nothing"
+        );
+    }
+
+    #[gpui::test]
+    fn without_a_marker_the_launcher_stays_hidden(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        SHOWN.store(0, Ordering::SeqCst);
+        cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
+        assert_eq!(SHOWN.load(Ordering::SeqCst), 0);
+    }
+
+    fn quit_counter(_: &mut App) {
+        QUIT.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn model_over(
+        fake: &Arc<FakeUpdate>,
+        on_installed: fn(&mut App),
+        cx: &mut TestAppContext,
+    ) -> Entity<UpdateModel> {
+        let port: Arc<dyn UpdatePort> = fake.clone();
+        cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            init_with(port, settings, BlockingPool::TestExecutor, on_installed, cx)
+        })
+    }
+
+    #[gpui::test]
+    fn a_finished_install_quits_the_app(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        QUIT.store(0, Ordering::SeqCst);
+        fake.set_install_outcome(InstallOutcome::Installed);
+
+        model.update(cx, |model, cx| model.install(cx));
+        cx.run_until_parked();
+
+        assert_eq!(QUIT.load(Ordering::SeqCst), 1);
+    }
+
+    #[gpui::test]
+    fn a_failed_install_keeps_the_app_running(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        QUIT.store(0, Ordering::SeqCst);
+        fake.set_install_outcome(InstallOutcome::Failed);
+
+        model.update(cx, |model, cx| model.install(cx));
+        cx.run_until_parked();
+
+        assert_eq!(QUIT.load(Ordering::SeqCst), 0);
+    }
+
+    #[gpui::test]
+    fn the_model_is_a_global(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Checking);
+        let built = model_over(&fake, quit_counter, cx);
+        let found = cx.update(|cx| model(cx));
+        assert_eq!(built, found);
+    }
+
+    #[gpui::test]
+    fn the_first_due_check_waits_for_the_delay_and_then_follows_every_tick(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        cx.update(|cx| {
+            run_schedule(
+                model,
+                Duration::from_secs(10),
+                Duration::from_secs(86_400),
+                Duration::from_secs(900),
+                cx,
+            );
+        });
+
+        cx.executor().advance_clock(Duration::from_secs(9));
+        cx.run_until_parked();
+        assert!(fake.calls().is_empty(), "nothing before the delay");
+
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(fake.calls(), ["check_if_due 86400"]);
+
+        cx.executor().advance_clock(Duration::from_secs(900));
+        cx.run_until_parked();
+        assert_eq!(fake.calls().len(), 2, "one more per tick");
+    }
+
+    #[gpui::test]
+    fn the_schedule_ends_with_the_model(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        cx.update(|cx| {
+            run_schedule(
+                model.clone(),
+                Duration::from_secs(10),
+                Duration::from_secs(86_400),
+                Duration::from_secs(900),
+                cx,
+            );
+            // The global holds the model too.
+            cx.remove_global::<UpdateGlobal>();
+        });
+        drop(model);
+        cx.run_until_parked();
+
+        cx.executor().advance_clock(Duration::from_secs(3_600));
+        cx.run_until_parked();
+        assert!(fake.calls().is_empty(), "a dropped model is not asked");
+    }
+}
