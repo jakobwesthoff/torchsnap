@@ -22,6 +22,9 @@
   `just lint`, `just check`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
+- The four crates keep their direction (ADR 0073):
+  `crates/torchsnap-app/tests/architecture.rs` checks which crate may
+  depend on which and which modules of the app may name which.
 
 ## Todos
 
@@ -46,28 +49,14 @@
 Every source file starts with the MPL-2.0 header, after a shebang line if
 there is one. Add it to any source file that lacks it.
 
-Rust, TypeScript, JavaScript:
+Rust:
 ```
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ```
 
-CSS:
-```
-/* This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-```
-
-HTML:
-```
-<!-- This Source Code Form is subject to the terms of the Mozilla Public
-   - License, v. 2.0. If a copy of the MPL was not distributed with this
-   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
-```
-
-Shell scripts, `Justfile`, `.just`:
+Shell and Python scripts, `Justfile`, `.just`:
 ```
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -96,6 +85,8 @@ config.
 - Only ids listed in `gadgets/bundled.toml` ship in the app. Unlisted
   gadgets under `gadgets/<id>/` still load in debug builds (ADR 0035).
 - SQLite files use the `.sqlite3` extension (ADR 0018).
+- A gadget has no `frontend/` folder and no TypeScript SDK. The
+  `[frontend]` tables of a manifest are ignored (ADR 0078).
 
 ## Mascots
 
@@ -127,8 +118,8 @@ config.
 
 ## Asset files
 
-- Outputs of tools whose version the repository pins (`bun.lock`,
-  `Cargo.lock`) are built, not tracked; outputs of unpinned tools (macOS
+- Outputs of tools whose version the repository pins (`Cargo.lock`)
+  are built, not tracked; outputs of unpinned tools (macOS
   built-ins, Xcode, Homebrew tools, image models) are tracked with their
   sources (ADR 61). A guideline, decided per case.
 - The DMG background is `assets/dmg-background/` (README there). After
@@ -143,7 +134,7 @@ config.
   update of it, for the exact version that lands, together with the
   dependencies it pulls in. A new release can change the licence:
   `evalexpr` went from MIT to AGPL-3.0-only with 12.0.0. This covers
-  crates, npm packages and the dependencies of gadgets.
+  crates and the dependencies of gadgets.
 - Read the licence from `cargo metadata` (`license` field) or the
   package's `LICENSE` file, not from the latest release's page.
 - Permissive licences that allow shipping the app under MPL-2.0 (MIT,
@@ -163,19 +154,26 @@ Record decisions in `docs/adr/`:
 
 ## Releases and signing
 
-- `just build --release --sign`: signs with `APPLE_SIGNING_IDENTITY`
-  (default `-`, ad-hoc), the hardened runtime and the entitlements in
-  `src-tauri/Entitlements.plist` (ADR 0046, 0047). Keep local builds
-  unsigned when lldb must attach.
-- With a Developer ID and notarization credentials in the environment,
-  Tauri notarizes the app and `just notarize-dmg` (run by `--sign`)
-  notarizes the DMG (ADR 0049). Variables and checks: README, "Signing
-  macOS builds".
+- `just bundle` builds the release binary and assembles
+  `target/bundle/Torchsnap.app`. The bundle is unsigned until
+  `just sign-bundle` runs, so lldb can attach to it (ADR 0047).
+- `just sign-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
+  ad-hoc), the hardened runtime and the entitlements in
+  `packaging/macos/Entitlements.plist` (ADR 0046). `just notarize-app`
+  and the DMG notarization of `release-build` go through
+  `tools/notarize`; it submits nothing for an ad-hoc identity or
+  without credentials (ADR 0049, 0080). Variables and checks: README,
+  "Signing macOS builds".
+- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0087).
 - Each release ships one arm64 DMG uploaded as `Torchsnap.dmg`; the
   bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0048).
 - Releases are made locally with `just release-build <version>` and
   `just release-publish <version>`, never from CI; no signing secrets in
-  GitHub (ADR 0050, README "Releasing").
+  GitHub (ADR 0050, README "Releasing"). `release-build` stages in
+  `target/release-dist`.
+- The version of a release lives in `crates/torchsnap-app/Cargo.toml`
+  and its `Cargo.lock` entry; `just release-check-version <version>`
+  checks both.
 - Next to the DMG, a release uploads the update archive
   `Torchsnap.app.tar.gz`, its `.sig` and `release.json`, the update
   feed written by `tools/release-feed`. torchsnap.app serves the latest
@@ -194,12 +192,14 @@ Record decisions in `docs/adr/`:
 - Run `release-build` with the sandbox disabled; notarization and code
   signing timestamps need Apple's servers.
 - Never print or read the updater key or its password
-  (`TORCHSNAP_UPDATER_KEY_PATH`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in
-  `release.env`); scripts load them into the environment without
-  echoing them.
-- Everyday builds make no update archive. `just build --config <json>`
-  passes `bundle.createUpdaterArtifacts` (and test-only settings such as
-  `plugins.updater.dangerousInsecureTransportProtocol`) to `tauri build`.
-  `TORCHSNAP_UPDATE_FEED` points an installed build at a test feed;
-  start the app with `open --env TORCHSNAP_UPDATE_FEED=<url>`, since
-  `launchctl setenv` does not reach apps opened from Finder.
+  (`TORCHSNAP_UPDATER_KEY_PATH`, `TORCHSNAP_UPDATER_KEY_PASSWORD` or
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in `release.env`);
+  `release-build` sources the file in a subshell for the steps that need
+  it and passes the key by path.
+- Everyday builds make no update archive. `just rehearse-update` tries
+  an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
+  needs a build with the `test-update-trust` feature, which no release
+  recipe enables (ADR 0089). `TORCHSNAP_UPDATE_FEED` points an installed
+  build at another https feed; start the app with
+  `open --env TORCHSNAP_UPDATE_FEED=<url>`, since `launchctl setenv`
+  does not reach apps opened from Finder.
