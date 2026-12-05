@@ -34,6 +34,7 @@ use wasmtime::component::Component;
 use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
 use crate::console::{Level, Log, Operation};
+use crate::gadgets::GadgetMessage;
 use crate::wasm::logging::channel::LogContext;
 use crate::wasm::source::GadgetSource;
 
@@ -117,7 +118,7 @@ impl CachedComponent {
     #[allow(dead_code)]
     pub fn acquire(&mut self) -> anyhow::Result<&Component> {
         let op = self.console.op("gadget.compile");
-        match self.acquire_inner(&op) {
+        match self.acquire_or_explain(&op) {
             Ok(Outcome::Resident) => op.discard(),
             Ok(outcome) => op.finish(format!("Compiled {} ({})", self.gadget_id, outcome.label())),
             Err(error) => {
@@ -164,7 +165,7 @@ impl CachedComponent {
         caps: std::sync::Arc<crate::caps::ProvisionedCaps>,
         op: &Operation,
     ) -> anyhow::Result<WasmGadgetInstance> {
-        self.acquire_inner(op)?;
+        self.acquire_or_explain(op)?;
         let component = self.component.as_ref().expect("acquire just populated");
 
         op.try_time("validate", || {
@@ -185,6 +186,21 @@ impl CachedComponent {
     // =========================================================
     // Internal acquire flow
     // =========================================================
+
+    /// `acquire_inner` with a failure turned into the one line the
+    /// user sees: Settings and the launcher notice show a
+    /// `GadgetMessage` as it is, and the chain below it stays in the
+    /// console record.
+    fn acquire_or_explain(&mut self, op: &Operation) -> anyhow::Result<Outcome> {
+        self.acquire_inner(op).map_err(|error| {
+            let reason = error.root_cause().to_string();
+            let reason = reason.lines().next().unwrap_or_default();
+            let name = &self.source.manifest().gadget.name;
+            error.context(GadgetMessage(format!(
+                "{name} could not be compiled: {reason}"
+            )))
+        })
+    }
 
     /// Shared body for `acquire()` and the `instantiate()`
     /// path. Adds the steps it ran and the cache outcome as
@@ -900,6 +916,82 @@ mod tests {
         assert_eq!(warn.gadget.as_deref(), Some("minimal-gadget"));
         let done = records.last().expect("the compile record");
         assert_eq!(done.message, "Compiled minimal-gadget (cache-miss)");
+    }
+
+    // ---- compile failure reaches the user ---------------------
+
+    /// A gadget directory whose component is not valid WASM, built
+    /// from the minimal fixture's manifest.
+    fn invalid_component_source(root: &Path) -> Arc<dyn GadgetSource + Send + Sync> {
+        use crate::wasm::source::DirectorySource;
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal-gadget");
+        let gadget_dir = root.join("invalid-gadget");
+        std::fs::create_dir_all(&gadget_dir).expect("create gadget dir");
+        std::fs::copy(
+            fixture.join("manifest.toml"),
+            gadget_dir.join("manifest.toml"),
+        )
+        .expect("copy manifest");
+        std::fs::write(gadget_dir.join("minimal_gadget.wasm"), b"not a component")
+            .expect("write invalid component");
+        Arc::new(DirectorySource::open(gadget_dir).expect("open invalid gadget"))
+    }
+
+    fn shown_message(error: &anyhow::Error) -> &str {
+        &error
+            .downcast_ref::<crate::gadgets::GadgetMessage>()
+            .unwrap_or_else(|| panic!("no GadgetMessage in the chain: {error:#}"))
+            .0
+    }
+
+    #[test]
+    fn a_corrupt_cache_and_a_failing_recompile_say_the_gadget_could_not_be_compiled() {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let runtime = test_runtime();
+        let source = invalid_component_source(tmp.path());
+        let gadget_data = tmp.path().join("gadget-home/invalid");
+
+        let wasm = source.read_wasm().expect("read wasm");
+        let cache_dir = gadget_data.join("compile-cache");
+        std::fs::create_dir_all(&cache_dir).expect("create cache dir");
+        std::fs::write(cache_dir.join(cache_filename(&runtime, &wasm)), b"garbage")
+            .expect("corrupt cache file");
+
+        let mut cached =
+            CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+        let error = cached
+            .instantiate(test_caps())
+            .err()
+            .expect("neither the cache nor the recompile works");
+
+        let message = shown_message(&error);
+        assert!(
+            message.starts_with("Minimal Test Gadget could not be compiled: "),
+            "{message}"
+        );
+        assert!(
+            !message.contains('\n'),
+            "one line for the notice: {message}"
+        );
+    }
+
+    #[test]
+    fn an_invalid_component_without_a_cache_says_the_gadget_could_not_be_compiled() {
+        let tmp = tempfile::TempDir::new().expect("tempdir");
+        let source = invalid_component_source(tmp.path());
+        let mut cached = CachedComponent::new(
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            tmp.path().join("gadget-home/invalid"),
+        );
+
+        let error = cached.acquire().expect_err("the component is invalid");
+
+        assert!(
+            shown_message(&error).starts_with("Minimal Test Gadget could not be compiled: "),
+            "{error:#}"
+        );
     }
 
     #[test]

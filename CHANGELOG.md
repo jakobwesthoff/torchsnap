@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget whose component cannot be compiled, including after a corrupt
+  compile cache, fails to start with "<name> could not be compiled:
+  <reason>" on the Gadgets page and in the launcher notice in the GPUI
+  build.
 - A gadget whose manifest names an image file as its icon shows that image
   in the settings sidebar and on the Gadgets page in the GPUI build. A
   file over 1 MiB or 1024 pixels, or one that is no PNG, WebP or ICO
