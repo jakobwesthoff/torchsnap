@@ -671,10 +671,11 @@ impl Render for Launcher {
             .w(px(CARD_WIDTH))
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(self.mascot_info.clone())
             .child(search_row)
             .children(self.render_notice(cx))
-            .children(content);
+            .children(content)
+            // Last, so it paints over the rest of the card.
+            .child(self.mascot_info.clone());
 
         let announcement =
             announce::announcement(self.results.entries(), &self.query, self.searching);
@@ -2038,6 +2039,65 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(notifications.get(), 1);
         assert_height(drawn_card_height(cx), SEARCH + DIVIDER + ROW + FOOTER);
+    }
+
+    // ---- mascot info overlay ----
+
+    /// The longest alt text of the mascot set, 144 characters.
+    pub(super) const LONG_ALT: &str = "Snappy in the yellow tracksuit -- those of you lucky \
+        enough to still have your apps, launch them. The mouse clicks you've lost belong to it now.";
+
+    fn show_mascot_info(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
+        launcher.update(cx, |launcher, cx| {
+            launcher
+                .mascot_info
+                .update(cx, |overlay, cx| overlay.show(LONG_ALT, cx))
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[ActionSlot::Copy])])), cx);
+        // `text-sm`: 14 px text on 20 px lines.
+        let line = 20.0;
+        for query in ["", "app"] {
+            type_query(&launcher, query, cx);
+            show_mascot_info(&launcher, cx);
+            let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+            let overlay = cx
+                .debug_bounds("mascot-info")
+                .expect("the overlay is drawn");
+            assert_eq!(overlay, card, "query {query:?}");
+
+            // `px-8` keeps the text 32 px from the card's sides, and the
+            // 144 characters need more than one line of the 616 px left.
+            let text = cx
+                .debug_bounds("mascot-info-text")
+                .expect("the text is drawn");
+            assert!(
+                text.left() >= card.left() + px(32.) && text.right() <= card.right() - px(32.),
+                "text {text:?} in card {card:?}"
+            );
+            let lines = f32::from(text.size.height) / line;
+            assert!(
+                lines >= 2.0 && lines.fract() == 0.0,
+                "{lines} lines, query {query:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_search_row_under_the_mascot_info_closes_it(cx: &mut TestAppContext) {
+        use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        show_mascot_info(&launcher, cx);
+        let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+        // The middle of the search field, the overlay above it.
+        let field = gpui::point(card.center().x, card.top() + px(SEARCH / 2.0));
+        cx.simulate_click(field, gpui::Modifiers::none());
+        let phase = launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase());
+        assert_eq!(phase, Phase::FadingOut);
     }
 
     // ---- icons ----
