@@ -148,7 +148,11 @@ pub fn place_panel(platform: &MainThreadPlatform, handle: RawWindowHandle, frame
 
 /// Orders a panel front as the key window without activating the app.
 /// Returns whether AppKit accepted it.
+///
+/// A hidden app (Cmd+H, or another app's Hide Others) shows none of its
+/// windows, so the app is unhidden first. That does not activate it.
 pub fn order_panel_front(platform: &MainThreadPlatform, handle: RawWindowHandle) -> bool {
+    platform.window.unhide_app();
     call_native(platform, handle, |platform, handle| {
         platform.window.show_without_activation(handle)
     })

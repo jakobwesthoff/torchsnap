@@ -3070,6 +3070,21 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_launcher_unhides_the_app_right_before_it_is_ordered_front(cx: &mut TestAppContext) {
+        let (_, fake) = open_launcher(backend(Vec::new()), cx);
+        let calls = fake.calls();
+        let shown = calls
+            .iter()
+            .position(|call| call == "NativeWindow::show_without_activation")
+            .expect("the launcher is ordered front");
+        assert_eq!(
+            calls[shown - 1],
+            "NativeWindow::unhide_app",
+            "a hidden app would not show the panel: {calls:?}"
+        );
+    }
+
+    #[gpui::test]
     fn losing_key_status_closes_the_launcher_through_the_registry(cx: &mut TestAppContext) {
         let (_, _fake) = open_launcher(backend(Vec::new()), cx);
         assert!(cx.update(|cx| session::is_visible(cx)));

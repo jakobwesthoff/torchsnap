@@ -1347,9 +1347,10 @@ mod tests {
         cx.run_until_parked();
         cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
         let calls = fake.calls();
-        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert_eq!(calls.len(), 4, "{calls:?}");
         assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
-        assert_eq!(calls[2], "NativeWindow::show_without_activation");
+        assert_eq!(calls[2], "NativeWindow::unhide_app");
+        assert_eq!(calls[3], "NativeWindow::show_without_activation");
     }
 
     #[gpui::test]
@@ -1504,10 +1505,14 @@ mod tests {
         });
         cx.run_until_parked();
         let calls = fake.calls();
-        assert_eq!(calls.len(), 3, "{calls:?}");
+        assert_eq!(calls.len(), 4, "{calls:?}");
         assert_eq!(calls[0], "NativeWindow::prepare_panel");
         assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
-        assert_eq!(calls[2], "NativeWindow::show_without_activation");
+        assert_eq!(
+            calls[2], "NativeWindow::unhide_app",
+            "a hidden app swallows a window that is ordered front"
+        );
+        assert_eq!(calls[3], "NativeWindow::show_without_activation");
         assert_eq!(present::activations(), before, "a panel never activates");
     }
 
