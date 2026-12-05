@@ -1,9 +1,0 @@
-{
-  "kind": {
-    "ts.badge": {
-      "label": "b",
-      "tone": "warning"
-    }
-  },
-  "key": "b"
-}

@@ -147,7 +147,7 @@ case "$1" in
     test)
         case "$*" in
             *"--test api_compatibility"*)
-                echo "cargo-api-check released=${TORCHSNAP_RELEASED_API:-unset} vocabulary=$(cat "$TORCHSNAP_RELEASED_API/vocabulary.json" 2>/dev/null)" >> "$STUB_LOG"
+                echo "cargo-api-check released=${TORCHSNAP_RELEASED_API:-unset} schema=$(cat "$TORCHSNAP_RELEASED_API/manifest-schema.json" 2>/dev/null)" >> "$STUB_LOG"
                 if [ -n "${STUB_API_CHECK_EXIT:-}" ]; then echo "error: api check failed" >&2; fi
                 exit "${STUB_API_CHECK_EXIT:-0}"
                 ;;
@@ -320,14 +320,12 @@ class ReleaseCase(unittest.TestCase):
         self.env_file = self.scratch / "release.env"
         self.write_env_file()
 
-    def write_contract(self, vocabulary="{}"):
+    def write_contract(self, schema="{}"):
         """The files of the gadget API that `api-live-set` copies."""
         files = {
             "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.10.0;\n",
             "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.10.0;\n",
-            "gadgets/gadget-ui-host/vocabulary.json": vocabulary,
-            "gadgets/gadget-ui-host/corpus/view-text.json": "{}",
-            "gadgets/gadget-manifest/manifest-schema.json": "{}",
+            "gadgets/gadget-manifest/manifest-schema.json": schema,
             "gadgets/gadget-manifest/tests/all-keys.toml": "[gadget]\n",
             "gadgets/alpha/manifest.toml": "[gadget]\nid = \"alpha\"\n",
             "crates/torchsnap-gadget-runtime/tests/fixtures/beta-gadget/manifest.toml": "[gadget]\nid = \"beta\"\n",
@@ -345,7 +343,7 @@ class ReleaseCase(unittest.TestCase):
         copy.mkdir(parents=True, exist_ok=True)
         (copy / "accepted-breaks.toml").write_text("# none\n")
         (copy / "README.md").write_text("The released copy.\n")
-        for name in ("wit", "manifests", "trees", "vocabulary.json", "manifest-schema.json"):
+        for name in ("wit", "manifests", "manifest-schema.json"):
             target = copy / name
             if target.is_dir():
                 shutil.rmtree(target)
@@ -555,8 +553,8 @@ class BuildGadgetApiTest(ReleaseCase):
         self.assertNotIn("released=unset", call)
 
     def test_a_copy_that_differs_from_the_live_contract_fails_before_anything_builds(self):
-        self.write_contract(vocabulary='{"level": 2}')
-        self.commit_and_push("a vocabulary the copy does not have")
+        self.write_contract(schema='{"level": 2}')
+        self.commit_and_push("a manifest schema the copy does not have")
         result = self.build()
         self.assert_build_fails(result, "run 'just api-snapshot' and commit it with the version bump")
         self.assertEqual(self.calls_starting("fullcycle"), [])
@@ -582,23 +580,23 @@ class BuildGadgetApiTest(ReleaseCase):
     def test_the_check_runs_against_the_copy_of_the_previous_tag(self):
         git(self.repo, "tag", "v0.16.0")
         # A later commit changes the copy together with the live contract.
-        self.write_contract(vocabulary='{"level": 2}')
+        self.write_contract(schema='{"level": 2}')
         self.snapshot()
-        self.commit_and_push("a new vocabulary")
+        self.commit_and_push("a new manifest schema")
         self.assertEqual(self.build().returncode, 0)
         [call] = self.calls_starting("cargo-api-check")
-        # The stub saw the tag's copy: its vocabulary is the old one.
-        self.assertTrue(call.endswith(" vocabulary={}"), call)
+        # The stub saw the tag's copy: its manifest schema is the old one.
+        self.assertTrue(call.endswith(" schema={}"), call)
 
     def test_a_tag_without_a_copy_is_checked_against_the_copy_the_seed_commit_added(self):
         # The tag predates the copy, so the first commit that added the
         # list stands in; here the first commit of the repository did.
-        self.write_contract(vocabulary='{"level": 2}')
+        self.write_contract(schema='{"level": 2}')
         self.snapshot()
         self.commit_and_push("the copy is overwritten together with a change")
         self.assertEqual(self.build().returncode, 0)
         [call] = self.calls_starting("cargo-api-check")
-        self.assertTrue(call.endswith(" vocabulary={}"), call)
+        self.assertTrue(call.endswith(" schema={}"), call)
 
     def test_a_failing_check_stops_the_build_before_anything_builds(self):
         result = self.build(STUB_API_CHECK_EXIT="1")
@@ -613,8 +611,8 @@ class BuildGadgetApiTest(ReleaseCase):
     def test_a_failed_gadget_api_step_leaves_no_temporary_directory(self):
         self.build(STUB_API_CHECK_EXIT="1")
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), [])
-        self.write_contract(vocabulary='{"level": 2}')
-        self.commit_and_push("a vocabulary the copy does not have")
+        self.write_contract(schema='{"level": 2}')
+        self.commit_and_push("a manifest schema the copy does not have")
         self.build()
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), [])
 

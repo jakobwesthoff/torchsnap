@@ -51,8 +51,7 @@ every root, so a field can be added later without breaking a gadget built
 before it. Children nest in the fields of their container (`children`,
 `first`, `second`, `child`, `content`, `items`). A field the host does not
 know is ignored. The SDK writes the text; a gadget in another language writes
-it by the schema in `gadgets/gadget-ui-host/vocabulary.json`, which is generated
-from the Rust types.
+it by the serde types of `torchsnap-gadget-ui` (ADR 0113).
 
 The host decodes strictly (ADR 0113). Text that is not JSON, a wrong type, a
 number outside the width of its field, a missing required field, a value
@@ -642,5 +641,4 @@ and `clear-problem`, and drops the rest (`judge_settings_action` in
   char indices (`utf16_to_char_indices`).
 - Type sync: the host Rust structs of rows, entries and inline views
   are built from the validated trees by hand (`wasm/ui_tree.rs`,
-  `wasm/published_catalog.rs`); a test keeps `vocabulary.json` equal to
-  the schema of the Rust types.
+  `wasm/published_catalog.rs`).

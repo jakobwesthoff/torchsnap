@@ -18,7 +18,7 @@ field, so a typed tree cannot gain a kind without breaking the gadgets built
 before it. What WIT no longer checks, code checks at run time.
 
 Each node kind was described four times in code: the node and its builder, the
-vocabulary table with `vocabulary.json`, the encoder and the validator. Two
+vocabulary table, the encoder and the validator. Two
 test files kept the copies equal.
 
 A gadget writes its tree, so the host reads it as untrusted input. The data
@@ -108,32 +108,19 @@ a primitive or closed-set value is sent only by gadgets that use it. ADR
 no longer holds. Primitives and fields are the types and fields of the
 serde types, and within a major they only grow.
 
-**The vocabulary is generated from the types.**
-`gadgets/gadget-ui-host/vocabulary.json`, format 2, holds the JSON Schema of
-each root, made with `schemars` behind the feature `schema` of
-`torchsnap-gadget-ui`, and the placement rules of `placement.rs`.
-`contract_tests` writes it with `UPDATE_CONTRACT=1` and fails when the file
-differs from the types. The tables `PropDef`, `KindDef`, `RecordDef` and
-`ExtensionDef` and `vocabulary-levels.md` are gone. `placement_table_tests` puts each kind into
-each entry point and checks the places and the number per tree that
-`placement.rs` lists against the validator's answer.
+**The types are the vocabulary.** No table and no generated schema lists the
+kinds and properties. The placement rules (where a kind may stand, how many,
+whether it needs a key, how many children) are in `placement.rs` of
+`torchsnap-gadget-ui-host`. `placement_table_tests` puts each kind into each
+entry point and checks the places and the number per tree that `placement.rs`
+lists against the validator's answer.
 
-**The released-copy check compares schemas.** In ADR 100 the rules V1 to V4 now
-read:
-
-- V1 a type of the release is gone, a field is gone, a field or a type has
-  another schema, or the file has another format.
-- V2 a closed set or the kinds of a tagged enum lost a value or a variant.
-- V3 a field added to a type of the release is required, or a root is no
-  object.
-- V4 the placement of a kind tightened.
-
- The trees of
-`gadgets/released-api/trees/` (a minimal and a maximal tree per kind, one tree
-per closed-set value, an inline view and rows) are hand-written JSON that the
-live host has to decode, which `corpus_tests.rs` checks. A release copies the
-trees with the rest of the contract, so the check protects the gadgets of the
-release that ships them from then on.
+**The live corpus is the check.** The hand-written trees of
+`gadgets/gadget-ui-host/corpus/` (a minimal and a maximal tree per kind, one
+tree per closed-set value, an inline view and rows) are JSON that the host has
+to decode. `corpus_tests.rs` decodes them and checks the decoder's pre-scan
+bounds against them. The released-copy check of ADR 100 does not cover the
+tree.
 
 **Icons and highlight units are resolved where the tree is checked.** The
 host passes a `Resolve` to `validate_view_with`, `validate_inline_with`,
@@ -170,25 +157,20 @@ A section counts as one list element, where the table counted two.
 
 ## Consequences
 
-Each node kind has one description, the serde type. The encoder, the decoder
-and `vocabulary.json` come from it.
+Each node kind has one description, the serde type. The encoder and the decoder
+come from it.
 
 Every gadget of the workspace and every test fixture is rebuilt for the new
 interface. On the `wasm32-wasip2` release build, `awake_gadget.wasm` went from
 397 168 to 408 163 bytes and `calculator_gadget.wasm` from 2 267 383 to
 2 340 295 bytes. Neither holds a function of a `Deserialize` implementation of
-`torchsnap-gadget-ui`, of `serde_path_to_error`, of `schemars` or of
+`torchsnap-gadget-ui`, of `serde_path_to_error` or of
 `torchsnap-gadget-ui-host`. `calculator_gadget.wasm` holds the matcher code of
 `nucleo-matcher`, which its `filter` call uses. `awake_gadget.wasm` holds two
 vector growth functions named after that crate and nothing else of it.
 
-The new dependencies are `serde_path_to_error` 0.1.20 in both lockfiles and, in
-the gadgets lockfile, `schemars` 1.2.3 with `schemars_derive`, `dyn-clone`,
-`ref-cast`, `ref-cast-impl` and `serde_derive_internals`. `cargo metadata` lists
-their licences as `MIT OR Apache-2.0` or `MIT`.
+The new dependency is `serde_path_to_error` 0.1.20 in both lockfiles.
+`cargo metadata` lists its licence as `MIT OR Apache-2.0`.
 
 Tests that built a node table by hand build JSON. Tests that asserted a repair
 listed above assert a `Decode` refusal with its path.
-
-A tree written outside Rust has to match the schema in `vocabulary.json`, since
-WIT no longer shows it.

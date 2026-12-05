@@ -10,12 +10,10 @@ before it lands.
 
 ## Phase 0: before the new layer
 
-All points of the specification are decided. One cleanup comes first:
-`gadgets/gadget-ui-host/vocabulary.json`, the `contract_tests` that keep
-it equal to the types, its copy and the tree corpus in
-`gadgets/released-api/`, and the rules V1 to V4 of the released-API check
-are removed. The check keeps the WIT (R1 to R6) and the manifest schema
-(M1 to M4). The ADRs that describe the vocabulary are updated with it.
+All points of the specification are decided, and the one cleanup before
+the new layer is done: the tree has no generated vocabulary and the
+released-API check covers only the WIT (R1 to R6) and the manifest schema
+(M1 to M4).
 
 ## Phase 1: the new layer beside the old kinds
 

@@ -68,11 +68,6 @@ reason = "the node table is gone, the tree is JSON (ADR 0136)"
 
 [[break]]
 released = "0.10.0"
-finding = "V1 format"
-reason = "the contract file lists the JSON Schema of the tree and no longer the table of kinds and properties (ADR 0136)"
-
-[[break]]
-released = "0.10.0"
 finding = "R3 torchsnap:gadget/ui-types/view-update"
 reason = "effects are one list per command, so the host drops one command and keeps the next (OA2)"
 

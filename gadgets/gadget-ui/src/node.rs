@@ -36,7 +36,6 @@ use crate::{Action, Icon};
 /// }
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Gap {
@@ -61,7 +60,6 @@ impl Gap {
 
 /// Where a stack's children line up on the cross axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Align {
@@ -75,7 +73,6 @@ pub enum Align {
 
 /// The direction a stack lays its children out in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Axis {
@@ -86,7 +83,6 @@ pub enum Axis {
 
 /// The typographic role of a text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum TextStyle {
@@ -101,7 +97,6 @@ pub enum TextStyle {
 /// The colour role of a text, icon or badge. The host maps it to its
 /// palette, so a gadget never names a colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Tone {
@@ -116,7 +111,6 @@ pub enum Tone {
 
 /// How a time is written out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum TimeStyle {
@@ -128,7 +122,6 @@ pub enum TimeStyle {
 
 /// The size of an icon node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum IconSize {
@@ -139,7 +132,6 @@ pub enum IconSize {
 
 /// The value of one line in a facts node.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
 #[non_exhaustive]
 pub enum FactValue {
@@ -153,7 +145,6 @@ pub enum FactValue {
 
 /// Children laid out along `axis`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -170,7 +161,6 @@ pub struct StackNode<M> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct TextNode {
     #[serde(rename = "text")]
@@ -188,7 +178,6 @@ pub struct TextNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct IconNode {
     pub icon: Icon,
@@ -203,7 +192,6 @@ pub struct IconNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct BadgeNode {
     pub label: String,
@@ -212,16 +200,13 @@ pub struct BadgeNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct FactsNode {
     #[serde(with = "crate::shapes::facts")]
-    #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::shapes::FactLine>"))]
     pub facts: Vec<(String, FactValue)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct ProgressNode {
     pub label: String,
@@ -231,7 +216,6 @@ pub struct ProgressNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct TimeNode {
     pub unix_seconds: i64,
@@ -241,18 +225,15 @@ pub struct TimeNode {
 
 /// A divider holds no property.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DividerNode {}
 
 /// A spacer holds no property.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SpacerNode {}
 
 /// Where a section of a collection starts: it holds the items from
 /// `first` up to the next section's first item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct SectionStart {
     pub title: String,
@@ -263,7 +244,6 @@ pub struct SectionStart {
 /// The one list of a view the user moves through, as one tree carries it:
 /// the items of a window of the whole list, or all of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -313,14 +293,12 @@ pub struct CollectionNode<M> {
         with = "crate::shapes::matcher_flag",
         skip_serializing_if = "Option::is_none"
     )]
-    #[cfg_attr(feature = "schema", schemars(with = "Option<bool>"))]
     pub matcher: Option<MatcherFilter>,
     /// The host shows progress and keeps the items it has.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub loading: bool,
     /// Rows of one height class, or a grid of cells.
     #[serde(with = "crate::shapes::layout")]
-    #[cfg_attr(feature = "schema", schemars(with = "crate::shapes::LayoutShape"))]
     pub layout: CollectionLayout,
     /// The matcher filtered the list by the query where it was built, so
     /// `items` and `total` count the matches and the host does not filter
@@ -340,7 +318,6 @@ pub struct CollectionNode<M> {
 
 /// A title in the place of content that is not there.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct EmptyNode {
     #[serde(default)]
@@ -353,7 +330,6 @@ pub struct EmptyNode {
 
 /// A view's status line, which the host announces when it changes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct StatusNode {
     pub text: String,
@@ -361,7 +337,6 @@ pub struct StatusNode {
 
 /// Two panes side by side; the first takes `share` of the width.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -376,7 +351,6 @@ pub struct SplitNode<M> {
 /// The detail of the collection's item `for_key`. Without a key and
 /// content it stands for the host's loading placeholder.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -391,7 +365,6 @@ pub struct DetailNode<M> {
 /// A titled, bordered group of display nodes, drawn one below the other
 /// with a hairline between neighbours.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -404,7 +377,6 @@ pub struct GroupNode<M> {
 
 /// An area that scrolls its one child on its own.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -414,7 +386,6 @@ pub struct ScrollNode<M> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct CodeNode {
     pub text: String,
@@ -423,18 +394,15 @@ pub struct CodeNode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct MarkdownNode {
     pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub struct ImageNode {
     #[serde(with = "crate::shapes::image_source")]
-    #[cfg_attr(feature = "schema", schemars(with = "crate::shapes::ImageSourceShape"))]
     pub source: ImageRef,
     pub alt: Alt,
     #[serde(default)]
@@ -443,7 +411,6 @@ pub struct ImageNode {
 
 /// What a node is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 #[non_exhaustive]
 pub enum Kind<M> {
@@ -507,7 +474,6 @@ pub enum Kind<M> {
 /// let _ = ui::inline("k", "t", node);
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 pub struct Node<M> {
     #[serde(default, skip_serializing_if = "Option::is_none")]

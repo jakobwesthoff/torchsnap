@@ -13,7 +13,6 @@
 mod breaks;
 mod lint;
 mod manifest;
-mod vocabulary;
 mod wit;
 
 use std::path::{Path, PathBuf};
@@ -54,7 +53,6 @@ impl Finding {
 /// Where the pieces of one side of the contract are.
 struct Contract {
     wit: PathBuf,
-    vocabulary: PathBuf,
     schema: PathBuf,
 }
 
@@ -64,17 +62,14 @@ impl Contract {
         let gadgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");
         Self {
             wit: gadgets.join("gadget-sdk/wit"),
-            vocabulary: gadgets.join("gadget-ui-host/vocabulary.json"),
             schema: gadgets.join("gadget-manifest/manifest-schema.json"),
         }
     }
 
-    /// A released copy: `wit/`, `vocabulary.json` and `manifest-schema.json`
-    /// below `dir`.
+    /// A released copy: `wit/` and `manifest-schema.json` below `dir`.
     fn released(dir: &Path) -> Self {
         Self {
             wit: dir.join("wit"),
-            vocabulary: dir.join("vocabulary.json"),
             schema: dir.join("manifest-schema.json"),
         }
     }
@@ -98,21 +93,16 @@ impl Contract {
 /// what was released, so the check refuses it instead of comparing with
 /// nothing.
 fn missing_from(released: &Path) -> Vec<String> {
-    [
-        "wit",
-        "vocabulary.json",
-        "manifest-schema.json",
-        "manifests",
-    ]
-    .into_iter()
-    .filter(|name| !released.join(name).exists())
-    .map(|name| {
-        format!(
-            "released copy incomplete: {} has no `{name}`",
-            released.display()
-        )
-    })
-    .collect()
+    ["wit", "manifest-schema.json", "manifests"]
+        .into_iter()
+        .filter(|name| !released.join(name).exists())
+        .map(|name| {
+            format!(
+                "released copy incomplete: {} has no `{name}`",
+                released.display()
+            )
+        })
+        .collect()
 }
 
 /// The version of the gadget package of a contract, such as `0.10.0`.
@@ -135,20 +125,15 @@ fn findings(released_dir: &Path, live: &Contract) -> Result<(String, Vec<Finding
     }
     let released = Contract::released(released_dir);
     let (released_wit, live_wit) = (released.resolve()?, live.resolve()?);
-    let (released_vocabulary, live_vocabulary) = (
-        Contract::json(&released.vocabulary)?,
-        Contract::json(&live.vocabulary)?,
-    );
     let (released_schema, live_schema) = (
         Contract::json(&released.schema)?,
         Contract::json(&live.schema)?,
     );
 
-    // A change of the vocabulary or the manifest schema needs the same
-    // version bump as one of the WIT.
-    let other_changes = released_vocabulary != live_vocabulary || released_schema != live_schema;
+    // A change of the manifest schema needs the same version bump as one
+    // of the WIT.
+    let other_changes = released_schema != live_schema;
     let mut found = wit::compare(&released_wit, &live_wit, other_changes);
-    found.extend(vocabulary::compare(&released_vocabulary, &live_vocabulary));
     found.extend(manifest::compare(&released_schema, &live_schema));
     found.extend(manifest::corpus_findings(&released_dir.join("manifests")));
     let version =
@@ -213,12 +198,11 @@ mod tests {
         ids
     }
 
-    /// A copy of the live schema, vocabulary and corpus in a scratch
+    /// A copy of the live manifest schema and corpus in a scratch
     /// directory, ready to take a `wit/` of its own.
     fn scratch_copy_of_the_live_contract() -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("tempdir");
         let live = Contract::live();
-        std::fs::copy(&live.vocabulary, dir.path().join("vocabulary.json")).expect("copy");
         std::fs::copy(&live.schema, dir.path().join("manifest-schema.json")).expect("copy");
         copy_tree(
             &repository_copy().join("manifests"),

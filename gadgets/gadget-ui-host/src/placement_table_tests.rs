@@ -2,14 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `vocabulary.json` says where each kind may stand: `placement.rs` is the
-//! table, and the validator holds the same rules as literals in its arms.
-//! This test puts each kind of the table into each entry point, in the
-//! place the kind needs (a detail below a split, a scroll with its key) and
-//! compares what the validator does with what the table says. A table that
-//! drifts from the validator would let the release check compare two wrong
-//! tables, so a kind placed in a place the table does not list fails here,
-//! and so does a place the table lists and the validator refuses.
+//! `placement.rs` says where each kind may stand, and the validator holds
+//! the same rules as literals in its arms. This test puts each kind of the
+//! table into each entry point, in the place the kind needs (a detail below
+//! a split, a scroll with its key) and compares what the validator does
+//! with what the table says. A kind placed in a place the table does not
+//! list fails here, and so does a place the table lists and the validator
+//! refuses.
 //!
 //! The test reads the entry points, the number of a kind per tree, whether
 //! a kind needs a key and how many children it takes.

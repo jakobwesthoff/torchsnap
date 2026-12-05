@@ -6,7 +6,7 @@ Date: 2026-11-25
 
 Accepted
 
-Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the vocabulary file moves to `gadgets/gadget-ui-host/vocabulary.json`)
+Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the placement rules live in `gadgets/gadget-ui-host`)
 
 Amended by [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md)
 
@@ -15,8 +15,7 @@ Amended by [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui
 `torchsnap-gadget-ui` held both sides of gadget UI. The author side is the
 node types and the builders. The host side is the
 validator that checks the tree of an untrusted gadget, the validated tree
-and the vocabulary of kinds and properties. ADR 113 sends the tree as JSON text and
-generates the vocabulary from the types. Every gadget linked the whole
+and the placement rules. ADR 113 sends the tree as JSON text. Every gadget linked the whole
 crate through the SDK.
 
 ## Decision
@@ -34,7 +33,7 @@ same positions from it.
 
 **`torchsnap-gadget-ui-host`** (`gadgets/gadget-ui-host`) holds the
 validator (`validate`), the validated tree (`valid`, `valid_view`), the
-placement rules and the generated vocabulary (`placement`, `vocabulary.json`),
+placement rules (`placement`),
 the report types `Caps`, `Checked`, `Diagnostic` and `Refusal`, and
 `estimate_valid_height`. It depends on `torchsnap-gadget-ui` and on no
 other crate of the workspace. The gadget runtime, the host API and the app

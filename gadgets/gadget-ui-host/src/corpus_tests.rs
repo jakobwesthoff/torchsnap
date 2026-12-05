@@ -5,11 +5,7 @@
 //! The corpus of hand-written trees: for each kind a tree with only what is
 //! required and one with every field, a tree per closed set that names every
 //! value, and the roots of an inline view and of rows. The host decodes
-//! each tree of the live corpus and of the copy the last release kept
-//! (`gadgets/released-api/trees`), so a tree a gadget of the release could
-//! send does not stop decoding. A copy that lists the same files as the
-//! live corpus passes; the release guard writes the live corpus into the
-//! copy.
+//! each tree of the corpus, and the decoder's bounds hold the largest.
 
 use std::path::{Path, PathBuf};
 
@@ -22,10 +18,6 @@ use crate::model::Caps;
 
 fn corpus_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus")
-}
-
-fn released_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../released-api/trees")
 }
 
 /// The files of `dir` and their text, in name order.
@@ -73,26 +65,6 @@ fn the_host_decodes_every_tree_of_the_live_corpus() {
     for (name, text) in files {
         nodes_of(&name, &text);
     }
-}
-
-#[test]
-fn the_host_decodes_every_tree_of_the_released_copy() {
-    for (name, text) in trees(&released_dir()) {
-        nodes_of(&name, &text);
-    }
-}
-
-#[test]
-fn the_released_copy_holds_the_trees_of_the_live_corpus_until_the_next_release_changes_one() {
-    let live: Vec<String> = trees(&corpus_dir())
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    let released: Vec<String> = trees(&released_dir())
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    assert_eq!(released, live);
 }
 
 /// The bounds of the pre-scan hold the largest tree of the corpus. A new

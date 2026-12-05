@@ -9,16 +9,14 @@ a gadget built for the release is refused, or accepted on purpose in
 | Path | What it holds |
 |---|---|
 | `wit/` | a copy of `gadgets/gadget-sdk/wit/`, both packages |
-| `vocabulary.json` | a copy of `gadgets/gadget-ui-host/vocabulary.json`, the JSON Schema of the tree's roots and the placement rules |
-| `trees/` | a copy of `gadgets/gadget-ui-host/corpus/`: hand-written trees the live host has to decode |
 | `manifest-schema.json` | a copy of `gadgets/gadget-manifest/manifest-schema.json` |
 | `manifests/` | a corpus: the manifest of every gadget and every test fixture, and `all-keys.toml` |
 | `accepted-breaks.toml` | the breaks made on purpose |
 
 The copy is the seed until the first release from this branch ships: the
 contract at version 0.10.0, as the commit that added this directory had it.
-`just api-snapshot` replaces `wit/`, both JSON files and `manifests/` with
-the live ones. It leaves this README and the list alone, and refuses when
+`just api-snapshot` replaces `wit/`, `manifest-schema.json` and `manifests/`
+with the live ones. It leaves this README and the list alone, and refuses when
 the live contract breaks the copy without an entry in the list.
 
 ## Changing the gadget API
@@ -38,15 +36,9 @@ The check names a finding as `<rule> <path>`, for example
   of an export is a new export interface.
 - `R5` the world lost an import or an export.
 - `R6` the versions: both WIT packages carry one `major.minor`, the live
-  one is not below the released one, and any change of the WIT, the
-  vocabulary or the manifest schema comes with a higher `major.minor`. A
+  one is not below the released one, and any change of the WIT or the
+  manifest schema comes with a higher `major.minor`. A
   new major is the finding `R6 major`.
-- `V1` to `V4` the vocabulary of the gadget UI may only loosen: types and
-  fields stay, closed sets and the kinds of a tagged enum only grow, a field
-  added to a released type is optional, a root stays an object, and a kind's
-  placement (where it may stand, how many, whether it needs a key, how many
-  children) never tightens. A copy in an older file format cannot be
-  compared and is the one finding `V1 format`.
 - `M1` to `M4` the manifest schema may only grow in ways an old manifest
   does not notice, and every manifest of the corpus still parses with the
   current parser.
@@ -71,7 +63,7 @@ reason = "why the break is worth it"
   or starts with the entry's path and a `/`.
 - It names the item its rule reports on, at least: the interface for `R1`
   and `R4`, the function for `R2`, the named type for `R3`, the world item
-  for `R5`, the kind or property for `V`, the key path for `M1` to `M3` and
+  for `R5`, the key path for `M1` to `M3` and
   the manifest file for `M4`. A package or an interface cannot be accepted
   wholesale.
 - An entry for the released version that accepts no finding is stale and

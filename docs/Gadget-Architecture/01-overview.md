@@ -127,12 +127,13 @@ newer minor "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." (`gadgets/gadget-manifest/src/api.rs`). Both versions go to
 the log.
 
-The contract is the WIT of both packages, `gadgets/gadget-ui-host/vocabulary.json`,
+The contract is the WIT of both packages,
 `gadgets/gadget-manifest/manifest-schema.json` and a corpus: the manifest
-of every gadget and every test fixture. The released copy of the contract
+of every gadget and every test fixture. The gadget UI tree is not part of
+it (ADR 0113). The released copy of the contract
 is `gadgets/released-api/`, and every `just test` compares the live
 contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
-rules the check applies are R1 to R6, V1 to V4 and M1 to M4, listed in
+rules the check applies are R1 to R6 and M1 to M4, listed in
 `gadgets/released-api/README.md` with the way to accept a break on purpose:
 an entry with a reason in `gadgets/released-api/accepted-breaks.toml`. A
 lint on the live WIT (`lint.rs` of the check, R7 in ADR 0100) has no

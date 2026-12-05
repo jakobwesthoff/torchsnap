@@ -15,7 +15,6 @@ use crate::{Action, Actions};
 /// can run on it. The fields are private so it can grow without a
 /// source change in gadgets: they build it with [`inline`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 pub struct Inline<M> {
     key: Key,
@@ -140,7 +139,6 @@ pub struct InlineParts<M> {
 
 /// An inline view and its rank. Built with [`Inline::scored`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 #[non_exhaustive]
 pub struct ScoredInline<M> {

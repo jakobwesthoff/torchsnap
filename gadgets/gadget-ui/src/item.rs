@@ -11,7 +11,6 @@ use crate::{Action, Actions};
 
 /// An icon for a row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Icon {
@@ -45,7 +44,6 @@ impl Icon {
 /// most three; the host drops the rest with a diagnostic. A row of the
 /// result list shows none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case", rename_all_fields = "kebab-case")]
 #[non_exhaustive]
 pub enum Accessory {
@@ -102,7 +100,6 @@ impl Accessory {
 /// One row of a result list. The fields are private so the row can grow
 /// without a source change in gadgets: they build it with [`item`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     rename_all = "kebab-case",
     bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>")
@@ -133,7 +130,6 @@ pub struct Item<M> {
 /// icons, badges, times) in stacks. The item's title is the cell's name and
 /// its caption, so a cell need not repeat it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Cell(pub(crate) Content);
 
 impl Cell {
@@ -361,7 +357,6 @@ pub struct ItemParts<M> {
 
 /// A row and its rank. Built with [`Item::scored`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "M: Serialize", deserialize = "M: Deserialize<'de>"))]
 #[non_exhaustive]
 pub struct Scored<M> {
@@ -373,7 +368,6 @@ pub struct Scored<M> {
 /// carries them: a catalog's rows hold no score, since the host scores
 /// them itself.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "C: Serialize", deserialize = "C: Deserialize<'de>"))]
 pub struct Results<C> {
     pub items: Vec<ResultItem<C>>,
@@ -381,7 +375,6 @@ pub struct Results<C> {
 
 /// One row of [`Results`] and its score, when it has one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(bound(serialize = "C: Serialize", deserialize = "C: Deserialize<'de>"))]
 pub struct ResultItem<C> {
     #[serde(default, skip_serializing_if = "Option::is_none")]

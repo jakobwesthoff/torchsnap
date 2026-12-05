@@ -23,12 +23,8 @@ the tree keeps to the host's own types.
 
 What passes comes out as `ValidNode`, `ValidView`, `ValidItem` and the
 other `Valid*` types. Their fields are private to this crate, so a value
-of those types proves the validator passed it. `vocabulary.json` holds the
-JSON Schema of each root and the placement rules of `src/placement.rs`. It is
-generated from the types, and `contract_tests` fails when the file differs
-(`UPDATE_CONTRACT=1` rewrites it). `corpus/` holds hand-written trees that the
-host must decode; they are copied to `gadgets/released-api/trees/` with each
-release.
+of those types proves the validator passed it. `corpus/` holds hand-written
+trees that the host must decode.
 
 No gadget depends on this crate: its `.wasm` would otherwise carry the
 validator, and the architecture test fails on a gadget manifest that
@@ -74,5 +70,4 @@ them.
 - `src/report.rs`: `Caps`, `Checked`, `Diagnostic` and `Refusal`.
 - `src/check.rs`: the traits for a gadget's tests.
 - `src/decode.rs`: the byte cap, the pre-scan and the strict decode.
-- `src/placement.rs` and `vocabulary.json`: where each kind may stand, and the
-  generated schema.
+- `src/placement.rs`: where each kind may stand.

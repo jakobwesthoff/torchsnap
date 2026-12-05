@@ -14,7 +14,6 @@ pub(crate) mod facts {
     use crate::node::FactValue;
 
     #[derive(Serialize, Deserialize)]
-    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     pub(crate) struct Line {
         label: String,
         value: FactValue,
@@ -74,7 +73,6 @@ pub(crate) mod layout {
     use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 
     #[derive(Serialize, Deserialize)]
-    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[serde(rename_all = "kebab-case")]
     pub(crate) enum Shape {
         Rows {
@@ -117,7 +115,6 @@ pub(crate) mod image_source {
     use crate::panes::ImageRef;
 
     #[derive(Serialize, Deserialize)]
-    #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
     #[serde(rename_all = "kebab-case")]
     pub(crate) enum Shape {
         Asset(String),
@@ -144,13 +141,3 @@ pub(crate) mod image_source {
         })
     }
 }
-
-/// A line of the facts node, as the schema names it.
-#[cfg(feature = "schema")]
-pub(crate) use facts::Line as FactLine;
-/// An image's source, as the schema names it.
-#[cfg(feature = "schema")]
-pub(crate) use image_source::Shape as ImageSourceShape;
-/// A collection's layout, as the schema names it.
-#[cfg(feature = "schema")]
-pub(crate) use layout::Shape as LayoutShape;

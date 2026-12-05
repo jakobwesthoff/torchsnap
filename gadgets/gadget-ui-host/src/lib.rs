@@ -8,8 +8,8 @@
 //! tests validate as the host does.
 //!
 //! A gadget never depends on this crate. The author's side, `torchsnap-gadget-ui`,
-//! holds the nodes, builders and the wire table; this crate reads that
-//! table.
+//! holds the node types and builders; this crate decodes and checks the
+//! trees they write.
 
 mod check;
 mod decode;
@@ -22,8 +22,6 @@ mod validate;
 
 #[cfg(test)]
 mod caps_tests;
-#[cfg(test)]
-mod contract_tests;
 #[cfg(test)]
 mod corpus_tests;
 #[cfg(test)]

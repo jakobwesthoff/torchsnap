@@ -41,8 +41,7 @@ that keep growing.
 
 A gadget built against one release has to keep loading until the API
 declares a new major version. Nothing compared a change of the WIT with
-what a release shipped, and nothing covered the vocabulary of the gadget
-UI or the manifest, which gadgets depend on as much as the WIT.
+what a release shipped, and nothing covered the manifest, which gadgets depend on as much as the WIT.
 
 At `0.x` the runtime matches an import of a package only to the same
 minor, so every minor refuses the gadgets of the previous minor. That
@@ -112,10 +111,6 @@ wasmtime compares case counts exactly. So:
 - The closed types that remain are those that never grow: the property
   value kinds, `logging.level` and `sql-value`.
 
-`gadgets/gadget-ui-host/vocabulary.json` holds the JSON Schema of each
-tree root, generated from the types. The released-copy check below
-compares it, since the WIT no longer shows kinds and fields.
-
 **Both packages stay at 0.x until the third-party readiness step.** Each
 step that changes a package's WIT takes that package's next `0.x` minor.
 Each such minor breaks gadgets built against the previous one, so the
@@ -129,11 +124,9 @@ tracked in
 another API is refused.
 
 **The contract** is the WIT of both packages,
-`gadgets/gadget-ui-host/vocabulary.json`,
-`gadgets/gadget-manifest/manifest-schema.json` and two corpora: the
-manifest of every gadget and every test fixture, and `all-keys.toml`; and
-the hand-written trees of `gadgets/released-api/trees/`, which the live
-host has to decode. A copy of the last release lives in
+`gadgets/gadget-manifest/manifest-schema.json` and a corpus: the
+manifest of every gadget and every test fixture, and `all-keys.toml`. The
+gadget UI tree is not part of it (ADR 113). A copy of the last release lives in
 `gadgets/released-api/`. Every `just test` compares the live contract with
 it (`crates/torchsnap-core/tests/api_compatibility`).
 
@@ -150,15 +143,8 @@ it (`crates/torchsnap-core/tests/api_compatibility`).
   pass the structural rules.
 - R5 the world lost an import or an export.
 - R6 both packages carry one `major.minor`, the live one is not below the
-  released one, and any change of the WIT, the vocabulary or the manifest
-  schema comes with a higher `major.minor`. A new major is the finding
-  `R6 major`.
-- V1 a type of the release is gone, a field is gone, a field or a type has
-  another schema, or the file has another format.
-- V2 a closed set or the kinds of a tagged enum lost a value or a variant.
-- V3 a field added to a type of the release is required, or a root is no
-  object.
-- V4 the placement of a kind tightened.
+  released one, and any change of the WIT or the manifest schema
+  comes with a higher `major.minor`. A new major is the finding `R6 major`.
 - M1 to M4 the manifest schema may only grow in ways an old manifest does
   not notice, and every manifest of the corpus still parses with the
   current parser.
@@ -168,13 +154,6 @@ variant of the host package whose name ends in `-error` has a case
 `other(string)`. A host that learns a new way to fail then has a case to
 put it in, where without one the new way would need a new case that
 breaks every gadget that matches the variant exhaustively.
-
-The trees of `gadgets/released-api/trees/` are a minimal and a maximal
-tree per kind, one tree per closed-set value, an inline view and rows.
-They are hand-written JSON that the live host has to decode, which
-`corpus_tests.rs` checks. A release copies the trees with the rest of the
-contract, so the check protects the gadgets of the release that ships
-them from then on.
 
 **Accepted breaks.** `gadgets/released-api/accepted-breaks.toml` holds one
 `[[break]]` per finding, with the release it is made against, the finding
@@ -191,9 +170,7 @@ the result with the version bump. `release-build` refuses a copy that
 differs from the live contract and checks the live contract against the
 copy the previous tag shipped; a tag from before the directory existed has
 none, so the check reads the copy of the commit that added it. The copy is
-the contract at 0.10.0 until the first release from this branch ships. It
-has the old vocabulary format, so the check reports `V1 format` once, and
-the list of accepted breaks holds it.
+the contract at 0.10.0 until the first release from this branch ships.
 
 **A newer API.** A gadget that imports a `torchsnap:host` or
 `torchsnap:gadget` interface of a version above the host's gets the

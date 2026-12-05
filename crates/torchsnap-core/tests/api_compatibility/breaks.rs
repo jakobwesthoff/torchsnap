@@ -63,19 +63,13 @@ fn split(finding: &str) -> (&str, &str) {
 
 /// How many `/` separated segments the item of a rule has at least: the
 /// entry cannot be shallower.
-fn depth_of(rule: &str, path: &str) -> usize {
+fn depth_of(rule: &str) -> usize {
     match rule {
         "R1" | "R4" => 2,
         "R2" | "R3" => 3,
         "R5" => 5,
         "M4" => 2,
         "M1" | "M2" | "M3" => 1,
-        // The vocabulary: `format` alone, the rest a kind, property,
-        // record, extension or rule below its section.
-        "V1" | "V2" | "V3" | "V4" if path == "format" => 1,
-        // A rule is named by its family and its name: `rules/refusal/x`.
-        "V4" if path.starts_with("rules/") || path == "rules" => 3,
-        "V1" | "V2" | "V3" | "V4" => 2,
         _ => 1,
     }
 }
@@ -121,7 +115,7 @@ pub fn apply(released: &str, breaks: &[Break], findings: &[Finding]) -> Vec<Stri
             ));
             continue;
         }
-        if path.split('/').count() < depth_of(rule, path) {
+        if path.split('/').count() < depth_of(rule) {
             problems.push(format!(
                 "`{}` names more than the item its rule reports on: name the item",
                 entry.finding
@@ -148,7 +142,7 @@ pub fn apply(released: &str, breaks: &[Break], findings: &[Finding]) -> Vec<Stri
             entry.released == released
                 && major(&entry.released).is_some_and(|major| major == 0)
                 && !matches!(rule, "R6a" | "R6b" | "R6c")
-                && path.split('/').count() >= depth_of(rule, path)
+                && path.split('/').count() >= depth_of(rule)
                 && finding.rule == rule
                 && covers(path, &finding.path)
         });
@@ -233,10 +227,6 @@ mod tests {
             "R4 torchsnap:gadget",
             "R5 torchsnap:gadget/world/gadget",
             "M4 manifests",
-            "V1 kinds",
-            "V4 rules",
-            "V4 rules/refusal",
-            "V4 rules/diagnostic",
         ] {
             let (rule, path) = split(text);
             let entries = [entry(RELEASED, text)];
