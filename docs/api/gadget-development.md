@@ -378,12 +378,17 @@ them in themselves.
 ```rust
 pub enum EntryIcon {
     HeroIcon(String),    // Heroicon outline name, e.g. "bolt"
-    DataUrl(String),     // Inline base64 data URL
+    DataUrl(String),     // Inline base64 data URL (PNG, WebP or ICO)
     AssetIcon(String),   // Gadget-relative path to a bundled asset
     Emoji(String),       // Single Unicode emoji
     AppIcon(String),     // Installed application's own icon
 }
 ```
+
+`DataUrl` and `AssetIcon` follow the limits of the manifest icon: a PNG,
+WebP or ICO image of at most 1 MiB and 1024 pixels a side. Anything else,
+a missing file and an `AssetIcon` path that is absolute or leaves the
+gadget archive show the default icon, and the app logs why.
 
 `AppIcon` carries a platform-native application identifier (a
 bundle identifier on macOS, e.g. `com.if.Amphetamine`) and the
@@ -786,12 +791,16 @@ name        = "My Gadget"
 description = "Short one-liner"
 version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
-icon        = "heroicons:bolt"       # or a gadget-relative path to a WebP image
+icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
 prefixes    = ["="]                  # optional — exclusive query routing
 ```
 
-An `icon` that is a path shows that image in the settings sidebar and on
-the Gadgets page. The path is relative to the gadget root and names a file
+An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
+(the character is drawn as text), a `data:image/<type>;base64,<payload>`
+URL, or a path to an image file. It shows in the settings sidebar and on
+the Gadgets page. A data URL carries the image itself; only the base64
+form is read, and a URL longer than the base64 form of a 1 MiB file keeps
+the default icon. The path is relative to the gadget root and names a file
 inside the gadget archive. The app decodes PNG, WebP and ICO, and WebP is
 the format the manifest names. It scales the picture to a square, so a
 picture that is not square is stretched. A file larger than 1 MiB, a

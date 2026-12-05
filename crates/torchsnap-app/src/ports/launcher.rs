@@ -52,6 +52,8 @@ pub enum EntryIcon {
     AssetIcon(PathBuf),
     /// A single emoji, drawn as text.
     Emoji(String),
+    /// A `data:image/...;base64,` URL that carries the image itself.
+    DataUrl(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,7 +171,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     fn execute(&self, source: &str, entry_id: &str, slot: ActionSlot)
     -> Result<PostAction, String>;
 
-    /// The encoded image behind an `EntryIcon::AssetIcon`. `None` when it
+    /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
 

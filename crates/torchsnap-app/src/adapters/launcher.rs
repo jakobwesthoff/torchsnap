@@ -23,18 +23,25 @@ use torchsnap_core::network::website_metadata::favicon_url::HOST_FAVICON_SCHEME;
 use torchsnap_core::runtime;
 use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::sinks::SinkClosed;
+use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, PostAction, SearchHandle,
+    Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, SearchHandle,
     SearchMessage, SearchSink, SourcedEntry,
 };
+use crate::shared::gadget_icon;
 
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
     services: Arc<dyn HostServices>,
     settings: Arc<dyn SettingsStore>,
     favicons: Arc<FaviconStore>,
+    registry: GadgetSourceRegistry,
 }
+
+/// The scheme under which the core rewrites a gadget-relative
+/// `AssetIcon` path: `torchsnap-gadget://localhost/<gadget id>/<path>`.
+const GADGET_ASSET_SCHEME: &str = "torchsnap-gadget://";
 
 impl CoreLauncher {
     pub fn new(
@@ -42,12 +49,14 @@ impl CoreLauncher {
         services: Arc<dyn HostServices>,
         settings: Arc<dyn SettingsStore>,
         favicons: Arc<FaviconStore>,
+        registry: GadgetSourceRegistry,
     ) -> Self {
         Self {
             host,
             services,
             settings,
             favicons,
+            registry,
         }
     }
 }
@@ -88,24 +97,7 @@ impl LauncherPort for CoreLauncher {
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        let EntryIcon::AssetIcon(path) = icon else {
-            return None;
-        };
-        let path = path.to_str()?;
-        let file = match path.strip_prefix(HOST_FAVICON_SCHEME) {
-            Some(rest) => self.resolve_favicon(rest)?,
-            None if path.contains("://") => {
-                // TODO: gadget-relative assets (`torchsnap-gadget://`) need
-                // the gadget source registry; they show the fallback icon.
-                return None;
-            }
-            None => path.to_owned(),
-        };
-        let extension = std::path::Path::new(&file).extension()?.to_str()?;
-        Some(IconBytes {
-            format: IconFormat::from_extension(extension)?,
-            bytes: std::fs::read(&file).ok()?,
-        })
+        icon_bytes_of(icon, &self.favicons, &self.registry)
     }
 
     fn setting(&self, key: &str) -> Option<serde_json::Value> {
@@ -113,13 +105,74 @@ impl LauncherPort for CoreLauncher {
     }
 }
 
-impl CoreLauncher {
-    /// `localhost/<key>.<ext>` of a host favicon URL to its cached file.
-    fn resolve_favicon(&self, rest: &str) -> Option<String> {
-        let file_name = rest.strip_prefix("localhost/")?;
-        let (key, extension) = file_name.rsplit_once('.')?;
-        self.favicons.resolve(key, extension)
-    }
+// =========================================================
+// Icon files
+// =========================================================
+
+/// The checked image behind `icon`, read from wherever it lives.
+/// `None` when there is none, with a log record when the file is there
+/// but refused.
+fn icon_bytes_of(
+    icon: &EntryIcon,
+    favicons: &FaviconStore,
+    registry: &GadgetSourceRegistry,
+) -> Option<IconBytes> {
+    let bytes = match icon {
+        EntryIcon::DataUrl(url) => gadget_icon::data_url_bytes(url),
+        EntryIcon::AssetIcon(path) => {
+            let path = path.to_str()?;
+            if let Some(rest) = path.strip_prefix(HOST_FAVICON_SCHEME) {
+                read_limited(&resolve_favicon(favicons, rest)?)
+            } else if let Some(rest) = path.strip_prefix(GADGET_ASSET_SCHEME) {
+                gadget_asset_bytes(registry, rest)
+            } else if path.contains("://") {
+                None
+            } else {
+                read_limited(path)
+            }
+        }
+        EntryIcon::HeroIcon(_) | EntryIcon::Emoji(_) => None,
+    }?;
+    gadget_icon::checked_icon(&bytes)
+}
+
+/// `localhost/<key>.<ext>` of a host favicon URL to its cached file.
+fn resolve_favicon(favicons: &FaviconStore, rest: &str) -> Option<String> {
+    let file_name = rest.strip_prefix("localhost/")?;
+    let (key, extension) = file_name.rsplit_once('.')?;
+    favicons.resolve(key, extension)
+}
+
+/// A file's bytes, unless it is longer than an icon may be. The limit
+/// keeps a path that names a huge file from being read whole.
+fn read_limited(path: &str) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(gadget_icon::MAX_FILE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(bytes)
+}
+
+/// The file `localhost/<gadget id>/<path>` names inside the gadget's
+/// source. The source refuses a path that is absolute or leaves the
+/// gadget.
+fn gadget_asset_bytes(registry: &GadgetSourceRegistry, rest: &str) -> Option<Vec<u8>> {
+    let (id, path) = rest.strip_prefix("localhost/")?.split_once('/')?;
+    // The lock is released before the read: a source may be slow.
+    let source = registry
+        .read()
+        // Entries are inserted whole, so a poisoned map is intact.
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(id)
+        .cloned()?;
+    source
+        .read_file(path)
+        .inspect_err(|error| log::warn!("reading the icon file {path} of {id} failed: {error:#}"))
+        .ok()
 }
 
 // =========================================================
@@ -212,9 +265,17 @@ fn convert_icon(icon: core_types::EntryIcon) -> Option<EntryIcon> {
         core_types::EntryIcon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
         core_types::EntryIcon::AssetIcon(path) => Some(EntryIcon::AssetIcon(path.into())),
         core_types::EntryIcon::Emoji(emoji) => Some(EntryIcon::Emoji(emoji)),
-        // No gadget sends data URLs, and the host rewrites app icons into
-        // asset icons before entries leave it.
-        core_types::EntryIcon::DataUrl(_) | core_types::EntryIcon::AppIcon(_) => None,
+        // A payload over the limit never gets as far as the icon cache.
+        core_types::EntryIcon::DataUrl(url) if url.len() <= gadget_icon::MAX_DATA_URL_BYTES => {
+            Some(EntryIcon::DataUrl(url))
+        }
+        core_types::EntryIcon::DataUrl(_) => {
+            log::warn!("a data URL icon over the size limit is dropped");
+            None
+        }
+        // The host rewrites app icons into asset icons before entries
+        // leave it.
+        core_types::EntryIcon::AppIcon(_) => None,
     }
 }
 
@@ -306,8 +367,238 @@ mod tests {
             Some(EntryIcon::AssetIcon("/tmp/a.webp".into()))
         );
         assert_eq!(
+            convert_icon(core_types::EntryIcon::DataUrl(
+                "data:image/png;base64,AAAA".into()
+            )),
+            Some(EntryIcon::DataUrl("data:image/png;base64,AAAA".into()))
+        );
+        assert_eq!(
+            convert_icon(core_types::EntryIcon::Emoji("🧮".into())),
+            Some(EntryIcon::Emoji("🧮".into()))
+        );
+        assert_eq!(
             convert_icon(core_types::EntryIcon::AppIcon("com.apple.Safari".into())),
             None
         );
+    }
+
+    // ---- icon files ----
+
+    use std::sync::Arc;
+
+    use torchsnap_core::wasm::source::{DirectorySource, GadgetSource};
+    use torchsnap_core::wasm::source_registry::new_registry;
+
+    fn encoded(side: u32, format: image::ImageFormat) -> Vec<u8> {
+        let image = image::RgbaImage::from_pixel(side, side, image::Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut std::io::Cursor::new(&mut bytes), format)
+            .expect("encoding to memory cannot fail");
+        bytes
+    }
+
+    fn data_url(bytes: &[u8]) -> String {
+        use base64::Engine as _;
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
+    }
+
+    /// A registry with one gadget, `pictured`, holding `files`, and a
+    /// favicon store in its own folder.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        favicons: FaviconStore,
+        registry: GadgetSourceRegistry,
+        gadget_root: std::path::PathBuf,
+        outside: std::path::PathBuf,
+    }
+
+    fn fixture(files: &[(&str, &[u8])]) -> Fixture {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let gadget_root = dir.path().join("pictured");
+        std::fs::create_dir_all(&gadget_root).expect("the gadget folder is created");
+        std::fs::write(
+            gadget_root.join("manifest.toml"),
+            r#"
+            [gadget]
+            id = "pictured"
+            name = "Pictured"
+            description = "Has icon files"
+            version = "1.0.0"
+            wasm = "pictured.wasm"
+            icon = "heroicons:cube"
+            "#,
+        )
+        .expect("the manifest is written");
+        std::fs::write(gadget_root.join("pictured.wasm"), b"").expect("the wasm is written");
+        for (path, bytes) in files {
+            let path = gadget_root.join(path);
+            std::fs::create_dir_all(path.parent().expect("a file has a parent"))
+                .expect("the folder is created");
+            std::fs::write(path, bytes).expect("the file is written");
+        }
+        let outside = dir.path().join("secret.png");
+        std::fs::write(&outside, encoded(8, image::ImageFormat::Png)).expect("a file outside");
+        let source: Arc<dyn GadgetSource> =
+            Arc::new(DirectorySource::open(&gadget_root).expect("the gadget opens"));
+        let registry = new_registry();
+        registry
+            .write()
+            .expect("nothing else holds the registry")
+            .insert("pictured".to_owned(), source);
+        Fixture {
+            favicons: FaviconStore::new(dir.path().join("favicons")),
+            _dir: dir,
+            registry,
+            gadget_root,
+            outside,
+        }
+    }
+
+    fn asset(path: &str) -> EntryIcon {
+        EntryIcon::AssetIcon(path.into())
+    }
+
+    #[test]
+    fn a_data_url_icon_gives_its_image() {
+        let fixture = fixture(&[]);
+        let url = data_url(&encoded(8, image::ImageFormat::Png));
+        let icon = icon_bytes_of(
+            &EntryIcon::DataUrl(url),
+            &fixture.favicons,
+            &fixture.registry,
+        )
+        .expect("the image is read");
+        assert_eq!(icon.format, crate::ports::launcher::IconFormat::Png);
+    }
+
+    #[test]
+    fn a_data_url_icon_that_is_no_image_of_a_known_format_gives_none() {
+        let fixture = fixture(&[]);
+        for url in [
+            data_url(b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            data_url(&encoded(8, image::ImageFormat::Png)[..20]),
+            "data:text/plain;base64,AAAA".to_owned(),
+            "data:image/png;base64,!!".to_owned(),
+        ] {
+            let icon = EntryIcon::DataUrl(url);
+            assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
+        }
+    }
+
+    #[test]
+    fn a_relative_asset_icon_reads_the_file_from_the_gadget() {
+        let png = encoded(8, image::ImageFormat::Png);
+        let fixture = fixture(&[("assets/icon.png", &png)]);
+        let icon = asset("torchsnap-gadget://localhost/pictured/assets/icon.png");
+        let read =
+            icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).expect("the file is read");
+        assert_eq!(read.bytes, png);
+    }
+
+    #[test]
+    fn a_relative_asset_icon_cannot_leave_the_gadget() {
+        let fixture = fixture(&[]);
+        let outside = fixture.outside.display();
+        for path in [
+            "torchsnap-gadget://localhost/pictured/../secret.png".to_owned(),
+            "torchsnap-gadget://localhost/pictured/assets/../../secret.png".to_owned(),
+            format!("torchsnap-gadget://localhost/pictured/{outside}"),
+            format!("torchsnap-gadget://localhost/pictured//{outside}"),
+            "torchsnap-gadget://localhost/pictured/..\\secret.png".to_owned(),
+        ] {
+            assert!(
+                icon_bytes_of(&asset(&path), &fixture.favicons, &fixture.registry).is_none(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_relative_asset_icon_cannot_follow_a_link_out_of_the_gadget() {
+        let fixture = fixture(&[]);
+        std::os::unix::fs::symlink(&fixture.outside, fixture.gadget_root.join("link.png"))
+            .expect("the link is created");
+        let icon = asset("torchsnap-gadget://localhost/pictured/link.png");
+        assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
+    }
+
+    #[test]
+    fn a_relative_asset_icon_of_an_unknown_gadget_or_a_missing_file_gives_none() {
+        let png = encoded(8, image::ImageFormat::Png);
+        let fixture = fixture(&[("icon.png", &png)]);
+        for path in [
+            "torchsnap-gadget://localhost/other/icon.png",
+            "torchsnap-gadget://localhost/pictured/missing.png",
+            "torchsnap-gadget://localhost/pictured",
+            "torchsnap-gadget://localhost/pictured/",
+            "torchsnap-gadget://other-host/pictured/icon.png",
+        ] {
+            assert!(
+                icon_bytes_of(&asset(path), &fixture.favicons, &fixture.registry).is_none(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gadget_file_over_the_limits_is_refused() {
+        let mut too_long = encoded(8, image::ImageFormat::Png);
+        too_long.resize(gadget_icon::MAX_FILE_BYTES + 1, 0);
+        let too_wide = encoded(gadget_icon::MAX_EDGE + 1, image::ImageFormat::Png);
+        let fixture = fixture(&[("long.png", &too_long), ("wide.png", &too_wide)]);
+        for name in ["long.png", "wide.png"] {
+            let icon = asset(&format!("torchsnap-gadget://localhost/pictured/{name}"));
+            assert!(
+                icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_website_favicon_resolves_through_the_favicon_store() {
+        let fixture = fixture(&[]);
+        let stored = fixture
+            .favicons
+            .store(
+                "https://example.org/favicon.png",
+                &encoded(16, image::ImageFormat::Png),
+                "image/png",
+            )
+            .expect("the favicon is stored");
+        let url = format!(
+            "torchsnap-favicon://localhost/{}.{}",
+            stored.key, stored.ext
+        );
+        let icon = icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry)
+            .expect("the favicon is read");
+        assert_eq!(icon.format, crate::ports::launcher::IconFormat::Webp);
+        let unknown = "torchsnap-favicon://localhost/0000.webp";
+        assert!(icon_bytes_of(&asset(unknown), &fixture.favicons, &fixture.registry).is_none());
+    }
+
+    #[test]
+    fn an_absolute_path_reads_the_cached_file_and_other_urls_give_none() {
+        let fixture = fixture(&[]);
+        let path = fixture.outside.to_str().expect("a UTF-8 path");
+        assert!(icon_bytes_of(&asset(path), &fixture.favicons, &fixture.registry).is_some());
+        for url in ["https://example.org/a.png", "file:///etc/hosts"] {
+            assert!(icon_bytes_of(&asset(url), &fixture.favicons, &fixture.registry).is_none());
+        }
+    }
+
+    #[test]
+    fn heroicons_and_emoji_have_no_file() {
+        let fixture = fixture(&[]);
+        for icon in [
+            EntryIcon::HeroIcon("cube".into()),
+            EntryIcon::Emoji("🧮".into()),
+        ] {
+            assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
+        }
     }
 }

@@ -161,6 +161,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, gadget icons draw everything the icon protocol
+  allows. A manifest `icon` of `emoji:<character>` shows the character,
+  and a `data:image/...;base64,` icon, also of a result entry, shows
+  the image. A result entry's relative `AssetIcon` path shows the file
+  from the gadget's archive; a path that is absolute or leaves the
+  gadget shows the default icon. Images follow the limits of archive
+  icons: PNG, WebP or ICO, at most 1 MiB and 1024 pixels a side. Before,
+  these icons showed the default icon.
 - In the GPUI build, "Developer Tools..." never showed in the tray menu.
   It shows while the developer console is on, also when the app starts
   with the console on, and hides when it is switched off.
