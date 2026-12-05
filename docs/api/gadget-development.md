@@ -402,16 +402,35 @@ WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
 pixels a side for the pixel formats. Anything else,
 a missing file and an `AssetIcon` path that is absolute or leaves the
 gadget archive show the default icon, and the app logs why.
-An SVG image is drawn on its own: an `<image>` or `<feImage>` that names a
-path or a URL, a nested SVG and a GIF inside the SVG are left out, and so
-is a PNG, JPEG or WebP data URL of more than 1024 pixels a side. These SVGs
-show the default icon: a compressed `.svgz` file, one that declares an
-entity (`<!ENTITY>`), uses a `<pattern>`, a `<filter>` or a `<marker>`,
-has a `<style>` with a combinator (`a b`, `a > b`, `a + b`), an at-rule or
-more than 256 selectors, nests elements deeper than 64, has more than 64
-text elements or 2048 characters of text, or expands through `<use>` and
-`url(#id)` references to more than 250000 elements or 4 MiB. An SVG icon is
-drawn at most 512 pixels square. `<text>` is drawn in the installed system fonts. The favicon
+An SVG image is rebuilt from a subset of SVG before it is drawn, and an
+SVG outside the subset shows the default icon. The subset:
+
+- Elements: `svg` (the root only), `g`, `defs`, `path`, `rect`, `circle`,
+  `ellipse`, `line`, `polyline`, `polygon`, `linearGradient`,
+  `radialGradient` and `stop`. `title`, `desc`, `metadata` and elements
+  outside the SVG namespace (`inkscape:`, `sodipodi:`) are left out.
+- Attributes: the presentation attributes (`fill`, `stroke`, `opacity`,
+  `stroke-width` and the like), the geometry of the shapes (`d`, `points`,
+  `x`, `cx`, `r`, `transform`, `viewBox` and the like) and the gradient
+  attributes. A `style` attribute may hold presentation properties. `class`,
+  `role`, `aria-*`, `data-*`, `clip-rule`, `enable-background`, `font-*` and
+  other attributes that change nothing here are ignored. Any other
+  attribute (`mask`, `clip-path`, `filter`, `marker-*`, a dash pattern other
+  than `none`) refuses the icon.
+- References: `fill` and `stroke` may be `url(#id)`, written exactly so,
+  naming a gradient of the same file; a gradient may take its stops from
+  another through `href="#id"`, at most 8 links deep. Gradient ids must be
+  unique.
+- Refused: a `<style>` element (so `class` rules, which Illustrator writes by
+  default, show the default icon), `use`, `symbol`, `mask`, `clipPath`,
+  `pattern`, `filter`, `marker`, `image`, `text`, `foreignObject`, `switch`,
+  an entity declaration, and compressed (`.svgz`) files.
+- Limits: 5000 elements, 1 MiB of attribute values, 64 levels of elements,
+  64 stops per gradient, 256 elements with an `opacity` other than 1 (8 on
+  one chain of ancestors), 16384 tokens in `d` and `points` together, and
+  at most 65536 for shapes times two times the largest stop count.
+
+An SVG icon is drawn at most 512 pixels square. The favicon
 URLs `website-metadata` returns (`torchsnap-favicon://localhost/...`)
 are valid as an `AssetIcon` only as returned: a URL with that scheme
 that the host did not issue loses its icon.
@@ -854,7 +873,7 @@ inside the gadget archive. The app decodes PNG, WebP, ICO, JPEG, GIF (first fram
 WebP is the format the manifest names. It scales the picture to a
 square, so a picture that is not square is stretched. A file larger than 1 MiB, a
 picture with a side longer than 1024 pixels, a missing file and a file
-that is none of these formats keep the default icon. An SVG is drawn on its own, with the rules listed at `EntryIcon`. The image is
+that is none of these formats keep the default icon. An SVG is rebuilt from a subset first, listed at `EntryIcon`. The image is
 read and decoded off the main thread, and the default icon shows until it
 is ready.
 
