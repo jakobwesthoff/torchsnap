@@ -1177,6 +1177,9 @@ mod tests {
 
     #[test]
     fn a_log_crate_record_is_one_line_without_a_forged_second_line_or_a_secret() {
+        // The warning of a torchsnap target carries a stack that the writer
+        // resolves: a capture elsewhere declines meanwhile.
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let logger = Logger::new(false);
@@ -1267,6 +1270,8 @@ mod tests {
 
     #[test]
     fn a_burst_of_long_lines_rotates_the_file_and_keeps_every_line_whole() {
+        // Its warnings carry stacks that the writer resolves, see above.
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let file = LogFile::new(path.clone(), 16 * 1024, Box::new(|_| {}));
