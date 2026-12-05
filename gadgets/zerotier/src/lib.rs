@@ -20,15 +20,11 @@
 //!   the networks the daemon lists when the task runs), copy the
 //!   id, forget, or open the settings. Join, leave and forget
 //!   dismiss the launcher and run in a task.
-//! * `Messaging::handle()` exposes the messages of the former
-//!   settings panel (refresh, reimport, clear-all,
-//!   validate-token, auth-state, list-known).
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::platform::Os;
 use torchsnap_gadget_sdk::prelude::*;
 
@@ -95,8 +91,7 @@ struct NetworkList {
     /// it starts none while this is set.
     polling: bool,
     /// Something happened that the last answer predates (an action ran,
-    /// the token changed, the settings panel asked for a refresh), so
-    /// the list is stale whatever its age.
+    /// the token changed), so the list is stale whatever its age.
     expired: bool,
 }
 
@@ -371,11 +366,6 @@ impl Gadget for ZeroTierPlugin {
             SearchResponse::results(entries)
         };
         (response, Cmd::batch(tasks))
-    }
-
-    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
-        let reply = self.answer(messaging::decode_request::<Request>(method, payload)?)?;
-        messaging::to_response(&reply)
     }
 }
 
@@ -731,148 +721,12 @@ fn lookup_name_hint(live: &[Network], id: &str) -> String {
 }
 
 // =========================================================
-// Messages
-//
-// The host routes `handle-message` calls here. The manifest
-// declares no settings page, so nothing sends these messages
-// until it does (ADR 0078). Method dispatch lives below.
-// =========================================================
-
-#[derive(Serialize)]
-struct AuthStateResponse {
-    state: &'static str,
-    source: &'static str,
-    /// `true` on macOS so the settings UI can show the
-    /// "Re-import from ZeroTier UI" button only on the
-    /// platform where `saved_networks.json` exists.
-    is_macos: bool,
-}
-
-#[derive(Serialize)]
-struct KnownNetwork {
-    id: String,
-    name: String,
-    last_seen: i64,
-    last_status: Option<String>,
-    /// `connected`, `joined-offline`, or `known-only`.
-    /// Resolved by joining the history row against the
-    /// cached live state — keeps the per-row status badge
-    /// consistent between the launcher results and the
-    /// settings list.
-    state: &'static str,
-}
-
-/// Every method the former ZeroTier settings panel called.
-#[derive(Debug, serde::Deserialize, PartialEq)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    /// Mark the live network list stale so the next search
-    /// asks the daemon again.
-    Refresh,
-    /// Merge the networks from the daemon's saved-networks file
-    /// into the history.
-    Reimport,
-    /// Delete the whole history.
-    ClearAll,
-    /// The current auth state only.
-    ValidateToken,
-    /// The auth state plus where the token came from.
-    AuthState,
-    /// Every known network with its live state.
-    ListKnown,
-}
-
-impl ZeroTierPlugin {
-    /// Answer one message of the former settings panel.
-    fn answer(&self, request: Request) -> Result<serde_json::Value, String> {
-        let runtime = &self.runtime;
-        match request {
-            Request::Refresh => {
-                runtime.borrow_mut().networks.invalidate();
-                Ok(serde_json::json!({ "ok": true }))
-            }
-
-            Request::Reimport => {
-                let inserted = merge_saved_networks().map_err(|e| e.to_string())?;
-                Ok(serde_json::json!({ "inserted": inserted }))
-            }
-
-            Request::ClearAll => {
-                history::clear_all(&history::connection())?;
-                Ok(serde_json::json!({ "ok": true }))
-            }
-
-            Request::ValidateToken => {
-                let runtime = runtime.borrow();
-                Ok(serde_json::json!({ "state": auth_state_name(runtime.auth_state) }))
-            }
-
-            Request::AuthState => {
-                let runtime = runtime.borrow();
-                let source = match runtime.auth.as_ref().map(|a| a.source) {
-                    Some(TokenSource::AutoDetected) => "auto",
-                    Some(TokenSource::ManualPaste) => "manual",
-                    _ => "none",
-                };
-                let is_macos = matches!(torchsnap_gadget_sdk::platform::current_os(), Os::Macos);
-                serde_json::to_value(AuthStateResponse {
-                    state: auth_state_name(runtime.auth_state),
-                    source,
-                    is_macos,
-                })
-                .map_err(|e| e.to_string())
-            }
-
-            Request::ListKnown => {
-                let runtime = runtime.borrow();
-                let live = current_live_state(&runtime);
-                let known = load_known_rows();
-                let mut by_id = std::collections::HashMap::new();
-                for net in &live {
-                    by_id.insert(net.id.clone(), net);
-                }
-                let networks: Vec<KnownNetwork> = known
-                    .iter()
-                    .map(|row| {
-                        let state = match by_id.get(&row.id) {
-                            Some(net) if net.status == NetworkStatus::Ok => "connected",
-                            Some(_) => "joined-offline",
-                            None => "known-only",
-                        };
-                        KnownNetwork {
-                            id: row.id.clone(),
-                            name: row.name.clone(),
-                            last_seen: row.last_seen,
-                            last_status: row.last_status.clone(),
-                            state,
-                        }
-                    })
-                    .collect();
-                serde_json::to_value(networks).map_err(|e| e.to_string())
-            }
-        }
-    }
-}
-
-/// The auth state as the settings panel names it.
-fn auth_state_name(state: AuthState) -> &'static str {
-    match state {
-        AuthState::Validated => "validated",
-        AuthState::Rejected => "rejected",
-        AuthState::Unconfigured => "unconfigured",
-        AuthState::Checking => "checking",
-        AuthState::DaemonUnreachable => "daemon-unreachable",
-    }
-}
-
-// =========================================================
 // Tests
 // =========================================================
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use torchsnap_gadget_sdk::messaging;
 
     // ----- the gadget against the fakes ----------------------
 
@@ -1247,19 +1101,6 @@ mod tests {
         assert!(testing::pending().is_empty());
     }
 
-    #[test]
-    fn the_refresh_message_of_the_settings_panel_makes_the_next_search_poll() {
-        let mut gadget = start_validated();
-        assert_eq!(
-            testing::message(&mut gadget, "refresh", "{}").expect("answers"),
-            r#"{"ok":true}"#
-        );
-
-        let _ = titles(&gadget, "home");
-
-        assert_eq!(waiting_urls(), [NETWORK_URL]);
-    }
-
     // ----- actions as tasks -----------------------------------
 
     /// The command behind the Forget action of the first row `query` finds.
@@ -1523,18 +1364,10 @@ mod tests {
     }
 
     #[test]
-    fn the_settings_panel_cannot_reimport_without_a_path_variable() {
-        let mut gadget = start_without_token();
-        let error = testing::message(&mut gadget, "reimport", "{}").expect_err("no path variable");
+    fn merging_the_saved_networks_needs_a_path_variable() {
+        let _gadget = start_without_token();
+        let error = merge_saved_networks().expect_err("no path variable");
         assert!(error.contains("saved_networks"), "{error}");
-    }
-
-    #[test]
-    fn the_settings_panel_no_longer_forgets_networks() {
-        let mut gadget = start_without_token();
-        let error = testing::message(&mut gadget, "forget", r#"{"id":"aaaaaaaaaaaaaaaa"}"#)
-            .expect_err("the row action forgets");
-        assert!(error.contains("forget"), "{error}");
     }
 
     #[test]
@@ -1573,76 +1406,6 @@ mod tests {
         let mut gadget = start_without_token();
         let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::OpenSettings));
         assert_eq!(cmd.effects(), [Effect::OpenSettings]);
-    }
-
-    #[test]
-    fn the_settings_panel_reads_the_auth_state_and_the_platform() {
-        let mut gadget = start_validated();
-        let state = testing::message(&mut gadget, "validate_token", "{}").expect("answers");
-        assert_eq!(state, r#"{"state":"validated"}"#);
-        let auth = testing::message(&mut gadget, "auth_state", "{}").expect("answers");
-        let auth: serde_json::Value = serde_json::from_str(&auth).expect("JSON");
-        assert_eq!(
-            auth,
-            serde_json::json!({"state": "validated", "source": "manual", "is_macos": true})
-        );
-        Fakes::current().set_platform(
-            torchsnap_gadget_sdk::torchsnap::host::platform::Os::Linux,
-            torchsnap_gadget_sdk::torchsnap::host::platform::Arch::X8664,
-        );
-        let auth = testing::message(&mut gadget, "auth_state", "{}").expect("answers");
-        assert!(auth.contains(r#""is_macos":false"#), "{auth}");
-    }
-
-    #[test]
-    fn the_settings_panel_lists_known_networks_and_clears_them() {
-        let mut gadget = start_validated();
-        let db = sql_storage::connection();
-        db.execute(
-            "INSERT INTO networks (id, name, first_seen, last_seen) VALUES ('aaaaaaaaaaaaaaaa', 'old', 1, 2)",
-            &[],
-        )
-        .expect("inserts");
-        let listed = testing::message(&mut gadget, "list_known", "{}").expect("answers");
-        assert!(listed.contains(r#""state":"known-only""#), "{listed}");
-        assert_eq!(
-            testing::message(&mut gadget, "clear_all", "{}").expect("clears"),
-            r#"{"ok":true}"#
-        );
-        assert_eq!(
-            testing::message(&mut gadget, "list_known", "{}").expect("answers"),
-            "[]"
-        );
-    }
-
-    #[test]
-    fn settings_requests_decode_from_the_payloads_the_panel_sends() {
-        for (method, request) in [
-            ("refresh", Request::Refresh),
-            ("reimport", Request::Reimport),
-            ("clear_all", Request::ClearAll),
-            ("validate_token", Request::ValidateToken),
-            ("auth_state", Request::AuthState),
-            ("list_known", Request::ListKnown),
-        ] {
-            assert_eq!(
-                messaging::decode_request(method, "{}"),
-                Ok(request),
-                "{method}"
-            );
-        }
-    }
-
-    #[test]
-    fn auth_state_names_match_the_settings_panel() {
-        assert_eq!(auth_state_name(AuthState::Validated), "validated");
-        assert_eq!(auth_state_name(AuthState::Rejected), "rejected");
-        assert_eq!(auth_state_name(AuthState::Unconfigured), "unconfigured");
-        assert_eq!(
-            auth_state_name(AuthState::DaemonUnreachable),
-            "daemon-unreachable"
-        );
-        assert_eq!(auth_state_name(AuthState::Checking), "checking");
     }
 
     fn runtime_with(state: AuthState) -> Runtime {

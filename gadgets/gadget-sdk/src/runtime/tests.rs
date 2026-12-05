@@ -597,12 +597,18 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
 // =========================================================
 
 #[test]
-fn each_export_reaches_the_gadget_as_its_event() {
+fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
     start_counter();
-    adapter::execute::<Counter>("\"Bump\"".into()).expect("a known message");
-    adapter::shortcut_pressed::<Counter>("open-history".into()).expect("handled");
-    adapter::on_setting_changed::<Counter>("retention".into(), "5".into());
-    adapter::run_task::<Counter>("cleanup".into()).expect("handled");
+    adapter::gadget_events_update::<Counter>(vec![
+        wit_events::GadgetEvent::Action("\"Bump\"".into()),
+        wit_events::GadgetEvent::Shortcut("open-history".into()),
+        wit_events::GadgetEvent::SettingChanged(crate::wit_ui_types::SettingChange {
+            key: "retention".into(),
+            value: "5".into(),
+        }),
+        wit_events::GadgetEvent::Scheduled("cleanup".into()),
+    ])
+    .expect("handled");
     assert_eq!(
         seen(),
         [
@@ -637,8 +643,11 @@ fn a_setting_value_that_is_not_json_is_dropped_with_a_warn() {
 #[test]
 fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
     start_counter();
-    let effects = adapter::execute::<Counter>("\"Dismiss\"".into()).expect("handled");
-    assert!(matches!(effects.as_slice(), [WitEffect::Dismiss]));
+    let update = adapter::gadget_events_update::<Counter>(vec![wit_events::GadgetEvent::Action(
+        "\"Dismiss\"".into(),
+    )])
+    .expect("handled");
+    assert!(matches!(update.effects.as_slice(), [WitEffect::Dismiss]));
 }
 
 #[test]

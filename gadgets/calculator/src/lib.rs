@@ -36,8 +36,6 @@ use std::sync::LazyLock;
 use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
 
@@ -202,13 +200,6 @@ impl Gadget for CalculatorPlugin {
         };
         (response, Cmd::none())
     }
-
-    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
-        let reply = match messaging::decode_request::<Request>(method, payload)? {
-            Request::Copy(payload) => copy_method(self.history_enabled, payload)?,
-        };
-        messaging::to_response(&reply)
-    }
 }
 
 impl CalculatorPlugin {
@@ -290,25 +281,13 @@ fn result_inline(expression: &str, result: &EvalResult) -> ui::Inline<Command> {
 }
 
 // =========================================================
-// Messaging
+// Copying a result
 // =========================================================
 
-/// Every message the calculator answers: `copy` from its former
-/// launcher views.
-#[derive(Debug, Deserialize, PartialEq)]
-#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
-enum Request {
-    /// Copy a result to the clipboard and record it in the
-    /// history.
-    Copy(CopyPayload),
-}
-
-/// Payload of `copy`. Field names are the JSON keys of the message.
-#[derive(Debug, Deserialize, PartialEq)]
+/// A result the user copies, with the expression that gave it.
 struct CopyPayload {
     expression: String,
     result: String,
-    #[serde(rename = "resultType")]
     result_type: String,
 }
 
@@ -322,30 +301,24 @@ fn result_kind(result_type: &str) -> &'static str {
     }
 }
 
-fn copy_method(history_enabled: bool, req: CopyPayload) -> Result<serde_json::Value, String> {
+fn copy_method(history_enabled: bool, req: CopyPayload) -> Result<(), String> {
     clipboard::write_text(&req.result).map_err(|e| format!("copy to clipboard: {e}"))?;
 
     // The copy has already happened, so a failing history write
-    // is logged instead of reported: the view would otherwise
-    // keep the launcher open although the result is on the
-    // clipboard.
-    let saved = history_enabled
-        && {
-            let db = sql_storage::connection();
-            let entry = EvalResult {
-                value: req.result,
-                result_type: result_kind(&req.result_type),
-            };
-            match save_to_history(&db, &req.expression, &entry) {
-                Ok(()) => true,
-                Err(e) => {
-                    torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "saving copied result to history failed");
-                    false
-                }
-            }
+    // is logged instead of reported: the action would otherwise
+    // fail and keep the launcher open although the result is on
+    // the clipboard.
+    if history_enabled {
+        let db = sql_storage::connection();
+        let entry = EvalResult {
+            value: req.result,
+            result_type: result_kind(&req.result_type),
         };
-
-    Ok(json!({ "copied": true, "saved": saved }))
+        if let Err(e) = save_to_history(&db, &req.expression, &entry) {
+            torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "saving copied result to history failed");
+        }
+    }
+    Ok(())
 }
 
 fn history_entry_count() -> Result<i64, String> {
@@ -684,34 +657,7 @@ fn expect_text(value: Option<&SqlValue>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use torchsnap_gadget_sdk::messaging;
-
-    #[test]
-    fn copy_request_decodes_the_views_json() {
-        let request: Request = messaging::decode_request(
-            "copy",
-            r#"{"expression":"6*7","result":"42","resultType":"number"}"#,
-        )
-        .expect("valid copy request");
-        assert_eq!(
-            request,
-            Request::Copy(CopyPayload {
-                expression: "6*7".into(),
-                result: "42".into(),
-                result_type: "number".into(),
-            })
-        );
-    }
-
-    #[test]
-    fn copy_request_without_a_result_is_rejected() {
-        let err = messaging::decode_request::<Request>(
-            "copy",
-            r#"{"expression":"6*7","resultType":"number"}"#,
-        )
-        .expect_err("result is required");
-        assert!(err.contains("result"), "error names the field: {err}");
-    }
+    use serde_json::json;
 
     #[test]
     fn the_settings_stats_reply_lists_the_history_entries_as_a_row() {
@@ -719,12 +665,6 @@ mod tests {
             serde_json::Value::from(settings_stats_reply(1234)),
             json!({ "rows": [{ "label": "History entries", "value": "1234" }] })
         );
-    }
-
-    #[test]
-    fn save_history_is_no_longer_a_calculator_message() {
-        messaging::decode_request::<Request>("save_history", "{}")
-            .expect_err("copy replaced save_history");
     }
 
     #[test]
@@ -1028,19 +968,6 @@ mod tests {
         }
         assert!(errors().is_empty());
         assert!(history_titles(&gadget, "").is_empty());
-    }
-
-    #[test]
-    fn the_copy_message_of_the_former_views_still_answers() {
-        let mut gadget = started();
-        let reply = testing::message(
-            &mut gadget,
-            "copy",
-            r#"{"expression":"6*7","result":"42","resultType":"number"}"#,
-        )
-        .expect("copies");
-        assert_eq!(reply, r#"{"copied":true,"saved":true}"#);
-        assert_eq!(history_titles(&gadget, ""), ["6*7"]);
     }
 
     fn stats_rows(gadget: &testing::TestGadget<CalculatorPlugin>) -> serde_json::Value {

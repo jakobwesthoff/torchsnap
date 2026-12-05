@@ -104,12 +104,6 @@ pub fn forget(db: &SqlHandle, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Drop every row. Used by the settings panel's "Clear all".
-pub fn clear_all(db: &SqlHandle) -> Result<(), String> {
-    db.execute("DELETE FROM networks", &[])?;
-    Ok(())
-}
-
 /// Merge entries from the macOS UI's `saved_networks.json`
 /// into the table. `INSERT OR IGNORE` semantics — entries the
 /// gadget already knows about are not overwritten so daemon
