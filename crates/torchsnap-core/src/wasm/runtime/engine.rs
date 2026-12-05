@@ -232,6 +232,10 @@ impl WasmRuntime {
         // waits credits the wait to the call's budget, and the deadline
         // looks again instead of trapping while the guest has time left.
         store.epoch_deadline_callback(decide_at_deadline);
+        // Every guest call, instantiation included, runs synchronously on the
+        // caller's thread, so a gadget needs no fiber. An async entry into the
+        // store fails at once instead of allocating fiber stacks.
+        store.set_max_fibers(0);
 
         // Instantiating runs guest code, which the deadline bounds too.
         let running = self.timing.begin(&mut store, CallClass::Long);

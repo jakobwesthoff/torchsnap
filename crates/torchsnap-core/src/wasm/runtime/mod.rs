@@ -177,6 +177,35 @@ mod tests {
         instance.enable().expect("guest enable no-op");
     }
 
+    /// Every guest call runs synchronously on the caller's thread, so a
+    /// gadget's store allows no fiber: an async entry fails at once.
+    #[test]
+    fn a_gadget_store_holds_no_fiber() {
+        let runtime = test_runtime();
+        let component = compile_minimal(&runtime);
+        let instance = runtime
+            .instantiate(
+                "minimal",
+                &component,
+                &LogContext::test_context(),
+                test_caps(),
+            )
+            .expect("instantiate");
+        let mut store = instance.store.lock().expect("store not poisoned");
+        let no_op = wasmtime::Func::wrap(&mut *store, || {});
+        let executor = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a current-thread runtime builds");
+
+        let outcome = executor.block_on(no_op.call_async(&mut *store, &[], &mut []));
+
+        let error = outcome.expect_err("the store allows no fiber");
+        assert!(
+            error.to_string().contains("store limit of fibers"),
+            "{error:#}"
+        );
+    }
+
     #[test]
     fn compile_invalid_bytes_errors() {
         let runtime = test_runtime();
