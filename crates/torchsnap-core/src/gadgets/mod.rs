@@ -438,15 +438,6 @@ fn encode_response<C: Serialize>(response: GadgetResponse<C>) -> GadgetResponse 
             inline,
             results: results.map(encode_scored),
         },
-        GadgetResponse::CustomUI {
-            view,
-            data,
-            results,
-        } => GadgetResponse::CustomUI {
-            view,
-            data,
-            results: encode_scored(results),
-        },
     }
 }
 
@@ -504,20 +495,16 @@ mod search_tests {
         }
 
         fn search(&self, query: &str, _: Option<&str>) -> Option<GadgetResponse<Command>> {
-            Some(GadgetResponse::CustomUI {
-                view: "v".into(),
-                data: None,
-                results: vec![entry(
-                    query,
-                    EntryActions {
-                        copy: Some(Action {
-                            label: None,
-                            command: Command::Open(query.into()),
-                        }),
-                        ..EntryActions::new()
-                    },
-                )],
-            })
+            Some(GadgetResponse::Results(vec![entry(
+                query,
+                EntryActions {
+                    copy: Some(Action {
+                        label: None,
+                        command: Command::Open(query.into()),
+                    }),
+                    ..EntryActions::new()
+                },
+            )]))
         }
 
         fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
@@ -588,13 +575,12 @@ mod search_tests {
     }
 
     #[test]
-    fn view_responses_keep_their_variant_and_encode_their_results() {
-        let Some(GadgetResponse::CustomUI { view, results, .. }) =
+    fn search_results_encode_the_commands_of_their_actions() {
+        let Some(GadgetResponse::Results(results)) =
             ErasedSearch::search(&TypedGadget, "abc", None)
         else {
-            panic!("a view response stays a view response");
+            panic!("results stay results");
         };
-        assert_eq!(view, "v");
         let copy = results[0].actions.copy.as_ref().expect("copy kept");
         assert_eq!(
             serde_json::from_str::<Command>(&copy.command).expect("decodes"),

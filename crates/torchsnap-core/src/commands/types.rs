@@ -424,12 +424,6 @@ impl FrecencyTarget for SourcedEntry {
 pub enum GadgetResponse<C = String> {
     /// Standard result list entries.
     Results(Vec<ScoredEntry<C>>),
-    /// Gadget requests full custom UI (replaces the result list).
-    CustomUI {
-        view: String,
-        data: Option<serde_json::Value>,
-        results: Vec<ScoredEntry<C>>,
-    },
     /// A search answer from a gadget with the `inline-view` permission, or
     /// one that carries an inline view: the inline answer next to the
     /// rows. `results: None` is a gadget that takes no part in the list.
@@ -487,16 +481,6 @@ pub enum InlineAnswer {
 // Channel Messages
 // =========================================================
 
-/// Reference to a gadget view by gadget id and view name. No window
-/// draws gadget views (ADR 0078).
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GadgetViewRef {
-    pub gadget_id: String,
-    pub view: String,
-    pub data: Option<serde_json::Value>,
-}
-
 /// Messages streamed to the launcher during a search.
 ///
 /// The launcher receives these progressively: catalog results
@@ -529,9 +513,6 @@ pub enum SearchMessage {
         /// later keystroke can evict its prior entries.
         source: ResultSource,
         entries: Vec<SourcedEntry>,
-        /// When a query gadget requested custom UI, this contains
-        /// a view reference. `None` for standard list rendering.
-        custom_gadget_view: Option<GadgetViewRef>,
         /// The prefix that triggered exclusive routing. Sent to the
         /// launcher so it knows which prefix was
         /// matched. `None` when no prefix routing occurred.
@@ -847,6 +828,24 @@ mod result_source_tests {
     fn catalog_variant_serializes_with_only_type_field() {
         let json = serde_json::to_value(ResultSource::Catalog).expect("serialize catalog source");
         assert_eq!(json, serde_json::json!({ "type": "catalog" }));
+    }
+
+    #[test]
+    fn a_search_message_has_no_view_fields() {
+        let json = serde_json::to_value(super::SearchMessage::SearchResults {
+            source: ResultSource::Catalog,
+            entries: Vec::new(),
+            matched_prefix: None,
+        })
+        .expect("serialize search results");
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .expect("an object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["entries", "matchedPrefix", "source", "type"]);
     }
 
     #[test]

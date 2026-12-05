@@ -582,7 +582,6 @@ fn answered_entries(
             ..
         } => Some(entries),
         GadgetResponse::WithInline { results: None, .. } => None,
-        other => panic!("expected rows, got {other:?}"),
     }
 }
 

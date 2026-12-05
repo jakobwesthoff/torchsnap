@@ -34,8 +34,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::commands::types::{
-    Effect, GadgetResponse, GadgetViewRef, HostEffect, InlineAnswer, InlineOffer, InlineView,
-    ResultSource, ScoredEntry, SearchMessage, Slot, SourcedEntry,
+    Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
+    ScoredEntry, SearchMessage, Slot, SourcedEntry,
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration};
@@ -101,11 +101,6 @@ impl Clone for ProvisioningContext {
 /// items is a batch that evicts.
 fn sends_a_batch(response: &GadgetResponse) -> bool {
     !matches!(response, GadgetResponse::WithInline { results: None, .. })
-}
-
-/// What kind of view a response asks for in `process_gadget_response`.
-enum ViewKind {
-    Custom,
 }
 
 /// Takes the inline part out of an answer, leaving the rows part.
@@ -1506,8 +1501,7 @@ impl GadgetHost {
         let mut closed = false;
 
         if sends_a_batch(&response) {
-            let (_view, mut entries) =
-                self.process_gadget_response(response, gadget_id, prefix_mode);
+            let mut entries = process_gadget_response(response, gadget_id);
             self.frecency.apply_scores(gadget_id, &mut entries);
             if prefix_mode {
                 entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
@@ -1867,21 +1861,12 @@ impl GadgetHost {
             .await
             .expect("prefix search task not panicked");
 
-            let mut custom_gadget_view = None;
             let mut entries = Vec::new();
             let mut inline = InlineAnswer::None;
 
             if let Some(mut response) = response {
                 inline = take_inline(&mut response);
-                let (view_ref, results) = self.process_gadget_response(
-                    response, &source, true, // prefix mode — CustomUI allowed
-                );
-
-                if let Some((ViewKind::Custom, vr)) = view_ref {
-                    custom_gadget_view = Some(vr);
-                }
-
-                entries.extend(results);
+                entries.extend(process_gadget_response(response, &source));
 
                 // Exactly one gadget responds in prefix mode,
                 // so a stable score-descending sort preserves
@@ -1899,7 +1884,6 @@ impl GadgetHost {
                 on_results.send(SearchMessage::SearchResults {
                     source: ResultSource::Gadget { id: source.clone() },
                     entries,
-                    custom_gadget_view,
                     matched_prefix: Some(prefix_owned.clone()),
                 }),
                 "the receiver may be gone",
@@ -1949,7 +1933,6 @@ impl GadgetHost {
             on_results.send(SearchMessage::SearchResults {
                 source: ResultSource::Catalog,
                 entries: catalog_results,
-                custom_gadget_view: None,
                 matched_prefix: None,
             }),
             "the receiver may be gone",
@@ -1988,9 +1971,7 @@ impl GadgetHost {
             // A gadget with no rows tree takes no part in the list: no
             // batch, so nothing it sent before is evicted or replaced.
             if sends_a_batch(&response) {
-                let (_view, mut entries) = self.process_gadget_response(
-                    response, &source, false, // non-prefix — CustomUI downgraded
-                );
+                let mut entries = process_gadget_response(response, &source);
 
                 self.frecency.apply_scores(&source, &mut entries);
                 entries.sort_by(|a, b| a.cmp_sort_key(b));
@@ -2003,7 +1984,6 @@ impl GadgetHost {
                     on_results.send(SearchMessage::SearchResults {
                         source: ResultSource::Gadget { id: source.clone() },
                         entries,
-                        custom_gadget_view: None,
                         matched_prefix: None,
                     }),
                     "the receiver may be gone",
@@ -2034,16 +2014,6 @@ impl GadgetHost {
                 std::slice::from_ref(&entry.inner),
             );
         }
-    }
-
-    /// Delegate to the standalone function for testability.
-    fn process_gadget_response(
-        &self,
-        response: GadgetResponse,
-        source: &str,
-        allow_custom_ui: bool,
-    ) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
-        process_gadget_response(response, source, allow_custom_ui, &self.console)
     }
 
     /// Delegate to the standalone function for testability.
@@ -2474,56 +2444,16 @@ fn resolve_command(
 // Search Helpers (standalone for testability)
 // =========================================================
 
-/// Process a `GadgetResponse` into scored entries and an
-/// optional view reference.
-///
-/// `allow_custom_ui` controls whether `CustomUI` responses
-/// produce a view reference. In non-prefix (always-on) mode,
-/// `CustomUI` is downgraded to plain results — entries are
-/// still extracted but the custom view is dropped.
-fn process_gadget_response(
-    response: GadgetResponse,
-    source: &str,
-    allow_custom_ui: bool,
-    console: &Log,
-) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
-    let mut view_ref = None;
-
-    match &response {
-        GadgetResponse::CustomUI { view, data, .. } if allow_custom_ui => {
-            view_ref = Some((
-                ViewKind::Custom,
-                GadgetViewRef {
-                    gadget_id: source.to_string(),
-                    view: view.clone(),
-                    data: data.clone(),
-                },
-            ));
-        }
-        GadgetResponse::CustomUI { .. } => {
-            // CustomUI is only honoured in prefix mode. In non-prefix
-            // (always-on) mode we downgrade to plain results so the
-            // gadget's entries still appear but without the custom view.
-            crate::record!(
-                console.for_gadget(source),
-                Warn,
-                "gadget.search";
-                "Dropped the CustomUI of {source}: it is only supported in prefix mode"
-            );
-        }
-        GadgetResponse::Results(_) | GadgetResponse::WithInline { .. } => {}
-    }
-
-    let entries: Vec<SourcedEntry> = match response {
+/// The rows of a `GadgetResponse`, each tagged with the gadget that
+/// answered.
+fn process_gadget_response(response: GadgetResponse, source: &str) -> Vec<SourcedEntry> {
+    match response {
         GadgetResponse::Results(results) => results,
         GadgetResponse::WithInline { results, .. } => results.unwrap_or_default(),
-        GadgetResponse::CustomUI { results, .. } => results,
     }
     .into_iter()
     .map(|r| SourcedEntry::new(source.to_string(), r))
-    .collect();
-
-    (view_ref, entries)
+    .collect()
 }
 
 /// Find the gadget whose registered prefix is the longest
@@ -3034,29 +2964,6 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
-    fn search_returns_custom_ui() {
-        let gadget = MockGadget::new("test").with_search_response(GadgetResponse::CustomUI {
-            view: "history".into(),
-            data: Some(serde_json::json!({"key": "value"})),
-            results: vec![scored_entry("h1", 50)],
-        });
-
-        let result = ErasedSearch::search(&gadget, "=2+2", Some("="));
-        match result.unwrap() {
-            GadgetResponse::CustomUI {
-                view,
-                data,
-                results,
-            } => {
-                assert_eq!(view, "history");
-                assert!(data.is_some());
-                assert_eq!(results.len(), 1);
-            }
-            _ => panic!("expected CustomUI variant"),
-        }
-    }
-
     // =======================================================
     // Gadget::search_prefixes() contract tests
     // =======================================================
@@ -3374,9 +3281,7 @@ pub(super) mod tests {
     #[test]
     fn results_response_extracts_entries() {
         let response = GadgetResponse::Results(vec![scored_entry("a", 100), scored_entry("b", 50)]);
-        let (view, entries) =
-            process_gadget_response(response, "test-gadget", false, &Collector::new(false).log());
-        assert!(view.is_none());
+        let entries = process_gadget_response(response, "test-gadget");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].inner.id, "a");
         assert_eq!(entries[1].inner.id, "b");
@@ -3386,63 +3291,14 @@ pub(super) mod tests {
     #[test]
     fn empty_results_yields_empty_entries() {
         let response = GadgetResponse::Results(vec![]);
-        let (view, entries) =
-            process_gadget_response(response, "p", false, &Collector::new(false).log());
-        assert!(view.is_none());
-        assert!(entries.is_empty());
-    }
-
-    #[test]
-    fn custom_ui_allowed_in_prefix_mode() {
-        let response = GadgetResponse::CustomUI {
-            view: "history".into(),
-            data: Some(serde_json::json!({"x": 1})),
-            results: vec![scored_entry("h1", 10)],
-        };
-        let (view, entries) =
-            process_gadget_response(response, "calc", true, &Collector::new(false).log());
-        let (kind, vr) = view.unwrap();
-        assert!(matches!(kind, ViewKind::Custom));
-        assert_eq!(vr.gadget_id, "calc");
-        assert_eq!(vr.view, "history");
-        assert!(vr.data.is_some());
-        // Entries are still extracted alongside the view.
-        assert_eq!(entries.len(), 1);
-    }
-
-    #[test]
-    fn custom_ui_downgraded_outside_prefix_mode() {
-        let response = GadgetResponse::CustomUI {
-            view: "picker".into(),
-            data: None,
-            results: vec![scored_entry("e1", 20), scored_entry("e2", 10)],
-        };
-        let (view, entries) =
-            process_gadget_response(response, "emoji", false, &Collector::new(false).log());
-        // View is dropped (not allowed outside prefix mode).
-        assert!(view.is_none());
-        // Entries are still extracted from the CustomUI response.
-        assert_eq!(entries.len(), 2);
-    }
-
-    #[test]
-    fn custom_ui_with_no_results_prefix_mode() {
-        let response = GadgetResponse::CustomUI {
-            view: "picker".into(),
-            data: None,
-            results: vec![],
-        };
-        let (view, entries) =
-            process_gadget_response(response, "emoji", true, &Collector::new(false).log());
-        assert!(view.is_some());
+        let entries = process_gadget_response(response, "p");
         assert!(entries.is_empty());
     }
 
     #[test]
     fn source_id_propagated_to_entries() {
         let response = GadgetResponse::Results(vec![scored_entry("x", 1)]);
-        let (_, entries) =
-            process_gadget_response(response, "my-gadget", false, &Collector::new(false).log());
+        let entries = process_gadget_response(response, "my-gadget");
         assert_eq!(entries[0].source, "my-gadget");
     }
 
@@ -7429,21 +7285,6 @@ mod host_services_tests {
             "{}",
             records[0].message
         );
-    }
-
-    #[test]
-    fn a_custom_ui_dropped_outside_prefix_mode_writes_one_warn_about_its_gadget() {
-        let collector = Collector::new(true);
-        let response = GadgetResponse::CustomUI {
-            view: "picker".into(),
-            data: None,
-            results: vec![scored_entry("e1", 20)],
-        };
-        let _ = process_gadget_response(response, "emoji", false, &collector.log());
-        let records: Vec<_> = collector.records().into_iter().skip(1).collect();
-        assert_eq!(records.len(), 1, "{records:#?}");
-        assert_eq!(records[0].level, crate::console::Level::Warn);
-        assert_eq!(records[0].gadget.as_deref(), Some("emoji"));
     }
 
     #[test]
