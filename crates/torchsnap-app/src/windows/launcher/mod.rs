@@ -14,7 +14,7 @@
 //! icon decodes follow the content from an observer, and the frame signal
 //! for the control channel comes from a next-frame callback.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,6 +38,7 @@ use crate::app_state::AppState;
 use crate::models::gadgets::{
     GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
 };
+use crate::models::launcher_jobs::IconLoad;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
@@ -179,6 +180,13 @@ pub struct Launcher {
     /// The icon loads in flight. A launcher that closes drops them, and a
     /// load that has not started its job by then never starts it.
     icon_tasks: HashMap<IconKey, Task<()>>,
+    /// Icons marked loading in `icons` that no task is loading: the image
+    /// pool had no room or kept the job waiting, or the row left the view
+    /// before the load ended. The next `request_visible_icons` starts them
+    /// again for the rows in view. The cache cannot take a key back out of
+    /// the loading state, so the key stays there, and the row shows the
+    /// fallback icon.
+    icons_to_ask_again: HashSet<IconKey>,
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
@@ -317,6 +325,7 @@ impl Launcher {
             gadgets,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             icon_tasks: HashMap::new(),
+            icons_to_ask_again: HashSet::new(),
             rendered_since_show: false,
             mascot: None,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
@@ -1059,9 +1068,13 @@ impl Launcher {
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
             Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
-                match self.icons.peek(&IconKey::new(asset.clone(), icon_pixels)) {
+                let key = IconKey::new(asset.clone(), icon_pixels);
+                match self.icons.peek(&key) {
                     Some(IconState::Ready(image)) => ListIcon::image(image.clone()),
                     Some(IconState::Failed) => ListIcon::fallback(),
+                    Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => {
+                        ListIcon::fallback()
+                    }
                     Some(IconState::Loading) | None => ListIcon::pending(),
                 }
             }
@@ -1079,11 +1092,29 @@ impl Launcher {
             .filter_map(|entry| entry.icon.clone())
             .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
             .collect();
+        let mut in_view = HashSet::new();
         for asset in assets {
             let key = IconKey::new(asset, pixel_size);
+            in_view.insert(key.clone());
             if self.icons.get(&key).is_none() {
                 self.load_icon(key, window, cx);
+            } else if self.icons_to_ask_again.contains(&key) && !self.icon_tasks.contains_key(&key)
+            {
+                self.start_icon_task(key, window, cx);
             }
+        }
+        // A load for a row that scrolled away is dropped: it is not worth
+        // a place in the image pool's queue. The row asks again when it
+        // comes back.
+        let gone: Vec<IconKey> = self
+            .icon_tasks
+            .keys()
+            .filter(|key| !in_view.contains(*key))
+            .cloned()
+            .collect();
+        for key in gone {
+            self.icon_tasks.remove(&key);
+            self.icons_to_ask_again.insert(key);
         }
     }
 
@@ -1093,6 +1124,12 @@ impl Launcher {
     /// evicted textures from the atlas, which needs the window.
     fn load_icon(&mut self, key: IconKey, window: &Window, cx: &mut Context<Self>) {
         self.icons.mark_loading(key.clone());
+        self.start_icon_task(key, window, cx);
+    }
+
+    /// Starts the task that loads the icon of `key`, which is marked
+    /// loading in `icons`.
+    fn start_icon_task(&mut self, key: IconKey, window: &Window, cx: &mut Context<Self>) {
         let jobs = session::session(cx).jobs.clone();
         let task = cx.spawn_in(window, {
             let key = key.clone();
@@ -1101,11 +1138,27 @@ impl Launcher {
                 else {
                     return;
                 };
-                let image = job.await;
+                let load = job.await;
                 torchsnap_ui::released::ignore_released(this.update_in(
                     cx,
                     |launcher, window, cx| {
                         launcher.icon_tasks.remove(&key);
+                        let image = match load {
+                            IconLoad::Ready(image) => Some(image),
+                            IconLoad::Failed => None,
+                            IconLoad::Unavailable => {
+                                // Not failed: the key stays loading and is
+                                // asked for again. The first time repaints
+                                // the row with the fallback icon; a later
+                                // refusal changes nothing, and notifying
+                                // would only ask again at once.
+                                if launcher.icons_to_ask_again.insert(key) {
+                                    cx.notify();
+                                }
+                                return;
+                            }
+                        };
+                        launcher.icons_to_ask_again.remove(&key);
                         launcher.icons.finish(key, image, window, cx);
                         cx.notify();
                     },

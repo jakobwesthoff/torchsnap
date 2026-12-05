@@ -78,6 +78,12 @@ impl IconCache {
         }
     }
 
+    /// The directory every cached icon lies below. Only the host writes
+    /// there.
+    pub fn root(&self) -> &std::path::Path {
+        self.storage.base_dir()
+    }
+
     /// Return the absolute path to a valid cached icon, processing
     /// and storing the result of `image_fn` on cache miss.
     ///

@@ -47,15 +47,25 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   shows the fallback icon; for the login item the switch goes back to its
   earlier state and the model keeps the error.
 - An icon job answers within 15 seconds of its submission, queue time
-  included, or the row shows the fallback icon. A launcher row keeps that
-  fallback icon until the icon cache evicts it. A gadget icon of the
-  settings page is asked for again after 60 seconds when the pool did not
-  answer, and is not asked for again when the picture could not be decoded.
-- A favicon decode that takes longer than 10 seconds, or that the pool
-  refuses, leaves the favicon out of the lookup result. The result is not
-  written to the cache; the service keeps it in memory for 60 seconds and
-  serves it without a network request, and the store decodes nothing in that
-  time.
+  included, or the row shows the fallback icon. A job that a thread had
+  taken by then hangs on its picture: the icon stays failed and is not
+  submitted again. A job that never left the queue, and a job the pool
+  refused, are asked for again: the next request of the launcher's visible
+  rows, and for a gadget icon of the settings page after 60 seconds. The
+  launcher shows the fallback icon for such a row meanwhile, and drops the
+  load of a row that left the view.
+- An icon in the host's icon cache, which only the host writes, decodes on
+  core's pool. `LauncherPort::is_host_icon` tells them by path, without
+  file system access, and every other path decodes on the image pool.
+- A favicon decode that a thread took and that does not end within 10
+  seconds hangs on its bytes: the favicon is never decoded again in the
+  process and the domain settles without a favicon. A decode that never
+  left the queue in 10 seconds, or that the pool refuses, leaves the
+  favicon out of the lookup result without caching that: the service keeps
+  the result in memory for 60 seconds, serves it without a network request,
+  and the store decodes nothing in that time. The store reads the format
+  from the first bytes before it asks the pool, so an SVG is stored at any
+  time, and refuses pictures beyond 1024 pixels a side or 64 MiB.
 - Files under `src/windows/` do not start GPUI background tasks
   (`background_spawn`, `background_executor().spawn`) except the ones
   `tests/architecture.rs` lists with their reason: the three `Opener`
@@ -76,10 +86,18 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   cancelled and never runs, but keeps what it captured until a thread takes
   and drops it.
 - A decode that never ends keeps its image pool thread until the app
-  restarts. While two such decodes run, every later icon, installed-app
-  icons included, falls back after 15 seconds, and gadget calls on core's
-  pool are not affected. The pool's count of 64 includes running jobs and
-  cancelled jobs that no thread has taken, so enough fallbacks behind two
-  hung decodes fill it and it refuses every job until the app restarts.
+  restarts. While two such decodes run, every later image from a gadget or
+  a website falls back after 15 seconds, and icons the host made are not
+  affected. The pool's count of 64 includes running jobs; a cancelled job
+  that no thread has taken gives its place back at once. Two decodes that
+  hang and 62 queued jobs that still wait fill the pool, which then
+  refuses every job until the app restarts.
+- A gadget's blocking website lookup waits for a favicon decode: at most
+  10 seconds per decode. A hanging favicon is not decoded again, so each
+  of the three well-known paths a lookup tries can cost one wait of 10
+  seconds and one image pool thread: up to about 30 seconds in one lookup
+  and, over time, both threads. A wait that ends on a job still in the
+  queue stalls the store for 60 seconds, and the lookups in that time wait
+  for nothing.
 - A `Dismiss` that arrives after its launcher closed no longer closes the
   launcher shown next or clears the query a hide kept.

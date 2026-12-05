@@ -26,6 +26,17 @@ use crate::models::decode_job::{DECODE_DEADLINE, Decoded, within};
 use crate::ports::launcher::{ActionSlot, EntryIcon, LauncherPort, PostAction};
 use crate::shared::launcher_parts::icons;
 
+/// What loading an icon came to.
+pub enum IconLoad {
+    Ready(Arc<RenderImage>),
+    /// The icon cannot be read or decoded, or hangs the decoder. Asking
+    /// again gives the same answer.
+    Failed,
+    /// The image pool had no room, or the job waited in its queue until
+    /// the deadline. Asking again later may work.
+    Unavailable,
+}
+
 #[derive(Clone)]
 pub struct LauncherJobs {
     port: Arc<dyn LauncherPort>,
@@ -100,17 +111,17 @@ impl LauncherJobs {
     }
 
     /// The icon behind `request`, read and decoded to `pixel_size` square
-    /// in one job. `None` when it cannot be read or decoded, when the job
-    /// panicked, and when the image pool did not answer within the
-    /// deadline: the row then shows the fallback icon.
-    pub fn icon(
-        &self,
-        request: EntryIcon,
-        pixel_size: u32,
-        cx: &App,
-    ) -> Task<Option<Arc<RenderImage>>> {
+    /// in one job. An icon the host made itself (see
+    /// `LauncherPort::is_host_icon`) runs on core's pool, any other on the
+    /// image pool, with a deadline from submission on.
+    pub fn icon(&self, request: EntryIcon, pixel_size: u32, cx: &App) -> Task<IconLoad> {
         let port = self.port.clone();
-        let job = self.decode_pool.run(cx, move || {
+        let pool = if port.is_host_icon(&request) {
+            self.pool
+        } else {
+            self.decode_pool
+        };
+        let job = pool.run_decode(cx, move || {
             port.icon_bytes(&request)
                 .and_then(|bytes| icons::decode_icon(&bytes, pixel_size))
                 .map(Arc::new)
@@ -118,14 +129,19 @@ impl LauncherJobs {
         let deadline = cx.background_executor().timer(self.icon_deadline);
         cx.background_executor().spawn(async move {
             match within(job, deadline).await {
-                Decoded::Done(image) => image,
+                Decoded::Done(Some(image)) => IconLoad::Ready(image),
+                Decoded::Done(None) => IconLoad::Failed,
                 Decoded::Failed(failure) => {
                     log::warn!("loading an icon failed: {}", Chain(&failure));
-                    None
+                    IconLoad::Failed
+                }
+                Decoded::Overran => {
+                    log::warn!("decoding an icon did not end; the picture is not decoded again");
+                    IconLoad::Failed
                 }
                 Decoded::Unavailable => {
                     log::warn!("the image pool did not decode an icon in time");
-                    None
+                    IconLoad::Unavailable
                 }
             }
         })
@@ -182,7 +198,7 @@ mod tests {
 
         let image = cx.update(|cx| lost_jobs().icon(icon, 32, cx)).await;
 
-        assert!(image.is_none());
+        assert!(matches!(image, IconLoad::Failed));
     }
 
     // ---------------------------------------------------------
@@ -220,13 +236,35 @@ mod tests {
             Ok(PostAction::KeepOpen)
         }
 
-        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+        fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
             self.icon_reads.fetch_add(1, Ordering::SeqCst);
             *self.icon_thread.lock().expect("no panic holds the lock") =
                 std::thread::current().name().map(str::to_owned);
+            if self.is_host_icon(icon) {
+                return Some(IconBytes {
+                    format: crate::ports::launcher::IconFormat::Png,
+                    bytes: png(16),
+                });
+            }
             self.gate.pass();
             None
         }
+
+        fn is_host_icon(&self, icon: &EntryIcon) -> bool {
+            matches!(icon, EntryIcon::AssetIcon(path) if path.starts_with("host"))
+        }
+    }
+
+    fn png(edge: u32) -> Vec<u8> {
+        let image = image::RgbaImage::from_pixel(edge, edge, image::Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .expect("encoding to memory cannot fail");
+        bytes
     }
 
     fn request(n: u32) -> EntryIcon {
@@ -268,6 +306,10 @@ mod tests {
         assert_eq!(action_thread.as_deref(), Some(DEFAULT_RUNTIME_THREAD));
     }
 
+    /// The core pool is tokio's, up to 512 threads wide, so this test
+    /// passes with icons on the core pool too: it shows the actions do not
+    /// depend on the image pool. The routing itself is pinned by the
+    /// thread-name test above.
     #[gpui::test]
     async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -288,8 +330,37 @@ mod tests {
 
         action.expect("the action ran while both decodes hung");
         gate.open();
-        assert!(first.await.is_none());
-        assert!(second.await.is_none());
+        assert!(matches!(first.await, IconLoad::Failed));
+        assert!(matches!(second.await, IconLoad::Failed));
+    }
+
+    #[gpui::test]
+    async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (gate, arrivals) = Gate::new();
+        let port = HungIcons::new(gate.clone());
+        let jobs = LauncherJobs::with_pools(
+            port,
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
+        );
+        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        arrivals.wait(2);
+
+        let app_icon = cx
+            .update(|cx| jobs.icon(EntryIcon::AssetIcon("host/app.png".into()), 36, cx))
+            .await;
+
+        assert!(
+            matches!(app_icon, IconLoad::Ready(_)),
+            "the app icon waits for the pool"
+        );
+        gate.open();
+        first.await;
+        second.await;
     }
 
     #[gpui::test]
@@ -314,9 +385,15 @@ mod tests {
 
         cx.executor().advance_clock(Duration::from_secs(3601));
 
-        assert!(third.await.is_none(), "the row falls back");
-        assert!(first.await.is_none());
-        assert!(second.await.is_none());
+        assert!(
+            matches!(third.await, IconLoad::Unavailable),
+            "a job that only waited may be asked for again"
+        );
+        assert!(
+            matches!(first.await, IconLoad::Failed),
+            "a decode that started and did not end is not asked for again"
+        );
+        assert!(matches!(second.await, IconLoad::Failed));
         gate.open();
         // Everything queued before this job has had its turn.
         private
@@ -377,11 +454,11 @@ mod tests {
 
         let image = cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
 
-        assert!(image.is_none());
-        assert_eq!(port.icon_reads.load(Ordering::SeqCst), 0);
         hold.open();
         for job in held {
             job.await.expect("the held job ends");
         }
+        assert!(matches!(image, IconLoad::Unavailable));
+        assert_eq!(port.icon_reads.load(Ordering::SeqCst), 0);
     }
 }

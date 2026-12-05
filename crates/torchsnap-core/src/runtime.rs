@@ -384,7 +384,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_two_runtimes_workers_count_as_runtime_threads() {
+    fn only_the_runtimes_workers_and_the_image_pool_count_as_runtime_threads() {
         assert!(is_runtime_thread(Some("torchsnap-core")));
         assert!(is_runtime_thread(Some("torchsnap-default-runtime")));
         assert!(is_runtime_thread(Some(IMAGE_DECODE_THREAD)));

@@ -85,3 +85,53 @@ impl Arrivals {
         }
     }
 }
+
+/// An image pool of the test's own with every place taken, so that the
+/// next job is refused.
+pub struct FullImagePool {
+    gate: Arc<Gate>,
+    held: Vec<torchsnap_core::runtime::PoolJob<()>>,
+    pool: crate::bridge::call::PrivatePool,
+}
+
+impl Default for FullImagePool {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FullImagePool {
+    pub fn new() -> Self {
+        let pool = crate::bridge::call::PrivatePool::new(2);
+        let (gate, _arrivals) = Gate::new();
+        let held = (0..torchsnap_core::runtime::MAX_PENDING)
+            .map(|_| {
+                let gate = gate.clone();
+                pool.pool()
+                    .spawn(move || gate.pass())
+                    .expect("the pool has room")
+            })
+            .collect();
+        Self { gate, held, pool }
+    }
+
+    /// Launcher jobs that decode on this pool and run actions on core's.
+    pub fn jobs(
+        &self,
+        port: Arc<dyn crate::ports::launcher::LauncherPort>,
+    ) -> crate::models::launcher_jobs::LauncherJobs {
+        crate::models::launcher_jobs::LauncherJobs::with_pools(
+            port,
+            crate::bridge::call::BlockingPool::Core,
+            crate::bridge::call::BlockingPool::ImageDecodeOn(self.pool),
+        )
+    }
+
+    /// Ends the held jobs and waits until they are gone.
+    pub async fn release(self) {
+        self.gate.open();
+        for job in self.held {
+            job.await.expect("the held job ends");
+        }
+    }
+}

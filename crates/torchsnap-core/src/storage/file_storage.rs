@@ -106,6 +106,11 @@ impl FileStorage {
         Self { base_dir }
     }
 
+    /// The directory the storage keeps its entries in.
+    pub fn base_dir(&self) -> &std::path::Path {
+        &self.base_dir
+    }
+
     /// Create a sub-storage rooted at `base_dir/<subdir>`.
     ///
     /// Useful for scoping storage per gadget or per content type

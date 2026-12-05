@@ -336,11 +336,14 @@ pub fn start(
         Arc::clone(&frecency),
         Arc::clone(&metadata_service),
     ));
+    // The launcher judges which icons the host made against this very
+    // cache, the one the gadgets write into.
+    let icon_cache = Arc::new(IconCache::new(cache_dir.join("icons")));
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
         frecency,
-        icon_cache: Arc::new(IconCache::new(cache_dir.join("icons"))),
+        icon_cache: Arc::clone(&icon_cache),
         metadata_service: Arc::clone(&metadata_service),
     };
     gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, settings_discovery);
@@ -382,6 +385,7 @@ pub fn start(
         Arc::clone(&host),
         services,
         metadata_service.favicon_store(),
+        icon_cache,
         Arc::clone(&source_registry),
     ));
     // The set of gadgets is final once the host started: the registry

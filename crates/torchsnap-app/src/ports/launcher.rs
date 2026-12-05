@@ -191,4 +191,18 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
+
+    /// Whether the host itself encoded the image behind `icon`: a file
+    /// below the root of core's icon cache. `LauncherJobs` decodes such an
+    /// icon on core's pool, and every other icon on the image pool, since a
+    /// gadget can name any file.
+    ///
+    /// The check is lexical, with no file system access: it runs on the
+    /// main thread, where a stat of a slow or hung mount would block the
+    /// UI, and only the host writes below the cache root, so a path cannot
+    /// be made to lead out of it except by `..` or `.`, which fail the
+    /// check.
+    fn is_host_icon(&self, _icon: &EntryIcon) -> bool {
+        false
+    }
 }

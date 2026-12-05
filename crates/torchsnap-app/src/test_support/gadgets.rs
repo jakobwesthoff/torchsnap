@@ -46,6 +46,8 @@ struct State {
     /// Where `icon_image` waits before it answers, when a test holds the
     /// reads.
     icon_gate: Option<Arc<Gate>>,
+    /// Whether `icon_image` panics, as a decoder bug would.
+    icon_reads_panic: bool,
     /// What `message` answers per `<id> <method>`, first scripted first.
     messages: BTreeMap<String, VecDeque<Reply>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
@@ -138,6 +140,11 @@ impl FakeGadgets {
     /// Makes every `icon_image` wait at `gate` before it answers.
     pub fn hold_icon_reads(&self, gate: Arc<Gate>) {
         self.lock().icon_gate = Some(gate);
+    }
+
+    /// Makes every `icon_image` panic after it recorded the call.
+    pub fn panic_on_icon_reads(&self) {
+        self.lock().icon_reads_panic = true;
     }
 
     /// The names of the threads that ran `icon_image`, in call order.
@@ -278,14 +285,21 @@ impl GadgetsPort for FakeGadgets {
     }
 
     fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
-        let (icon, gate) = {
+        let (icon, gate, panics) = {
             let mut state = self.lock();
             state.calls.push(format!("icon_image {id}"));
             state
                 .icon_read_threads
                 .push(std::thread::current().name().map(str::to_owned));
-            (state.icons.get(id).cloned(), state.icon_gate.clone())
+            (
+                state.icons.get(id).cloned(),
+                state.icon_gate.clone(),
+                state.icon_reads_panic,
+            )
         };
+        if panics {
+            panic!("the icon read fails");
+        }
         // Waits outside the lock, so the test can still use the fake.
         if let Some(gate) = gate {
             gate.pass();

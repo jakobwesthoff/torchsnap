@@ -24,6 +24,7 @@ use torchsnap_ui::theme::Theme;
 use super::session::LauncherWindow;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, SearchSink};
+use crate::test_support::gate::FullImagePool;
 
 /// What a probe's `execute` does.
 #[derive(Clone, Copy)]
@@ -114,6 +115,26 @@ fn action_entry() -> SourcedEntry {
 /// closes the window at once and a test can show another one.
 /// `on_test_executor` picks GPUI's test executor for the jobs.
 fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
+    setup_with(
+        port,
+        |window| {
+            if on_test_executor {
+                window.on_test_executor()
+            } else {
+                window
+            }
+        },
+        cx,
+    );
+}
+
+/// `setup` with `tweak` applied to the launcher's globals before they
+/// are installed.
+fn setup_with(
+    port: Arc<Probe>,
+    tweak: impl FnOnce(LauncherWindow) -> LauncherWindow,
+    cx: &mut TestAppContext,
+) {
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
@@ -121,16 +142,13 @@ fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
         Theme::set_reduce_motion(true, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);
-        let mut window = LauncherWindow::new(
+        let window = LauncherWindow::new(
             port,
             Arc::new(HeroIconAssets::new()),
             launcher_session,
             settings,
         );
-        if on_test_executor {
-            window = window.on_test_executor();
-        }
-        cx.set_global(window);
+        cx.set_global(tweak(window));
         registry::register::<Launcher>(cx);
     });
 }
@@ -175,6 +193,18 @@ fn when_launcher(
     // The test ends with the window; the observation goes with it.
     std::mem::forget(subscription);
     receiver
+}
+
+/// `receiver`'s answer, or a panic after ten seconds of the test clock.
+async fn within_ten_seconds<T>(
+    receiver: oneshot::Receiver<T>,
+    cx: &TestAppContext,
+) -> Result<T, oneshot::Canceled> {
+    let timer = cx.executor().timer(std::time::Duration::from_secs(10));
+    match futures::future::select(receiver, timer).await {
+        futures::future::Either::Left((answer, _)) => answer,
+        futures::future::Either::Right(((), _)) => panic!("the wait ended without an answer"),
+    }
 }
 
 // =========================================================
@@ -253,6 +283,77 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
     });
     cx.run_until_parked();
     failed.await.expect("the row falls back");
+}
+
+// =========================================================
+// An image pool without room
+// =========================================================
+
+#[gpui::test]
+async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    let full = FullImagePool::new();
+    let jobs = full.jobs(port.clone());
+    setup_with(
+        port.clone(),
+        move |mut window| {
+            window.jobs = jobs;
+            window
+        },
+        cx,
+    );
+    let handle = open(cx);
+    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let key = cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| {
+                IconKey::new(icon.clone(), icon_pixel_size(window))
+            })
+            .expect("the window exists")
+    });
+    let mut with_icon = action_entry();
+    with_icon.icon = Some(icon);
+
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, _, cx| {
+                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                cx.notify();
+            })
+            .expect("the window exists");
+    });
+    cx.run_until_parked();
+    let state_after_refusal = cx.update(|cx| {
+        let launcher = handle.read(cx).expect("open");
+        matches!(launcher.icons.peek(&key), Some(IconState::Loading))
+    });
+    full.release().await;
+    assert!(
+        state_after_refusal,
+        "a refusal was kept as a failed icon, which is never requested again"
+    );
+    let decoded = when_launcher(
+        handle,
+        {
+            let key = key.clone();
+            move |launcher| matches!(launcher.icons.peek(&key), Some(IconState::Failed))
+        },
+        cx,
+    );
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, window, cx| {
+                launcher.request_visible_icons(window, cx)
+            })
+            .expect("the window exists");
+    });
+    cx.run_until_parked();
+    within_ten_seconds(decoded, cx)
+        .await
+        .expect("the icon is decoded now");
+
+    assert_eq!(port.icon_calls.load(Ordering::SeqCst), 1);
 }
 
 // =========================================================

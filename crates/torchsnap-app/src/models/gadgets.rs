@@ -38,9 +38,9 @@ pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
 enum IconState {
     Loading,
     Ready(Arc<RenderImage>),
-    /// Unreadable, refused or undecodable; not read again, unless the
-    /// image pool could not take it in time, when it is asked for again
-    /// after a while.
+    /// Unreadable, refused, undecodable or hanging the decoder; not read
+    /// again, unless the image pool had no room or kept the job waiting
+    /// until the deadline, when it is asked for again after a while.
     Failed,
 }
 
@@ -169,7 +169,7 @@ impl GadgetsModel {
         self.icons.insert(key.clone(), IconState::Loading);
         let port = self.port.clone();
         let gadget = id.to_owned();
-        let job = self.decode_pool.run(cx, move || {
+        let job = self.decode_pool.run_decode(cx, move || {
             let bytes = port.icon_image(&gadget)?;
             gadget_icon::decode_image(&bytes, pixel_size).map(Arc::new)
         });
@@ -180,7 +180,7 @@ impl GadgetsModel {
             let unavailable = matches!(outcome, Decoded::Unavailable);
             let image = match outcome {
                 Decoded::Done(image) => image,
-                Decoded::Failed(_) | Decoded::Unavailable => None,
+                Decoded::Failed(_) | Decoded::Unavailable | Decoded::Overran => None,
             };
             let failed_key = key.clone();
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
@@ -835,7 +835,7 @@ mod tests {
 
     use std::time::Duration;
 
-    use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD, MAX_PENDING};
+    use torchsnap_core::runtime::{IMAGE_DECODE_THREAD, MAX_PENDING};
 
     use crate::bridge::call::PrivatePool;
     use crate::test_support::gate::Gate;
@@ -864,6 +864,19 @@ mod tests {
         })
     }
 
+    /// `receiver`'s answer, or a panic after ten seconds of the test clock.
+    async fn within_ten_seconds<T>(
+        receiver: futures::channel::oneshot::Receiver<T>,
+        cx: &TestAppContext,
+    ) -> T {
+        let timer = cx.executor().timer(Duration::from_secs(10));
+        match futures::future::select(receiver, timer).await {
+            futures::future::Either::Left((Ok(answer), _)) => answer,
+            futures::future::Either::Left((Err(_), _)) => panic!("the sender went away"),
+            futures::future::Either::Right(((), _)) => panic!("the wait ended without an answer"),
+        }
+    }
+
     /// Resolves at the model's next notification.
     fn next_notification(
         rig: &Rig,
@@ -890,13 +903,12 @@ mod tests {
         rig.gadgets.script_icon("clipboard-manager", png(64));
         let drawn = next_notification(&rig, cx);
         assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
-        drawn.await.expect("the image arrives");
+        within_ten_seconds(drawn, cx).await;
 
         assert_eq!(
             rig.gadgets.icon_read_threads(),
             vec![Some(IMAGE_DECODE_THREAD.to_owned())]
         );
-        assert_ne!(IMAGE_DECODE_THREAD, DEFAULT_RUNTIME_THREAD);
     }
 
     #[gpui::test]
@@ -934,8 +946,6 @@ mod tests {
                 .count()
         };
         assert_eq!(icon_image(&rig, "clipboard-manager", 24, cx), None);
-        assert_eq!(reads(&rig), 2, "the queued read never started");
-        assert_eq!(reads(&rig), 2);
         gate.open();
         private
             .pool()
@@ -943,6 +953,9 @@ mod tests {
             .expect("the pool has room")
             .await
             .expect("the barrier job runs");
+        // The barrier ran behind everything queued, so a queued read that
+        // was not cancelled has run by now.
+        assert_eq!(reads(&rig), 2, "the queued read never started");
         let before = rig.notified.get();
 
         cx.executor().advance_clock(Duration::from_secs(601));
@@ -951,7 +964,7 @@ mod tests {
         assert!(rig.notified.get() > before, "the page is told to ask again");
         let arrived = next_notification(&rig, cx);
         assert_eq!(icon_image(&rig, "clipboard-manager", 24, cx), None);
-        arrived.await.expect("the image arrives");
+        within_ten_seconds(arrived, cx).await;
         assert_eq!(
             icon_image(&rig, "clipboard-manager", 24, cx),
             Some((24, 24)),
@@ -1001,7 +1014,7 @@ mod tests {
         cx.run_until_parked();
         let arrived = next_notification(&rig, cx);
         assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
-        arrived.await.expect("the image arrives");
+        within_ten_seconds(arrived, cx).await;
         assert_eq!(
             icon_image(&rig, "clipboard-manager", 36, cx),
             Some((36, 36))
@@ -1031,5 +1044,76 @@ mod tests {
             .filter(|call| call.starts_with("icon_image"))
             .count();
         assert_eq!(reads, 1, "a picture that cannot be decoded is read once");
+    }
+
+    #[gpui::test]
+    async fn a_decode_that_started_and_did_not_end_is_not_asked_for_again(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let private = PrivatePool::new(2);
+        let rig = rig_on(
+            BlockingPool::TestExecutor,
+            BlockingPool::ImageDecodeOn(private),
+            cx,
+        );
+        rig.gadgets.script_icon("clipboard-manager", png(64));
+        let (gate, arrivals) = Gate::new();
+        rig.gadgets.hold_icon_reads(gate.clone());
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
+        });
+        icon_image(&rig, "clipboard-manager", 36, cx);
+        arrivals.wait(1);
+
+        cx.executor().advance_clock(Duration::from_secs(3601));
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_secs(601));
+        cx.run_until_parked();
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        gate.open();
+        // Everything queued before this job has had its turn.
+        private
+            .pool()
+            .spawn(|| ())
+            .expect("the pool has room")
+            .await
+            .expect("the barrier job runs");
+
+        let reads = rig
+            .gadgets
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("icon_image"))
+            .count();
+        assert_eq!(
+            reads, 1,
+            "a picture that hangs its decoder is submitted once"
+        );
+    }
+
+    #[gpui::test]
+    async fn a_panicked_icon_read_is_not_asked_for_again(cx: &mut TestAppContext) {
+        let rig = rig_on(BlockingPool::TestExecutor, BlockingPool::Core, cx);
+        cx.executor().allow_parking();
+        rig.gadgets.script_icon("clipboard-manager", png(64));
+        rig.gadgets.panic_on_icon_reads();
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
+        });
+        let failed = next_notification(&rig, cx);
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        within_ten_seconds(failed, cx).await;
+
+        cx.executor().advance_clock(Duration::from_secs(7200));
+        cx.run_until_parked();
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        cx.run_until_parked();
+
+        let reads = rig
+            .gadgets
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("icon_image"))
+            .count();
+        assert_eq!(reads, 1, "a read that panics is not repeated");
     }
 }

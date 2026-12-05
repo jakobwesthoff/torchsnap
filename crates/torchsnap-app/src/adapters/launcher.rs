@@ -9,6 +9,7 @@
 //! indices, filled slots become actions, host-only post actions fold into
 //! the two the launcher acts on.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,6 +19,7 @@ use torchsnap_core::commands::types::{
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::host::HostServices;
+use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
 use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
@@ -36,6 +38,9 @@ pub struct CoreLauncher {
     host: Arc<GadgetHost>,
     services: Arc<dyn HostServices>,
     favicons: Arc<FaviconStore>,
+    /// The cache the host writes the icons of apps and System Settings
+    /// panes into.
+    icon_cache: Arc<IconCache>,
     registry: GadgetSourceRegistry,
 }
 
@@ -48,12 +53,14 @@ impl CoreLauncher {
         host: Arc<GadgetHost>,
         services: Arc<dyn HostServices>,
         favicons: Arc<FaviconStore>,
+        icon_cache: Arc<IconCache>,
         registry: GadgetSourceRegistry,
     ) -> Self {
         Self {
             host,
             services,
             favicons,
+            icon_cache,
             registry,
         }
     }
@@ -97,6 +104,27 @@ impl LauncherPort for CoreLauncher {
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         icon_bytes_of(icon, &self.favicons, &self.registry)
     }
+
+    fn is_host_icon(&self, icon: &EntryIcon) -> bool {
+        matches!(icon, EntryIcon::AssetIcon(path) if is_below(path, self.icon_cache.root()))
+    }
+}
+
+/// Whether `path` names something below `root`, judged by its components
+/// alone. `strip_prefix` compares whole components, so `<root>-evil/x` is
+/// not below `<root>`; a `.` or `..` segment anywhere fails the check,
+/// since `Path::components` would drop the one and keep the other.
+fn is_below(path: &Path, root: &Path) -> bool {
+    let Ok(rest) = path.strip_prefix(root) else {
+        return false;
+    };
+    path.is_absolute()
+        && rest.components().next().is_some()
+        && path
+            .as_os_str()
+            .as_encoded_bytes()
+            .split(|byte| *byte == b'/')
+            .all(|segment| segment != b"." && segment != b"..")
 }
 
 // =========================================================
@@ -777,7 +805,6 @@ mod tests {
     use torchsnap_core::frecency::FrecencyStore;
     use torchsnap_core::gadget_host::ProvisioningContext;
     use torchsnap_core::gadgets::{ErasedSearch, Gadget};
-    use torchsnap_core::icons::IconCache;
     use torchsnap_core::network::website_metadata::WebsiteMetadataService;
     use torchsnap_core::settings::notifier::SettingsNotifier;
     use torchsnap_core::wasm::source::GadgetSourceKind;
@@ -874,6 +901,7 @@ mod tests {
             GadgetSourceKind::Builtin,
         )
         .expect("the gadget registers");
+        let icon_cache = Arc::clone(&context.icon_cache);
         host.initialize_and_start(context);
         let host = Arc::new(host);
         host.start_gadgets();
@@ -881,6 +909,7 @@ mod tests {
             Arc::clone(&host),
             services,
             metadata.favicon_store(),
+            icon_cache,
             torchsnap_core::wasm::source_registry::new_registry(),
         );
         let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
@@ -930,5 +959,61 @@ mod tests {
             outcome.expect("an unknown entry is not an error"),
             PostAction::KeepOpen
         );
+    }
+
+    // ---------------------------------------------------------
+    // Icons the host made
+    // ---------------------------------------------------------
+
+    #[test]
+    fn a_file_below_the_root_is_below_it() {
+        let root = Path::new("/cache/icons");
+        assert!(is_below(
+            Path::new("/cache/icons/app-launcher/ab/abcdef.webp"),
+            root
+        ));
+    }
+
+    #[test]
+    fn a_path_that_only_looks_like_the_root_is_not_below_it() {
+        let root = Path::new("/cache/icons");
+        for path in [
+            "/cache/icons",
+            "/cache/icons/",
+            "/cache/icons-evil/x.webp",
+            "/cache/iconsx/x.webp",
+            "/cache/other/x.webp",
+            "icons/x.webp",
+        ] {
+            assert!(!is_below(Path::new(path), root), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_dot_or_dot_dot_segment_leaves_the_host_icons() {
+        let root = Path::new("/cache/icons");
+        for path in [
+            "/cache/icons/../secret.png",
+            "/cache/icons/a/../../secret.png",
+            "/cache/icons/./x.webp",
+            "/cache/icons/a/./x.webp",
+        ] {
+            assert!(!is_below(Path::new(path), root), "{path}");
+        }
+    }
+
+    #[test]
+    fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
+        let (launcher, dir) = launcher_after_a_search();
+        let root = dir.path().join("icons");
+        let below = EntryIcon::AssetIcon(root.join("app-launcher/ab/abcdef.webp"));
+        let sibling = EntryIcon::AssetIcon(format!("{}-evil/x.webp", root.display()).into());
+        let dotted = EntryIcon::AssetIcon(root.join("../x.webp"));
+
+        assert!(launcher.is_host_icon(&below));
+        assert!(!launcher.is_host_icon(&sibling));
+        assert!(!launcher.is_host_icon(&dotted));
+        assert!(!launcher.is_host_icon(&EntryIcon::DataUrl("data:,x".into())));
+        assert!(!launcher.is_host_icon(&EntryIcon::HeroIcon("bolt".into())));
     }
 }
