@@ -31,6 +31,13 @@ use objc2::MainThreadMarker;
 use crate::unsupported::Unsupported;
 use crate::{MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks};
 
+/// Whether the calling thread is AppKit's main thread, the one a
+/// `MainThreadMarker` proves. Calls that block on the system assert that
+/// they are not on it.
+pub(crate) fn is_main_thread() -> bool {
+    MainThreadMarker::new().is_some()
+}
+
 /// The `Send + Sync` services of macOS.
 pub fn platform(sinks: &PlatformSinks) -> Platform {
     let unsupported = Arc::new(Unsupported);

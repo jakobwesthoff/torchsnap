@@ -42,7 +42,7 @@ use std::process::{Command, Output, Stdio};
 use anyhow::Context as _;
 
 use crate::{
-    BundleInstaller, Cause, PlatformError, PlatformResult, SignaturePolicy, is_main_thread,
+    BundleInstaller, Cause, PlatformError, PlatformResult, SignaturePolicy, macos::is_main_thread,
 };
 
 const LOCATE: &str = "BundleInstaller::locate";

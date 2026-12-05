@@ -14,6 +14,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
+use std::thread::{self, ThreadId};
 use std::time::Duration;
 
 use futures::StreamExt as _;
@@ -62,10 +63,10 @@ pub struct MainThread {
     /// then on nothing new reaches the foreground.
     closing: Arc<AtomicBool>,
     timeout: Duration,
-    /// Whether the caller runs on the foreground thread. The platform's
-    /// check in the app; tests replace it, since a test thread is never
-    /// the process's main thread.
-    on_main_thread: fn() -> bool,
+    /// The thread that created the queue, which is the GPUI foreground:
+    /// `start` runs inside GPUI's `run` closure, and a test's
+    /// `recording()` queue treats the test's own thread as its foreground.
+    foreground: ThreadId,
 }
 
 impl Global for MainThread {}
@@ -78,7 +79,8 @@ pub fn init(cx: &mut App) {
 
 impl MainThread {
     /// Creates the queue and the foreground task that drains it. Call once
-    /// inside GPUI's `run` closure.
+    /// inside GPUI's `run` closure: the calling thread becomes the
+    /// queue's foreground thread.
     pub fn start(cx: &mut App) -> Self {
         let (main_thread, mut receiver) = Self::channel();
         cx.spawn(async move |cx| {
@@ -90,7 +92,8 @@ impl MainThread {
         main_thread
     }
 
-    /// A queue nobody drains by itself: the returned [`Recorder`] runs the
+    /// A queue nobody drains by itself, whose foreground is the calling
+    /// thread. The returned [`Recorder`] runs the
     /// closures when a test asks it to, and counts them. Under GPUI's test
     /// scheduler this is how an `ask` from another thread gets answered,
     /// since the scheduler fails a test that wakes its foreground from a
@@ -112,7 +115,7 @@ impl MainThread {
             sender,
             closing: Arc::new(AtomicBool::new(false)),
             timeout: ASK_TIMEOUT,
-            on_main_thread: torchsnap_platform::is_main_thread,
+            foreground: thread::current().id(),
         };
         (main_thread, receiver)
     }
@@ -123,17 +126,10 @@ impl MainThread {
         self
     }
 
-    /// The same queue, but every caller counts as the main thread. For
-    /// tests of the main-thread paths, since a test thread never is.
-    #[cfg(test)]
-    pub(crate) fn claiming_the_main_thread(mut self) -> Self {
-        self.on_main_thread = || true;
-        self
-    }
-
-    /// Whether the caller runs on the GPUI foreground thread.
+    /// Whether the caller runs on the thread that created this queue, the
+    /// GPUI foreground.
     pub fn is_current(&self) -> bool {
-        (self.on_main_thread)()
+        thread::current().id() == self.foreground
     }
 
     /// Enters the closing state: `ask` fails with
@@ -169,7 +165,7 @@ impl MainThread {
         &self,
         f: impl FnOnce(&mut App) -> T + Send + 'static,
     ) -> Result<T, BridgeError> {
-        if (self.on_main_thread)() {
+        if self.is_current() {
             return Err(BridgeError::OnMainThread);
         }
         if self.is_closing() {
@@ -273,10 +269,65 @@ mod tests {
         assert_eq!(asker.join().expect("the asker did not panic"), Ok(42));
     }
 
+    /// Whether `main_thread` counts the calling thread as its foreground,
+    /// asked from another thread. The scope lends the queue instead of
+    /// moving a clone there: dropping the last sender on a foreign thread
+    /// would wake the foreground's drain task from it, which the test
+    /// scheduler rejects.
+    fn is_current_elsewhere(main_thread: &MainThread) -> bool {
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| main_thread.is_current())
+                .join()
+                .expect("the probe did not panic")
+        })
+    }
+
+    #[gpui::test]
+    fn a_queue_started_on_the_foreground_reports_it_as_current(cx: &mut TestAppContext) {
+        let main_thread = cx.update(MainThread::start);
+        assert!(main_thread.is_current());
+        assert!(!is_current_elsewhere(&main_thread));
+
+        let from_a_foreground_task = Arc::new(AtomicBool::new(false));
+        let seen = from_a_foreground_task.clone();
+        let probe = main_thread.clone();
+        cx.update(|cx| {
+            cx.spawn(async move |_| seen.store(probe.is_current(), Ordering::SeqCst))
+                .detach();
+        });
+        cx.run_until_parked();
+        assert!(from_a_foreground_task.load(Ordering::SeqCst));
+    }
+
+    #[gpui::test]
+    fn ask_on_the_foreground_fails_at_once_instead_of_waiting_for_itself(cx: &mut TestAppContext) {
+        let main_thread = cx
+            .update(MainThread::start)
+            .with_timeout(Duration::from_millis(500));
+        assert_eq!(main_thread.ask(|_| ()), Err(BridgeError::OnMainThread));
+    }
+
+    #[gpui::test]
+    fn each_queue_knows_the_thread_it_was_created_on(_cx: &mut TestAppContext) {
+        let (here, _recorder_here) = MainThread::recording();
+        let (there, creator_sees_it) = std::thread::spawn(|| {
+            let (there, _recorder) = MainThread::recording();
+            let creator_sees_it = there.is_current();
+            (there, creator_sees_it)
+        })
+        .join()
+        .expect("the creator did not panic");
+
+        assert!(here.is_current());
+        assert!(!there.is_current());
+        assert!(creator_sees_it);
+        assert!(!is_current_elsewhere(&here));
+    }
+
     #[gpui::test]
     fn ask_on_the_main_thread_is_refused_without_queueing(cx: &mut TestAppContext) {
         let (main_thread, mut recorder) = MainThread::recording();
-        let main_thread = main_thread.claiming_the_main_thread();
         assert_eq!(main_thread.ask(|_| ()), Err(BridgeError::OnMainThread));
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
     }

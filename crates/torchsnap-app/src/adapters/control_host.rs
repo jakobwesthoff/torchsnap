@@ -616,8 +616,18 @@ mod tests {
         let rig = rig(cx);
         rig.control.main_thread.begin_closing();
 
-        let records = crate::test_support::log_capture::logged_during(|| {
-            assert!(rig.control.windows().is_empty());
+        // The test's own thread is the queue's foreground, which refuses to
+        // ask itself; the control server asks from another thread, and the
+        // capture follows it there because it is thread-local.
+        let records = std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    crate::test_support::log_capture::logged_during(|| {
+                        assert!(rig.control.windows().is_empty());
+                    })
+                })
+                .join()
+                .expect("the caller did not panic")
         });
 
         assert_eq!(records.len(), 1, "{records:?}");

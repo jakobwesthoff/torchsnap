@@ -121,21 +121,6 @@ impl PlatformError {
 
 pub type PlatformResult<T> = Result<T, PlatformError>;
 
-/// Whether the calling thread is the process's main thread, which is
-/// GPUI's foreground thread.
-pub fn is_main_thread() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        objc2::MainThreadMarker::new().is_some()
-    }
-    // TODO: a Linux implementation names the thread that runs the event
-    // loop; until then no thread counts as the main thread.
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
-
 // =========================================================
 // Send + Sync services
 // =========================================================

@@ -29,7 +29,7 @@ fn run_open(
     open: impl FnOnce(&str) -> anyhow::Result<()>,
 ) -> PlatformResult<()> {
     debug_assert!(
-        !crate::is_main_thread(),
+        !crate::macos::is_main_thread(),
         "{operation} blocks on open(1); call it off the main thread"
     );
     open(OPEN_PROGRAM).map_err(|source| PlatformError::failed(operation, source))

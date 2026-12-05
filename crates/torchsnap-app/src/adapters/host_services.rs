@@ -570,7 +570,7 @@ mod tests {
         let fake = Fake::new();
         fake.main_thread().install();
         let (main_thread, mut recorder) = MainThread::recording();
-        let (services, _events) = services(&fake, main_thread.claiming_the_main_thread());
+        let (services, _events) = services(&fake, main_thread);
         let presses = Arc::new(AtomicUsize::new(0));
 
         let refused = services.register_shortcuts(vec![registration(
@@ -593,7 +593,7 @@ mod tests {
             .insert("globalShortcut".into(), "HotKey already registered".into());
         fake.main_thread().install();
         let (main_thread, _recorder) = MainThread::recording();
-        let (services, _events) = services(&fake, main_thread.claiming_the_main_thread());
+        let (services, _events) = services(&fake, main_thread);
         let presses = Arc::new(AtomicUsize::new(0));
 
         let refused = services.register_shortcuts(vec![registration(

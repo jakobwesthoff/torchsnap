@@ -34,7 +34,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 
-use crate::{AppDiscovery, DiscoveredApp, PlatformError, PlatformResult, is_main_thread};
+use crate::macos::is_main_thread;
+use crate::{AppDiscovery, DiscoveredApp, PlatformError, PlatformResult};
 
 /// How long an `mdfind` run may take before it counts as failed.
 const MDFIND_TIME_LIMIT: Duration = Duration::from_secs(30);
