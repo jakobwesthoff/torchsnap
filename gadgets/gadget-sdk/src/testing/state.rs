@@ -112,6 +112,11 @@ pub(crate) struct Requests {
     pub held: HashMap<u64, Held>,
     /// The ids the test finished; they are no longer pending.
     pub answered: HashSet<u64>,
+    /// Who each request started for: the gadget scope or a session.
+    pub owners: HashMap<u64, crate::executor::Owner>,
+    /// The requests a stamped call started, which a stamp follows through
+    /// their answer. A sleep never carries one.
+    pub stamped: HashSet<u64>,
     /// The test's clock in milliseconds, which `elapse` advances.
     pub clock_ms: u64,
     /// When each sleep runs out on that clock.
@@ -156,6 +161,9 @@ pub(crate) struct State {
     pub notified: Vec<(Option<u64>, String)>,
     /// The id the last session `testing::open` opened got.
     pub next_session: u64,
+    /// The call the harness runs now was caused by a user event, so the
+    /// requests it starts carry the user's stamp.
+    pub call_stamped: bool,
     /// The names of the views the started gadget lists.
     pub views: Vec<String>,
     /// Whether a tree the host repairs passes the drivers.
@@ -192,6 +200,7 @@ impl Default for State {
             instance_publishes_from: 0,
             notified: Vec::new(),
             next_session: 0,
+            call_stamped: false,
             views: Vec::new(),
             allow_repairs: false,
             repairs: Vec::new(),

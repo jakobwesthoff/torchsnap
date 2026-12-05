@@ -58,6 +58,8 @@ mod manifest_tests;
 mod never_tests;
 mod session;
 #[cfg(test)]
+mod session_task_tests;
+#[cfg(test)]
 mod session_tests;
 mod state;
 #[cfg(test)]

@@ -336,19 +336,27 @@ fn an_unchanged_tree_is_sent_as_none_and_resend_sends_it_again() {
 }
 
 #[test]
-fn a_task_from_a_view_is_dropped_with_a_warning() {
+fn a_task_from_a_view_runs_in_the_session_that_started_it() {
     started();
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
     let answer = update_session::<Notes, ListView>(1, vec![action(&ListMsg::Spawn)], &state())
         .expect("open");
-    assert_eq!(answer.dropped_tasks, ["mine"]);
-    let warned = Fakes::current().take_logs().into_iter().any(|record| {
-        record
-            .message
-            .contains("Dropped the tasks [\"mine\"] of the view list")
-    });
-    assert!(warned);
-    assert!(testing::pending().is_empty());
+    assert!(answer.wake.is_empty(), "the task finished in the call");
+    assert!(
+        log().contains(&"update:Msg(Tick)".to_owned()),
+        "its message reached the view"
+    );
+}
+
+#[test]
+fn starting_again_forgets_the_sessions_of_the_old_gadget() {
+    started();
+    <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
+    assert_eq!(open_sessions(), 1);
+
+    crate::runtime::start::<Notes>().expect("starts again");
+
+    assert_eq!(open_sessions(), 0);
 }
 
 #[test]

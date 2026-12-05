@@ -16,6 +16,13 @@
 //! carries only the items the host asked for. The image bytes a tree
 //! names go out once per session, within the host's budget.
 //!
+//! The tasks a view's `Cmd` starts belong to its session. They are polled
+//! only in calls made for that session, after each event and once for a
+//! call without events, until none is ready or the round bound is reached;
+//! the message of a finished task reaches the view's `update` as
+//! `Event::Msg`. Closing the session drops them, which cancels what they
+//! wait on.
+//!
 //! The view gets the gadget value as its context. A call takes the value
 //! out of its cell once and lends it to the view, so a `to_gadget` the
 //! view returned runs `Gadget::update` after the view's own call, never
@@ -34,6 +41,7 @@ use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Prop, Value, View, ViewInfo};
 
+use crate::executor::Owner;
 use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
 use crate::{Gadget, GadgetEvent, data, effects, executor, runtime, tree};
@@ -224,8 +232,9 @@ pub(crate) struct Answer {
     /// that call polls the tasks it started and reports the gadget's
     /// subscriptions.
     pub(crate) wake_gadget: bool,
-    /// The keys of tasks the view asked for, which the SDK dropped.
-    pub(crate) dropped_tasks: Vec<String>,
+    /// Other sessions whose tasks this call woke, and the session itself
+    /// when its tasks are still ready after the call's rounds.
+    pub(crate) wake: Vec<u64>,
     /// Image bytes the host does not hold yet, by key.
     pub(crate) images: Vec<(String, Arc<[u8]>)>,
     /// The tree holds a long list built outside the view's window.
@@ -246,7 +255,7 @@ impl Answer {
                 .collect(),
             effects: effects::encode_effects(self.effects),
             subscriptions: self.subscriptions,
-            wake: Vec::new(),
+            wake: self.wake,
             wake_gadget: self.wake_gadget,
             props: Vec::new(),
         }
@@ -260,12 +269,11 @@ struct Split<M> {
     to_gadget: Vec<String>,
     /// The view's own messages for after the `to_gadget` ones, as JSON.
     replies: Vec<String>,
-    tasks: Vec<String>,
     _message: std::marker::PhantomData<fn() -> M>,
 }
 
 fn split<M>(cmd: Cmd<M>) -> Split<M> {
-    let (all, tasks) = cmd.into_parts();
+    let (all, _tasks) = cmd.into_parts();
     let mut effects = Vec::new();
     let mut to_gadget = Vec::new();
     let mut replies = Vec::new();
@@ -290,7 +298,6 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
         effects,
         to_gadget,
         replies,
-        tasks: tasks.into_iter().map(|task| task.key).collect(),
         _message: std::marker::PhantomData,
     }
 }
@@ -301,24 +308,18 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
 /// they are started here and polled in the gadget-scope call the answer
 /// asks for. Returns the replies the view asked for, as JSON, for its
 /// `update` once the gadget's ran.
-fn absorb<G: Gadget, M>(
+fn absorb<G: Gadget, M: 'static>(
     gadget: &mut G,
     view: &'static str,
-    cmd: Cmd<M>,
+    session: u64,
+    mut cmd: Cmd<M>,
     answer: &mut Answer,
 ) -> Vec<String> {
+    // The view's own tasks belong to its session: they start now, and the
+    // session's drive loop polls them.
+    executor::spawn_tasks::<M>(Owner::Session(session), cmd.take_tasks());
     let split = split(cmd);
     answer.effects.extend(split.effects);
-    if !split.tasks.is_empty() {
-        // TODO: run a view's own tasks; until sessions own requests, a
-        // view can only start work through `to_gadget`.
-        crate::warn!(
-            view = view;
-            "Dropped the tasks {:?} of the view {view}: a view cannot run tasks, start them in the gadget through to_gadget",
-            split.tasks
-        );
-        answer.dropped_tasks.extend(split.tasks);
-    }
     for json in split.to_gadget {
         let message = match data::decode::<G::Msg>(&json) {
             Ok(message) => message,
@@ -328,7 +329,7 @@ fn absorb<G: Gadget, M>(
             }
         };
         let mut cmd = gadget.update(GadgetEvent::Msg(message));
-        executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
+        executor::spawn_tasks::<G::Msg>(Owner::Gadget, cmd.take_tasks());
         answer.effects.extend(cmd.into_effects());
         answer.wake_gadget = true;
     }
@@ -338,13 +339,18 @@ fn absorb<G: Gadget, M>(
 /// Run `cmd` of the view `V` into `answer`, and deliver each reply it
 /// asked for to the view's `update` once the gadget's ran, with what that
 /// asks for in turn, up to [`MOST_REPLIES`].
-fn absorb_view<G, V>(gadget: &mut G, model: &mut V, cmd: Cmd<V::Msg>, answer: &mut Answer)
-where
+fn absorb_view<G, V>(
+    gadget: &mut G,
+    model: &mut V,
+    session: u64,
+    cmd: Cmd<V::Msg>,
+    answer: &mut Answer,
+) where
     G: Gadget,
     V: View<Context = G>,
 {
     let mut replies: std::collections::VecDeque<String> =
-        absorb(gadget, V::NAME, cmd, answer).into();
+        absorb(gadget, V::NAME, session, cmd, answer).into();
     let mut delivered = 0;
     while let Some(json) = replies.pop_front() {
         if delivered == MOST_REPLIES {
@@ -364,8 +370,43 @@ where
             }
         };
         let cmd = model.update(&*gadget, Event::Msg(reply));
-        replies.extend(absorb(gadget, V::NAME, cmd, answer));
+        replies.extend(absorb(gadget, V::NAME, session, cmd, answer));
     }
+}
+
+/// Run the tasks of session `id` that are ready, and feed the message of
+/// each finished one to the view's `update` as `Event::Msg`, with what that
+/// asks for in turn, until none is ready or the round bound is reached.
+/// Returns whether any message reached the view.
+fn drive_session<G, V>(gadget: &mut G, model: &mut V, id: u64, answer: &mut Answer) -> bool
+where
+    G: Gadget,
+    V: View<Context = G>,
+{
+    let mut reached = false;
+    executor::run(Owner::Session(id), |output| {
+        // A `Cmd::run` task ends without a message.
+        let Some(output) = output else { return };
+        let message = *output
+            .downcast::<V::Msg>()
+            .expect("the tasks of a view produce its message type");
+        reached = true;
+        let cmd = model.update(&*gadget, Event::Msg(message));
+        absorb_view(gadget, model, id, cmd, answer);
+    });
+    reached
+}
+
+/// Fill what the call tells the host about other tasks: the sessions it
+/// woke, itself when its own tasks are still ready, and the gadget scope.
+fn report_wakes(id: u64, answer: &mut Answer) {
+    let (mut sessions, gadget_woken) = executor::woken(Owner::Session(id));
+    if executor::has_ready(Owner::Session(id)) {
+        sessions.push(id);
+        sessions.sort_unstable();
+    }
+    answer.wake = sessions;
+    answer.wake_gadget |= gadget_woken;
 }
 
 /// What the host asked of one call besides its events.
@@ -637,7 +678,8 @@ where
         let query = request.query.clone();
         let (mut model, cmd) = V::open(&*gadget, request)?;
         let mut answer = Answer::default();
-        absorb_view(gadget, &mut model, cmd, &mut answer);
+        absorb_view(gadget, &mut model, id, cmd, &mut answer);
+        drive_session::<G, V>(gadget, &mut model, id, &mut answer);
         let mut session = Session {
             view: V::NAME,
             model: Box::new(()),
@@ -655,6 +697,7 @@ where
             ask,
             &mut answer,
         );
+        report_wakes(id, &mut answer);
         session.model = Box::new(model);
         SESSIONS.with(|sessions| {
             sessions.borrow_mut().insert(id, session);
@@ -766,17 +809,25 @@ where
         let mut answer = Answer::default();
         let mut query_changed = false;
         let mut reached_view = false;
+        let had_events = !events.is_empty();
         for wit_event in events {
             if let wit::Event::QueryChanged(query) = &wit_event {
                 session.query.clone_from(query);
                 query_changed = true;
             }
-            let Some(event) = event(&*model, wit_event) else {
-                continue;
-            };
-            reached_view = true;
-            let cmd = model.update(&*gadget, event);
-            absorb_view(gadget, model, cmd, &mut answer);
+            if let Some(event) = event(&*model, wit_event) {
+                reached_view = true;
+                let cmd = model.update(&*gadget, event);
+                absorb_view(gadget, model, id, cmd, &mut answer);
+            }
+            // A `completed` resumes its task here, and the task's message
+            // reaches the view before the next event does.
+            reached_view |= drive_session::<G, V>(gadget, model, id, &mut answer);
+        }
+        // A call without events is how tasks that were woken from outside
+        // get their turn.
+        if !had_events {
+            reached_view |= drive_session::<G, V>(gadget, model, id, &mut answer);
         }
         session.filter_memo.set_view_unchanged(!reached_view);
         let select = selected_by(&answer.effects);
@@ -789,6 +840,7 @@ where
             ask,
             &mut answer,
         );
+        report_wakes(id, &mut answer);
         answer
     })
     .map_err(|why| why.to_string());
@@ -803,6 +855,9 @@ where
     G: Gadget,
     V: View<Context = G>,
 {
+    // The session's tasks go first, and with them what they wait on: the
+    // author's `close` finds none of them running.
+    executor::drop_owner(Owner::Session(id));
     let Some(session) = SESSIONS.with(|sessions| sessions.borrow_mut().remove(&id)) else {
         return;
     };

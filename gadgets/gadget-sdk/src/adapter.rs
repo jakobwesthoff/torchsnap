@@ -45,8 +45,11 @@ pub fn search<G: Gadget>(
     // so does a task still ready after the round bound: the answer tells
     // the host to call it.
     let driven = runtime::drive::<G>();
-    // Effects that wait for the next `update` need a call to leave in.
-    let calls_again = driven.more || !driven.effects.is_empty();
+    // Effects that wait for the next `update` need a call to leave in, and so
+    // do the sessions whose tasks a task of the search woke.
+    let calls_again = driven.more
+        || !driven.effects.is_empty()
+        || !executor::woken(executor::Owner::Gadget).0.is_empty();
     runtime::hold(driven.effects);
     // A task the search started may have changed the gadget's value.
     runtime::end_of_call::<G>();
@@ -152,7 +155,7 @@ pub fn gadget_events_update<G: Gadget>(
     Ok(wit_events::GadgetUpdate {
         effects: effects::encode_effects(effects),
         subscriptions,
-        wake: Vec::new(),
+        wake: executor::woken(executor::Owner::Gadget).0,
         wake_gadget: more,
         props: Vec::new(),
     })

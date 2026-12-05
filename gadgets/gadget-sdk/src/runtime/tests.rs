@@ -449,6 +449,39 @@ fn stop_runs_the_gadgets_stop_once_and_empties_the_cell() {
     assert_eq!(stops(), 1, "a second stop finds nothing");
 }
 
+/// A task of session 4 that waits on a sleep, which has started by the time
+/// this returns. Returns the sleep's request id.
+fn session_task_waiting_on_a_sleep() -> u64 {
+    use crate::executor::{Owner, run, spawn};
+    spawn(Owner::Session(4), "waits".to_owned(), async {
+        let _ = crate::time::sleep(std::time::Duration::from_secs(60)).await;
+        None
+    });
+    run(Owner::Session(4), |_| {});
+    let started = Fakes::current().started_requests();
+    started.last().expect("the task started its sleep").0
+}
+
+#[test]
+fn stop_drops_the_tasks_of_every_owner() {
+    start_counter();
+    let id = session_task_waiting_on_a_sleep();
+
+    stop();
+
+    assert_eq!(Fakes::current().cancelled_requests(), [id]);
+}
+
+#[test]
+fn starting_again_drops_the_tasks_of_every_owner() {
+    start_counter();
+    let id = session_task_waiting_on_a_sleep();
+
+    start::<Counter>().expect("starts again");
+
+    assert_eq!(Fakes::current().cancelled_requests(), [id]);
+}
+
 #[test]
 fn starting_a_started_gadget_stops_the_old_one_and_warns() {
     start_counter();

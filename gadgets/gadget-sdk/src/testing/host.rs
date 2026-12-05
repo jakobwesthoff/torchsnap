@@ -343,9 +343,16 @@ pub mod requests {
 
     /// Mint an id for `request` and remember it.
     fn start(request: StartedRequest) -> RequestId {
+        // The tasks of one owner start the requests it owns, in a call made
+        // for that owner.
+        let owner = crate::executor::current_owner().unwrap_or(crate::executor::Owner::Gadget);
         state::with(|s| {
             s.requests.next_id += 1;
             let id = s.requests.next_id;
+            s.requests.owners.insert(id, owner);
+            if s.call_stamped && !matches!(request, StartedRequest::Sleep(_)) {
+                s.requests.stamped.insert(id);
+            }
             s.requests.started.push((id, request));
             id
         })

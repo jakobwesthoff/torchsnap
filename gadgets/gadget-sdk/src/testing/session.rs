@@ -12,6 +12,7 @@
 //! does not hold, with the reason.
 
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use serde_json::Value as Json;
 use torchsnap_gadget_ui::ui::{
@@ -20,13 +21,20 @@ use torchsnap_gadget_ui::ui::{
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
+use super::Fakes;
 use super::driver::{
-    TestGadget, check_repairs, drive_until_idle, fail_on_drops, fail_on_unknown_views,
+    MOST_WAKES, PendingRequest, RequestKind, RequestPick, TestGadget, check_repairs, deliver_as,
+    drive_until_idle, earliest_sleep_due_by, fail_on_drops, fail_on_unknown_views, pending_of,
+    pick_pending_of,
 };
 use super::state;
 use crate::Gadget;
+use crate::executor;
 use crate::runtime::{self, Entry};
 use crate::torchsnap::gadget::ui_types as wit;
+use crate::torchsnap::host::command_types::{CommandError, CommandResult};
+use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 use crate::views::{self, Answer};
 
 /// What caused a view call, which decides the effects the host honours.
@@ -42,6 +50,10 @@ enum Cause {
     Select,
     /// A timer, a `notify` or a setting change: no user event.
     Background,
+    /// The answer to a request that a user event started, within the
+    /// stamp's life: the call has no user event of its own, but it carries
+    /// the stamp the request inherited.
+    Inherited,
 }
 
 impl Cause {
@@ -52,6 +64,7 @@ impl Cause {
             Cause::Action => "user action",
             Cause::Select => "selection change",
             Cause::Background => "timer, notify or setting change",
+            Cause::Inherited => "answer to a request a user event started",
         }
     }
 }
@@ -68,7 +81,7 @@ fn honoured(cause: Cause, effect: &Effect) -> bool {
     }
     match cause {
         Cause::Open | Cause::Query | Cause::Action => true,
-        Cause::Select => !matches!(effect, Effect::OpenSettings),
+        Cause::Select | Cause::Inherited => !matches!(effect, Effect::OpenSettings),
         Cause::Background => matches!(effect, Effect::ShowMessage(_) | Effect::Close),
     }
 }
@@ -110,7 +123,7 @@ where
         s.next_session += 1;
         s.next_session
     });
-    let answer = views::open::<V::Context, V>(id, request, None)?;
+    let answer = stamped_call(true, || views::open::<V::Context, V>(id, request, None))?;
     let mut session = TestSession {
         id,
         tree: placeholder(),
@@ -121,7 +134,12 @@ where
         view: PhantomData,
     };
     let opened_without_tree = answer.tree.is_none();
-    session.opened = session.check(Cause::Open, answer).into_effects();
+    let (opened, woke_itself) = session.check(Cause::Open, answer);
+    session.opened = opened.into_effects();
+    if woke_itself {
+        // The tasks the open started need more rounds than a call runs.
+        let _ = session.call_with(Cause::Background, Vec::new());
+    }
     assert!(
         !opened_without_tree,
         "the view {} opened without a tree",
@@ -210,6 +228,95 @@ where
     /// near the edge of what it holds.
     pub fn scroll_to(&mut self, start: u32, count: u32) -> Cmd<V::Msg> {
         self.window = (start, count);
+        self.call_with(Cause::Background, Vec::new())
+    }
+
+    /// The requests the view's tasks started that nothing answered or
+    /// cancelled, oldest first.
+    pub fn pending(&self) -> Vec<PendingRequest> {
+        pending_of(Some(self.id))
+    }
+
+    /// The host answers the HTTP request `pick` names among the session's.
+    pub fn answer_http(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<HttpResponse, HttpError>,
+    ) -> Cmd<V::Msg> {
+        let id = pick_pending_of(Some(self.id), RequestKind::Http, &pick);
+        Fakes::current().finish_http(id, outcome);
+        self.answered(id)
+    }
+
+    /// The host answers the command request `pick` names among the session's.
+    pub fn answer_command(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<CommandResult, CommandError>,
+    ) -> Cmd<V::Msg> {
+        let id = pick_pending_of(Some(self.id), RequestKind::Command, &pick);
+        Fakes::current().finish_command(id, outcome);
+        self.answered(id)
+    }
+
+    /// The host answers the website-metadata request `pick` names among
+    /// the session's.
+    pub fn answer_metadata(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<LookupResult, WebsiteMetadataError>,
+    ) -> Cmd<V::Msg> {
+        let id = pick_pending_of(Some(self.id), RequestKind::Metadata, &pick);
+        Fakes::current().finish_metadata(id, outcome);
+        self.answered(id)
+    }
+
+    /// Tells the view of a finished request, with the stamp the request
+    /// inherited, if it did.
+    fn answered(&mut self, id: u64) -> Cmd<V::Msg> {
+        let inherited = state::with(|s| s.requests.stamped.contains(&id));
+        let cause = if inherited {
+            Cause::Inherited
+        } else {
+            Cause::Background
+        };
+        self.call(cause, wit::Event::Completed(id))
+    }
+
+    /// Let `duration` pass on the test's clock: every sleep of the view or
+    /// of the gadget scope that runs out within it finishes, earliest
+    /// first, and its task runs. Sleeps are judged as the host judges them:
+    /// they carry no stamp.
+    pub fn elapse(&mut self, duration: Duration) -> Cmd<V::Msg> {
+        let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
+        let target = state::with(|s| s.requests.clock_ms.saturating_add(advanced));
+        let mut effects = Vec::new();
+        while let Some((due, id)) = earliest_sleep_due_by(target, Some(self.id)) {
+            state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
+            Fakes::current().finish_sleep(id);
+            let session_owned = state::with(|s| {
+                matches!(
+                    s.requests.owners.get(&id),
+                    Some(executor::Owner::Session(_))
+                )
+            });
+            effects.push(if session_owned {
+                self.call(Cause::Background, wit::Event::Completed(id))
+            } else {
+                Cmd::from_effects(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
+            });
+        }
+        state::with(|s| s.requests.clock_ms = target);
+        Cmd::batch(effects)
+    }
+
+    /// The call the host makes for a session whose tasks another owner
+    /// woke: one without events. Nothing happens when no task of the
+    /// session is ready.
+    pub fn run_woken(&mut self) -> Cmd<V::Msg> {
+        if !executor::has_ready(executor::Owner::Session(self.id)) {
+            return Cmd::none();
+        }
         self.call_with(Cause::Background, Vec::new())
     }
 
@@ -334,7 +441,27 @@ where
         self.call_with(cause, vec![event])
     }
 
+    /// One call of the session and every call the host would make because
+    /// of its answer: while the view's own tasks are still ready, a call
+    /// without events follows, which has no stamp.
     fn call_with(&mut self, cause: Cause, events: Vec<wit::Event>) -> Cmd<V::Msg> {
+        let mut effects = Vec::new();
+        let (mut cause, mut events) = (cause, events);
+        for _ in 0..MOST_WAKES {
+            let (cmd, woke_itself) = self.call_once(cause, events);
+            effects.push(cmd);
+            if !woke_itself {
+                return Cmd::batch(effects);
+            }
+            (cause, events) = (Cause::Background, Vec::new());
+        }
+        panic!(
+            "the view {} keeps waking itself: its tasks were still ready after {MOST_WAKES} calls",
+            V::NAME
+        )
+    }
+
+    fn call_once(&mut self, cause: Cause, events: Vec<wit::Event>) -> (Cmd<V::Msg>, bool) {
         let state = wit::HostState {
             resend: false,
             collection: Some(wit::CollectionState {
@@ -345,15 +472,20 @@ where
             }),
             props: Vec::new(),
         };
-        let answer = views::update::<V::Context, V>(self.id, events, &state)
-            .unwrap_or_else(|why| panic!("the call did not reach the view: {why}"));
+        let stamped = !matches!(cause, Cause::Background);
+        let answer = stamped_call(stamped, || {
+            views::update::<V::Context, V>(self.id, events, &state)
+        })
+        .unwrap_or_else(|why| panic!("the call did not reach the view: {why}"));
         self.check(cause, answer)
     }
 
     /// What the host checks of an answer, and the effects it acts on. A
     /// `to_gadget` asks for a gadget-scope call next, which runs the tasks
     /// it started; their effects follow.
-    fn check(&mut self, cause: Cause, answer: Answer) -> Cmd<V::Msg> {
+    /// Returns the effects the host acts on and whether the call asks to
+    /// be called again for its own tasks.
+    fn check(&mut self, cause: Cause, answer: Answer) -> (Cmd<V::Msg>, bool) {
         self.images = answer
             .images
             .iter()
@@ -364,13 +496,6 @@ where
             "the view {} built a long list outside its view, so it never gets the launcher's \
              window: turn the list into a node inside view()",
             V::NAME
-        );
-        assert!(
-            answer.dropped_tasks.is_empty(),
-            "the view {} asked for the tasks {:?}, which a view cannot run: start them in the \
-             gadget through to_gadget",
-            V::NAME,
-            answer.dropped_tasks
         );
         if let Some(wire) = &answer.tree {
             match ui::validate_view(wire, &Caps::HOST) {
@@ -419,6 +544,15 @@ where
             effects.extend(driven.effects);
         }
         fail_on_unknown_views(&effects);
-        Cmd::from_effects(effects)
+        let woke_itself = answer.wake.contains(&self.id);
+        (Cmd::from_effects(effects), woke_itself)
     }
+}
+
+/// Runs `call` with the requests it starts carrying a user's stamp or not.
+fn stamped_call<R>(stamped: bool, call: impl FnOnce() -> R) -> R {
+    state::with(|s| s.call_stamped = stamped);
+    let result = call();
+    state::with(|s| s.call_stamped = false);
+    result
 }

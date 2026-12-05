@@ -39,10 +39,12 @@ pub type RequestId = u64;
 
 /// Who a task belongs to. A task is polled only inside a guest call made
 /// for its owner, which is how the host knows whose request a `start-*`
-/// import is. Sessions of views join the gadget here in a later step.
+/// import is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Owner {
     Gadget,
+    /// The session of a view, by the id the host minted.
+    Session(u64),
 }
 
 /// What a finished task hands back: its message for `update`, or nothing
@@ -148,23 +150,23 @@ fn remove_key(executor: &mut Executor, owner: Owner, key: &str) -> Vec<Task> {
         .collect()
 }
 
-/// Start and cancel what a command asked for, for `Owner::Gadget`.
+/// Start and cancel what a command asked for, for `owner`.
 ///
 /// A `Cmd::task` future that finishes hands its message back boxed, and
 /// the drive loop of the runtime downcasts it to the gadget's message
 /// type. A `Cmd::run` future ends in a warn record when it failed.
-pub(crate) fn spawn_tasks<M: 'static>(tasks: Vec<TaskSpec<M>>) {
+pub(crate) fn spawn_tasks<M: 'static>(owner: Owner, tasks: Vec<TaskSpec<M>>) {
     for task in tasks {
         let key = task.key;
         match task.work {
             TaskWork::Message(work) => {
-                spawn(Owner::Gadget, key, async move {
+                spawn(owner, key, async move {
                     Some(Box::new(work.await) as Box<dyn Any>)
                 });
             }
             TaskWork::Run(work) => {
                 let task_key = key.clone();
-                spawn(Owner::Gadget, key, async move {
+                spawn(owner, key, async move {
                     if let Err(error) = work.await {
                         crate::warn!(
                             task = task_key.as_str();
@@ -174,7 +176,7 @@ pub(crate) fn spawn_tasks<M: 'static>(tasks: Vec<TaskSpec<M>>) {
                     None
                 });
             }
-            TaskWork::Cancel => cancel_key(Owner::Gadget, &key),
+            TaskWork::Cancel => cancel_key(owner, &key),
             // A case the model crate adds later has no meaning here.
             _ => {}
         }
@@ -184,6 +186,13 @@ pub(crate) fn spawn_tasks<M: 'static>(tasks: Vec<TaskSpec<M>>) {
 /// Drop every task of `owner`, and with them what they waited on.
 pub(crate) fn drop_owner(owner: Owner) {
     READY.with(|ready| ready.borrow_mut().remove(&owner));
+    drop_tasks_of(owner);
+    // A dropped task can wake a task it shared a future with, which may
+    // be one of its own owner's.
+    READY.with(|ready| ready.borrow_mut().remove(&owner));
+}
+
+fn drop_tasks_of(owner: Owner) {
     let gone: Vec<Task> = EXECUTOR.with(|executor| {
         let mut executor = executor.borrow_mut();
         let ids: Vec<TaskId> = executor
@@ -199,11 +208,60 @@ pub(crate) fn drop_owner(owner: Owner) {
     drop(gone);
 }
 
+/// Drop the tasks of every owner: the gadget stops, or a new one starts in
+/// its place.
+pub(crate) fn drop_all_owners() {
+    READY.with(|ready| ready.borrow_mut().clear());
+    let gone: Vec<Task> = EXECUTOR.with(|executor| {
+        executor
+            .borrow_mut()
+            .tasks
+            .drain()
+            .map(|(_, task)| task)
+            .collect()
+    });
+    drop(gone);
+    // What the dropped tasks woke belonged to tasks that are gone as well.
+    READY.with(|ready| ready.borrow_mut().clear());
+}
+
+/// Whether tasks of `owner` are ready to be polled.
+pub(crate) fn has_ready(owner: Owner) -> bool {
+    READY.with(|ready| {
+        ready
+            .borrow()
+            .get(&owner)
+            .is_some_and(|queue| !queue.is_empty())
+    })
+}
+
+/// Owners other than `current` whose tasks are ready: the sessions in id
+/// order, for the `wake` of a result, and whether the gadget scope is among
+/// them, for its `wake-gadget`. A task stays ready until its own owner's
+/// call polls it, so an owner is named in every result until then.
+pub(crate) fn woken(current: Owner) -> (Vec<u64>, bool) {
+    READY.with(|ready| {
+        let mut sessions = Vec::new();
+        let mut gadget = false;
+        for (owner, queue) in ready.borrow().iter() {
+            if *owner == current || queue.is_empty() {
+                continue;
+            }
+            match owner {
+                Owner::Session(session) => sessions.push(*session),
+                Owner::Gadget => gadget = true,
+            }
+        }
+        sessions.sort_unstable();
+        (sessions, gadget)
+    })
+}
+
 /// Forget everything: tasks, parked requests and wake-ups. A test starts
 /// from nothing with it.
 #[cfg(feature = "testing")]
 pub(crate) fn reset() {
-    drop_owner(Owner::Gadget);
+    drop_all_owners();
     let requests = EXECUTOR.with(|executor| std::mem::take(&mut executor.borrow_mut().requests));
     drop(requests);
 }
@@ -267,6 +325,35 @@ pub(crate) fn run(current: Owner, mut finished: impl FnMut(TaskOutput)) -> bool 
     })
 }
 
+#[cfg(feature = "testing")]
+thread_local! {
+    static POLLING: std::cell::Cell<Option<Owner>> = const { std::cell::Cell::new(None) };
+}
+
+/// The owner whose task is being polled, which the fakes of the host's
+/// `requests` import record as the owner of a start.
+#[cfg(feature = "testing")]
+pub(crate) fn current_owner() -> Option<Owner> {
+    POLLING.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "testing")]
+struct Polling(Option<Owner>);
+
+#[cfg(feature = "testing")]
+impl Polling {
+    fn enter(owner: Owner) -> Self {
+        Self(POLLING.with(|polling| polling.replace(Some(owner))))
+    }
+}
+
+#[cfg(feature = "testing")]
+impl Drop for Polling {
+    fn drop(&mut self) {
+        POLLING.with(|polling| polling.set(self.0));
+    }
+}
+
 fn poll_task(current: Owner, id: TaskId, finished: &mut impl FnMut(TaskOutput)) {
     let taken = EXECUTOR.with(|executor| {
         let mut executor = executor.borrow_mut();
@@ -279,7 +366,12 @@ fn poll_task(current: Owner, id: TaskId, finished: &mut impl FnMut(TaskOutput)) 
         owner: current,
         task: id,
     }));
-    match future.as_mut().poll(&mut Context::from_waker(&waker)) {
+    let polled = {
+        #[cfg(feature = "testing")]
+        let _polling = Polling::enter(current);
+        future.as_mut().poll(&mut Context::from_waker(&waker))
+    };
+    match polled {
         Poll::Ready(output) => {
             // The task may have replaced or cancelled itself while it ran;
             // `remove` finds nothing then, and the output still counts.
@@ -585,6 +677,155 @@ mod tests {
         assert!(more);
         drop_owner(Owner::Gadget);
         assert!(!run(Owner::Gadget, |_| {}));
+    }
+
+    fn waiting_task(owner: Owner, key: &str, id: RequestId) {
+        spawn(owner, key.to_owned(), async move {
+            let _ = Request::<Result<HttpResponse, HttpError>>::started(id).await;
+            None
+        });
+    }
+
+    #[test]
+    fn woken_names_the_other_owners_with_ready_tasks_and_never_the_current_one() {
+        testing::fakes();
+        waiting_task(Owner::Session(2), "a", start());
+        waiting_task(Owner::Session(1), "b", start());
+        waiting_task(Owner::Gadget, "c", start());
+
+        assert_eq!(woken(Owner::Session(3)), (vec![1, 2], true));
+        assert_eq!(woken(Owner::Gadget), (vec![1, 2], false));
+        assert_eq!(woken(Owner::Session(1)), (vec![2], true));
+
+        run(Owner::Session(1), |_| {});
+        assert_eq!(
+            woken(Owner::Gadget),
+            (vec![2], false),
+            "its queue is empty now"
+        );
+        drop_all_owners();
+    }
+
+    #[test]
+    fn a_task_is_ready_while_its_queue_holds_it_and_not_after_the_owner_ran() {
+        testing::fakes();
+        waiting_task(Owner::Session(1), "a", start());
+        assert!(has_ready(Owner::Session(1)));
+        assert!(!has_ready(Owner::Session(2)));
+        assert!(!has_ready(Owner::Gadget));
+
+        run(Owner::Session(1), |_| {});
+
+        assert!(!has_ready(Owner::Session(1)));
+        drop_all_owners();
+    }
+
+    #[test]
+    fn the_same_key_in_two_sessions_is_two_tasks() {
+        testing::fakes();
+        let (first, second) = (start(), start());
+        waiting_task(Owner::Session(1), "fetch", first);
+        waiting_task(Owner::Session(2), "fetch", second);
+        run(Owner::Session(1), |_| {});
+        run(Owner::Session(2), |_| {});
+
+        let third = start();
+        waiting_task(Owner::Session(1), "fetch", third);
+
+        assert_eq!(
+            Fakes::current().cancelled_requests(),
+            [first],
+            "a replace in session 1 cancels only session 1's request"
+        );
+        drop_all_owners();
+    }
+
+    #[test]
+    fn dropping_a_session_cancels_only_its_requests() {
+        testing::fakes();
+        let (mine, theirs, gadgets) = (start(), start(), start());
+        waiting_task(Owner::Session(1), "a", mine);
+        waiting_task(Owner::Session(2), "a", theirs);
+        waiting_task(Owner::Gadget, "a", gadgets);
+        for owner in [Owner::Session(1), Owner::Session(2), Owner::Gadget] {
+            run(owner, |_| {});
+        }
+
+        drop_owner(Owner::Session(1));
+
+        assert_eq!(Fakes::current().cancelled_requests(), [mine]);
+        drop_all_owners();
+    }
+
+    #[test]
+    fn dropping_every_owner_cancels_what_all_of_them_wait_on() {
+        testing::fakes();
+        let (a, b, c) = (start(), start(), start());
+        waiting_task(Owner::Session(1), "a", a);
+        waiting_task(Owner::Session(2), "a", b);
+        waiting_task(Owner::Gadget, "a", c);
+        for owner in [Owner::Session(1), Owner::Session(2), Owner::Gadget] {
+            run(owner, |_| {});
+        }
+
+        drop_all_owners();
+
+        let mut cancelled = Fakes::current().cancelled_requests();
+        cancelled.sort_unstable();
+        assert_eq!(cancelled, [a, b, c]);
+        assert!(!has_ready(Owner::Gadget) && !has_ready(Owner::Session(1)));
+    }
+
+    #[test]
+    fn a_task_woken_from_another_owner_waits_for_its_own_call() {
+        testing::fakes();
+        let ran = Rc::new(Cell::new(false));
+        let gate = Rc::new(Cell::new(None::<Waker>));
+        let (flag, parked) = (Rc::clone(&ran), Rc::clone(&gate));
+        spawn(Owner::Session(1), "waits".to_owned(), async move {
+            std::future::poll_fn(|cx| {
+                if flag.get() {
+                    return Poll::Ready(());
+                }
+                parked.set(Some(cx.waker().clone()));
+                Poll::Pending
+            })
+            .await;
+            None
+        });
+        run(Owner::Session(1), |_| {});
+        let waker = gate.take().expect("the task parked its waker");
+        ran.set(true);
+
+        // A task of the gadget scope wakes it.
+        spawn(Owner::Gadget, "wakes".to_owned(), async move {
+            waker.wake();
+            None
+        });
+        run(Owner::Gadget, |_| {});
+
+        assert_eq!(woken(Owner::Gadget), (vec![1], false));
+        let mut finished = 0;
+        run(Owner::Session(1), |_| finished += 1);
+        assert_eq!(finished, 1, "it ran in a call for its own owner");
+        drop_all_owners();
+    }
+
+    #[test]
+    fn current_owner_is_the_owner_whose_tasks_run_and_none_outside() {
+        testing::fakes();
+        let seen = Rc::new(Cell::new(None));
+        let sink = Rc::clone(&seen);
+        spawn(Owner::Session(5), "look".to_owned(), async move {
+            sink.set(Some(current_owner()));
+            None
+        });
+        assert_eq!(current_owner(), None);
+
+        run(Owner::Session(5), |_| {});
+
+        assert_eq!(seen.take(), Some(Some(Owner::Session(5))));
+        assert_eq!(current_owner(), None);
     }
 
     #[test]

@@ -326,10 +326,10 @@ fn a_user_action_may_open_settings() {
 }
 
 #[test]
-#[should_panic(expected = "asked for the tasks [\"mine\"], which a view cannot run")]
-fn a_task_from_a_view_fails_the_test() {
+fn a_task_from_a_view_runs_and_its_message_reaches_the_view() {
     let mut checklist = session("");
-    let _ = checklist.send(ChecklistMsg::Spawn);
+    let cmd = checklist.send(ChecklistMsg::Spawn);
+    assert_eq!(cmd.effects(), []);
 }
 
 #[test]

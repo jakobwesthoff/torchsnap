@@ -309,7 +309,7 @@ fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
 
 /// How many calls the host would make for one wake before a test calls the
 /// gadget a runaway.
-const MOST_WAKES: usize = 100;
+pub(super) const MOST_WAKES: usize = 100;
 
 /// Run what is ready, and again while the gadget asks to be called again
 /// (its tasks are still ready after one call's round bound), as the host
@@ -363,6 +363,8 @@ pub struct PendingRequest {
     pub kind: RequestKind,
     /// The URL, the binary, the domain, or the time of a sleep.
     pub target: String,
+    /// The session whose task started it, `None` for the gadget scope.
+    pub session: Option<u64>,
 }
 
 impl fmt::Display for PendingRequest {
@@ -371,14 +373,32 @@ impl fmt::Display for PendingRequest {
     }
 }
 
-/// The requests the gadget waits on, oldest first.
+/// The requests the gadget scope waits on, oldest first. The requests of a
+/// view's session are listed by the session.
 pub fn pending() -> Vec<PendingRequest> {
+    pending_of(None)
+}
+
+/// The requests of `session`, or of the gadget scope for `None`, that
+/// nothing answered or cancelled, oldest first.
+pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
+    let wanted = match session {
+        Some(session) => crate::executor::Owner::Session(session),
+        None => crate::executor::Owner::Gadget,
+    };
     state::with(|s| {
         s.requests
             .started
             .iter()
             .filter(|(id, _)| {
-                !s.requests.answered.contains(id) && !s.requests.cancelled.contains(id)
+                !s.requests.answered.contains(id)
+                    && !s.requests.cancelled.contains(id)
+                    && s.requests
+                        .owners
+                        .get(id)
+                        .copied()
+                        .unwrap_or(crate::executor::Owner::Gadget)
+                        == wanted
             })
             .map(|(id, request)| {
                 let (kind, target) = match request {
@@ -393,6 +413,7 @@ pub fn pending() -> Vec<PendingRequest> {
                     id: *id,
                     kind,
                     target,
+                    session,
                 }
             })
             .collect()
@@ -423,7 +444,16 @@ impl RequestPick for &str {
 
 /// The pending request `pick` names, or a failed test that lists them.
 fn pick_pending(kind: RequestKind, pick: &dyn RequestPick) -> u64 {
-    let all = pending();
+    pick_pending_of(None, kind, pick)
+}
+
+/// [`pick_pending`] among the requests of `session`.
+pub(super) fn pick_pending_of(
+    session: Option<u64>,
+    kind: RequestKind,
+    pick: &dyn RequestPick,
+) -> u64 {
+    let all = pending_of(session);
     let of_kind: Vec<PendingRequest> = all
         .iter()
         .filter(|request| request.kind == kind)
@@ -457,7 +487,7 @@ fn deliver<G: Gadget>(id: u64) -> Cmd<G::Msg> {
 }
 
 /// [`deliver`], judging the messages as `entry`.
-fn deliver_as<G: Gadget>(id: u64, entry: Entry) -> Cmd<G::Msg> {
+pub(super) fn deliver_as<G: Gadget>(id: u64, entry: Entry) -> Cmd<G::Msg> {
     executor::deliver(id);
     drive::<G>(entry)
 }
@@ -503,7 +533,7 @@ pub fn elapse<G: Gadget>(_gadget: &mut TestGadget<G>, duration: Duration) -> Cmd
     let mut effects = Vec::new();
     // Time moves from sleep to sleep, so a sleep that a woken task starts
     // runs out within the duration when it fits, as it does in the host.
-    while let Some((due, id)) = earliest_sleep_due_by(target) {
+    while let Some((due, id)) = earliest_sleep_due_by(target, None) {
         state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
         Fakes::current().finish_sleep(id);
         effects.push(deliver_as::<G>(id, Entry::Unstamped));
@@ -512,10 +542,14 @@ pub fn elapse<G: Gadget>(_gadget: &mut TestGadget<G>, duration: Duration) -> Cmd
     Cmd::batch(effects)
 }
 
-/// The pending sleep that runs out first, when that is at or before
-/// `target` on the test's clock.
-fn earliest_sleep_due_by(target: u64) -> Option<(u64, u64)> {
-    pending()
+/// The pending sleep of the gadget scope or of `session` that runs out
+/// first, when that is at or before `target` on the test's clock.
+pub(super) fn earliest_sleep_due_by(target: u64, session: Option<u64>) -> Option<(u64, u64)> {
+    let mut sleeps = pending_of(None);
+    if session.is_some() {
+        sleeps.extend(pending_of(session));
+    }
+    sleeps
         .into_iter()
         .filter(|request| request.kind == RequestKind::Sleep)
         .filter_map(|request| {

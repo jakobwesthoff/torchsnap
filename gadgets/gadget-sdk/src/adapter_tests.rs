@@ -152,6 +152,7 @@ impl Gadget for Probe {
             GadgetEvent::Msg(Msg::Replace) => Cmd::task("again", async {
                 // The task replaces itself while it runs.
                 crate::executor::spawn_tasks::<Msg>(
+                    crate::executor::Owner::Gadget,
                     Cmd::task("again", async { Msg::Tock }).into_parts().1,
                 );
                 Msg::Fetched(1)

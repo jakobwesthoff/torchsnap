@@ -320,7 +320,8 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
             gadget = type_name;
             "A gadget is already started ({type_name}); stopping it before the new one starts"
         );
-        executor::drop_owner(Owner::Gadget);
+        executor::drop_all_owners();
+        crate::views::forget_sessions();
         (held.stop)(held.value);
     }
     let (value, mut cmd) = G::start(StartContext::new())?;
@@ -328,7 +329,7 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
     // catalog yet.
     catalog::forget_published();
     catalog::mark_dirty();
-    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
+    executor::spawn_tasks::<G::Msg>(Owner::Gadget, cmd.take_tasks());
     let done = gate(Entry::Start, cmd);
     hold(done.value.into_effects());
     CELL.with(|cell| {
@@ -350,7 +351,7 @@ pub fn stop() {
         warn_unavailable("stop", &Unavailable::Busy);
         return;
     }
-    executor::drop_owner(Owner::Gadget);
+    executor::drop_all_owners();
     HELD.with(|held| held.borrow_mut().clear());
     catalog::forget_published();
     // The host ends every session of a gadget it disables.
@@ -368,7 +369,7 @@ pub fn dispatch<G: Gadget>(
     event: GadgetEvent<G::Msg>,
 ) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
     let mut done = dispatch_untasked::<G>(entry, event)?;
-    executor::spawn_tasks::<G::Msg>(done.value.take_tasks());
+    executor::spawn_tasks::<G::Msg>(Owner::Gadget, done.value.take_tasks());
     Ok(done)
 }
 
@@ -452,7 +453,7 @@ pub fn search<G: Gadget>(
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("search", why))?;
     let (response, mut cmd) = lease.gadget().search(query, matched_prefix);
     drop(lease);
-    executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
+    executor::spawn_tasks::<G::Msg>(Owner::Gadget, cmd.take_tasks());
     let dropped = gate(Entry::Search, cmd).dropped;
     Ok(Done {
         value: response,
