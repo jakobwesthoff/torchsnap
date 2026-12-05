@@ -30,13 +30,13 @@
 // reactively via `on_setting_changed`.
 // =========================================================
 
-use std::cell::Cell;
 use std::sync::LazyLock;
 
 use evalexpr::{Node, Operator, Value, build_operator_tree};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
 
@@ -59,69 +59,18 @@ const MATH_PREFIX_FUNCTIONS: &[&str] = &[
 ];
 
 // =========================================================
-// Reactive setting cache
-//
-// `wasm32-wasip2` is single-threaded, so cell-based interior
-// mutability is sufficient — there is no second thread that
-// could observe a torn write. The `enable` lifecycle method
-// seeds these from the host's settings store; the
-// `on_setting_changed` lifecycle method refreshes them when
-// the user toggles a setting.
+// The gadget
 // =========================================================
 
-thread_local! {
-    static HEURISTIC_ENABLED: Cell<bool> = const { Cell::new(true) };
-    static HISTORY_ENABLED: Cell<bool> = const { Cell::new(true) };
-    static RETENTION_DAYS: Cell<u32> = const { Cell::new(30) };
+/// The settings the calculator reads on every call, kept in step with
+/// the host's store by `GadgetEvent::Setting`.
+struct CalculatorPlugin {
+    heuristic_enabled: bool,
+    history_enabled: bool,
+    retention_days: u32,
 }
 
-// =========================================================
-// Gadget trait wiring
-// =========================================================
-
-struct CalculatorPlugin;
-define_legacy_gadget!(CalculatorPlugin);
-
-impl Lifecycle for CalculatorPlugin {
-    fn enable() -> Result<(), String> {
-        // Seed the in-memory cache from the settings store
-        // (or from the manifest defaults if the store has no
-        // user values yet). On_setting_changed below
-        // refreshes these reactively when the user toggles
-        // a control in the settings panel.
-        HEURISTIC_ENABLED.with(|c| c.set(settings::get_or("heuristicEnabled", true)));
-        HISTORY_ENABLED.with(|c| c.set(settings::get_or("historyEnabled", true)));
-        RETENTION_DAYS.with(|c| c.set(settings::get_or::<u32>("retentionDays", 30)));
-
-        info!("Calculator enabled");
-        Ok(())
-    }
-
-    fn disable() {
-        info!("Calculator disabled");
-    }
-
-    fn on_setting_changed(key: String, value: String) {
-        match key.as_str() {
-            "heuristicEnabled" => {
-                if let Ok(v) = serde_json::from_str::<bool>(&value) {
-                    HEURISTIC_ENABLED.with(|c| c.set(v));
-                }
-            }
-            "historyEnabled" => {
-                if let Ok(v) = serde_json::from_str::<bool>(&value) {
-                    HISTORY_ENABLED.with(|c| c.set(v));
-                }
-            }
-            "retentionDays" => {
-                if let Ok(v) = serde_json::from_str::<u32>(&value) {
-                    RETENTION_DAYS.with(|c| c.set(v));
-                }
-            }
-            _ => {}
-        }
-    }
-}
+define_gadget!(CalculatorPlugin);
 
 /// What a history row's actions do: copy its stored result and
 /// record it in the history again, like the views' `copy`
@@ -145,31 +94,114 @@ fn history_row(id: String, expression: String, result: String) -> ui::Item<Comma
         .copy(copy())
 }
 
-// Calculator is purely query-driven: `entries()` keeps the
-// trait's empty default, which keeps it out of the always-on
-// result list.
-impl Search for CalculatorPlugin {
-    type Command = Command;
+impl Gadget for CalculatorPlugin {
+    type Msg = Command;
+    const PREFIXES: &'static [&'static str] = &["="];
 
-    fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
-        match matched_prefix.as_deref() {
-            Some("=") => prefix_mode_search(&query),
-            None => heuristic_mode_search(&query),
-            _ => SearchResponse::nothing(),
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        // Seed the value from the settings store (or from the
+        // manifest defaults if the store has no user values yet).
+        // `GadgetEvent::Setting` refreshes the fields when the user
+        // toggles a control in the settings panel.
+        let calculator = CalculatorPlugin {
+            heuristic_enabled: settings::get_or("heuristicEnabled", true),
+            history_enabled: settings::get_or("historyEnabled", true),
+            retention_days: settings::get_or::<u32>("retentionDays", 30),
+        };
+        info!("Calculator enabled");
+        Ok((calculator, Cmd::none()))
+    }
+
+    fn stop(self) {
+        info!("Calculator disabled");
+    }
+
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            // History rows store no result type; they render and are
+            // recorded as numbers.
+            GadgetEvent::Msg(Command::Copy { expression, result }) => {
+                let payload = CopyPayload {
+                    expression,
+                    result,
+                    result_type: "number".to_string(),
+                };
+                match copy_method(self.history_enabled, payload) {
+                    Ok(_) => Cmd::dismiss(),
+                    Err(failure) => Cmd::show_message(failure),
+                }
+            }
+            GadgetEvent::Setting { key, value } => {
+                self.apply_setting(&key, value);
+                Cmd::none()
+            }
+            // Scheduled work cannot ask the launcher for anything, so a
+            // failure belongs in the console.
+            GadgetEvent::Scheduled(task_id) => {
+                let outcome = match task_id.as_str() {
+                    "retention-cleanup" => cleanup_expired_history(self.retention_days),
+                    other => Err(format!("unknown task: {other}")),
+                };
+                if let Err(failure) = outcome {
+                    error!("{failure}");
+                }
+                Cmd::none()
+            }
+            _ => Cmd::none(),
         }
     }
 
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        match command {
-            // History rows store no result type; they render and
-            // are recorded as numbers.
-            Command::Copy { expression, result } => copy_method(CopyPayload {
-                expression,
-                result,
-                result_type: "number".to_string(),
-            })?,
+    // Calculator is purely query-driven: it keeps no catalog
+    // entries, so it stays out of the always-on result list.
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        let response = match matched_prefix {
+            Some("=") => prefix_mode_search(self.history_enabled, query),
+            None => heuristic_mode_search(self.heuristic_enabled, query),
+            _ => SearchResponse::nothing(),
         };
-        Ok(Cmd::dismiss())
+        (response, Cmd::none())
+    }
+
+    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
+        let reply = match messaging::decode_request::<Request>(method, payload)? {
+            Request::Copy(payload) => copy_method(self.history_enabled, payload)?,
+            Request::SettingsStats => {
+                history_entry_count().map(|count| settings_stats_reply(count).into())?
+            }
+            Request::SettingsClearHistory => {
+                clear_history().map(|()| ActionReply::done().into())?
+            }
+        };
+        messaging::to_response(&reply)
+    }
+}
+
+impl CalculatorPlugin {
+    /// Take over a changed setting. A value of the wrong type, or a key
+    /// the calculator has no field for, changes nothing.
+    fn apply_setting(&mut self, key: &str, value: serde_json::Value) {
+        match key {
+            "heuristicEnabled" => {
+                if let Ok(enabled) = serde_json::from_value(value) {
+                    self.heuristic_enabled = enabled;
+                }
+            }
+            "historyEnabled" => {
+                if let Ok(enabled) = serde_json::from_value(value) {
+                    self.history_enabled = enabled;
+                }
+            }
+            "retentionDays" => {
+                if let Ok(days) = serde_json::from_value(value) {
+                    self.retention_days = days;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -179,8 +211,8 @@ impl Search for CalculatorPlugin {
 
 /// Prefix-mode search (`=` typed). Answers the history rows that
 /// match the typed expression, or no rows when history is disabled.
-fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
-    if !HISTORY_ENABLED.with(Cell::get) {
+fn prefix_mode_search(history_enabled: bool, query: &str) -> SearchResponse<Command> {
+    if !history_enabled {
         return SearchResponse::results(vec![]);
     }
     let db = sql_storage::connection();
@@ -190,8 +222,8 @@ fn prefix_mode_search(query: &str) -> SearchResponse<Command> {
 /// Heuristic-mode search (no prefix). Math-looking queries are
 /// detected and evaluated, but the launcher has no row to show the
 /// result in, so the gadget takes no part in the query either way.
-fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
-    if !HEURISTIC_ENABLED.with(Cell::get) {
+fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> {
+    if !enabled {
         return SearchResponse::nothing();
     }
 
@@ -223,20 +255,6 @@ enum Request {
     SettingsClearHistory,
 }
 
-impl Messaging for CalculatorPlugin {
-    type Request = Request;
-
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
-        match request {
-            Request::Copy(payload) => copy_method(payload),
-            Request::SettingsStats => {
-                history_entry_count().map(|count| settings_stats_reply(count).into())
-            }
-            Request::SettingsClearHistory => clear_history().map(|()| ActionReply::done().into()),
-        }
-    }
-}
-
 /// Payload of `copy`. Field names are the JSON keys of the message.
 #[derive(Debug, Deserialize, PartialEq)]
 struct CopyPayload {
@@ -256,14 +274,14 @@ fn result_kind(result_type: &str) -> &'static str {
     }
 }
 
-fn copy_method(req: CopyPayload) -> Result<serde_json::Value, String> {
+fn copy_method(history_enabled: bool, req: CopyPayload) -> Result<serde_json::Value, String> {
     clipboard::write_text(&req.result).map_err(|e| format!("copy to clipboard: {e}"))?;
 
     // The copy has already happened, so a failing history write
     // is logged instead of reported: the view would otherwise
     // keep the launcher open although the result is on the
     // clipboard.
-    let saved = HISTORY_ENABLED.with(Cell::get)
+    let saved = history_enabled
         && {
             let db = sql_storage::connection();
             let entry = EvalResult {
@@ -309,20 +327,11 @@ fn clear_history() -> Result<(), String> {
 // Scheduled tasks (retention cleanup)
 // =========================================================
 
-impl TasksGuest for CalculatorPlugin {
-    fn run_task(task_id: String) -> Result<(), String> {
-        match task_id.as_str() {
-            "retention-cleanup" => cleanup_expired_history(),
-            other => Err(format!("unknown task: {other}")),
-        }
-    }
-}
-
 /// Delete history rows older than the configured retention
 /// period. Called by the host's scheduler at the cadence
 /// declared in `manifest.toml`'s `[[tasks]]` block.
-fn cleanup_expired_history() -> Result<(), String> {
-    let days = RETENTION_DAYS.with(Cell::get).max(1);
+fn cleanup_expired_history(retention_days: u32) -> Result<(), String> {
+    let days = retention_days.max(1);
     let db = sql_storage::connection();
     db.execute(
         "DELETE FROM calc_history \
@@ -707,6 +716,223 @@ mod tests {
         assert_eq!(actions.secondary, None);
     }
 
+    // ----- the gadget against the fakes ----------------------
+
+    use torchsnap_gadget_sdk::logging::Level;
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+
+    fn started() -> testing::TestGadget<CalculatorPlugin> {
+        testing::start::<CalculatorPlugin>().expect("the calculator starts")
+    }
+
+    fn history_titles(gadget: &testing::TestGadget<CalculatorPlugin>, filter: &str) -> Vec<String> {
+        let (response, _) = testing::search_with_prefix(gadget, "=", filter);
+        response
+            .rows()
+            .iter()
+            .map(|row| row.item.title_text().to_owned())
+            .collect()
+    }
+
+    fn copy(expression: &str, result: &str) -> GadgetEvent<Command> {
+        GadgetEvent::Msg(Command::Copy {
+            expression: expression.into(),
+            result: result.into(),
+        })
+    }
+
+    fn errors() -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| record.level as u8 == Level::Error as u8)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    fn settings_of(gadget: &mut testing::TestGadget<CalculatorPlugin>) -> (bool, bool, u32) {
+        testing::with_gadget(gadget, |calculator| {
+            (
+                calculator.heuristic_enabled,
+                calculator.history_enabled,
+                calculator.retention_days,
+            )
+        })
+    }
+
+    #[test]
+    fn start_reads_the_settings_the_host_holds() {
+        assert_eq!(settings_of(&mut started()), (true, true, 30));
+        let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+            fakes.set_setting("historyEnabled", "false");
+            fakes.set_setting("retentionDays", "7");
+        })
+        .expect("starts");
+        assert_eq!(settings_of(&mut gadget), (true, false, 7));
+    }
+
+    #[test]
+    fn a_changed_setting_reaches_the_value() {
+        let mut gadget = started();
+        for (key, value) in [
+            ("heuristicEnabled", serde_json::json!(false)),
+            ("historyEnabled", serde_json::json!(false)),
+            ("retentionDays", serde_json::json!(90)),
+        ] {
+            let cmd = testing::update(
+                &mut gadget,
+                GadgetEvent::Setting {
+                    key: key.into(),
+                    value,
+                },
+            );
+            assert!(cmd.effects().is_empty());
+        }
+        assert_eq!(settings_of(&mut gadget), (false, false, 90));
+    }
+
+    #[test]
+    fn a_setting_of_the_wrong_type_or_an_unknown_key_changes_nothing() {
+        let mut gadget = started();
+        for (key, value) in [
+            ("historyEnabled", serde_json::json!("yes")),
+            ("retentionDays", serde_json::json!(-3)),
+            ("somethingElse", serde_json::json!(true)),
+        ] {
+            let _ = testing::update(
+                &mut gadget,
+                GadgetEvent::Setting {
+                    key: key.into(),
+                    value,
+                },
+            );
+        }
+        assert_eq!(settings_of(&mut gadget), (true, true, 30));
+    }
+
+    #[test]
+    fn a_prefix_other_than_equals_takes_no_part() {
+        let gadget = started();
+        assert!(
+            testing::search_with_prefix(&gadget, "?", "6*7")
+                .0
+                .is_nothing()
+        );
+    }
+
+    #[test]
+    fn without_a_prefix_the_calculator_takes_no_part_whatever_the_query() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "6*7").0.is_nothing());
+        assert!(testing::search(&gadget, "hello").0.is_nothing());
+    }
+
+    #[test]
+    fn copying_a_history_row_writes_the_clipboard_records_it_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(&mut gadget, copy("2+2", "4"));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("4"));
+        assert_eq!(history_titles(&gadget, ""), ["2+2"]);
+        assert_eq!(history_titles(&gadget, "2+"), ["2+2"]);
+        assert!(history_titles(&gadget, "9").is_empty());
+    }
+
+    #[test]
+    fn with_history_off_a_copy_is_not_recorded_and_the_prefix_answers_no_rows() {
+        let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+            fakes.set_setting("historyEnabled", "false");
+        })
+        .expect("starts");
+        let _ = testing::update(&mut gadget, copy("2+2", "4"));
+        assert_eq!(testing::clipboard_text().as_deref(), Some("4"));
+        let (response, _) = testing::search_with_prefix(&gadget, "=", "");
+        assert!(!response.is_nothing(), "the prefix claims the query");
+        assert!(response.rows().is_empty());
+    }
+
+    #[test]
+    fn a_failing_clipboard_shows_the_error_and_records_nothing() {
+        let mut gadget = started();
+        Fakes::current().fail_clipboard(true);
+        let cmd = testing::update(&mut gadget, copy("2+2", "4"));
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.starts_with("copy to clipboard: "), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert!(errors().is_empty());
+        assert!(history_titles(&gadget, "").is_empty());
+    }
+
+    #[test]
+    fn the_copy_message_of_the_former_views_still_answers() {
+        let mut gadget = started();
+        let reply = testing::message(
+            &mut gadget,
+            "copy",
+            r#"{"expression":"6*7","result":"42","resultType":"number"}"#,
+        )
+        .expect("copies");
+        assert_eq!(reply, r#"{"copied":true,"saved":true}"#);
+        assert_eq!(history_titles(&gadget, ""), ["6*7"]);
+    }
+
+    #[test]
+    fn the_settings_page_asks_for_statistics_and_clears_the_history() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, copy("2+2", "4"));
+        let stats = testing::message(&mut gadget, "settings_stats", "{}").expect("stats");
+        assert_eq!(
+            stats,
+            r#"{"rows":[{"label":"History entries","value":"1"}]}"#
+        );
+        testing::message(&mut gadget, "settings_clear_history", "{}").expect("clears");
+        assert!(history_titles(&gadget, "").is_empty());
+    }
+
+    #[test]
+    fn the_retention_task_deletes_only_the_rows_older_than_the_setting() {
+        let mut gadget = started();
+        let db = sql_storage::connection();
+        db.execute(
+            "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+             VALUES ('old', 'old', '1', 'number', '2000-01-01T00:00:00.000Z', 'h1')",
+            &[],
+        )
+        .expect("inserts the old row");
+        let _ = testing::update(&mut gadget, copy("fresh", "2"));
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Scheduled("retention-cleanup".into()),
+        );
+        assert!(cmd.effects().is_empty());
+        assert_eq!(history_titles(&gadget, ""), ["fresh"]);
+    }
+
+    #[test]
+    fn a_retention_task_that_cannot_run_reports_an_error() {
+        let mut gadget = started();
+        sql_storage::connection()
+            .execute("DROP TABLE calc_history", &[])
+            .expect("drops");
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::Scheduled("retention-cleanup".into()),
+        );
+        let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("nightly".into()));
+        let reported = errors();
+        assert!(
+            reported.iter().any(|m| m.contains("delete expired")),
+            "{reported:?}"
+        );
+        assert!(
+            reported.iter().any(|m| m.contains("unknown task: nightly")),
+            "{reported:?}"
+        );
+    }
+
     #[test]
     fn history_rows_show_the_expression_over_its_result() {
         let row = history_row("7".into(), "6*7".into(), "42".into());
@@ -714,18 +940,6 @@ mod tests {
         assert_eq!(row.title_text(), "6*7");
         assert_eq!(row.subtitle_text(), Some("42"));
         assert_eq!(row.icon_ref(), Some(&Icon::HeroIcon("clock".into())));
-    }
-
-    #[test]
-    fn a_prefix_other_than_equals_takes_no_part() {
-        let response = <CalculatorPlugin as Search>::search("6*7".into(), Some("?".into()));
-        assert!(response.results.is_none());
-    }
-
-    #[test]
-    fn without_a_prefix_the_calculator_takes_no_part() {
-        let response = <CalculatorPlugin as Search>::search("6*7".into(), None);
-        assert!(response.results.is_none());
     }
 
     #[test]

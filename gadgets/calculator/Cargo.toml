@@ -18,5 +18,8 @@ regex = "1.11"
 blake3 = "1.8"
 ulid = "3.0"
 
+[dev-dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+
 [lib]
 crate-type = ["cdylib"]
