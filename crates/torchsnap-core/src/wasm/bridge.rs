@@ -26,8 +26,9 @@ use cron::Schedule;
 use tokio::task::JoinHandle;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction};
-use crate::gadgets::{ErasedSearch, Gadget};
+use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
+use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::logging::channel::{LogContext, LogSender};
 use super::logging::{LogItem, LogItemKind, LogLevel, LogSource};
@@ -579,7 +580,25 @@ impl Gadget for WasmGadgetBridge {
                 settings = settings.ensure(key, json_value);
             }
         }
+        for shortcut in self.shortcuts() {
+            settings = settings.ensure(&shortcut.settings_key, shortcut.default_shortcut);
+        }
         settings
+    }
+
+    /// The manifest's `[shortcuts]`. The combo is stored under
+    /// `shortcut.<id>`, the key a settings page's shortcut item names.
+    fn shortcuts(&self) -> Vec<GadgetShortcut> {
+        self.manifest
+            .shortcuts
+            .iter()
+            .map(|(id, def)| GadgetShortcut {
+                id: id.clone(),
+                label: def.label.clone(),
+                default_shortcut: def.default.clone(),
+                settings_key: format!("{SHORTCUT_KEY_PREFIX}{id}"),
+            })
+            .collect()
     }
 
     fn enable(&self) -> anyhow::Result<()> {
@@ -962,6 +981,101 @@ mod tests {
         )
         .expect("bridge construction");
         assert_eq!(Gadget::settings_page(&bridge), manifest.settings_page);
+    }
+
+    /// A bridge over the minimal fixture's component whose manifest has
+    /// `extra_toml` appended, for manifest sections the fixture itself
+    /// does not declare.
+    fn bridge_with_manifest_extra(
+        extra_toml: &str,
+        app_data_dir: &std::path::Path,
+    ) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest =
+            crate::wasm::manifest::Manifest::parse(&format!("{fixture_manifest}\n{extra_toml}"))
+                .expect("extended manifest parses");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction")
+    }
+
+    const TWO_SHORTCUTS: &str = "[shortcuts]\n\
+        open-history = { label = \"Open History\", default = \"CmdOrCtrl+Shift+H\" }\n\
+        quick-add = { label = \"Quick Add\", default = \"Alt+Q\" }\n";
+
+    #[test]
+    fn shortcuts_come_from_the_manifest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let mut shortcuts = Gadget::shortcuts(&bridge);
+        shortcuts.sort_by(|a, b| a.id.cmp(&b.id));
+        let summary: Vec<_> = shortcuts
+            .iter()
+            .map(|s| (&*s.id, &*s.label, &*s.default_shortcut, &*s.settings_key))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "open-history",
+                    "Open History",
+                    "CmdOrCtrl+Shift+H",
+                    "shortcut.open-history"
+                ),
+                ("quick-add", "Quick Add", "Alt+Q", "shortcut.quick-add"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_shortcuts_declares_none() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+        assert!(Gadget::shortcuts(&bridge).is_empty());
+    }
+
+    #[test]
+    fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let store: Arc<dyn crate::settings::SettingsStore> = Arc::new(
+            crate::settings::FileSettingsStore::open(tmp.path().join("settings.json"))
+                .expect("opens settings"),
+        );
+        let prefix = "gadgets.minimal-gadget.";
+        let init = SettingsInit::from_store(&store, prefix);
+        Gadget::initialize_settings(&bridge, init).apply(&store, prefix);
+
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.open-history"),
+            Some(serde_json::json!("CmdOrCtrl+Shift+H"))
+        );
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.quick-add"),
+            Some(serde_json::json!("Alt+Q"))
+        );
+    }
+
+    #[test]
+    fn a_shortcut_press_is_accepted_without_effect() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+        assert!(matches!(
+            Gadget::handle_shortcut(&bridge, "open-history"),
+            Ok(PostAction::Nothing)
+        ));
     }
 
     #[test]

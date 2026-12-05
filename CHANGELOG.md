@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A WASM gadget's `[shortcuts]` manifest section registers its global
+  shortcuts. The manifest was parsed but the host never registered it.
+  Pressing such a shortcut does nothing yet, as a gadget has no way to
+  receive the press.
+
 ### Changed
 
 - The calculator uses evalexpr 11.3.1, the last MIT-licensed release,
