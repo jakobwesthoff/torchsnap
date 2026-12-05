@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Run a command while holding an exclusive lock on a file; a second run
+# waits for the first.
+#
+# The lock is `flock(2)`, which the kernel releases when the last process
+# holding the open file ends. A lock whose owner was killed is therefore
+# free at once, and no waiter ever has to decide that an owner is dead,
+# which two waiters cannot do atomically. The command inherits the lock
+# file descriptor, so the lock outlives the wrapper for as long as the
+# command or a process it started runs. A process that leaks from the
+# command holds the lock until it ends.
+#
+# The file holds the pid of the wrapper that has the lock, for the
+# message of a waiting run. It is not truncated by a waiter.
+#
+# SIGINT, SIGTERM and SIGHUP go on to the command. The exit status is
+# the command's, or 128 plus the signal that ended it. A run that gives
+# up waiting exits 1, a wrong call exits 2.
+#
+# Usage:
+#   tools/with-lock [--timeout SECONDS] <lockfile> -- <command> [args...]
+#
+
+import argparse
+import fcntl
+import os
+import signal
+import subprocess
+import sys
+
+FORWARDED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def holder_of(fd):
+    """The pid in the lock file as text, or "unknown" before the holder wrote it."""
+    text = os.pread(fd, 32, 0).decode(errors="replace").strip()
+    return text or "unknown"
+
+
+def acquire(fd, timeout):
+    """Take the lock, waiting up to `timeout` seconds (forever when None).
+
+    Returns False when the time ran out.
+    """
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        pass
+
+    print(f"waiting for the lock held by process {holder_of(fd)}", file=sys.stderr, flush=True)
+
+    # Python retries an interrupted flock unless the signal handler
+    # raises, so the timer's handler does.
+    def give_up(signum, frame):
+        raise TimeoutError
+
+    previous = signal.signal(signal.SIGALRM, give_up)
+    if timeout is not None:
+        signal.setitimer(signal.ITIMER_REAL, timeout)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return True
+    except TimeoutError:
+        return False
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(usage="with-lock [--timeout SECONDS] LOCKFILE -- COMMAND [ARGS...]")
+    parser.add_argument("--timeout", type=float, default=None)
+    parser.add_argument("lockfile")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        parser.error("no command given")
+
+    # Opened without O_TRUNC: a waiter must not wipe the holder's pid.
+    fd = os.open(args.lockfile, os.O_RDWR | os.O_CREAT, 0o666)
+    if not acquire(fd, args.timeout):
+        print(f"gave up waiting for the lock held by process {holder_of(fd)}", file=sys.stderr)
+        return 1
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f"{os.getpid()}\n".encode(), 0)
+
+    child = subprocess.Popen(command, pass_fds=(fd,))
+    for number in FORWARDED:
+        signal.signal(number, lambda signum, frame: child.send_signal(signum))
+    status = child.wait()
+    return 128 - status if status < 0 else status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -376,8 +376,11 @@ the built binary on a throw-away profile (see
 [Test instances](control-api.md#test-instances)). The binary is built with
 `window-screenshot`, so `window.screenshot` works. The tests start real
 GPUI processes and open a launcher panel and status items on the screen,
-so the recipe holds the lock directory `/tmp/torchsnap-test-control.lock`
-and a second run waits for the first (up to 900 seconds). The tests carry
+so the recipe runs under `tools/with-lock`, which holds a lock on
+`/tmp/torchsnap-test-control.flock`, and a second run waits for the first
+(up to 900 seconds). The kernel frees the lock when the run ends or is
+killed, so there is no stale lock to clean up. The test processes inherit
+the lock, so a process that outlives the run keeps it until it ends. The tests carry
 `#[ignore]`, so `cargo test --workspace` does not run them.
 
 To drive a running build by hand, start it with

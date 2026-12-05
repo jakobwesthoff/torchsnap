@@ -85,32 +85,11 @@ test-visual-update:
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,
 # so `window.screenshot` works. It starts real GPUI processes and the tests
-# open a launcher panel on screen, so one machine runs one at a time: the
-# lock is a directory under /tmp, and a lock whose owner is gone is
-# replaced. Parallel worktrees wait for each other instead of colliding on
-# the menu bar and the screen.
+# open a launcher panel on screen, so one machine runs one at a time:
+# `tools/with-lock` holds a lock on a file in /tmp, which the kernel frees
+# when the run ends or is killed. Parallel worktrees wait for each other
+# instead of colliding on the menu bar and the screen.
 
 # Run the control-channel integration test against the built binary
 test-control:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    lock=/tmp/torchsnap-test-control.lock
-    waited=0
-    until mkdir "$lock" 2>/dev/null; do
-        owner=$(cat "$lock/pid" 2>/dev/null || true)
-        if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then
-            echo "removing the lock of the dead process $owner" >&2
-            rm -rf "$lock"
-            continue
-        fi
-        if [ "$waited" -ge 900 ]; then
-            echo "gave up waiting for the lock held by process ${owner:-unknown}" >&2
-            exit 1
-        fi
-        echo "waiting for test-control to finish in process ${owner:-unknown}" >&2
-        sleep 5
-        waited=$((waited + 5))
-    done
-    trap 'rm -rf "$lock"' EXIT
-    echo "$$" > "$lock/pid"
-    cargo test --package torchsnap-app --features window-screenshot --test control -- --ignored --test-threads=1
+    tools/with-lock --timeout 900 /tmp/torchsnap-test-control.flock -- cargo test --package torchsnap-app --features window-screenshot --test control -- --ignored --test-threads=1
