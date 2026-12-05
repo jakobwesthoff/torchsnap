@@ -14,8 +14,8 @@ use std::sync::Arc;
 use torchsnap_gadget_ui::model;
 
 use gpui::{
-    App, AppContext as _, Context, HeadlessAppContext, IntoElement as _, ParentElement as _,
-    Render, Styled as _, Window, WindowAppearance, WindowHandle, px, size,
+    App, AppContext as _, Context, HeadlessAppContext, ParentElement as _, Render, Styled as _,
+    Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::{Rgba, RgbaImage};
 use torchsnap_gadget_ui::model::ValidView;
