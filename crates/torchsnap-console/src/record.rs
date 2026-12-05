@@ -5,11 +5,12 @@
 //! The record the console shows: one thing that happened, readable
 //! without any other record (ADR 0084).
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime};
 
 use super::detail::{Detail, MAX_DETAILS};
 use super::file_fields::field_cap;
+use super::needle::Needle;
 
 /// A per-process operation number, never reused and never reset.
 pub type OpId = u64;
@@ -89,20 +90,28 @@ impl fmt::Display for Value {
             Value::Int(n) => write!(f, "{n}"),
             Value::Float(x) => write!(f, "{x}"),
             Value::Flag(b) => write!(f, "{b}"),
-            Value::Duration(d) => f.write_str(&format_duration(*d)),
+            Value::Duration(d) => write_duration(f, *d),
         }
     }
 }
 
 /// `850 us`, `12.4 ms`, `3.21 s`: three significant figures at most.
 pub fn format_duration(duration: Duration) -> String {
+    let mut text = String::new();
+    write_duration(&mut text, duration).expect("writing to a String cannot fail");
+    text
+}
+
+/// [`format_duration`] into a writer, for the filter, which formats one
+/// value per field of every record.
+fn write_duration(out: &mut impl fmt::Write, duration: Duration) -> fmt::Result {
     let micros = duration.as_micros();
     if micros < 1_000 {
-        format!("{micros} us")
+        write!(out, "{micros} us")
     } else if micros < 1_000_000 {
-        format!("{:.1} ms", micros as f64 / 1_000.0)
+        write!(out, "{:.1} ms", micros as f64 / 1_000.0)
     } else {
-        format!("{:.2} s", micros as f64 / 1_000_000.0)
+        write!(out, "{:.2} s", micros as f64 / 1_000_000.0)
     }
 }
 
@@ -301,26 +310,35 @@ impl Record {
             + fields
             + details
     }
-
-    /// The text a filter searches: message, target, gadget and the
-    /// fields as `key=value`, lower-cased.
-    pub fn haystack(&self) -> String {
-        let mut text = String::with_capacity(self.payload_bytes() + 16 * self.fields.len());
-        text.push_str(&self.message);
-        text.push(' ');
-        text.push_str(&self.target);
-        if let Some(gadget) = &self.gadget {
-            text.push(' ');
-            text.push_str(gadget);
-        }
-        for (key, value) in &self.fields {
-            text.push(' ');
-            text.push_str(key);
-            text.push('=');
-            text.push_str(&value.to_string());
-        }
-        text.to_lowercase()
+    /// Whether the console's text filter shows this record: the needle
+    /// occurs in the message, target, gadget id, a field key or a field
+    /// value, or runs across the `=` between a key and its value. A
+    /// needle does not run across any other two parts.
+    ///
+    /// `scratch` is the buffer for the values that are not text. The
+    /// caller reuses one for every record of a pass.
+    pub fn matches(&self, needle: &Needle, scratch: &mut String) -> bool {
+        needle.found_in(&self.message)
+            || needle.found_in(&self.target)
+            || self.gadget.as_deref().is_some_and(|id| needle.found_in(id))
+            || self
+                .fields
+                .iter()
+                .any(|(key, value)| field_matches(needle, key, value, scratch))
     }
+}
+
+fn field_matches(needle: &Needle, key: &str, value: &Value, scratch: &mut String) -> bool {
+    let value = match value {
+        // Searched as it is, not as the row quotes it.
+        Value::Text(text) => text.as_str(),
+        other => {
+            scratch.clear();
+            write!(scratch, "{other}").expect("writing to a String cannot fail");
+            scratch.as_str()
+        }
+    };
+    needle.found_in(key) || needle.found_in(value) || needle.spans(key, value)
 }
 
 /// What one field counts against the buffer's byte bound: its key and,

@@ -215,6 +215,41 @@ fn the_text_filter_matches_message_target_gadget_and_fields_case_insensitively()
 }
 
 #[test]
+fn the_text_filter_counts_and_lists_the_same_rows_and_clears_with_empty_text() {
+    let mut view = View::new();
+    view.apply(batch(
+        vec![
+            record(Level::Info, None, "alpha"),
+            record(Level::Info, None, "ALPHA beta"),
+            record(Level::Info, None, "gamma"),
+        ],
+        0,
+    ));
+    view.set_text("Alpha");
+    assert_eq!(view.text(), "alpha");
+    assert_eq!(messages(&view), ["alpha", "ALPHA beta"]);
+    assert_eq!(view.shown_count(), 2);
+    view.set_text("");
+    assert_eq!(view.text(), "");
+    assert_eq!(view.shown_count(), 3);
+}
+
+#[test]
+fn rows_that_arrive_while_a_text_is_set_are_filtered_by_it() {
+    let mut view = View::new();
+    view.set_text("keep");
+    let applied = view.apply(batch(
+        vec![
+            record(Level::Info, None, "keep this"),
+            record(Level::Info, None, "drop this"),
+        ],
+        0,
+    ));
+    assert_eq!(applied.added.len(), 1);
+    assert_eq!(messages(&view), ["keep this"]);
+}
+
+#[test]
 fn the_operation_filter_shows_only_that_operations_records_even_without_its_own() {
     let mut view = View::new();
     let mut inside = Record::new(Level::Info, Origin::Guest, "gadget.log", "inside");

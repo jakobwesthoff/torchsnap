@@ -13,6 +13,7 @@ use std::sync::Arc;
 use chrono::TimeZone;
 
 use super::collector::{Batch, MAX_RECORDS};
+use super::needle::Needle;
 use super::record::{Level, OpId, Origin, Record, format_duration};
 
 /// Rows the view keeps. The oldest go first. It is the number of records
@@ -71,8 +72,7 @@ pub struct View {
     /// is shown.
     hidden_sources: BTreeSet<Source>,
     source_counts: BTreeMap<Source, usize>,
-    /// Lower-cased.
-    text: String,
+    needle: Option<Needle>,
     op: Option<OpId>,
     missed: u64,
 }
@@ -94,7 +94,7 @@ impl View {
             levels_shown,
             hidden_sources: BTreeSet::new(),
             source_counts: BTreeMap::new(),
-            text: String::new(),
+            needle: None,
             op: None,
             missed: 0,
         }
@@ -108,6 +108,7 @@ impl View {
     /// so a list that mirrors it need not filter every row again.
     pub fn apply(&mut self, batch: Batch) -> Applied {
         let mut applied = Applied::default();
+        let mut scratch = String::new();
         if batch.missed > 0 {
             self.missed += batch.missed;
             let gap = Row::Gap {
@@ -120,7 +121,7 @@ impl View {
             self.level_counts[record.level.index()] += 1;
             *self.source_counts.entry(Source::of(&record)).or_default() += 1;
             let row = Row::Record(record);
-            if self.row_passes(&row) {
+            if self.row_passes(&row, &mut scratch) {
                 applied.added.push(row.clone());
             }
             self.rows.push_back(row);
@@ -129,7 +130,7 @@ impl View {
             let Some(evicted) = self.rows.pop_front() else {
                 break;
             };
-            if self.row_passes(&evicted) {
+            if self.row_passes(&evicted, &mut scratch) {
                 applied.removed_front += 1;
             }
             if let Row::Record(record) = &evicted {
@@ -139,9 +140,9 @@ impl View {
         applied
     }
 
-    fn row_passes(&self, row: &Row) -> bool {
+    fn row_passes(&self, row: &Row, scratch: &mut String) -> bool {
         match row {
-            Row::Record(record) => self.passes(record),
+            Row::Record(record) => self.passes(record, scratch),
             Row::Gap { .. } => true,
         }
     }
@@ -216,14 +217,15 @@ impl View {
 
     // ---- text and operation ---------------------------------------
 
+    /// The filter text in lower case, empty when there is none.
     pub fn text(&self) -> &str {
-        &self.text
+        self.needle.as_ref().map_or("", Needle::as_str)
     }
 
     /// Case-insensitive substring over message, target, gadget id and
-    /// the fields as `key=value`.
+    /// the fields as `key=value`, as [`Record::matches`] defines it.
     pub fn set_text(&mut self, text: &str) {
-        self.text = text.to_lowercase();
+        self.needle = Needle::new(text);
     }
 
     pub fn operation(&self) -> Option<OpId> {
@@ -256,27 +258,34 @@ impl View {
 
     // ---- reading ------------------------------------------------
 
-    fn passes(&self, record: &Record) -> bool {
+    /// `scratch` is the buffer [`Record::matches`] takes, so that one
+    /// pass over the rows formats its non-text values into one allocation.
+    fn passes(&self, record: &Record, scratch: &mut String) -> bool {
         self.levels_shown[record.level.index()]
             && !self.hidden_sources.contains(&Source::of(record))
             && self.op.is_none_or(|op| record.op == Some(op))
-            && (self.text.is_empty() || record.haystack().contains(&self.text))
+            && self
+                .needle
+                .as_ref()
+                .is_none_or(|needle| record.matches(needle, scratch))
     }
 
     /// The rows to draw, in the order they were written. Gap markers
     /// always pass.
     pub fn visible_rows(&self) -> Vec<&Row> {
+        let mut scratch = String::new();
         self.rows
             .iter()
-            .filter(|row| self.row_passes(row))
+            .filter(|row| self.row_passes(row, &mut scratch))
             .collect()
     }
 
     /// Records that pass the filters.
     pub fn shown_count(&self) -> usize {
+        let mut scratch = String::new();
         self.rows
             .iter()
-            .filter(|row| matches!(row, Row::Record(record) if self.passes(record)))
+            .filter(|row| matches!(row, Row::Record(record) if self.passes(record, &mut scratch)))
             .count()
     }
 

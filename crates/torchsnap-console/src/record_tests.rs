@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::needle::Needle;
 
 #[test]
 fn text_within_the_cap_is_kept_whole() {
@@ -153,11 +154,16 @@ fn a_record_keeps_four_details_and_counts_their_text_against_the_buffer() {
     );
 }
 
+fn matches(record: &Record, text: &str) -> bool {
+    let needle = Needle::new(text).expect("the test needle is not empty");
+    record.matches(&needle, &mut String::new())
+}
+
 #[test]
 fn details_are_not_searched() {
     let mut record = Record::new(Level::Error, Origin::Host, "t", "m");
     record.details = vec![Detail::text_named("note", "needle")];
-    assert!(!record.haystack().contains("needle"));
+    assert!(!matches(&record, "needle"));
 }
 
 #[test]
@@ -173,15 +179,126 @@ fn durations_print_in_the_unit_that_fits() {
     assert_eq!(format_duration(Duration::from_millis(3210)), "3.21 s");
 }
 
-#[test]
-fn the_haystack_holds_message_target_gadget_and_fields_lowercase() {
+/// A record with something to find in every part.
+fn searched_record() -> Record {
     let mut record = Record::new(Level::Info, Origin::Host, "gadget.load", "Loaded Foo");
     record.gadget = Some("Hello-World".into());
+    record.fields = vec![
+        ("Cache".into(), Value::Text("miss".into())),
+        ("Note".into(), Value::Text("two words".into())),
+        ("count".into(), Value::Int(4711)),
+        ("ratio".into(), Value::Float(0.25)),
+        ("warm".into(), Value::Flag(true)),
+        (
+            "took".into(),
+            Value::Duration(Duration::from_micros(12_400)),
+        ),
+    ];
     record
-        .fields
-        .push(("Cache".into(), Value::Text("miss".into())));
-    let haystack = record.haystack();
-    for needle in ["loaded foo", "gadget.load", "hello-world", "cache=miss"] {
-        assert!(haystack.contains(needle), "{needle} in {haystack}");
+}
+
+#[test]
+fn a_needle_matches_in_each_part_of_a_record_ignoring_case() {
+    let record = searched_record();
+    for (part, needle) in [
+        ("message", "LOADED fo"),
+        ("target", "Gadget.LOAD"),
+        ("gadget", "hello-WORLD"),
+        ("key", "cache"),
+        ("text value", "MISS"),
+    ] {
+        assert!(matches(&record, needle), "{part}: {needle}");
     }
+}
+
+#[test]
+fn a_needle_matches_a_non_ascii_letter_of_either_case() {
+    let mut record = Record::new(Level::Info, Origin::Host, "t", "Größe der Änderung");
+    record.fields = vec![("Bär".into(), Value::Text("Öl".into()))];
+    for needle in [
+        "größe",
+        "GRÖßE",
+        "änderung",
+        "ÄNDERUNG",
+        "bär",
+        "BÄR=ÖL",
+        "öl",
+    ] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+    assert!(!matches(&record, "grösse"));
+}
+
+#[test]
+fn a_needle_that_is_nowhere_does_not_match() {
+    let record = searched_record();
+    for needle in ["absent", "loaded foo x", "cache=hit", "count=4712"] {
+        assert!(!matches(&record, needle), "{needle}");
+    }
+    assert!(!matches(
+        &Record::new(Level::Info, Origin::Host, "t", "m"),
+        "x"
+    ));
+}
+
+#[test]
+fn a_needle_runs_across_the_equals_sign_of_a_field_only() {
+    let record = searched_record();
+    for needle in [
+        "cache=miss",
+        "che=mi",
+        "CACHE=",
+        "=miss",
+        "count=47",
+        "took=12.4 ms",
+    ] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn a_needle_does_not_run_across_two_other_parts() {
+    let record = searched_record();
+    for (across, needle) in [
+        ("message and target", "foo gadget.load"),
+        ("target and gadget", "load hello"),
+        ("message and gadget", "foo hello-world"),
+        ("gadget and key", "world cache"),
+        ("two fields", "miss note"),
+        ("value and next key", "miss=note"),
+    ] {
+        assert!(!matches(&record, needle), "{across}: {needle}");
+    }
+}
+
+#[test]
+fn numbers_flags_and_durations_match_as_the_row_prints_them() {
+    let record = searched_record();
+    for needle in ["4711", "471", "0.25", "true", "12.4 ms", "12.4"] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+    for needle in ["false", "12400", "0.250"] {
+        assert!(!matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn a_text_value_is_searched_as_it_is_without_the_quotes_the_row_adds() {
+    let record = searched_record();
+    assert!(matches(&record, "two words"));
+    assert!(matches(&record, "note=two words"));
+    assert!(!matches(&record, "\"two words\""));
+    assert!(!matches(&record, "note=\"two"));
+}
+
+#[test]
+fn one_scratch_buffer_serves_every_record_of_a_pass() {
+    let needle = Needle::new("count=47").expect("not empty");
+    let mut scratch = String::new();
+    let first = searched_record();
+    let mut second = searched_record();
+    second.fields = vec![("count".into(), Value::Int(1))];
+    assert!(first.matches(&needle, &mut scratch));
+    assert!(!second.matches(&needle, &mut scratch));
+    assert!(first.matches(&needle, &mut scratch));
 }

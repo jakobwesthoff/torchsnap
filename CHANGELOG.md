@@ -606,6 +606,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The developer console's text filter is about two and a half times
+  faster, as it no longer copies every record for every keystroke. It searches
+  the message, target, gadget id, field keys and field values one by one,
+  so text that ran across two of them (`failed gadget.update`) no longer
+  matches. `key=value` still does. Text values are searched as written,
+  without the quotes the row puts around values with spaces.
+
 - The developer console holds its records in one ring for every level, up
   to 50,000 records or 64 MiB, and drops the oldest record first. Before,
   warnings and errors had a ring of their own (2,000 records, 4 MiB) and

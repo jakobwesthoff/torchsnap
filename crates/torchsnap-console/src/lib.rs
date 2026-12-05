@@ -12,6 +12,7 @@ mod file_limit;
 mod file_text;
 mod log;
 mod log_crate;
+mod needle;
 mod record;
 mod stack;
 #[cfg(any(test, feature = "test-support"))]
@@ -30,6 +31,7 @@ pub use file_limit::{
 pub use file_text::{MAX_FILE_PRECUT_BYTES, file_text};
 pub use log::{LOG_STACK_ANCHOR, Log, Operation};
 pub use log_crate::{GADGET_KEY, record_key_values};
+pub use needle::Needle;
 pub use record::{
     FIELDS_LEFT_OUT_KEY, Level, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId,
     Origin, Record, ToValue, Value, cut_middle, format_duration,
