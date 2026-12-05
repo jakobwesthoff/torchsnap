@@ -23,9 +23,11 @@ use torchsnap_core::app_dirs::{AppDirs, test_instance_from_env};
 use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_core::gadget_install::RegisteredGadgets;
 use torchsnap_core::host::{HostEvent, HostServices};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
@@ -38,6 +40,7 @@ use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
+use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
@@ -45,6 +48,7 @@ use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
+use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
@@ -86,6 +90,7 @@ pub struct StartedCore {
     pub gadgets: Arc<dyn GadgetsPort>,
     pub console: Arc<dyn ConsolePort>,
     pub shortcuts: Arc<dyn ShortcutsPort>,
+    pub install: Arc<dyn InstallPort>,
     pub shutdown: Shutdown,
 }
 
@@ -180,6 +185,14 @@ pub fn start(
     };
 
     let app_data_dir = dirs.app_data_dir.clone();
+    let app_cache_dir = dirs.app_cache_dir.clone();
+    // The directories gadget provisioning resolves command rules against,
+    // so a review refuses the rules loading would refuse.
+    let platform_paths = Arc::new(PlatformPaths {
+        home: dirs.home_dir.clone(),
+        xdg_config: dirs.config_dir.clone(),
+        xdg_data: dirs.data_dir.clone(),
+    });
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
@@ -259,6 +272,20 @@ pub fn start(
         Arc::clone(&settings),
         metadata_service.favicon_store(),
     ));
+    // The set of gadgets is final once the host started: the registry
+    // snapshot stays right for the whole process.
+    let registered = RegisteredGadgets::from_host(
+        host.gadget_sources(),
+        &source_registry
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
+    let install: Arc<dyn InstallPort> = Arc::new(CoreInstall::start(
+        &app_data_dir,
+        &app_cache_dir,
+        registered,
+        Some(platform_paths),
+    ));
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(
         Arc::clone(&host),
         source_registry,
@@ -277,6 +304,7 @@ pub fn start(
         gadgets,
         console,
         shortcuts,
+        install,
         shutdown: Box::new(move || shutdown.run()),
     })
 }

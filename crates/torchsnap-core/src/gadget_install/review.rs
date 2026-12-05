@@ -19,7 +19,7 @@ use serde::Serialize;
 
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
-use crate::wasm::manifest::{ArgvConstraint, Manifest};
+use crate::wasm::manifest::{ArgvConstraint, Manifest, PermissionsDef};
 use crate::wasm::source::GadgetSource;
 
 // =========================================================
@@ -137,7 +137,12 @@ pub struct PermissionItem {
 /// Every grant in `manifest`, in display order: the broad ones
 /// (processes, network, opening paths) first.
 fn permissions_of(manifest: &Manifest) -> Vec<Permission> {
-    let Some(declared) = manifest.permissions.as_ref() else {
+    declared_permissions(manifest.permissions.as_ref())
+}
+
+/// Every grant in `declared`, in display order.
+fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
+    let Some(declared) = declared else {
         return Vec::new();
     };
     let mut permissions = Vec::new();
@@ -263,6 +268,16 @@ pub fn permission_items(
     (items, removed)
 }
 
+/// The grants of one manifest's `[permissions]` table as items for the
+/// gadget cards, every one `Unchanged`. A gadget that declares nothing
+/// has no items.
+pub fn declared_permission_items(declared: Option<&PermissionsDef>) -> Vec<PermissionItem> {
+    declared_permissions(declared)
+        .into_iter()
+        .map(|permission| item(permission, Change::Unchanged))
+        .collect()
+}
+
 /// Permissions of every loaded WASM gadget, for the gadget cards in
 /// the settings. Nothing is being compared there, so every item is
 /// `Unchanged`.
@@ -272,10 +287,7 @@ pub fn installed_gadget_permissions(
     sources
         .iter()
         .map(|(id, source)| {
-            let items = permissions_of(source.manifest())
-                .into_iter()
-                .map(|permission| item(permission, Change::Unchanged))
-                .collect();
+            let items = declared_permission_items(source.manifest().permissions.as_ref());
             (id.clone(), items)
         })
         .collect()
@@ -941,6 +953,17 @@ mod tests {
         let items = &permissions["weather"];
         assert_eq!(kinds(items), vec![&Permission::Clipboard]);
         assert_eq!(items[0].change, Change::Unchanged);
+    }
+
+    #[test]
+    fn a_manifests_declared_grants_list_as_unchanged_items() {
+        let loaded = manifest("1.0.0", "[permissions]\nclipboard = true\n");
+
+        let items = declared_permission_items(loaded.permissions.as_ref());
+
+        assert_eq!(kinds(&items), vec![&Permission::Clipboard]);
+        assert_eq!(items[0].change, Change::Unchanged);
+        assert!(declared_permission_items(None).is_empty());
     }
 
     #[test]
