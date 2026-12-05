@@ -45,8 +45,9 @@ jobs:
           python-version: "3.12"
 
       # `just install` runs ImageMagick for the tray icon, `just bundle-smoke`
-      # reads the app version with jq, and `just lint` runs shellcheck.
-      - run: brew install imagemagick jq shellcheck
+      # reads the app version with jq, and `just lint` runs shellcheck and
+      # scans for colour literals with ripgrep.
+      - run: brew install imagemagick jq shellcheck ripgrep
 
       # GPUI compiles its Metal shaders with Xcode's `metal`. A runner
       # image without it gets the toolchain from Apple.
