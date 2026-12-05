@@ -1304,20 +1304,30 @@ impl<'a> Walker<'a> {
     }
 
     /// Report what only a view's list draws when it reaches a search
-    /// response: an item's accessories and a slot's destructive flag. The
-    /// result list confirms no action, so the flag is not honoured there
-    /// and the action runs as it would without it.
-    fn ignore_view_only(&mut self, props: &Props<'a>, path: &str) {
-        let found = props.values.iter().any(|(name, value)| {
-            *name == "accessories"
-                || *name == "cell"
-                || (name.ends_with(".destructive") && **value == Value::Flag(true))
-        });
-        if found {
+    /// response: an item's accessories and cell. A result row keeps a
+    /// slot's destructive flag, as the launcher can ask before it runs
+    /// the action; a search's inline view does not, so there the flag
+    /// counts as view-only too and the action runs as it would without it.
+    fn ignore_view_only(&mut self, props: &Props<'a>, path: &str, keeps_destructive: bool) {
+        let drawn_in_view_only = props
+            .values
+            .iter()
+            .any(|(name, _)| *name == "accessories" || *name == "cell");
+        let dropped_flag = !keeps_destructive
+            && props.values.iter().any(|(name, value)| {
+                name.ends_with(".destructive") && **value == Value::Flag(true)
+            });
+        if dropped_flag {
             self.diagnostics.push(
                 DiagnosticKind::ViewOnly,
                 path,
                 "accessories, cells and destructive flags take effect only in a view, they are ignored here",
+            );
+        } else if drawn_in_view_only {
+            self.diagnostics.push(
+                DiagnosticKind::ViewOnly,
+                path,
+                "accessories and cells take effect only in a view, they are ignored here",
             );
         }
     }
@@ -1435,7 +1445,7 @@ pub fn validate_inline(
             "an inline view needs a title that shows something",
         ));
     }
-    walker.ignore_view_only(&props, path);
+    walker.ignore_view_only(&props, path, false);
     let score = props
         .int("score")
         .map_or(0, |score| score.clamp(0, MAX_INLINE_SCORE));
@@ -1657,9 +1667,10 @@ impl<'a> Walker<'a> {
             title.clear();
         }
         if list.is_none() {
-            self.ignore_view_only(&props, &path);
+            self.ignore_view_only(&props, &path, true);
         }
-        let Some(actions) = self.actions(&props, &path, list.is_some()) else {
+        // A view's item and a search's row both keep a destructive flag.
+        let Some(actions) = self.actions(&props, &path, true) else {
             self.diagnostics.push(
                 DiagnosticKind::ActionTooLarge,
                 &path,

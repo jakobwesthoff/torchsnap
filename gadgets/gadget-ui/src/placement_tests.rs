@@ -918,7 +918,7 @@ fn accessories_on_a_result_row_are_ignored_with_a_diagnostic() {
 }
 
 #[test]
-fn a_destructive_flag_on_a_result_row_is_ignored_with_a_diagnostic() {
+fn a_destructive_flag_on_a_result_row_reaches_the_launcher() {
     let rows = [ui::item("a", "A")
         .delete(Action::new("remove").destructive())
         .scored(1)];
@@ -930,8 +930,26 @@ fn a_destructive_flag_on_a_result_row_is_ignored_with_a_diagnostic() {
         .as_ref()
         .expect("the action stays");
     assert_eq!(delete.command, "remove");
-    assert!(!delete.destructive);
+    assert!(delete.destructive);
+    assert!(kinds(&checked).is_empty());
+}
+
+#[test]
+fn accessories_beside_a_destructive_flag_on_a_result_row_still_report() {
+    let rows = [ui::item("a", "A")
+        .accessory(ui::Accessory::text("x"))
+        .delete(Action::new("remove").destructive())
+        .scored(1)];
+    let encoded = ui::encode_results(&rows, |message: &&str| Ok(message.to_string()));
+    let checked = results_ok(&encoded.tree);
     assert_eq!(kinds(&checked), [DiagnosticKind::ViewOnly]);
+    assert!(
+        checked.diagnostics[0]
+            .detail
+            .starts_with("accessories and cells take effect only in a view"),
+        "{:?}",
+        checked.diagnostics[0].detail
+    );
 }
 
 #[test]

@@ -10,7 +10,9 @@ pub struct Action<C> {
     pub label: Option<String>,
     /// What running the action does.
     pub command: C,
-    /// The host asks the user to confirm before it runs the action.
+    /// The action cannot be undone. On a result row or a view's stop the
+    /// launcher asks the user to confirm it first, when they turned that on
+    /// in Settings; a search's inline view drops the flag.
     pub destructive: bool,
 }
 

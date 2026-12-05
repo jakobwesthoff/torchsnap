@@ -109,7 +109,7 @@ pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
         action.map(|action| Action {
             label: action.label,
             command: action.command,
-            destructive: false,
+            destructive: action.destructive,
         })
     };
     EntryActions {
@@ -321,6 +321,16 @@ mod tests {
             .expect("encodes")
     }
 
+    #[test]
+    fn a_rows_action_that_cannot_be_undone_keeps_its_flag() {
+        let actions = torchsnap_gadget_ui::Actions::new()
+            .primary("Open", "open".to_owned())
+            .delete(torchsnap_gadget_ui::Action::new("remove".to_owned()).destructive());
+        let converted = entry_actions(actions);
+        assert!(!converted.primary.expect("filled").destructive);
+        assert!(converted.delete.expect("filled").destructive);
+    }
+
     fn answer(results: Option<WireTree>, inline: Option<WireTree>) -> SearchAnswer {
         SearchAnswer { results, inline }
     }
@@ -423,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn a_destructive_row_action_runs_without_asking_and_the_repair_record_says_so() {
+    fn a_destructive_row_action_keeps_its_flag_without_a_repair_record() {
         let rows = vec![
             ui::item("a", "A")
                 .delete(torchsnap_gadget_ui::Action::new("delete a").destructive())
@@ -432,22 +442,20 @@ mod tests {
         ];
         let converted = convert(answer(Some(rows_tree(rows)), None), false);
 
-        assert_eq!(
-            entries(&converted)[0]
+        let delete = |index: usize| {
+            entries(&converted)[index]
                 .actions
                 .delete
-                .as_ref()
-                .map(|action| action.command.as_str()),
-            Some("delete a"),
-            "the row keeps its action"
-        );
-        assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
+                .clone()
+                .expect("the row keeps its action")
+        };
+        assert_eq!(delete(0).command, "delete a");
+        assert!(delete(0).destructive);
+        assert!(!delete(1).destructive);
         assert!(
-            converted.ui_records[0].contains(
-                "/a: accessories, cells and destructive flags take effect only in a view"
-            ),
-            "{}",
-            converted.ui_records[0]
+            converted.ui_records.is_empty(),
+            "{:?}",
+            converted.ui_records
         );
     }
 
