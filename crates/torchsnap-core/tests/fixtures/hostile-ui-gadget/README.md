@@ -21,6 +21,14 @@ Its view `hx` shows the tree its argument names when it opens:
 The search answers `hx:cycle` and `hx:bidi` with an inline view that holds
 that tree; any other query answers nothing.
 
-`ui.update` takes the messages `storm` (it notifies its own view 200 times), `n` (it counts the notify), `count` (it shows the count) and `loop` (it never returns), `http:<url>:<n>`
-(it starts `n` requests to `url` and does not wait) and `publish:<n>`
-(it publishes a catalog of `n` items and shows what the host told it).
+`ui.update` takes the messages `storm` (it notifies its own view 200 times),
+`n` (it counts the notify), `count` (it shows the count), `loop` (it never
+returns), `http:<url>:<n>`
+(it starts `n` requests to `url` and does not wait), `images:<n>:<bytes>`
+(it shows `n` images of `bytes` bytes each, under the keys `live-0` to
+`live-<n-1>`) and `publish:<n>` (it publishes a catalog of `n` items and
+shows what the host told it).
+
+`gadget-events.update` takes the action `http:<url>:<n>` the same way and
+answers with an error that says how many requests started and how many the
+host refused.

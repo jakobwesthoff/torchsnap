@@ -95,6 +95,16 @@ fn accepted(wire: &WireTree) -> ValidView<String> {
         .map_icons(&mut |_| None)
 }
 
+/// How many items the host kept of the collection of `view`.
+fn kept_items(view: &ValidView<String>) -> usize {
+    view.collection()
+        .expect("a collection")
+        .items()
+        .iter()
+        .filter_map(|slot| slot.item())
+        .count()
+}
+
 /// `view` drawn in a test window; the height it took.
 fn drawn(cx: &mut TestAppContext, view: ValidView<String>) -> f32 {
     cx.update(torchsnap_ui::theme::init);
@@ -122,30 +132,55 @@ fn a_tree_of_the_most_nodes_is_drawn_without_a_panic(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_collection_of_the_most_items_is_drawn_whole_in_its_spacers(cx: &mut TestAppContext) {
     let view = accepted(&collection_of(LIST_ITEMS, |index| format!("item-{index}")));
+    assert_eq!(kept_items(&view), LIST_ITEMS);
+    let one = accepted(&collection_of(1, |index| format!("item-{index}")));
 
     let height = drawn(cx, view);
+    let one_height = drawn(cx, one);
 
-    assert!(height > 0.0, "{height}");
+    // The spacers stand for the rows that are not drawn: the list is as
+    // high as its rows would be, not as high as the rows on screen.
+    assert!(
+        height > one_height * (LIST_ITEMS as f32) / 2.0,
+        "{height} for {LIST_ITEMS} items, {one_height} for one"
+    );
 }
 
 #[gpui::test]
 fn a_collection_cut_at_the_cap_is_drawn(cx: &mut TestAppContext) {
-    let view = accepted(&collection_of(LIST_ITEMS + 1, |index| {
+    let over = accepted(&collection_of(LIST_ITEMS + 1, |index| {
         format!("item-{index}")
     }));
+    assert_eq!(kept_items(&over), LIST_ITEMS, "the next item is cut");
+    let at = accepted(&collection_of(LIST_ITEMS, |index| format!("item-{index}")));
 
-    let height = drawn(cx, view);
+    let over_height = drawn(cx, over);
+    let at_height = drawn(cx, at);
 
-    assert!(height > 0.0, "{height}");
+    assert_eq!(
+        over_height, at_height,
+        "the cut list is the list at the cap"
+    );
 }
 
+// The validator keeps the place of an item it dropped as an inert slot,
+// which the surface draws as a placeholder the height of a row, so the
+// items after it stay where the gadget put them.
 #[gpui::test]
-fn two_items_with_one_key_are_drawn_once(cx: &mut TestAppContext) {
+fn two_items_with_one_key_are_drawn_as_one_item_and_one_placeholder(cx: &mut TestAppContext) {
     let view = accepted(&collection_of(2, |_| "same".to_owned()));
+    assert_eq!(kept_items(&view), 1, "the second item is dropped");
+    assert_eq!(
+        view.collection().expect("a collection").items().len(),
+        2,
+        "and its place is kept"
+    );
+    let two = accepted(&collection_of(2, |index| format!("item-{index}")));
 
     let height = drawn(cx, view);
+    let two_height = drawn(cx, two);
 
-    assert!(height > 0.0, "{height}");
+    assert_eq!(height, two_height, "the placeholder is as high as a row");
 }
 
 #[gpui::test]

@@ -39,7 +39,7 @@ use crate::views::{
 use crate::wasm::timer_set::{Fire, TimerSet};
 
 /// The most `notify` messages a session holds before its view took them.
-pub(super) const MAX_UNDELIVERED: usize = 64;
+pub(crate) const MAX_UNDELIVERED: usize = 64;
 
 /// Where a session is in its life.
 #[derive(Debug)]

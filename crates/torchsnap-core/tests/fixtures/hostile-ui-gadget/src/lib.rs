@@ -10,7 +10,9 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use exports::torchsnap::gadget::gadget_events::{
+    GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest,
+};
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::ui::Guest as UiGuest;
@@ -39,7 +41,16 @@ impl LifecycleGuest for Hostile {
 }
 
 impl GadgetEventsGuest for Hostile {
-    fn update(_request: UpdateRequest) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        // An action `http:<url>:<count>` starts the requests from the
+        // gadget's own update, and the error says what became of them.
+        for event in request.events {
+            if let GadgetEvent::Action(command) = event
+                && let Some(rest) = command.strip_prefix("http:")
+            {
+                return Err(start_requests(rest));
+            }
+        }
         Ok(GadgetUpdate {
             effects: Vec::new(),
             subscriptions: Vec::new(),
@@ -252,6 +263,66 @@ fn update_of(render: Option<Tree>, images: Vec<ImageBytes>) -> ViewUpdate {
     }
 }
 
+/// A stack of `count` images, each under a key of its own and `bytes` long,
+/// and the bytes that go with them.
+fn images_tree(rest: &str) -> (Tree, Vec<ImageBytes>) {
+    let (count, bytes) = rest.split_once(':').expect("<count>:<bytes>");
+    let count: usize = count.parse().expect("a count");
+    let bytes: usize = bytes.parse().expect("a byte count");
+    let mut nodes = vec![stack((1..=count as u32).collect())];
+    let mut images = Vec::new();
+    for index in 0..count {
+        let key = format!("live-{index}");
+        nodes.push(node(
+            "ts.image",
+            None,
+            vec![
+                text_prop("source-kind", "key"),
+                text_prop("source", &key),
+                Prop {
+                    name: "decorative".to_owned(),
+                    value: Value::Flag(true),
+                },
+            ],
+            Vec::new(),
+        ));
+        images.push(ImageBytes {
+            key,
+            bytes: vec![7; bytes],
+        });
+    }
+    (tree(nodes), images)
+}
+
+/// Starts `<url>:<count>` requests and says how many started and how the
+/// first refusal reads.
+fn start_requests(rest: &str) -> String {
+    let (url, count) = rest.rsplit_once(':').expect("<url>:<count>");
+    let mut started = 0;
+    let mut refused = Vec::new();
+    for _ in 0..count.parse::<usize>().expect("a count") {
+        let request = HttpRequest {
+            url: url.to_owned(),
+            method: HttpMethod::Get,
+            headers: Vec::new(),
+            body: None,
+            timeout_ms: None,
+            max_body_bytes: None,
+            insecure_tls: false,
+            props: Vec::new(),
+        };
+        match torchsnap::host::http::start(&request) {
+            Ok(_) => started += 1,
+            Err(error) => refused.push(format!("{error:?}")),
+        }
+    }
+    let first = refused.first().cloned().unwrap_or_default();
+    format!(
+        "started={started} refused={} first={first}",
+        refused.len()
+    )
+}
+
 /// What `update` does for a message of the test.
 fn react(message: &str) -> Option<Tree> {
     if message == "storm" {
@@ -273,33 +344,8 @@ fn react(message: &str) -> Option<Tree> {
         loop {}
     }
     if let Some(rest) = message.strip_prefix("http:") {
-        let (url, count) = rest.rsplit_once(':').expect("<url>:<count>");
-        let mut started = 0;
-        let mut refused = Vec::new();
-        for _ in 0..count.parse::<usize>().expect("a count") {
-            let request = HttpRequest {
-                url: url.to_owned(),
-                method: HttpMethod::Get,
-                headers: Vec::new(),
-                body: None,
-                timeout_ms: None,
-                max_body_bytes: None,
-                insecure_tls: false,
-                props: Vec::new(),
-            };
-            match torchsnap::host::http::start(&request) {
-                Ok(_) => started += 1,
-                Err(error) => refused.push(format!("{error:?}")),
-            }
-        }
-        let first = refused.first().cloned().unwrap_or_default();
-        return Some(tree(vec![
-            stack(vec![1]),
-            text_node(&format!(
-                "started={started} refused={} first={first}",
-                refused.len()
-            )),
-        ]));
+        let said = start_requests(rest);
+        return Some(tree(vec![stack(vec![1]), text_node(&said)]));
     }
     if let Some(count) = message.strip_prefix("publish:") {
         let entries = {
@@ -348,12 +394,19 @@ impl UiGuest for Hostile {
 
     fn update(_session: u64, events: Vec<Event>, _state: HostState) -> Result<ViewUpdate, String> {
         let mut render = None;
+        let mut images = Vec::new();
         for event in events {
             if let Event::Message(message) = event {
-                render = react(&message).or(render);
+                if let Some(rest) = message.strip_prefix("images:") {
+                    let (tree, bytes) = images_tree(rest);
+                    render = Some(tree);
+                    images.extend(bytes);
+                } else {
+                    render = react(&message).or(render);
+                }
             }
         }
-        Ok(update_of(render, Vec::new()))
+        Ok(update_of(render, images))
     }
 
     fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}

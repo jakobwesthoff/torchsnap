@@ -49,9 +49,9 @@ pub(crate) enum RequestOwner {
 }
 
 /// How many HTTP requests, commands and website lookups run at once.
-const RUNNING_NETWORK_REQUESTS: usize = 4;
+pub(crate) const RUNNING_NETWORK_REQUESTS: usize = 4;
 /// How many of them wait for a slot to run.
-const WAITING_NETWORK_REQUESTS: usize = 32;
+pub(crate) const WAITING_NETWORK_REQUESTS: usize = 32;
 /// How many sleeps the gadget scope, and each session, may have.
 const SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.

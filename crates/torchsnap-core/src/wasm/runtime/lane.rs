@@ -46,6 +46,8 @@ use torchsnap_gadget_ui::link::ValidLink;
 #[path = "lane_sessions.rs"]
 mod sessions;
 
+#[cfg(test)]
+pub(crate) use sessions::MAX_UNDELIVERED;
 use sessions::{Mark, SessionTimers, SessionWork, Sessions};
 
 /// How long a `notify` waits after a UI call of the gadget ended, so a view
