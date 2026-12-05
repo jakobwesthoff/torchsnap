@@ -58,10 +58,10 @@ pub struct Stops {
     /// The stops inside the overlay, when the tree shows one.
     pub overlay: Option<Vec<Stop>>,
     /// The path of what Ctrl+D and Ctrl+U scroll from the search field: the
-    /// `div` marked `scroll_from_field`, else the first list marked
+    /// `div` marked `scrolled_by_search_field`, else the first list marked
     /// `reading`. While the tree shows an overlay, only what stands inside
     /// it counts: the scrim covers the rest.
-    pub scroll_from_field: Option<String>,
+    pub scrolled_by_search_field: Option<String>,
     /// The placements the keyboard cannot serve, in the order the walk
     /// met them; a tabgroup's own come after those inside it. A checked
     /// tree has none.
@@ -195,7 +195,7 @@ impl Stops {
         Stops {
             stops: walk.stops,
             overlay: walk.overlay,
-            scroll_from_field: scrolled.marked.or(scrolled.first_reading),
+            scrolled_by_search_field: scrolled.marked.or(scrolled.first_reading),
             refusals: walk.refusals,
         }
     }
@@ -223,7 +223,7 @@ impl Default for Stops {
         Stops {
             stops: Vec::new(),
             overlay: None,
-            scroll_from_field: None,
+            scrolled_by_search_field: None,
             refusals: Vec::new(),
         }
     }
@@ -269,8 +269,8 @@ pub enum Placement {
     UnknownInitial(String),
     /// A second overlay: one is open at a time.
     SecondOverlay,
-    /// A second `div` marked `scroll_from_field`.
-    SecondScrollFromField,
+    /// A second `div` marked `scrolled_by_search_field`.
+    SecondScrolledBySearchField,
     /// A tabgroup, scrolling `div`, list or grid under the key path, the
     /// one named, of an earlier one: the two would share their state.
     SharedKeyPath(String),
@@ -352,8 +352,8 @@ impl fmt::Display for Placement {
                 write!(f, "initial: {initial:?} names no member of the tabgroup")
             }
             Placement::SecondOverlay => f.write_str("a second overlay: one is open at a time"),
-            Placement::SecondScrollFromField => {
-                f.write_str("a second div with scroll_from_field: the search field scrolls one")
+            Placement::SecondScrolledBySearchField => {
+                f.write_str("a second div with scrolled_by_search_field: the search field scrolls one div per layer, the view's base or an overlay")
             }
             Placement::PressedOutsideActionable => f.write_str(
                 "a div with a pressed look outside an actionable: only an actionable is pressed, so the look would never show",
@@ -393,7 +393,7 @@ struct Gathered<'t> {
 /// What the search field may scroll in one part of the tree.
 #[derive(Default)]
 struct FieldScroll {
-    /// The first `div` marked `scroll_from_field`.
+    /// The first `div` marked `scrolled_by_search_field`.
     marked: Option<String>,
     /// The first list marked `reading`, which the field scrolls without a
     /// marked `div`.
@@ -541,10 +541,11 @@ impl<'t> Walk<'t> {
                             key_path,
                         });
                     }
-                    if props.scroll_from_field {
-                        // One per tree, the overlay's included.
-                        if self.field.marked.is_some() || self.in_overlay_field.marked.is_some() {
-                            self.refuse(&path, Placement::SecondScrollFromField);
+                    if props.scrolled_by_search_field {
+                        // One per layer: the base's and the overlay's count
+                        // apart, as the overlay's wins while it shows.
+                        if self.field_here().marked.is_some() {
+                            self.refuse(&path, Placement::SecondScrolledBySearchField);
                         } else {
                             self.field_here().marked = Some(path.clone());
                         }
@@ -752,7 +753,7 @@ fn stop_kind<A>(node: &Primitive<A>) -> Option<Kind> {
         Primitive::VirtualList(_) => Some(Kind::List),
         Primitive::VirtualGrid(_) => Some(Kind::Grid),
         Primitive::Overlay(_) => Some(Kind::Overlay),
-        Primitive::Div(props) if props.overflow.scrolls() || props.scroll_from_field => {
+        Primitive::Div(props) if props.overflow.scrolls() || props.scrolled_by_search_field => {
             Some(Kind::ScrollingDiv)
         }
         _ => None,

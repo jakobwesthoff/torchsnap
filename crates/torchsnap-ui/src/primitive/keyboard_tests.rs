@@ -526,7 +526,7 @@ fn the_keyboard_names_what_the_search_field_scrolls_by_its_walk() {
             ..DivProps::default()
         });
         if let Primitive::Div(props) = &mut detail {
-            props.scroll_from_field = true;
+            props.scrolled_by_search_field = true;
         }
         detail
     };
@@ -549,7 +549,7 @@ fn the_keyboard_names_what_the_search_field_scrolls_by_its_walk() {
         ],
     );
     assert_eq!(
-        settled(&marked).scroll_from_field(),
+        settled(&marked).scrolled_by_search_field(),
         Some("view/root/pane/detail"),
         "the marked div wins over a list of lines before it"
     );
@@ -562,23 +562,23 @@ fn the_keyboard_names_what_the_search_field_scrolls_by_its_walk() {
         ],
     );
     assert_eq!(
-        settled(&unmarked).scroll_from_field(),
+        settled(&unmarked).scrolled_by_search_field(),
         Some("view/root/code"),
         "without a marked div, the first list of lines to read"
     );
     assert_eq!(
-        settled(&div(None, vec![text("x")])).scroll_from_field(),
+        settled(&div(None, vec![text("x")])).scrolled_by_search_field(),
         None
     );
     let mut keyboard = settled(&marked);
     keyboard.settle(&unmarked, &parsed, false);
     assert_eq!(
-        keyboard.scroll_from_field(),
+        keyboard.scrolled_by_search_field(),
         Some("view/root/code"),
         "a new tree replaces it"
     );
     keyboard.settle(&div(None, vec![text("x")]), &parsed, false);
-    assert_eq!(keyboard.scroll_from_field(), None);
+    assert_eq!(keyboard.scrolled_by_search_field(), None);
 }
 
 #[test]

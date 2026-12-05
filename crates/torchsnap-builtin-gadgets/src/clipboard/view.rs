@@ -604,7 +604,7 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
         ])
     });
     let mut detail = ui::column(ui::Column::new(vec![
-        ui::scroll_area(entry.id.as_str(), vec![padded]),
+        ui::scroll_area(entry.id.as_str(), vec![padded]).scrolled_by_search_field(),
         footer,
     ]));
     // The detail fills the pane's height, so the facts stand at its

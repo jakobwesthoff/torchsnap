@@ -1205,7 +1205,8 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
         padding: padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, bottom),
         ..Column::new(content)
     });
-    let mut parts = vec![scroll_area("detail-meeting-notes", vec![content])];
+    let mut parts =
+        vec![scroll_area("detail-meeting-notes", vec![content]).scrolled_by_search_field()];
     if !detail_facts.is_empty() {
         parts.push(kit_column(Column {
             gap: 12.0,

@@ -214,9 +214,9 @@ fn a_spin_turns_only_an_icon() {
 }
 
 #[test]
-fn a_view_has_one_overlay_and_one_div_scrolled_from_the_field() {
+fn a_view_has_one_overlay_and_one_div_scrolled_by_the_search_field_per_layer() {
     let overlay = |label: &str| json!({ "overlay": { "label": label, "child": { "text": { "text": label } } } });
-    let scrolled = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" }, "scroll_from_field": true } });
+    let scrolled = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" }, "scrolled_by_search_field": true } });
     let two_overlays = json!({ "div": { "children": [overlay("one"), overlay("two")] } });
     assert_eq!(refused(two_overlays).0, RefusalKind::MisplacedKind);
     let two_scrolled =
@@ -224,6 +224,24 @@ fn a_view_has_one_overlay_and_one_div_scrolled_from_the_field() {
     let (kind, detail) = refused(two_scrolled);
     assert_eq!(kind, RefusalKind::MisplacedKind);
     assert!(detail.starts_with("/root/second"), "{detail}");
+}
+
+#[test]
+fn a_view_may_hold_several_scroll_areas_and_one_marked_div_per_layer() {
+    let area = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" } } });
+    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "scroll" }, "scrolled_by_search_field": true } });
+    let overlay = |child: Value| json!({ "overlay": { "label": "Dialog", "child": child } });
+    check(json!({ "div": { "key": "root", "children": [area("first"), area("second")] } }))
+        .expect("two unmarked scrolling divs");
+    check(json!({ "div": { "key": "root", "children": [marked("detail"), area("second")] } }))
+        .expect("one marked div beside an unmarked one");
+    check(json!({ "div": { "key": "root", "children": [marked("detail"), overlay(marked("inner"))] } }))
+        .expect("a marked div in the base layer and one in the overlay");
+    let (kind, detail) = refused(json!({ "div": { "key": "root", "children": [
+        overlay(json!({ "div": { "key": "dialog", "children": [marked("one"), marked("two")] } }))
+    ] } }));
+    assert_eq!(kind, RefusalKind::MisplacedKind);
+    assert!(detail.contains("per layer"), "{detail}");
 }
 
 #[test]

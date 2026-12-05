@@ -362,7 +362,10 @@ fn detail(view: &Tree) -> Option<(String, Vec<String>)> {
         footer,
         ..
     } = detail_parts(view)?;
-    assert!(area.scroll_from_field, "the content scrolls from the field");
+    assert!(
+        area.scrolled_by_search_field,
+        "the content scrolls from the field"
+    );
     let mut lines = Vec::new();
     for child in &content.children {
         describe(child, &mut lines);
@@ -722,7 +725,7 @@ fn the_facts_stand_under_the_scroll_area_out_of_its_scrolling() {
         Some("e1"),
         "a new entry starts at the top"
     );
-    assert!(parts.area.scroll_from_field);
+    assert!(parts.area.scrolled_by_search_field);
     assert_eq!(
         parts.area.sizing.grow, 1.0,
         "the content takes the free height"

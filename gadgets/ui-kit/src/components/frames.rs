@@ -225,9 +225,11 @@ pub fn column<A>(column: Column<A>) -> Primitive<A> {
 
 /// `children` in a column under `key` that takes the free height of its
 /// parent and scrolls vertically, its children as wide as it is. It is
-/// the area Ctrl+D and Ctrl+U scroll while the search field has focus
-/// (`scroll_from_field`), so a view holds at most one. `key` keeps its
-/// scroll offset from tree to tree; a new key starts at the top.
+/// not marked for the search field: a view's author marks the one area
+/// Ctrl+D and Ctrl+U scroll with
+/// [`scrolled_by_search_field`](Primitive::scrolled_by_search_field), so a
+/// view may hold several areas. `key` keeps its scroll offset from tree to
+/// tree; a new key starts at the top.
 pub fn scroll_area<A>(key: impl Into<Key>, children: Vec<Primitive<A>>) -> Primitive<A> {
     let mut area = flex(Axis::Vertical, 0.0, children);
     area.key = Some(key.into());
@@ -240,6 +242,5 @@ pub fn scroll_area<A>(key: impl Into<Key>, children: Vec<Primitive<A>>) -> Primi
         x: OverflowMode::Hidden,
         y: OverflowMode::Auto,
     };
-    area.scroll_from_field = true;
     Primitive::from(area)
 }

@@ -544,7 +544,7 @@ fn own_text_bytes(node: &Primitive<String>) -> usize {
                 sizing: _,
                 overflow: _,
                 look: _,
-                scroll_from_field: _,
+                scrolled_by_search_field: _,
                 children: _,
             } = &**props;
             key(own)

@@ -5510,7 +5510,7 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
         let path = open
             .keyboard
             .keyboard
-            .scroll_from_field()
+            .scrolled_by_search_field()
             .expect("the detail scrolls from the field");
         open.keyboard
             .report
@@ -5528,7 +5528,7 @@ fn detail_viewport(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
         let path = open
             .keyboard
             .keyboard
-            .scroll_from_field()
+            .scrolled_by_search_field()
             .expect("the detail scrolls from the field");
         open.keyboard
             .report
@@ -6747,7 +6747,7 @@ fn a_scroll_node_keeps_its_offset_when_a_sibling_without_a_key_appears(cx: &mut 
                 x: OverflowMode::Hidden,
                 y: OverflowMode::Auto,
             },
-            scroll_from_field: true,
+            scrolled_by_search_field: true,
             children: (0..80).map(|line| text(&format!("line {line}"))).collect(),
             ..DivProps::default()
         };
@@ -7661,7 +7661,7 @@ fn under_a_views_overlay_the_field_scrolls_nothing_behind_it(cx: &mut TestAppCon
     assert!(has_scroll_hint(&launcher, cx), "the detail overflows");
     assert!(context_has(cx, DETAIL_OVERFLOW));
     let pane = torchsnap_ui_kit::stops::Stops::of(&plain.tree, "view:1")
-        .scroll_from_field
+        .scrolled_by_search_field
         .expect("the detail scrolls from the field");
     let scrolled = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
         launcher.read_with(cx, |launcher, _| {

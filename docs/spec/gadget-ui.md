@@ -506,7 +506,7 @@ grid are leaves: nothing there is a stop, and the renderer gives nothing
 there a focus handle. A markdown link in a leaf is opened with the
 pointer or by assistive technology, and Tab passes it. What only works as
 a stop is refused in a leaf: a tabgroup, a scrolling `div` (and so the
-`div` marked `scroll_from_field`), a list, a grid and an overlay; inside
+`div` marked `scrolled_by_search_field`), a list, a grid and an overlay; inside
 an actionable, an actionable too, and in a row or cell every actionable
 but the one at its root.
 
@@ -622,13 +622,20 @@ control) and keys typed under an overlay stay where they are. The host
 puts that first character into the field itself, so it cannot start a
 dead-key or IME composition; the composition starts with the next key.
 
-A scrolling `div` can mark itself `scroll_from_field`, at most one per
-view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
-`div` by half its height. The kit's scroll area is such a `div`, and the
-clipboard history's detail scrolls in one. A view without such a `div`
+A vertically scrolling `div` can be marked `scrolled_by_search_field`. The
+mark is set on purpose, by a component or the view's author, and no
+primitive carries it by itself: the kit's scroll area is not marked, so
+a view may hold several scroll areas. At most one `div` per layer is
+marked, one in the view's base layer and one inside each overlay, and the
+host refuses a second in the same layer. While the search field has focus,
+Ctrl+D and Ctrl+U scroll the marked `div` by half its height. The kit's
+`list_with_detail` marks its detail when that is a vertically scrolling
+`div`, and the clipboard history marks the scroll area of its detail. A
+view without a marked `div`
 scrolls its first list marked `reading` from the field instead, such as
 code that does not wrap. Such a list moves by half its height in
-points, as a scrolling `div` does. While the tree shows an overlay, only such a
+points, as a scrolling `div` does. A scroll area nobody marks gets no
+Ctrl+D or Ctrl+U. While the tree shows an overlay, only the marked
 `div` or list inside the overlay counts, as the scrim covers the rest.
 The footer names Ctrl+D and Ctrl+U while what they scroll holds more than
 it shows.
@@ -734,9 +741,9 @@ points.
   Without a detail, while it is on its way or nothing is selected, the
   pane shows the detail placeholder.
 - **Scroll area** is a keyed column that takes the free height of its
-  parent and scrolls vertically. It is marked `scroll_from_field`, so
-  Ctrl+D and Ctrl+U scroll it from the search field, and a view holds at
-  most one.
+  parent and scrolls vertically. It is not marked `scrolled_by_search_field`:
+  a view marks the one area Ctrl+D and Ctrl+U scroll from the search
+  field, and a view may hold several.
 - **Column** stacks its children, each as wide as the column, with a gap
   between them inside its padding.
 - **Placeholders** are `div`s with the `placeholder` fill in an `animate`

@@ -1064,7 +1064,8 @@ console; it repairs nothing, as it repairs no row of a search answer or a catalo
 and unique among its siblings, no two scrolling `div`s, tab groups,
 lists or grids share a key path, a tree holds at most 2 000 nodes,
 512 KiB of text in all its strings, one `overlay` and 256 images, and
-at most one scrolling `div` that Ctrl+D and Ctrl+U scroll.
+at most one `div` marked `scrolled_by_search_field` in the view's base
+layer and at most one inside the overlay.
 
 ### Lists
 
@@ -1371,7 +1372,9 @@ and `min.height` as the view set them. A detail that fills the pane's
 height sets `grow` to 1, and `min.height` to 0 so that a scroll area
 inside it scrolls instead of the pane cutting it. While `detail` is
 `None` the pane shows the detail placeholder, an outline of lines and
-facts.
+facts. A detail that is itself a vertically scrolling `div` is marked
+`scrolled_by_search_field` by the component. A detail that nests its
+scroll area, as the one below does, marks that area itself.
 
 A view loads its detail by subscribing to the selection:
 
@@ -1399,8 +1402,8 @@ fn view(&self) -> ui::Primitive<Msg> {
     ))
 }
 
-/// Over the pane's whole height, the note's text in a scroll area that
-/// Ctrl+D and Ctrl+U scroll from the search field, and under it, out of
+/// Over the pane's whole height, the note's text in a scroll area marked
+/// for Ctrl+D and Ctrl+U in the search field, and under it, out of
 /// the scrolling, its facts.
 fn detail(note: &Note) -> ui::Primitive<Msg> {
     let body = ui::Primitive::from(ui::primitives::MarkdownProps {
@@ -1422,7 +1425,7 @@ fn detail(note: &Note) -> ui::Primitive<Msg> {
         ui::tokens::TextSize::Base,
     );
     let mut detail = ui::column(ui::Column::new(vec![
-        ui::scroll_area(note.id.as_str(), vec![content]),
+        ui::scroll_area(note.id.as_str(), vec![content]).scrolled_by_search_field(),
         ui::horizontal_divider(),
         facts,
     ]));
@@ -1449,10 +1452,15 @@ is shown, and another note's detail starts at its top.
   `ui::Edges` of points; both start at 0.
 - `ui::scroll_area(key, children)` is a column that takes the free height
   of its parent and scrolls vertically. It is the area Ctrl+D and Ctrl+U
-  scroll by half its height while the search field has focus, so a view
-  holds at most one, and the footer names the keys while it holds more
-  than it shows. While a dialog shows, only a scroll area inside the
-  dialog scrolls from the field. Tab reaches it, and with focus on it the arrows scroll it
+  scroll by half its height while the search field has focus, once it is
+  marked with `.scrolled_by_search_field()`. A scroll area is not marked
+  by itself, so a view may hold several, and the keys scroll none of them
+  until the author marks one. The view holds at most one marked `div` in
+  its base layer and at most one inside an overlay, and the host refuses
+  a second in the same layer. While a dialog shows, only the marked `div`
+  inside the dialog scrolls from the field. The footer names the keys
+  while the marked `div` holds more than it shows. Tab reaches every
+  scroll area, and with focus on it the arrows scroll it
   by a line and PageUp and PageDown by its height. `key` keeps its offset
   from tree to tree; a new key starts at the top.
 - What does not fit the view's area and is not in a scroll area, a list or

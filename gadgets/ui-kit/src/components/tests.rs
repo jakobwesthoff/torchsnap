@@ -597,7 +597,7 @@ fn a_column_stacks_its_children_across_its_width_inside_its_padding() {
 }
 
 #[test]
-fn a_scroll_area_takes_the_free_height_and_scrolls_it_from_the_field() {
+fn a_scroll_area_takes_the_free_height_and_scrolls_it_without_taking_the_field() {
     let tree: Tree = scroll_area("clip-1", vec![text_node("one"), text_node("two")]);
     let Primitive::Div(area) = &tree else {
         panic!("a scroll area is a div");
@@ -619,9 +619,29 @@ fn a_scroll_area_takes_the_free_height_and_scrolls_it_from_the_field() {
             y: crate::tokens::OverflowMode::Auto,
         }
     );
-    assert!(area.scroll_from_field);
+    assert!(
+        !area.scrolled_by_search_field,
+        "an area is marked on purpose, so a view may hold several"
+    );
     assert_eq!(texts(&tree), ["one", "two"]);
     assert!(checks_clean(&tree));
+}
+
+#[test]
+fn an_area_marked_by_its_builder_method_is_scrolled_by_the_search_field() {
+    let marked: Tree = scroll_area("clip-1", vec![text_node("one")]).scrolled_by_search_field();
+    let Primitive::Div(area) = &marked else {
+        panic!("a scroll area is a div");
+    };
+    assert!(area.scrolled_by_search_field);
+    assert!(checks_clean(&marked));
+
+    let text: Tree = text_node("one");
+    assert_eq!(
+        text.clone().scrolled_by_search_field(),
+        text,
+        "only a div takes the mark"
+    );
 }
 
 // =========================================================
@@ -1154,6 +1174,29 @@ fn a_list_with_detail_puts_its_list_at_its_share_of_the_width() {
     let expected: Tree = list(history_list());
     assert_eq!(list_pane.children, [expected]);
     assert!(checks_clean(&tree));
+}
+
+#[test]
+fn a_list_with_detail_marks_a_scrolling_detail_for_the_search_field() {
+    let detail = scroll_area("clip-1", vec![text_node("The whole clip")]);
+    let tree = list_with_detail_of(Some(detail));
+    let (_, pane) = panes(&tree);
+    let [Primitive::Div(shown)] = &pane.children[..] else {
+        panic!("the detail pane holds the detail");
+    };
+    assert!(shown.scrolled_by_search_field);
+    assert!(checks_clean(&tree));
+
+    let still: Tree = column(Column::new(vec![text_node("not scrolling")]));
+    let tree = list_with_detail_of(Some(still));
+    let (_, pane) = panes(&tree);
+    let [Primitive::Div(shown)] = &pane.children[..] else {
+        panic!("the detail pane holds the detail");
+    };
+    assert!(
+        !shown.scrolled_by_search_field,
+        "nothing to scroll, nothing to mark"
+    );
 }
 
 #[test]

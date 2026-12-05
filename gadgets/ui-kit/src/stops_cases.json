@@ -136,7 +136,7 @@
     {
       "name": "a div scrolled from the field in an actionable",
       "about": "Ctrl+D and Ctrl+U would scroll a div Tab never reaches (F9)",
-      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "detail", "overflow": {"y": "auto"}, "scroll_from_field": true, "children": [{"text": {"text": "x"}}]}}}}]}},
+      "tree": {"div": {"key": "r", "layout": {"axis": "vertical"}, "children": [{"actionable": {"key": "a", "label": "a", "child": {"div": {"key": "detail", "overflow": {"y": "auto"}, "scrolled_by_search_field": true, "children": [{"text": {"text": "x"}}]}}}}]}},
       "refused": {"kind": "misplaced_kind", "path": "/r/a/detail"}
     },
     {

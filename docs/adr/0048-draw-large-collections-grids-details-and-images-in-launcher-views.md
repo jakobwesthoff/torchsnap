@@ -90,7 +90,7 @@ Keys and focus:
   back to the field and does nothing else, and the Escape hints say
   "Back to search". On a confirmation's button Escape cancels the
   confirmation, and focus goes back to the field.
-- The scrolling `div` a view marks `scroll_from_field`, such as the
+- The scrolling `div` a view marks `scrolled_by_search_field`, such as the
   scroll area of a detail beside a list, or without one the view's first
   list of lines to read, scrolls from the field: while it holds more
   than it shows, Ctrl+D and Ctrl+U scroll it by half its height, and the

@@ -164,7 +164,7 @@ impl ViewKeyboard {
     /// Whether what Ctrl+D and Ctrl+U scroll holds more than it shows.
     pub(crate) fn detail_overflows(&self) -> bool {
         self.keyboard
-            .scroll_from_field()
+            .scrolled_by_search_field()
             .and_then(|path| self.report.scroll_handle(path))
             .is_some_and(|handle| handle_steps::overflows(&handle))
     }
@@ -173,7 +173,7 @@ impl ViewKeyboard {
     /// the rows in view, a `div` by half its height
     /// (`FrameReport::scroll_half_page`).
     pub(crate) fn scroll_detail(&self, down: bool, cx: &mut App) {
-        if let Some(path) = self.keyboard.scroll_from_field() {
+        if let Some(path) = self.keyboard.scrolled_by_search_field() {
             self.report.scroll_half_page(path, down, cx);
         }
     }

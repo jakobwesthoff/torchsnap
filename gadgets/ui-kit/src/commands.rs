@@ -61,7 +61,7 @@ fn map<A, B, E>(
             sizing: props.sizing,
             overflow: props.overflow,
             look: props.look,
-            scroll_from_field: props.scroll_from_field,
+            scrolled_by_search_field: props.scrolled_by_search_field,
             children: nodes(&props.children, failed),
         })),
         Primitive::VirtualList(props) => {

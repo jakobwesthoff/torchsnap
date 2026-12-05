@@ -165,7 +165,7 @@ fn every_primitive() -> Wire {
             x: OverflowMode::Hidden,
             y: OverflowMode::Scroll,
         },
-        scroll_from_field: true,
+        scrolled_by_search_field: true,
         children: vec![preview, notes],
         ..DivProps::default()
     });
@@ -590,16 +590,16 @@ fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
     });
     assert_eq!(fields(&unkeyed), ["key"]);
     let still: Wire = Primitive::from(DivProps {
-        scroll_from_field: true,
+        scrolled_by_search_field: true,
         ..DivProps::default()
     });
-    assert_eq!(fields(&still), ["scroll_from_field"]);
+    assert_eq!(fields(&still), ["scrolled_by_search_field"]);
     let auto_unkeyed: Wire = Primitive::from(DivProps {
         overflow: Overflow {
             x: OverflowMode::Hidden,
             y: OverflowMode::Auto,
         },
-        scroll_from_field: true,
+        scrolled_by_search_field: true,
         ..DivProps::default()
     });
     assert_eq!(fields(&auto_unkeyed), ["key"], "auto scrolls as well");

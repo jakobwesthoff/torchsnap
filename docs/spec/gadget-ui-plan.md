@@ -141,7 +141,7 @@ Done in `8640c595`, which also deleted the launcher's `gadget_view/`.
   neighbour search, the search field giving up the active group's keys
   (this replaces the grid rule of `GRID_COLUMNS` in
   `launcher/actions.rs`), and Ctrl+D and Ctrl+U scrolling the `div`
-  marked `scroll_from_field`.
+  marked `scrolled_by_search_field`.
 - Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
   manifests. From here on a gadget that sends a tree of API 0.11 shows
   nothing until it is moved.

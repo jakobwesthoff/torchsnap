@@ -102,7 +102,16 @@ fn hidden() -> Overflow {
 /// placeholder without one, with the divider to the list as its left
 /// border.
 fn detail_pane<A>(detail: Option<Primitive<A>>) -> Primitive<A> {
-    let shown = detail.unwrap_or_else(placeholder_detail);
+    // A detail that scrolls is the part of the view the search field's
+    // Ctrl+D and Ctrl+U scroll. One that does not has nothing to mark, and
+    // a gadget that nests its scrolling area deeper marks that area itself.
+    let shown = match detail {
+        Some(Primitive::Div(props)) if props.overflow.y.scrolls() => {
+            Primitive::Div(props).scrolled_by_search_field()
+        }
+        Some(other) => other,
+        None => placeholder_detail(),
+    };
     // A column whose children stretch across it, so the detail gets the
     // full width.
     let mut pane = flex(Axis::Vertical, 0.0, vec![shown]);

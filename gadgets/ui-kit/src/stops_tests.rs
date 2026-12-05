@@ -309,28 +309,33 @@ fn the_renderer_gives_a_tabgroup_a_focus_handle_only_while_it_has_an_enabled_mem
 
 #[test]
 fn the_field_scrolls_the_marked_div_else_the_first_list_to_read() {
-    let marked = json!({ "div": { "key": "detail", "overflow": { "y": "auto" }, "scroll_from_field": true } });
+    let marked = json!({ "div": { "key": "detail", "overflow": { "y": "auto" }, "scrolled_by_search_field": true } });
     let mut code = list("code", vec![json!({ "text": { "text": "fn main() {}" } })]);
     code["virtual_list"]["reading"] = json!(true);
     let both = tree(json!({ "div": { "key": "root", "children": [code.clone(), marked] } }));
     assert_eq!(
-        Stops::of(&both, "").scroll_from_field.as_deref(),
+        Stops::of(&both, "").scrolled_by_search_field.as_deref(),
         Some("/root/detail")
     );
     let only_code =
         tree(json!({ "div": { "key": "root", "children": [list("rows", vec![]), code] } }));
     assert_eq!(
-        Stops::of(&only_code, "").scroll_from_field.as_deref(),
+        Stops::of(&only_code, "")
+            .scrolled_by_search_field
+            .as_deref(),
         Some("/root/code")
     );
-    assert_eq!(Stops::of(&tree(entry("a")), "").scroll_from_field, None);
+    assert_eq!(
+        Stops::of(&tree(entry("a")), "").scrolled_by_search_field,
+        None
+    );
 }
 
 /// Behind the scrim the field scrolls nothing, so Ctrl+D and Ctrl+U and
 /// the footer's Scroll go by what the overlay holds (S5).
 #[test]
 fn while_an_overlay_shows_the_field_scrolls_only_what_is_inside_it() {
-    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scroll_from_field": true } });
+    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scrolled_by_search_field": true } });
     let overlay = |child: Value| json!({ "overlay": { "label": "Dialog", "child": child } });
     let mut code = list("code", vec![json!({ "text": { "text": "fn main() {}" } })]);
     code["virtual_list"]["reading"] = json!(true);
@@ -338,13 +343,18 @@ fn while_an_overlay_shows_the_field_scrolls_only_what_is_inside_it() {
     let nothing_inside = tree(json!({ "div": { "key": "root", "children": [
         marked("detail"), overlay(json!({ "text": { "text": "Sure?" } }))
     ] } }));
-    assert_eq!(Stops::of(&nothing_inside, "").scroll_from_field, None);
+    assert_eq!(
+        Stops::of(&nothing_inside, "").scrolled_by_search_field,
+        None
+    );
 
     let code_inside = tree(json!({ "div": { "key": "root", "children": [
         marked("detail"), overlay(code.clone())
     ] } }));
     assert_eq!(
-        Stops::of(&code_inside, "").scroll_from_field.as_deref(),
+        Stops::of(&code_inside, "")
+            .scrolled_by_search_field
+            .as_deref(),
         Some("/root/#1/code")
     );
 
@@ -352,17 +362,67 @@ fn while_an_overlay_shows_the_field_scrolls_only_what_is_inside_it() {
         code, overlay(marked("inner"))
     ] } }));
     assert_eq!(
-        Stops::of(&marked_inside, "").scroll_from_field.as_deref(),
+        Stops::of(&marked_inside, "")
+            .scrolled_by_search_field
+            .as_deref(),
         Some("/root/#1/inner")
     );
 
-    // One marked div per tree, the overlay's included.
-    let two = first_refusal(json!({ "div": { "key": "root", "children": [
+    // A layer of its own: the overlay's marked div stands beside the
+    // base layer's, and while the overlay shows, it is the one scrolled.
+    let both_layers = tree(json!({ "div": { "key": "root", "children": [
         marked("detail"), overlay(marked("inner"))
     ] } }));
+    let stops = Stops::of(&both_layers, "");
+    assert!(stops.refusals.is_empty(), "{:?}", stops.refusals);
     assert_eq!(
-        (two.path.as_str(), two.placement),
-        ("/root/#1/inner", Placement::SecondScrollFromField)
+        stops.scrolled_by_search_field.as_deref(),
+        Some("/root/#1/inner")
+    );
+
+    // Two marked divs inside the overlay are one layer's two.
+    let two_inside = first_refusal(json!({ "div": { "key": "root", "children": [
+        overlay(json!({ "div": { "key": "dialog", "children": [marked("one"), marked("two")] } }))
+    ] } }));
+    assert_eq!(
+        (two_inside.path.as_str(), two_inside.placement),
+        (
+            "/root/#0/dialog/two",
+            Placement::SecondScrolledBySearchField
+        )
+    );
+}
+
+#[test]
+fn several_scrolling_divs_are_fine_while_only_one_is_marked() {
+    let scrolling = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" } } });
+    let marked = json!({ "div": { "key": "second", "overflow": { "y": "auto" }, "scrolled_by_search_field": true } });
+    let unmarked = tree(
+        json!({ "div": { "key": "root", "children": [scrolling("first"), scrolling("second")] } }),
+    );
+    let stops = Stops::of(&unmarked, "");
+    assert!(stops.refusals.is_empty(), "{:?}", stops.refusals);
+    assert_eq!(
+        stops.scrolled_by_search_field, None,
+        "an unmarked area is not scrolled from the field"
+    );
+
+    let one_marked =
+        tree(json!({ "div": { "key": "root", "children": [scrolling("first"), marked] } }));
+    assert_eq!(
+        Stops::of(&one_marked, "")
+            .scrolled_by_search_field
+            .as_deref(),
+        Some("/root/second")
+    );
+}
+
+#[test]
+fn the_refusal_of_a_second_marked_div_names_the_rule() {
+    let text = Placement::SecondScrolledBySearchField.to_string();
+    assert!(
+        text.contains("scrolled_by_search_field") && text.contains("per layer"),
+        "{text}"
     );
 }
 
@@ -444,18 +504,18 @@ fn an_actionable_below_a_row_s_root_is_refused_and_told_to_use_slots() {
 }
 
 #[test]
-fn a_second_overlay_and_a_second_marked_div_are_refused() {
+fn a_second_overlay_and_a_second_marked_div_in_a_layer_are_refused() {
     let overlay = json!({ "overlay": { "label": "One", "child": { "text": { "text": "a" } } } });
     let overlays =
         first_refusal(json!({ "div": { "key": "root", "children": [overlay.clone(), overlay] } }));
     assert_eq!(overlays.path, "/root/#1");
     assert_eq!(overlays.placement, Placement::SecondOverlay);
-    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scroll_from_field": true } });
+    let marked = |key: &str| json!({ "div": { "key": key, "overflow": { "y": "auto" }, "scrolled_by_search_field": true } });
     let divs = first_refusal(
         json!({ "div": { "key": "root", "children": [marked("first"), marked("second")] } }),
     );
     assert_eq!(divs.path, "/root/second");
-    assert_eq!(divs.placement, Placement::SecondScrollFromField);
+    assert_eq!(divs.placement, Placement::SecondScrolledBySearchField);
 }
 
 #[test]

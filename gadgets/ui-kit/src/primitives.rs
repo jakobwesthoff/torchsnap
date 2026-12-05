@@ -65,9 +65,11 @@ pub struct DivProps<N> {
     #[serde(default, skip_serializing_if = "is_default")]
     pub look: Look,
     /// While the search field has focus, Ctrl+D and Ctrl+U scroll this
-    /// `div`. At most one per view; only a scrolling `div` takes it.
+    /// `div`. A component or the view's author sets it on purpose, on at
+    /// most one `div` in the view's base layer and at most one inside an
+    /// overlay; only a `div` that scrolls vertically takes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub scroll_from_field: bool,
+    pub scrolled_by_search_field: bool,
     #[serde(default = "Vec::new", skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<N>,
 }
@@ -82,7 +84,7 @@ impl<N> Default for DivProps<N> {
             sizing: Sizing::default(),
             overflow: Overflow::default(),
             look: Look::default(),
-            scroll_from_field: false,
+            scrolled_by_search_field: false,
             children: Vec::new(),
         }
     }
@@ -96,9 +98,22 @@ impl<N> DivProps<N> {
             sizing: self.sizing,
             overflow: self.overflow,
             look: self.look,
-            scroll_from_field: self.scroll_from_field,
+            scrolled_by_search_field: self.scrolled_by_search_field,
             children: self.children.into_iter().map(&mut convert).collect(),
         }
+    }
+}
+
+impl<A> crate::Primitive<A> {
+    /// This `div` marked as the one Ctrl+D and Ctrl+U scroll while the
+    /// search field has focus (`scrolled_by_search_field`). Any other
+    /// primitive comes back unchanged: only a `div` takes the mark.
+    #[must_use]
+    pub fn scrolled_by_search_field(mut self) -> Self {
+        if let crate::Primitive::Div(props) = &mut self {
+            props.scrolled_by_search_field = true;
+        }
+        self
     }
 }
 
@@ -260,9 +275,9 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
             report.problem("key", "a scrolling div needs a key to keep its offset");
         }
         let scrolls_vertically = self.overflow.y.scrolls();
-        if self.scroll_from_field && !scrolls_vertically {
+        if self.scrolled_by_search_field && !scrolls_vertically {
             report.problem(
-                "scroll_from_field",
+                "scrolled_by_search_field",
                 "only a div that scrolls vertically can be scrolled from the search field",
             );
         }
@@ -561,7 +576,7 @@ pub struct VirtualListProps<N> {
     /// list is never the stop that takes the search field's keys, it
     /// scrolls by pixels instead of by whole rows, and Ctrl+D and Ctrl+U
     /// scroll it from the field when no `div` of the view is marked
-    /// `scroll_from_field`.
+    /// `scrolled_by_search_field`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
     /// The list takes the search field's keys, as a tabgroup marked

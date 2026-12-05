@@ -471,7 +471,7 @@ refuses the first placement it does not take, such as a list inside a
 tabgroup, an overlay inside a row, an actionable below the root of a
 row, a tabgroup or an actionable inside one of its own kind, a tabgroup
 without an actionable, a second overlay, a second `div` marked
-`scroll_from_field` or a `div` with a `pressed` look outside every
+`scrolled_by_search_field` or a `div` with a `pressed` look outside every
 actionable. It also refuses a tabgroup whose `initial` names none of its
 members, and two tabgroups, scrolling `div`s, lists or grids under the
 same key path.

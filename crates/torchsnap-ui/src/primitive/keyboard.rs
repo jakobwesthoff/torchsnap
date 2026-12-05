@@ -250,12 +250,12 @@ impl Keyboard {
     }
 
     /// The path of what Ctrl+D and Ctrl+U scroll from the search field:
-    /// the scrolling `div` marked `scroll_from_field`, such as a detail
+    /// the scrolling `div` marked `scrolled_by_search_field`, such as a detail
     /// pane, which the host lets a tree have one of, or without one the
     /// first list of lines to read (`reading`), such as unwrapped code.
     /// While the tree shows an overlay, only what stands inside it counts.
-    pub fn scroll_from_field(&self) -> Option<&str> {
-        self.walked.scroll_from_field.as_deref()
+    pub fn scrolled_by_search_field(&self) -> Option<&str> {
+        self.walked.scrolled_by_search_field.as_deref()
     }
 
     /// While the tree shows an overlay, what the stop behind it that takes

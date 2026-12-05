@@ -313,7 +313,7 @@ fn list_with_detail_sample() -> AnyElement {
         ])
     });
     let mut detail = kit_column(Column::new(vec![
-        scroll_area("detail-row-2", vec![content]),
+        scroll_area("detail-row-2", vec![content]).scrolled_by_search_field(),
         footer,
     ]));
     if let Primitive::Div(div) = &mut detail {
