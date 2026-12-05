@@ -578,18 +578,20 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
             return None;
         }
         let activated = state.sessions.activate(session, version, path, slot, stamp);
-        match &activated {
-            Some(_) => {
-                self.shared.changed.notify_all();
-                self.shared.start_drain(&mut state);
-            }
-            // The launcher activated what the host no longer holds, as the
-            // entry store drops a stale entry.
-            None => self.shared.target.debug(&format!(
-                "dropped an activation of {path} in version {version} of a session"
-            )),
+        if activated.is_some() {
+            self.shared.changed.notify_all();
+            self.shared.start_drain(&mut state);
+            return activated;
         }
-        activated
+        // The record goes through the target, which may reach the lane
+        // again, so the lock is let go first.
+        drop(state);
+        // The launcher activated what the host no longer holds, as the
+        // entry store drops a stale entry.
+        self.shared.target.debug(&format!(
+            "dropped an activation of {path} in version {version} of a session"
+        ));
+        None
     }
 
     fn report_painted(&self, session: SessionId, version: u64) {
@@ -1101,6 +1103,9 @@ mod tests {
         wakes_to_ask: AtomicUsize,
         warns: Mutex<Vec<String>>,
         debugs: Mutex<Vec<String>>,
+        /// Runs in each `debug`, as a target that writes its record
+        /// through the lane would.
+        on_debug: Mutex<Option<Box<dyn Fn() + Send>>>,
         /// Every call of the gadget scope and the sessions, in the order
         /// they ran: `gadget`, `open:<id>`, `update:<id>`, `close:<id>`.
         order: Mutex<Vec<String>>,
@@ -1290,6 +1295,9 @@ mod tests {
 
         fn debug(&self, message: &str) {
             self.debugs.lock().unwrap().push(message.to_owned());
+            if let Some(hook) = &*self.on_debug.lock().unwrap() {
+                hook();
+            }
         }
     }
 
@@ -2436,6 +2444,38 @@ mod tests {
         assert_eq!(rig.lane.take_owed_closes(), [id]);
         assert_eq!(received.wait(1), ["ended 1 Disabled"]);
         assert!(rig.lane.take_owed_closes().is_empty(), "taken once");
+    }
+
+    #[test]
+    fn a_dropped_activation_is_written_down_without_the_lanes_lock() {
+        let rig = rig();
+        let lane = Arc::downgrade(&rig.lane);
+        *rig.fake.on_debug.lock().unwrap() = Some(Box::new(move || {
+            if let Some(lane) = lane.upgrade() {
+                lane.take_owed_closes();
+            }
+        }));
+
+        let (done, finished) = mpsc::channel();
+        let activating = Arc::clone(&rig.lane);
+        let at = stamp(&rig.clock, 1);
+        std::thread::spawn(move || {
+            let activated = ViewSessions::activate(
+                &*activating,
+                SessionId(99),
+                1,
+                "/c/h1",
+                torchsnap_gadget_ui::Slot::Primary,
+                at,
+            );
+            done.send(activated.is_none()).unwrap();
+        });
+
+        assert_eq!(
+            finished.recv_timeout(WAIT),
+            Ok(true),
+            "the record of the drop takes the lane's lock again"
+        );
     }
 
     #[test]

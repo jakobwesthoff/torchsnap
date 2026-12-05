@@ -264,6 +264,11 @@ pub(crate) fn view_tree(
 /// What a view update carries that this host does not take yet: images,
 /// which arrive with a later step, reported once per session, and the
 /// sessions whose tasks woke, which no session has yet.
+/// The session `id` closed: the image warning forgets it.
+fn session_closed(reported: &mut std::collections::HashSet<SessionId>, id: SessionId) {
+    reported.remove(&id);
+}
+
 fn ignored_parts(
     reported: &mut std::collections::HashSet<SessionId>,
     id: SessionId,
@@ -417,6 +422,13 @@ impl LaneTarget for GuestTarget {
     }
 
     fn close_session(&self, id: SessionId) {
+        session_closed(
+            &mut self
+                .images_reported
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            id,
+        );
         if let Err(error) = self.instance.ui_close(id) {
             // A close has no caller to tell; a trap crashed the gadget.
             let _ = self.failure(error);
@@ -553,6 +565,14 @@ mod tests {
         assert!(ignored_parts(&mut reported, SessionId(1), 1, 0).is_empty());
         assert_eq!(ignored_parts(&mut reported, SessionId(2), 1, 0).len(), 1);
         assert!(ignored_parts(&mut reported, SessionId(3), 0, 0).is_empty());
+    }
+
+    #[test]
+    fn a_closed_session_is_forgotten_by_the_image_warning() {
+        let mut reported = std::collections::HashSet::new();
+        ignored_parts(&mut reported, SessionId(1), 2, 0);
+        session_closed(&mut reported, SessionId(1));
+        assert!(reported.is_empty());
     }
 
     #[test]
