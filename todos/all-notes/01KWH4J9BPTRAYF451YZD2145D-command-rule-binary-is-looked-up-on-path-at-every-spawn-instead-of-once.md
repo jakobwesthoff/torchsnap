@@ -2,6 +2,7 @@
 title: "Command rule binary is looked up on PATH at every spawn instead of once at load"
 kind: bug
 component: gadget-host
+status: needs-discussion
 impact: high
 tags: [security, capabilities]
 ---
@@ -46,6 +47,10 @@ remains, far narrower than a lookup per spawn. If Windows becomes a
 target, absolute resolution is the only portable answer, since
 `Command`'s PATH search has documented Windows limitations plus implicit
 cwd and `.exe` semantics.
+
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7NJ554HG7KH5DE72QQM30WF): not for now ("später"). He doubts the gain: "wo wäre das mehr sicherheit, wenn wir das auflösen, wenn ein angreifer es dann in einen PATH packt, würde es ja dennoch darauf aufgelöst." Lead's assessment, same day: he is right that resolving at load does not stop a binary planted before the gadget loads; it only closes the window after load and makes the resolved path fixed and showable. An attacker who can write into `/opt/homebrew/bin` already runs code as the user. Before any work, decide whether the fix is worth it, or whether showing the resolved path in the install review, or resolving only from directories the user cannot write, is the better answer.
 
 ## Relations
 - Relates to: [Per-rule command limits for timeout, output and stdin are parsed but never enforced](01KWG1AJRVFSMXYJMM7BVCS04B-per-rule-command-limits-for-timeout-output-and-stdin-are-parsed-but.md), per-rule constraint fields dropped at compile
