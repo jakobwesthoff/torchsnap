@@ -205,27 +205,25 @@ pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
     Ok(socket)
 }
 
-/// Creates the directory of an endpoint. A directory under `/tmp` has a
-/// name anyone can predict, so it is created private (0700) and refused
-/// when another user owns it or the group or others can enter it.
-fn prepare_dir(endpoint: &Path, uid: u32) -> anyhow::Result<()> {
-    let dir = endpoint
-        .parent()
-        .with_context(|| format!("find the directory of the endpoint {}", endpoint.display()))?;
-    match fs::DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => return Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        // The data directory has parents that may not exist yet; they
-        // are the user's own, so the umask-derived mode is fine there.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()));
-        }
-        Err(error) => return Err(error).with_context(|| format!("create {}", dir.display())),
-    }
-    if !dir.starts_with("/tmp") {
-        return Ok(());
-    }
-    let meta = fs::metadata(dir).with_context(|| format!("inspect {}", dir.display()))?;
+/// Whether the directory of an endpoint has to be private. The data
+/// directory need not be: it is the user's own and may be a link to
+/// another volume. The short directories lie below `/tmp` or the user's
+/// temporary directory, where the name is predictable.
+fn needs_private_check(dir: &Path, user_temp: Option<&Path>) -> bool {
+    dir.starts_with("/tmp") || user_temp.is_some_and(|user_temp| dir.starts_with(user_temp))
+}
+
+/// Refuses `dir` unless it is a real directory (not a link another user
+/// could point elsewhere) of `uid` that nobody else can enter. In `/tmp`
+/// the sticky bit lets only the owner rename or remove `dir`, so what this
+/// finds still holds when the sockets are bound.
+fn check_private_dir(dir: &Path, uid: u32) -> anyhow::Result<()> {
+    let meta = fs::symlink_metadata(dir).with_context(|| format!("inspect {}", dir.display()))?;
+    anyhow::ensure!(
+        !meta.file_type().is_symlink(),
+        "{} is a symbolic link",
+        dir.display()
+    );
     if meta.uid() != uid || meta.mode() & 0o077 != 0 {
         anyhow::bail!(
             "{} is not a private directory of this user (owner {}, mode {:o})",
@@ -233,6 +231,42 @@ fn prepare_dir(endpoint: &Path, uid: u32) -> anyhow::Result<()> {
             meta.uid(),
             meta.mode() & 0o777
         );
+    }
+    Ok(())
+}
+
+/// Creates the directory of an endpoint. A directory that
+/// [`needs_private_check`] is created private (0700) and checked by
+/// [`check_private_dir`] when it exists already.
+fn prepare_dir(endpoint: &Path, uid: u32) -> anyhow::Result<()> {
+    prepare_dir_in(endpoint, uid, user_temp_dir().as_deref())
+}
+
+/// [`prepare_dir`] with the user's temporary directory given.
+fn prepare_dir_in(endpoint: &Path, uid: u32, user_temp: Option<&Path>) -> anyhow::Result<()> {
+    let dir = endpoint
+        .parent()
+        .with_context(|| format!("find the directory of the endpoint {}", endpoint.display()))?;
+    let private = needs_private_check(dir, user_temp);
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound && private => {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .with_context(|| format!("create {}", dir.display()))?;
+        }
+        // The data directory has parents that may not exist yet; they
+        // are the user's own, so the umask-derived mode is fine there.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()));
+        }
+        Err(error) => return Err(error).with_context(|| format!("create {}", dir.display())),
+    }
+    if private {
+        check_private_dir(dir, uid)?;
     }
     Ok(())
 }
@@ -1208,6 +1242,104 @@ mod tests {
         fs::set_permissions(&shared, Permissions::from_mode(0o755)).expect("chmod");
         // The tempdir lives under /tmp, so the check applies.
         let error = prepare_dir(&shared.join("si.sock"), uid()).expect_err("refused");
+        assert!(
+            format!("{error:#}").contains("not a private directory"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_symlink_to_a_private_directory_is_refused() {
+        let dir = private_tmp();
+        let target = dir.path().join("target");
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&target)
+            .expect("creates");
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&target, &link).expect("links");
+
+        let error = prepare_dir(&link.join("si.sock"), uid()).expect_err("refused");
+
+        assert!(format!("{error:#}").contains("symbolic link"), "{error:#}");
+    }
+
+    #[test]
+    fn a_removed_short_directory_with_a_missing_parent_is_recreated_private() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("outer").join("inner").join("si.sock");
+
+        prepare_dir(&endpoint, uid()).expect("creates the chain");
+
+        for created in [dir.path().join("outer"), dir.path().join("outer/inner")] {
+            let mode = fs::metadata(&created).expect("exists").mode() & 0o777;
+            assert_eq!(mode, 0o700, "{}", created.display());
+        }
+    }
+
+    #[test]
+    fn the_private_check_applies_below_tmp_and_the_user_temp_directory_only() {
+        let temp = Path::new("/var/folders/ab/cd/T/");
+        let cases = [
+            ("/tmp/x", Some(temp), true),
+            ("/var/folders/ab/cd/T/ts-00000000", Some(temp), true),
+            (
+                "/Users/a/Library/Application Support/app.torchsnap",
+                Some(temp),
+                false,
+            ),
+            ("/tmpfoo/x", Some(temp), false),
+            ("/var/folders/ab/cd/T/x", None, false),
+        ];
+        for (dir, user_temp, expected) in cases {
+            assert_eq!(
+                needs_private_check(Path::new(dir), user_temp),
+                expected,
+                "{dir}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_directory_below_the_user_temp_directory_is_checked_like_one_in_tmp() {
+        let user_temp = tempfile::tempdir().expect("temp dir");
+        let open = user_temp.path().join("open");
+        fs::create_dir(&open).expect("creates");
+        fs::set_permissions(&open, Permissions::from_mode(0o755)).expect("chmod");
+
+        let error = prepare_dir_in(&open.join("si.sock"), uid(), Some(user_temp.path()))
+            .expect_err("refused");
+
+        assert!(
+            format!("{error:#}").contains("not a private directory"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_data_directory_that_is_a_symlink_is_accepted() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let target = dir.path().join("volume");
+        fs::create_dir(&target).expect("creates");
+        let link = dir.path().join("app.torchsnap");
+        std::os::unix::fs::symlink(&target, &link).expect("links");
+
+        // A user temp directory that is not an ancestor of the test
+        // directory, so the data directory rule applies.
+        prepare_dir_in(
+            &link.join("si.sock"),
+            uid(),
+            Some(Path::new("/nonexistent")),
+        )
+        .expect("a linked data directory is the user's own");
+    }
+
+    #[test]
+    fn a_directory_of_another_user_is_refused() {
+        let dir = private_tmp();
+
+        let error = check_private_dir(dir.path(), uid().wrapping_add(1)).expect_err("refused");
+
         assert!(
             format!("{error:#}").contains("not a private directory"),
             "{error:#}"
