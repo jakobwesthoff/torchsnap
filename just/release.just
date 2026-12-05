@@ -20,6 +20,16 @@
 # Where `release-build` stages what `release-publish` uploads.
 RELEASE_DIST := "target/release-dist"
 
+# The published 0.16.0 update archive is the real archive that the ignored
+# tests of the updater's verification and extraction read. The pin is the
+# SHA-256 GitHub reports for that asset.
+REAL_ARCHIVE_URL := "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.16.0/Torchsnap.app.tar.gz"
+REAL_ARCHIVE_SHA256 := "f87bbc3d922dc86e80d900556d1182548b6404bf24285206bca1898b1cf38872"
+
+# Where downloads for the release steps are kept between runs, outside the
+# checkout. Empty means `$HOME/.cache/torchsnap/release`.
+RELEASE_CACHE := env('TORCHSNAP_RELEASE_CACHE', '')
+
 # The feed installed apps read. `release-build` compares it with the
 # version being built.
 RELEASE_FEED_URL := "https://torchsnap.app/updates/latest.json"
@@ -52,6 +62,65 @@ release-check-version version:
     lock_version=$(awk '/^name = "torchsnap-app"$/ { found = 1; next } found && /^version = / { gsub(/"/, "", $3); print $3; exit }' Cargo.lock)
     [ "$lock_version" = "$version" ] \
         || fail "Cargo.lock has version '$lock_version' for torchsnap-app, expected $version"
+
+# Download the published 0.16.0 update archive and run the ignored tests that verify and unpack it
+release-real-archive-tests:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "release-real-archive-tests: $*" >&2; exit 1; }
+
+    cache="{{ RELEASE_CACHE }}"
+    if [ -z "$cache" ]; then
+        [ -n "${HOME:-}" ] || fail "HOME is unset; set TORCHSNAP_RELEASE_CACHE"
+        cache="$HOME/.cache/torchsnap/release"
+    fi
+    dir="$cache/real-archives/0.16.0"
+    archive="$dir/Torchsnap.app.tar.gz"
+    mkdir -p "$dir"
+    sha256_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+
+    part=""
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"; [ -z "$part" ] || rm -f "$part"' EXIT
+
+    # A cached file that does not match the pin is stale or damaged, so it
+    # is fetched again.
+    if [ -f "$archive" ] && [ "$(sha256_of "$archive")" != "{{ REAL_ARCHIVE_SHA256 }}" ]; then
+        rm -f "$archive"
+    fi
+    if [ ! -f "$archive" ]; then
+        # The download lands under a name of its own and moves into place
+        # once it matches the pin, so an interrupted or concurrent run never
+        # leaves or reads half an archive.
+        part=$(mktemp "$dir/Torchsnap.app.tar.gz.XXXXXX")
+        curl -fsSL --retry 2 --max-time 900 -o "$part" "{{ REAL_ARCHIVE_URL }}" \
+            || fail "could not download {{ REAL_ARCHIVE_URL }}"
+        actual=$(sha256_of "$part")
+        [ "$actual" = "{{ REAL_ARCHIVE_SHA256 }}" ] \
+            || fail "the download has SHA-256 $actual, expected {{ REAL_ARCHIVE_SHA256 }}"
+        mv "$part" "$archive"
+        part=""
+    fi
+
+    # The output goes to a file and not through a pipe: the kache engine
+    # that cargo starts inherits a pipe and keeps it open, so a pipeline
+    # would never end.
+    log="$scratch/cargo-test.log"
+    if ! TORCHSNAP_REAL_UPDATE_ARCHIVE="$archive" \
+        cargo test -p torchsnap-core real_0_16_0_archive -- --ignored >"$log" 2>&1; then
+        cat "$log" >&2
+        fail "the real-archive tests failed"
+    fi
+
+    # A filter that matches nothing makes cargo exit 0. The two tests are
+    # `real_0_16_0_archive_verifies_with_the_embedded_key` and
+    # `real_0_16_0_archive_unpacks_under_the_allowlist`.
+    passed=$(awk '/^test result: ok\. [0-9]+ passed/ { n += $4 } END { print n + 0 }' "$log")
+    if [ "$passed" != 2 ]; then
+        cat "$log" >&2
+        fail "$passed real-archive tests passed, expected 2"
+    fi
+    echo "release-real-archive-tests: the real 0.16.0 archive verifies and unpacks"
 
 # Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
 [macos]
@@ -160,6 +229,16 @@ release-build version:
         [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
     }
     with_credentials check_credentials
+
+    # =====================================================
+    # Real archive
+    # =====================================================
+
+    # The updater has to verify and unpack the archives of the releases
+    # users run today. A child `just` does not see this run's `--set`, so
+    # the pin goes along explicitly.
+    just --set REAL_ARCHIVE_URL "{{ REAL_ARCHIVE_URL }}" --set REAL_ARCHIVE_SHA256 "{{ REAL_ARCHIVE_SHA256 }}" \
+        release-real-archive-tests
 
     # =====================================================
     # Build

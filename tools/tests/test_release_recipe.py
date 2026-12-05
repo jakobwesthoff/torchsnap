@@ -13,6 +13,8 @@
 # reaches a real keychain, key, notary service or release; the credential
 # file is one the test writes with made-up values.
 
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -32,6 +34,15 @@ VERSION = "0.17.0"
 IDENTITY = "Developer ID Application: Example (TEAM123456)"
 PASSWORD = "made-up-password-7731"
 KEY_TEXT = "MADE-UP-KEY-TEXT-5520"
+
+REAL_RECIPE = "release-real-archive-tests"
+REAL_ARCHIVE_URL = "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.16.0/Torchsnap.app.tar.gz"
+REAL_ARCHIVE_FEED = REPO / "crates/torchsnap-core/tests/fixtures/updater/release-0.16.0.json"
+
+# What the curl stub serves as the 0.16.0 archive, and its checksum, which
+# the harness hands the recipe in place of the pin of the real archive.
+STUB_ARCHIVE_BYTES = "fake archive"
+STUB_ARCHIVE_SHA256 = hashlib.sha256(STUB_ARCHIVE_BYTES.encode()).hexdigest()
 
 
 def today():
@@ -128,6 +139,16 @@ COMMANDS = {
 #!/usr/bin/env bash
 echo "cargo $*" >> "$STUB_LOG"
 case "$1" in
+    test)
+        echo "cargo-test archive=${TORCHSNAP_REAL_UPDATE_ARCHIVE:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+        echo "running 0 tests"
+        echo "test result: ok. 0 passed; 0 failed; 0 ignored"
+        echo "running ${STUB_REAL_TESTS_PASSED:-2} tests"
+        echo "test result: ok. ${STUB_REAL_TESTS_PASSED:-2} passed; 0 failed; 0 ignored"
+        echo "test result: ok. 0 passed; 0 failed; 0 ignored"
+        if [ -n "${STUB_REAL_TESTS_EXIT:-}" ]; then echo "error: test failed" >&2; fi
+        exit "${STUB_REAL_TESTS_EXIT:-0}"
+        ;;
     metadata)
         printf '{"packages":[{"name":"torchsnap-app","version":"%s"}]}' "$STUB_APP_VERSION"
         ;;
@@ -195,6 +216,13 @@ echo '  1) ABCDEF "Developer ID Application: Example (TEAM123456)"'
 #!/usr/bin/env bash
 echo "curl $*" >> "$STUB_LOG"
 case "$*" in
+    *"releases/download/"*)
+        [ -z "${STUB_ARCHIVE_FAIL:-}" ] || exit 22
+        while [ $# -gt 0 ]; do
+            if [ "$1" = -o ]; then printf '%s' "${STUB_ARCHIVE_BYTES:-fake archive}" > "$2"; fi
+            shift
+        done
+        exit 0 ;;
     *"-w"*) printf 200; exit 0 ;;
 esac
 [ -n "${STUB_FEED_VERSION:-}" ] || exit 22
@@ -320,9 +348,20 @@ class ReleaseCase(unittest.TestCase):
 
     def run_recipe(self, recipe, version=VERSION, **env):
         return subprocess.run(
-            ["just", recipe, version],
+            ["just", "--set", "REAL_ARCHIVE_SHA256", STUB_ARCHIVE_SHA256, recipe, version],
             cwd=self.repo, capture_output=True, text=True, env=self.env(**env),
         )
+
+    def run_plain(self, recipe, **env):
+        """A recipe without a version argument."""
+        return subprocess.run(
+            ["just", "--set", "REAL_ARCHIVE_SHA256", STUB_ARCHIVE_SHA256, recipe],
+            cwd=self.repo, capture_output=True, text=True, env=self.env(**env),
+        )
+
+    @property
+    def cache_archive(self):
+        return self.home / ".cache/torchsnap/release/real-archives/0.16.0/Torchsnap.app.tar.gz"
 
     def build(self, version=VERSION, **env):
         return self.run_recipe(BUILD, version, **env)
@@ -454,6 +493,104 @@ class BuildHappyPathTest(ReleaseCase):
         self.commit_and_push()
         result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_BUNDLE_VERSION="0.17.0-beta.1")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class BuildRealArchiveTest(ReleaseCase):
+    def downloads(self):
+        return [c for c in self.calls_starting("curl") if "releases/download/" in c]
+
+    def test_the_published_archive_is_downloaded_into_the_cache(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.downloads()
+        self.assertIn(REAL_ARCHIVE_URL, call)
+        target = pathlib.Path(call.split()[call.split().index("-o") + 1])
+        self.assertEqual(target.parent, self.cache_archive.parent)
+        self.assertNotEqual(target, self.cache_archive)
+        self.assertEqual(self.cache_archive.read_text(), STUB_ARCHIVE_BYTES)
+
+    def test_the_real_archive_tests_run_with_the_cached_archive(self):
+        self.build()
+        self.assertIn("cargo test -p torchsnap-core real_0_16_0_archive -- --ignored", self.calls())
+        [call] = self.calls_starting("cargo-test")
+        self.assertTrue(call.startswith(f"cargo-test archive={self.cache_archive} "), call)
+
+    def test_the_real_archive_tests_run_after_the_credential_check_and_before_the_build(self):
+        self.build()
+        self.assertLess(self.index_of("cargo-test"), self.index_of("fullcycle"))
+        [call] = self.calls_starting("cargo-test")
+        self.assertIn("api_key=unset", call)
+
+    def test_a_missing_credential_file_fails_before_the_download(self):
+        self.env_file.unlink()
+        result = self.build()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.downloads(), [])
+        self.assertEqual(self.calls_starting("cargo-test"), [])
+
+    def test_a_cached_archive_is_not_downloaded_again(self):
+        self.build()
+        self.build()
+        self.assertEqual(len(self.downloads()), 1)
+        self.assertEqual(len(self.calls_starting("cargo-test")), 2)
+
+    def test_a_corrupt_cached_archive_is_downloaded_again(self):
+        self.cache_archive.parent.mkdir(parents=True)
+        self.cache_archive.write_text("something else")
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.downloads()), 1)
+        self.assertEqual(self.cache_archive.read_text(), STUB_ARCHIVE_BYTES)
+
+    def test_the_cache_directory_can_be_moved(self):
+        moved = self.scratch / "moved-cache"
+        result = self.build(TORCHSNAP_RELEASE_CACHE=str(moved))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((moved / "real-archives/0.16.0/Torchsnap.app.tar.gz").is_file())
+        self.assertFalse((self.home / ".cache").exists())
+
+    def test_without_home_and_cache_variable_the_recipe_says_what_to_set(self):
+        result = self.run_plain(REAL_RECIPE, HOME="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("TORCHSNAP_RELEASE_CACHE", result.stderr)
+
+    def test_a_failed_download_fails_the_build_before_it_starts(self):
+        result = self.build(STUB_ARCHIVE_FAIL="1")
+        self.assert_build_fails(result, REAL_ARCHIVE_URL)
+        self.assertEqual(self.calls_starting("cargo-test"), [])
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+
+    def test_a_download_with_another_checksum_fails_and_is_not_cached(self):
+        result = self.build(STUB_ARCHIVE_BYTES="truncated")
+        self.assert_build_fails(result, STUB_ARCHIVE_SHA256)
+        self.assertEqual(self.calls_starting("cargo-test"), [])
+        self.assertEqual(list(self.cache_archive.parent.iterdir()), [])
+
+    def test_failing_real_archive_tests_fail_the_build(self):
+        result = self.build(STUB_REAL_TESTS_EXIT="101")
+        self.assert_build_fails(result, "error: test failed")
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+
+    def test_a_filter_that_matches_no_test_fails(self):
+        result = self.build(STUB_REAL_TESTS_PASSED="0")
+        self.assert_build_fails(result, "expected 2")
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+
+    def test_a_third_matching_test_fails_too(self):
+        result = self.build(STUB_REAL_TESTS_PASSED="3")
+        self.assert_build_fails(result, "expected 2")
+
+    def test_the_recipe_leaves_nothing_in_the_temporary_directory(self):
+        self.build()
+        self.build(STUB_REAL_TESTS_EXIT="101")
+        self.assertEqual([p.name for p in self.tmp.iterdir() if "torchsnap-dmg-mount" not in p.name], [])
+
+    def test_the_recipe_runs_alone_without_git_state_or_credentials(self):
+        self.env_file.unlink()
+        (self.repo / "dirty").write_text("x")
+        result = self.run_plain(REAL_RECIPE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.calls_starting("cargo-test")), 1)
 
 
 class BuildCredentialsTest(ReleaseCase):
@@ -860,7 +997,7 @@ class PublishPrereleaseTest(ReleaseCase):
 def recipe_body(name):
     """The shell body of a recipe, `{{ ... }}` replaced by a placeholder word."""
     text = RELEASE_JUST.read_text()
-    match = re.search(rf"^{re.escape(name)} [^\n]*:\n((?:    [^\n]*\n|\n)+)", text, re.MULTILINE)
+    match = re.search(rf"^{re.escape(name)}(?: [^\n]*)?:\n((?:    [^\n]*\n|\n)+)", text, re.MULTILINE)
     assert match, name
     lines = [line[4:] if line.startswith("    ") else line for line in match.group(1).splitlines()]
     return re.sub(r"\{\{[^}]*\}\}", "placeholder", "\n".join(lines) + "\n")
@@ -873,6 +1010,30 @@ class RecipeTextTest(unittest.TestCase):
             self.assertRegex(text, rf"(?m)^{re.escape(name)} version:")
         self.assertNotRegex(text, r"(?m)^release-[a-z-]*-gpui\b")
         self.assertNotIn("RELEASE_DIST_GPUI", text)
+
+    def test_the_real_archive_recipe_exists_without_arguments(self):
+        self.assertRegex(RELEASE_JUST.read_text(), rf"(?m)^{re.escape(REAL_RECIPE)}:")
+        self.assertRegex(recipe_body(BUILD), rf"(?m)^just --set .*\\\n\s+{re.escape(REAL_RECIPE)}$")
+
+    def test_the_pinned_archive_url_is_the_one_of_the_0_16_0_feed(self):
+        feed = json.loads(REAL_ARCHIVE_FEED.read_text())
+        self.assertEqual(feed["platforms"]["darwin-aarch64"]["url"], REAL_ARCHIVE_URL)
+        self.assertRegex(RELEASE_JUST.read_text(), rf'(?m)^REAL_ARCHIVE_URL := "{re.escape(REAL_ARCHIVE_URL)}"$')
+
+    def test_the_filter_selects_exactly_the_two_ignored_tests(self):
+        filter_name = "real_0_16_0_archive"
+        self.assertIn(f"{filter_name} -- --ignored", recipe_body(REAL_RECIPE))
+        found = []
+        for source in ("verify.rs", "extract.rs"):
+            text = (REPO / "crates/torchsnap-core/src/updates" / source).read_text()
+            found += re.findall(rf"#\[ignore[^\n]*\]\n\s*fn ({filter_name}\w*)\(", text)
+        self.assertEqual(len(found), 2, found)
+
+    def test_the_cargo_output_goes_to_a_file_not_through_a_pipe(self):
+        # kache's engine daemon inherits a pipe and keeps it open.
+        body = recipe_body(REAL_RECIPE)
+        self.assertRegex(body, r"cargo test [^\n]*>\"\$log\" 2>&1")
+        self.assertNotRegex(body, r"cargo test [^\n]*\|")
 
     def test_no_recipe_reads_the_removed_tauri_files(self):
         # The password variable keeps its name: the release.env of the
@@ -913,7 +1074,7 @@ class RecipeTextTest(unittest.TestCase):
         shellcheck = shutil.which("shellcheck")
         if not shellcheck:
             self.skipTest("needs shellcheck")
-        for name in (BUILD, PUBLISH):
+        for name in (BUILD, PUBLISH, REAL_RECIPE):
             with self.subTest(recipe=name):
                 result = subprocess.run(
                     [shellcheck, "-s", "bash", "-"], input=recipe_body(name), capture_output=True, text=True
@@ -927,7 +1088,7 @@ class RecipeTextTest(unittest.TestCase):
             ["just", "--justfile", str(REPO / "Justfile"), "--summary"], cwd=REPO, capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in (BUILD, PUBLISH, CHECK_VERSION):
+        for name in (BUILD, PUBLISH, CHECK_VERSION, REAL_RECIPE):
             self.assertIn(name, result.stdout.split())
 
 

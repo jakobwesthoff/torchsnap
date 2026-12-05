@@ -191,7 +191,8 @@ writes it at build time from `git rev-parse --short HEAD`, and `info.gitHash`
 of the control API reports it.
 
 Some tests read variables too: `TORCHSNAP_REAL_UPDATE_ARCHIVE` (a real
-release archive for ignored tests of the updater's verification and extraction),
+release archive for ignored tests of the updater's verification and extraction;
+`just release-real-archive-tests` downloads the 0.16.0 archive and runs them),
 `TORCHSNAP_SI_ROLE` and `TORCHSNAP_SI_ARGS` (child processes of the
 single-instance tests), `TORCHSNAP_CRASH_TEST_DIR` and
 `TORCHSNAP_CRASH_TEST_MODE` (the crash hook test) and

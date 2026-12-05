@@ -302,8 +302,15 @@ The steps run in this order; each one checks what the earlier ones left.
    and `main` equals `origin/main`, that no tag `v<version>` exists, all
    of the above, and that the version is greater than the one the live
    feed serves (`TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1` skips that check).
-   It runs `just fullcycle`, builds the bundle, signs and notarizes the app,
-   builds, signs and notarizes the DMG, verifies them and the app
+   It first runs `just release-real-archive-tests`, which downloads the
+   published 0.16.0 `Torchsnap.app.tar.gz` (57 MiB) from github.com into
+   `~/.cache/torchsnap/release/real-archives/0.16.0/` (another cache
+   directory: `TORCHSNAP_RELEASE_CACHE`), checks it against a pinned
+   SHA-256 and runs the ignored tests that verify and unpack it with the
+   updater's own code. A failed download, a checksum mismatch or a
+   failing test stops the release; a cached archive is not fetched
+   again. It then runs `just fullcycle`, builds the bundle, signs and
+   notarizes the app, builds, signs and notarizes the DMG, verifies them and the app
    inside the update archive and inside the DMG (mounted read-only),
    and stages in `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
