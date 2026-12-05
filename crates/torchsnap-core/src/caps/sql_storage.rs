@@ -18,12 +18,13 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::storage::{GuestDatabase, StatementBounds};
+use crate::gadget_status::HostNoteKind;
+use crate::storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementBounds};
 
 // =========================================================
 // SqlStorageConfig
@@ -37,6 +38,21 @@ pub struct SqlStorageConfig {
     pub migrations: Vec<String>,
 }
 
+/// The gadget's card and console while a statement it gave up still runs.
+const GIVEN_UP_RUNNING: &str = "A SQL statement that ran past its time limit is still running \
+                                and keeps a processor core busy. The gadget's database opens \
+                                again when it ends.";
+
+/// The gadget's console when that statement ended, `ran_for` after it was
+/// given up.
+fn given_up_ended(ran_for: Duration) -> String {
+    format!(
+        "The SQL statement that ran past its time limit ended after {} s. \
+         The gadget can be turned on again.",
+        ran_for.as_secs()
+    )
+}
+
 // =========================================================
 // SqlStorageCap
 // =========================================================
@@ -48,7 +64,7 @@ pub struct SqlStorageCap {
     migration_limit: Duration,
     /// The workers of this gadget's database that a call gave up and that
     /// still run their statement.
-    abandoned_alive: Arc<AtomicUsize>,
+    given_up: Arc<GivenUpWorkers>,
     /// The host's notes about the gadget, set once its host knows them.
     host_notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
     /// Run once by the next `open`, right before the migrations start, so a
@@ -63,7 +79,7 @@ impl SqlStorageCap {
             db_path,
             migrations,
             migration_limit,
-            abandoned_alive: Arc::new(AtomicUsize::new(0)),
+            given_up: Arc::default(),
             host_notes: std::sync::OnceLock::new(),
             #[cfg(test)]
             before_migrations: std::sync::Mutex::new(None),
@@ -76,12 +92,21 @@ impl SqlStorageCap {
     }
 
     /// Hand the storage the host's notes about its gadget. The first
-    /// handle stays; the host gives each gadget one.
+    /// handle stays; the host gives each gadget one. A statement this
+    /// gadget gives up from here on shows as a note while it runs.
     pub fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
-        crate::best_effort::discard(
-            self.host_notes.set(notes),
-            "the host hands one handle per gadget; a second one is ignored",
-        );
+        let for_workers = notes.clone();
+        if self.host_notes.set(notes).is_err() {
+            return;
+        }
+        self.given_up.listen(move |change| match change {
+            GivenUpChange::Running => {
+                for_workers.set(HostNoteKind::SqlWorker, GIVEN_UP_RUNNING);
+            }
+            GivenUpChange::Ended { ran_for } => {
+                for_workers.clear(HostNoteKind::SqlWorker, &given_up_ended(ran_for));
+            }
+        });
     }
 
     /// The host's notes about the storage's gadget, once its host set them.
@@ -109,7 +134,7 @@ impl SqlStorageCap {
     /// [`SqlStorageCap::open`] whose migrations end when `abort` is set,
     /// for the start of a gadget that the user can turn off meanwhile.
     pub fn open_cut_by(&self, abort: Option<&Arc<AtomicBool>>) -> Result<GuestDatabase> {
-        if self.abandoned_alive.load(Ordering::SeqCst) > 0 {
+        if self.given_up.running() > 0 {
             anyhow::bail!("the gadget's previous SQL statement is still ending");
         }
         #[cfg(test)]
@@ -125,7 +150,7 @@ impl SqlStorageCap {
             &self.db_path,
             self.migrations.clone(),
             bounds,
-            Arc::clone(&self.abandoned_alive),
+            Arc::clone(&self.given_up),
             crate::storage::DatabaseLimits::GADGET,
         )
         .map_err(crate::storage::GuestSqlError::into_anyhow)
@@ -321,6 +346,67 @@ mod tests {
             .map(|record| (record.level, record.message.to_string()))
             .collect();
         assert_eq!(records, [(Level::Error, text.to_owned())]);
+    }
+
+    /// A statement the gadget gave up shows on its card while it runs, and
+    /// its console says when it was given up and when it ended.
+    #[test]
+    fn a_given_up_statement_is_a_host_note_until_it_ends() {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        let problems = Arc::new(ProblemNotes::default());
+        let collector = Collector::new(true);
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::clone(&problems),
+            collector.log().for_gadget("things"),
+        ));
+        let database = cap.open().expect("open");
+        let loop_free = format!(
+            "SELECT {}",
+            vec!["length(upper(hex(randomblob(4000000))))"; 150].join(" + ")
+        );
+
+        database
+            .query(
+                loop_free,
+                vec![],
+                StatementBounds {
+                    deadline: Instant::now() + Duration::from_millis(100),
+                    ..roomy()
+                },
+            )
+            .expect_err("the statement is given up");
+
+        let notes = problems.host_notes();
+        let running = &notes["things"];
+        assert_eq!(running.len(), 1);
+        assert_eq!(running[0].kind, HostNoteKind::SqlWorker);
+        assert_eq!(running[0].text, GIVEN_UP_RUNNING);
+        assert!(database.wait_exited(Duration::from_secs(60)));
+        assert!(problems.host_notes().is_empty());
+        let records: Vec<(Level, String)> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.host")
+            .map(|record| (record.level, record.message.to_string()))
+            .collect();
+        assert_eq!(records.len(), 2, "{records:?}");
+        assert_eq!(records[0], (Level::Warn, GIVEN_UP_RUNNING.to_owned()));
+        assert_eq!(records[1].0, Level::Info);
+        assert!(
+            records[1]
+                .1
+                .starts_with("The SQL statement that ran past its time limit ended after ")
+                && records[1]
+                    .1
+                    .ends_with(" s. The gadget can be turned on again."),
+            "{}",
+            records[1].1
+        );
     }
 
     /// Only the migration's own progress handler and the wait for it read

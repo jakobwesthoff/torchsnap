@@ -142,7 +142,13 @@ statement's deadline or the gadget's abort, and 250 ms more. A statement
 still running then is given up: the call ends as one past its limit, and the
 gadget is turned off. The given-up statement is interrupted and its
 connection is not used again; the thread ends when the statement does, and
-until then the gadget's database does not open again. The migrations of a
+until then the gadget's database does not open again. While a given-up
+statement of a gadget runs, the gadget's card in Settings carries a host
+note saying so, also while the gadget is off; the note stays through a
+turn-off and a start, and goes when the last such statement of the gadget
+ends. The gadget's console gets a warning when the first is given up and
+a line when the last ends, with the seconds it ran after the give-up. The
+migrations of a
 start run on that thread the same way, and a turn-off or a quit while the
 gadget starts cuts them as it cuts a statement.
 

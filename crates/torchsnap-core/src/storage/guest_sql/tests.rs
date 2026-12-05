@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::sync::atomic::AtomicUsize;
+
 use super::*;
 
 const ITEMS: &str = "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);";
@@ -298,6 +300,113 @@ fn an_abandoned_database_has_nothing_to_roll_back() {
 }
 
 // =========================================================
+// Given-up workers
+// =========================================================
+
+/// Workers whose changes arrive on the returned channel.
+fn listened() -> (Arc<GivenUpWorkers>, mpsc::Receiver<GivenUpChange>) {
+    let given_up = Arc::new(GivenUpWorkers::default());
+    let (sender, changes) = mpsc::channel();
+    given_up.listen(move |change| {
+        crate::best_effort::discard(sender.send(change), "the test has ended");
+    });
+    (given_up, changes)
+}
+
+/// A gadget has one note however many of its workers run: the first start
+/// and the last end are heard, nothing in between.
+#[test]
+fn given_up_workers_report_the_first_start_and_the_last_end() {
+    let (given_up, changes) = listened();
+    let given_up_at = Instant::now();
+
+    given_up.started();
+    given_up.started();
+    given_up.ended(given_up_at);
+    assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
+    assert!(changes.try_recv().is_err(), "the second worker still runs");
+    given_up.ended(given_up_at);
+
+    assert!(matches!(
+        changes.try_recv(),
+        Ok(GivenUpChange::Ended { .. })
+    ));
+    assert_eq!(given_up.running(), 0);
+}
+
+#[test]
+fn given_up_workers_without_a_listener_only_count() {
+    let given_up = GivenUpWorkers::default();
+
+    given_up.started();
+    assert_eq!(given_up.running(), 1);
+    given_up.ended(Instant::now());
+
+    assert_eq!(given_up.running(), 0);
+}
+
+#[test]
+fn a_given_up_statement_reports_that_it_runs_and_when_it_ended() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (given_up, changes) = listened();
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![ITEMS.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::clone(&given_up),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+
+    database
+        .query(
+            loop_free_statement(150),
+            vec![],
+            bounds_in(Duration::from_millis(100)),
+        )
+        .expect_err("the statement is given up");
+
+    assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
+    assert!(database.wait_exited(Duration::from_secs(60)));
+    match changes.try_recv() {
+        Ok(GivenUpChange::Ended { ran_for }) => {
+            assert!(ran_for > Duration::ZERO, "{ran_for:?}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A loop past its deadline is stopped by SQLite within the grace: it is
+/// not given up, and nobody hears of it.
+#[test]
+fn a_statement_stopped_within_its_grace_reports_nothing() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (given_up, changes) = listened();
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![ITEMS.to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::clone(&given_up),
+        DatabaseLimits::GADGET,
+    )
+    .expect("open the database");
+
+    let stopped = database.query(
+        ENDLESS_COUNT.to_owned(),
+        vec![],
+        bounds_in(Duration::from_millis(100)),
+    );
+
+    assert!(
+        matches!(stopped, Err(GuestSqlError::Failed(_))),
+        "{stopped:?}"
+    );
+    drop(database);
+    assert!(changes.try_recv().is_err());
+    assert_eq!(given_up.running(), 0);
+}
+
+// =========================================================
 // Opening
 // =========================================================
 
@@ -326,7 +435,7 @@ fn a_migration_sqlite_stops_fails_the_open_with_the_time_limit() {
 #[test]
 fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let alive = Arc::new(AtomicUsize::new(0));
+    let (given_up, changes) = listened();
 
     let opened = GuestDatabase::open(
         &dir.path().join("storage.sqlite3"),
@@ -335,7 +444,7 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
             loop_free_statement(150)
         )],
         bounds_in(Duration::from_millis(100)),
-        Arc::clone(&alive),
+        Arc::clone(&given_up),
         DatabaseLimits::GADGET,
     );
 
@@ -344,12 +453,16 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         "{:?}",
         opened.map(|_| ())
     );
-    assert_eq!(alive.load(Ordering::SeqCst), 1);
+    assert_eq!(given_up.running(), 1);
+    assert_eq!(changes.try_recv(), Ok(GivenUpChange::Running));
     assert!(
-        wait_until(Duration::from_secs(60), || alive.load(Ordering::SeqCst)
-            == 0),
-        "the given-up migration is still counted"
+        matches!(
+            changes.recv_timeout(Duration::from_secs(60)),
+            Ok(GivenUpChange::Ended { .. })
+        ),
+        "the given-up migration did not report its end"
     );
+    assert_eq!(given_up.running(), 0);
 }
 
 /// 200 000 short statements: none has a loop for the progress handler, and
@@ -359,7 +472,7 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
 #[test]
 fn migrations_of_many_short_statements_stop_at_the_deadline() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let alive = Arc::new(AtomicUsize::new(0));
+    let given_up = Arc::new(GivenUpWorkers::default());
     let started = Instant::now();
 
     let opened = GuestDatabase::open(
@@ -369,13 +482,13 @@ fn migrations_of_many_short_statements_stop_at_the_deadline() {
             "SELECT(1);".repeat(200_000)
         )],
         bounds_in(Duration::from_millis(100)),
-        Arc::clone(&alive),
+        Arc::clone(&given_up),
         DatabaseLimits::GADGET,
     );
 
     assert!(opened.is_err(), "the migrations ran to their end");
     assert!(
-        wait_until(Duration::from_secs(5), || alive.load(Ordering::SeqCst) == 0),
+        wait_until(Duration::from_secs(5), || given_up.running() == 0),
         "the given-up migrations still run {:?} after the open began",
         started.elapsed()
     );

@@ -2344,7 +2344,10 @@ own compute (see [Limits](#limits)). Its bounds:
   250 ms past the time limit or past turning the gadget off. A statement
   that runs longer is given up: the call ends with the time limit, the
   gadget is turned off, and its database does not open again until the
-  given-up statement has ended.
+  given-up statement has ended. Meanwhile the gadget's card in Settings
+  says that such a statement still runs, and the console of the gadget
+  has a warning from when it was given up and a line from when it
+  ended.
 - A query whose result would take more than 16 MiB fails ("the result is
   larger than 16777216 bytes"), and a statement has at most 2 000 columns.
 - A gadget can neither write nor read a single value over 16 MiB, so a

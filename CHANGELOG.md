@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its size in pixels.
   A row shows its text on one line, and an entry of only spaces, tabs or
   line breaks is listed by what it holds, such as "2 line breaks".
+- A gadget's SQL statement that ran past its time limit and still runs
+  shows on the gadget's card in Settings until it ends, also while the
+  gadget is off. The gadget's console says when it was given up and when
+  it ended.
 - For gadget authors: `just test-gadget <name>` runs the tests of one
   gadget. A plain `cargo test` in `gadgets/` builds them for WebAssembly
   and runs none.

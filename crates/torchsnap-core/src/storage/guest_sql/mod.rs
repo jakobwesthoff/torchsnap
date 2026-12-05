@@ -19,8 +19,8 @@
 // =========================================================
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
@@ -146,6 +146,83 @@ impl GuestSqlError {
 }
 
 // =========================================================
+// Given-up workers
+//
+// A worker whose statement was given up runs on until SQLite returns,
+// which a function call over long values can make hours. Its gadget's
+// database does not open again meanwhile, so the gadget cannot start, and
+// the worker holds a core. The listener hears when the first given-up
+// worker of a database starts running and when the last one ends, so the
+// host can show it on the gadget's card and in its console.
+// =========================================================
+
+/// What the listener of [`GivenUpWorkers`] hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GivenUpChange {
+    /// A given-up worker runs, and none did before.
+    Running,
+    /// The last given-up worker ended, `ran_for` after it was given up.
+    Ended { ran_for: Duration },
+}
+
+/// The workers of one gadget's database that were given up and still run.
+/// The gadget's SQL cap refuses to open the database while one does, so a
+/// gadget turned on again cannot add a second. Nobody hears of them before
+/// a listener is set.
+#[derive(Default)]
+pub struct GivenUpWorkers {
+    running: Mutex<usize>,
+    listener: OnceLock<Box<dyn Fn(GivenUpChange) + Send + Sync>>,
+}
+
+impl GivenUpWorkers {
+    /// Sets who hears the changes. The first listener stays.
+    pub fn listen(&self, listener: impl Fn(GivenUpChange) + Send + Sync + 'static) {
+        crate::best_effort::discard(
+            self.listener.set(Box::new(listener)),
+            "the first listener stays",
+        );
+    }
+
+    /// How many given-up workers still run.
+    pub fn running(&self) -> usize {
+        *self.lock()
+    }
+
+    // The listener runs while `running` is held, so the end of the last
+    // worker is never heard before the start that came first. The callers
+    // hold their worker's mutex too; the listener takes neither.
+
+    fn started(&self) {
+        let mut running = self.lock();
+        *running += 1;
+        if *running == 1 {
+            self.tell(GivenUpChange::Running);
+        }
+    }
+
+    fn ended(&self, given_up_at: Instant) {
+        let mut running = self.lock();
+        *running = running.saturating_sub(1);
+        if *running == 0 {
+            self.tell(GivenUpChange::Ended {
+                ran_for: given_up_at.elapsed(),
+            });
+        }
+    }
+
+    fn tell(&self, change: GivenUpChange) {
+        if let Some(listener) = self.listener.get() {
+            listener(change);
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, usize> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+// =========================================================
 // The worker's state, shared with the handle
 // =========================================================
 
@@ -161,10 +238,10 @@ struct Shared {
     worker: Mutex<Worker>,
     /// Set when the worker ended without answering.
     unusable: AtomicBool,
-    /// The workers of this gadget that were given up and still run. The
-    /// gadget's SQL cap refuses to open the database while one does, so a
-    /// gadget turned on again cannot add a second.
-    abandoned_alive: Arc<AtomicUsize>,
+    /// The workers of this gadget that were given up and still run.
+    given_up: Arc<GivenUpWorkers>,
+    /// When a caller gave this worker's statement up.
+    given_up_at: OnceLock<Instant>,
     /// Set from the worker once the connection is open, so a caller that
     /// gives the migrations up can interrupt them.
     interrupt: Mutex<Option<rusqlite::InterruptHandle>>,
@@ -188,7 +265,13 @@ impl Drop for ExitMark {
     fn drop(&mut self) {
         let mut worker = self.0.worker();
         if *worker == Worker::Abandoned {
-            self.0.abandoned_alive.fetch_sub(1, Ordering::SeqCst);
+            let given_up_at = self
+                .0
+                .given_up_at
+                .get()
+                .copied()
+                .unwrap_or_else(Instant::now);
+            self.0.given_up.ended(given_up_at);
         }
         *worker = Worker::Exited;
     }
@@ -218,13 +301,13 @@ pub struct GuestDatabase {
 impl GuestDatabase {
     /// Opens the database at `db_path` on a new worker and runs the
     /// `migrations` it has not run yet under `bounds`. A worker that is
-    /// given up counts in `abandoned_alive` until it ends. The connection
+    /// given up counts in `given_up` until it ends. The connection
     /// and the file keep to `limits`.
     pub fn open(
         db_path: &Path,
         migrations: Vec<String>,
         bounds: StatementBounds,
-        abandoned_alive: Arc<AtomicUsize>,
+        given_up: Arc<GivenUpWorkers>,
         limits: DatabaseLimits,
     ) -> Result<Self, GuestSqlError> {
         // On the caller's thread, which names no owner: what SQLite
@@ -234,7 +317,8 @@ impl GuestDatabase {
         let shared = Arc::new(Shared {
             worker: Mutex::new(Worker::Working),
             unusable: AtomicBool::new(false),
-            abandoned_alive,
+            given_up,
+            given_up_at: OnceLock::new(),
             interrupt: Mutex::new(None),
         });
         let (jobs, job_queue) = mpsc::channel::<Job>();
@@ -530,7 +614,11 @@ impl GuestDatabase {
             match *worker {
                 Worker::Working => {
                     *worker = Worker::Abandoned;
-                    self.shared.abandoned_alive.fetch_add(1, Ordering::SeqCst);
+                    crate::best_effort::discard(
+                        self.shared.given_up_at.set(Instant::now()),
+                        "a worker is given up once",
+                    );
+                    self.shared.given_up.started();
                 }
                 Worker::Abandoned => {}
                 // The worker ended between the last look and now without an
