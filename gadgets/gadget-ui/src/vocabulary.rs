@@ -141,15 +141,10 @@ pub(crate) const PLACEMENT_KINDS: &[&str] = &[
     "ts.detail",
 ];
 
-/// Kinds a later step adds. An inline that uses one is refused with a
-/// reason that names the step, not dropped as unknown.
-pub(crate) const LATER_KINDS: &[&str] = &[
-    "ts.markdown",
-    "ts.code",
-    "ts.image",
-    "ts.scroll",
-    "ts.group",
-];
+/// Kinds an inline view cannot hold yet, though a view can. An inline
+/// that uses one is refused with a reason that names a later step, not
+/// dropped as unknown.
+pub(crate) const LATER_KINDS: &[&str] = &["ts.scroll", "ts.group"];
 
 /// Kinds that exist in the architecture's vocabulary but cannot sit in
 /// an inline view.

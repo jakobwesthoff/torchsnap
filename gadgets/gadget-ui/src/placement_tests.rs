@@ -320,7 +320,7 @@ fn an_inline_fallback_chain_past_the_depth_cap_is_refused_on_a_small_stack() {
 
 #[test]
 fn kinds_that_arrive_with_a_later_step_refuse_the_inline() {
-    for kind in ["ts.markdown", "ts.code", "ts.image"] {
+    for kind in ["ts.scroll", "ts.group"] {
         let wire = inline_wire(good_props(), vec![node(kind, None, vec![], vec![])]);
         assert_eq!(inline_refusal(&wire), RefusalKind::LaterStep, "{kind}");
     }

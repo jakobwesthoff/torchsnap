@@ -531,17 +531,27 @@ fn a_grid_cell_may_show_an_image() {
 // --- inline content -----------------------------------------------------------
 
 #[test]
-fn an_inline_refuses_the_new_kinds_until_it_can_draw_them() {
+fn an_inline_holds_code_markdown_and_a_package_image() {
     let contents: Vec<ui::Content> = vec![
-        ui::code("x").into(),
-        ui::markdown("x").into(),
+        ui::code("let x = 1;").into(),
+        ui::markdown("*x*").into(),
         ui::image(ImageRef::asset("a.png"), Alt::text("A")).into(),
-        ui::scroll("s", ui::text("x")).into(),
     ];
     for content in contents {
-        let wire = encode(ui::inline("i", "Title", content));
-        assert_eq!(refusal(&wire), RefusalKind::LaterStep);
+        let wire = encode(ui::inline("i", "Title", content.clone()));
+        let checked = ui::validate_inline(&wire, &Caps::HOST);
+        assert!(checked.is_ok(), "{content:?}: {checked:?}");
+        assert!(
+            content.validate().is_ok(),
+            "as content of its own: {content:?}"
+        );
     }
+}
+
+#[test]
+fn an_inline_still_refuses_a_scroll_area() {
+    let wire = encode(ui::inline("i", "Title", ui::scroll("s", ui::text("x"))));
+    assert_eq!(refusal(&wire), RefusalKind::LaterStep);
 }
 
 #[test]

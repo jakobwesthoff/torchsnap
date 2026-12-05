@@ -47,6 +47,16 @@ pub(crate) fn nothing() -> wit::SearchResponse {
     }
 }
 
+/// How many pictures `inline` names by bytes or by key. A search answer
+/// carries no image bytes, so the host shows each of them as its
+/// placeholder; only the gadget's package files show.
+pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::Inline<C>) -> usize {
+    torchsnap_gadget_ui::ui::image_uses(inline.content())
+        .iter()
+        .filter(|image| !matches!(image.source, torchsnap_gadget_ui::ui::ImageRef::Asset(_)))
+        .count()
+}
+
 /// The two trees of an answer. A row or an inline view whose commands do
 /// not encode is dropped whole and named in the errors: kept without that
 /// action it could lose its primary action.
@@ -63,6 +73,13 @@ pub(crate) fn encode_response<C: Serialize>(
     });
 
     let inline = response.inline.and_then(|inline| {
+        let unsent = unsent_pictures(&inline.inline);
+        if unsent > 0 {
+            crate::warn!(
+                pictures = unsent;
+                "a search's inline view shows only pictures of the gadget's package; the others show as placeholders"
+            );
+        }
         match inline.encode_with(|command| data::encode(command)) {
             Ok(tree) => Some(crate::tree::to_wit(tree)),
             Err(error) => {
@@ -258,6 +275,26 @@ mod tests {
             data::decode::<Command>(&primary.command),
             Ok(Command::Copy("4".into()))
         );
+    }
+
+    #[test]
+    fn an_inline_counts_the_pictures_it_sent_or_named_by_key_which_a_search_cannot_carry() {
+        use torchsnap_gadget_ui::ui;
+        let pictures = ui::vstack()
+            .child(ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a")))
+            .child(ui::image(
+                ui::ImageRef::bytes("b", vec![1u8, 2]),
+                ui::Alt::text("b"),
+            ))
+            .child(ui::image(ui::ImageRef::key("c"), ui::Alt::text("c")));
+        let inline = ui::inline::<Command>("k", "t", pictures);
+        assert_eq!(unsent_pictures(&inline), 2);
+        let package_only = ui::inline::<Command>(
+            "k",
+            "t",
+            ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a")),
+        );
+        assert_eq!(unsent_pictures(&package_only), 0);
     }
 
     #[test]

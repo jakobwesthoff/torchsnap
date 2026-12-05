@@ -28,9 +28,10 @@ pub const SECTION_HEADER_HEIGHT: f32 = 28.0;
 /// The room a grid keeps free on its left and on its right.
 pub const GRID_INSET: f32 = 12.0;
 
-/// The height an image is counted with: the room of the tallest inline
-/// frame. Its real height follows its pixels and its box.
-// TODO: size an image by its box once an inline can hold one.
+/// The height an image is counted with: the content room of the tallest
+/// inline frame, which an image's box fills at most. Elsewhere the box is
+/// four by three of the width it stands in, at most the launcher's room,
+/// which an estimate without the width does not know.
 const IMAGE_HEIGHT: f32 = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
 
 /// Line heights and fixed sizes in points.
