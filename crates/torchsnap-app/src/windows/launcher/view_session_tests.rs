@@ -11,7 +11,7 @@
 //!
 //! The trees are built from the kit's components as a gadget builds them
 //! and taken through `ViewTree::from_checked`, as the host takes a tree
-//! its check passed. A node is named by its host path: `/fruit/apple` is
+//! its check passed. A node is named by its UI tree path: `/fruit/apple` is
 //! the row keyed `apple` of the list keyed `fruit` at the root; the
 //! renderer names it `view:<session>/fruit/apple`.
 
@@ -1005,7 +1005,7 @@ fn fruit_view(result: &str, fruit: &[&str]) -> Arc<ViewTree> {
     checked(rows_list("fruit", rows))
 }
 
-/// The host path of the row keyed `key` of the fruit list.
+/// The UI tree path of the row keyed `key` of the fruit list.
 fn fruit_row(key: &str) -> String {
     format!("/fruit/{key}")
 }
@@ -5007,7 +5007,7 @@ fn a_click_on_a_view_row_leaves_the_arrows_to_the_selection(cx: &mut TestAppCont
 /// A heading's link, 0, and a link at the start of a paragraph, 1.
 const LINKS: &str = "# [Top](https://example.com/top)\n\n[next](https://example.com/n) after";
 
-/// The host path of the markdown of [`link_view`].
+/// The UI tree path of the markdown of [`link_view`].
 const NOTES: &str = "/#0/notes/#0";
 
 /// A row keyed `result` titled `result` with a Copy action, above the
@@ -6703,11 +6703,11 @@ fn a_link_inside_an_actionable_opens_through_the_host_and_a_click_beside_it_runs
 }
 
 // =========================================================
-// Host paths
+// UI tree paths
 // =========================================================
 
 #[test]
-fn node_at_finds_a_node_by_its_host_path_and_a_row_by_its_place() {
+fn node_at_finds_a_node_by_its_ui_tree_path_and_a_row_by_its_place() {
     let row = |key: &str| list_entry::<String>(ListEntry::new(key, Line::sanitized(key)));
     let mut rows = list(List::new(
         "rows",
@@ -7198,7 +7198,7 @@ fn notes_under(over: Option<Tree>) -> Arc<ViewTree> {
     checked(column(children))
 }
 
-/// The host path of the overlay `tree` shows.
+/// The UI tree path of the overlay `tree` shows.
 fn overlay_path(tree: &ViewTree) -> String {
     tree.actions
         .overlay

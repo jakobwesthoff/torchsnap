@@ -22,12 +22,12 @@ use crate::views::owner::{FramePictures, IconPictures};
 /// The owner of a search's inline view: it shows, and runs nothing. Its
 /// actions run as the frame's, from the launcher's keys and clicks.
 pub(super) struct InlineOwner {
-    /// The host's parse of the content's markdown, by the host's path.
+    /// The host's parse of the content's markdown, by the UI tree path.
     pub(super) markdown: HashMap<String, Arc<Document>>,
     pub(super) images: FramePictures,
     pub(super) icons: IconPictures,
-    /// What the renderer's path of a content node has before the host's
-    /// path of it (`inline_view::content_prefix`).
+    /// What the renderer's path of a content node has before its UI tree
+    /// path (`inline_view::content_prefix`).
     pub(super) content_prefix: SharedString,
     /// Whether the launcher's selection is on the view.
     pub(super) selected: bool,
@@ -61,10 +61,10 @@ impl TreeOwner<String> for InlineOwner {
     }
 
     fn document(&self, path: &str, _: &Block) -> Option<Arc<Document>> {
-        let host = path
+        let ui_tree_path = path
             .strip_prefix(self.content_prefix.as_ref())
             .unwrap_or(path);
-        self.markdown.get(host).cloned()
+        self.markdown.get(ui_tree_path).cloned()
     }
 
     // A search has no session that could open a link; the host's documents

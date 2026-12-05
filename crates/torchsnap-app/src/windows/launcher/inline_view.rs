@@ -106,7 +106,7 @@ pub(super) fn tree(view: &InlineView) -> Primitive<String> {
 }
 
 /// The part of the renderer's path of a content node that comes before
-/// the host's path of it: the host indexed the content as a tree of its
+/// the UI tree path of it: the host indexed the content as a tree of its
 /// own, while the renderer draws it below the actionable and the card.
 pub(super) fn content_prefix(view: &InlineView) -> String {
     let actionable = path::child(&render_root(view), Some(ACTIONABLE_KEY), 0);

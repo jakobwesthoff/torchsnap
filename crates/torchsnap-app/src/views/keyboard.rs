@@ -61,15 +61,17 @@ impl ViewKeyboard {
         &self.root
     }
 
-    /// The host's path of the node the renderer names `path`: the paths
-    /// differ by the root segment in front.
-    pub(crate) fn host_path<'p>(&self, path: &'p str) -> &'p str {
+    /// The UI tree path of the node the renderer names `path`: the path of
+    /// a node inside a view's UI tree, which is the renderer's path without
+    /// its root segment (`view:7/#0/rows/r1` gives `/#0/rows/r1`). The
+    /// tree's tables (actionables, markdown, overlays) look nodes up by it.
+    pub(crate) fn ui_tree_path<'p>(&self, path: &'p str) -> &'p str {
         path.strip_prefix(self.root.as_ref()).unwrap_or(path)
     }
 
-    /// The renderer's path of the node the host names `host_path`.
-    pub(crate) fn render_path(&self, host_path: &str) -> SharedString {
-        format!("{}{host_path}", self.root).into()
+    /// The renderer's path of the node at the UI tree path `ui_tree_path`.
+    pub(crate) fn render_path(&self, ui_tree_path: &str) -> SharedString {
+        format!("{}{ui_tree_path}", self.root).into()
     }
 
     /// Takes up `tree`, a new tree on screen; `reset` selects the first

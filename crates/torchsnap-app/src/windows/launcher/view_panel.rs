@@ -269,7 +269,9 @@ impl Launcher {
                 .and_then(|window| open.keyboard.focused_link(window))
                 .and_then(|(path, index)| {
                     let tree = open.shown_tree()?;
-                    let link = tree.actions.link(open.keyboard.host_path(&path), index)?;
+                    let link = tree
+                        .actions
+                        .link(open.keyboard.ui_tree_path(&path), index)?;
                     Some(link.host().to_owned())
                 });
             state.primary = link.map(|host| slots::Hint {

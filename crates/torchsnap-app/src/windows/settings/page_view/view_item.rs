@@ -272,18 +272,19 @@ impl PageView {
         let Some(session) = &block.session else {
             return;
         };
-        let host = block.keyboard.host_path(path).to_owned();
+        let ui_tree_path = block.keyboard.ui_tree_path(path).to_owned();
         #[expect(
             clippy::disallowed_methods,
             reason = "the key press or click is the user's input that runs the view's action"
         )]
         let activation =
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
-        let ran = block
-            .port
-            .activate_settings_view(session, version, &host, slot, activation);
+        let ran =
+            block
+                .port
+                .activate_settings_view(session, version, &ui_tree_path, slot, activation);
         if !ran {
-            log::debug!("the host dropped the action at {host} of version {version}");
+            log::debug!("the host dropped the action at {ui_tree_path} of version {version}");
         }
     }
 
@@ -294,7 +295,7 @@ impl PageView {
         let Some(session) = &block.session else {
             return;
         };
-        let host = block.keyboard.host_path(path).to_owned();
+        let ui_tree_path = block.keyboard.ui_tree_path(path).to_owned();
         #[expect(
             clippy::disallowed_methods,
             reason = "the key press or click is the user's input that opens the view's link"
@@ -303,7 +304,7 @@ impl PageView {
             UserActivation::from_user_input(cx.default_global::<InteractionCounter>().bump());
         block
             .port
-            .open_settings_view_link(session, version, &host, index, activation);
+            .open_settings_view_link(session, version, &ui_tree_path, index, activation);
     }
 
     /// Return or Space: the focused link opens, else the primary action of

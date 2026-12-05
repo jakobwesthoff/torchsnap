@@ -54,7 +54,7 @@ fn settled() -> ViewKeyboard {
 fn the_renderer_s_path_is_the_host_s_behind_the_root() {
     let keyboard = ViewKeyboard::new(7);
     assert_eq!(keyboard.root().as_ref(), "view:7");
-    assert_eq!(keyboard.host_path("view:7/#0/rows/r1"), "/#0/rows/r1");
+    assert_eq!(keyboard.ui_tree_path("view:7/#0/rows/r1"), "/#0/rows/r1");
     assert_eq!(keyboard.render_path("/#0/rows").as_ref(), "view:7/#0/rows");
 }
 

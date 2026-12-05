@@ -8,7 +8,7 @@
 //!
 //! An owner is built anew for each frame from what the window holds: the
 //! tree and its version, the selection, the decoded pictures and the
-//! icons. The renderer names every node by a prefix and the host's path:
+//! icons. The renderer names every node by a prefix and the UI tree path:
 //! a view's root. The owner strips the prefix before it asks the host's
 //! tables.
 
@@ -265,7 +265,9 @@ pub(crate) struct ViewOwner {
 }
 
 impl ViewOwner {
-    fn host_path<'p>(&self, path: &'p str) -> &'p str {
+    /// The UI tree path of the node the renderer names `path`, by which the
+    /// tree's tables look it up.
+    fn ui_tree_path<'p>(&self, path: &'p str) -> &'p str {
         path.strip_prefix(self.root.as_ref()).unwrap_or(path)
     }
 }
@@ -280,7 +282,7 @@ impl TreeOwner<String> for ViewOwner {
 
     fn dismiss(&self, path: &str, _: &String, _: &mut Window, cx: &mut App) {
         self.handler
-            .dismiss_overlay(self.session, self.version, self.host_path(path), cx);
+            .dismiss_overlay(self.session, self.version, self.ui_tree_path(path), cx);
     }
 
     fn actionable_state(&self, path: &str) -> ActionableState {
@@ -308,14 +310,14 @@ impl TreeOwner<String> for ViewOwner {
     }
 
     fn document(&self, path: &str, _: &Block) -> Option<Arc<Document>> {
-        self.tree.markdown.get(self.host_path(path)).cloned()
+        self.tree.markdown.get(self.ui_tree_path(path)).cloned()
     }
 
     fn open_link(&self, path: &str, index: usize, _: &str, window: &mut Window, cx: &mut App) {
         self.handler.open_link(
             self.session,
             self.version,
-            self.host_path(path),
+            self.ui_tree_path(path),
             index,
             window,
             cx,

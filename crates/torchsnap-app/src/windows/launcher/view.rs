@@ -14,7 +14,7 @@
 //!
 //! The renderer draws the tree (`view_panel`); the keyboard state, the
 //! selection and the report of the last frame are the view's
-//! [`ViewKeyboard`]. A tree's nodes are named by their host path, the
+//! [`ViewKeyboard`]. A tree's nodes are named by their UI tree path, the
 //! renderer's path without the root segment of the view.
 
 use std::collections::{HashMap, VecDeque};
@@ -220,7 +220,7 @@ pub(super) struct OpenedView {
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
     pub(super) painted: Option<(u64, Arc<ViewTree>)>,
-    /// The selected actionable, by its host path, when it showed or ran
+    /// The selected actionable, by its UI tree path, when it showed or ran
     /// otherwise in a painted tree the gadget made on its own, and when
     /// that tree arrived. A later tree that leaves it as it is does not end
     /// the dwell.
@@ -302,22 +302,22 @@ impl OpenedView {
         }
     }
 
-    /// The host path of the selected actionable: the focused stop's
+    /// The UI tree path of the selected actionable: the focused stop's
     /// selection, else the active stop's.
-    pub(super) fn selected_host(&self, window: Option<&Window>) -> Option<String> {
+    pub(super) fn selected_ui_tree_path(&self, window: Option<&Window>) -> Option<String> {
         let current = self.keyboard.current(window)?;
-        Some(self.keyboard.host_path(&current.path).to_owned())
+        Some(self.keyboard.ui_tree_path(&current.path).to_owned())
     }
 
-    /// The selected actionable's host path and its entry of the shown
+    /// The selected actionable's UI tree path and its entry of the shown
     /// tree's table. A row the tree does not hold has none.
     pub(super) fn selected_entry(
         &self,
         window: Option<&Window>,
     ) -> Option<(String, &crate::ports::launcher::ActionableEntry)> {
-        let host = self.selected_host(window)?;
-        let entry = self.shown_tree()?.actions.actionables.get(&host)?;
-        Some((host, entry))
+        let ui_tree_path = self.selected_ui_tree_path(window)?;
+        let entry = self.shown_tree()?.actions.actionables.get(&ui_tree_path)?;
+        Some((ui_tree_path, entry))
     }
 
     /// The query as the search field holds it: the view's prefix, when a
@@ -410,11 +410,11 @@ impl OpenedView {
         let tree = self.shown_tree()?;
         let stop = self.keyboard.current_stop(window)?;
         let current = self.keyboard.keyboard.current(stop)?;
-        let host = self.keyboard.host_path(&current.path);
+        let ui_tree_path = self.keyboard.ui_tree_path(&current.path);
         let label = tree
             .actions
             .actionables
-            .get(host)
+            .get(ui_tree_path)
             .map(|entry| entry.label.as_str().to_owned());
         let (position, size, label) = match &self.keyboard.keyboard.stops()[stop] {
             TabStop::Group { members, .. } => (
@@ -479,11 +479,13 @@ impl OpenedView {
         // The selected actionable is compared with the tree painted just
         // before: a change counts from the update that brought it, when the
         // gadget made it on its own.
-        if let (Some(host), Some((_, before)), Some((at, true))) =
-            (self.selected_host(Some(window)), before, self.last_change)
-            && node_at(&before.tree, &host) != node_at(&tree.tree, &host)
+        if let (Some(ui_tree_path), Some((_, before)), Some((at, true))) = (
+            self.selected_ui_tree_path(Some(window)),
+            before,
+            self.last_change,
+        ) && node_at(&before.tree, &ui_tree_path) != node_at(&tree.tree, &ui_tree_path)
         {
-            self.selected_changed = Some((host, at));
+            self.selected_changed = Some((ui_tree_path, at));
         }
         Some(version)
     }
@@ -505,9 +507,12 @@ impl OpenedView {
             && self
                 .last_change
                 .is_some_and(|(at, gadget)| gadget && recent(at));
-        let changed = self.selected_changed.as_ref().is_some_and(|(host, at)| {
-            self.selected_host(window).as_ref() == Some(host) && recent(*at)
-        });
+        let changed = self
+            .selected_changed
+            .as_ref()
+            .is_some_and(|(ui_tree_path, at)| {
+                self.selected_ui_tree_path(window).as_ref() == Some(ui_tree_path) && recent(*at)
+            });
         moved || changed
     }
 
@@ -532,7 +537,7 @@ fn port_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
         .collect()
 }
 
-/// The node of `tree` at the host path `at`, which names the root by its
+/// The node of `tree` at the UI tree path `at`, which names the root by its
 /// key or `#0` below an empty start.
 pub(super) fn node_at<'t>(tree: &'t Primitive<String>, at: &str) -> Option<&'t Primitive<String>> {
     fn find<'t>(
@@ -1014,7 +1019,7 @@ impl Launcher {
         let Some(open) = self.view.as_ref().filter(|open| open.session.id == session) else {
             return;
         };
-        let host = open.keyboard.host_path(path).to_owned();
+        let ui_tree_path = open.keyboard.ui_tree_path(path).to_owned();
         // The click ran on the tree its frame drew; the host keeps the
         // tables of the versions it may still activate.
         let tree = match (&open.painted, &open.tree) {
@@ -1029,7 +1034,7 @@ impl Launcher {
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());
         self.run_view_action(
             (version, &tree),
-            &host,
+            &ui_tree_path,
             slot,
             activation,
             Some(&*window),
@@ -1191,7 +1196,7 @@ impl Launcher {
                 // images of a tree arrive even with an update that brings
                 // no new tree.
                 open.images = images;
-                let before = open.selected_host(Some(&*window));
+                let before = open.selected_ui_tree_path(Some(&*window));
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
@@ -1207,7 +1212,10 @@ impl Launcher {
                 }
                 // A tree the gadget made on its own that took the selected
                 // key away moved the selection under the user.
-                if !first_tree && gadget_initiated && open.selected_host(Some(&*window)) != before {
+                if !first_tree
+                    && gadget_initiated
+                    && open.selected_ui_tree_path(Some(&*window)) != before
+                {
                     open.host_moved = true;
                 }
                 // A tree that took the actionable away or changed what it
@@ -1465,27 +1473,34 @@ impl Launcher {
         let Some((version, tree)) = open.painted.clone() else {
             return;
         };
-        let Some(host) = open.selected_host(window) else {
+        let Some(ui_tree_path) = open.selected_ui_tree_path(window) else {
             return;
         };
-        self.run_view_action((version, &tree), &host, slot, activation, window, cx);
+        self.run_view_action(
+            (version, &tree),
+            &ui_tree_path,
+            slot,
+            activation,
+            window,
+            cx,
+        );
     }
 
-    /// Runs `slot` of the actionable at `host` of `tree`, the tree of its
+    /// Runs `slot` of the actionable at `ui_tree_path` of `tree`, the tree of its
     /// version, or asks first for a destructive action, or holds it back
     /// while the tree may have changed under the user. `window` decides the
     /// selection the dwell goes by.
     fn run_view_action(
         &mut self,
         (version, tree): (u64, &ViewTree),
-        host: &str,
+        ui_tree_path: &str,
         slot: Slot,
         activation: UserActivation,
         window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
-        let Some((action, entry)) = tree.actions.action(host, slot) else {
+        let Some((action, entry)) = tree.actions.action(ui_tree_path, slot) else {
             return;
         };
         let Some(open) = &mut self.view else {
@@ -1527,11 +1542,13 @@ impl Launcher {
                     title,
                     target: ConfirmTarget::ViewActionable {
                         version,
-                        path: host.to_owned(),
+                        path: ui_tree_path.to_owned(),
                         key: entry.key.clone(),
-                        shown: node_at(&tree.tree, host).cloned().unwrap_or_else(|| {
-                            Primitive::from(torchsnap_ui_kit::primitives::DivProps::default())
-                        }),
+                        shown: node_at(&tree.tree, ui_tree_path)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                Primitive::from(torchsnap_ui_kit::primitives::DivProps::default())
+                            }),
                     },
                 },
                 cx,
@@ -1546,12 +1563,15 @@ impl Launcher {
         let Some(open) = self.view.as_ref() else {
             return;
         };
-        let ran =
-            session::session(cx)
-                .port
-                .activate(&open.session, version, host, slot, activation);
+        let ran = session::session(cx).port.activate(
+            &open.session,
+            version,
+            ui_tree_path,
+            slot,
+            activation,
+        );
         if !ran {
-            log::debug!("the host dropped the activation of {host} in view session {id}");
+            log::debug!("the host dropped the activation of {ui_tree_path} in view session {id}");
         }
     }
 

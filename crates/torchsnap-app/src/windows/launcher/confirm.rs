@@ -54,7 +54,7 @@ pub(super) struct Confirmation {
 /// What a confirmation runs its slot on.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ConfirmTarget {
-    /// An actionable of the shown view, at its host path, with what it
+    /// An actionable of the shown view, at its UI tree path, with what it
     /// showed when the question opened. A newer tree in which the
     /// actionable at that path shows or runs otherwise ends the question,
     /// so confirming runs the same action, found again in the tree painted

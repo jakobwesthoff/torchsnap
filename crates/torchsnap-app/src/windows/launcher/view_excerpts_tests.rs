@@ -6,7 +6,7 @@ use torchsnap_ui::primitive::report::CollectionFrame;
 
 use super::*;
 
-/// A collection keyed `key_path` at the host path `/<key_path>` of `total`
+/// A collection keyed `key_path` at the UI tree path `/<key_path>` of `total`
 /// items, of which the tree holds `sent` from `offset` on.
 fn collection(key_path: &str, total: u32, offset: u32, sent: u32) -> CollectionEntry {
     CollectionEntry {

@@ -268,8 +268,9 @@ impl<A: Clone + 'static> TreeElement<A> {
 impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         // The root node takes a segment like every other node, so its key
-        // is part of every path below it, as in the host's paths: a new
-        // root key starts the whole tree's state over.
+        // is part of every path below it, as in the UI tree paths the host
+        // keys its tables by: a new root key starts the whole tree's state
+        // over.
         if let Some(report) = &self.report {
             report.start_frame();
         }
