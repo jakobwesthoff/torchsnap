@@ -133,6 +133,20 @@ config.
   model.
 - Provenance in tracked files carries dates only, no times of day.
 
+## Dependencies
+
+- Check the licence of a dependency before adding it and before every
+  update of it, for the exact version that lands, together with the
+  dependencies it pulls in. A new release can change the licence:
+  `evalexpr` went from MIT to AGPL-3.0-only with 12.0.0. This covers
+  crates, npm packages and the dependencies of gadgets.
+- Read the licence from `cargo metadata` (`license` field) or the
+  package's `LICENSE` file, not from the latest release's page.
+- Permissive licences that allow shipping the app under MPL-2.0 (MIT,
+  Apache-2.0, BSD, ISC, Zlib, MPL-2.0 and the like) are fine. GPL, LGPL,
+  AGPL, other copyleft licences and packages without a licence need the
+  maintainer's decision before they are added.
+
 ## ADRs
 
 Record decisions in `docs/adr/`:
