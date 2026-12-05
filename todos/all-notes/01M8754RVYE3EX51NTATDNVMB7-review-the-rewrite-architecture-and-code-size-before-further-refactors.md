@@ -122,7 +122,8 @@ asset. In short:
 - Find a lighter bridge: threading is the small part (about 300 lines);
   the weight is mirror types, repeated model call code and the settings
   echo protocol. Core on GPUI's executor saves little because core needs
-  tokio. Keep and trim, estimated 600 to 900 lines.
+  tokio. Keep and trim, estimated 600 to 900 lines. Done; the report is
+  kept here: [Bridge review 2026-11-24](_assets/01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors/bridge-review-2026-11-24.md).
 - Move the windows state and repeated patterns: repetition is about
   1 450 lines (640 of them test code); only the launcher needs a model;
   update and welcome can shrink to about 450 and 650 lines.

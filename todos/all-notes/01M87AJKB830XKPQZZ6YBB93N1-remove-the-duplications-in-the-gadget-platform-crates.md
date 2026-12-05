@@ -15,9 +15,9 @@ hand-written copy that drifts; lines saved are a result, not the aim.
 The effect table, the macro for the WIT error mirrors and the SDK test
 fakes are done.
 
-Items 3 and 6 are done by the strict JSON wire todo, which declares each
-node kind once and derives the vocabulary and the builders from it: doing
-them first would be done twice. Item 4 is done by the bridge todo.
+Items 3, 4 and 6 are done by the strict JSON wire todo, which declares
+each node kind once and derives the vocabulary, the builders and the
+validator's output from it: doing them first would be done twice.
 
 ## Items
 
@@ -28,24 +28,21 @@ them first would be done twice. Item 4 is done by the bridge todo.
    `node.rs`). About 250 lines. The builder API stays; the `build` tests
    in gadget-ui hold it. Goes with the wire todo.
 4. **Resolve icons and highlight units in the validator** instead of
-   `map_icons` and `map_highlights` (about 280 lines across 9 types in
-   `valid.rs` and `valid_view.rs`). Today an icon passes two maps: the
-   core's `gate_icon` (`crates/torchsnap-gadget-runtime/src/ui_tree.rs`,
-   wire `Icon` to the host-api `EntryIcon`) and the app's `convert_icon`
-   (`crates/torchsnap-app/src/adapters/launcher.rs`, host-api
-   `EntryIcon` to the port's `EntryIcon` in `ports/launcher.rs`, which
-   drops a data URL over the app's size limit). The highlights are
-   converted from UTF-16 to char indices once, in the app. Checked on
-   2026-11-25: a `Resolve` trait on the validators (icon and highlight
-   unit per host, the old validate functions kept with an identity
-   resolver) removes the core's second map and `map_highlights`, but
-   `map_icons` stays as long as the app has an `EntryIcon` type of its
-   own, and the core would hold two highlight units (rows stay UTF-16 in
-   `Utf16Positions`, view and inline trees would hold char indices). That
-   adds more than it removes. It is done when the bridge round makes the
-   two `EntryIcon` types one and the app takes the core's trees as they
-   are; then the icon and the highlight unit can be resolved once, in the
-   validator.
+   `map_icons` and `map_highlights` (about 290 lines across the node,
+   inline, item, results and view types in gadget-ui's `valid.rs` and
+   `valid_view.rs`). The app side is done: a data URL over the size limit
+   is dropped by core's icon gate (`resolve_entry_icon`), there is one
+   `EntryIcon` type, and core's gate converts the highlights of view and
+   inline trees from UTF-16 offsets to char indices
+   (`char_index_highlights` in `ui_tree.rs`), so the app converts nothing
+   for trees. What is left is the two maps themselves. A resolver trait on
+   the validators would replace them, but the validator (`validate.rs`)
+   builds `ValidNode<Icon>` in 27 places, and the old validate functions
+   would stay for callers outside core (the SDK test harness in
+   `gadgets/gadget-sdk/src/testing/`, the builtin clipboard gadget's view
+   tests, the manifest permissions). That nets about 130 lines for a large
+   change of the validator, which the strict JSON wire todo rewrites
+   anyway, so the maps go with it.
 6. **One vocabulary source:** `vocabulary.rs` and `vocabulary.json` hold
    the same table, kept equal by a test (`vocabulary_tests.rs`). About
    200 lines of Rust. Keep one source and generate the other (JSON loaded
@@ -58,4 +55,3 @@ Full report: the gadget platform size review attached to the plan todo
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
-- Relates to: [Find a lighter bridge between app and core](01M8755W3AVFXZ3AMD2YDN9K93-find-a-lighter-bridge-between-app-and-core.md)
