@@ -30,8 +30,9 @@
 //!
 //! Capabilities are provisioned as the host does, with these doubles:
 //! frecency on a store in the test's temporary directory, a filesystem
-//! and an HTTP cap that permit nothing, and an opener and a clipboard
-//! that go nowhere. Every domain a test searches is seeded into the
+//! and an HTTP cap that permit nothing, an opener that goes nowhere and
+//! a clipboard that writes into a file of the test's temporary directory
+//! ([`clipboard_writes`]). Every domain a test searches is seeded into the
 //! website metadata cache first, so no test opens a network connection.
 
 use std::path::{Path, PathBuf};
@@ -227,7 +228,17 @@ fn provision(
                 )));
             }
             CapRequest::Clipboard => {
-                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
+                let log = data.join(CLIPBOARD_WRITES);
+                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(move |text| {
+                    use std::io::Write;
+                    let mut file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&log)
+                        .expect("the clipboard log opens");
+                    writeln!(file, "{text}").expect("the clipboard log writes");
+                    Ok(())
+                }))));
             }
             CapRequest::Http { .. } => {
                 caps.http = Some(Arc::new(HttpCap::new(Vec::new())));
@@ -280,6 +291,18 @@ fn provision(
         }
     }
     Arc::new(caps)
+}
+
+/// The file under a test's data directory that the clipboard double
+/// writes to, one line per write.
+const CLIPBOARD_WRITES: &str = "clipboard-writes.txt";
+
+/// The texts the gadget wrote to the clipboard double under `data`, in
+/// order. The tests write texts without line breaks.
+fn clipboard_writes(data: &Path) -> Vec<String> {
+    std::fs::read_to_string(data.join(CLIPBOARD_WRITES))
+        .map(|log| log.lines().map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 /// The causes a gadget's crash hook was called with.
@@ -790,47 +813,143 @@ fn seed_frecency(data: &Path, gadget: &str, uses: &[(&str, i64)]) {
 }
 
 #[test]
-fn emoji_search_behind_the_prefix_answers_the_matching_emoji() {
+fn the_emoji_picker_answers_no_search_behind_the_colon_and_its_view_takes_it() {
     with_enabled_gadget("emoji-picker", |bridge| {
-        // The gadget collects its matches in a `HashMap`, so only the
-        // set of rows is fixed, not their order. Besides 🍕 the fuzzy
-        // matcher finds four looser hits in shortcodes and labels; their
-        // scores and positions travel the same way and are pinned too.
-        let mut rows = answered_rows(bridge, "pizza", Some(":")).expect("a batch");
-        rows.sort();
+        assert_eq!(answered_rows(bridge, "pizza", Some(":")), None);
+        assert!(Gadget::search_prefixes(bridge).is_empty());
+        let views: Vec<(String, Option<String>)> = Gadget::views(bridge)
+            .iter()
+            .map(|view| (view.name.clone(), view.prefix.clone()))
+            .collect();
+        assert_eq!(views, [("picker".to_owned(), Some(":".to_owned()))]);
+    });
+}
+
+/// An item of a view as one line: key, title, subtitle and its actions.
+fn view_item_text(
+    item: &torchsnap_gadget_ui::ui::ValidItem<torchsnap_core::commands::types::EntryIcon>,
+) -> String {
+    let actions: Vec<String> = item
+        .actions()
+        .iter()
+        .map(|(slot, action)| format!("{slot:?} {:?} {}", action.label, action.command))
+        .collect();
+    format!(
+        "{} | {} | {:?} | {}",
+        item.key(),
+        item.title(),
+        item.subtitle(),
+        actions.join(" / ")
+    )
+}
+
+#[test]
+fn the_emoji_picker_view_shows_pizza_first_in_a_grid() {
+    use torchsnap_gadget_ui::ui::{Aspect, CellSize, CollectionLayout};
+
+    with_enabled_gadget("emoji-picker", |bridge| {
+        let tree = first_view_tree(bridge, "picker", "pizza");
+        let grid = tree.collection().expect("the emoji grid");
         assert_eq!(
-            rows,
-            vec![
-                "🍄\u{200d}🟫 | :brown_mushroom: | Some(\"brown mushroom\") | Some(Emoji(\"🍄\\u{200d}🟫\")) | 140 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍄\\u{200d}🟫\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"🍄\\u{200d}🟫\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-                "🍕 | :pizza: | Some(\"pizza\") | Some(Emoji(\"🍕\")) | 248 | Utf16Positions([1, 2, 3, 4, 5]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-                "😵\u{200d}💫 | :face_with_spiral_eyes: | Some(\"face with spiral eyes\") | Some(Emoji(\"😵\\u{200d}💫\")) | 62 | Utf16Positions([]) Utf16Positions([11]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"😵\\u{200d}💫\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"😵\\u{200d}💫\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-                "🧑\u{200d}🦼 | :person_in_motorized_wheelchair: | Some(\"person in motorized wheelchair\") | Some(Emoji(\"🧑\\u{200d}🦼\")) | 45 | Utf16Positions([]) Utf16Positions([0, 7, 16]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-                "🧑\u{200d}🦼\u{200d}➡\u{fe0f} | :person_in_motorized_wheelchair_right: | Some(\"person in motorized wheelchair: facing right\") | Some(Emoji(\"🧑\\u{200d}🦼\\u{200d}➡\\u{fe0f}\")) | 18 | Utf16Positions([]) Utf16Positions([0, 7, 16]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\u{200d}➡\\u{fe0f}\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"🧑\\u{200d}🦼\\u{200d}➡\\u{fe0f}\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-            ]
+            grid.layout(),
+            CollectionLayout::Grid(CellSize::Small, Aspect::Square)
+        );
+        let first = grid.items()[0].item().expect("a shown cell");
+        assert_eq!(
+            view_item_text(first),
+            r#"🍕 | :pizza: | Some("pizza") | Primary Some("Copy to Clipboard") {"Copy":"🍕"} / Copy None {"Copy":"🍕"}"#
         );
     });
 }
 
+/// The host records a copy from the grid under `view:picker:<emoji>`
+/// (`RECORD_FRECENCY`); a copy from the search rows the picker answered
+/// before it had a view stands under the bare emoji. Both count.
 #[test]
-fn emoji_empty_query_lists_the_recent_emoji_in_frecency_order() {
+fn the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order() {
     with_enabled_gadget_in("emoji-picker", |bridge, data| {
         // Every use is younger than four hours and weighs 100, so 🍕
-        // scores 200 against 😀's 100. The two uses of 🍕 set the
-        // order; the ages only keep the events distinct.
+        // scores 200 against 😀's 100.
         seed_frecency(
             data,
             "emoji-picker",
-            &[("🍕", 1_000), ("🍕", 2_000), ("😀", 3_000)],
+            &[
+                ("view:picker:🍕", 1_000),
+                ("view:picker:🍕", 2_000),
+                ("😀", 3_000),
+            ],
         );
 
-        let rows = answered_rows(bridge, "", Some(":")).expect("a batch");
-        assert_eq!(
-            rows,
-            vec![
-                "🍕 | :pizza: | Some(\"pizza\") | Some(Emoji(\"🍕\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-                "😀 | :grinning: | Some(\"grinning face\") | Some(Emoji(\"😀\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"😀\\\"}\" }), secondary: None, copy: Some(Action { label: None, command: \"{\\\"Copy\\\":\\\"😀\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
-            ]
-        );
+        let tree = first_view_tree(bridge, "picker", "");
+        let keys: Vec<&str> = tree
+            .collection()
+            .expect("the emoji grid")
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .map(|item| item.key())
+            .collect();
+        assert_eq!(keys, ["🍕", "😀"]);
+    });
+}
+
+/// Enter runs the selected cell's primary action in the launcher; here
+/// the session runs it as the launcher asks for it.
+#[test]
+fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
+    use torchsnap_core::commands::types::Effect;
+    use torchsnap_core::gadgets::UserStamp;
+    use torchsnap_core::views::{OpenView, ViewMessage};
+    use torchsnap_gadget_ui::Slot;
+
+    with_enabled_gadget_in("emoji-picker", |bridge, data| {
+        let sessions = Gadget::view_sessions(bridge).expect("the picker has sessions");
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        let session = sessions
+            .open(
+                OpenView {
+                    view: "picker".to_owned(),
+                    argument: None,
+                    query: "pizza".to_owned(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: None,
+                },
+                sink,
+            )
+            .expect("the picker opens");
+        let (version, path) = match messages.blocking_recv() {
+            Some(ViewMessage::Update {
+                version,
+                tree: Some(tree),
+                ..
+            }) => {
+                let first = tree.collection().expect("the emoji grid").items()[0]
+                    .item()
+                    .expect("a shown cell");
+                assert_eq!(first.key(), "🍕");
+                (version, first.path().to_owned())
+            }
+            other => panic!("the picker's first message is no tree: {other:?}"),
+        };
+
+        let stamp = UserStamp {
+            value: 1,
+            user_event_at: std::time::Instant::now(),
+        };
+        let activated = sessions
+            .activate(session, version, &path, Slot::Primary, stamp)
+            .expect("the cell's primary action runs");
+        assert_eq!(activated.item_key.as_deref(), Some("🍕"));
+
+        match messages.blocking_recv() {
+            Some(ViewMessage::Update { effects, .. }) => {
+                assert!(matches!(effects[..], [Effect::Dismiss]), "{effects:?}")
+            }
+            other => panic!("the action's answer is no update: {other:?}"),
+        }
+        assert_eq!(clipboard_writes(data), ["🍕"]);
+        sessions.close(session);
     });
 }
 

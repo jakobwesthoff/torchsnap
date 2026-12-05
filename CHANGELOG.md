@@ -760,6 +760,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gadget HTTP requests ignore the proxy environment variables
   (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, their lowercase forms, and
   `NO_PROXY`).
+- The emoji picker shows emoji as a grid behind `:` instead of result
+  rows. The selected emoji's shortcode and name show below the grid, and
+  Enter, a click or Cmd+C copy it. With nothing typed, the grid starts
+  with the emoji used most once two are recorded; an emoji used often
+  also ranks higher for a typed query.
 
 ### Removed
 
@@ -781,8 +786,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GPUI app, and building Torchsnap or a gadget needs no bun.
 - Gadgets have no views of their own besides the inline view above the
   results (ADR 78, ADR 120). A gadget that asks for another view shows its
-  result rows instead: the calculator lists its history behind `=`, and
-  the emoji picker lists emoji as rows. An entry that opens a view, such
+  result rows instead: the calculator lists its history behind `=`. An
+  entry that opens a view, such
   as Clipboard History, shows "<entry title>: view not available yet" in
   the footer. Gadget
   settings are the pages the host draws; ZeroTier has none.

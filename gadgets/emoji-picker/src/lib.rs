@@ -5,10 +5,12 @@
 // =========================================================
 // Emoji Picker Gadget (WASM)
 //
-// Activated by the ":" prefix. Searches emoji by shortcode
-// and keyword with two-pass nucleo matching: shortcode hits
-// rank above label/tag hits for the same query. Copies the
-// selected emoji character to the system clipboard via the
+// Typing ":" opens the picker view: a grid of emoji the user
+// moves through with the arrows, the selected emoji's
+// shortcode and name below it. What is typed after ":"
+// filters the grid by shortcode, name and keyword, with two
+// passes: shortcode hits rank above name and keyword hits.
+// Enter copies the emoji to the clipboard through the
 // `clipboard::write-text` host import.
 //
 // Data is a copy of the `emojibase-data` npm package in
@@ -17,40 +19,35 @@
 // both the GitHub and emojibase preset files for broader
 // coverage.
 //
-// Frecency integration: the host records every selection
-// automatically before dispatching `execute()` and applies
-// score bonuses to `search()` results after they return —
-// neither requires guest action. The guest only calls
-// `frecency::top-items` directly to drive the empty-query
-// browse mode, surfacing the user's most-used emoji when
-// they open the picker with just ":".
+// Frecency: the view sets `RECORD_FRECENCY`, so the host
+// records each copied emoji. The picker reads the records
+// back through `frecency::top-items`: the empty query shows
+// the most used emoji first, and a typed query lifts a used
+// emoji by its frecency score.
 // =========================================================
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::limits::LIST_ITEMS;
 use torchsnap_gadget_sdk::prelude::*;
 
-/// The parsed catalogue the picker searches. It is parsed again at every
-/// start: the host releases the component when the gadget is switched
-/// off, so nothing carries over to keep.
+/// The gadget holds the parsed catalogue, which every session of the
+/// picker shares. It is parsed again at every start: the host releases
+/// the component when the gadget is switched off, so nothing carries over
+/// to keep.
 struct EmojiPickerPlugin {
-    entries: Vec<EmojiData>,
+    catalogue: Rc<Catalogue>,
 }
 
-define_gadget!(EmojiPickerPlugin);
+define_gadget!(EmojiPickerPlugin, views: [PickerView]);
 
 // =========================================================
 // Tunables
 // =========================================================
-
-/// Upper bound on entries returned for an empty query (just
-/// ":" typed). The host lists at most `LIST_ITEMS` rows of one
-/// answer and cuts the rest, so the browse view sends no more.
-const EMPTY_QUERY_LIMIT: usize = LIST_ITEMS;
 
 /// Minimum frecency history before the empty-query grid
 /// prefers the frecency ordering over the default emojibase
@@ -214,10 +211,8 @@ fn parse_emoji_data() -> Vec<EmojiData> {
 // Char-offset → UTF-16-offset conversion
 //
 // nucleo's `pattern.indices()` returns positions into the
-// `Utf32Str` representation — i.e. char indices. The WIT
-// `scored-entry` record's `title-highlight-positions` and
-// `subtitle-highlight-positions` fields must be UTF-16
-// offsets, which is how the host reports them to the launcher. For
+// `Utf32Str` representation, i.e. char indices. An item's
+// title and subtitle highlights are UTF-16 offsets. For
 // ASCII shortcodes this is a pass-through; non-BMP chars
 // in labels (rare but possible) expand to surrogate pairs
 // (`len_utf16() == 2`).
@@ -236,51 +231,6 @@ fn char_positions_to_utf16(s: &str, char_positions: &[u32]) -> Vec<u32> {
     char_positions
         .iter()
         .map(|&p| table.get(p as usize).copied().unwrap_or(offset))
-        .collect()
-}
-
-// =========================================================
-// Empty query (just ":" typed)
-//
-// When the user has at least FRECENCY_MIN_ITEMS recorded
-// selections, show those in frecency order. Otherwise fall
-// back to the first EMPTY_QUERY_LIMIT entries of the
-// emojibase browse order. Entries without
-// shortcodes are filtered out — they have no displayable
-// title.
-//
-// Scores are returned as 0: the host applies frecency
-// bonuses on top of whatever the guest returns, so the
-// final ordering naturally matches the frecency ranking
-// without any double-counting on our side.
-// =========================================================
-
-fn empty_query_results(entries: &[EmojiData]) -> Vec<Scored<Command>> {
-    if frecency::is_enabled() {
-        let top = frecency::top_items(EMPTY_QUERY_LIMIT as u32);
-        if top.len() >= FRECENCY_MIN_ITEMS {
-            // Emoji character → catalogue row so we can look
-            // up metadata for each recorded item_id.
-            let by_emoji: HashMap<&str, &EmojiData> =
-                entries.iter().map(|e| (e.emoji.as_str(), e)).collect();
-            return top
-                .iter()
-                .filter_map(|item| {
-                    let entry = by_emoji.get(item.item_id.as_str())?;
-                    if entry.shortcodes.is_empty() {
-                        return None;
-                    }
-                    Some(build_scored_entry(entry, 0, 0, &[], &[]))
-                })
-                .collect();
-        }
-    }
-
-    entries
-        .iter()
-        .filter(|e| !e.shortcodes.is_empty())
-        .take(EMPTY_QUERY_LIMIT)
-        .map(|e| build_scored_entry(e, 0, 0, &[], &[]))
         .collect()
 }
 
@@ -403,333 +353,338 @@ fn match_entries(query: &str, entries: &[EmojiData]) -> HashMap<usize, EmojiMatc
     matched
 }
 
-fn search_entries(query: &str, entries: &[EmojiData]) -> Vec<Scored<Command>> {
-    let matched = match_entries(query, entries);
+/// What a picker session searches: the parsed entries and, for the emoji
+/// a row can show, the entry each one is.
+struct Catalogue {
+    entries: Vec<EmojiData>,
+    /// Emoji character to entry index. Only entries with a shortcode are
+    /// in it: an entry without one has no title to show.
+    by_emoji: HashMap<String, usize>,
+}
 
-    // The host keeps the first `LIST_ITEMS` rows of an answer in
-    // the gadget's order and sorts only what it kept, so the best
-    // matches go first and the rest stay here. The catalogue index
-    // breaks ties, which keeps the order the same on every search
-    // (`matched` is a `HashMap`).
-    let mut ranked: Vec<(usize, EmojiMatch)> = matched.into_iter().collect();
-    ranked.sort_by(|(a_idx, a), (b_idx, b)| b.score.cmp(&a.score).then(a_idx.cmp(b_idx)));
+impl Catalogue {
+    fn new(entries: Vec<EmojiData>) -> Self {
+        let by_emoji = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| !entry.shortcodes.is_empty())
+            .map(|(index, entry)| (entry.emoji.clone(), index))
+            .collect();
+        Catalogue { entries, by_emoji }
+    }
+}
 
-    // Build the outgoing rows. Entries without a shortcode can't
-    // render a meaningful title, so they're dropped before the
-    // limit counts them.
-    ranked
-        .into_iter()
-        .filter_map(|(idx, m)| {
-            let entry = &entries[idx];
-            if entry.shortcodes.is_empty() {
-                return None;
+impl EmojiData {
+    /// The shortcode at `shortcode` between colons, the first one when
+    /// there is no such shortcode.
+    fn title(&self, shortcode: usize) -> String {
+        let code = self
+            .shortcodes
+            .get(shortcode)
+            .or_else(|| self.shortcodes.first())
+            .map(String::as_str)
+            .unwrap_or("");
+        format!(":{code}:")
+    }
+}
+
+// =========================================================
+// Frecency
+//
+// The host keeps a copy from the grid under the cell's key in
+// the view, `view:picker:<emoji>`. A copy from the search rows
+// the picker answered before it had a view was kept under the
+// bare emoji. Both count for the emoji.
+// =========================================================
+
+/// The used emoji by entry index with the sum of their frecency scores,
+/// the most used first. Empty when the host keeps no frecency.
+fn used_emoji(catalogue: &Catalogue) -> Vec<(usize, u32)> {
+    if !frecency::is_enabled() {
+        return Vec::new();
+    }
+    // Every emoji may stand under both of its ids.
+    let limit = u32::try_from(catalogue.entries.len() * 2).unwrap_or(u32::MAX);
+    let view_prefix = format!("view:{}:", PickerView::NAME);
+
+    let mut used: Vec<(usize, u32)> = Vec::new();
+    let mut position: HashMap<usize, usize> = HashMap::new();
+    for item in frecency::top_items(limit) {
+        let emoji = item
+            .item_id
+            .strip_prefix(view_prefix.as_str())
+            .unwrap_or(&item.item_id);
+        let Some(&index) = catalogue.by_emoji.get(emoji) else {
+            continue;
+        };
+        match position.get(&index) {
+            Some(&at) => used[at].1 = used[at].1.saturating_add(item.score),
+            None => {
+                position.insert(index, used.len());
+                used.push((index, item.score));
             }
+        }
+    }
+    // A stable sort, so emoji of equal sums keep the host's order.
+    used.sort_by_key(|&(_, score)| Reverse(score));
+    used
+}
 
-            // Adjust pass-1 title positions by +1 to account
-            // for the leading ":" we prepend to the displayed
-            // shortcode. Pass-2 matches don't produce title
-            // positions, so this is a no-op for them.
-            let adjusted_title: Vec<u32> = m.title_positions.iter().map(|p| p + 1).collect();
+// =========================================================
+// What the grid shows
+// =========================================================
 
-            Some(build_scored_entry(
-                entry,
-                m.shortcode_idx,
-                m.score,
-                &adjusted_title,
-                &m.subtitle_positions,
-            ))
-        })
-        .take(LIST_ITEMS)
+/// One cell of the grid: the entry, which of its shortcodes is the title,
+/// and the highlights as UTF-16 offsets into the title and the name.
+struct Found {
+    index: usize,
+    shortcode: usize,
+    title_highlights: Vec<u32>,
+    subtitle_highlights: Vec<u32>,
+}
+
+impl Found {
+    /// The entry under its first shortcode, nothing lit.
+    fn plain(index: usize) -> Self {
+        Found {
+            index,
+            shortcode: 0,
+            title_highlights: Vec::new(),
+            subtitle_highlights: Vec::new(),
+        }
+    }
+}
+
+/// The cells for `query`, in the order the grid shows them.
+fn find(catalogue: &Catalogue, query: &str) -> Vec<Found> {
+    let used = used_emoji(catalogue);
+    if is_blank(query) {
+        return browse(catalogue, &used);
+    }
+    let bonus: HashMap<usize, u32> = used.into_iter().collect();
+    rank_matches(query, catalogue, &bonus)
+}
+
+/// Whether the matcher reads `query` as no query at all: whitespace, or
+/// only its own syntax such as `^` or `!`.
+fn is_blank(query: &str) -> bool {
+    Pattern::parse(query, CaseMatching::Smart, Normalization::Smart)
+        .atoms
+        .is_empty()
+}
+
+/// The empty query: the used emoji once there are enough of them, else
+/// every emoji with a shortcode in the browse order.
+fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<Found> {
+    if used.len() >= FRECENCY_MIN_ITEMS {
+        return used.iter().map(|&(index, _)| Found::plain(index)).collect();
+    }
+    catalogue
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| !entry.shortcodes.is_empty())
+        .map(|(index, _)| Found::plain(index))
         .collect()
 }
 
-// =========================================================
-// Render one emoji as a scored row
-//
-// `shortcode_idx` picks which shortcode becomes the display
-// title — pass-1 matches pass the matching index, everything
-// else (pass-2, empty-query, fallback) passes 0. Position
-// slices are char-indexed into the pre-format title and
-// subtitle strings; this function handles the UTF-16
-// conversion right before packing the record.
-// =========================================================
-
-fn build_scored_entry(
-    entry: &EmojiData,
-    shortcode_idx: usize,
-    score: u32,
-    title_char_positions: &[u32],
-    subtitle_char_positions: &[u32],
-) -> Scored<Command> {
-    let display_shortcode = entry
-        .shortcodes
-        .get(shortcode_idx)
-        .or_else(|| entry.shortcodes.first())
-        .map(String::as_str)
-        .unwrap_or("");
-    let title = format!(":{display_shortcode}:");
-    let subtitle = entry.label.clone();
-
-    let title_highlights = char_positions_to_utf16(&title, title_char_positions);
-    let subtitle_highlights = char_positions_to_utf16(&subtitle, subtitle_char_positions);
-
-    // Copying is what a user picks an emoji for, so Enter copies it;
-    // the copy key does the same.
-    ui::item(entry.emoji.as_str(), title)
-        .subtitle(subtitle)
-        .icon(Icon::Emoji(entry.emoji.clone()))
-        .title_highlights(title_highlights)
-        .subtitle_highlights(subtitle_highlights)
-        .primary("Copy to Clipboard", Command::Copy(entry.emoji.clone()))
-        .copy(Action::new(Command::Copy(entry.emoji.clone())))
-        .scored(score)
+/// Every entry `query` matches, best first. An emoji's frecency score in
+/// `bonus` adds to its match score, as the host adds it to search rows,
+/// so the emoji the user picks rise. The entry index breaks ties, which
+/// keeps the order the same on every search (`match_entries` gives a
+/// `HashMap`).
+fn rank_matches(query: &str, catalogue: &Catalogue, bonus: &HashMap<usize, u32>) -> Vec<Found> {
+    let entries = &catalogue.entries;
+    let mut ranked: Vec<(u32, Found)> = match_entries(query, entries)
+        .into_iter()
+        .filter(|(index, _)| !entries[*index].shortcodes.is_empty())
+        .map(|(index, found)| {
+            let entry = &entries[index];
+            let title = entry.title(found.shortcode_idx);
+            // Pass-1 positions count from the shortcode's first char; the
+            // title puts a ":" before it.
+            let title_positions: Vec<u32> = found.title_positions.iter().map(|p| p + 1).collect();
+            let score = found
+                .score
+                .saturating_add(bonus.get(&index).copied().unwrap_or(0));
+            let cell = Found {
+                index,
+                shortcode: found.shortcode_idx,
+                title_highlights: char_positions_to_utf16(&title, &title_positions),
+                subtitle_highlights: char_positions_to_utf16(
+                    &entry.label,
+                    &found.subtitle_positions,
+                ),
+            };
+            (score, cell)
+        })
+        .collect();
+    ranked.sort_by(|(a_score, a), (b_score, b)| b_score.cmp(a_score).then(a.index.cmp(&b.index)));
+    ranked.into_iter().map(|(_, cell)| cell).collect()
 }
 
-/// What an emoji's action does: copy the emoji itself.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
-enum Command {
+// =========================================================
+// The picker view, behind ":"
+// =========================================================
+
+/// What a cell's action does: copy the emoji itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum PickerMsg {
     Copy(String),
+}
+
+/// One session of the picker: the cells for what is typed after ":". It
+/// filters the catalogue itself and subscribes to nothing, so moving
+/// through the grid never calls the gadget; the host shows the selected
+/// cell's title and subtitle below the grid.
+struct PickerView {
+    catalogue: Rc<Catalogue>,
+    matches: Vec<Found>,
+}
+
+impl View for PickerView {
+    const NAME: &'static str = "picker";
+    const PREFIX: Option<&'static str> = Some(":");
+    const RECORD_FRECENCY: bool = true;
+
+    type Context = EmojiPickerPlugin;
+    type Msg = PickerMsg;
+
+    fn open(
+        picker: &EmojiPickerPlugin,
+        request: OpenRequest,
+    ) -> Result<(Self, Cmd<PickerMsg>), String> {
+        let catalogue = Rc::clone(&picker.catalogue);
+        let matches = find(&catalogue, &request.query);
+        Ok((PickerView { catalogue, matches }, Cmd::none()))
+    }
+
+    fn update(&mut self, _: &EmojiPickerPlugin, event: Event<PickerMsg>) -> Cmd<PickerMsg> {
+        match event {
+            Event::Query(query) => {
+                self.matches = find(&self.catalogue, &query);
+                Cmd::none()
+            }
+            Event::Msg(PickerMsg::Copy(emoji)) => match clipboard::write_text(&emoji) {
+                Ok(()) => Cmd::dismiss(),
+                Err(error) => Cmd::show_message(format!("write emoji to clipboard: {error}")),
+            },
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<PickerMsg> {
+        let entries = &self.catalogue.entries;
+        // Every match goes in; the slicer builds only the cells of the
+        // window the host asks for.
+        ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square)
+            .items(
+                &self.matches,
+                |found| entries[found.index].emoji.as_str(),
+                |found| cell(entries, found),
+            )
+            .empty(ui::empty("No emoji match"))
+            .into()
+    }
+}
+
+/// A cell shows its emoji as the icon, scaled by the grid's size class.
+/// Enter (the primary slot), a click and Cmd+C (the copy slot) copy it.
+fn cell(entries: &[EmojiData], found: &Found) -> ui::Item<PickerMsg> {
+    let entry = &entries[found.index];
+    let copy = PickerMsg::Copy(entry.emoji.clone());
+    ui::item(entry.emoji.as_str(), entry.title(found.shortcode))
+        .subtitle(entry.label.as_str())
+        .icon(Icon::Emoji(entry.emoji.clone()))
+        .title_highlights(found.title_highlights.clone())
+        .subtitle_highlights(found.subtitle_highlights.clone())
+        .primary("Copy to Clipboard", copy.clone())
+        .copy(Action::new(copy))
 }
 
 // =========================================================
 // The gadget
-//
-// Prefix-only: it contributes no catalog entries, so typing a
-// plain word like "grinning" won't surface emoji in the
-// always-on catalog.
 // =========================================================
 
 impl Gadget for EmojiPickerPlugin {
-    type Msg = Command;
-    const PREFIXES: &'static [&'static str] = &[":"];
+    // Every action belongs to a cell of the view.
+    type Msg = Never;
 
-    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-        let entries = parse_emoji_data();
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Never>), String> {
+        let catalogue = Rc::new(Catalogue::new(parse_emoji_data()));
         info!("Emoji picker enabled");
-        Ok((EmojiPickerPlugin { entries }, Cmd::none()))
+        Ok((EmojiPickerPlugin { catalogue }, Cmd::none()))
     }
 
     fn stop(self) {
         info!("Emoji picker disabled");
     }
 
-    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
-        // The host has already recorded the frecency selection
-        // by the time this runs.
-        let GadgetEvent::Msg(Command::Copy(emoji)) = event else {
-            return Cmd::none();
-        };
-        match clipboard::write_text(&emoji) {
-            Ok(()) => Cmd::dismiss(),
-            Err(error) => Cmd::show_message(format!("write emoji to clipboard: {error}")),
-        }
-    }
-
-    fn search(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
-        // Outside prefix mode we have nothing to contribute;
-        // returning `nothing()` lets the host route the query
-        // to other always-on gadgets.
-        if matched_prefix.is_none() {
-            return (SearchResponse::nothing(), Cmd::none());
-        }
-
-        let results = if query.is_empty() {
-            empty_query_results(&self.entries)
-        } else {
-            search_entries(query, &self.entries)
-        };
-        (SearchResponse::results(results), Cmd::none())
-    }
+    // `search` keeps its default: ":" belongs to the view, and the picker
+    // has no rows without it.
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // ----- the gadget against the fakes ----------------------
-
-    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::GadgetViews;
+    use torchsnap_gadget_sdk::limits::LIST_ITEMS;
+    use torchsnap_gadget_sdk::testing::{self, Fakes, TestSession};
     use torchsnap_gadget_sdk::torchsnap::host::frecency::FrecencyItem;
+    use torchsnap_gadget_sdk::ui::{Aspect, CellSize, CollectionLayout};
 
     fn started() -> testing::TestGadget<EmojiPickerPlugin> {
         testing::start::<EmojiPickerPlugin>().expect("the emoji picker starts")
     }
 
-    fn keys(response: &SearchResponse<Command>) -> Vec<String> {
-        response
-            .rows()
-            .iter()
-            .map(|row| row.item.key().to_owned())
-            .collect()
+    /// A picker session opened on `query`, as typing ":" and the query
+    /// opens it.
+    fn picker(
+        gadget: &testing::TestGadget<EmojiPickerPlugin>,
+        query: &str,
+    ) -> TestSession<PickerView> {
+        testing::open::<PickerView>(gadget, OpenRequest::new(query)).expect("the picker opens")
     }
 
-    fn used(emoji: &str, score: u32) -> FrecencyItem {
+    fn keys(session: &TestSession<PickerView>) -> Vec<String> {
+        session.item_keys().into_iter().map(str::to_owned).collect()
+    }
+
+    fn total(session: &TestSession<PickerView>) -> usize {
+        session
+            .collection()
+            .expect("the picker shows a grid")
+            .total() as usize
+    }
+
+    fn used(id: &str, score: u32) -> FrecencyItem {
         FrecencyItem {
-            item_id: emoji.to_owned(),
+            item_id: id.to_owned(),
             score,
         }
     }
 
+    /// The emoji of every entry with a shortcode, in the browse order.
+    fn browse_order(gadget: &mut testing::TestGadget<EmojiPickerPlugin>) -> Vec<String> {
+        testing::with_gadget(gadget, |picker| {
+            picker
+                .catalogue
+                .entries
+                .iter()
+                .filter(|entry| !entry.shortcodes.is_empty())
+                .map(|entry| entry.emoji.clone())
+                .collect()
+        })
+    }
+
+    // ----- the catalogue ---------------------------------------
+
     #[test]
     fn start_parses_the_embedded_catalogue() {
         let mut gadget = started();
-        let count = testing::with_gadget(&mut gadget, |picker| picker.entries.len());
+        let count = testing::with_gadget(&mut gadget, |picker| picker.catalogue.entries.len());
         assert!(count > 1_000, "{count} entries");
-    }
-
-    #[test]
-    fn a_shortcode_behind_the_prefix_finds_its_emoji() {
-        let gadget = started();
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "crab");
-        assert!(keys(&response).contains(&"🦀".to_owned()));
-    }
-
-    #[test]
-    fn a_query_without_the_prefix_takes_no_part() {
-        let gadget = started();
-        assert!(testing::search(&gadget, "crab").0.is_nothing());
-    }
-
-    #[test]
-    fn the_empty_query_lists_the_recent_emoji_in_frecency_order() {
-        let gadget = started();
-        Fakes::current().set_frecency(true, vec![used("🚀", 9), used("🦀", 5)]);
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
-        assert_eq!(keys(&response), ["🚀", "🦀"]);
-    }
-
-    #[test]
-    fn too_little_frecency_history_falls_back_to_the_browse_order() {
-        let gadget = started();
-        Fakes::current().set_frecency(true, vec![used("🚀", 9)]);
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
-        assert_eq!(response.rows().len(), LIST_ITEMS);
-        assert_ne!(keys(&response), ["🚀"]);
-    }
-
-    #[test]
-    fn a_host_without_frecency_gets_the_browse_order() {
-        let gadget = started();
-        Fakes::current().set_frecency(false, vec![used("🚀", 9), used("🦀", 5)]);
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "");
-        assert_eq!(response.rows().len(), LIST_ITEMS);
-    }
-
-    #[test]
-    fn a_one_letter_query_keeps_its_best_matches_within_the_list_limit() {
-        let mut gadget = started();
-        // A one-character pattern matches every shortcode that holds the
-        // character, so this counts the matches without the scorer.
-        let holding_a = testing::with_gadget(&mut gadget, |picker| {
-            picker
-                .entries
-                .iter()
-                .filter(|entry| entry.shortcodes.iter().any(|code| code.contains('a')))
-                .count()
-        });
-        assert!(holding_a > LIST_ITEMS, "{holding_a} entries hold an `a`");
-
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "a");
-
-        assert_eq!(
-            response.rows().len(),
-            LIST_ITEMS,
-            "the host lists no more rows of one answer"
-        );
-        let scores: Vec<u32> = response.rows().iter().map(|row| row.score).collect();
-        assert!(
-            scores.windows(2).all(|pair| pair[0] >= pair[1]),
-            "the rows come best first"
-        );
-        assert!(
-            keys(&response).contains(&"\u{1F170}\u{FE0F}".to_owned()),
-            "the exact shortcode `a` is among the best"
-        );
-    }
-
-    #[test]
-    fn a_one_letter_query_sends_the_best_scoring_matches() {
-        let mut gadget = started();
-        // Every score the query earns, best first, of the entries a row
-        // can show (an entry needs a shortcode for its title).
-        let mut every_score = testing::with_gadget(&mut gadget, |picker| {
-            match_entries("a", &picker.entries)
-                .into_iter()
-                .filter(|(idx, _)| !picker.entries[*idx].shortcodes.is_empty())
-                .map(|(_, found)| found.score)
-                .collect::<Vec<u32>>()
-        });
-        every_score.sort_unstable_by(|a, b| b.cmp(a));
-        assert!(
-            every_score.len() > LIST_ITEMS,
-            "{} matches",
-            every_score.len()
-        );
-
-        let (response, _) = testing::search_with_prefix(&gadget, ":", "a");
-
-        let mut sent: Vec<u32> = response.rows().iter().map(|row| row.score).collect();
-        sent.sort_unstable_by(|a, b| b.cmp(a));
-        assert_eq!(
-            sent,
-            every_score[..LIST_ITEMS],
-            "the rows sent are the best-scoring matches"
-        );
-    }
-
-    #[test]
-    fn copying_an_emoji_writes_the_clipboard_and_dismisses() {
-        let mut gadget = started();
-        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Copy("🦀".into())));
-        assert_eq!(cmd.effects(), [Effect::Dismiss]);
-        assert_eq!(testing::clipboard_text().as_deref(), Some("🦀"));
-    }
-
-    #[test]
-    fn a_failing_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
-        let mut gadget = started();
-        Fakes::current().fail_clipboard(true);
-        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Copy("🦀".into())));
-        match cmd.effects() {
-            [Effect::ShowMessage(text)] => {
-                assert!(text.starts_with("write emoji to clipboard: "), "{text}")
-            }
-            other => panic!("expected the failure message, got {other:?}"),
-        }
-        let errors = Fakes::current()
-            .take_logs()
-            .into_iter()
-            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
-            .count();
-        assert_eq!(errors, 0);
-    }
-
-    #[test]
-    fn emoji_rows_copy_the_emoji_on_enter_and_on_the_copy_key() {
-        let data = parse_emoji_data();
-        let crab = data
-            .iter()
-            .find(|e| e.emoji == "🦀")
-            .expect("embedded data has the crab");
-        let scored = build_scored_entry(crab, 0, 7, &[], &[]);
-        assert_eq!(scored.score, 7);
-        assert_eq!(scored.item.key(), "🦀");
-        assert_eq!(scored.item.icon_ref(), Some(&Icon::Emoji("🦀".into())));
-        assert_eq!(scored.item.subtitle_text(), Some(crab.label.as_str()));
-        let actions = scored.item.actions();
-        assert_eq!(
-            actions.primary,
-            Some(Action::labeled(
-                "Copy to Clipboard",
-                Command::Copy("🦀".into())
-            ))
-        );
-        assert_eq!(actions.copy, Some(Action::new(Command::Copy("🦀".into()))));
-        assert_eq!(actions.iter().count(), 2);
     }
 
     fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {
@@ -760,8 +715,8 @@ mod tests {
         }
     }
 
-    // Entries without shortcodes are dropped from every result
-    // list, so a grouped emoji without them is unreachable.
+    // Entries without shortcodes never reach the grid, so a grouped
+    // emoji without them is unreachable.
     #[test]
     fn every_grouped_emoji_has_shortcodes() {
         let data = parse_emoji_data();
@@ -771,5 +726,326 @@ mod tests {
             .map(|e| e.label.as_str())
             .collect();
         assert!(unreachable.is_empty(), "no shortcodes for {unreachable:?}");
+    }
+
+    // ----- the prefix and the view -----------------------------
+
+    #[test]
+    fn the_colon_belongs_to_the_picker_view_and_no_search_runs_behind_it() {
+        assert!(<EmojiPickerPlugin as Gadget>::PREFIXES.is_empty());
+        let views = EmojiPickerPlugin::views();
+        assert_eq!(views.len(), 1);
+        assert_eq!(
+            (
+                views[0].name.as_str(),
+                views[0].prefix.as_deref(),
+                views[0].record_frecency
+            ),
+            ("picker", Some(":"), true)
+        );
+        let gadget = started();
+        assert!(
+            testing::search_with_prefix(&gadget, ":", "crab")
+                .0
+                .is_nothing()
+        );
+        assert!(testing::search(&gadget, "crab").0.is_nothing());
+    }
+
+    #[test]
+    fn the_picker_opens_on_a_grid_of_every_emoji_with_a_shortcode() {
+        let mut gadget = started();
+        Fakes::current().set_frecency(false, Vec::new());
+        let expected = browse_order(&mut gadget);
+
+        let session = picker(&gadget, "");
+
+        let grid = session.collection().expect("the picker shows a grid");
+        assert_eq!(grid.label(), "Emoji");
+        assert_eq!(
+            grid.layout(),
+            CollectionLayout::Grid(CellSize::Small, Aspect::Square)
+        );
+        assert_eq!(grid.total() as usize, expected.len());
+        assert_eq!(grid.offset(), 0);
+        let shown = keys(&session);
+        assert!(!shown.is_empty());
+        assert_eq!(shown, expected[..shown.len()]);
+    }
+
+    #[test]
+    fn typing_crab_puts_the_crab_first_with_its_shortcode_lit() {
+        let gadget = started();
+        let mut session = picker(&gadget, "");
+        let _ = session.query("crab");
+
+        let first = session.items()[0];
+        assert_eq!(first.key(), "🦀");
+        assert_eq!(first.title(), ":crab:");
+        assert_eq!(first.title_highlights(), [1, 2, 3, 4]);
+        assert_eq!(first.subtitle(), Some("crab"));
+    }
+
+    #[test]
+    fn opening_with_a_query_shows_its_matches_at_once() {
+        let gadget = started();
+        let session = picker(&gadget, "crab");
+        assert_eq!(session.item_keys().first(), Some(&"🦀"));
+    }
+
+    // ----- frecency --------------------------------------------
+
+    #[test]
+    fn the_empty_query_lists_the_recent_emoji_in_frecency_order() {
+        let gadget = started();
+        Fakes::current().set_frecency(
+            true,
+            vec![used("view:picker:🚀", 9), used("view:picker:🦀", 5)],
+        );
+        let session = picker(&gadget, "");
+        assert_eq!(keys(&session), ["🚀", "🦀"]);
+        assert_eq!(total(&session), 2);
+    }
+
+    #[test]
+    fn a_bare_id_from_the_search_rows_counts_with_the_view_id() {
+        let gadget = started();
+        Fakes::current().set_frecency(
+            true,
+            vec![
+                used("view:picker:🚀", 9),
+                used("🦀", 5),
+                used("view:picker:🦀", 6),
+            ],
+        );
+        let session = picker(&gadget, "");
+        assert_eq!(
+            keys(&session),
+            ["🦀", "🚀"],
+            "11 for the crab, 9 for the rocket"
+        );
+    }
+
+    #[test]
+    fn frecency_ids_of_no_catalogue_emoji_are_skipped() {
+        let gadget = started();
+        Fakes::current().set_frecency(
+            true,
+            vec![
+                used("view:other:🚀", 9),
+                used("nonsense", 8),
+                used("view:picker:🦀", 5),
+                used("view:picker:🚀", 4),
+            ],
+        );
+        let session = picker(&gadget, "");
+        assert_eq!(keys(&session), ["🦀", "🚀"]);
+    }
+
+    #[test]
+    fn too_little_frecency_history_falls_back_to_the_browse_order() {
+        let mut gadget = started();
+        Fakes::current().set_frecency(true, vec![used("view:picker:🚀", 9)]);
+        let expected = browse_order(&mut gadget);
+        let session = picker(&gadget, "");
+        assert_eq!(total(&session), expected.len());
+        assert_eq!(keys(&session), expected[..keys(&session).len()]);
+    }
+
+    #[test]
+    fn a_host_without_frecency_gets_the_browse_order() {
+        let mut gadget = started();
+        Fakes::current().set_frecency(
+            false,
+            vec![used("view:picker:🚀", 9), used("view:picker:🦀", 5)],
+        );
+        let expected = browse_order(&mut gadget);
+        let session = picker(&gadget, "");
+        assert_eq!(total(&session), expected.len());
+    }
+
+    #[test]
+    fn a_query_the_matcher_reads_as_empty_shows_the_recent_emoji() {
+        let gadget = started();
+        Fakes::current().set_frecency(
+            true,
+            vec![used("view:picker:🚀", 9), used("view:picker:🦀", 5)],
+        );
+        let mut session = picker(&gadget, "");
+        for query in ["   ", "^", "!"] {
+            let _ = session.query(query);
+            assert_eq!(keys(&session), ["🚀", "🦀"], "for {query:?}");
+        }
+    }
+
+    #[test]
+    fn a_used_emoji_rises_for_a_typed_query() {
+        let gadget = started();
+        let session = picker(&gadget, "grinning");
+        assert_eq!(
+            session.item_keys().first(),
+            Some(&"😀"),
+            "the shortcode `grinning` matches best"
+        );
+        session.close();
+
+        Fakes::current().set_frecency(true, vec![used("view:picker:😄", 500)]);
+        let session = picker(&gadget, "grinning");
+        assert_eq!(
+            session.item_keys().first(),
+            Some(&"😄"),
+            "the used emoji comes first"
+        );
+    }
+
+    // ----- copying ---------------------------------------------
+
+    #[test]
+    fn running_a_cell_copies_its_emoji_and_dismisses() {
+        let gadget = started();
+        let mut session = picker(&gadget, "crab");
+        let cmd = session.run_slot("🦀", Slot::Primary);
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("🦀"));
+    }
+
+    #[test]
+    fn cmd_c_on_a_cell_copies_its_emoji_too() {
+        let gadget = started();
+        let mut session = picker(&gadget, "crab");
+        let cmd = session.run_slot("🦀", Slot::Copy);
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("🦀"));
+    }
+
+    #[test]
+    fn a_failing_clipboard_shows_the_error_and_writes_no_error_record() {
+        let gadget = started();
+        let mut session = picker(&gadget, "crab");
+        Fakes::current().fail_clipboard(true);
+        let cmd = session.run_slot("🦀", Slot::Primary);
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.starts_with("write emoji to clipboard: "), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        let errors = Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
+            .count();
+        assert_eq!(errors, 0);
+    }
+
+    #[test]
+    fn a_query_without_matches_shows_the_empty_state() {
+        let gadget = started();
+        let mut session = picker(&gadget, "");
+        let _ = session.query("zzqqxxj");
+        assert_eq!(session.outline(), ["option \"No emoji match\" 1 of 1"]);
+    }
+
+    // ----- what reaches the host -------------------------------
+
+    #[test]
+    fn a_one_letter_query_sends_the_best_scoring_matches_first() {
+        let mut gadget = started();
+        // Every score the query earns, by emoji, of the entries a cell can
+        // show (an entry needs a shortcode for its title).
+        let scores: HashMap<String, u32> = testing::with_gadget(&mut gadget, |picker| {
+            let entries = &picker.catalogue.entries;
+            match_entries("a", entries)
+                .into_iter()
+                .filter(|(index, _)| !entries[*index].shortcodes.is_empty())
+                .map(|(index, found)| (entries[index].emoji.clone(), found.score))
+                .collect()
+        });
+        let mut best: Vec<u32> = scores.values().copied().collect();
+        best.sort_unstable_by_key(|&score| Reverse(score));
+        assert!(best.len() > LIST_ITEMS, "{} matches", best.len());
+
+        let mut session = picker(&gadget, "");
+        let _ = session.query("a");
+        let _ = session.scroll_to(0, LIST_ITEMS as u32);
+
+        assert_eq!(total(&session), best.len());
+        let sent: Vec<u32> = session.item_keys().iter().map(|key| scores[*key]).collect();
+        assert_eq!(sent.len(), LIST_ITEMS, "one window of the host's size");
+        assert_eq!(
+            sent,
+            best[..LIST_ITEMS],
+            "the first window holds the best-scoring matches, best first"
+        );
+    }
+
+    #[test]
+    fn every_emoji_of_the_browse_grid_reaches_the_host_under_its_own_key() {
+        let mut gadget = started();
+        Fakes::current().set_frecency(false, Vec::new());
+        let expected = browse_order(&mut gadget);
+        let mut session = picker(&gadget, "");
+
+        let mut collected: Vec<String> = Vec::new();
+        while collected.len() < expected.len() {
+            let _ = session.scroll_to(collected.len() as u32, LIST_ITEMS as u32);
+            // The slicer moves a window that would run past the end back
+            // to end there, so it can start before what is collected.
+            let offset = session.collection().expect("the grid").offset() as usize;
+            let before = collected.len();
+            collected.extend(keys(&session).into_iter().skip(before - offset));
+            assert!(
+                collected.len() > before,
+                "the window at {before} adds nothing"
+            );
+        }
+        assert_eq!(collected, expected);
+    }
+
+    // ----- titles and highlights -------------------------------
+
+    /// The title and the highlights of the cell for `emoji` under
+    /// `query`.
+    fn cell_for(query: &str, emoji: &str) -> (String, Vec<u32>, Vec<u32>) {
+        let gadget = started();
+        let session = picker(&gadget, query);
+        let found = session
+            .items()
+            .into_iter()
+            .find(|item| item.key() == emoji)
+            .unwrap_or_else(|| panic!("{query:?} finds {emoji}"));
+        (
+            found.title().to_owned(),
+            found.title_highlights().to_vec(),
+            found.subtitle_highlights().to_vec(),
+        )
+    }
+
+    #[test]
+    fn the_matching_shortcode_is_the_title() {
+        assert_eq!(cell_for("grinning_face", "😀").0, ":grinning_face:");
+        assert_eq!(cell_for("thumbsup", "👍").0, ":thumbsup:");
+    }
+
+    #[test]
+    fn a_shortcode_match_lights_the_shortcode_after_the_colon() {
+        assert_eq!(
+            cell_for("pizza", "🍕"),
+            (":pizza:".to_owned(), vec![1, 2, 3, 4, 5], Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_shortcode_match_ranks_above_a_tag_match() {
+        let gadget = started();
+        let session = picker(&gadget, "cancer");
+        let shown = keys(&session);
+        let position = |emoji: &str| {
+            shown
+                .iter()
+                .position(|key| key == emoji)
+                .unwrap_or_else(|| panic!("\"cancer\" finds {emoji}"))
+        };
+        assert!(position("♋") < position("🦀"), "{shown:?}");
     }
 }
