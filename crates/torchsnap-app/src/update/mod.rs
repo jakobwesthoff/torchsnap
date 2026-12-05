@@ -160,7 +160,33 @@ pub fn take_marker_with(data_dir: &Path, show: impl FnOnce(&mut App), cx: &mut A
 /// then one look at the clock every tick.
 pub fn start_schedule(cx: &mut App) {
     let interval = interval_from_env(std::env::var(INTERVAL_OVERRIDE_VAR).ok().as_deref());
-    run_schedule(model(cx), STARTUP_DELAY, interval, SCHEDULER_TICK, cx);
+    schedule_after_welcome(STARTUP_DELAY, interval, SCHEDULER_TICK, cx);
+}
+
+/// Runs the schedule with `startup_delay`, unless the welcome is open: a
+/// first-day user is then still choosing whether to be asked at all, so
+/// the schedule waits for the welcome to finish and takes the delay it
+/// names (60 s with checks on). With checks off it falls back to
+/// `startup_delay`; `check_if_due` itself skips the check while the
+/// setting is off, and the schedule stays alive for a user who turns
+/// checks on later.
+fn schedule_after_welcome(
+    startup_delay: Duration,
+    interval: Duration,
+    tick: Duration,
+    cx: &mut App,
+) {
+    if !crate::welcome::is_pending(cx) {
+        run_schedule(model(cx), startup_delay, interval, tick, cx);
+        return;
+    }
+    crate::welcome::on_finished(
+        move |first_check, cx| {
+            let delay = first_check.unwrap_or(startup_delay);
+            run_schedule(model(cx), delay, interval, tick, cx);
+        },
+        cx,
+    );
 }
 
 /// Asks the model for a due check after `first_delay` and then every
@@ -311,6 +337,79 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(900));
         cx.run_until_parked();
         assert_eq!(fake.calls().len(), 2, "one more per tick");
+    }
+
+    /// A welcome that opened at start and has not finished.
+    fn pending_welcome(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::welcome::init(crate::test_support::welcome::FakeWelcome::new(), cx);
+            crate::welcome::set_pending(cx);
+        });
+    }
+
+    fn schedule(model: Entity<UpdateModel>, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(UpdateGlobal(model));
+            schedule_after_welcome(
+                Duration::from_secs(10),
+                Duration::from_secs(86_400),
+                Duration::from_secs(900),
+                cx,
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn without_a_welcome_the_schedule_starts_at_once(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        schedule(model, cx);
+        cx.executor().advance_clock(Duration::from_secs(11));
+        cx.run_until_parked();
+        assert_eq!(fake.calls(), ["check_if_due 86400"]);
+    }
+
+    #[gpui::test]
+    fn an_open_welcome_holds_the_first_check_back(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        pending_welcome(cx);
+        schedule(model, cx);
+        cx.executor().advance_clock(Duration::from_secs(3_600));
+        cx.run_until_parked();
+        assert!(fake.calls().is_empty(), "the welcome has not finished");
+    }
+
+    #[gpui::test]
+    fn a_finished_welcome_starts_the_first_check_after_its_delay(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        pending_welcome(cx);
+        schedule(model, cx);
+
+        cx.update(|cx| {
+            crate::welcome::announce_finished(Some(Duration::from_secs(60)), cx);
+        });
+        cx.executor().advance_clock(Duration::from_secs(59));
+        cx.run_until_parked();
+        assert!(fake.calls().is_empty(), "60 s after finishing, not before");
+
+        cx.executor().advance_clock(Duration::from_secs(2));
+        cx.run_until_parked();
+        assert_eq!(fake.calls(), ["check_if_due 86400"]);
+    }
+
+    #[gpui::test]
+    fn a_welcome_finished_with_checks_off_leaves_the_startup_delay(cx: &mut TestAppContext) {
+        let fake = FakeUpdate::new(Phase::Idle);
+        let model = model_over(&fake, quit_counter, cx);
+        pending_welcome(cx);
+        schedule(model, cx);
+
+        cx.update(|cx| crate::welcome::announce_finished(None, cx));
+        cx.executor().advance_clock(Duration::from_secs(11));
+        cx.run_until_parked();
+        assert_eq!(fake.calls(), ["check_if_due 86400"]);
     }
 
     #[gpui::test]

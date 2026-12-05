@@ -1,0 +1,466 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! `WelcomeModel`: which page the welcome shows and the two answers of
+//! its third page, over `WelcomePort` and the platform's login item.
+//!
+//! Every page is prefilled, so going forward through all of them is a
+//! valid way through. The last page hands the update answer to the port,
+//! which stores nothing: the answer is written when the welcome finishes.
+
+use std::sync::Arc;
+
+use gpui::{AppContext as _, Context, Task};
+use torchsnap_platform::LoginItem;
+
+use crate::ports::welcome::WelcomePort;
+
+/// The four pages, in the order the user meets them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Page {
+    Welcome,
+    Shortcut,
+    Choices,
+    Done,
+}
+
+impl Page {
+    pub const COUNT: usize = 4;
+
+    /// The page's place from 1, as the dots and the snapshot count it.
+    pub fn number(self) -> usize {
+        self as usize + 1
+    }
+
+    pub fn next(self) -> Option<Self> {
+        match self {
+            Self::Welcome => Some(Self::Shortcut),
+            Self::Shortcut => Some(Self::Choices),
+            Self::Choices => Some(Self::Done),
+            Self::Done => None,
+        }
+    }
+
+    pub fn previous(self) -> Option<Self> {
+        match self {
+            Self::Welcome => None,
+            Self::Shortcut => Some(Self::Welcome),
+            Self::Choices => Some(Self::Shortcut),
+            Self::Done => Some(Self::Choices),
+        }
+    }
+}
+
+pub struct WelcomeModel {
+    port: Arc<dyn WelcomePort>,
+    login_item: Arc<dyn LoginItem>,
+    page: Page,
+    automatic_checks: bool,
+    /// `None` until the login item has answered.
+    launch_at_login: Option<bool>,
+    login_task: Option<Task<()>>,
+}
+
+impl WelcomeModel {
+    /// A model on the first page. `stored_checks` is the answer the user
+    /// gave before, if any; someone never asked starts with checks on.
+    pub fn new(
+        port: Arc<dyn WelcomePort>,
+        login_item: Arc<dyn LoginItem>,
+        stored_checks: Option<bool>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut model = Self {
+            port,
+            login_item,
+            page: Page::Welcome,
+            automatic_checks: stored_checks.unwrap_or(true),
+            launch_at_login: None,
+            login_task: None,
+        };
+        model.read_login_item(cx);
+        model
+    }
+
+    pub fn page(&self) -> Page {
+        self.page
+    }
+
+    pub fn automatic_checks(&self) -> bool {
+        self.automatic_checks
+    }
+
+    pub fn launch_at_login(&self) -> Option<bool> {
+        self.launch_at_login
+    }
+
+    pub fn forward(&mut self, cx: &mut Context<Self>) {
+        if let Some(next) = self.page.next() {
+            self.show(next, cx);
+        }
+    }
+
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if let Some(previous) = self.page.previous() {
+            self.show(previous, cx);
+        }
+    }
+
+    /// Moves to `page`. The port knows whether the last page shows: it
+    /// finishes the welcome only then.
+    fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        let was_last = self.page == Page::Done;
+        self.page = page;
+        match (was_last, page == Page::Done) {
+            (false, true) => self.port.ready_to_finish(self.automatic_checks),
+            (true, false) => self.port.not_ready(),
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// The answer is kept here until the last page hands it over.
+    pub fn set_automatic_checks(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.automatic_checks = enabled;
+        cx.notify();
+    }
+
+    /// Shows the new state at once and asks the login item in the
+    /// background. A refusal puts the switch back to what the login item
+    /// says.
+    pub fn set_launch_at_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.launch_at_login = Some(enabled);
+        cx.notify();
+
+        // A newer request replaces an older one that has not run yet.
+        // Setting is idempotent, so only the last request matters.
+        let login_item = self.login_item.clone();
+        self.login_task = Some(cx.spawn(async move |this, cx| {
+            let outcome = cx
+                .background_spawn(async move {
+                    login_item.set_enabled(enabled).map_err(|error| {
+                        log::warn!("launch at login did not change: {error}");
+                        login_item.is_enabled().unwrap_or(false)
+                    })
+                })
+                .await;
+            if let Err(actual) = outcome {
+                this.update(cx, |this, cx| {
+                    this.launch_at_login = Some(actual);
+                    cx.notify();
+                })
+                .ok();
+            }
+        }));
+    }
+
+    /// Reads the login item in the background. One that cannot be read
+    /// counts as off.
+    fn read_login_item(&mut self, cx: &mut Context<Self>) {
+        let login_item = self.login_item.clone();
+        self.login_task = Some(cx.spawn(async move |this, cx| {
+            let enabled = cx
+                .background_spawn(async move { login_item.is_enabled().unwrap_or(false) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.launch_at_login = Some(enabled);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+}
+
+impl Drop for WelcomeModel {
+    /// The window is gone; a reopened one starts over.
+    fn drop(&mut self) {
+        self.port.closed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Entity, TestAppContext};
+    use torchsnap_platform::fake::Fake;
+
+    use super::*;
+    use crate::test_support::welcome::{Call, FakeWelcome};
+
+    struct Rig {
+        model: Entity<WelcomeModel>,
+        port: Arc<FakeWelcome>,
+        platform: Fake,
+    }
+
+    fn rig(stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
+        let port = FakeWelcome::new();
+        let platform = Fake::new();
+        let (welcome_port, login_item) = (port.clone(), platform.platform().login_item);
+        let model = cx.update(|cx| {
+            cx.new(|cx| WelcomeModel::new(welcome_port, login_item, stored_checks, cx))
+        });
+        cx.run_until_parked();
+        Rig {
+            model,
+            port,
+            platform,
+        }
+    }
+
+    impl Rig {
+        fn page(&self, cx: &mut TestAppContext) -> Page {
+            self.model.read_with(cx, |model, _| model.page())
+        }
+
+        fn forward(&self, cx: &mut TestAppContext) {
+            self.model.update(cx, |model, cx| model.forward(cx));
+        }
+
+        fn back(&self, cx: &mut TestAppContext) {
+            self.model.update(cx, |model, cx| model.back(cx));
+        }
+
+        fn go_to(&self, page: Page, cx: &mut TestAppContext) {
+            while self.page(cx) < page {
+                self.forward(cx);
+            }
+        }
+    }
+
+    // =========================================================
+    // Pages
+    // =========================================================
+
+    #[test]
+    fn the_pages_are_numbered_from_one_and_chained_both_ways() {
+        let numbers: Vec<usize> = [Page::Welcome, Page::Shortcut, Page::Choices, Page::Done]
+            .into_iter()
+            .map(Page::number)
+            .collect();
+        assert_eq!(numbers, [1, 2, 3, 4]);
+        assert_eq!(Page::COUNT, 4);
+        assert_eq!(Page::Welcome.previous(), None);
+        assert_eq!(Page::Done.next(), None);
+        assert_eq!(Page::Choices.next(), Some(Page::Done));
+        assert_eq!(Page::Choices.previous(), Some(Page::Shortcut));
+    }
+
+    #[gpui::test]
+    fn the_welcome_starts_on_its_first_page(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        assert_eq!(rig.page(cx), Page::Welcome);
+    }
+
+    #[gpui::test]
+    fn forward_walks_the_pages_and_stops_on_the_last(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            rig.forward(cx);
+            seen.push(rig.page(cx));
+        }
+        assert_eq!(
+            seen,
+            [
+                Page::Shortcut,
+                Page::Choices,
+                Page::Done,
+                Page::Done,
+                Page::Done
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn back_walks_the_pages_and_stops_on_the_first(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Done, cx);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            rig.back(cx);
+            seen.push(rig.page(cx));
+        }
+        assert_eq!(
+            seen,
+            [Page::Choices, Page::Shortcut, Page::Welcome, Page::Welcome]
+        );
+    }
+
+    // =========================================================
+    // Handshake with the port
+    // =========================================================
+
+    #[gpui::test]
+    fn no_answer_is_handed_over_before_the_last_page(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Choices, cx);
+        assert_eq!(rig.port.calls(), []);
+    }
+
+    #[gpui::test]
+    fn reaching_the_last_page_hands_over_the_update_answer(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Choices, cx);
+        rig.model
+            .update(cx, |model, cx| model.set_automatic_checks(false, cx));
+        rig.forward(cx);
+        assert_eq!(rig.port.calls(), [Call::ReadyToFinish(false)]);
+    }
+
+    #[gpui::test]
+    fn going_back_from_the_last_page_withdraws_the_answer(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Done, cx);
+        rig.back(cx);
+        assert_eq!(
+            rig.port.calls(),
+            [Call::ReadyToFinish(true), Call::NotReady]
+        );
+        assert_eq!(rig.port.finish(), None);
+    }
+
+    #[gpui::test]
+    fn going_back_from_an_earlier_page_withdraws_nothing(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Choices, cx);
+        rig.back(cx);
+        rig.back(cx);
+        assert_eq!(rig.port.calls(), []);
+    }
+
+    #[gpui::test]
+    fn the_last_answer_counts_after_a_round_trip(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Done, cx);
+        rig.back(cx);
+        rig.model
+            .update(cx, |model, cx| model.set_automatic_checks(false, cx));
+        rig.forward(cx);
+        assert_eq!(rig.port.calls().last(), Some(&Call::ReadyToFinish(false)));
+    }
+
+    #[gpui::test]
+    fn forward_on_the_last_page_hands_over_nothing_again(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.go_to(Page::Done, cx);
+        rig.forward(cx);
+        assert_eq!(rig.port.calls(), [Call::ReadyToFinish(true)]);
+    }
+
+    #[gpui::test]
+    fn dropping_the_model_tells_the_port_the_window_is_gone(cx: &mut TestAppContext) {
+        let Rig { model, port, .. } = rig(None, cx);
+        drop(model);
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert_eq!(port.calls(), [Call::Closed]);
+    }
+
+    // =========================================================
+    // The answers of the third page
+    // =========================================================
+
+    #[gpui::test]
+    fn automatic_checks_start_on_for_someone_never_asked(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        assert!(rig.model.read_with(cx, |model, _| model.automatic_checks()));
+    }
+
+    #[gpui::test]
+    fn a_stored_answer_prefills_automatic_checks(cx: &mut TestAppContext) {
+        let off = rig(Some(false), cx);
+        assert!(!off.model.read_with(cx, |model, _| model.automatic_checks()));
+        let on = rig(Some(true), cx);
+        assert!(on.model.read_with(cx, |model, _| model.automatic_checks()));
+    }
+
+    #[gpui::test]
+    fn launch_at_login_is_unknown_until_the_login_item_answers(cx: &mut TestAppContext) {
+        let port = FakeWelcome::new();
+        let platform = Fake::new();
+        let login_item = platform.platform().login_item;
+        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        assert_eq!(
+            model.read_with(cx, |model, _| model.launch_at_login()),
+            None
+        );
+        cx.run_until_parked();
+        assert_eq!(
+            model.read_with(cx, |model, _| model.launch_at_login()),
+            Some(false)
+        );
+    }
+
+    #[gpui::test]
+    fn launch_at_login_shows_the_state_of_the_login_item(cx: &mut TestAppContext) {
+        let platform = Fake::new();
+        platform.state().login_enabled = true;
+        let port = FakeWelcome::new();
+        let login_item = platform.platform().login_item;
+        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        cx.run_until_parked();
+        assert_eq!(
+            model.read_with(cx, |model, _| model.launch_at_login()),
+            Some(true)
+        );
+    }
+
+    #[gpui::test]
+    fn a_login_item_that_cannot_be_read_counts_as_off(cx: &mut TestAppContext) {
+        let platform = Fake::new();
+        platform.state().failing.insert("LoginItem::is_enabled");
+        let port = FakeWelcome::new();
+        let login_item = platform.platform().login_item;
+        let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(port, login_item, None, cx)));
+        cx.run_until_parked();
+        assert_eq!(
+            model.read_with(cx, |model, _| model.launch_at_login()),
+            Some(false)
+        );
+    }
+
+    #[gpui::test]
+    fn switching_launch_at_login_shows_at_once_and_reaches_the_login_item(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model.launch_at_login()),
+            Some(true),
+            "shown before the login item answered"
+        );
+        cx.run_until_parked();
+        assert!(rig.platform.state().login_enabled);
+
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(false, cx));
+        cx.run_until_parked();
+        assert!(!rig.platform.state().login_enabled);
+    }
+
+    #[gpui::test]
+    fn a_login_item_that_refuses_leaves_the_switch_where_it_really_is(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.platform
+            .state()
+            .failing
+            .insert("LoginItem::set_enabled");
+        rig.model
+            .update(cx, |model, cx| model.set_launch_at_login(true, cx));
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model.launch_at_login()),
+            Some(false)
+        );
+    }
+
+    #[gpui::test]
+    fn switching_checks_changes_only_the_model(cx: &mut TestAppContext) {
+        let rig = rig(None, cx);
+        rig.model
+            .update(cx, |model, cx| model.set_automatic_checks(false, cx));
+        assert!(!rig.model.read_with(cx, |model, _| model.automatic_checks()));
+        assert_eq!(rig.port.calls(), []);
+    }
+}

@@ -196,6 +196,8 @@ impl HostServices for GpuiHostServices {
 
     fn on_launcher_shortcut(&self) {
         self.main_thread.post(|cx| {
+            // On the welcome's last page the press finishes the welcome,
+            // which shows the launcher itself.
             if crate::welcome::launcher_shortcut_pressed(cx) {
                 return;
             }
@@ -366,6 +368,90 @@ mod tests {
             vec![registration("globalShortcut", "Alt+Space", &presses)],
         );
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+    }
+
+    thread_local! {
+        static TOGGLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// An app whose launcher counts toggles and whose welcome is on its
+    /// last page when `ready`.
+    fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
+        TOGGLES.set(0);
+        use crate::ports::welcome::WelcomePort as _;
+        let port = crate::test_support::welcome::FakeWelcome::new();
+        if ready {
+            port.ready_to_finish(true);
+        }
+        cx.update(|cx| {
+            crate::welcome::init(port, cx);
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: |_| {},
+                    hide: |_| {},
+                    toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
+                    dismiss: |_| {},
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("a press reads no status"),
+                    snapshot: |_| unreachable!("a press takes no snapshot"),
+                },
+                cx,
+            );
+        });
+    }
+
+    /// The welcome's finishing needs the models, so these tests stop at
+    /// whether the press is consumed: the launcher does not toggle.
+    #[gpui::test]
+    fn the_launcher_shortcut_toggles_the_launcher_before_the_last_welcome_page(
+        cx: &mut TestAppContext,
+    ) {
+        app_with_welcome(false, cx);
+        let fake = Fake::new();
+        let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.on_launcher_shortcut();
+        cx.update(|cx| recorder.run_pending(cx));
+
+        assert_eq!(TOGGLES.get(), 1);
+    }
+
+    #[gpui::test]
+    fn the_launcher_shortcut_that_finishes_the_welcome_does_not_toggle_the_launcher(
+        cx: &mut TestAppContext,
+    ) {
+        app_with_welcome(true, cx);
+        cx.update(|cx| {
+            let settings = crate::test_support::settings::settings_model(
+                crate::test_support::settings::FakeSettings::new([]),
+                cx,
+            );
+            let gadgets = crate::test_support::gadgets::gadgets_model(
+                crate::test_support::gadgets::FakeGadgets::new(Vec::new()),
+                settings.clone(),
+                cx,
+            );
+            let launcher_session = gpui::AppContext::new(cx, |_| {
+                crate::models::launcher_session::LauncherSession::default()
+            });
+            let mut state =
+                crate::app_state::AppState::new(torchsnap_platform::Platform::unsupported());
+            state.models = Some(crate::app_state::Models {
+                settings,
+                gadgets,
+                launcher_session,
+            });
+            cx.set_global(state);
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.on_launcher_shortcut();
+        cx.update(|cx| recorder.run_pending(cx));
+
+        assert_eq!(TOGGLES.get(), 0);
     }
 
     /// Section 5.4: a gadget shortcut whose handler writes the clipboard
@@ -543,41 +629,6 @@ mod tests {
         assert_eq!(TOGGLES.get(), 0, "the call only posts");
         cx.update(|cx| recorder.run_pending(cx));
         assert_eq!(TOGGLES.get(), 1);
-    }
-
-    #[gpui::test]
-    fn a_welcome_that_takes_the_launcher_shortcut_leaves_the_launcher_alone(
-        cx: &mut TestAppContext,
-    ) {
-        use std::cell::Cell;
-
-        thread_local! {
-            static TOGGLES: Cell<usize> = const { Cell::new(0) };
-        }
-        fn nothing(_: &mut gpui::App) {}
-        TOGGLES.set(0);
-        cx.update(|cx| {
-            registry::register_launcher_control(
-                registry::LauncherControl {
-                    show: nothing,
-                    hide: nothing,
-                    toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
-                    dismiss: nothing,
-                    set_query: |_, _| {},
-                    status: |_| unreachable!("a shortcut never asks for the status"),
-                    snapshot: |_| unreachable!("a shortcut never asks for a snapshot"),
-                },
-                cx,
-            );
-            crate::welcome::take_launcher_shortcut_with(|_| true, cx);
-        });
-        let fake = Fake::new();
-        let (main_thread, mut recorder) = MainThread::recording();
-        let (services, _events) = services(&fake, main_thread);
-
-        services.on_launcher_shortcut();
-        cx.update(|cx| recorder.run_pending(cx));
-        assert_eq!(TOGGLES.get(), 0);
     }
 
     #[test]

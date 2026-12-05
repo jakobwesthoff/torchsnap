@@ -44,6 +44,7 @@ use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
+use super::welcome::CoreWelcome;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
@@ -52,6 +53,7 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
+use crate::ports::welcome::WelcomePort;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -90,6 +92,7 @@ pub struct StartedCore {
     pub gadgets: Arc<dyn GadgetsPort>,
     pub console: Arc<dyn ConsolePort>,
     pub shortcuts: Arc<dyn ShortcutsPort>,
+    pub welcome: Arc<dyn WelcomePort>,
     pub install: Arc<dyn InstallPort>,
     pub shutdown: Shutdown,
 }
@@ -324,6 +327,7 @@ pub fn start(
         gadgets,
         console,
         shortcuts,
+        welcome: Arc::new(CoreWelcome::default()),
         install,
         shutdown: Box::new(move || shutdown.run()),
     })

@@ -70,7 +70,20 @@ impl Instance {
         Self::start_configured(json!({}), prepare)
     }
 
+    /// Starts an instance with the default seed plus `extra_settings`.
+    /// A seen welcome window and no update checks keep the instance from
+    /// opening a window or reaching the network on its own.
     fn start_configured(extra_settings: Value, prepare: impl FnOnce(&Path)) -> Self {
+        let mut settings = json!({"welcome.seenRevision": 999, "updates.automaticChecks": false});
+        settings
+            .as_object_mut()
+            .expect("an object")
+            .extend(extra_settings.as_object().expect("an object").clone());
+        Self::start_with(settings, prepare)
+    }
+
+    /// Starts an instance whose `settings.json` holds exactly `settings`.
+    fn start_with(settings: Value, prepare: impl FnOnce(&Path)) -> Self {
         // `/tmp` keeps the profile's own path short; a test profile is
         // never the system temporary directory, whose path is long.
         let profile = tempfile::Builder::new()
@@ -79,13 +92,6 @@ impl Instance {
             .expect("a profile directory under /tmp");
         let app_data = profile.path().join("data/app.torchsnap");
         std::fs::create_dir_all(&app_data).expect("the app data directory");
-        // A seen welcome window and no update checks keep the instance
-        // from opening a window or reaching the network on its own.
-        let mut settings = json!({"welcome.seenRevision": 999, "updates.automaticChecks": false});
-        settings
-            .as_object_mut()
-            .expect("an object")
-            .extend(extra_settings.as_object().expect("an object").clone());
         std::fs::write(app_data.join("settings.json"), settings.to_string())
             .expect("the seeded settings");
 
@@ -680,4 +686,32 @@ fn a_socket_a_late_predecessor_removed_is_bound_again() {
         app.try_call("status", Value::Null)
             .is_some_and(|reply| reply["result"]["ready"] == true)
     });
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn a_fresh_profile_opens_the_welcome_on_its_first_page() {
+    // No `welcome.seenRevision`: a first start. Checks stay off so the
+    // instance reaches no network.
+    let app = Instance::start_with(json!({"updates.automaticChecks": false}), |_| {});
+
+    app.eventually("the welcome opening", |app| {
+        app.call("windows", Value::Null)["windows"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .any(|window| window["label"] == "welcome")
+    });
+    let welcome = app.call("window.snapshot", json!({"id": "welcome"}));
+    assert_eq!(welcome["page"], 1);
+    assert_eq!(welcome["pages"], 4);
+    assert_eq!(welcome["heading"], "Welcome to Torchsnap");
+    assert_eq!(welcome["canGoBack"], false);
+    assert_eq!(welcome["automaticChecks"], false);
+
+    // It cannot be closed before it finished.
+    assert_eq!(
+        app.call("window.close", json!({"id": "welcome"})),
+        json!({"closed": false})
+    );
 }
