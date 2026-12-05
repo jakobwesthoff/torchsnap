@@ -89,18 +89,20 @@ fn open_with(program: &str, args: &[&OsStr], limit: &OpenLimit) -> anyhow::Resul
         None => {}
     }
 
+    let bounded = limit.deadline.is_some() || limit.cancel.is_some();
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null());
+    // An open that may be ended gets a process group of its own, so that
+    // ending it also ends any helper process it may start. An unbounded
+    // open is never ended and stays in the caller's group.
+    if bounded {
+        command.process_group(0);
+    }
     // A gadget receives this context as the start of its error, so it
-    // keeps the sentence the gadget has always seen. open(1) gets a
-    // process group of its own, so that ending it also ends any helper
-    // process it may start.
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .context("could not start open")?;
+    // keeps the sentence the gadget has always seen.
+    let mut child = command.spawn().context("could not start open")?;
 
-    let status = if limit.deadline.is_none() && limit.cancel.is_none() {
+    let status = if !bounded {
         child.wait().context("could not wait for open")?
     } else {
         match wait_within(&mut child, limit) {
@@ -138,9 +140,12 @@ fn wait_within(child: &mut Child, limit: &OpenLimit) -> Result<ExitStatus, Stop>
 /// Ends open(1) and its process group after `stop`, and says why.
 fn stop_open(mut child: Child, stop: Stop) -> anyhow::Result<()> {
     let group = libc::pid_t::try_from(child.id()).expect("a process id fits pid_t");
-    // SAFETY: `killpg` takes plain integers. open(1) is not reaped yet (its
-    // last `try_wait` found no status), so its pid, which is its group's
-    // id, cannot have passed to another process.
+    // SAFETY: `killpg` takes plain integers. Only this function and its
+    // reaper wait for open(1): the app neither calls `waitpid` on other
+    // processes nor ignores SIGCHLD, and tokio reaps only the children it
+    // started. So open(1), whose last `try_wait` found no status or failed,
+    // is not reaped yet, and its pid, which is its group's id, cannot have
+    // passed to another process.
     if unsafe { libc::killpg(group, libc::SIGKILL) } != 0 {
         // open(1) may have exited on its own since the last look.
         log::debug!("open was not killed: {}", std::io::Error::last_os_error());
@@ -492,7 +497,13 @@ mod tests {
             receiver
         }
 
-        /// Kills the stand-in, so a failing test leaves no process behind.
+        /// Whether the stand-in started at all.
+        fn ran(&self) -> bool {
+            self.dir.path().join("open.pid").exists()
+        }
+
+        /// Kills the stand-in and releases the reader of its FIFO, so a
+        /// failing test leaves no process or thread behind.
         fn kill(&self) {
             let pid = std::fs::read_to_string(self.dir.path().join("open.pid"))
                 .ok()
@@ -501,6 +512,22 @@ mod tests {
                 // SAFETY: SIGKILL to the stand-in's pid; at worst it has
                 // already ended and the call fails.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+            self.release_reader();
+        }
+
+        /// Opens the writing end of the stand-in's FIFO for a moment. A
+        /// reader that still waits for a writer goes on, and it sees the end
+        /// of the FIFO once no stand-in holds it open.
+        fn release_reader(&self) {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            let opened = std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(self.dir.path().join("open.alive"));
+            // Without a reader the open fails, and nothing waits.
+            if let Err(error) = opened {
+                log::debug!("no reader waits on the FIFO: {error}");
             }
         }
     }
@@ -564,7 +591,9 @@ mod tests {
         assert_eq!(within(&stages, &blocker, "the end of open"), Stage::Ended);
     }
 
-    /// Timing: run it several times when the wait changes.
+    /// Timing: run it several times when the wait changes. A loaded machine
+    /// may reach the deadline before the thread starts open(1), or before
+    /// the stand-in opens its FIFO; both still end with nothing running.
     #[test]
     fn an_open_past_its_deadline_kills_open_and_returns_an_error() {
         let blocker = Blocker::new();
@@ -587,15 +616,96 @@ mod tests {
             "ended after {:?}",
             started.elapsed()
         );
-        assert_eq!(
-            format!("{error:#}"),
-            "open did not finish in time and was stopped"
-        );
+        match format!("{error:#}").as_str() {
+            "open did not finish in time and was stopped" => {}
+            "open had no time left and did not start" => {
+                assert!(!blocker.ran(), "a stand-in ran without time left");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        // The reader goes on whether or not the stand-in reached its FIFO,
+        // and the FIFO ends only when no stand-in holds it open.
+        blocker.release_reader();
         assert_eq!(
             within(&stages, &blocker, "the start of open"),
             Stage::Started
         );
         assert_eq!(within(&stages, &blocker, "the end of open"), Stage::Ended);
+    }
+
+    /// A program that writes its pid to `<script>.pid` and its process
+    /// group to `<script>.pgid`.
+    struct GroupReporter {
+        dir: tempfile::TempDir,
+    }
+
+    impl GroupReporter {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().expect("a temp dir");
+            let script = dir.path().join("open");
+            std::fs::write(
+                &script,
+                "#!/bin/sh\n\
+                 echo $$ > \"$0.pid\"\n\
+                 /bin/ps -o pgid= -p $$ > \"$0.pgid\"\n",
+            )
+            .expect("the script is written");
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+                .expect("the script is executable");
+            Self { dir }
+        }
+
+        fn program(&self) -> String {
+            self.dir
+                .path()
+                .join("open")
+                .to_str()
+                .expect("utf-8 path")
+                .to_owned()
+        }
+
+        /// The program's pid and its process group.
+        fn ids(&self) -> (String, String) {
+            let read = |name: &str| {
+                std::fs::read_to_string(self.dir.path().join(name))
+                    .expect("the program ran")
+                    .trim()
+                    .to_owned()
+            };
+            (read("open.pid"), read("open.pgid"))
+        }
+    }
+
+    /// An open without a limit is never ended by the host, so it stays in
+    /// the caller's process group, like any program the app starts.
+    #[test]
+    fn an_open_without_a_limit_stays_in_the_callers_process_group() {
+        let reporter = GroupReporter::new();
+
+        open_url_via(
+            &reporter.program(),
+            "https://example.org",
+            &OpenLimit::none(),
+        )
+        .expect("the program succeeds");
+
+        let (pid, group) = reporter.ids();
+        assert_ne!(group, pid, "the open got a process group of its own");
+    }
+
+    #[test]
+    fn an_open_with_a_limit_gets_a_process_group_of_its_own() {
+        let reporter = GroupReporter::new();
+        let limit = OpenLimit {
+            deadline: Some(Instant::now() + GUARD),
+            cancel: None,
+        };
+
+        open_url_via(&reporter.program(), "https://example.org", &limit)
+            .expect("the program succeeds");
+
+        let (pid, group) = reporter.ids();
+        assert_eq!(group, pid, "the open shares the caller's process group");
     }
 
     #[test]
