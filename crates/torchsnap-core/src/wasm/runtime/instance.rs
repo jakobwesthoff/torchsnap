@@ -1658,4 +1658,207 @@ mod tests {
             "gadget execute() returned error: nope"
         )));
     }
+
+    // ---- the lifetime of a counted call ------------------------
+
+    #[test]
+    fn the_idle_hook_runs_when_the_last_of_two_overlapping_calls_ends() {
+        let calls = Arc::new(RunningCalls::default());
+        let idle = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hook_idle = Arc::clone(&idle);
+        let set = calls.on_idle.set(Box::new(move || {
+            hook_idle.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }));
+        assert!(set.is_ok(), "no hook was set before");
+        let first = CountedCall::new(&calls);
+        let second = CountedCall::new(&calls);
+
+        drop(first);
+
+        assert_eq!(*calls.count.lock().unwrap(), 1);
+        assert_eq!(
+            idle.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a call still runs"
+        );
+        drop(second);
+        assert_eq!(*calls.count.lock().unwrap(), 0);
+        assert_eq!(idle.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    // ---- what the host tells a view's update -------------------
+
+    #[test]
+    fn the_images_the_host_did_not_keep_ride_on_the_host_state_as_a_prop() {
+        use crate::wasm::bindings::torchsnap::gadget::tree::Value;
+        let host = HostView {
+            images_missing: vec!["a".to_owned(), "b".to_owned()],
+            ..HostView::default()
+        };
+
+        let state = host_state(&host);
+
+        assert_eq!(state.props.len(), 1);
+        assert_eq!(state.props[0].name, "images-missing");
+        assert!(matches!(
+            &state.props[0].value,
+            Value::Texts(keys) if keys == &["a".to_owned(), "b".to_owned()]
+        ));
+    }
+
+    #[test]
+    fn a_view_with_all_its_images_has_no_images_missing_prop() {
+        let state = host_state(&HostView::default());
+
+        assert!(state.props.is_empty());
+        assert!(!state.resend);
+        assert!(state.collection.is_none());
+    }
+
+    // ---- view calls through built fixtures ---------------------
+
+    use crate::wasm::logging::channel::LogContext;
+    use crate::wasm::runtime::WasmRuntime;
+
+    const MINIMAL: &[u8] =
+        include_bytes!("../../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
+    const TRAPPING_EXECUTE: &[u8] = include_bytes!(
+        "../../../tests/fixtures/trapping-execute-gadget/trapping_execute_gadget.wasm"
+    );
+    const VIEWS: &[u8] = include_bytes!("../../../tests/fixtures/views-gadget/views_gadget.wasm");
+
+    /// An enabled instance of `wasm` and the console its records go to.
+    fn enabled(
+        wasm: &[u8],
+    ) -> (
+        Arc<WasmRuntime>,
+        WasmGadgetInstance,
+        crate::console::Collector,
+    ) {
+        let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+        let component = runtime.compile(wasm).expect("compile the fixture");
+        let state = GadgetState::default_for_test();
+        let (context, collector) = LogContext::test_context_collecting();
+        let instance = runtime
+            .instantiate("fixture", &component, &context, state.caps().clone())
+            .expect("instantiate the fixture");
+        instance.enable().expect("the fixture enables");
+        (runtime, instance, collector)
+    }
+
+    fn open_request(view: &str) -> OpenView {
+        OpenView {
+            view: view.to_owned(),
+            argument: None,
+            query: String::new(),
+            stamp: None,
+            rebuild: false,
+            remembered: None,
+        }
+    }
+
+    fn queued_ui(event: UiEvent, seq: u64) -> UiQueued {
+        UiQueued {
+            event: QueuedEvent::Ui(event),
+            stamp: None,
+            seq,
+            gadget: false,
+        }
+    }
+
+    fn messages(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_view_answer_that_is_an_error_is_the_views_answer_and_a_failed_operation() {
+        let (_runtime, instance, collector) = enabled(MINIMAL);
+
+        let opened = instance
+            .ui_open(SessionId(1), &open_request("list"))
+            .expect("the call does not trap");
+        let updated = instance
+            .ui_update(SessionId(1), &[], &HostView::default())
+            .expect("the call does not trap");
+
+        assert_eq!(opened.err(), Some("the fixture has no views".to_owned()));
+        assert_eq!(updated.err(), Some("the fixture has no views".to_owned()));
+        let written = messages(&collector);
+        assert!(
+            written
+                .iter()
+                .any(|line| line.contains("could not open a view")),
+            "{written:?}"
+        );
+        assert!(
+            written
+                .iter()
+                .any(|line| line.contains("could not update a view")),
+            "{written:?}"
+        );
+    }
+
+    #[test]
+    fn describing_the_views_of_a_trapped_instance_fails_and_names_the_gadget() {
+        let (_runtime, instance, collector) = enabled(TRAPPING_EXECUTE);
+        instance
+            .update(&[Queued {
+                event: Event::Action("go".into()),
+                stamp: None,
+            }])
+            .expect_err("the guest traps");
+
+        instance
+            .ui_describe()
+            .expect_err("a trapped instance answers no call");
+
+        let written = messages(&collector);
+        assert!(
+            written
+                .iter()
+                .any(|line| line.contains("could not describe its views")),
+            "{written:?}"
+        );
+    }
+
+    #[test]
+    fn a_view_call_without_a_request_table_hears_every_event_but_a_native_tasks() {
+        let (_runtime, instance, _collector) = enabled(VIEWS);
+        instance
+            .ui_open(SessionId(1), &open_request("list"))
+            .expect("the call does not trap")
+            .expect("the view opens");
+        let events = [
+            queued_ui(UiEvent::Tick("t".into()), 1),
+            queued_ui(
+                UiEvent::Setting {
+                    key: "units".into(),
+                    value: "metric".into(),
+                },
+                2,
+            ),
+            UiQueued {
+                event: QueuedEvent::TaskDone(7),
+                stamp: None,
+                seq: 3,
+                gadget: true,
+            },
+            queued_ui(UiEvent::Query("zzz".into()), 4),
+        ];
+
+        let update = instance
+            .ui_update(SessionId(1), &events, &HostView::default())
+            .expect("the guest takes every event without a trap")
+            .expect("the view answers");
+
+        // The query came after the events the host maps and the one it
+        // keeps from the guest, so it reached the view all the same: the
+        // list is filtered down to nothing.
+        let render = update.render.expect("the changed query renders again");
+        assert!(format!("{render:?}").contains("No notes"), "{render:?}");
+    }
 }
