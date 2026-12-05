@@ -1420,7 +1420,10 @@ host, `PATH` set to
 `/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`,
 and `HOME` and `TMPDIR` pointing at empty directories of that one
 call. A bare `binary` name is looked up on that `PATH`; a program
-installed elsewhere needs an absolute `binary`.
+installed elsewhere needs an absolute `binary`. The lookup runs at
+every call, so a bare name runs whichever program carries that name in
+those directories at that moment. To pin one specific program, name it
+by its absolute path.
 
 `.env(key, value)` works only for keys the rule declares, each
 with a value constraint from the argv vocabulary except `rest`:

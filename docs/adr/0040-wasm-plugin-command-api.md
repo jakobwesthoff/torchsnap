@@ -10,6 +10,8 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [66. Bind command grants to what the install review shows](0066-bind-command-grants-to-what-the-install-review-shows.md)
 
+Amended by [113. Look up a bare command binary on the fixed PATH at each spawn](0113-look-up-a-bare-command-binary-on-the-fixed-path-at-each-spawn.md)
+
 ## Context
 
 ADR 0036 set the trust-model invariant: the WIT capability surface is
