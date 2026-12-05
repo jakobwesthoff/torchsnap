@@ -2,6 +2,7 @@
 title: "Narrow the asset protocol scope and set a CSP for gadget frontends"
 kind: bug
 component: backend
+status: blocked
 impact: high
 tags: [security]
 ---
@@ -112,6 +113,10 @@ Interim versus target: ship the tightened two-entry scope now (removes the DB an
 
 `tauri.conf.json:16-22`; `capabilities/default.json`; `src/components/Icon.tsx:70,80`; `src/gadgets/clipboard/detail/ImagePreview.tsx:38`, `FileListPreview.tsx:65`; `src/lib/gadgetCss.ts:24-41`; `src/gadgets/wasmPluginLoader.ts:40-92`; `src-tauri/src/gadgets/clipboard/mod.rs:300-304` + `schema.rs:20`; `src-tauri/src/storage/file_storage.rs:110-112`; `src-tauri/src/icons/icon_cache.rs:55-84` + `lib.rs:678-683`; `src-tauri/src/frecency/mod.rs:142`; `src-tauri/src/wasm/bindings.rs:336-363`; `src-tauri/src/gadget_host.rs:251`.
 
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
 ## Relations
 
-- Relates to: [Gadget CSS can break out of its @scope block into global rules](01KWH4J9BPTRAYF451YZD2145S-gadget-css-can-break-out-of-its-scope-block-into-global-rules.md), this todo is where the resource-fetch and isolation fixes for gadget CSS land
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

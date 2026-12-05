@@ -75,3 +75,11 @@ to absorb every list-shaped UI in the codebase.
 - Verify the highlight-positions on title / subtitle still render
   correctly through the new component.
 - Snapshot-test the rendered output before / after.
+
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
+## Relations
+
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

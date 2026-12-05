@@ -2,6 +2,7 @@
 title: "Decide whether view and inline-view names may collide"
 kind: investigation
 component: gadget-host
+status: blocked
 impact: low
 ---
 # Decide whether view and inline-view names may collide
@@ -26,3 +27,11 @@ Unknown until the frontend registry is checked. Either the collision is harmless
 
 ## Options
 Determine whether the launcher-side registry namespaces views and inline-views separately (`src/gadgets/wasmPluginLoader.ts` and the registry). If the namespace is shared, reject the collision at manifest parse. If it is separate, a manifest doc sentence stating that names may overlap closes this.
+
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
+## Relations
+
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

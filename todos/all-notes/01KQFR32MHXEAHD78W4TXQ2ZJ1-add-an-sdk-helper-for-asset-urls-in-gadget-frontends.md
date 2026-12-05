@@ -2,6 +2,7 @@
 title: "Add an SDK helper for asset URLs in gadget frontends"
 kind: feature
 component: gadget-sdk
+status: blocked
 origin: implementation
 ---
 # Add an SDK helper for asset URLs in gadget frontends
@@ -91,3 +92,11 @@ sister features. Solving one without the other leaves gadget
 authors with an inconsistent mental model ("relative paths
 work in entry icons, but not in my settings panel's
 `<img src>`").
+
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
+## Relations
+
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)

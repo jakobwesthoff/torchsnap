@@ -2,6 +2,7 @@
 title: "Gadget asset protocol spawns one OS thread per request"
 kind: improvement
 component: gadget-host
+status: blocked
 impact: low
 ---
 # Gadget asset protocol spawns one OS thread per request
@@ -28,6 +29,11 @@ Thread-creation overhead and unbounded concurrency on asset bursts. Not a correc
 ## Proposal
 Route the blocking work through a bounded pool: `tauri::async_runtime::spawn_blocking` (tokio's blocking pool) gives a capped, reusable thread pool with no new infrastructure. The same pattern is covered by a separate todo; this file is another call site for that sweep.
 
+## State (2026-11-16)
+
+The code this todo describes is gone: the Tauri host, its custom protocols and every gadget frontend were removed with ADR 0078. The file and line references above name that deleted code. The todo stays as a requirement of the gadget UI design: whatever replaces gadget views has to meet it.
+
 ## Relations
 
 - Relates to: [Use spawn_blocking instead of std::thread::spawn for Tokio-dependent threads](01KN89G33581ZA71V2JBBHX4AH-use-spawn-blocking-instead-of-std-thread-spawn-for-tokio-dependent.md), the same pattern at another call site.
+- Blocked by: the gadget UI design (how gadgets provide UI without a WebView)
