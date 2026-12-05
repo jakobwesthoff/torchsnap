@@ -24,7 +24,7 @@ pub(crate) fn colours(scale: Scale, theme: &Theme) -> (Hsla, Hsla) {
     let (text, hue) = style::ink(scale);
     (
         style::colour(text, theme),
-        style::colour(hue, theme).opacity(0.15),
+        style::tint(style::colour(hue, theme), 0.15),
     )
 }
 
@@ -33,7 +33,7 @@ pub(crate) fn colours(scale: Scale, theme: &Theme) -> (Hsla, Hsla) {
 fn outline(scale: Scale, theme: &Theme) -> Hsla {
     match scale {
         Scale::Neutral => style::colour(Color::Border, theme),
-        _ => style::colour(style::ink(scale).1, theme).opacity(0.4),
+        _ => style::tint(style::colour(style::ink(scale).1, theme), 0.4),
     }
 }
 
@@ -154,7 +154,7 @@ impl RenderOnce for Badge {
             Look::Compact(color) => div()
                 .px(px(4.))
                 .rounded(px(4.))
-                .bg(color.opacity(0.15))
+                .bg(style::tint(color, 0.15))
                 .text_scale(TextSize::TwoXs, &metrics)
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(color),

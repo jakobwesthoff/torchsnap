@@ -126,6 +126,11 @@ the others (11 for neutral and success, 9 for warning). A `BannerKind`
 maps to a scale in one place, `layout::banner::scale`. The host's former
 `Tone`, `LabelTone` and `IconTone` are gone.
 
+A faint wash of a colour (the tint of a badge, a banner, a filter pill, the
+hover fill of a button or a disclosure header) is `primitive::style::tint(color,
+strength)`, the colour at that share of its own opacity. Each control keeps
+the strength it had.
+
 ### Themes
 
 `Theme::install` replaces the theme's roles. The steps a primitive names

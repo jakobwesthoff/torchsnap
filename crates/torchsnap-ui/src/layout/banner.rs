@@ -20,7 +20,7 @@ use crate::a11y::{Accessible, Role};
 use crate::controls::Ring;
 use crate::controls::interaction::{interactive, stop_activation_keys};
 use crate::primitive::style;
-use crate::theme::Theme;
+use crate::theme::{self, Theme};
 
 const ERROR_ICON: &str = "heroicons/exclamation-circle.svg";
 const INFO_ICON: &str = "heroicons/information-circle.svg";
@@ -171,6 +171,30 @@ fn colours(kind: BannerKind, theme: &Theme) -> (gpui::Hsla, gpui::Hsla) {
     (style::colour(text, theme), style::colour(hue, theme))
 }
 
+/// The edge of a banner: a notice has the plain border, the others 30 % of
+/// their hue.
+fn edge(kind: BannerKind, tint: gpui::Hsla, palette: &theme::Colors) -> gpui::Hsla {
+    match kind {
+        BannerKind::Notice => palette.border,
+        _ => style::tint(tint, 0.3),
+    }
+}
+
+/// The fill of a banner: a notice has the subtle surface, the others 10 %
+/// of their hue.
+fn fill(kind: BannerKind, tint: gpui::Hsla, palette: &theme::Colors) -> gpui::Hsla {
+    match kind {
+        BannerKind::Notice => palette.surface_subtle,
+        _ => style::tint(tint, 0.1),
+    }
+}
+
+/// The fill of a banner's button under the pointer: 12 % of the banner's
+/// hue.
+fn hover_fill(tint: gpui::Hsla) -> gpui::Hsla {
+    style::tint(tint, 0.12)
+}
+
 impl RenderOnce for Banner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
@@ -201,7 +225,7 @@ impl RenderOnce for Banner {
             .text_scale(TextSize::Sm, &crate::theme::metrics(cx))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(ink)
-            .hover(|style| style.bg(tint.opacity(0.12)))
+            .hover(|style| style.bg(hover_fill(tint)))
             .child(label)
         });
         let dismiss = self.dismiss.map(|(label, handler)| {
@@ -220,7 +244,7 @@ impl RenderOnce for Banner {
             .items_center()
             .justify_center()
             .rounded(px(6.))
-            .hover(|style| style.bg(tint.opacity(0.12)))
+            .hover(|style| style.bg(hover_fill(tint)))
             .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(ink))
         });
 
@@ -260,14 +284,8 @@ impl RenderOnce for Banner {
             .min_h(px(Self::HEIGHT))
             .rounded(px(8.))
             .border(px(1.))
-            .border_color(match self.kind {
-                BannerKind::Notice => palette.border,
-                _ => tint.opacity(0.3),
-            })
-            .bg(match self.kind {
-                BannerKind::Notice => palette.surface_subtle,
-                _ => tint.opacity(0.1),
-            })
+            .border_color(edge(self.kind, tint, &palette))
+            .bg(fill(self.kind, tint, &palette))
             .text_scale(TextSize::Base, &crate::theme::metrics(cx))
             .text_color(palette.text)
             .child(message)

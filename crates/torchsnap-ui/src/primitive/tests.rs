@@ -755,6 +755,33 @@ fn a_role_takes_the_palette_s_colour_and_a_step_the_scale_s(cx: &mut TestAppCont
 }
 
 #[test]
+fn a_tint_scales_the_opacity_and_keeps_the_hue() {
+    let colour = gpui::hsla(0.6, 0.5, 0.4, 1.0);
+    let washed = style::tint(colour, 0.15);
+    assert_eq!(
+        (washed.h, washed.s, washed.l),
+        (colour.h, colour.s, colour.l)
+    );
+    assert_eq!(washed.a, 0.15);
+    // The same wash gpui's own `opacity` makes, so a call site that took
+    // one for the other draws the same pixels.
+    assert_eq!(washed, colour.opacity(0.15));
+}
+
+#[test]
+fn a_tint_of_a_translucent_colour_is_fainter_again() {
+    let translucent = gpui::hsla(0.0, 0.0, 1.0, 0.4);
+    assert_eq!(style::tint(translucent, 0.5).a, 0.2);
+}
+
+#[test]
+fn a_tint_at_the_edges_is_the_colour_or_nothing() {
+    let colour = gpui::hsla(0.1, 0.9, 0.5, 1.0);
+    assert_eq!(style::tint(colour, 1.0), colour);
+    assert_eq!(style::tint(colour, 0.0).a, 0.0);
+}
+
+#[test]
 fn a_highlight_offset_marks_the_whole_character() {
     // "é" is one UTF-16 unit and two bytes; "🙂" two units (6 and 7) and
     // four bytes.

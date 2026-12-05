@@ -24,6 +24,7 @@ use crate::a11y::{Accessible, Role};
 use crate::layout::Handler;
 
 use super::interaction::{Ring, interactive, stop_activation_keys};
+use crate::primitive::style;
 use crate::theme;
 
 /// Receives the new open state after each toggle.
@@ -129,7 +130,7 @@ impl RenderOnce for Disclosure {
         .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
         .line_height(px(20.))
         .text_color(palette.text_secondary)
-        .hover(|style| style.bg(palette.selection.opacity(0.5)))
+        .hover(|style| style.bg(hover_fill(&palette)))
         .child(
             svg()
                 .path(chevron(open))
@@ -149,6 +150,11 @@ impl RenderOnce for Disclosure {
                 disclosure.child(div().pl(px(26.)).children(self.content))
             })
     }
+}
+
+/// The fill of a header under the pointer: half of the selection colour.
+fn hover_fill(palette: &theme::Colors) -> gpui::Hsla {
+    style::tint(palette.selection, 0.5)
 }
 
 #[cfg(test)]

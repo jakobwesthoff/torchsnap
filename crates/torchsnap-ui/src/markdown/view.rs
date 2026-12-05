@@ -27,6 +27,7 @@ use torchsnap_markdown::{Block, Document, Inline};
 use super::link_box::{link_box, scrolled_to, write_link_bounds};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
+use crate::primitive::style;
 use crate::theme::{Colors, Metrics, TextMetrics, Theme};
 
 /// What a click on a link calls: the link's place among the document's
@@ -177,7 +178,7 @@ fn link_accessible(text: &str) -> Accessible {
 /// is a box, which a link that wraps over two lines cannot have.
 fn highlight_link(styled: &mut StyledInlines, index: usize, colors: &Colors) {
     let run = &mut styled.runs[styled.link_runs[index]];
-    run.background_color = Some(colors.accent.opacity(0.2));
+    run.background_color = Some(style::tint(colors.accent, 0.2));
     run.underline = Some(UnderlineStyle {
         thickness: px(2.),
         color: Some(colors.accent_text),

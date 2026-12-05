@@ -14,6 +14,7 @@ use gpui::{
 };
 
 use super::source::ScrollSource;
+use crate::primitive::style;
 use crate::theme::{Theme, palette};
 
 // =========================================================
@@ -311,7 +312,7 @@ impl RenderOnce for Scrollbar {
 
         let palette = palette(cx);
         let track = track.when(self.always, |track| {
-            track.bg(palette.text_secondary.opacity(TRACK_OPACITY))
+            track.bg(style::tint(palette.text_secondary, TRACK_OPACITY))
         });
         let width = if engaged {
             THUMB_WIDTH_ENGAGED

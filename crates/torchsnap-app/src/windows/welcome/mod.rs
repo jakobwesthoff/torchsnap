@@ -621,7 +621,7 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
             let colour = if number == page.number() {
                 palette.accent
             } else {
-                palette.text_muted.opacity(0.3)
+                torchsnap_ui::primitive::style::tint(palette.text_muted, 0.3)
             };
             div().size(px(6.)).rounded_full().bg(colour)
         }))

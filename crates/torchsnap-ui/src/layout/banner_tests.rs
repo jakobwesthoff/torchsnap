@@ -40,6 +40,28 @@ fn an_error_and_an_info_banner_write_in_their_text_colour_on_tints_of_their_fill
     }
 }
 
+/// The strengths of a banner's washes: an error and an info banner have an
+/// edge of 30 % and a fill of 10 % of their hue, a notice the plain border
+/// and subtle surface, and a button under the pointer 12 %.
+#[test]
+fn a_banner_edge_fill_and_hover_are_washes_of_its_hue() {
+    for theme in both_themes() {
+        let palette = theme.colors;
+        for kind in [BannerKind::Error, BannerKind::Info] {
+            let (_, hue) = colours(kind, &theme);
+            assert_eq!(edge(kind, hue, &palette), hue.opacity(0.3), "{kind:?}");
+            assert_eq!(fill(kind, hue, &palette), hue.opacity(0.1), "{kind:?}");
+        }
+        let (_, hue) = colours(BannerKind::Notice, &theme);
+        assert_eq!(edge(BannerKind::Notice, hue, &palette), palette.border);
+        assert_eq!(
+            fill(BannerKind::Notice, hue, &palette),
+            palette.surface_subtle
+        );
+        assert_eq!(hover_fill(hue), hue.opacity(0.12));
+    }
+}
+
 #[gpui::test]
 fn a_one_line_banner_has_its_fixed_height(cx: &mut TestAppContext) {
     for kind in [BannerKind::Error, BannerKind::Info, BannerKind::Notice] {

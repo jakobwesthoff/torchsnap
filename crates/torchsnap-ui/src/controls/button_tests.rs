@@ -9,7 +9,7 @@ use crate::assets::HeroIconAssets;
 use crate::controls::testing::{
     Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, ring_quad, target,
 };
-use crate::test_support::{laid_out_height, probe};
+use crate::test_support::{both_themes, laid_out_height, probe};
 
 fn counted(count: &Count) -> Button {
     let count = count.clone();
@@ -201,4 +201,37 @@ fn a_text_button_is_named_by_its_text_and_an_icon_button_by_its_label() {
         icon.accessible(),
         &Accessible::labelled(Role::Button, "Close")
     );
+}
+
+/// The strengths of the error button's washes, which no picture reaches
+/// (the hover and the pressed state).
+#[test]
+fn an_error_button_darkens_by_washes_of_its_fill() {
+    for theme in both_themes() {
+        let p = theme.colors;
+        let (text, rest, hover, pressed) = variant_colours(ButtonVariant::Destructive, &p);
+        assert_eq!(text, p.on_accent);
+        assert_eq!(rest, Some(p.danger));
+        assert_eq!(hover, p.danger.opacity(0.9));
+        assert_eq!(pressed, p.danger.opacity(0.8));
+    }
+}
+
+#[test]
+fn the_other_variants_take_theme_colours_without_washes() {
+    for theme in both_themes() {
+        let p = theme.colors;
+        assert_eq!(
+            variant_colours(ButtonVariant::Primary, &p),
+            (p.on_accent, Some(p.accent), p.accent_hover, p.accent_hover)
+        );
+        assert_eq!(
+            variant_colours(ButtonVariant::Quiet, &p),
+            (p.text_secondary, None, p.hover, p.active)
+        );
+        assert_eq!(
+            variant_colours(ButtonVariant::Outline, &p),
+            (p.text, None, p.hover, p.active)
+        );
+    }
 }

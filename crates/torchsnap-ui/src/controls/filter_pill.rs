@@ -15,6 +15,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::primitive::style;
 use crate::theme::{self, Colors};
 use crate::traits::Disableable;
 
@@ -54,9 +55,9 @@ fn pill_colors(palette: &Colors, tint: Option<Hsla>, active: bool) -> PillColors
     if active {
         let colour = tint.unwrap_or(palette.accent);
         PillColors {
-            border: colour.opacity(0.5),
-            fill: Some(colour.opacity(0.1)),
-            hover: colour.opacity(0.2),
+            border: style::tint(colour, 0.5),
+            fill: Some(style::tint(colour, 0.1)),
+            hover: style::tint(colour, 0.2),
             text: if tint.is_some() {
                 palette.text
             } else {
@@ -164,7 +165,7 @@ impl RenderOnce for FilterPill {
         // The dot stays when the pill is off, dimmed, so toggling does not
         // change the pill's width.
         if let Some(tint) = self.tint {
-            let dot = if active { tint } else { tint.opacity(0.4) };
+            let dot = if active { tint } else { style::tint(tint, 0.4) };
             pill = pill.child(
                 div()
                     .debug_selector(|| "filter-pill-dot".into())

@@ -10,7 +10,7 @@ use gpui::{
 
 use super::*;
 use crate::controls::testing::press;
-use crate::test_support::{laid_out_height, probe};
+use crate::test_support::{both_themes, laid_out_height, probe};
 
 fn body() -> gpui::Stateful<gpui::Div> {
     div().id("body").h(px(20.)).debug_selector(|| "body".into())
@@ -145,4 +145,14 @@ fn the_state_survives_a_re_render_and_ends_with_the_id(cx: &mut TestAppContext) 
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(!content_shows(cx), "a new id starts from the default");
+}
+
+#[test]
+fn a_header_under_the_pointer_takes_half_the_selection_colour() {
+    for theme in both_themes() {
+        assert_eq!(
+            hover_fill(&theme.colors),
+            theme.colors.selection.opacity(0.5)
+        );
+    }
 }

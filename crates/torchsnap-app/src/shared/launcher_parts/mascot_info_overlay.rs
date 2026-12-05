@@ -23,6 +23,7 @@ use gpui::{
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
+use torchsnap_ui::primitive::style;
 use torchsnap_ui::theme::Theme;
 
 /// How long the text stays after the last double click.
@@ -146,7 +147,7 @@ impl Render for MascotInfoOverlay {
             .px(px(32.))
             // The card's corners; its clip is a rectangle.
             .rounded(px(16.))
-            .bg(palette.surface.opacity(BACKDROP_OPACITY))
+            .bg(style::tint(palette.surface, BACKDROP_OPACITY))
             // `text-sm`.
             .text_scale(TextSize::Base, &torchsnap_ui::theme::metrics(cx))
             .italic()

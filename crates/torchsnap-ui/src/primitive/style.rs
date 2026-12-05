@@ -42,9 +42,7 @@ pub fn colour(color: Color, theme: &Theme) -> Hsla {
         Color::Divider => palette.divider,
         // The skeleton tint of the host's own placeholders, a tint of the
         // placeholder text, which is fainter than the muted text.
-        Color::Placeholder => palette
-            .placeholder
-            .opacity(crate::loading::SKELETON_OPACITY),
+        Color::Placeholder => tint(palette.placeholder, crate::loading::SKELETON_OPACITY),
         Color::Clear => gpui::transparent_black(),
         Color::Neutral(step) => radix::NEUTRAL.step(step.get(), dark),
         Color::Accent(step) => radix::ACCENT.step(step.get(), dark),
@@ -54,6 +52,15 @@ pub fn colour(color: Color, theme: &Theme) -> Hsla {
         Color::Info(step) => radix::INFO.step(step.get(), dark),
         Color::Contrast(scale) => scale_of(scale).contrast(),
     }
+}
+
+/// `color` at `strength` of its own opacity, 0 to 1: the faint wash of a
+/// colour that a banner, a badge, a pill or a hover fill is made of. The
+/// colour's hue and saturation stay, so a wash of a translucent colour is
+/// as much fainter again. Every such fill takes its colour here, so the
+/// strengths in use read side by side.
+pub fn tint(color: Hsla, strength: f32) -> Hsla {
+    color.opacity(strength)
 }
 
 /// How a scale writes and fills: the colour of text in it and the solid

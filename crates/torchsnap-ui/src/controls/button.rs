@@ -7,13 +7,14 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    App, ElementId, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
 use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
+use crate::primitive::style;
 use crate::theme;
 use crate::traits::{Disableable, Sizable};
 use torchsnap_ui_kit::components::ButtonSize;
@@ -158,6 +159,32 @@ impl Button {
     }
 }
 
+/// The text, the fill at rest (none for a quiet variant), the fill under
+/// the pointer and the fill while pressed. An accent fill darkens to its
+/// hover colour and an error fill to a wash of itself at 90 % and then
+/// 80 %; the other variants gain a quiet background.
+fn variant_colours(
+    variant: ButtonVariant,
+    palette: &theme::Colors,
+) -> (Hsla, Option<Hsla>, Hsla, Hsla) {
+    match variant {
+        ButtonVariant::Primary => (
+            palette.on_accent,
+            Some(palette.accent),
+            palette.accent_hover,
+            palette.accent_hover,
+        ),
+        ButtonVariant::Destructive => (
+            palette.on_accent,
+            Some(palette.danger),
+            style::tint(palette.danger, 0.9),
+            style::tint(palette.danger, 0.8),
+        ),
+        ButtonVariant::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
+        ButtonVariant::Outline => (palette.text, None, palette.hover, palette.active),
+    }
+}
+
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -167,24 +194,7 @@ impl RenderOnce for Button {
             ButtonSize::Small => (12., 16., 10.),
         };
 
-        // Colours at rest, hovered and pressed. An accent or error fill
-        // darkens; the other variants gain a quiet background.
-        let (text, rest, hover, pressed) = match self.variant {
-            ButtonVariant::Primary => (
-                palette.on_accent,
-                Some(palette.accent),
-                palette.accent_hover,
-                palette.accent_hover,
-            ),
-            ButtonVariant::Destructive => (
-                palette.on_accent,
-                Some(palette.danger),
-                palette.danger.opacity(0.9),
-                palette.danger.opacity(0.8),
-            ),
-            ButtonVariant::Quiet => (palette.text_secondary, None, palette.hover, palette.active),
-            ButtonVariant::Outline => (palette.text, None, palette.hover, palette.active),
-        };
+        let (text, rest, hover, pressed) = variant_colours(self.variant, &palette);
 
         let mut button = div()
             .id(self.id.clone())
