@@ -1917,8 +1917,12 @@ the shared range `100.64.0.0/10`, their IPv6 counterparts), also under
 the address Torchsnap connects to. NAT64 addresses count by the IPv4
 address in them under the well-known prefix `64:ff9b::/96` and are
 refused under the local-use prefix `64:ff9b:1::/48`; under a prefix a
-network picks for itself, they count as public. Two ways open a private
-address:
+network picks for itself, they count as public. On an IPv6 network, a
+device's global address counts as public: another device on the
+network, the router or a service on the Mac that listens on all
+addresses stays reachable that way. VPN tools that answer names with
+addresses from `198.18.0.0/15` (fake-IP mode) resolve names themselves,
+so the check does not hold under them. Two ways open a private address:
 
 - An origin that names `localhost` or the IP literal, such as
   `http://localhost:9993`, reaches exactly that address and port.

@@ -1150,6 +1150,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   company's internal DNS, `nas.local`) is refused unless the manifest
   lists its origin under `local-network`. A refusal reaches the gadget as
   `permission-denied`.
+  On an IPv6 network, a device's global address counts as public: another
+  device on the network, the router or a service on the Mac that listens
+  on all addresses stays reachable that way. VPN tools that answer names
+  with addresses from `198.18.0.0/15` (fake-IP mode) resolve names
+  themselves, so the check does not hold under them.
 
 ## [0.16.0] - 2026-11-06
 
