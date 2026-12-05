@@ -24,7 +24,7 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
 
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
 use crate::test_support::gate::Gate;
@@ -36,6 +36,7 @@ struct State {
     failures: BTreeMap<String, String>,
     crashes: BTreeMap<String, String>,
     problems: BTreeMap<String, String>,
+    prefixes: BTreeMap<String, Vec<PrefixClaim>>,
     load_failures: Vec<LoadFailure>,
     /// What `retry_enable` answers per gadget; `Ok` when not scripted.
     retry_results: BTreeMap<String, Result<(), PortError>>,
@@ -134,6 +135,22 @@ impl FakeGadgets {
             .into_iter()
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
             .collect();
+        self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// Sets the prefixes the gadget `id` claims, each with the gadget that
+    /// owns it instead when it lost it, and announces the change.
+    pub fn set_prefixes(&self, id: &str, claims: &[(&str, Option<&str>)]) {
+        self.lock().prefixes.insert(
+            id.to_owned(),
+            claims
+                .iter()
+                .map(|(prefix, lost_to)| PrefixClaim {
+                    prefix: (*prefix).to_owned(),
+                    lost_to: lost_to.map(str::to_owned),
+                })
+                .collect(),
+        );
         self.announce(GadgetsChange::EnableFailuresChanged);
     }
 
@@ -323,6 +340,10 @@ impl GadgetsPort for FakeGadgets {
 
     fn problems(&self) -> BTreeMap<String, String> {
         self.lock().problems.clone()
+    }
+
+    fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+        self.lock().prefixes.get(id).cloned().unwrap_or_default()
     }
 
     fn load_failures(&self) -> Vec<LoadFailure> {

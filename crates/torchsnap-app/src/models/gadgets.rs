@@ -17,7 +17,7 @@ use std::time::Duration;
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -291,6 +291,12 @@ impl GadgetsModel {
         self.problems.get(id).map(String::as_str)
     }
 
+    /// The prefixes the running gadget `id` claims, each with the gadget
+    /// that owns it instead when this one lost it.
+    pub fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+        self.port.prefixes(id)
+    }
+
     pub fn crashed_gadgets(&self) -> Vec<(String, String)> {
         self.crashes
             .keys()
@@ -398,6 +404,11 @@ pub fn crash_banner_text(name: &str) -> String {
 /// problem while it runs.
 pub fn problem_banner_text(text: &str) -> String {
     format!("The gadget reported a problem: {text}")
+}
+
+/// What Settings say next to a prefix another gadget owns.
+pub fn prefix_conflict_text(owner: &str) -> String {
+    format!("{owner} owns this prefix, so this gadget is not asked for it")
 }
 
 fn enabled_key(id: &str) -> String {
@@ -563,6 +574,32 @@ mod tests {
         rig.model.read_with(cx, |model, _| {
             assert_eq!(model.problem("clipboard-manager"), None)
         });
+    }
+
+    #[gpui::test]
+    fn the_prefixes_of_a_gadget_are_what_the_host_says_it_claims(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.set_prefixes(
+            "clipboard-manager",
+            &[("clip:", None), ("!", Some("bangs"))],
+        );
+        cx.run_until_parked();
+
+        rig.model.read_with(cx, |model, _| {
+            let claims = model.prefixes("clipboard-manager");
+            assert_eq!(claims.len(), 2);
+            assert_eq!(claims[1].prefix, "!");
+            assert_eq!(claims[1].lost_to.as_deref(), Some("bangs"));
+            assert!(model.prefixes("app-launcher").is_empty());
+        });
+    }
+
+    #[test]
+    fn the_conflict_text_names_the_gadget_that_owns_the_prefix() {
+        assert_eq!(
+            prefix_conflict_text("Bangs"),
+            "Bangs owns this prefix, so this gadget is not asked for it"
+        );
     }
 
     #[test]

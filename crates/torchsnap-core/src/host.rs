@@ -78,8 +78,9 @@ pub enum HostEvent {
     /// The shortcut problems Settings shows changed
     /// (`GadgetHost::shortcut_problems`).
     ShortcutProblemsChanged,
-    /// The gadgets that failed to start changed
-    /// (`GadgetHost::enable_failures`).
+    /// The gadgets that failed to start, crashed, reported a problem or
+    /// started or stopped running changed (`GadgetHost::enable_failures`,
+    /// `crashes`, `problems`, `prefixes`).
     GadgetEnableFailuresChanged,
 }
 

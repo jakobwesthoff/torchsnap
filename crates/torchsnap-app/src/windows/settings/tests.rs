@@ -365,6 +365,23 @@ fn the_page_of_a_running_gadget_shows_the_problem_it_reported_and_offers_no_retr
     assert!(cx.debug_bounds("gadget-banner").is_none());
 }
 
+#[gpui::test]
+fn the_page_of_a_gadget_lists_its_prefixes_and_marks_the_one_it_lost(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
+    fake.set_prefixes("calculator", &[("=", None), ("!", Some("bangs"))]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("gadget-prefix-=").is_some());
+    assert!(cx.debug_bounds("gadget-prefix-!").is_some());
+    assert!(cx.debug_bounds("gadget-prefix-conflict-=").is_none());
+    assert!(cx.debug_bounds("gadget-prefix-conflict-!").is_some());
+
+    fake.set_prefixes("calculator", &[]);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("gadget-prefix-=").is_none());
+}
+
 // =========================================================
 // Window contract (architecture 9.1)
 // =========================================================

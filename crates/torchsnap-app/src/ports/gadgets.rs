@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 use torchsnap_core::wasm::source::GadgetSourceKind;
@@ -73,6 +73,11 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// What gadgets that run reported as wrong, by gadget id. The note
     /// stays until the gadget is turned off, crashes or starts again.
     fn problems(&self) -> BTreeMap<String, String>;
+
+    /// The prefixes the gadget `id` claims while it runs, each with the
+    /// gadget that owns it instead when this one lost it. Empty while the
+    /// gadget is off.
+    fn prefixes(&self, id: &str) -> Vec<PrefixClaim>;
 
     /// The gadgets the loader skipped at start: their source could not be
     /// opened or the host could not register them. Fixed for the process.

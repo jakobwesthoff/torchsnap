@@ -23,7 +23,7 @@ pub type BundledPrefixes = std::sync::Arc<std::sync::RwLock<Vec<String>>>;
 #[derive(Debug, Clone)]
 pub enum PrefixContext {
     /// The gadget ships with the app, so it is the reference.
-    Bundled,
+    Bundled(BundledPrefixes),
     /// The gadget does not ship with the app: none of its prefixes may
     /// start with a bundled one.
     Other(BundledPrefixes),

@@ -290,6 +290,16 @@ pub trait Gadget: ErasedSearch {
     }
 }
 
+/// A prefix a gadget claims, as its Settings page lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefixClaim {
+    pub prefix: String,
+    /// The id of the gadget that owns the prefix instead, when this
+    /// gadget lost it: a bundled gadget wins over another, and between
+    /// equals the one that started first.
+    pub lost_to: Option<String>,
+}
+
 /// One row of a stats item on a gadget's settings page.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 pub struct StatLine {

@@ -269,7 +269,7 @@ fn prefix_context_for(
         .write()
         .expect("no thread panics holding the list")
         .extend(prefixes.iter().cloned());
-    PrefixContext::Bundled
+    PrefixContext::Bundled(Arc::clone(&ctx.bundled_prefixes))
 }
 
 /// The ids of `gadgets/bundled.toml`, which a debug build reads because
@@ -568,7 +568,7 @@ mod tests {
 
         let context = prefix_context_for(&ctx, GadgetSourceKind::System, "calc", &["=".into()]);
 
-        assert!(matches!(context, PrefixContext::Bundled));
+        assert!(matches!(context, PrefixContext::Bundled(_)));
         assert_eq!(*ctx.bundled_prefixes.read().expect("not poisoned"), ["="]);
     }
 
@@ -596,7 +596,7 @@ mod tests {
         let unlisted =
             prefix_context_for(&ctx, GadgetSourceKind::Dev, "hello-world", &["!".into()]);
 
-        assert!(matches!(listed, PrefixContext::Bundled));
+        assert!(matches!(listed, PrefixContext::Bundled(_)));
         assert!(matches!(unlisted, PrefixContext::Other(_)));
         assert_eq!(*ctx.bundled_prefixes.read().expect("not poisoned"), ["="]);
     }

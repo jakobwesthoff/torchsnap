@@ -42,9 +42,10 @@ use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{
-    CrashNotes, EnableFailures, ProblemNotes, apply_enabled_setting, retry_with, start_gadget,
+    CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer, apply_enabled_setting, retry_with,
+    start_gadget,
 };
-use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, UserStamp};
+use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
@@ -357,6 +358,8 @@ struct SlotLinks {
     crashes: Arc<CrashNotes>,
     /// What running gadgets reported as wrong.
     problems: Arc<ProblemNotes>,
+    /// Told when a gadget starts or stops running.
+    status: Arc<StatusAnnouncer>,
     /// The settings a crash writes the gadget's switch to.
     store: Arc<dyn SettingsStore>,
     /// Wakes the host's shortcut reactor after a switch change.
@@ -399,6 +402,9 @@ struct GadgetSlot {
     /// What running gadgets reported as wrong.
     problems: Arc<ProblemNotes>,
 
+    /// Told when this gadget starts or stops running.
+    status: Arc<StatusAnnouncer>,
+
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
 
@@ -438,6 +444,7 @@ impl GadgetSlot {
             failures,
             crashes,
             problems,
+            status,
             store,
             shortcut_signal,
         } = links;
@@ -465,6 +472,7 @@ impl GadgetSlot {
             failures,
             crashes,
             problems,
+            status,
             shortcut_signal,
             running,
             start_order: AtomicU64::new(0),
@@ -485,10 +493,13 @@ impl GadgetSlot {
     /// keeps its place.
     fn note_start(&self) {
         if !self.running.load(Ordering::SeqCst) {
-            self.start_order.store(0, Ordering::SeqCst);
+            if self.start_order.swap(0, Ordering::SeqCst) != 0 {
+                self.status.announce();
+            }
         } else if self.start_order.load(Ordering::SeqCst) == 0 {
             self.start_order
                 .store(NEXT_START.fetch_add(1, Ordering::SeqCst), Ordering::SeqCst);
+            self.status.announce();
         }
     }
 
@@ -733,6 +744,7 @@ pub struct GadgetHost {
     enable_failures: Arc<EnableFailures>,
     crash_notes: Arc<CrashNotes>,
     problem_notes: Arc<ProblemNotes>,
+    status: Arc<StatusAnnouncer>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -825,6 +837,7 @@ impl GadgetHost {
             enable_failures: Arc::new(EnableFailures::default()),
             crash_notes: Arc::new(CrashNotes::default()),
             problem_notes: Arc::new(ProblemNotes::default()),
+            status: Arc::new(StatusAnnouncer::default()),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -1155,6 +1168,16 @@ impl GadgetHost {
         let services = Arc::clone(&ctx.services);
         self.problem_notes
             .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+        let services = Arc::clone(&ctx.services);
+        self.status
+            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+    }
+
+    /// The prefixes the gadget `id` claims while it runs, each with the
+    /// gadget that owns it instead when this one lost it. Read by the
+    /// Settings gadget pages.
+    pub fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+        prefix_claims(&self.slots, id)
     }
 
     /// What running gadgets reported as wrong, keyed by gadget id. Read by
@@ -1247,6 +1270,7 @@ impl GadgetHost {
             failures: Arc::clone(&self.enable_failures),
             crashes: Arc::clone(&self.crash_notes),
             problems: Arc::clone(&self.problem_notes),
+            status: Arc::clone(&self.status),
             store: Arc::clone(&self.store),
             shortcut_signal: self.shortcut_signal_tx.clone(),
         }
@@ -2091,6 +2115,30 @@ fn prefix_owners(slots: &[GadgetSlot]) -> std::collections::BTreeMap<String, usi
     owners
 }
 
+/// The prefixes the gadget `id` claims while it runs, each with the gadget
+/// that owns it instead when this one lost it.
+fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
+    let Some(own) = slots.iter().position(|slot| slot.gadget.id() == id) else {
+        return Vec::new();
+    };
+    if !slots[own].is_active() {
+        return Vec::new();
+    }
+    let owners = prefix_owners(slots);
+    slots[own]
+        .gadget
+        .search_prefixes()
+        .iter()
+        .map(|prefix| PrefixClaim {
+            prefix: prefix.clone(),
+            lost_to: owners
+                .get(prefix)
+                .filter(|&&owner| owner != own)
+                .map(|&owner| slots[owner].gadget.id().to_owned()),
+        })
+        .collect()
+}
+
 /// Find the slot that `execute` and `handle_message` dispatch to.
 /// A disabled gadget is refused here, so a call that races a disable
 /// never reaches a gadget whose runtime state is torn down.
@@ -2388,6 +2436,7 @@ pub(super) mod tests {
                 failures: Arc::new(EnableFailures::default()),
                 crashes: Arc::new(CrashNotes::default()),
                 problems: Arc::new(ProblemNotes::default()),
+                status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -2618,6 +2667,53 @@ pub(super) mod tests {
         );
     }
 
+    fn claims(slots: &[GadgetSlot], id: &str) -> Vec<(String, Option<String>)> {
+        prefix_claims(slots, id)
+            .into_iter()
+            .map(|claim| (claim.prefix, claim.lost_to))
+            .collect()
+    }
+
+    #[test]
+    fn a_gadget_lists_the_prefixes_it_claims_and_owns() {
+        let slots = vec![kind_slot(
+            "calc",
+            &["=", "calc:"],
+            GadgetSourceKind::Builtin,
+        )];
+
+        assert_eq!(
+            claims(&slots, "calc"),
+            [("=".to_string(), None), ("calc:".to_string(), None)]
+        );
+    }
+
+    #[test]
+    fn the_loser_of_a_prefix_lists_it_with_the_gadget_that_owns_it() {
+        let slots = vec![
+            kind_slot("user", &["!", "u:"], GadgetSourceKind::User),
+            kind_slot("bundled", &["!"], GadgetSourceKind::Builtin),
+        ];
+
+        assert_eq!(
+            claims(&slots, "user"),
+            [
+                ("!".to_string(), Some("bundled".to_string())),
+                ("u:".to_string(), None)
+            ]
+        );
+        assert_eq!(claims(&slots, "bundled"), [("!".to_string(), None)]);
+    }
+
+    #[test]
+    fn a_gadget_that_is_off_or_unknown_lists_no_prefixes() {
+        let slots = vec![kind_slot("calc", &["="], GadgetSourceKind::Builtin)];
+        slots[0].enabled.store(false, Ordering::SeqCst);
+
+        assert!(claims(&slots, "calc").is_empty());
+        assert!(claims(&slots, "nobody").is_empty());
+    }
+
     #[test]
     fn a_gadget_that_started_gets_an_order_and_one_that_stopped_loses_it() {
         let first = test_slot(Arc::new(MockGadget::new("first")), GadgetSourceKind::User);
@@ -2642,6 +2738,25 @@ pub(super) mod tests {
         first.running.store(false, Ordering::SeqCst);
         first.note_start();
         assert_eq!(first.start_order.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_gadget_that_starts_or_stops_announces_the_change_and_a_setting_change_does_not() {
+        let slot = test_slot(Arc::new(MockGadget::new("g")), GadgetSourceKind::User);
+        let announced = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&announced);
+        slot.status.set_on_change(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+
+        slot.start();
+        assert_eq!(announced.load(Ordering::SeqCst), 1, "it runs now");
+
+        slot.submit(SlotChange::Setting("theme".into()), serde_json::Value::Null);
+        assert_eq!(announced.load(Ordering::SeqCst), 1, "it ran before");
+
+        slot.submit(SlotChange::Enabled, serde_json::Value::Bool(false));
+        assert_eq!(announced.load(Ordering::SeqCst), 2, "it stopped");
     }
 
     #[test]
@@ -2969,6 +3084,7 @@ pub(super) mod tests {
                 failures: Arc::new(EnableFailures::default()),
                 crashes: Arc::new(CrashNotes::default()),
                 problems: Arc::new(ProblemNotes::default()),
+                status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -2995,6 +3111,7 @@ pub(super) mod tests {
                 failures: Arc::clone(&failures),
                 crashes: Arc::new(CrashNotes::default()),
                 problems: Arc::new(ProblemNotes::default()),
+                status: Arc::new(StatusAnnouncer::default()),
                 store: Arc::new(MemorySettings::with_keys(&[])),
                 shortcut_signal,
             },
@@ -3453,6 +3570,7 @@ pub(super) mod tests {
                     failures: Arc::clone(&failures),
                     crashes: Arc::clone(&crashes),
                     problems: Arc::new(ProblemNotes::default()),
+                    status: Arc::new(StatusAnnouncer::default()),
                     store: Arc::clone(&store) as Arc<dyn SettingsStore>,
                     shortcut_signal,
                 },
@@ -4446,6 +4564,7 @@ mod host_services_tests {
                     failures: Arc::new(EnableFailures::default()),
                     crashes: Arc::new(CrashNotes::default()),
                     problems: Arc::new(ProblemNotes::default()),
+                    status: Arc::new(StatusAnnouncer::default()),
                     store: Arc::clone(&self.store),
                     shortcut_signal,
                 },

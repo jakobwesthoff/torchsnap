@@ -13,7 +13,7 @@ use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
-use torchsnap_core::gadgets::{self, GadgetMetadata, SettingsActionReply, StatLine};
+use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply, StatLine};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
@@ -176,6 +176,10 @@ impl GadgetsPort for CoreGadgets {
 
     fn problems(&self) -> BTreeMap<String, String> {
         self.host.problems()
+    }
+
+    fn prefixes(&self, id: &str) -> Vec<PrefixClaim> {
+        self.host.prefixes(id)
     }
 
     fn load_failures(&self) -> Vec<LoadFailure> {

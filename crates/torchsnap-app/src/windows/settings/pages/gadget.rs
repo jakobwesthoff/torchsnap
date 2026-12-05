@@ -12,7 +12,7 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, Styled as _, Window, div, px,
 };
 use serde_json::json;
@@ -28,6 +28,7 @@ use torchsnap_ui::theme;
 
 use crate::app_state;
 use crate::install;
+use crate::models::gadgets::{GadgetsModel, prefix_conflict_text};
 use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
@@ -109,6 +110,9 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         .gap(px(16.))
         .child(heading)
         .child(enable_section);
+    if let Some(prefixes) = prefix_section(id, &models.gadgets, cx) {
+        column = column.child(prefixes);
+    }
     if let Some(page) = declared {
         let key = SharedString::from(format!("gadget-page-{id}"));
         let gadget = id.to_owned();
@@ -124,6 +128,48 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
         column = column.child(view);
     }
     column.into_any_element()
+}
+
+// =========================================================
+// Prefixes
+// =========================================================
+
+/// The prefixes the running gadget answers to, one row each. A prefix
+/// another gadget owns is listed too, with the owner's name, so the user
+/// sees why typing it does not reach this gadget.
+fn prefix_section(id: &str, gadgets: &Entity<GadgetsModel>, cx: &App) -> Option<AnyElement> {
+    let model = gadgets.read(cx);
+    let claims = model.prefixes(id);
+    if claims.is_empty() {
+        return None;
+    }
+    let mut section =
+        Section::new(SharedString::from(format!("gadget-prefixes-{id}"))).title("Search prefixes");
+    for claim in claims {
+        let owner_name = claim.lost_to.as_deref().map(|owner| {
+            model
+                .gadgets()
+                .iter()
+                .find(|gadget| gadget.id == owner)
+                .map_or_else(|| owner.to_owned(), |gadget| gadget.name.clone())
+        });
+        let mut row = Row::new(
+            SharedString::from(format!("gadget-prefix-row-{id}-{}", claim.prefix)),
+            claim.prefix.clone(),
+        );
+        if let Some(name) = &owner_name {
+            row = row.description(prefix_conflict_text(name));
+        }
+        let listed = format!("gadget-prefix-{}", claim.prefix);
+        let conflict = format!("gadget-prefix-conflict-{}", claim.prefix);
+        let entry = div().debug_selector(move || listed.clone());
+        section = section.child(if owner_name.is_some() {
+            entry.child(div().debug_selector(move || conflict.clone()).child(row))
+        } else {
+            entry.child(row)
+        });
+    }
+    Some(section.into_any_element())
 }
 
 // =========================================================

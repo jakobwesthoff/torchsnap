@@ -124,6 +124,30 @@ impl CrashNotes {
     }
 }
 
+/// Tells the app that some gadget started or stopped running, so a page
+/// that lists what a running gadget claims (its prefixes) reads it again.
+#[derive(Default)]
+pub struct StatusAnnouncer {
+    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl StatusAnnouncer {
+    /// Run `on_change` at every announcement. Set once, when the services
+    /// that announce exist.
+    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
+        crate::best_effort::discard(
+            self.on_change.set(Box::new(on_change)),
+            "only the first value is kept",
+        );
+    }
+
+    pub fn announce(&self) {
+        if let Some(on_change) = self.on_change.get() {
+            on_change();
+        }
+    }
+}
+
 /// What a running gadget told the host is wrong, keyed by gadget id.
 ///
 /// A gadget reports a problem with `report-problem` while it keeps

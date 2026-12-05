@@ -1070,6 +1070,18 @@ impl WasmGadgetBridge {
         if let Some(warning) = prefix_mismatch(&described, manifest_prefixes) {
             self.log(Level::Warn, "gadget.enable", warning);
         }
+        // A gadget that ships with the app is the reference for the others,
+        // and what it describes may differ from what its manifest lists.
+        if let Some(PrefixContext::Bundled(bundled)) = &self.prefix_context {
+            let mut bundled = bundled
+                .write()
+                .expect("the loader does not panic holding it");
+            for prefix in &described {
+                if !bundled.contains(prefix) {
+                    bundled.push(prefix.clone());
+                }
+            }
+        }
         *self.slot.prefixes.write().expect("prefixes not poisoned") = Arc::from(described);
 
         let mut wake = false;
@@ -2056,8 +2068,11 @@ mod tests {
 
         assert!(problem.to_string().contains(":s"), "{problem}");
         check_described_prefixes(&list(&[":"]), Some(&context)).expect("an equal prefix ties");
-        check_described_prefixes(&list(&[":s"]), Some(&PrefixContext::Bundled))
-            .expect("a bundled gadget is the reference");
+        check_described_prefixes(
+            &list(&[":s"]),
+            Some(&PrefixContext::Bundled(Arc::default())),
+        )
+        .expect("a bundled gadget is the reference");
     }
 
     #[test]
@@ -2081,6 +2096,16 @@ mod tests {
     fn async_bridge_edited(
         dir: &std::path::Path,
         context: LogContext,
+        edit: impl FnOnce(&mut crate::wasm::manifest::Manifest),
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        async_bridge_with_prefixes(dir, context, None, edit)
+    }
+
+    /// [`async_bridge_edited`] for a gadget with a `prefix_context`.
+    fn async_bridge_with_prefixes(
+        dir: &std::path::Path,
+        context: LogContext,
+        prefix_context: Option<PrefixContext>,
         edit: impl FnOnce(&mut crate::wasm::manifest::Manifest),
     ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
         let notifier = crate::settings::notifier::SettingsNotifier::new();
@@ -2108,6 +2133,10 @@ mod tests {
         edit(&mut manifest);
         let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
             .expect("bridge construction");
+        let bridge = match prefix_context {
+            Some(prefix_context) => bridge.with_prefix_context(prefix_context),
+            None => bridge,
+        };
         let (sender, receiver) = std::sync::mpsc::channel();
         Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
         Gadget::enable(&bridge).expect("the fixture enables");
@@ -2705,8 +2734,48 @@ mod tests {
     #[test]
     fn a_bundled_gadget_is_not_checked_against_the_bundled_prefixes() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = bridge_with_prefixes(&[":s"], Some(PrefixContext::Bundled), tmp.path());
+        let bridge = bridge_with_prefixes(
+            &[":s"],
+            Some(PrefixContext::Bundled(Arc::default())),
+            tmp.path(),
+        );
         Gadget::enable(&bridge).expect("a bundled gadget is the reference");
+    }
+
+    #[test]
+    fn a_bundled_gadget_that_runs_adds_the_prefixes_it_describes_to_the_bundled_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let list: crate::wasm::manifest::prefix_rules::BundledPrefixes =
+            Arc::new(std::sync::RwLock::new(vec!["zz:".to_owned()]));
+        let (bridge, _receiver) = async_bridge_with_prefixes(
+            tmp.path(),
+            LogContext::test_context(),
+            Some(PrefixContext::Bundled(Arc::clone(&list))),
+            |manifest| manifest.gadget.prefixes = vec!["zz:".to_owned()],
+        );
+        Gadget::disable(&bridge);
+        Gadget::enable(&bridge).expect("the gadget enables again");
+
+        assert_eq!(
+            *list.read().expect("not poisoned"),
+            ["zz:", "as:"],
+            "the prefix the gadget describes is listed once, next to the manifest's"
+        );
+    }
+
+    #[test]
+    fn a_gadget_that_does_not_ship_adds_nothing_to_the_bundled_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let list: crate::wasm::manifest::prefix_rules::BundledPrefixes =
+            Arc::new(std::sync::RwLock::new(Vec::new()));
+        let (_bridge, _receiver) = async_bridge_with_prefixes(
+            tmp.path(),
+            LogContext::test_context(),
+            Some(PrefixContext::Other(Arc::clone(&list))),
+            |_| {},
+        );
+
+        assert!(list.read().expect("not poisoned").is_empty());
     }
 
     #[test]
