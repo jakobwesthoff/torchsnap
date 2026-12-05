@@ -5,8 +5,9 @@
 use gpui::{IntoElement, TestAppContext, px};
 
 use super::*;
-use crate::test_support::laid_out_height;
-use crate::theme::Colors;
+use crate::primitive::style;
+use crate::test_support::{both_themes, laid_out_height};
+use torchsnap_ui_kit::tokens::Step;
 
 #[test]
 fn each_size_is_its_metrics_token() {
@@ -22,14 +23,30 @@ fn each_size_is_its_metrics_token() {
     assert_eq!(m.text(TextSize::ThreeXl), m.text_3xl);
 }
 
+/// What the retired `LabelTone` drew, as the wire colour that replaced it.
+/// Every row resolves to the colour the tone had in both appearances.
 #[test]
-fn each_tone_is_its_palette_colour() {
-    let p = Colors::light();
-    assert_eq!(LabelTone::Primary.colour(&p), p.text);
-    assert_eq!(LabelTone::Secondary.colour(&p), p.text_secondary);
-    assert_eq!(LabelTone::Muted.colour(&p), p.text_muted);
-    assert_eq!(LabelTone::Accent.colour(&p), p.accent_text);
-    assert_eq!(LabelTone::Error.colour(&p), p.danger_text);
+fn the_colours_that_replaced_the_label_tones_draw_what_they_drew() {
+    for theme in both_themes() {
+        let p = theme.colors;
+        let table = [
+            ("Primary", Color::Text, p.text),
+            ("Secondary", Color::TextSecondary, p.text_secondary),
+            ("Muted", Color::TextMuted, p.text_muted),
+            ("Accent", Color::Accent(Step::of(11)), p.accent_text),
+            ("Error", Color::Danger(Step::of(11)), p.danger_text),
+        ];
+        for (tone, color, drawn) in table {
+            assert_eq!(style::colour(color, &theme), drawn, "{tone}");
+        }
+    }
+}
+
+#[test]
+fn a_label_is_in_the_text_colour_unless_told_otherwise() {
+    let label = Label::new("note", "Hello");
+    assert_eq!(label.color, Color::Text);
+    assert_eq!(label.color(Color::TextMuted).color, Color::TextMuted);
 }
 
 #[test]

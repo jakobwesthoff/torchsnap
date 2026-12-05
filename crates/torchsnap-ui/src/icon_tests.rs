@@ -5,7 +5,9 @@
 use gpui::TestAppContext;
 
 use super::*;
-use crate::test_support::laid_out_height;
+use crate::primitive::style;
+use crate::test_support::{both_themes, laid_out_height};
+use torchsnap_ui_kit::tokens::Step;
 
 fn decoded_square(side: u32) -> Arc<RenderImage> {
     let pixels = image::RgbaImage::from_pixel(side, side, image::Rgba([200, 30, 30, 255]));
@@ -51,4 +53,30 @@ fn a_heroicon_by_path_keeps_the_path_as_given() {
 fn an_emoji_is_drawn_at_80_percent_of_its_box() {
     assert_eq!(Icon::emoji("🧮").emoji_font_size(), 16.0);
     assert_eq!(Icon::emoji("🧮").size(50.).emoji_font_size(), 40.0);
+}
+
+/// What the retired `IconTone` drew, as the wire colour that replaced it:
+/// an icon is secondary unless told otherwise, and the accent icon is the
+/// solid accent (step 9), not the accent text of a label.
+#[test]
+fn the_colours_that_replaced_the_icon_tones_draw_what_they_drew() {
+    for theme in both_themes() {
+        let p = theme.colors;
+        let table = [
+            ("Primary", Color::Text, p.text),
+            ("Secondary", Icon::DEFAULT_COLOR, p.text_secondary),
+            ("Muted", Color::TextMuted, p.text_muted),
+            ("Accent", Color::Accent(Step::of(9)), p.accent),
+        ];
+        for (tone, color, drawn) in table {
+            assert_eq!(style::colour(color, &theme), drawn, "{tone}");
+        }
+    }
+}
+
+#[test]
+fn an_icon_is_secondary_until_given_a_colour_and_the_fallback_is_muted() {
+    assert_eq!(Icon::emoji("🧮").color, Color::TextSecondary);
+    assert_eq!(Icon::emoji("🧮").color(Color::Text).color, Color::Text);
+    assert_eq!(Icon::fallback().color, Color::TextMuted);
 }

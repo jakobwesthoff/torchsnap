@@ -16,18 +16,9 @@ use gpui::{
 };
 
 use crate::assets::{FALLBACK_ICON_PATH, HeroIconAssets, hero_icon_path};
-use crate::theme;
-
-/// The theme colour a Heroicon is drawn in. Emoji and images keep their
-/// own colours.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum IconTone {
-    Primary,
-    #[default]
-    Secondary,
-    Muted,
-    Accent,
-}
+use crate::primitive::style;
+use crate::theme::Theme;
+use torchsnap_ui_kit::tokens::Color;
 
 #[derive(Clone)]
 enum IconSource {
@@ -40,12 +31,15 @@ enum IconSource {
 pub struct Icon {
     source: IconSource,
     size: f32,
-    tone: IconTone,
+    color: Color,
 }
 
 impl Icon {
     /// The side of the box unless [`Icon::size`] sets another.
     pub const DEFAULT_SIZE: f32 = 20.0;
+
+    /// The colour of a Heroicon unless [`Icon::color`] sets another.
+    pub const DEFAULT_COLOR: Color = Color::TextSecondary;
 
     /// A Heroicon by name, or the fallback icon for a name the set lacks.
     pub fn hero(assets: &HeroIconAssets, name: &str) -> Self {
@@ -59,7 +53,7 @@ impl Icon {
 
     /// The icon of something that has none.
     pub fn fallback() -> Self {
-        Self::new(IconSource::Hero(FALLBACK_ICON_PATH.into())).tone(IconTone::Muted)
+        Self::new(IconSource::Hero(FALLBACK_ICON_PATH.into())).color(Color::TextMuted)
     }
 
     pub fn emoji(emoji: impl Into<SharedString>) -> Self {
@@ -75,7 +69,7 @@ impl Icon {
         Self {
             source,
             size: Self::DEFAULT_SIZE,
-            tone: IconTone::default(),
+            color: Self::DEFAULT_COLOR,
         }
     }
 
@@ -86,9 +80,10 @@ impl Icon {
         self
     }
 
+    /// The colour of a Heroicon. Emoji and images keep their own.
     #[must_use]
-    pub fn tone(mut self, tone: IconTone) -> Self {
-        self.tone = tone;
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
         self
     }
 }
@@ -102,13 +97,7 @@ impl Icon {
 
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
-        let color = match self.tone {
-            IconTone::Primary => palette.text,
-            IconTone::Secondary => palette.text_secondary,
-            IconTone::Muted => palette.text_muted,
-            IconTone::Accent => palette.accent,
-        };
+        let color = style::colour(self.color, &Theme::of(cx));
         let emoji_font = self.emoji_font_size();
         let inner: AnyElement = match self.source {
             IconSource::Hero(path) => svg()

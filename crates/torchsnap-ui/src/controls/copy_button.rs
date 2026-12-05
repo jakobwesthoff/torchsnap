@@ -19,11 +19,12 @@ use gpui::{
 use super::button::{Button, ButtonVariant};
 use crate::assets::HeroIconAssets;
 use crate::focus_ring::RingGroup;
-use crate::icon::{Icon, IconTone};
+use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::scroll::child_id;
 use crate::traits::{Disableable, Sizable};
 use torchsnap_ui_kit::components::ButtonSize;
+use torchsnap_ui_kit::tokens::{Color, Step};
 
 /// How long "copied" shows.
 pub const COPIED_DURATION: Duration = Duration::from_millis(1500);
@@ -120,14 +121,14 @@ impl RenderOnce for CopyButton {
         };
         let button_id = (self.id.clone(), "button");
         let button = if self.icon {
-            let (name, tone) = if copied {
-                ("check", IconTone::Accent)
+            let (name, color) = if copied {
+                ("check", Color::Accent(Step::of(9)))
             } else {
-                ("clipboard-document", IconTone::Muted)
+                ("clipboard-document", Color::TextMuted)
             };
             let glyph = Icon::hero(&HeroIconAssets::new(), name)
                 .size(Self::ICON_SIZE)
-                .tone(tone);
+                .color(color);
             Button::icon(button_id, glyph, label.clone())
         } else {
             Button::new(button_id, label.clone())

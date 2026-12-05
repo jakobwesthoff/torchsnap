@@ -15,6 +15,26 @@ use gpui::{
     prelude::*, px,
 };
 
+/// The standard theme in both appearances, light first, for a test that
+/// checks a colour's resolution in each.
+pub fn both_themes() -> [crate::theme::Theme; 2] {
+    use crate::theme::{Appearance, Colors, Fonts, Metrics, Theme};
+    [
+        (Appearance::Light, Colors::light()),
+        (Appearance::Dark, Colors::dark()),
+    ]
+    .map(|(appearance, colors)| Theme {
+        appearance,
+        colors,
+        metrics: Metrics::standard(),
+        fonts: Fonts {
+            sans: crate::assets::FONT_FAMILY,
+            mono: crate::assets::MONO_FONT_FAMILY,
+        },
+        reduce_motion: false,
+    })
+}
+
 /// A window whose only content is one element under a debug selector.
 struct Probe {
     build: Box<dyn Fn() -> AnyElement>,

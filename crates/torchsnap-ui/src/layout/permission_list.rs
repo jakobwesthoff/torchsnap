@@ -13,24 +13,24 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::controls::disclosure::Disclosure;
-use crate::controls::{Badge, Tone};
+use crate::controls::{Badge, badge};
 use crate::flex::{h_flex, v_flex};
 use crate::text::label::ScaleStyled;
-use crate::theme;
-use torchsnap_ui_kit::tokens::TextSize;
+use crate::theme::{self, Theme};
+use torchsnap_ui_kit::tokens::{Scale, TextSize};
 
 /// A small label next to a grant, such as "Any arguments" or "New".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionTag {
     pub label: SharedString,
-    pub tone: Tone,
+    pub scale: Scale,
 }
 
 impl PermissionTag {
-    pub fn new(label: impl Into<SharedString>, tone: Tone) -> Self {
+    pub fn new(label: impl Into<SharedString>, scale: Scale) -> Self {
         Self {
             label: label.into(),
-            tone,
+            scale,
         }
     }
 }
@@ -168,7 +168,7 @@ struct Draw {
     id: ElementId,
     namer: Option<Namer>,
     line_selector: Option<String>,
-    palette: theme::Colors,
+    theme: Theme,
     metrics: theme::Metrics,
 }
 
@@ -185,7 +185,7 @@ impl Draw {
     }
 
     fn tag(&self, part: &str, tag: &PermissionTag) -> AnyElement {
-        let colour = tag.tone.colours(&self.palette).0;
+        let colour = badge::colours(tag.scale, &self.theme).0;
         Badge::filled(self.node_id(Node::Tag, part), tag.label.clone(), colour).into_any_element()
     }
 
@@ -202,7 +202,7 @@ impl Draw {
             .items_center()
             .gap(px(4.))
             .text_scale(TextSize::Sm, &self.metrics)
-            .text_color(self.palette.text_muted)
+            .text_color(self.theme.colors.text_muted)
             .child(if removed {
                 div().line_through().child(self.text(part, text.clone()))
             } else {
@@ -241,7 +241,7 @@ impl Draw {
             div()
                 .text_scale(TextSize::Sm, &self.metrics)
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .text_color(self.palette.text_secondary)
+                .text_color(self.theme.colors.text_secondary)
                 .child(self.text(&part, group.title.clone())),
         );
         if let Some(tag) = &group.tag {
@@ -252,7 +252,7 @@ impl Draw {
             lines = lines.child(
                 div()
                     .text_scale(TextSize::Sm, &self.metrics)
-                    .text_color(self.palette.text_muted)
+                    .text_color(self.theme.colors.text_muted)
                     .child(self.text(&format!("{part}-note"), note.clone())),
             );
         }
@@ -293,7 +293,7 @@ impl Draw {
                     .size(px(14.))
                     .mt(px(1.))
                     .flex_none()
-                    .text_color(self.palette.text_muted),
+                    .text_color(self.theme.colors.text_muted),
             );
         }
         Accessible::labelled(Role::Group, group.title.clone())
@@ -308,7 +308,7 @@ impl RenderOnce for PermissionList {
             id: self.id,
             namer: self.namer,
             line_selector: self.line_selector,
-            palette: theme::palette(cx),
+            theme: Theme::of(cx),
             metrics: theme::metrics(cx),
         };
         v_flex().gap(px(self.gap)).children(

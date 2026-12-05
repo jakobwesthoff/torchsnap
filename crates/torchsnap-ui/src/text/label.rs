@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The type scale in use: [`TextSize`] names one of the `Metrics.text_*`
-//! tokens, [`Label`] draws a string at a size in a tone, and
+//! tokens, [`Label`] draws a string at a size in a colour, and
 //! [`ScaleStyled`] sets a size on a container whose children are not a
 //! single string.
 //!
@@ -12,36 +12,14 @@
 //! in the app. Headings stay with [`crate::a11y_text::heading`].
 
 use gpui::{
-    App, ElementId, FontWeight, Hsla, IntoElement, ParentElement, Refineable, RenderOnce,
-    SharedString, StyleRefinement, Styled, Text, Window, div,
+    App, ElementId, FontWeight, IntoElement, ParentElement, Refineable, RenderOnce, SharedString,
+    StyleRefinement, Styled, Text, Window, div,
 };
 
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Color, TextSize};
 
-use crate::theme::{Colors, Metrics, Theme};
-
-/// The colour a [`Label`] is drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum LabelTone {
-    #[default]
-    Primary,
-    Secondary,
-    Muted,
-    Accent,
-    Error,
-}
-
-impl LabelTone {
-    pub fn colour(self, palette: &Colors) -> Hsla {
-        match self {
-            LabelTone::Primary => palette.text,
-            LabelTone::Secondary => palette.text_secondary,
-            LabelTone::Muted => palette.text_muted,
-            LabelTone::Accent => palette.accent_text,
-            LabelTone::Error => palette.danger_text,
-        }
-    }
-}
+use crate::primitive::style;
+use crate::theme::{Metrics, Theme};
 
 /// Sets a size of the type scale on a container, for text that is not one
 /// string, such as a row that holds several children.
@@ -71,7 +49,7 @@ pub struct Label {
     id: ElementId,
     text: SharedString,
     size: TextSize,
-    tone: LabelTone,
+    color: Color,
     weight: Option<FontWeight>,
     style: StyleRefinement,
 }
@@ -88,7 +66,7 @@ impl Label {
             id,
             text: text.into(),
             size: TextSize::Base,
-            tone: LabelTone::default(),
+            color: Color::Text,
             weight: None,
             style: StyleRefinement::default(),
         }
@@ -111,8 +89,8 @@ impl Label {
     }
 
     #[must_use]
-    pub fn tone(mut self, tone: LabelTone) -> Self {
-        self.tone = tone;
+    pub fn color(mut self, color: Color) -> Self {
+        self.color = color;
         self
     }
 
@@ -140,7 +118,7 @@ impl RenderOnce for Label {
         let theme = Theme::of(cx);
         let mut label = div()
             .text_scale(self.size, &theme.metrics)
-            .text_color(self.tone.colour(&theme.colors));
+            .text_color(style::colour(self.color, &theme));
         if let Some(weight) = self.weight {
             label = label.font_weight(weight);
         }

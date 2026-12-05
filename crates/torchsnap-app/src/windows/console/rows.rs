@@ -18,12 +18,12 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton};
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::focus_ring::RingGroup;
-use torchsnap_ui::icon::{Icon, IconTone};
+use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui::theme::{self, Colors};
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use crate::tokens::AppColors;
 
@@ -360,7 +360,7 @@ fn detail_chip(seq: u64, name: &str, palette: &Colors) -> impl IntoElement {
         .child(
             Icon::hero(&HeroIconAssets::new(), DETAIL_ICON)
                 .size(DETAIL_ICON_SIZE)
-                .tone(IconTone::Muted),
+                .color(Color::TextMuted),
         )
         .child(SharedString::from(name.to_owned()))
 }
@@ -634,7 +634,7 @@ fn record_row(
                         ElementId::NamedInteger("console-copy".into(), seq),
                         Icon::hero(&HeroIconAssets::new(), "clipboard-document")
                             .size(CopyButton::ICON_SIZE)
-                            .tone(IconTone::Muted),
+                            .color(Color::TextMuted),
                         "Copy with details",
                     )
                     .variant(ButtonVariant::Quiet)

@@ -81,7 +81,7 @@ impl Button {
     }
 
     /// A square button showing `icon`. Nothing visible names it, so
-    /// `aria_label` is required. The icon keeps its own tone, which makes
+    /// `aria_label` is required. The icon keeps its own colour, which makes
     /// this a quiet or outline button: the accent and error fills would
     /// need a light icon.
     pub fn icon(id: impl Into<ElementId>, icon: Icon, aria_label: impl Into<SharedString>) -> Self {

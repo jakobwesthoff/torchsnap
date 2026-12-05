@@ -8,7 +8,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::ScaleStyled;
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Scale, TextSize};
 
 use gpui::{
     AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -18,7 +18,6 @@ use torchsnap_install::InstallRequestId;
 use torchsnap_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
 use torchsnap_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::Tone;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::focus_ring::REACH;
@@ -315,7 +314,7 @@ fn group_view(group: &PermissionGroup, show_changes: bool) -> UiGroup {
         note: group.note.map(SharedString::from),
         tag: group
             .broad
-            .then(|| PermissionTag::new("Broad access", Tone::Warning)),
+            .then(|| PermissionTag::new("Broad access", Scale::Warning)),
         other_systems: (!group.other_systems.is_empty()).then(|| OtherSystems {
             label: format!("+{} for other systems", group.other_systems.len()).into(),
             entries: entries(&group.other_systems),
@@ -327,7 +326,7 @@ fn group_view(group: &PermissionGroup, show_changes: bool) -> UiGroup {
 fn entry_view(entry: &GroupEntry, show_changes: bool) -> UiEntry {
     let tags = |tags: &[EntryTag]| -> Vec<PermissionTag> {
         tags.iter()
-            .map(|tag| PermissionTag::new(tag.label, Tone::Warning))
+            .map(|tag| PermissionTag::new(tag.label, Scale::Warning))
             .collect()
     };
     let marker = match (show_changes, entry.change) {
@@ -343,7 +342,7 @@ fn entry_view(entry: &GroupEntry, show_changes: bool) -> UiEntry {
         removed: entry.change == Change::Removed,
         tags: tags(&entry.tags)
             .into_iter()
-            .chain(marker.map(|marker| PermissionTag::new(marker, Tone::Accent)))
+            .chain(marker.map(|marker| PermissionTag::new(marker, Scale::Accent)))
             .collect(),
         lines: entry
             .lines

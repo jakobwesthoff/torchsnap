@@ -11,7 +11,7 @@ use gpui::{AnyElement, App, IntoElement, Window};
 
 use super::Story;
 
-use torchsnap_ui::controls::badge::{Badge, Tone};
+use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::confirm_button::ConfirmButton;
 use torchsnap_ui::controls::copy_button::CopyButton;
@@ -25,7 +25,7 @@ use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
-use torchsnap_ui_kit::tokens::TimeStyle;
+use torchsnap_ui_kit::tokens::{Scale, TimeStyle};
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-primary", "Install")
@@ -152,25 +152,25 @@ fn badge_neutral(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn badge_accent(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("gallery-badge-local", "Local")
-        .tone(Tone::Accent)
+        .scale(Scale::Accent)
         .into_any_element()
 }
 
 fn badge_error(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("gallery-badge-failed", "Failed")
-        .tone(Tone::Error)
+        .scale(Scale::Danger)
         .into_any_element()
 }
 
 fn badge_success(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("gallery-badge-synced", "Synced")
-        .tone(Tone::Success)
+        .scale(Scale::Success)
         .into_any_element()
 }
 
 fn badge_warning(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("gallery-badge-stale", "Stale")
-        .tone(Tone::Warning)
+        .scale(Scale::Warning)
         .into_any_element()
 }
 
@@ -243,7 +243,7 @@ fn badge_outlined_neutral(_: &mut Window, _: &mut App) -> AnyElement {
 fn badge_outlined_accent(_: &mut Window, _: &mut App) -> AnyElement {
     Badge::new("gallery-tag-broad", "Broad access")
         .outlined()
-        .tone(Tone::Accent)
+        .scale(Scale::Accent)
         .into_any_element()
 }
 

@@ -8,8 +8,8 @@ use std::rc::Rc;
 use gpui::{Modifiers, TestAppContext};
 
 use super::*;
-use crate::test_support::{laid_out_height, probe};
-use crate::theme::{Colors, Metrics};
+use crate::test_support::{both_themes, laid_out_height, probe};
+use crate::theme::Metrics;
 
 fn group(title: &str, entries: &[&str]) -> PermissionGroup {
     PermissionGroup::new(
@@ -27,7 +27,7 @@ fn a_node_without_a_namer_is_a_part_of_the_lists_id() {
         id: "perms".into(),
         namer: None,
         line_selector: None,
-        palette: Colors::light(),
+        theme: both_themes()[0],
         metrics: Metrics::standard(),
     };
     assert_eq!(
@@ -48,8 +48,8 @@ fn every_text_and_tag_is_named_by_its_part_in_reading_order(cx: &mut TestAppCont
         move || {
             let mut files = group("Files", &["Reads ~/Notes"]);
             files.note = Some("One sentence".into());
-            files.tag = Some(PermissionTag::new("Broad access", Tone::Warning));
-            files.entries[0].tags = vec![PermissionTag::new("New", Tone::Accent)];
+            files.tag = Some(PermissionTag::new("Broad access", Scale::Warning));
+            files.entries[0].tags = vec![PermissionTag::new("New", Scale::Accent)];
             files.entries[0].lines = vec![PermissionLine::new("Folder ~/Notes")];
             let named = named.clone();
             PermissionList::new("perms", vec![files, group("Network", &["example.org"])])

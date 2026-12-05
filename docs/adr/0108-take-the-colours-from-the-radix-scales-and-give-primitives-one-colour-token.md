@@ -118,6 +118,14 @@ on step 4 in a selected row, as the light selection fill is nearly step 3
 of the accent. The label of a danger badge is on danger 11, as the host's error text is,
 and that of an accent badge on accent 11, as the host's accent text is.
 
+The host's own controls take the same `Color`: `Label::color` and
+`Icon::color` take a `Color`, and a `Badge` takes a `Scale` (`Badge::scale`).
+A scale's badge text and hue come from `primitive::style::ink`: step 11
+text on a step 9 hue for the accent, danger and info scales, one step for
+the others (11 for neutral and success, 9 for warning). A `BannerKind`
+maps to a scale in one place, `layout::banner::scale`. The host's former
+`Tone`, `LabelTone` and `IconTone` are gone.
+
 ### Themes
 
 `Theme::install` replaces the theme's roles. The steps a primitive names
@@ -135,3 +143,5 @@ come from the Radix tables and stay the same under an installed theme.
   light `surface_subtle`. The contrast tests in `theme/colors_tests.rs` pin each
   such pair with its ratio, so any change to it shows there.
 - `Tone`, `Fill` and `Border` are gone from the kit.
+- The host's `Tone`, `LabelTone` and `IconTone` are gone; a test of each
+  pins the colour that its variants drew.

@@ -29,7 +29,7 @@ Windows compose these before they reach for a bare `div()`.
 
 - `flex::{h_flex, v_flex}`: a row or a column.
 - `text::label::Label`: one string at a `TextSize` of the type scale in a
-  `LabelTone`; `ScaleStyled::text_scale` sets a size on a container.
+  wire `Color`; `ScaleStyled::text_scale` sets a size on a container.
 - `layout::SwitchRow`: a `Row` with a `Switch`, where the label is a
   second click target. `layout::Row` is for any other control.
 - `actions::FocusCycling`: `.focus_cycling(cx)` on a window root handles
@@ -85,7 +85,7 @@ Windows compose these before they reach for a bare `div()`.
   every component and window starts its layout from.
 - `src/theme/`: the colours, metrics and fonts of light and dark. Text
   sizes are the `Metrics.text_*` tokens, the type scale. Draw text with
-  `text::label::Label` (a string at a `TextSize` in a `LabelTone`) or set a
+  `text::label::Label` (a string at a `TextSize` in a wire `Color`) or set a
   size on a container with `ScaleStyled::text_scale`; a raw
   `text_size(px(<number>))` fails the architecture test.
 - `src/controls/` and `tests/visual/stories/base_controls.rs`: the

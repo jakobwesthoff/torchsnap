@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Badge`: a small label in a tone, such as the source of a record or
+//! The `Badge`: a small label in the colour of a scale, such as the source of a record or
 //! a permission. It is tinted by default, can be outlined instead, or can
 //! be a compact marker in a colour of the caller's.
 
@@ -11,56 +11,38 @@ use gpui::{
     App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, Styled, Text, Window, div, px,
 };
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Color, Scale, TextSize};
 
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
-use crate::theme::{self, Colors};
+use crate::primitive::style;
+use crate::theme::Theme;
 
-/// The colour a badge or tag is drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Tone {
-    #[default]
-    Neutral,
-    Accent,
-    Error,
-    Success,
-    Warning,
+/// The text colour and the faint tint of a badge in `scale`: the scale's
+/// text on a tint of its hue.
+pub(crate) fn colours(scale: Scale, theme: &Theme) -> (Hsla, Hsla) {
+    let (text, hue) = style::ink(scale);
+    (
+        style::colour(text, theme),
+        style::colour(hue, theme).opacity(0.15),
+    )
 }
 
-impl Tone {
-    /// The text colour and the faint tint of the tone's hue.
-    pub(crate) fn colours(self, palette: &Colors) -> (Hsla, Hsla) {
-        let text = match self {
-            Tone::Neutral => palette.text_secondary,
-            Tone::Accent => palette.accent_text,
-            Tone::Error => palette.danger_text,
-            Tone::Success => palette.success,
-            Tone::Warning => palette.warning,
-        };
-        (text, self.hue(palette).opacity(0.15))
-    }
-
-    /// The colour the tint and the outline are made of. It is the text
-    /// colour, except for an error and an accent, whose text takes the text
-    /// colour of the hue and whose fills the solid colour.
-    pub(crate) fn hue(self, palette: &Colors) -> Hsla {
-        match self {
-            Tone::Neutral => palette.text_secondary,
-            Tone::Accent => palette.accent,
-            Tone::Error => palette.danger,
-            Tone::Success => palette.success,
-            Tone::Warning => palette.warning,
-        }
+/// The colour of the outline of an outlined badge: the border colour for a
+/// neutral badge, the scale's hue at 40 % for any other.
+fn outline(scale: Scale, theme: &Theme) -> Hsla {
+    match scale {
+        Scale::Neutral => style::colour(Color::Border, theme),
+        _ => style::colour(style::ink(scale).1, theme).opacity(0.4),
     }
 }
 
 /// How a badge is drawn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Look {
-    /// The text on a faint tint of its tone, 20 pt high.
+    /// The text on a faint tint of its scale, 20 pt high.
     Tinted,
-    /// The text in its tone with an outline, 20 pt high.
+    /// The text in its scale with an outline, 20 pt high.
     Outlined,
     /// 10 pt text in a colour on a faint tint of it, no fixed height and
     /// no outline. It is smaller, shrinks and wraps with its row, and is
@@ -72,7 +54,7 @@ enum Look {
 pub struct Badge {
     id: ElementId,
     text: SharedString,
-    tone: Tone,
+    scale: Scale,
     look: Look,
     /// The explanation a sighted person gets as a tooltip.
     description: Option<SharedString>,
@@ -86,7 +68,7 @@ impl Badge {
         Self {
             id: id.into(),
             text: text.into(),
-            tone: Tone::default(),
+            scale: Scale::Neutral,
             look: Look::Tinted,
             description: None,
         }
@@ -108,8 +90,8 @@ impl Badge {
     }
 
     #[must_use]
-    pub fn tone(mut self, tone: Tone) -> Self {
-        self.tone = tone;
+    pub fn scale(mut self, scale: Scale) -> Self {
+        self.scale = scale;
         self
     }
 
@@ -136,10 +118,9 @@ impl Badge {
 
 impl RenderOnce for Badge {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
-        let metrics = theme::metrics(cx);
-        let (text, tint) = self.tone.colours(&palette);
-        let hue = self.tone.hue(&palette);
+        let theme = Theme::of(cx);
+        let metrics = theme.metrics;
+        let (text, tint) = colours(self.scale, &theme);
         let accessible = self.accessible();
         let text_node = self.text_node();
         let badge = match self.look {
@@ -156,10 +137,7 @@ impl RenderOnce for Badge {
                 .font_weight(FontWeight::MEDIUM)
                 .whitespace_nowrap(),
             Look::Outlined => {
-                let outline = match self.tone {
-                    Tone::Neutral => palette.border,
-                    Tone::Accent | Tone::Error | Tone::Success | Tone::Warning => hue.opacity(0.4),
-                };
+                let outline = outline(self.scale, &theme);
                 div()
                     .h(px(Self::HEIGHT))
                     .px(px(6.))

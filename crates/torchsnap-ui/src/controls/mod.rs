@@ -28,7 +28,7 @@ pub mod switch;
 pub(crate) mod testing;
 pub mod time_label;
 
-pub use badge::{Badge, Tone};
+pub use badge::Badge;
 pub use button::{Button, ButtonVariant};
 pub use confirm_button::ConfirmButton;
 pub use copy_button::CopyButton;

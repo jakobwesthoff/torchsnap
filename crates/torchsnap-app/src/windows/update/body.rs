@@ -16,9 +16,9 @@ use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::layout::selectable;
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
-use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
+use torchsnap_ui::text::label::{Label, ScaleStyled};
 use torchsnap_ui::theme::{self, Metrics};
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Color, TextSize};
 use torchsnap_updates::state::{Available, Phase};
 use torchsnap_updates::{failure_detail, failure_sentence};
 
@@ -200,7 +200,7 @@ fn available_view(
                 "update-hint",
                 Label::part(&ElementId::from("update-hint"), "text", text)
                     .size(TextSize::Sm)
-                    .tone(LabelTone::Secondary),
+                    .color(Color::TextSecondary),
             )
         }))
         .child(

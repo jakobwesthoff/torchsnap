@@ -12,7 +12,7 @@ use gpui::{
 };
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Color, Display, Family, IconSize, Justify, Radius, Scale, Style, TextSize,
+    Align, Axis, Color, Display, Family, IconSize, Justify, Radius, Scale, Step, Style, TextSize,
     TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Size, Space};
@@ -53,6 +53,28 @@ pub fn colour(color: Color, theme: &Theme) -> Hsla {
         Color::Success(step) => radix::SUCCESS.step(step.get(), dark),
         Color::Info(step) => radix::INFO.step(step.get(), dark),
         Color::Contrast(scale) => scale_of(scale).contrast(),
+    }
+}
+
+/// How a scale writes and fills: the colour of text in it and the solid
+/// hue that its tints and outlines are made of. They are one step for a
+/// success, a warning and a neutral and two for an accent, a danger and an
+/// info, whose text takes step 11 and whose fills step 9. A badge and a
+/// banner both take their colours from here.
+pub fn ink(scale: Scale) -> (Color, Color) {
+    let (text, hue) = match scale {
+        Scale::Neutral | Scale::Success => (11, 11),
+        Scale::Warning => (9, 9),
+        Scale::Accent | Scale::Danger | Scale::Info => (11, 9),
+    };
+    let (text, hue) = (Step::of(text), Step::of(hue));
+    match scale {
+        Scale::Neutral => (Color::Neutral(text), Color::Neutral(hue)),
+        Scale::Accent => (Color::Accent(text), Color::Accent(hue)),
+        Scale::Danger => (Color::Danger(text), Color::Danger(hue)),
+        Scale::Warning => (Color::Warning(text), Color::Warning(hue)),
+        Scale::Success => (Color::Success(text), Color::Success(hue)),
+        Scale::Info => (Color::Info(text), Color::Info(hue)),
     }
 }
 

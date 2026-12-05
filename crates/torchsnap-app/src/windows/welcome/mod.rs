@@ -15,8 +15,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
-use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui::text::label::{Label, ScaleStyled};
+use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
@@ -372,7 +372,7 @@ impl Welcome {
                 .mt(px(20.)),
             )
             .child(
-                prose("intro", pages::INTRO, TextSize::Base, LabelTone::Secondary)
+                prose("intro", pages::INTRO, TextSize::Base, Color::TextSecondary)
                     .mt(px(8.))
                     .max_w(px(448.)),
             )
@@ -393,7 +393,7 @@ impl Welcome {
                     "shortcut-intro",
                     pages::SHORTCUT_INTRO,
                     TextSize::Base,
-                    LabelTone::Secondary,
+                    Color::TextSecondary,
                 )
                 .mt(px(8.))
                 .mb(px(16.)),
@@ -460,7 +460,7 @@ impl Welcome {
                     "choices-note",
                     pages::CHOICES_NOTE,
                     TextSize::Sm,
-                    LabelTone::Muted,
+                    Color::TextMuted,
                 )
                 .mt(px(12.)),
             )
@@ -523,7 +523,7 @@ impl Welcome {
                     "done-before-keys",
                     pages::DONE_BEFORE_KEYS,
                     TextSize::Base,
-                    LabelTone::Secondary,
+                    Color::TextSecondary,
                 )
                 .mt(px(12.)),
             )
@@ -538,7 +538,7 @@ impl Welcome {
                     "done-after-keys",
                     pages::DONE_AFTER_KEYS,
                     TextSize::Base,
-                    LabelTone::Secondary,
+                    Color::TextSecondary,
                 )
                 .mt(px(16.)),
             )
@@ -583,10 +583,10 @@ fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::
 
 /// A paragraph of a welcome page. `part` names its text node within the
 /// welcome window.
-fn prose(part: &'static str, string: &'static str, size: TextSize, tone: LabelTone) -> Label {
+fn prose(part: &'static str, string: &'static str, size: TextSize, color: Color) -> Label {
     Label::part(&ElementId::from("welcome"), part, string)
         .size(size)
-        .tone(tone)
+        .color(color)
 }
 
 /// The refusal as an alert, named by its text.

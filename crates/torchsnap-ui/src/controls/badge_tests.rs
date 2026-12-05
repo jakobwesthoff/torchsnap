@@ -6,8 +6,11 @@ use gpui::TestAppContext;
 
 use super::*;
 use crate::controls::testing::{laid_out_width, paints_background, paints_border};
+use crate::primitive::style;
+use crate::test_support::both_themes;
 use crate::test_support::{laid_out_height, probe};
-use crate::theme::Colors;
+use crate::theme::Theme;
+use torchsnap_ui_kit::tokens::Step;
 
 #[gpui::test]
 fn the_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppContext) {
@@ -41,70 +44,74 @@ fn an_undescribed_badge_is_a_text_node_below_its_id() {
     assert_eq!(node.text().as_ref(), "Bundled");
 }
 
+/// What the retired `Tone` of a badge drew, as the scale that replaced it:
+/// its text colour and the hue its tint and outline are made of, in both
+/// appearances. Success and warning write in their hue; an accent and an
+/// error write in step 11 of theirs on a tint of step 9.
 #[test]
-fn success_and_warning_have_their_own_text_colour() {
-    let palette = Colors::light();
-    assert_eq!(Tone::Success.colours(&palette).0, palette.success);
-    assert_eq!(Tone::Warning.colours(&palette).0, palette.warning);
-    let others = [
-        palette.text_secondary,
-        palette.accent_text,
-        palette.danger_text,
-    ];
-    assert!(!others.contains(&palette.success));
-}
-
-/// An error badge reads in the error text colour on a tint and an outline
-/// of the solid error colour, as every error fill takes it.
-#[test]
-fn an_error_badge_writes_in_the_error_text_on_a_tint_of_the_error_fill() {
-    for palette in [Colors::light(), Colors::dark()] {
-        assert_eq!(Tone::Error.hue(&palette), palette.danger);
-        assert_eq!(
-            Tone::Error.colours(&palette),
-            (palette.danger_text, palette.danger.opacity(0.15))
-        );
-    }
-}
-
-/// An accent badge reads in the accent text colour on a tint and an
-/// outline of the solid accent.
-#[test]
-fn an_accent_badge_writes_in_the_accent_text_on_a_tint_of_the_accent_fill() {
-    for palette in [Colors::light(), Colors::dark()] {
-        assert_eq!(Tone::Accent.hue(&palette), palette.accent);
-        assert_eq!(
-            Tone::Accent.colours(&palette),
-            (palette.accent_text, palette.accent.opacity(0.15))
-        );
+fn the_scales_that_replaced_the_badge_tones_draw_what_the_tones_drew() {
+    for theme in both_themes() {
+        let p = theme.colors;
+        let table = [
+            (
+                "Neutral",
+                Scale::Neutral,
+                p.text_secondary,
+                p.text_secondary,
+            ),
+            ("Accent", Scale::Accent, p.accent_text, p.accent),
+            ("Error", Scale::Danger, p.danger_text, p.danger),
+            ("Success", Scale::Success, p.success, p.success),
+            ("Warning", Scale::Warning, p.warning, p.warning),
+        ];
+        for (tone, scale, text, hue) in table {
+            assert_eq!(colours(scale, &theme), (text, hue.opacity(0.15)), "{tone}");
+        }
     }
 }
 
 #[test]
-fn the_other_tones_tint_in_their_text_colour() {
-    let palette = Colors::light();
-    for tone in [Tone::Neutral, Tone::Success, Tone::Warning] {
-        let (text, tint) = tone.colours(&palette);
-        assert_eq!(tone.hue(&palette), text, "{tone:?}");
-        assert_eq!(tint, text.opacity(0.15), "{tone:?}");
+fn an_info_badge_reads_like_an_accent_one_in_its_own_scale() {
+    for theme in both_themes() {
+        let (text, hue) = style::ink(Scale::Info);
+        assert_eq!(text, Color::Info(Step::of(11)));
+        assert_eq!(hue, Color::Info(Step::of(9)));
+        assert_eq!(colours(Scale::Info, &theme).0, style::colour(text, &theme));
+    }
+}
+
+#[test]
+fn only_a_neutral_badge_is_outlined_in_the_border_colour() {
+    for theme in both_themes() {
+        assert_eq!(outline(Scale::Neutral, &theme), theme.colors.border);
+        assert_eq!(
+            outline(Scale::Danger, &theme),
+            theme.colors.danger.opacity(0.4)
+        );
+        assert_eq!(
+            outline(Scale::Success, &theme),
+            theme.colors.success.opacity(0.4)
+        );
     }
 }
 
 #[gpui::test]
-fn each_tone_tints_the_badge_in_its_own_colour(cx: &mut TestAppContext) {
-    for tone in [
-        Tone::Neutral,
-        Tone::Accent,
-        Tone::Error,
-        Tone::Success,
-        Tone::Warning,
+fn each_scale_tints_the_badge_in_its_own_colour(cx: &mut TestAppContext) {
+    for scale in [
+        Scale::Neutral,
+        Scale::Accent,
+        Scale::Danger,
+        Scale::Success,
+        Scale::Warning,
     ] {
         let (_, cx) = probe(cx, move || {
-            Badge::new("badge", "Bundled").tone(tone).into_any_element()
+            Badge::new("badge", "Bundled")
+                .scale(scale)
+                .into_any_element()
         });
-        let palette = cx.update(|_, cx| theme::palette(cx));
-        let (_, tint) = tone.colours(&palette);
-        assert!(paints_background(cx, tint), "{tone:?}");
+        let theme = cx.update(|_, cx| Theme::of(cx));
+        let (_, tint) = colours(scale, &theme);
+        assert!(paints_background(cx, tint), "{scale:?}");
     }
 }
 
@@ -124,27 +131,23 @@ fn an_outlined_badge_takes_its_fixed_height_and_hugs_its_text(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn each_tone_outlines_an_outlined_badge_in_its_own_colour(cx: &mut TestAppContext) {
-    for tone in [Tone::Neutral, Tone::Accent, Tone::Error] {
+fn each_scale_outlines_an_outlined_badge_in_its_own_colour(cx: &mut TestAppContext) {
+    for scale in [Scale::Neutral, Scale::Accent, Scale::Danger] {
         let (_, cx) = probe(cx, move || {
             Badge::new("badge", "Network")
                 .outlined()
-                .tone(tone)
+                .scale(scale)
                 .into_any_element()
         });
-        let palette = cx.update(|_, cx| theme::palette(cx));
-        let outline = match tone {
-            Tone::Neutral => palette.border,
-            _ => tone.hue(&palette).opacity(0.4),
-        };
-        assert!(paints_border(cx, outline), "{tone:?}");
+        let theme = cx.update(|_, cx| Theme::of(cx));
+        assert!(paints_border(cx, outline(scale, &theme)), "{scale:?}");
     }
 }
 
 #[gpui::test]
 fn a_tinted_badge_paints_no_outline(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || Badge::new("badge", "Local").into_any_element());
-    let palette = cx.update(|_, cx| theme::palette(cx));
+    let palette = cx.update(|_, cx| Theme::of(cx).colors);
     assert!(!paints_border(cx, palette.border));
 }
 
@@ -162,11 +165,11 @@ fn a_compact_badge_is_its_text_line_high_and_smaller_than_an_outlined_one(cx: &m
 
 #[gpui::test]
 fn a_compact_badge_paints_no_outline_and_tints_in_its_colour(cx: &mut TestAppContext) {
-    let color = Colors::light().warning;
+    let color = both_themes()[0].colors.warning;
     let (_, cx) = probe(cx, move || {
         Badge::filled("badge", "New", color).into_any_element()
     });
-    let palette = cx.update(|_, cx| theme::palette(cx));
+    let palette = cx.update(|_, cx| Theme::of(cx).colors);
     assert!(!paints_border(cx, palette.border));
     assert!(paints_background(cx, color.opacity(0.15)));
 }

@@ -19,8 +19,8 @@ use torchsnap_ui::layout::permission_list::{
     PermissionEntry as UiEntry, PermissionGroup as UiGroup, PermissionLine as UiLine,
     PermissionList,
 };
-use torchsnap_ui::text::label::{Label, LabelTone, ScaleStyled};
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui::text::label::{Label, ScaleStyled};
+use torchsnap_ui_kit::tokens::{Color, Scale, Step, TextSize};
 
 use gpui::{
     AnyElement, App, Context, ElementId, Entity, InteractiveElement, IntoElement, ParentElement,
@@ -35,7 +35,7 @@ use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_perm
 use torchsnap_install::review::{PermissionItem, declared_permission_items};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::controls::badge::{Badge, Tone};
+use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::switch::Switch;
@@ -373,7 +373,7 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
                 "Enable, disable, install and uninstall gadgets. Built-in and \
                  bundled gadgets ship with the app and cannot be removed.",
             )
-            .tone(LabelTone::Muted),
+            .color(Color::TextMuted),
         )
         .children(restart)
         .children(error)
@@ -413,11 +413,11 @@ fn row_label(
     part: impl Into<SharedString>,
     string: impl Into<SharedString>,
     size: TextSize,
-    tone: LabelTone,
+    color: Color,
 ) -> Label {
     Label::part(&row_owner(row_id), part, string)
         .size(size)
-        .tone(tone)
+        .color(color)
 }
 
 fn render_row(
@@ -457,7 +457,7 @@ fn render_row(
                 "name",
                 row.name.clone(),
                 TextSize::Base,
-                LabelTone::Primary,
+                Color::Text,
             )
             .medium()
             .truncate(),
@@ -482,7 +482,7 @@ fn render_row(
                 "description",
                 row.description.clone(),
                 TextSize::Sm,
-                LabelTone::Muted,
+                Color::TextMuted,
             )
             .truncate()
             .opacity(dim),
@@ -494,7 +494,7 @@ fn render_row(
                 "change",
                 pending_text(change),
                 TextSize::Sm,
-                LabelTone::Accent,
+                Color::Accent(Step::of(11)),
             )
             .opacity(dim),
         );
@@ -600,9 +600,9 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 .tooltip(Tooltip::text(tooltip))
                 .child(
                     Badge::new(SharedString::from(format!("badge-label-{id}")), label)
-                        .tone(match kind {
-                            GadgetSourceKind::User => Tone::Accent,
-                            _ => Tone::Neutral,
+                        .scale(match kind {
+                            GadgetSourceKind::User => Scale::Accent,
+                            _ => Scale::Neutral,
                         })
                         .described(tooltip),
                 )
@@ -616,7 +616,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
 fn permission_line(row: &GadgetRow) -> AnyElement {
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
-        row_label(&row.id, "permissions", text, TextSize::Sm, LabelTone::Muted)
+        row_label(&row.id, "permissions", text, TextSize::Sm, Color::TextMuted)
             .mt(px(4.))
             .into_any_element()
     };

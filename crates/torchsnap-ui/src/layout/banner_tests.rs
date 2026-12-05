@@ -8,25 +8,33 @@ use gpui::{Bounds, IntoElement, Modifiers, Pixels, Point, TestAppContext};
 
 use super::*;
 use crate::controls::testing::press;
-use crate::test_support::{laid_out_height, probe};
+use crate::test_support::{both_themes, laid_out_height, probe};
 
 fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
     bounds.center()
 }
 
 #[test]
+fn a_kind_of_banner_is_drawn_in_one_scale() {
+    assert_eq!(scale(BannerKind::Error), Scale::Danger);
+    assert_eq!(scale(BannerKind::Info), Scale::Accent);
+    assert_eq!(scale(BannerKind::Notice), Scale::Neutral);
+}
+
+#[test]
 fn an_error_and_an_info_banner_write_in_their_text_colour_on_tints_of_their_fill() {
-    for palette in [theme::Colors::light(), theme::Colors::dark()] {
+    for theme in both_themes() {
+        let palette = theme.colors;
         assert_eq!(
-            colours(BannerKind::Error, &palette),
+            colours(BannerKind::Error, &theme),
             (palette.danger_text, palette.danger)
         );
         assert_eq!(
-            colours(BannerKind::Info, &palette),
+            colours(BannerKind::Info, &theme),
             (palette.accent_text, palette.accent)
         );
         assert_eq!(
-            colours(BannerKind::Notice, &palette),
+            colours(BannerKind::Notice, &theme),
             (palette.text_secondary, palette.text_secondary)
         );
     }

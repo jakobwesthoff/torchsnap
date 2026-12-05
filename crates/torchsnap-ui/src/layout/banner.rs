@@ -8,7 +8,7 @@
 use crate::text::label::ScaleStyled;
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_ui_kit::tokens::TextSize;
+use torchsnap_ui_kit::tokens::{Scale, TextSize};
 
 use gpui::{
     App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -19,7 +19,8 @@ use super::Handler;
 use crate::a11y::{Accessible, Role};
 use crate::controls::Ring;
 use crate::controls::interaction::{interactive, stop_activation_keys};
-use crate::theme;
+use crate::primitive::style;
+use crate::theme::Theme;
 
 const ERROR_ICON: &str = "heroicons/exclamation-circle.svg";
 const INFO_ICON: &str = "heroicons/information-circle.svg";
@@ -152,21 +153,29 @@ fn ids(id: &ElementId, announcement: Option<u64>) -> (ElementId, ElementId) {
     )
 }
 
+/// The scale a kind of banner is drawn in: the one place that says which
+/// colours an error, an info and a notice take.
+fn scale(kind: BannerKind) -> Scale {
+    match kind {
+        BannerKind::Error => Scale::Danger,
+        BannerKind::Info => Scale::Accent,
+        BannerKind::Notice => Scale::Neutral,
+    }
+}
+
 /// The colour of a banner's icon and button labels, and the colour its
 /// fill, edge and button hovers are tints of. An error's and an info's
 /// text take the text colour of their hue, their tints the solid colour.
-fn colours(kind: BannerKind, palette: &theme::Colors) -> (gpui::Hsla, gpui::Hsla) {
-    match kind {
-        BannerKind::Error => (palette.danger_text, palette.danger),
-        BannerKind::Info => (palette.accent_text, palette.accent),
-        BannerKind::Notice => (palette.text_secondary, palette.text_secondary),
-    }
+fn colours(kind: BannerKind, theme: &Theme) -> (gpui::Hsla, gpui::Hsla) {
+    let (text, hue) = style::ink(scale(kind));
+    (style::colour(text, theme), style::colour(hue, theme))
 }
 
 impl RenderOnce for Banner {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
-        let (ink, tint) = colours(self.kind, &palette);
+        let theme = Theme::of(cx);
+        let palette = theme.colors;
+        let (ink, tint) = colours(self.kind, &theme);
         let icon = match self.kind {
             BannerKind::Error => ERROR_ICON,
             BannerKind::Info | BannerKind::Notice => INFO_ICON,
