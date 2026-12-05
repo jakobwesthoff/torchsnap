@@ -5,8 +5,8 @@
 //! The excerpts of a view's long lists and grids that the launcher asks the
 //! host for, one collection at a time by its key path.
 //!
-//! A collection the gadget sent whole needs no excerpt. Of one sent in a
-//! excerpt, the last frame tells which items are in view; when they come
+//! A collection whose excerpt holds all its items needs no further one. Of
+//! the others, the last frame tells which items are in view; when they come
 //! within half a page of an edge of what the tree holds that is not the
 //! collection's own edge, the launcher asks for a page above and below
 //! them, unless the excerpt it asked for last still covers them.
@@ -75,7 +75,7 @@ impl CollectionAsks {
     ) -> Vec<ViewExcerpt> {
         let mut excerpts = Vec::new();
         for collection in collections {
-            // A collection sent whole has all its items.
+            // The excerpt holds all the collection's items.
             if collection.sent >= collection.total {
                 continue;
             }

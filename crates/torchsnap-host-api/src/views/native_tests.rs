@@ -1037,11 +1037,10 @@ impl View for Crowded {
 fn a_tree_over_the_node_cap_goes_once_and_is_warned_of() {
     use torchsnap_gadget_ui::limits::MAX_TREE_NODES;
     let host: ViewHost<Crowded> = ViewHost::new(Notes::with(&[]));
-    host.open(ONE, &request("crowded", "1500")).expect("opens");
-
-    // An excerpt of 512 rows takes as many as fit the excerpt's node budget,
-    // and beside 1 500 texts the tree is over the cap.
-    let reply = host.update(ONE, &[], &shown(0, 512)).expect("updates");
+    // With no ask from the host the first excerpt takes as many rows as fit
+    // the excerpt's node budget, and beside 1 500 texts the tree is over the
+    // cap.
+    let reply = host.open(ONE, &request("crowded", "1500")).expect("opens");
     // The host's check refuses the tree, so it is read without one.
     let crowded: ui::Primitive<String> =
         serde_json::from_str(reply.tree.as_ref().expect("a tree").as_str())

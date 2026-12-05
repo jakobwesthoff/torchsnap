@@ -26,7 +26,7 @@ pub(super) fn render<A: Clone + 'static>(
             row_height: props.row_height,
         },
         header_height: props.section_height.unwrap_or(props.row_height),
-        total: props.total.unwrap_or(props.rows.len() as u32),
+        total: props.total,
         offset: props.offset,
         items: props.rows.built(),
         sections: &props.sections,

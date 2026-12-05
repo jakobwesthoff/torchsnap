@@ -37,7 +37,7 @@ pub const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 /// key its trees name, from the tree the launcher shows to the newest.
 pub const MAX_LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
-/// The most sections one collection keeps; later ones join the last.
+/// The most sections one collection has; the host refuses a tree with more.
 pub const MAX_SECTIONS: usize = 4_096;
 
 /// The most points a list or grid may be high, its rows and section

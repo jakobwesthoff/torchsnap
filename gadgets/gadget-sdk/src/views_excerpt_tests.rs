@@ -11,6 +11,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_ui::excerpt::{MAX_EXCERPT_ITEMS, MAX_EXCERPT_NODES};
 use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES, MAX_TREE_NODES};
 use torchsnap_gadget_ui::ui::{self, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, View};
@@ -301,14 +302,20 @@ fn the_excerpt_follows_the_host_state() {
 
 #[test]
 fn a_view_call_builds_only_the_cells_it_sends() {
+    // Before the host asked, the first excerpt holds the cells the node
+    // budget takes (two nodes each), and the source builds those and the
+    // one that overflows the budget.
     let first = opened(None);
-    assert_eq!(collection(&valid(&first)).sent, 50);
-    assert_eq!(asked(), vec![0..50], "the first excerpt");
+    let budget = (MAX_EXCERPT_NODES / 2).min(MAX_EXCERPT_ITEMS) as usize;
+    assert_eq!(collection(&valid(&first)).sent as usize, budget);
+    let built: usize = asked().iter().map(ExactSizeIterator::len).sum();
+    assert_eq!(built, budget + 1, "the first excerpt");
 
     let scrolled = update(Vec::new(), excerpt(5_000, 60, None));
     let grid = collection(&valid(&scrolled));
     assert_eq!((grid.total, grid.offset, grid.sent), (10_000, 5_000, 60));
-    assert_eq!(asked(), vec![5_000..5_060]);
+    let built: usize = asked().iter().map(ExactSizeIterator::len).sum();
+    assert_eq!(built, 60, "the 60 cells asked for, as the ask is the limit");
 }
 
 #[test]

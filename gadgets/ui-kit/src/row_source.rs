@@ -83,6 +83,12 @@ impl<N> RowSource<N> {
         }
     }
 
+    /// The rows of the whole collection as the wire counts them, which
+    /// holds a `u32`: more than that saturate, far over what any host takes.
+    pub fn len_u32(&self) -> u32 {
+        u32::try_from(self.len()).unwrap_or(u32::MAX)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
@@ -130,6 +136,27 @@ impl<N> RowSource<N> {
         }
     }
 
+    /// The collection as a window over its rows that grows by the rows a
+    /// reader asks for, so a reader that does not know how many rows it
+    /// needs builds them a few at a time. Built rows are all in the window
+    /// from the start.
+    pub fn into_window(self) -> RowWindow<N> {
+        match self.rows {
+            Rows::Built(rows) => RowWindow {
+                total: rows.len(),
+                build: None,
+                start: 0,
+                rows,
+            },
+            Rows::Source { total, build } => RowWindow {
+                total,
+                build: Some(build),
+                start: 0,
+                rows: Vec::new(),
+            },
+        }
+    }
+
     /// Every row: the built ones, or all a source builds.
     pub fn into_rows(self) -> Vec<N> {
         let len = self.len();
@@ -163,6 +190,72 @@ impl<N> RowSource<N> {
             Rows::Built(rows) => read(rows),
             Rows::Source { total, build } => read(&build_range(&**build, 0..*total)),
         }
+    }
+}
+
+/// The rows of a collection built so far, one run of neighbours, and what
+/// builds the others.
+///
+/// The excerpt cut needs the nodes of a row before it knows whether the row
+/// fits its budget, and a source tells them only by building the row. The
+/// cut therefore reaches for the rows it expects to need
+/// ([`RowWindow::reach`]), reads them ([`RowWindow::get`]) and takes the
+/// ones it keeps ([`RowWindow::into_range`]). A row built is held, so
+/// reaching for it again builds nothing.
+pub struct RowWindow<N> {
+    total: usize,
+    /// The source's builder; none for built rows, which are all held.
+    build: Option<Arc<Build<N>>>,
+    /// The index of the first held row.
+    start: usize,
+    rows: Vec<N>,
+}
+
+impl<N> RowWindow<N> {
+    /// The rows of the whole collection.
+    pub fn total(&self) -> usize {
+        self.total
+    }
+
+    /// The row at `index` of the collection, when it is held.
+    pub fn get(&self, index: usize) -> Option<&N> {
+        self.rows.get(index.checked_sub(self.start)?)
+    }
+
+    /// Builds the rows of `range`, clamped to the collection, that are not
+    /// held. A range that touches or overlaps the held rows grows the
+    /// window; one that lies apart from them replaces it, as the window
+    /// holds one run of neighbours. Built rows are all held already.
+    pub fn reach(&mut self, range: Range<usize>) {
+        let Some(build) = self.build.clone() else {
+            return;
+        };
+        let end = range.end.min(self.total);
+        let start = range.start.min(end);
+        let held = self.start..self.start + self.rows.len();
+        if start > held.end || end < held.start || self.rows.is_empty() {
+            self.rows = build_range(&*build, start..end);
+            self.start = start;
+            return;
+        }
+        if start < held.start {
+            let before = build_range(&*build, start..held.start);
+            self.rows.splice(0..0, before);
+            self.start = start;
+        }
+        if end > held.end {
+            let after = build_range(&*build, held.end..end);
+            self.rows.extend(after);
+        }
+    }
+
+    /// The held rows of `range`, moved out.
+    pub fn into_range(mut self, range: Range<usize>) -> Vec<N> {
+        let held_end = self.start + self.rows.len();
+        let end = range.end.clamp(self.start, held_end) - self.start;
+        let start = range.start.clamp(self.start, held_end) - self.start;
+        self.rows.truncate(end);
+        self.rows.split_off(start)
     }
 }
 

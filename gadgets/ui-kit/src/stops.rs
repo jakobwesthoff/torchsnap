@@ -120,8 +120,7 @@ pub struct Collection {
     pub reading: bool,
     /// The list or grid is marked to take the search field's keys.
     pub active: bool,
-    /// The rows or cells of the whole collection. A collection sent whole
-    /// has no `total` of its own: its rows are all of it.
+    /// The rows or cells of the whole collection.
     pub total: u32,
     /// The index in the whole collection of the first of `row_keys`.
     pub offset: u32,
@@ -689,14 +688,13 @@ impl<'t> Walk<'t> {
         let offset = shape.offset as usize;
         if !matches!(within, Within::Leaf(_)) {
             let key_path = self.claim_key_path(&path);
-            let sent = u32::try_from(items.len()).unwrap_or(u32::MAX);
             self.stops.push(Stop::Collection(Collection {
                 path: path.clone(),
                 key_path,
                 grid: shape.kind == Kind::Grid,
                 reading: shape.reading,
                 active: shape.active,
-                total: shape.total.unwrap_or(sent),
+                total: shape.total,
                 offset: shape.offset,
                 row_keys: items
                     .iter()
@@ -741,7 +739,7 @@ struct Shape {
     kind: Kind,
     reading: bool,
     active: bool,
-    total: Option<u32>,
+    total: u32,
     offset: u32,
 }
 

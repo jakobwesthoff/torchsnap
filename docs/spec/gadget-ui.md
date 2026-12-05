@@ -415,24 +415,30 @@ pub struct Style {
   its lists and grids, built or as a `RowSource` that builds the rows of
   a range, and the caller of `view` (the SDK for a WASM gadget, the host
   for a native one) cuts the finished tree with
-  `torchsnap_gadget_ui::excerpt` before it is sent. A list or grid of at
-  most 300 items whose items hold fewer than 1 000 nodes goes whole. A
-  longer one is cut to the excerpt the host asked for at its key path, at
-  most 512 items and 1 000 nodes, and carries the count of all its items
-  as `total` and the index of its first sent item as `offset`. The host
-  asks for other excerpts as the user scrolls. On the wire a source is
-  the list of the rows sent, as built rows are.
-- The cut asks a source once for the most the excerpt can send (`count`
-  items from its start, or the last `count` when it would run past the
-  end) and keeps what the node budget takes of them; a source of at most
-  300 items it builds whole. To find the key an excerpt centres on, it
-  builds the rows before that key, 256 at a time.
+  `torchsnap_gadget_ui::excerpt` before it is sent. Every list or grid
+  goes as an excerpt, the one the host asked for at its key path: at most
+  512 items and 1 000 nodes. It always carries the count of all its items
+  as `total` (the tree is refused without it) and the index of its first
+  sent item as `offset`. An excerpt of a short collection is the whole
+  collection from offset 0. The host asks for other excerpts as the user
+  scrolls. On the wire a source is the list of the rows sent, as built
+  rows are.
+- The cut builds only the rows an excerpt sends. A node budget is spent
+  by the nodes of each row, and a source tells them only by building the
+  row, so the cut asks the source for one row first, then for as many
+  rows as the rest of the budget holds at that row's size, and so on
+  until a row does not fit or the ask's `count` is reached. A source is
+  built for the rows sent plus the one that did not fit. When an excerpt
+  would run past the end, it grows backwards from the last row up to
+  `count` items. To find the key an excerpt centres on, the cut builds
+  the rows before that key, 256 at a time.
 - An excerpt centres on the key of a `select` effect, in the collection
   the effect names or else in the first collection in tree order that
   holds it; else it starts at the top after
   a query change; else, as the view opens, it centres on the item the
-  host remembered; else it starts where the host asked. A collection the host has not
-  asked about sends its first 50 items.
+  host remembered; else it starts where the host asked. A collection the
+  host has not asked about sends the items from the top that the node
+  budget holds, at most 512: all of a short one.
 - Each excerpt takes up to 1 000 nodes. A tree that still holds more than
   the 2 000 nodes the host takes goes as it is; the host refuses it, and
   the SDK and a native view's host log its node count. An excerpt whose

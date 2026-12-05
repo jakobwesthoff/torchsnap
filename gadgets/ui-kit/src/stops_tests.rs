@@ -18,7 +18,7 @@ fn entry(key: &str) -> Value {
 
 fn list(key: &str, rows: Vec<Value>) -> Value {
     json!({ "virtual_list": {
-        "key": key, "label": "Rows", "row_height": 20.0, "rows": rows,
+        "key": key, "label": "Rows", "row_height": 20.0, "total": rows.len(), "rows": rows,
         "placeholder": { "text": { "text": "" } }
     } })
 }
@@ -169,7 +169,7 @@ fn a_collection_carries_its_excerpt_and_its_marks() {
 }
 
 #[test]
-fn a_collection_sent_whole_has_its_rows_as_its_total() {
+fn a_collection_holding_all_its_rows_has_them_as_its_total() {
     let tree = tree(list("rows", vec![entry("a"), entry("b"), entry("c")]));
     let walked = Stops::of(&tree, "");
     let [Stop::Collection(collection)] = walked.reachable() else {
@@ -706,7 +706,7 @@ fn a_view_group_at_the_key_path_of_the_dialog_s_buttons_is_refused() {
 #[test]
 fn tabgroups_scrolling_divs_lists_and_grids_share_one_set_of_key_paths() {
     let grid = json!({ "virtual_grid": {
-        "key": "rows", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "cells": [],
+        "key": "rows", "label": "Cells", "min_cell_width": 40.0, "aspect": 1.0, "total": 0, "cells": [],
         "placeholder": { "text": { "text": "" } }
     } });
     let pairs = [

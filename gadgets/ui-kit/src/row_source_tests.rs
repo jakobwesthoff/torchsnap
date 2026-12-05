@@ -174,3 +174,68 @@ fn rows_collect_into_built_rows() {
     assert_eq!(rows.built(), &[1, 2, 3]);
     assert!(RowSource::<u8>::default().is_empty());
 }
+
+// ---- a window over the rows -----------------------------------------------------------
+
+#[test]
+fn a_window_over_a_source_holds_no_row_until_it_reaches_for_one() {
+    let (source, log) = numbered(1_000);
+    let window = source.into_window();
+    assert_eq!(window.total(), 1_000);
+    assert_eq!(window.get(5), None);
+    assert_eq!(asked(&log), Vec::<Range<usize>>::new());
+}
+
+#[test]
+fn reaching_for_rows_builds_each_once_and_grows_the_window_both_ways() {
+    let (source, log) = numbered(1_000);
+    let mut window = source.into_window();
+    window.reach(100..110);
+    window.reach(105..115);
+    window.reach(95..100);
+    window.reach(96..114);
+    assert_eq!(asked(&log), vec![100..110, 110..115, 95..100]);
+    assert_eq!(window.get(94), None);
+    assert_eq!(window.get(95), Some(&95));
+    assert_eq!(window.get(114), Some(&114));
+    assert_eq!(window.get(115), None);
+}
+
+#[test]
+fn a_range_apart_from_the_window_replaces_it() {
+    let (source, log) = numbered(1_000);
+    let mut window = source.into_window();
+    window.reach(10..20);
+    window.reach(500..510);
+    assert_eq!(asked(&log), vec![10..20, 500..510]);
+    assert_eq!(window.get(15), None);
+    assert_eq!(window.get(505), Some(&505));
+}
+
+#[test]
+fn a_range_past_the_end_is_clamped_in_a_window() {
+    let (source, log) = numbered(10);
+    let mut window = source.into_window();
+    window.reach(8..50);
+    window.reach(12..20);
+    assert_eq!(asked(&log), vec![8..10]);
+    assert_eq!(window.get(9), Some(&9));
+    assert_eq!(window.get(10), None);
+}
+
+#[test]
+fn a_window_gives_the_held_rows_of_a_range() {
+    let (source, _) = numbered(1_000);
+    let mut window = source.into_window();
+    window.reach(100..110);
+    assert_eq!(window.into_range(95..103), vec![100, 101, 102]);
+}
+
+#[test]
+fn a_window_over_built_rows_holds_all_of_them_and_builds_none() {
+    let mut window = RowSource::from(vec!['a', 'b', 'c', 'd']).into_window();
+    window.reach(0..4);
+    assert_eq!(window.total(), 4);
+    assert_eq!(window.get(2), Some(&'c'));
+    assert_eq!(window.into_range(1..3), vec!['b', 'c']);
+}

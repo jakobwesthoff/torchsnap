@@ -98,7 +98,7 @@ fn every_primitive() -> Wire {
         label: line("History"),
         row_height: 44.0,
         section_height: Some(28.0),
-        total: Some(120),
+        total: 120,
         offset: 0,
         rows: vec![entry].into(),
         sections: vec![Section {
@@ -115,7 +115,7 @@ fn every_primitive() -> Wire {
         label: line("Emoji"),
         min_cell_width: 40.0,
         aspect: 1.0,
-        total: None,
+        total: 2,
         offset: 0,
         cells: vec![text("a"), text("b")].into(),
         placeholder,
@@ -621,45 +621,45 @@ fn overflow_takes_the_four_css_values() {
 
 #[test]
 fn check_reports_a_virtual_lists_heights_and_excerpt() {
-    let list = |row_height, section_height, total, offset, rows: usize, firsts: &[u32]| -> Wire {
-        Primitive::VirtualList(Box::new(VirtualListProps {
-            key: "list".into(),
-            label: Line::default(),
-            row_height,
-            section_height,
-            total,
-            offset,
-            rows: (0..rows).map(|_| text("row")).collect(),
-            sections: firsts
-                .iter()
-                .map(|first| Section {
-                    title: line("Section"),
-                    first: *first,
-                })
-                .collect(),
-            placeholder: text(""),
-            scroll_x: false,
-            reading: false,
-            active: false,
-        }))
-    };
+    let list =
+        |row_height, section_height, total: u32, offset, rows: usize, firsts: &[u32]| -> Wire {
+            Primitive::VirtualList(Box::new(VirtualListProps {
+                key: "list".into(),
+                label: Line::default(),
+                row_height,
+                section_height,
+                total,
+                offset,
+                rows: (0..rows).map(|_| text("row")).collect(),
+                sections: firsts
+                    .iter()
+                    .map(|first| Section {
+                        title: line("Section"),
+                        first: *first,
+                    })
+                    .collect(),
+                placeholder: text(""),
+                scroll_x: false,
+                reading: false,
+                active: false,
+            }))
+        };
     assert_eq!(
-        fields(&list(44.0, None, Some(10), 0, 3, &[])),
+        fields(&list(44.0, None, 10, 0, 3, &[])),
         Vec::<String>::new()
     );
     assert_eq!(
-        fields(&list(10.0, Some(500.0), None, 0, 3, &[])),
+        fields(&list(10.0, Some(500.0), 3, 0, 3, &[])),
         ["row_height", "section_height"]
     );
-    assert_eq!(fields(&list(44.0, None, Some(4), 2, 3, &[])), ["total"]);
-    assert_eq!(fields(&list(44.0, None, None, 2, 3, &[])), ["offset"]);
+    assert_eq!(fields(&list(44.0, None, 4, 2, 3, &[])), ["total"]);
     assert_eq!(
-        fields(&list(44.0, None, Some(10), 0, 3, &[0, 4])),
+        fields(&list(44.0, None, 10, 0, 3, &[0, 4])),
         ["section_height"],
         "sections need a header height"
     );
     assert_eq!(
-        fields(&list(44.0, Some(28.0), Some(10), 0, 3, &[4, 4, 12])),
+        fields(&list(44.0, Some(28.0), 10, 0, 3, &[4, 4, 12])),
         ["sections[1].first", "sections[2].first"]
     );
 }
@@ -671,7 +671,7 @@ fn check_reports_a_virtual_grids_cell_bounds() {
         label: Line::default(),
         min_cell_width: 8.0,
         aspect: 10.0,
-        total: None,
+        total: 0,
         offset: 0,
         cells: Vec::new().into(),
         placeholder: text(""),
@@ -688,7 +688,7 @@ fn grid_of(min_cell_width: f32, aspect: f32) -> Wire {
         label: Line::default(),
         min_cell_width,
         aspect,
-        total: None,
+        total: 3,
         offset: 0,
         cells: vec![text("a"), text("b"), text("c")].into(),
         placeholder: text(""),
@@ -703,7 +703,7 @@ fn check_reports_the_zero_sizes_that_leave_a_collection_without_rows() {
         label: Line::default(),
         row_height: 0.0,
         section_height: Some(0.0),
-        total: None,
+        total: 1,
         offset: 0,
         rows: vec![text("row")].into(),
         sections: Vec::new(),

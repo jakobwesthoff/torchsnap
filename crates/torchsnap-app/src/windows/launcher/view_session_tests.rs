@@ -4251,7 +4251,7 @@ fn letters_list(start: u32, count: u32) -> Tree {
     let mut letters = rows_list("letters", rows);
     if let Primitive::VirtualList(props) = &mut letters {
         props.offset = start;
-        props.total = Some(10_000);
+        props.total = 10_000;
     }
     letters
 }
@@ -4496,7 +4496,7 @@ fn after_a_short_excerpt_the_next_ask_starts_at_the_first_visible_row(cx: &mut T
 }
 
 #[gpui::test]
-fn a_list_the_gadget_sends_whole_asks_for_no_excerpt(cx: &mut TestAppContext) {
+fn a_list_whose_excerpt_holds_every_item_asks_for_no_excerpt(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);
@@ -6136,7 +6136,7 @@ fn two_long_lists() -> Arc<ViewTree> {
             .collect();
         let mut letters = rows_list(key, rows);
         if let Primitive::VirtualList(props) = &mut letters {
-            props.total = Some(1_000);
+            props.total = 1_000;
         }
         pane(letters)
     };
@@ -6844,7 +6844,7 @@ fn node_at_finds_a_node_by_its_ui_tree_path_and_a_row_by_its_place() {
     ));
     if let Primitive::VirtualList(props) = &mut rows {
         props.offset = 40;
-        props.total = Some(100);
+        props.total = 100;
     }
     let tree = Primitive::from(DivProps {
         children: vec![rows],

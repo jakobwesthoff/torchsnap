@@ -112,7 +112,7 @@ fn a_tabgroups_initial_names_one_of_its_members() {
     // A list is a stop of its own: the group refuses it before its rows
     // could be taken for members.
     let rows = json!({ "virtual_list": {
-        "key": "rows", "label": "Rows", "row_height": 24.0,
+        "key": "rows", "label": "Rows", "row_height": 24.0, "total": 1,
         "rows": [entry("row")], "placeholder": { "text": { "text": "" } }
     } });
     assert_eq!(refused(group("row", rows)).0, RefusalKind::MisplacedKind);
@@ -159,7 +159,7 @@ fn a_list_of_lines_to_read_is_never_marked_active() {
     let list = |reading: bool| {
         json!({ "virtual_list": {
             "key": "code", "label": "Code", "row_height": 20.0, "reading": reading, "active": true,
-            "rows": [{ "text": { "text": "fn main() {}" } }], "placeholder": { "text": { "text": "" } }
+            "total": 1, "rows": [{ "text": { "text": "fn main() {}" } }], "placeholder": { "text": { "text": "" } }
         } })
     };
     check(list(false)).expect("a list to choose from may be active");
@@ -648,6 +648,27 @@ fn a_lists_section_titles_count_towards_its_height() {
     );
 }
 
+/// The cut leaves a list's sections alone, so the host's cap is the only
+/// one: a list with a section more than it takes is refused at the list.
+#[test]
+fn a_list_with_more_sections_than_allowed_is_refused_with_its_path() {
+    let with_sections = |count: usize| {
+        let mut list = tall_list(10_000, true);
+        list["virtual_list"]["sections"] = (0..count)
+            .map(|first| json!({ "title": "Section", "first": first }))
+            .collect();
+        list
+    };
+    let cap = Caps::HOST.sections();
+    check(with_sections(cap)).expect("the cap itself is allowed");
+    let (kind, detail) = refused(with_sections(cap + 1));
+    assert_eq!(kind, RefusalKind::ListTooLong);
+    assert!(
+        detail.starts_with(&format!("/rows: {} sections, the limit is {cap}", cap + 1)),
+        "{detail}"
+    );
+}
+
 /// A grid of `total` cells at least 16 points wide, four times as wide as
 /// high.
 fn tall_grid(total: u64) -> Value {
@@ -982,7 +1003,7 @@ fn every_string_of_a_tree_counts_against_the_text_cap() {
         } },
         { "virtual_list": {
             "key": "s", "label": "t", "row_height": 20.0,
-            "section_height": 20.0, "sections": [{ "title": "u", "first": 0 }],
+            "section_height": 20.0, "sections": [{ "title": "u", "first": 0 }], "total": 1,
             "rows": [{ "actionable": { "key": "c1", "label": "c2", "child": { "text": { "text": "c3" } } } }],
             "placeholder": { "text": { "text": "v" } }
         } },

@@ -189,7 +189,7 @@ fn node<'t, A>(primitive: &'t Primitive<A>, at: &Place<'_>, found: &mut TreeInde
 fn collection<A>(
     path: &str,
     key_path: &str,
-    total: Option<u32>,
+    total: u32,
     offset: u32,
     sent: usize,
     at: &Place<'_>,
@@ -202,7 +202,7 @@ fn collection<A>(
     found.collections.push(IndexedCollection {
         path: path.to_owned(),
         key_path: key_path.to_owned(),
-        total: total.unwrap_or(sent),
+        total,
         offset,
         sent,
     });

@@ -1287,7 +1287,7 @@ fn unwrapped_code_is_a_list_of_one_row_a_line() {
     };
     assert_eq!(list.row_height, CODE_LINE_HEIGHT);
     assert_eq!(list.rows.len(), 3);
-    assert_eq!(list.total, None, "a list sent whole has no total");
+    assert_eq!(list.total, 3, "the total is the lines given");
     assert_eq!(
         texts(&tree),
         ["fn main() {", "\tprintln!();", "}", ""],
@@ -1349,7 +1349,7 @@ fn long_code_holds_every_line_for_the_sdk_to_cut() {
         panic!("unwrapped code is a virtual list");
     };
     assert_eq!(list.rows.len(), 2_000);
-    assert_eq!(list.total, None, "a list sent whole names no total");
+    assert_eq!(list.total, 2_000, "the total is the lines given");
 }
 
 #[test]
@@ -1403,7 +1403,7 @@ fn a_long_text_is_a_read_list_of_whole_lines_that_scrolls_sideways() {
     assert_eq!(list.key.as_str(), "log");
     assert_eq!(list.row_height, CODE_LINE_HEIGHT);
     assert_eq!(list.rows.len(), 3);
-    assert_eq!(list.total, None, "a list sent whole has no total");
+    assert_eq!(list.total, 3, "the total is the lines given");
     assert!(list.reading, "its lines are read, not chosen");
     assert!(list.scroll_x);
     assert_eq!(
@@ -1652,7 +1652,7 @@ fn a_list_holds_its_rows_with_their_height_and_the_entry_placeholder() {
     };
     assert_eq!(props.key, "notes");
     assert_eq!(props.row_height, EntrySize::Double.height());
-    assert_eq!((props.total, props.offset, props.rows.len()), (None, 0, 2));
+    assert_eq!((props.total, props.offset, props.rows.len()), (2, 0, 2));
     assert_eq!(props.section_height, None, "no sections, no header height");
     assert_eq!(props.placeholder, placeholder_entry(EntrySize::Double));
     assert!(checks_clean(&tree));

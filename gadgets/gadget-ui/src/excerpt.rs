@@ -2,32 +2,27 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The excerpts of a view's lists and grids: which part of each long
+//! The excerpts of a view's lists and grids: which part of each
 //! collection one tree carries.
 //!
 //! A view returns every row of its collections from `view`, built or as a
 //! [`RowSource`] that builds the rows of a range. The caller of `view` (the
 //! SDK for a WASM gadget, the host for a native one) passes the finished
-//! tree through [`render`], which cuts each collection too long to send
-//! whole to the excerpt the host asked for at its key path, sets its
-//! `total` and `offset`, and writes the tree. A collection short enough
-//! goes whole. A source is asked only for the rows the excerpt may send,
-//! and for the rows before a key the excerpt centres on.
+//! tree through [`render`], which cuts every collection to the excerpt the
+//! host asked for at its key path, sets its `total` and `offset`, and
+//! writes the tree. A collection no one asked about gets the excerpt from
+//! its first item that the node budget holds, up to [`MAX_EXCERPT_ITEMS`],
+//! which is all of a short one. A source builds only the rows the excerpt
+//! sends, one row more than it sends when the budget ends it, and the rows
+//! before a key the excerpt centres on.
 
 use std::ops::Range;
 
 use crate::encode::{EncodeError, encode_tree};
-use crate::limits::{MAX_COLLECTION_POINTS, MAX_SECTIONS, MAX_TREE_NODES};
+use crate::limits::{MAX_COLLECTION_POINTS, MAX_TREE_NODES};
 use crate::wire::TreeJson;
-use torchsnap_ui_kit::primitives::{ImageSource, Section};
+use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::{Key, Primitive, RowSource, path};
-
-/// The most items a collection sends whole: one of at most this many items
-/// whose nodes stay under [`MAX_WHOLE_NODES`] crosses as it is.
-pub const MAX_WHOLE_ITEMS: u32 = 300;
-
-/// A collection sent whole has fewer nodes than this.
-pub const MAX_WHOLE_NODES: u32 = 1_000;
 
 /// The most nodes the items of one excerpt take. A row of more goes in no
 /// excerpt.
@@ -35,9 +30,6 @@ pub const MAX_EXCERPT_NODES: u32 = 1_000;
 
 /// The most items one excerpt holds: the host's cap of a collection.
 pub const MAX_EXCERPT_ITEMS: u32 = crate::limits::MAX_LIST_ITEMS as u32;
-
-/// How many items an excerpt holds when the host asked for none.
-pub const DEFAULT_COUNT: u32 = 50;
 
 /// What the host asks of one collection, named by its key path.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,13 +47,13 @@ pub struct ExcerptAsk {
 }
 
 impl ExcerptAsk {
-    /// The ask of a collection the host has not asked about: the first
-    /// items from the top.
+    /// The ask of a collection the host has not asked about: as many items
+    /// from the top as the node budget holds.
     pub fn default_for(key_path: impl Into<String>) -> Self {
         ExcerptAsk {
             key_path: key_path.into(),
             start: 0,
-            count: DEFAULT_COUNT,
+            count: MAX_EXCERPT_ITEMS,
             selected: None,
             visible: None,
         }
@@ -105,8 +97,6 @@ pub struct CutCollection {
     pub offset: u32,
     /// The items sent.
     pub sent: u32,
-    /// Cut to an excerpt rather than sent whole.
-    pub excerpted: bool,
     /// The nodes of the items sent.
     pub row_nodes: usize,
     /// The first item the excerpt wanted takes more nodes than its budget
@@ -143,9 +133,9 @@ pub struct Cut {
     pub images: Vec<ImageUse>,
 }
 
-/// Cuts every collection of `tree` too long to send whole to the excerpt
-/// `asks` names for it, keeping each excerpt's items within `node_budget`
-/// nodes, and reports what it left.
+/// Cuts every collection of `tree` to the excerpt `asks` names for it,
+/// keeping each excerpt's items within `node_budget` nodes, and reports
+/// what it left.
 pub fn cut<A>(tree: &mut Primitive<A>, asks: &Asks, node_budget: u32) -> Cut {
     let mut walk = Walk {
         asks,
@@ -156,16 +146,6 @@ pub fn cut<A>(tree: &mut Primitive<A>, asks: &Asks, node_budget: u32) -> Cut {
     walk.node(tree, "", None);
     walk.cut.nodes = tree.node_count();
     walk.cut
-}
-
-/// Keeps the first `cap` of `starts`, the sections of a collection by where
-/// they start. A section runs from its start to the next one's, so the
-/// items of the dropped ones join the last section kept. Returns how many
-/// went.
-pub fn merge_sections<T>(starts: &mut Vec<T>, cap: usize) -> usize {
-    let over = starts.len().saturating_sub(cap);
-    starts.truncate(cap);
-    over
 }
 
 /// A view's tree written for the host, with what its cut left.
@@ -237,11 +217,10 @@ struct Walk<'a> {
 }
 
 /// The rows of a list or the cells of a grid with what frames them, so
-/// one cut serves both. Only a list has `sections`.
+/// one cut serves both.
 struct Items<'p, A> {
     rows: &'p mut RowSource<Primitive<A>>,
-    sections: Option<&'p mut Vec<Section>>,
-    total: &'p mut Option<u32>,
+    total: &'p mut u32,
     offset: &'p mut u32,
     /// How many points the whole collection is high, reckoned before the
     /// cut.
@@ -263,7 +242,6 @@ impl Walk<'_> {
                 let points = props.content_points();
                 let items = Items {
                     rows: &mut props.rows,
-                    sections: Some(&mut props.sections),
                     total: &mut props.total,
                     offset: &mut props.offset,
                     points,
@@ -275,7 +253,6 @@ impl Walk<'_> {
                 let points = props.content_points();
                 let items = Items {
                     rows: &mut props.cells,
-                    sections: None,
                     total: &mut props.total,
                     offset: &mut props.offset,
                     points,
@@ -305,37 +282,13 @@ impl Walk<'_> {
     /// Cuts the collection at `key_path` to its excerpt, then walks the
     /// items it keeps, which may hold collections of their own.
     fn collection<A>(&mut self, items: Items<'_, A>, key_path: &str) {
-        let total = u32::try_from(items.rows.len()).unwrap_or(u32::MAX);
-        // A collection short enough to go whole needs the nodes of all its
-        // items, so a source that short builds them all.
-        let all_nodes = (total <= MAX_WHOLE_ITEMS).then(|| {
-            if items.rows.is_source() {
-                *items.rows = std::mem::take(items.rows).into_rows().into();
-            }
-            items
-                .rows
-                .built()
-                .iter()
-                .map(Primitive::node_count)
-                .sum::<usize>()
-        });
-        let whole = all_nodes.is_some_and(|nodes| nodes < MAX_WHOLE_NODES as usize);
+        let total = items.rows.len_u32();
         let rows = std::mem::take(items.rows);
-        let (start, mut kept, row_nodes, starved) = match all_nodes {
-            Some(nodes) if whole => (0, rows.into_rows(), nodes, None),
-            _ => self.excerpt(rows, total, &self.asks.ask(key_path)),
-        };
+        let (start, mut kept, row_nodes, starved) =
+            self.excerpt(rows, total, &self.asks.ask(key_path));
 
-        if let Some(sections) = items.sections {
-            merge_sections(sections, MAX_SECTIONS);
-        }
-        if whole {
-            *items.total = None;
-            *items.offset = 0;
-        } else {
-            *items.total = Some(total);
-            *items.offset = start;
-        }
+        *items.total = total;
+        *items.offset = start;
 
         let index = self.cut.collections.len();
         self.cut.collections.push(CutCollection {
@@ -343,7 +296,6 @@ impl Walk<'_> {
             total,
             offset: start,
             sent: u32::try_from(kept.len()).unwrap_or(u32::MAX),
-            excerpted: !whole,
             row_nodes,
             starved,
             points: items.points.ceil() as u64,
@@ -355,9 +307,9 @@ impl Walk<'_> {
         *items.rows = kept.into();
     }
 
-    /// The excerpt `ask` names of `rows`, a collection of `total` items too
-    /// long to go whole: the index of its first item, its items, their
-    /// nodes, and whether the first item alone was over the budget.
+    /// The excerpt `ask` names of `rows`, a collection of `total` items: the
+    /// index of its first item, its items, their nodes, and whether the
+    /// first item alone was over the budget.
     fn excerpt<A>(
         &mut self,
         rows: RowSource<Primitive<A>>,
@@ -398,66 +350,76 @@ impl Walk<'_> {
         };
 
         // The node budget goes by the nodes of each item, and a source
-        // tells them only by building the item. So the cut asks the
-        // collection once for the most the excerpt can send, `count` items
-        // from `wanted`, and measures what it got.
+        // tells them only by building the item. So the cut builds the
+        // items from `wanted` on, in steps sized by what the budget has
+        // left, and stops at the first one that does not fit.
         //
-        // An excerpt that would run past the end asks for the last `count`
-        // items instead and moves back to end there, by as many items as it
-        // can hold: at most `count`, and only those the node budget takes,
-        // counted from the back. Moving back by `count` alone would leave
-        // the last items out whenever the budget holds fewer.
+        // An excerpt that would run past the end starts `count` items
+        // before it at the earliest (`from`). When its items reach the end
+        // with budget to spare, it grows backwards, to at most `count`
+        // items: moving back by `count` alone would leave the last items
+        // out whenever the budget holds fewer.
         let from = wanted.min(total.saturating_sub(count));
         let to = from.saturating_add(count).min(total);
-        let mut window = rows.into_range(from as usize..to as usize);
-        let start = if wanted > from {
-            let last = self.items_to_the_end(&window, count);
-            let start = wanted.min(total.saturating_sub(last));
-            window.drain(..((start - from) as usize).min(window.len()));
-            start
-        } else {
-            wanted
-        };
-
-        // The excerpt's items, as many as fit the node budget from its
-        // start.
+        let mut window = rows.into_window();
+        let mut first = wanted.min(to);
+        let mut end = first;
         let mut used = 0usize;
-        let mut fit = 0;
-        for row in &window {
-            let cost = row.node_count();
+        while end < to {
+            if window.get(end as usize).is_none() {
+                let step = self.rows_to_build(end - first, used, to - end);
+                window.reach(end as usize..(end + step) as usize);
+            }
+            let cost = match window.get(end as usize) {
+                Some(row) => row.node_count(),
+                None => break,
+            };
             if used + cost > self.node_budget as usize {
                 break;
             }
             used += cost;
-            fit += 1;
+            end += 1;
         }
         // No item is forced into the excerpt: the host would refuse a tree
         // that a row over the budget pushes over its node cap.
-        let starved = match window.first() {
-            Some(first) if fit == 0 => Some(Starved {
-                row_nodes: first.node_count(),
+        let starved = match window.get(first as usize) {
+            Some(row) if end == first && first < to => Some(Starved {
+                row_nodes: row.node_count(),
                 budget: self.node_budget,
             }),
             _ => None,
         };
-        window.truncate(fit);
-        (start, window, used, starved)
+        if wanted > from && end == to {
+            while first > from && end - first < count {
+                if window.get(first as usize - 1).is_none() {
+                    let limit = (first - from).min(count - (end - first));
+                    let step = self.rows_to_build(end - first, used, limit);
+                    window.reach((first - step) as usize..first as usize);
+                }
+                let cost = match window.get(first as usize - 1) {
+                    Some(row) => row.node_count(),
+                    None => break,
+                };
+                if used + cost > self.node_budget as usize {
+                    break;
+                }
+                used += cost;
+                first -= 1;
+            }
+        }
+        let kept = window.into_range(first as usize..end as usize);
+        (first, kept, used, starved)
     }
 
-    /// How many of the last of `rows` one excerpt holds: at most `count`,
-    /// and no more than fit the node budget together.
-    fn items_to_the_end<A>(&self, rows: &[Primitive<A>], count: u32) -> u32 {
-        let mut used = 0usize;
-        let mut fit = 0u32;
-        for row in rows.iter().rev() {
-            let cost = row.node_count();
-            if fit == count || used + cost > self.node_budget as usize {
-                break;
-            }
-            used += cost;
-            fit += 1;
-        }
-        fit
+    /// How many items to build in one step of an excerpt that holds `kept`
+    /// items of `used` nodes: as many as the rest of the budget holds at
+    /// the nodes of an item so far, at least one and at most `limit`. The
+    /// first step builds one, the only way to learn what an item costs.
+    fn rows_to_build(&self, kept: u32, used: usize, limit: u32) -> u32 {
+        let per_item = used.div_ceil(kept.max(1) as usize).max(1);
+        let left = (self.node_budget as usize).saturating_sub(used);
+        let wanted = if kept == 0 { 1 } else { left / per_item };
+        u32::try_from(wanted).unwrap_or(u32::MAX).clamp(1, limit)
     }
 }
 

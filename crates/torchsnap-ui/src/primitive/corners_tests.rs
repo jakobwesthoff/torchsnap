@@ -431,7 +431,7 @@ fn a_spin_a_slide_and_the_leaves_fill_nothing() {
         label: Line::new("Rows").expect("a test's line fits"),
         row_height: 20.0,
         section_height: None,
-        total: None,
+        total: 0,
         offset: 0,
         rows: Default::default(),
         sections: Vec::new(),

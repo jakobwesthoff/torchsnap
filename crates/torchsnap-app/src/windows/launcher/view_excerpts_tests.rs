@@ -40,7 +40,7 @@ fn asks(
 }
 
 #[test]
-fn a_collection_sent_whole_needs_no_excerpt() {
+fn a_collection_whose_excerpt_holds_every_item_needs_no_excerpt() {
     let mut asked = CollectionAsks::default();
     let rows = [collection("rows", 20, 0, 20)];
     assert_eq!(asks(&mut asked, &rows, &showing("rows", 10..18)), []);
@@ -63,6 +63,32 @@ fn items_in_view_near_the_end_of_what_is_held_ask_a_page_around_them() {
     );
     // The same view while the host works on it asks nothing again.
     assert_eq!(asks(&mut asked, &rows, &showing("rows", 45..53)), []);
+}
+
+/// The first excerpt of a list of 7-node rows holds what the node budget
+/// takes, with no ask from the launcher. Scrolling to its end asks the page
+/// around the items in view, as for any other excerpt.
+#[test]
+fn a_first_excerpt_filled_by_the_node_budget_asks_a_page_around_the_items_in_view_near_its_end() {
+    let first_page = torchsnap_gadget_ui::excerpt::MAX_EXCERPT_NODES / 7;
+    let mut asked = CollectionAsks::default();
+    let rows = [collection("rows", 1_000, 0, first_page)];
+    assert_eq!(asks(&mut asked, &rows, &showing("rows", 0..8)), []);
+    let excerpts = asks(
+        &mut asked,
+        &rows,
+        &showing("rows", first_page - 8..first_page),
+    );
+    assert_eq!(
+        excerpts,
+        [ViewExcerpt {
+            key_path: "rows".into(),
+            start: first_page - 16,
+            count: 24,
+            selected: None,
+            visible: first_page - 8..first_page,
+        }]
+    );
 }
 
 #[test]

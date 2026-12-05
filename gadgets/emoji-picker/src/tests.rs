@@ -733,6 +733,49 @@ fn grid_cells(tree: &mut ui::Primitive<PickerMsg>) -> &mut ui::RowSource<ui::Pri
     }
 }
 
+/// Before the host has asked for any window, the first excerpt takes the
+/// cells the node budget holds, and the picker builds those and the one
+/// that overflows the budget.
+#[test]
+fn the_first_excerpt_of_the_picker_fills_the_node_budget() {
+    use std::ops::Range;
+    use std::sync::{Arc, Mutex};
+    use torchsnap_gadget_ui::excerpt::{self, Asks};
+
+    let catalogue = Catalogue::new(parse_emoji_data());
+    let matches = find(&catalogue, "");
+    let picker = PickerView {
+        catalogue: catalogue.into(),
+        matches: matches.into(),
+        selected: None,
+    };
+    let mut tree = picker.view();
+    let cells = grid_cells(&mut tree);
+    let asked: Arc<Mutex<Vec<Range<usize>>>> = Arc::default();
+    let log = Arc::clone(&asked);
+    let inner = std::mem::take(cells);
+    let cell_nodes = inner.clone().into_range(0..1)[0].node_count();
+    *cells = ui::RowSource::new(inner.len(), move |range: Range<usize>| {
+        log.lock()
+            .expect("no test panics holding it")
+            .push(range.clone());
+        inner.clone().into_range(range)
+    });
+
+    let cut = excerpt::cut(&mut tree, &Asks::default(), excerpt::MAX_EXCERPT_NODES);
+    let expected =
+        (excerpt::MAX_EXCERPT_NODES as usize / cell_nodes).min(excerpt::MAX_EXCERPT_ITEMS as usize);
+    let grid = &cut.collections[0];
+    assert_eq!((grid.offset, grid.sent as usize), (0, expected));
+    let built: usize = asked
+        .lock()
+        .expect("no test panics holding it")
+        .iter()
+        .map(ExactSizeIterator::len)
+        .sum();
+    assert_eq!(built, expected + 1);
+}
+
 #[test]
 fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
     use std::ops::Range;
@@ -772,10 +815,13 @@ fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
         ..Asks::default()
     };
     let cut = excerpt::cut(&mut tree, &asks, excerpt::MAX_EXCERPT_NODES);
-    assert_eq!(
-        *asked.lock().expect("no test panics holding it"),
-        vec![900..905]
-    );
+    let built: usize = asked
+        .lock()
+        .expect("no test panics holding it")
+        .iter()
+        .map(ExactSizeIterator::len)
+        .sum();
+    assert_eq!(built, 5, "the cells the excerpt sends, no others");
     let grid = &cut.collections[0];
     assert_eq!((grid.offset, grid.sent), (900, 5));
     let sent: Vec<String> = grid_cells(&mut tree)

@@ -14,7 +14,7 @@ Its view `hx` shows the tree its argument names when it opens:
 | `bidi` | text with bidirectional controls, a zero-width space and a tag character |
 | `dup-keys` | a list of two rows with one key |
 | `nodes:<n>` | `n` nodes: a `div` of `div`s of text |
-| `items:<n>` | a list of `n` rows, sent whole |
+| `items:<n>` | a list of `n` rows with a `total` of `n` |
 | `image:<bytes>` | one image of `bytes` bytes under the key `big` |
 
 The search answers `hx:cycle` and `hx:bidi` with an inline view that holds

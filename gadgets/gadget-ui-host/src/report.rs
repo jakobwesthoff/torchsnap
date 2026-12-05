@@ -36,8 +36,8 @@ pub struct Caps {
     pub(crate) tree_text_bytes: usize,
     pub(crate) items: usize,
     pub(crate) action_payload: usize,
-    /// Sections of one collection. The SDK merges the sections past it
-    /// into the last; the host refuses a collection with more.
+    /// Sections of one collection. The host refuses a collection with
+    /// more; the SDK sends a list's sections as the view gave them.
     pub(crate) sections: usize,
     /// The most points a list or grid is high: its rows and section
     /// headers together, a grid's cells at their largest. GPUI's scroll
@@ -69,8 +69,7 @@ impl Caps {
         markdown_links: 200,
     };
 
-    /// How many sections one collection may have: the SDK merges the
-    /// sections past it into the last, and the host refuses more.
+    /// How many sections one collection may have; the host refuses more.
     pub const fn sections(&self) -> usize {
         self.sections
     }

@@ -284,7 +284,7 @@ fn a_virtual_list_in_a_rounded_div_leaves_its_selected_row_square(cx: &mut TestA
         label: line("Rows"),
         row_height: 44.0,
         section_height: None,
-        total: None,
+        total: 3,
         offset: 0,
         rows: (1..=3).map(|n| row(&format!("row-{n}"))).collect(),
         sections: Vec::new(),

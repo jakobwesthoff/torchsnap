@@ -28,7 +28,7 @@ pub(super) fn render<A: Clone + 'static>(
         },
         // A grid has no sections, so nothing takes header room.
         header_height: 0.0,
-        total: props.total.unwrap_or(props.cells.len() as u32),
+        total: props.total,
         offset: props.offset,
         items: props.cells.built(),
         sections: &[],

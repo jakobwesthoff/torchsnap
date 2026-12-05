@@ -69,7 +69,7 @@ pub(super) fn line_list<A>(key: Key, family: Family, lines: RowSource<String>) -
         label: Line::default(),
         row_height: CODE_LINE_HEIGHT,
         section_height: None,
-        total: None,
+        total: lines.len_u32(),
         offset: 0,
         rows: rows_of(lines, family),
         sections: Vec::new(),

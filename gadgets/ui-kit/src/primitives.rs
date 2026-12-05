@@ -549,9 +549,9 @@ pub struct VirtualListProps<N> {
     /// Needed once the list has sections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_height: Option<f32>,
-    /// The rows of the whole list. A list sent whole leaves it out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total: Option<u32>,
+    /// The rows of the whole list, of which `rows` holds the excerpt from
+    /// `offset`.
+    pub total: u32,
     /// The index of the first of `rows` in the whole list.
     #[serde(default, skip_serializing_if = "is_default")]
     pub offset: u32,
@@ -588,11 +588,11 @@ pub struct VirtualListProps<N> {
 }
 
 impl<N> VirtualListProps<N> {
-    /// How many points the whole list is high: its `total` rows, or the
-    /// rows it holds without one, and a header for every section. The host
-    /// refuses a list higher than its scroll offset reaches.
+    /// How many points the whole list is high: its `total` rows and a
+    /// header for every section. The host refuses a list higher than its
+    /// scroll offset reaches.
     pub fn content_points(&self) -> f64 {
-        let rows = self.total.map_or(self.rows.len() as f64, f64::from);
+        let rows = f64::from(self.total);
         let headers = self.sections.len() as f64 * f64::from(self.section_height.unwrap_or(0.0));
         rows * f64::from(self.row_height) + headers
     }
@@ -652,8 +652,9 @@ pub struct VirtualGridProps<N> {
     pub min_cell_width: f32,
     /// The cell's width over its height.
     pub aspect: f32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub total: Option<u32>,
+    /// The cells of the whole grid, of which `cells` holds the excerpt
+    /// from `offset`.
+    pub total: u32,
     #[serde(default, skip_serializing_if = "is_default")]
     pub offset: u32,
     /// The cells sent. Before the cut, every cell of the grid, built or
@@ -676,10 +677,9 @@ impl<N> VirtualGridProps<N> {
     /// `floor(width / min_cell_width)` columns, at least one, and shares the
     /// width between them, so a cell is narrower than twice the minimum in
     /// a pane of any width: its row is at most `2 * min_cell_width / aspect`
-    /// high, and the grid has at most a row per cell, its `total` or the
-    /// cells it holds.
+    /// high, and the grid has at most a row per cell, its `total`.
     pub fn content_points(&self) -> f64 {
-        let cells = self.total.map_or(self.cells.len() as f64, f64::from);
+        let cells = f64::from(self.total);
         cells * 2.0 * f64::from(self.min_cell_width) / f64::from(self.aspect)
     }
 
@@ -718,19 +718,10 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualGridProp
 }
 
 /// The excerpt of a virtual collection lies inside the whole. Returns the
-/// rows of the whole: `total`, or the rows sent when the collection is sent
-/// whole.
-fn check_excerpt(report: &mut Report, total: Option<u32>, offset: u32, sent: usize) -> u64 {
+/// rows of the whole.
+fn check_excerpt(report: &mut Report, total: u32, offset: u32, sent: usize) -> u64 {
     let end = u64::from(offset) + sent as u64;
-    let total = match total {
-        Some(total) => u64::from(total),
-        None => {
-            if offset != 0 {
-                report.problem("offset", "a collection sent whole starts at 0");
-            }
-            end
-        }
-    };
+    let total = u64::from(total);
     if end > total {
         report.problem(
             "total",

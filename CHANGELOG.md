@@ -219,9 +219,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ui::list(ui::List::new(key, label, rows))`, with `size`, `sections`
   and `active` as fields, and its grid
   `ui::grid(ui::Grid::new(key, label, min_cell_width, aspect, cells))`;
-  the key keeps the scroll offset. A list of at most 300 items under 1 000 nodes
-  goes to the launcher whole; a longer one goes in the excerpt of at most
-  512 items the launcher asks for. `ui::filter_list(items, query)` and,
+  the key keeps the scroll offset. A list goes to the launcher as the
+  excerpt of at most 512 items the launcher asks for. `ui::filter_list(items, query)` and,
   for a list with sections, `ui::filter_items(sections, items, query)`
   filter by the query with the launcher's matcher, `ui::rank(query, rows)`
   ranks rows with it for a gadget that filters itself, and
@@ -640,6 +639,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: every list and grid goes to the launcher as an
+  excerpt, and a tree states the `total` of each, which is now required on
+  `virtual_list` and `virtual_grid` (the kit's `list`, `grid`, `code` and
+  `long_text` set it to the rows given). A collection short enough is one
+  excerpt from offset 0 that holds all its items, so the whole mode and
+  `excerpt::MAX_WHOLE_ITEMS` and `MAX_WHOLE_NODES` are gone. A collection
+  the launcher has not asked about starts with the items from the top
+  that the 1 000-node budget holds, up to 512, instead of 50
+  (`excerpt::DEFAULT_COUNT` is gone). The SDK builds only the rows an
+  excerpt sends and the one that did not fit the budget: a `RowSource`
+  builder is called for a row at a time at first, then for as many rows
+  as the rest of the budget holds, so it has to answer ranges of any
+  length. A list with more than 4 096 sections is no longer cut to them
+  (`excerpt::merge_sections` is gone); the host refuses the tree and names
+  the list's path.
 - A gadget marks the one area Ctrl+D and Ctrl+U scroll from the search
   field. `ui::scroll_area` no longer marks itself, so a view may hold
   several scroll areas, and one nobody marks gets no Ctrl+D or Ctrl+U. The

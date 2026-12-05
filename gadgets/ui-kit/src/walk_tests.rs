@@ -20,7 +20,7 @@ fn every_child_row_and_placeholder_counts() {
     let tree = tree(json!({ "div": { "children": [
         { "actionable": { "key": "a", "label": "a",
             "child": { "text": { "text": "a" } } } },
-        { "virtual_list": { "key": "rows", "row_height": 20.0,
+        { "virtual_list": { "key": "rows", "row_height": 20.0, "total": 2,
             "rows": [{ "text": { "text": "1" } }, { "text": { "text": "2" } }],
             "placeholder": { "text": { "text": "" } } } }
     ] } }));

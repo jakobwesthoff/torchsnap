@@ -108,10 +108,12 @@ fn collection_of(count: usize) -> Tree {
     collection_json(&rows)
 }
 
-/// A list keyed `items`, sent whole, whose rows are the JSON of nodes.
+/// A list keyed `items` that holds all its rows, which are the JSON of
+/// nodes.
 fn collection_json(rows: &[String]) -> Tree {
     format!(
-        r#"{{"virtual_list":{{"key":"items","label":"Items","row_height":20.0,"rows":[{}],"placeholder":{}}}}}"#,
+        r#"{{"virtual_list":{{"key":"items","label":"Items","row_height":20.0,"total":{},"rows":[{}],"placeholder":{}}}}}"#,
+        rows.len(),
         rows.join(","),
         text_node("")
     )

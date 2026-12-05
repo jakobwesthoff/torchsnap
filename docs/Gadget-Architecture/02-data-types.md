@@ -498,16 +498,14 @@ How a collection travels:
 - A view's `view` returns every row of its lists and grids; the caller
   of `view` (the SDK for a WASM gadget, the host for a native one) cuts
   the finished tree with `torchsnap_gadget_ui::excerpt` before it is
-  sent. A list or grid of at most 300 items whose items hold fewer than
-  1 000 nodes goes whole. A longer one is cut to the excerpt the host
-  asked for at its key path, at most 512 items and 1 000 nodes.
-- `total` is the number of items of the whole collection, and `offset` the
-  index of the first item the tree carries. A collection sent whole has
-  no `total` and an `offset` of 0. An excerpt that ends past `total`
-  refuses the tree, and so does one of more than 512 rows or cells.
+  sent. Every list or grid is cut to the excerpt the host asked for at its
+  key path, at most 512 items and 1 000 nodes.
+- `total` is the number of items of the whole collection, always set, and
+  `offset` the index of the first item the tree carries. An excerpt that
+  ends past `total` refuses the tree, and so does one of more than 512
+  rows or cells.
 - `sections` names the sections, each with its `title` and the index
-  (`first`) of its first item in the whole collection; the list always
-  goes whole. Sections start in order, at most one per row, inside the
+  (`first`) of its first item in the whole collection. Sections start in order, at most one per row, inside the
   whole, and a collection with sections needs a `section_height`.
 - `placeholder` is the tree drawn for each item the tree does not carry.
 

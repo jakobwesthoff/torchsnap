@@ -478,7 +478,7 @@ fn hero(name: &str) -> Icon {
 #[test]
 fn open_lists_the_whole_history_newest_first_as_an_excerpt() {
     let rig = rig();
-    // More than the host takes whole, so the list crosses as an excerpt.
+    // More rows than the first excerpt holds.
     for n in 0..400 {
         rig.store_text(
             &format!("e{n:03}"),
@@ -494,8 +494,17 @@ fn open_lists_the_whole_history_newest_first_as_an_excerpt() {
 
     let view = valid(&rig.open(""));
 
-    assert_eq!((list(&view).total, list(&view).offset), (Some(400), 0));
-    assert_eq!(keys(&view).len(), 50, "the host's first excerpt");
+    assert_eq!((list(&view).total, list(&view).offset), (400, 0));
+    // With no ask from the host the first excerpt takes the rows the node
+    // budget holds.
+    let row_nodes = list(&view).rows.built()[0].node_count();
+    let budget = torchsnap_gadget_ui::excerpt::MAX_EXCERPT_NODES as usize;
+    assert_eq!(
+        keys(&view).len(),
+        (budget / row_nodes).min(torchsnap_gadget_ui::excerpt::MAX_EXCERPT_ITEMS as usize),
+        "the first excerpt fills the node budget"
+    );
+    assert!(keys(&view).len() < 400, "and is shorter than the history");
     assert_eq!(keys(&view)[0], "e399");
     assert_eq!(keys(&view)[1], "e398");
     let first = rows(&view).swap_remove(0);
@@ -1773,10 +1782,13 @@ fn the_history_builds_rows_only_for_the_excerpt_the_host_is_sent() {
         ..Asks::default()
     };
     let cut = excerpt::cut(&mut tree, &asks, excerpt::MAX_EXCERPT_NODES);
-    assert_eq!(
-        *asked.lock().expect("no test panics holding it"),
-        vec![900..905]
-    );
+    let built: usize = asked
+        .lock()
+        .expect("no test panics holding it")
+        .iter()
+        .map(ExactSizeIterator::len)
+        .sum();
+    assert_eq!(built, 5, "the rows the excerpt sends, no others");
     let list = &cut.collections[0];
     assert_eq!((list.total, list.offset, list.sent), (100_000, 900, 5));
     let sent: Vec<String> = history_rows(&mut tree)

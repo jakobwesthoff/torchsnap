@@ -862,11 +862,17 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                 })
                 .collect();
             let mut notes = list(List::new("notes", line("Notes"), rows));
-            // As the SDK sends a list the host has not asked about yet: its
-            // first excerpt.
+            // The tree holds only the first 50 rows, so that the scenes can
+            // walk the selection and the wheel onto places it does not
+            // hold. A first excerpt with no ask would hold what the node
+            // budget takes, which is more than a few pages.
             torchsnap_gadget_ui::excerpt::cut(
                 &mut notes,
                 &torchsnap_gadget_ui::excerpt::Asks {
+                    excerpts: vec![torchsnap_gadget_ui::excerpt::ExcerptAsk {
+                        count: 50,
+                        ..torchsnap_gadget_ui::excerpt::ExcerptAsk::default_for("notes")
+                    }],
                     opening: true,
                     ..Default::default()
                 },

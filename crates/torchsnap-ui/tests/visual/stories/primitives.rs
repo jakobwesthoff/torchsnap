@@ -445,7 +445,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
         label: line("History"),
         row_height: 52.0,
         section_height: Some(24.0),
-        total: Some(40),
+        total: 40,
         offset: 0,
         rows: rows.into(),
         sections: vec![
@@ -503,7 +503,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         label: line("Symbols"),
         min_cell_width: 48.0,
         aspect: 1.0,
-        total: Some(14),
+        total: 14,
         offset: 0,
         cells,
         placeholder: placeholder_cell(),

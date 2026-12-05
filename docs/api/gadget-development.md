@@ -1221,18 +1221,20 @@ from one that was empty before, so the view can say "No matches".
 finished tree before it sends it (`torchsnap_gadget_ui::excerpt`), and
 the author does not see the threshold:
 
-- A list or grid of at most 300 items whose items hold fewer than 1 000
-  nodes goes whole.
-- A longer one is cut to the excerpt the launcher asked for at its key
-  path, at most 512 items and 1 000 nodes, and carries the count of all
-  its items as `total` and the index of its first sent item as `offset`.
+- Every list or grid is cut to the excerpt the launcher asked for at its
+  key path, at most 512 items and 1 000 nodes, and carries the count of
+  all its items as `total` and the index of its first sent item as
+  `offset`. A short collection is one excerpt from 0 with all its items.
   The launcher asks for other excerpts as the user scrolls.
+- A `RowSource` builds only the rows the excerpt sends, plus the one that
+  did not fit the node budget.
 - An excerpt centres on the key of a `select` effect, in the collection
   the effect names or else in the first collection in tree order that
   holds it; else it starts at the top after
   a query change; else, as the view opens, it centres on the item the
   host remembered; else it starts where the launcher asked. A collection
-  the launcher has not asked about sends its first 50 items.
+  the launcher has not asked about sends the items from the top that the
+  node budget holds, at most 512: all of a short one.
 - Each excerpt takes up to 1 000 nodes. A tree that still holds more than
   2 000 nodes goes as it is and the host refuses it; the SDK writes a
   warn record with its node count, so show less beside the lists.
@@ -1245,7 +1247,8 @@ the author does not see the threshold:
 - A row the gadget has not sent yet draws as the list's placeholder, a
   pulsing outline of an entry that shows after 150 ms. While the
   selection rests on such a row, its placeholder draws selected.
-- A collection keeps at most 4 096 sections; later ones join the last.
+- A collection has at most 4 096 sections. The SDK leaves them as they
+  are, and the host refuses a tree with more, naming the list's path.
 
 A long list builds its rows from a source instead of a `Vec`, so a call
 of `view` builds only the rows the SDK sends:
@@ -1269,13 +1272,15 @@ a range inside `0..total`, which answers one row per index, in order.
 The closure owns what it reads, usually through an `Arc`, and is `Send`
 and `Sync`. The SDK calls it as follows:
 
-- A source of at most 300 rows is built whole, so the SDK can count its
-  nodes and send it whole.
-- A longer one is asked once per `view` call for the most the excerpt
-  can send: `count` rows from where the excerpt starts, or the last
-  `count` rows when the excerpt would run past the end. The SDK counts
-  the nodes of those rows, keeps what the 1 000-node budget takes and
-  drops the rest.
+- The excerpt's rows are built a few at a time, from where it starts: one
+  row first, as its nodes are known only once it is built, then as many
+  as the rest of the 1 000-node budget holds at that row's size, and so
+  on until a row does not fit or the excerpt has `count` rows. A call of
+  `view` builds the rows sent and at most one more, the first that did
+  not fit. Keep `build` cheap per row and able to answer a range of any
+  length, down to one row.
+- When the excerpt would run past the end, the SDK builds the last rows
+  from the back, up to `count`, and keeps what the budget takes.
 - To centre on the key of a `select` effect, or on the remembered item
   as the view opens, the SDK builds rows 256 at a time from the top
   until it finds the key, and keeps none of them.
@@ -2418,11 +2423,10 @@ its time limit of 60 s" or "grew past its memory limit of 256 MiB".
 - **Views.** A gadget has at most 8 sessions open at once. One tree holds
   at most 2 000 nodes and 512 KiB of text, 24 levels, 256 children per
   container and 4 KiB per action command; a key is 1 to 128 bytes and a
-  line of text 256 graphemes. A list or grid goes whole up to 300 items
-  under 1 000 nodes (`MAX_WHOLE_ITEMS`, `MAX_WHOLE_NODES`), and beyond that in an
+  line of text 256 graphemes. A list or grid goes as an
   excerpt of at most 512 items (`MAX_EXCERPT_ITEMS`, `MAX_LIST_ITEMS`) within
-  1 000 nodes (`MAX_EXCERPT_NODES`). A collection keeps at most 4 096
-  sections, and the later ones join the last. A block of text (a `text`,
+  1 000 nodes (`MAX_EXCERPT_NODES`). A collection has at most 4 096
+  sections, and the host refuses a tree with more. A block of text (a `text`,
   a `markdown` source) holds at most 128 000 characters, and one tree
   opens at most 200 markdown links. An inline view is at most 140 points
   tall, and its card cuts the end of what does not fit.

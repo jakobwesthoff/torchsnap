@@ -12,6 +12,8 @@ Amends [39. Cross threads through a main-thread queue, reach core through one po
 
 Amends [43. Rasterise untrusted SVG with host-owned options](0043-rasterise-untrusted-svg-with-host-owned-options.md)
 
+Amended by [62. Send every list and grid as an excerpt that always names its total and build only the rows sent](0062-send-every-list-and-grid-as-an-excerpt-that-always-names-its-total-and-build-only-the-rows-sent.md)
+
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context

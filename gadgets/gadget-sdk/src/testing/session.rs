@@ -15,7 +15,7 @@ use std::marker::PhantomData;
 use std::time::Duration;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::excerpt::DEFAULT_COUNT;
+use torchsnap_gadget_ui::excerpt::MAX_EXCERPT_ITEMS;
 use torchsnap_gadget_ui::ui::{Primitive, primitives::DivProps};
 use torchsnap_gadget_ui::{Cmd, Effect, OpenRequest, Standing, Sub, Surface, View};
 use torchsnap_gadget_ui_host::index::{IndexedCollection, index};
@@ -93,7 +93,8 @@ pub struct TestSession<V: View> {
     opened: Vec<Effect>,
     /// The first item and the number of items the host asks of a list or
     /// grid, by its key path; one without an entry gets the first
-    /// [`DEFAULT_COUNT`].
+    /// [`MAX_EXCERPT_ITEMS`], of which the cut keeps what the node budget
+    /// holds.
     excerpts: BTreeMap<String, (u32, u32)>,
     /// Where the host's selection rests.
     selected: Option<wit::Selection>,
@@ -474,7 +475,7 @@ where
                     .excerpts
                     .get(&collection.key_path)
                     .copied()
-                    .unwrap_or((0, DEFAULT_COUNT));
+                    .unwrap_or((0, MAX_EXCERPT_ITEMS));
                 wit::CollectionState {
                     key_path: collection.key_path.clone(),
                     start,
