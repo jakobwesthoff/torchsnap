@@ -85,8 +85,8 @@ def populate_source_tree(root, skip=()):
             paths = [root / source.replace("*", "x").rsplit("/", 1)[0] / n for n in names]
         else:
             path = root / source
-            # A licence file such as `LICENSE` has no suffix either.
-            is_file = "." in path.name or path.name == "LICENSE"
+            # Licence files such as `LICENSE` have no suffix either.
+            is_file = "." in path.name or path.name in ("LICENSE", "THIRD-PARTY-NOTICES")
             paths = [path if is_file else path / "sample.webp"]
         for path in paths:
             path.parent.mkdir(parents=True, exist_ok=True)

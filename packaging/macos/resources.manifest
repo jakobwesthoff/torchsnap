@@ -30,3 +30,8 @@ crates/torchsnap-ui/assets/fonts/LICENSE.txt licenses/Inter-OFL.txt
 # The Heroicons embedded in the binary (crates/torchsnap-ui/assets/heroicons)
 # are MIT-licensed, which asks for the notice to travel with them.
 crates/torchsnap-ui/assets/heroicons/LICENSE licenses/Heroicons-MIT.txt
+
+# The notices for code and data compiled into the binary that is not
+# covered by a licence file above (Apache-2.0 and MIT ask for them to
+# travel with copies).
+THIRD-PARTY-NOTICES THIRD-PARTY-NOTICES

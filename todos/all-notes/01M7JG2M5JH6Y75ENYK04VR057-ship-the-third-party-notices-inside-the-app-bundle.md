@@ -1,6 +1,7 @@
 ---
 title: "Ship the third-party notices inside the app bundle"
 kind: bug
+status: needs-discussion
 component: project
 impact: high
 horizon: next
@@ -9,17 +10,18 @@ tags: [gpui-rewrite, dependencies]
 ---
 # Ship the third-party notices inside the app bundle
 
-Found on 2026-11-16 by the rw-settingsfix package while adding Heroicons to the notices: `THIRD-PARTY-NOTICES` (repository root) is not copied into the GPUI bundle. `packaging/macos/resources.manifest` ships only two licence texts, `licenses/Inter-OFL.txt` and (since 1628bf19) `licenses/Heroicons-MIT.txt`. The notices for code and data compiled into the binary therefore travel only with the source: the text field derived from Zed's `crates/gpui/examples/input.rs` (Apache-2.0, which asks for the licence and a notice of changes with redistributions) and the emojibase-data 18.0.0 files in `gadgets/emoji-picker/src/emojibase/` (MIT, which asks for the copyright and permission notice in copies). Read in the manifest and the notices file by the lead the same day.
+Found on 2026-11-16 by the rw-settingsfix package. The bundle ships `THIRD-PARTY-NOTICES` since rw-polish (the file and the two licence texts `licenses/Inter-OFL.txt` and `licenses/Heroicons-MIT.txt`), which covers the notices for code and data the repository carries itself: the text field derived from Zed's `crates/gpui/examples/input.rs` (Apache-2.0) and the emojibase-data files (MIT). What remains is the licence texts of the Rust crates linked into the binary.
 
 ## Problem
 
-A binary distribution (the DMG) without these notices does not meet the Apache-2.0 and MIT conditions. Beyond the entries in `THIRD-PARTY-NOTICES`, the Rust crates linked into the binary (several hundred, mostly MIT or Apache-2.0) carry the same condition; the repository has no tool that collects their licence texts (`rg -i 'cargo-about'` finds nothing). Whether the Tauri build shipped them is not known.
+The Rust crates in the normal dependency tree of `torchsnap-app` (`cargo metadata --locked --filter-platform aarch64-apple-darwin`, normal edges only, read on 2026-11-17) are 569 external crates besides the four workspace crates. Almost all are dual or multi-licensed with MIT, Apache-2.0 or both as an option: 224 `MIT OR Apache-2.0`, 105 `MIT`, 41 `Apache-2.0 OR MIT`, 29 `Apache-2.0 WITH LLVM-exception`, 27 `MIT/Apache-2.0`, 19 `Apache-2.0`, 18 `Unicode-3.0`, 12 `BSD-3-Clause`, 6 `MPL-2.0`, 5 `BSD-2-Clause`, 4 `ISC`, and a tail of Zlib, Unlicense, CC0, 0BSD and combined expressions (about 40 distinct strings in all). None is GPL, LGPL or AGPL. MIT, BSD, Apache-2.0 and the like ask for their copyright and permission text to travel with binary copies, and the repository has no tool that collects those texts (`rg -i 'cargo-about'` finds nothing). Whether the Tauri build shipped them is not known.
 
 ## Suggested fix
 
-1. Copy `THIRD-PARTY-NOTICES` into `Contents/Resources` through the manifest and list it in `required-resources.txt` (and the platform's pinned `REQUIRED_RESOURCES`), with the python packaging test pinning the line, like the Heroicons fix.
-2. Generate the Rust dependency notices at bundle time (for example `cargo about` with an allow-list matching the project's licence rule in `CLAUDE.md`), ship them as one file, and fail the bundle when a crate's licence is not on the list. Licence check of the tool itself first.
-3. Consider an "Acknowledgements" entry in Settings, General that opens the shipped file.
+Needs Jakob's decision on a new tool (the licence check of the tool itself comes first):
+
+1. Generate the Rust dependency notices at bundle time (for example `cargo about` with an allow-list matching the project's licence rule in `CLAUDE.md`), ship them as one file next to `THIRD-PARTY-NOTICES` through the manifest and `required-resources.txt`, and fail the bundle when a crate's licence is not on the list. The facts above show an allow-list of permissive licences is satisfiable today.
+2. Consider an "Acknowledgements" entry in Settings, General that opens the shipped files.
 
 ## Relations
 

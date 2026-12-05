@@ -259,5 +259,13 @@ class HeroiconsLicenseTest(unittest.TestCase):
         self.assertIn(indented, notices)
 
 
+class ThirdPartyNoticesTest(unittest.TestCase):
+    def test_the_bundle_ships_the_notices_file(self):
+        manifest = text("packaging/macos/resources.manifest")
+        self.assertRegex(manifest, r"(?m)^THIRD-PARTY-NOTICES\s+THIRD-PARTY-NOTICES$")
+        required = text("packaging/macos/required-resources.txt").split()
+        self.assertIn("THIRD-PARTY-NOTICES", required)
+
+
 if __name__ == "__main__":
     unittest.main()

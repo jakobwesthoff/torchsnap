@@ -132,6 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only the last crash is kept, and the file never leaves the Mac. With
   the console on, its next window shows a note with the time of the crash
   and the path of the file.
+- The app bundle carries `THIRD-PARTY-NOTICES` in `Contents/Resources`,
+  with the notices for the text field, the emoji data and the other
+  code and data the app ships.
 
 ### Changed
 
