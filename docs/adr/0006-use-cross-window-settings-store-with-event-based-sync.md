@@ -6,6 +6,8 @@ Date: 2026-03-24
 
 Accepted
 
+Amended by [73. Build the UI in GPUI and split the host into four crates without Tauri](0073-build-the-ui-in-gpui-and-split-the-host-into-four-crates-without-tauri.md)
+
 ## Context
 
 Settings changed in the settings window (e.g. global shortcut) must
