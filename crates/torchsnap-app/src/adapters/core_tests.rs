@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::{Map, Value, json};
+use torchsnap_core::settings::WriteTag;
 
 use super::*;
 
@@ -65,11 +66,14 @@ fn what_the_settings_port_writes_keeps_the_0_16_format() {
     std::fs::write(&path, PROFILE_0_16).expect("write");
     let port = CoreSettings::new(open_settings(dir.path()).expect("opens"));
 
-    port.write(vec![
-        ("mascotMode".to_owned(), json!("off")),
-        ("devConsole.enabled".to_owned(), json!(true)),
-        ("updates.lastCheck".to_owned(), Value::Null),
-    ])
+    port.write(
+        vec![
+            ("mascotMode".to_owned(), json!("off")),
+            ("devConsole.enabled".to_owned(), json!(true)),
+            ("updates.lastCheck".to_owned(), Value::Null),
+        ],
+        WriteTag::mint(),
+    )
     .expect("saves");
 
     let mut expected: Map<String, Value> = serde_json::from_str(PROFILE_0_16).expect("JSON");

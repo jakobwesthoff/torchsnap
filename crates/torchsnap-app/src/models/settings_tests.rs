@@ -192,6 +192,152 @@ fn a_foreign_change_while_our_write_is_pending_is_applied_after_it(cx: &mut Test
     assert_eq!(rig.changed(), ["enabled.calculator", "enabled.calculator"]);
 }
 
+/// Writes `ours` to "k" while another writer stores `foreign` between the
+/// write's set and its announcement, so the announcement of our write
+/// carries `foreign`. `through_quit` writes on the quit path instead of
+/// the drain.
+fn write_while_another_writer_stores(
+    rig: &Rig,
+    fake: &Arc<FakeSettings>,
+    ours: &'static str,
+    foreign: &'static str,
+    through_quit: bool,
+    cx: &mut TestAppContext,
+) {
+    fake.between_set_and_announce_of_next_write(move |fake| {
+        fake.foreign_change("k", json!(foreign));
+    });
+    rig.set_raw("k", json!(ours), cx);
+    if through_quit {
+        rig.model
+            .update(cx, |model, _| model.flush_blocking())
+            .expect("saves");
+        cx.run_until_parked();
+    } else {
+        settle(cx);
+    }
+}
+
+/// Two writes of ours each announce the value another writer stored
+/// between their set and their announcement. Neither announcement carries
+/// the value we wrote, yet both belong to our writes and end their wait.
+#[gpui::test]
+fn announcements_of_drains_that_carry_a_foreign_value_end_their_wait(cx: &mut TestAppContext) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    write_while_another_writer_stores(&rig, &fake, "b", "a", false, cx);
+    write_while_another_writer_stores(&rig, &fake, "c", "x", false, cx);
+    assert!(pending_is_empty(&rig, cx), "both writes were announced");
+}
+
+#[gpui::test]
+fn announcements_of_the_quit_write_that_carry_a_foreign_value_end_their_wait(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    write_while_another_writer_stores(&rig, &fake, "b", "a", true, cx);
+    write_while_another_writer_stores(&rig, &fake, "c", "x", true, cx);
+    assert!(pending_is_empty(&rig, cx), "both writes were announced");
+}
+
+/// The value of our first write, stored by someone else later, is a change
+/// from elsewhere and shows.
+#[gpui::test]
+fn a_foreign_change_to_the_value_of_an_earlier_write_of_ours_is_applied(cx: &mut TestAppContext) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    write_while_another_writer_stores(&rig, &fake, "b", "a", false, cx);
+    write_while_another_writer_stores(&rig, &fake, "c", "x", false, cx);
+    assert_eq!(rig.raw("k", cx), Some(json!("x")), "the store holds x");
+
+    fake.foreign_change("k", json!("b"));
+    cx.run_until_parked();
+
+    assert_eq!(rig.raw("k", cx), Some(json!("b")));
+}
+
+#[gpui::test]
+fn a_foreign_change_to_the_value_of_an_earlier_quit_write_of_ours_is_applied(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    write_while_another_writer_stores(&rig, &fake, "b", "a", true, cx);
+    write_while_another_writer_stores(&rig, &fake, "c", "x", true, cx);
+    assert_eq!(rig.raw("k", cx), Some(json!("x")), "the store holds x");
+
+    fake.foreign_change("k", json!("b"));
+    cx.run_until_parked();
+
+    assert_eq!(rig.raw("k", cx), Some(json!("b")));
+}
+
+/// A tag of another component's write, such as the update machine's, names
+/// nothing the model awaits, even while it awaits tags of its own.
+#[gpui::test]
+fn an_announcement_under_a_tag_the_model_never_issued_is_a_change_from_elsewhere(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeSettings::new([]);
+    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    rig.model.update(cx, |model, cx| {
+        model.set_raw("k", json!(1), cx);
+        model.flush(cx);
+    });
+
+    fake.echo_of(WriteTag::mint(), "k", json!(5));
+    cx.run_until_parked();
+
+    assert_eq!(rig.raw("k", cx), Some(json!(5)));
+    assert!(
+        !pending_is_empty(&rig, cx),
+        "our own write is still awaited"
+    );
+    crate::bridge::call::run_deferred_jobs();
+    cx.run_until_parked();
+    assert!(pending_is_empty(&rig, cx));
+}
+
+/// Another writer stores a value without announcing it between our set
+/// and our announcement. Our announcement is the only news of it, and it
+/// is the newest echo, so the mirror ends on the store's value.
+#[gpui::test]
+fn the_newest_echo_brings_a_silent_foreign_value_into_the_mirror(cx: &mut TestAppContext) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    fake.between_set_and_announce_of_next_write(|fake| fake.set_silently("k", json!("x")));
+
+    rig.set_raw("k", json!("b"), cx);
+    settle(cx);
+
+    assert_eq!(fake.stored("k"), Some(json!("x")));
+    assert_eq!(rig.raw("k", cx), Some(json!("x")));
+    assert!(pending_is_empty(&rig, cx));
+}
+
+/// The wait for our write's announcement ends with that announcement, not
+/// with another writer's change to the same value.
+#[gpui::test]
+fn a_foreign_change_to_the_value_we_wrote_does_not_end_the_wait_for_our_echo(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeSettings::new([]);
+    let rig = rig(&fake, cx);
+    let tag = rig.model.update(cx, |model, cx| {
+        model.set_raw("k", json!("b"), cx);
+        model.take_queue().1
+    });
+
+    fake.foreign_change("k", json!("b"));
+    cx.run_until_parked();
+    assert!(!pending_is_empty(&rig, cx), "our own echo is still to come");
+
+    fake.echo_of(tag, "k", json!("b"));
+    cx.run_until_parked();
+    assert!(pending_is_empty(&rig, cx));
+}
+
 #[gpui::test]
 fn a_foreign_change_after_a_lagged_echo_is_applied(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
@@ -222,9 +368,10 @@ fn a_foreign_change_after_a_failed_drain_is_applied(cx: &mut TestAppContext) {
         model.set_raw("k", json!(1), cx);
         // The drain's pool job panicked: nothing was written and no
         // echo will come.
-        let batch = model.take_queue();
+        let (batch, tag) = model.take_queue();
         model.drain_finished(
             batch,
+            tag,
             Err(crate::bridge::main_thread::BridgeError::TaskFailed),
             cx,
         );
@@ -260,7 +407,7 @@ fn a_foreign_change_between_take_queue_and_our_write_does_not_stick(cx: &mut Tes
 }
 
 #[gpui::test]
-fn an_older_echo_is_swallowed_and_a_duplicate_value_matches_the_oldest(cx: &mut TestAppContext) {
+fn the_echoes_of_older_writes_are_dropped_by_tag_with_repeated_values(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
     // Three writes land before the pump reads the first echo: A, B, A.
@@ -1321,22 +1468,24 @@ fn a_second_quit_after_a_failed_one_still_saves(cx: &mut TestAppContext) {
 fn a_lost_drain_keeps_the_echo_of_an_earlier_write_apart(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    rig.model.update(cx, |model, cx| {
+    let written_under = rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!("v1"), cx);
-        let _written = model.take_queue();
+        let (_written, written_under) = model.take_queue();
         // The earlier drain's job wrote v1, so the store holds it when
         // the next drain is handed out.
         fake.set_silently("k", json!("v1"));
         model.set_raw("k", json!("v2"), cx);
-        let lost = model.take_queue();
+        let (lost, tag) = model.take_queue();
         model.drain_finished(
             lost,
+            tag,
             Err(crate::bridge::main_thread::BridgeError::TaskFailed),
             cx,
         );
+        written_under
     });
     // The echo of the earlier write arrives after the lost drain.
-    fake.foreign_change("k", json!("v1"));
+    fake.echo_of(written_under, "k", json!("v1"));
     cx.run_until_parked();
 
     assert_eq!(rig.raw("k", cx), Some(json!("v2")), "our newer value stays");
@@ -1350,7 +1499,7 @@ fn a_lost_drain_keeps_the_echo_of_an_earlier_write_apart(cx: &mut TestAppContext
 fn a_value_from_elsewhere_during_a_lost_drain_is_not_sent_as_ours(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    let lost = rig.model.update(cx, |model, cx| {
+    let (lost, tag) = rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!(1), cx);
         model.take_queue()
     });
@@ -1361,6 +1510,7 @@ fn a_value_from_elsewhere_during_a_lost_drain_is_not_sent_as_ours(cx: &mut TestA
     rig.model.update(cx, |model, cx| {
         model.drain_finished(
             lost,
+            tag,
             Err(crate::bridge::main_thread::BridgeError::TaskFailed),
             cx,
         );
@@ -1481,10 +1631,11 @@ fn the_restart_after_a_lost_drain_carries_its_values(cx: &mut TestAppContext) {
     let rig = rig_on(&fake, BlockingPool::Failing, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("a", json!(1), cx);
-        let batch = model.take_queue();
+        let (batch, tag) = model.take_queue();
         model.set_raw("b", json!(2), cx);
         model.drain_finished(
             batch,
+            tag,
             Err(crate::bridge::main_thread::BridgeError::TaskFailed),
             cx,
         );
@@ -1719,9 +1870,10 @@ fn a_quit_writes_again_the_value_of_a_job_that_died_after_the_store_got_it(
 fn lose_drain_directly(rig: &Rig, key: &str, value: Value, cx: &mut TestAppContext) {
     rig.model.update(cx, |model, cx| {
         model.set_raw(key, value, cx);
-        let batch = model.take_queue();
+        let (batch, tag) = model.take_queue();
         model.drain_finished(
             batch,
+            tag,
             Err(crate::bridge::main_thread::BridgeError::TaskFailed),
             cx,
         );

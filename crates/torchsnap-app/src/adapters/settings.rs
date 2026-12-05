@@ -10,7 +10,7 @@ use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_core::error::SharedError;
-use torchsnap_core::settings::{SettingChange, SettingsStore};
+use torchsnap_core::settings::{SettingChange, SettingsStore, WriteTag};
 
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;
@@ -39,7 +39,7 @@ impl SettingsPort for CoreSettings {
         self.store.entries()
     }
 
-    fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError> {
+    fn write(&self, changes: Vec<(String, Value)>, tag: WriteTag) -> Result<(), PortError> {
         // A writer that panicked left nothing half-done that the next
         // write depends on: each write sets its keys again from scratch.
         let _writing = self
@@ -55,7 +55,7 @@ impl SettingsPort for CoreSettings {
         }
         let saved = self.store.save();
         for (key, _) in &changes {
-            self.store.notify(key);
+            self.store.notify_as(key, tag);
         }
         saved.map_err(|error| {
             PortError::caused_by("Could not save the settings", SharedError::new(error))

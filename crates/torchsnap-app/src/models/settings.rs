@@ -16,16 +16,18 @@
 //!   any window closes. Quit writes on the main thread through
 //!   `flush_blocking`. At most one drain runs; it writes all queued keys
 //!   with one save.
-//! - Each value handed to a drain is remembered per key until its echo
-//!   arrives. The store announces every written key with the value it
-//!   holds then, and those announcements come back through the pump. An
-//!   announcement that equals a remembered value is our echo: it and every
-//!   older remembered value of the key are forgotten. The echo of a value
-//!   that a newer write of ours has replaced is dropped. The echo of the
-//!   newest value is applied like any change, since it is the store's
-//!   current value and the mirror must end there even when another writer
-//!   announced a different value in between. An announcement equal to no
-//!   remembered value is a change from elsewhere.
+//! - Each drain and the quit write carry a `WriteTag`, and the model
+//!   remembers per key the tags whose announcement has not arrived. The
+//!   store announces every written key under the tag of the write, with
+//!   the value it holds then, and those announcements come back through
+//!   the pump. An announcement under a remembered tag is our echo: it and
+//!   every older remembered tag of the key are forgotten. The echo of a
+//!   write that a newer write of ours has replaced is dropped. The echo of
+//!   the newest write is applied like any change, since it carries the
+//!   store's current value and the mirror must end there even when
+//!   another writer stored a different value in between. An announcement
+//!   under no remembered tag is a change from elsewhere, whatever its
+//!   value.
 //! - A failed save stays visible as state (`save_failure`) until a write
 //!   of this model succeeds, so a window opened later still shows it. The
 //!   store keeps the values in memory and every save writes the whole file,
@@ -49,8 +51,7 @@
 //!   hand-out and its job's write, or between the quit's read of the store
 //!   and its write.
 //! - A lag of the subscription (`Broadcast::Lagged`) reloads every entry
-//!   and forgets all remembered values: a lost echo must not make a later
-//!   change from elsewhere look like ours.
+//!   and forgets all remembered tags.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -59,8 +60,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
-use torchsnap_core::settings::SettingChange;
 use torchsnap_core::settings::keys::{self, SettingKey};
+use torchsnap_core::settings::{SettingChange, WriteTag};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump::{self, Broadcast};
@@ -140,10 +141,6 @@ struct Sent {
 }
 
 impl Sent {
-    fn as_pair(&self) -> (&String, &Value) {
-        (&self.key, &self.value)
-    }
-
     fn into_pair(self) -> (String, Value) {
         (self.key, self.value)
     }
@@ -198,9 +195,9 @@ pub struct SettingsModel {
     /// Changes waiting for the next drain, latest value per key, in the
     /// order their keys were first queued.
     queue: Vec<(String, Value)>,
-    /// Per key: the values of our writes whose echo has not arrived,
-    /// oldest first. A removed key is written as `Value::Null`.
-    pending: HashMap<String, VecDeque<Value>>,
+    /// Per key: the tags of our writes whose echo has not arrived, oldest
+    /// first.
+    pending: HashMap<String, VecDeque<WriteTag>>,
     pool: BlockingPool,
     quiet_timer: Option<Task<()>>,
     drain: Option<Task<()>>,
@@ -208,6 +205,8 @@ pub struct SettingsModel {
     /// the drain's job has written it already: a job that may not have
     /// started leaves it to quit.
     in_flight: Vec<Sent>,
+    /// The tag the running drain writes under.
+    in_flight_tag: Option<WriteTag>,
     /// Orders the drain jobs against the quit write and tells quit what
     /// the running drain's job did. A job holds the lock while it writes.
     write_state: Arc<Mutex<WriteState>>,
@@ -272,6 +271,7 @@ impl SettingsModel {
             quiet_timer: None,
             drain: None,
             in_flight: Vec::new(),
+            in_flight_tag: None,
             write_state: Arc::new(Mutex::new(WriteState {
                 order: 0,
                 job_drain: 0,
@@ -401,6 +401,7 @@ impl SettingsModel {
             JobOutcome::NotRun
         };
         let in_flight = std::mem::take(&mut self.in_flight);
+        let in_flight_tag = self.in_flight_tag.take();
         // Only values that may be older than a write from elsewhere are
         // compared with the store, so it is read when there are any.
         let store = (outcome == JobOutcome::Writing
@@ -411,7 +412,7 @@ impl SettingsModel {
         let mut batch: Vec<(String, Value)> = match outcome {
             // Written again below, so its echoes are awaited again.
             JobOutcome::NotRun => {
-                self.forget_awaited(in_flight.iter().map(Sent::as_pair));
+                self.forget_awaited(in_flight_tag, &in_flight);
                 // The job never wrote, so a value the user set last wins
                 // over what is stored, like the queue below. A value carried
                 // from a lost drain may be older than a write from elsewhere.
@@ -431,7 +432,7 @@ impl SettingsModel {
             // memory when it died in the save, so the store is saved.
             JobOutcome::Writing => {
                 save_anyway = true;
-                self.forget_awaited(in_flight.iter().map(Sent::as_pair));
+                self.forget_awaited(in_flight_tag, &in_flight);
                 let store = store.as_ref().expect("read for a dead job");
                 in_flight
                     .into_iter()
@@ -464,9 +465,10 @@ impl SettingsModel {
         if batch.is_empty() && self.save_failure.is_none() && !save_anyway {
             return Ok(());
         }
-        self.await_echoes(batch.iter().map(|(key, value)| (key, value)));
+        let tag = WriteTag::mint();
+        self.await_echoes(tag, batch.iter().map(|(key, _)| key));
         state.order += 1;
-        let result = self.port.write(batch);
+        let result = self.port.write(batch, tag);
         drop(state);
         self.save_failure = result.as_ref().err().cloned();
         // No window draws after the quit write, so its failure is not
@@ -525,13 +527,14 @@ impl SettingsModel {
             // The running drain starts the next one when it ends.
             return;
         }
-        let batch = self.take_queue();
+        let (batch, tag) = self.take_queue();
         if batch.is_empty() && !save_anyway {
             return;
         }
         let port = self.port.clone();
         let sent = batch.clone();
         self.in_flight = batch.clone();
+        self.in_flight_tag = Some(tag);
         let batch: Vec<(String, Value)> = batch.into_iter().map(Sent::into_pair).collect();
         self.drain_count += 1;
         let drain_id = self.drain_count;
@@ -546,7 +549,7 @@ impl SettingsModel {
             // panicked, since quit waits for the lock otherwise.
             state.job_drain = drain_id;
             state.job = JobOutcome::Writing;
-            let result = port.write(batch);
+            let result = port.write(batch, tag);
             // Recorded before the lock is released, so quit sees the
             // outcome together with the store the write left.
             state.job = if result.is_ok() {
@@ -559,18 +562,18 @@ impl SettingsModel {
         self.drain = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
             torchsnap_ui::released::ignore_released(
-                this.update(cx, |this, cx| this.drain_finished(sent, result, cx)),
+                this.update(cx, |this, cx| this.drain_finished(sent, tag, result, cx)),
             );
         }));
     }
 
-    /// Hands the unsent values and the queue to a drain: each value now
-    /// waits for its echo. A queued value replaces an unsent one of the
-    /// same key and takes the store's current value as its baseline. An
+    /// Hands the unsent values and the queue to a drain under a new tag:
+    /// each key now waits for the announcements of that tag. A queued
+    /// value replaces an unsent one of the same key and takes the store's current value as its baseline. An
     /// unsent value is handed out again with the baseline of the drain that
     /// lost it, unless the store changed since: then someone else wrote it,
     /// and the value is dropped.
-    fn take_queue(&mut self) -> Vec<Sent> {
+    fn take_queue(&mut self) -> (Vec<Sent>, WriteTag) {
         let unsent = std::mem::take(&mut self.unsent);
         let queued = std::mem::take(&mut self.queue);
         let store = (!unsent.is_empty() || !queued.is_empty()).then(|| self.stored_values());
@@ -601,8 +604,9 @@ impl SettingsModel {
                 }),
             }
         }
-        self.await_echoes(batch.iter().map(Sent::as_pair));
-        batch
+        let tag = WriteTag::mint();
+        self.await_echoes(tag, batch.iter().map(|sent| &sent.key));
+        (batch, tag)
     }
 
     /// What the store holds, by key; an absent key is not in the map.
@@ -618,28 +622,26 @@ impl SettingsModel {
         *current == sent.before || *current == sent.value
     }
 
-    /// Remembers each value of `batch` until its echo arrives.
-    fn await_echoes<'a>(&mut self, batch: impl IntoIterator<Item = (&'a String, &'a Value)>) {
-        for (key, value) in batch {
-            self.pending
-                .entry(key.clone())
-                .or_default()
-                .push_back(value.clone());
+    /// Remembers that the announcements of the write `tag` are still to
+    /// come for each of `keys`.
+    fn await_echoes<'a>(&mut self, tag: WriteTag, keys: impl IntoIterator<Item = &'a String>) {
+        for key in keys {
+            self.pending.entry(key.clone()).or_default().push_back(tag);
         }
     }
 
-    /// Stops awaiting the echoes of `batch`, one value per key: the
-    /// echoes of earlier writes of the same key stay awaited.
-    fn forget_awaited<'a>(&mut self, batch: impl IntoIterator<Item = (&'a String, &'a Value)>) {
-        for (key, value) in batch {
-            let Some(awaited) = self.pending.get_mut(key) else {
+    /// Stops awaiting the announcements of the write `tag` for the keys of
+    /// `batch`. The announcements of other writes of the same keys stay
+    /// awaited.
+    fn forget_awaited(&mut self, tag: Option<WriteTag>, batch: &[Sent]) {
+        let Some(tag) = tag else { return };
+        for sent in batch {
+            let Some(awaited) = self.pending.get_mut(&sent.key) else {
                 continue;
             };
-            if let Some(position) = awaited.iter().rposition(|awaited| awaited == value) {
-                awaited.remove(position);
-            }
+            awaited.retain(|awaiting| *awaiting != tag);
             if awaited.is_empty() {
-                self.pending.remove(key);
+                self.pending.remove(&sent.key);
             }
         }
     }
@@ -647,19 +649,21 @@ impl SettingsModel {
     fn drain_finished(
         &mut self,
         batch: Vec<Sent>,
+        tag: WriteTag,
         result: Result<Result<(), PortError>, crate::bridge::main_thread::BridgeError>,
         cx: &mut Context<Self>,
     ) {
         let keys: Vec<String> = batch.iter().map(|sent| sent.key.clone()).collect();
         self.drain = None;
         self.in_flight.clear();
+        self.in_flight_tag = None;
         let mut lost = false;
         let failure = match result {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(error),
             Err(error) => {
                 // The job may never have reached the store's announcements.
-                self.forget_awaited(batch.iter().map(Sent::as_pair));
+                self.forget_awaited(Some(tag), &batch);
                 lost = true;
                 Some(PortError::caused_by("Could not save the settings", error))
             }
@@ -758,8 +762,9 @@ impl SettingsModel {
 
     fn apply_change(&mut self, change: SettingChange, cx: &mut Context<Self>) {
         let mut echo = false;
-        if let Some(awaited) = self.pending.get_mut(&change.key)
-            && let Some(position) = awaited.iter().position(|value| *value == change.value)
+        if let Some(tag) = change.writer
+            && let Some(awaited) = self.pending.get_mut(&change.key)
+            && let Some(position) = awaited.iter().position(|awaiting| *awaiting == tag)
         {
             echo = true;
             let newest = position + 1 == awaited.len();

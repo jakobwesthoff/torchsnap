@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::store::{SettingChange, SettingsStore, SettingsStoreError};
+use crate::store::{SettingChange, SettingsStore, SettingsStoreError, WriteTag};
 
 /// Settings store that keeps its keys in memory, counts saves, and
 /// can be told to fail on save.
@@ -21,7 +21,7 @@ pub struct MemorySettings {
     entries: Mutex<BTreeMap<String, Value>>,
     saves: AtomicUsize,
     fail_save: bool,
-    notified: Mutex<Vec<String>>,
+    notified: Mutex<Vec<(String, Option<WriteTag>)>>,
     changes: broadcast::Sender<SettingChange>,
 }
 
@@ -46,8 +46,16 @@ impl MemorySettings {
         self.saves.load(Ordering::SeqCst)
     }
 
-    /// The keys announced with `notify`, in order.
+    /// The keys announced with `notify` or `notify_as`, in order.
     pub fn notified(&self) -> Vec<String> {
+        self.notified_by_writer()
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    /// The keys announced, each with the writer it was tagged with.
+    pub fn notified_by_writer(&self) -> Vec<(String, Option<WriteTag>)> {
         self.notified
             .lock()
             .expect("test settings lock is never poisoned")
@@ -108,11 +116,11 @@ impl SettingsStore for MemorySettings {
         Ok(())
     }
 
-    fn notify(&self, key: &str) {
+    fn announce(&self, key: &str, writer: Option<WriteTag>) {
         self.notified
             .lock()
             .expect("test settings lock is never poisoned")
-            .push(key.to_string());
+            .push((key.to_string(), writer));
     }
 
     fn subscribe(&self) -> broadcast::Receiver<SettingChange> {

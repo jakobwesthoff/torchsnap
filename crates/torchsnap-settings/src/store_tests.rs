@@ -335,7 +335,114 @@ fn set_stays_quiet_and_notify_announces_the_current_value() {
         SettingChange {
             key: "randomMascots".to_string(),
             value: json!(false),
+            writer: None,
         }
+    );
+}
+
+#[test]
+fn notify_as_announces_the_current_value_tagged_with_its_writer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store_in(&dir);
+    let mut changes = store.subscribe();
+    let writer = WriteTag::mint();
+
+    store.set("randomMascots", json!(false));
+    store.notify_as("randomMascots", writer);
+
+    assert_eq!(
+        changes.try_recv().expect("announced"),
+        SettingChange {
+            key: "randomMascots".to_string(),
+            value: json!(false),
+            writer: Some(writer),
+        }
+    );
+}
+
+#[test]
+fn notify_announces_without_a_writer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store_in(&dir);
+    let mut changes = store.subscribe();
+
+    store.notify("randomMascots");
+
+    assert_eq!(changes.try_recv().expect("announced").writer, None);
+}
+
+#[test]
+fn a_tagged_announcement_carries_the_value_another_writer_stored_since() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store_in(&dir);
+    let mut changes = store.subscribe();
+    let writer = WriteTag::mint();
+
+    store.set("randomMascots", json!(false));
+    store.set("randomMascots", json!(true));
+    store.notify_as("randomMascots", writer);
+
+    let announced = changes.try_recv().expect("announced");
+    assert_eq!(announced.value, json!(true));
+    assert_eq!(announced.writer, Some(writer));
+}
+
+#[test]
+fn every_minted_tag_differs_from_every_other() {
+    let tags: std::collections::HashSet<WriteTag> = (0..1000).map(|_| WriteTag::mint()).collect();
+    assert_eq!(tags.len(), 1000);
+}
+
+/// Several writers set and announce one key at once. Each announcement must
+/// carry the value the store held at its place in the channel, so the last
+/// announcement is the store's final value. An announcement that read its
+/// value before another writer's set and sent after that writer's
+/// announcement would end the channel on a value the store no longer
+/// holds.
+#[test]
+fn the_last_announcement_of_a_key_carries_the_value_the_store_ends_on() {
+    const ROUNDS: usize = 20_000;
+    const WRITERS: usize = 4;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = std::sync::Arc::new(store_in(&dir));
+    let mut changes = store.subscribe();
+    let mut stale_endings = 0;
+
+    for attempt in 0..ROUNDS {
+        // The writers start together, so their sets and announcements
+        // overlap as often as the scheduler allows.
+        let start = std::sync::Arc::new(std::sync::Barrier::new(WRITERS));
+        let writers: Vec<_> = (0..WRITERS)
+            .map(|writer| {
+                let store = store.clone();
+                let start = start.clone();
+                std::thread::spawn(move || {
+                    start.wait();
+                    store.set("k", json!(format!("{writer}-{attempt}")));
+                    store.announce("k", None);
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().expect("the writer finishes");
+        }
+        let mut last = None;
+        loop {
+            match changes.try_recv() {
+                Ok(change) => last = Some(change),
+                Err(broadcast::error::TryRecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+        let last = last.expect("the writers announced");
+        if Some(last.value) != store.get("k") {
+            stale_endings += 1;
+        }
+    }
+
+    assert_eq!(
+        stale_endings, 0,
+        "{stale_endings} of {ROUNDS} rounds ended on a stale announcement"
     );
 }
 

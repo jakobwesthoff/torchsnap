@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::Context;
 use serde_json::Value;
@@ -26,12 +27,31 @@ use torchsnap_base::error::Cause;
 /// loses the oldest ones.
 const CHANGE_CAPACITY: usize = 256;
 
+/// Names one write of a component to the store, so the component can tell
+/// the announcements its own write caused from changes made elsewhere.
+/// Every tag is different from every other tag of the process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WriteTag(u64);
+
+impl WriteTag {
+    /// A tag no other call has returned.
+    pub fn mint() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
 /// A setting that changed, as announced to subscribers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingChange {
     pub key: String,
     /// The new value; `Value::Null` when the key is gone.
     pub value: Value,
+    /// The write that asked for this announcement, when it tagged it
+    /// (`SettingsStore::notify_as`). The value is the store's value when
+    /// the announcement went out, which another writer may have stored
+    /// since the tagged write.
+    pub writer: Option<WriteTag>,
 }
 
 /// Why the settings could not be written to disk.
@@ -50,8 +70,8 @@ pub trait SettingsStore: Send + Sync + 'static {
     fn get(&self, key: &str) -> Option<Value>;
 
     /// Change the value in memory. Nobody is told: a change reaches
-    /// subscribers only through `notify`. That keeps start-up writes
-    /// of default values quiet.
+    /// subscribers only through `announce` (`notify`, `notify_as`). That
+    /// keeps start-up writes of default values quiet.
     fn set(&self, key: &str, value: Value);
 
     /// Remove `key`. False when it was not set.
@@ -64,8 +84,23 @@ pub trait SettingsStore: Send + Sync + 'static {
     /// Write the store to disk.
     fn save(&self) -> Result<(), SettingsStoreError>;
 
-    /// Send the current value of `key` to every subscriber.
-    fn notify(&self, key: &str);
+    /// Send the current value of `key` to every subscriber, tagged with
+    /// `writer` when there is one. Announcements of one key reach the
+    /// subscribers in the order of their reads, so the last announcement of
+    /// a key carries the value the store ends on.
+    fn announce(&self, key: &str, writer: Option<WriteTag>);
+
+    /// Send the current value of `key` to every subscriber, without a
+    /// writer.
+    fn notify(&self, key: &str) {
+        self.announce(key, None);
+    }
+
+    /// Send the current value of `key` to every subscriber, tagged as an
+    /// announcement of the write `writer` names.
+    fn notify_as(&self, key: &str, writer: WriteTag) {
+        self.announce(key, Some(writer));
+    }
 
     /// Receive the changes announced from now on.
     fn subscribe(&self) -> broadcast::Receiver<SettingChange>;
@@ -325,13 +360,18 @@ impl SettingsStore for FileSettingsStore {
         })
     }
 
-    fn notify(&self, key: &str) {
-        let value = self.get(key).unwrap_or(Value::Null);
+    fn announce(&self, key: &str, writer: Option<WriteTag>) {
+        // The lock stays held across the send, which never blocks: two
+        // announcers of one key then send in the order of their reads, and
+        // the last announcement of a key carries the store's value.
+        let entries = self.entries.lock().expect("entries lock not poisoned");
+        let value = entries.get(key).cloned().unwrap_or(Value::Null);
         // No subscriber is not an error.
         torchsnap_base::best_effort::discard(
             self.changes.send(SettingChange {
                 key: key.to_string(),
                 value,
+                writer,
             }),
             "the receiver may be gone",
         );

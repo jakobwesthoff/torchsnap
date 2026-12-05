@@ -14,7 +14,7 @@ use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_core::error::SharedError;
-use torchsnap_core::settings::SettingChange;
+use torchsnap_core::settings::{SettingChange, WriteTag};
 
 use gpui::{App, AppContext as _, Entity};
 
@@ -36,6 +36,7 @@ struct State {
     failing_without_cause: bool,
     after_next_write: Option<Hook>,
     before_next_write: Option<Hook>,
+    between_set_and_announce: Option<Hook>,
     /// The next write is stored but not announced, as an announcement
     /// lost to a lagging subscriber would be.
     mute_next_write: bool,
@@ -115,6 +116,16 @@ impl FakeSettings {
         self.lock().before_next_write = Some(Box::new(hook));
     }
 
+    /// Runs `hook` in the next write after it changed the store and before
+    /// it announces, for a change from elsewhere that lands in between, so
+    /// the write's announcements carry the other writer's value.
+    pub fn between_set_and_announce_of_next_write(
+        &self,
+        hook: impl FnOnce(&FakeSettings) + Send + 'static,
+    ) {
+        self.lock().between_set_and_announce = Some(Box::new(hook));
+    }
+
     /// Stores the next write without announcing it.
     pub fn swallow_next_announcements(&self) {
         self.lock().mute_next_write = true;
@@ -127,6 +138,18 @@ impl FakeSettings {
         self.announce(Broadcast::Item(SettingChange {
             key: key.to_owned(),
             value,
+            writer: None,
+        }));
+    }
+
+    /// The announcement of the write `tag` names for `key`, carrying
+    /// `value` as the store's value, as a write of the port sends it.
+    pub fn echo_of(&self, tag: WriteTag, key: &str, value: Value) {
+        self.lock().entries.insert(key.to_owned(), value.clone());
+        self.announce(Broadcast::Item(SettingChange {
+            key: key.to_owned(),
+            value,
+            writer: Some(tag),
         }));
     }
 
@@ -165,12 +188,12 @@ impl SettingsPort for FakeSettings {
             .collect()
     }
 
-    fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError> {
+    fn write(&self, changes: Vec<(String, Value)>, tag: WriteTag) -> Result<(), PortError> {
         let before = self.lock().before_next_write.take();
         if let Some(hook) = before {
             hook(self);
         }
-        let (announcements, result, hook) = {
+        {
             let mut state = self.lock();
             for (key, value) in &changes {
                 if value.is_null() {
@@ -179,6 +202,13 @@ impl SettingsPort for FakeSettings {
                     state.entries.insert(key.clone(), value.clone());
                 }
             }
+        }
+        let between = self.lock().between_set_and_announce.take();
+        if let Some(hook) = between {
+            hook(self);
+        }
+        let (announcements, result, hook) = {
+            let mut state = self.lock();
             let result = if state.failing_saves && state.failing_without_cause {
                 Err(PortError::new("Could not save the settings"))
             } else if state.failing_saves {
@@ -194,6 +224,7 @@ impl SettingsPort for FakeSettings {
                 .map(|(key, _)| SettingChange {
                     key: key.clone(),
                     value: state.entries.get(key).cloned().unwrap_or(Value::Null),
+                    writer: Some(tag),
                 })
                 .collect();
             state.writes.push(changes);

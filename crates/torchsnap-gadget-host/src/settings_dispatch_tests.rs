@@ -17,6 +17,7 @@ fn change(key: &str, value: Value) -> SettingChange {
     SettingChange {
         key: key.to_string(),
         value,
+        writer: None,
     }
 }
 

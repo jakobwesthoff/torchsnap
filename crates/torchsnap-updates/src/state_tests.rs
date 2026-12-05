@@ -1301,8 +1301,8 @@ impl SettingsStore for HoldsTheSkippedVersionRead {
         self.store.save()
     }
 
-    fn notify(&self, key: &str) {
-        self.store.notify(key);
+    fn announce(&self, key: &str, writer: Option<torchsnap_settings::WriteTag>) {
+        self.store.announce(key, writer);
     }
 
     fn subscribe(
@@ -1826,6 +1826,7 @@ fn a_check_and_a_skip_announce_their_keys() {
         torchsnap_settings::store::SettingChange {
             key: LAST_CHECK_KEY.to_string(),
             value: json!(NOW),
+            writer: None,
         }
     );
 
@@ -1835,6 +1836,7 @@ fn a_check_and_a_skip_announce_their_keys() {
         torchsnap_settings::store::SettingChange {
             key: SKIPPED_VERSION_KEY.to_string(),
             value: json!("0.12.0"),
+            writer: None,
         }
     );
 }

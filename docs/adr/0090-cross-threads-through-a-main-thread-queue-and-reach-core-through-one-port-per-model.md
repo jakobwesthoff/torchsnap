@@ -66,10 +66,11 @@ serialises. A `set` changes
 its mirror and notifies at once. The store gets the value through one
 ordered writer: the latest value per key, written after 150 ms without
 a new `set`, at most one write at a time, one save per write, then one
-announcement per key. A window close and quit write at once. The values of
-unanswered writes, kept per key, tell the model's own announcements
-apart from changes made elsewhere: an announcement equal to one of them
-is the echo of that write. A failed save keeps the mirror, emits
+announcement per key. A window close and quit write at once. Each
+write carries a tag: the store announces each key under the tag of the
+write that asked for the announcement, and the model recognises its own
+announcements by the tags it remembers per key, not by their values. A
+failed save keeps the mirror, emits
 `SettingsSaveFailed` and stays readable as `save_failure` until a write
 of the model succeeds, which emits `SettingsSaved`. The store keeps the
 values in memory, so the next save writes them. A save is tried again by

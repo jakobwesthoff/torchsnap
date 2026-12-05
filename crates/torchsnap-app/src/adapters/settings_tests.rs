@@ -23,10 +23,14 @@ fn a_write_sets_saves_and_announces_each_key() {
     store.set("updates.skippedVersion", json!("0.17.0"));
     let mut changes = port.changes();
 
-    port.write(vec![
-        ("mascotMode".to_owned(), json!("off")),
-        ("updates.skippedVersion".to_owned(), Value::Null),
-    ])
+    let tag = WriteTag::mint();
+    port.write(
+        vec![
+            ("mascotMode".to_owned(), json!("off")),
+            ("updates.skippedVersion".to_owned(), Value::Null),
+        ],
+        tag,
+    )
     .expect("saves");
 
     let on_disk: Value =
@@ -38,6 +42,7 @@ fn a_write_sets_saves_and_announces_each_key() {
         Some(Broadcast::Item(SettingChange {
             key: "mascotMode".to_owned(),
             value: json!("off"),
+            writer: Some(tag),
         }))
     );
     assert_eq!(
@@ -45,6 +50,7 @@ fn a_write_sets_saves_and_announces_each_key() {
         Some(Broadcast::Item(SettingChange {
             key: "updates.skippedVersion".to_owned(),
             value: Value::Null,
+            writer: Some(tag),
         }))
     );
 }
@@ -63,7 +69,7 @@ fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
             std::thread::spawn(move || {
                 for round in 0..100 {
                     let value = json!("x".repeat(1 + (thread + round) % 3 * 2000));
-                    port.write(vec![("mascotMode".to_owned(), value)])
+                    port.write(vec![("mascotMode".to_owned(), value)], WriteTag::mint())
                         .expect("the write saves");
                 }
             })
@@ -99,7 +105,7 @@ fn an_empty_write_saves_the_store_and_announces_nothing() {
     store.set("mascotMode", json!("off"));
     let mut changes = port.changes();
 
-    port.write(Vec::new()).expect("saves");
+    port.write(Vec::new(), WriteTag::mint()).expect("saves");
 
     let on_disk: Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).expect("saved"))
@@ -117,7 +123,9 @@ fn an_empty_write_reports_a_failed_save() {
     let (_store, port) = port_in(&dir);
     std::fs::create_dir(dir.path().join("settings.json")).expect("mkdir");
 
-    let error = port.write(Vec::new()).expect_err("the save fails");
+    let error = port
+        .write(Vec::new(), WriteTag::mint())
+        .expect_err("the save fails");
 
     assert_eq!(error.message, "Could not save the settings");
 }
@@ -131,7 +139,10 @@ fn a_failed_save_still_announces_and_reports_the_error() {
     let mut changes = port.changes();
 
     let error = port
-        .write(vec![("frecency.enabled".to_owned(), json!(false))])
+        .write(
+            vec![("frecency.enabled".to_owned(), json!(false))],
+            WriteTag::mint(),
+        )
         .expect_err("the save fails");
 
     assert_eq!(error.message, "Could not save the settings");
