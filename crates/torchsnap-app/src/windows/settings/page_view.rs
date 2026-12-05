@@ -30,7 +30,7 @@ use torchsnap_ui::controls::{
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::stat_row::StatRow;
-use torchsnap_ui::text::text_field::{Submit, TextField, TextFieldEvent};
+use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Theme};
 
 use crate::app_state::AppState;
@@ -178,11 +178,14 @@ impl PageView {
         for (s, section) in page.sections.iter().enumerate() {
             for (i, item) in section.items.iter().enumerate() {
                 let pos = (s, i);
-                let (label, placeholder) = match item {
+                let (label, placeholder, secret) = match item {
                     Item::Text {
-                        label, placeholder, ..
-                    } => (label, placeholder.clone()),
-                    Item::Number { label, .. } => (label, None),
+                        label,
+                        placeholder,
+                        secret,
+                        ..
+                    } => (label, placeholder.clone(), *secret),
+                    Item::Number { label, .. } => (label, None, false),
                     _ => continue,
                 };
                 let initial = stored_text(&*source, item, cx);
@@ -192,6 +195,7 @@ impl PageView {
                     if let Some(placeholder) = placeholder {
                         field.set_placeholder(placeholder, cx);
                     }
+                    field.set_masked(secret, cx);
                     field.set_text(&initial, window, cx);
                     field
                 });
@@ -855,11 +859,7 @@ impl PageView {
             .border_color(border)
             .bg(palette.surface)
             .text_size(px(13.))
-            .text_color(palette.text_primary)
-            // The field passes Enter on after reporting it. A window that
-            // does nothing with it would let it fall through as typed
-            // text, so the frame takes it.
-            .on_action(|_: &Submit, _, _| {});
+            .text_color(palette.text_primary);
         if !off {
             frame = frame.on_key_down(move |event, window, cx| {
                 if event.keystroke.key != "escape" {

@@ -284,6 +284,17 @@ fn text(key: &str) -> Item {
     }
 }
 
+fn secret(key: &str) -> Item {
+    Item::Text {
+        key: key.to_owned(),
+        label: format!("{key} label"),
+        description: None,
+        placeholder: None,
+        secret: true,
+        enabled_when: Vec::new(),
+    }
+}
+
 fn choice(key: &str, values: &[&str]) -> Item {
     Item::Choice {
         key: key.to_owned(),
@@ -522,6 +533,26 @@ fn a_text_draft_is_written_on_enter(cx: &mut TestAppContext) {
     assert_eq!(rig.stored("name"), Some(json!("old")), "not while typing");
     rig.press("enter");
     assert_eq!(rig.stored("name"), Some(json!("new")));
+    assert_eq!(rig.text((0, 0)), "new", "Enter is no typed character");
+}
+
+#[gpui::test]
+fn a_secret_item_masks_its_field_and_a_plain_one_does_not(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![secret("token"), text("name")])],
+        &[("token", json!("s3cret"))],
+        cx,
+    );
+    let masked = |rig: &mut Rig, pos| {
+        let field = rig.field(pos);
+        field.read_with(&rig.cx, |field, _| field.is_masked())
+    };
+    assert!(masked(&mut rig, (0, 0)));
+    assert!(!masked(&mut rig, (0, 1)));
+    assert_eq!(rig.text((0, 0)), "s3cret", "the draft stays the real value");
+    rig.type_into((0, 0), "new");
+    rig.press("enter");
+    assert_eq!(rig.stored("token"), Some(json!("new")));
 }
 
 #[gpui::test]
