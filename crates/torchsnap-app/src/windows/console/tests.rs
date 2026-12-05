@@ -8,6 +8,7 @@ use torchsnap_core::console::Record;
 use super::*;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
+use torchsnap_ui::theme::Palette;
 
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
     let port: Arc<dyn ConsolePort> = fake.clone();
@@ -311,7 +312,7 @@ fn every_console_binding_has_a_handler(cx: &mut TestAppContext) {
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
     let focus = handle
-        .read_with(visual, |window, _| window.focus.clone())
+        .read_with(visual, |window, _| window.list_focus.clone())
         .expect("alive");
     visual.update(|window, _| {
         crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings())
@@ -326,9 +327,269 @@ fn tab_walks_the_toolbar_in_order_and_the_rows_are_no_tab_stops(cx: &mut TestApp
     feed(&fake, 1, 3, visual);
 
     let forward = crate::shell::testing::tab_order(visual, true);
-    // The level pills, Copy all, Clear, the sources select and the filter.
-    assert_eq!(forward.len(), LEVELS.len() + 4);
+    // The level pills, Copy all, Clear, the sources select, the filter and
+    // the list as one stop.
+    assert_eq!(forward.len(), LEVELS.len() + 5);
     let mut backward = crate::shell::testing::tab_order(visual, false);
     backward.reverse();
     assert_eq!(forward, backward);
+}
+
+// ---- the list as one tab stop ---------------------------------
+
+fn focus_list(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) {
+    handle
+        .update(visual, |window, window_ctx, cx| {
+            window_ctx.focus(&window.list_focus, cx);
+        })
+        .expect("alive");
+    visual.run_until_parked();
+}
+
+fn selected(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> Option<u64> {
+    handle
+        .read_with(visual, |window, cx| window.model.read(cx).selected())
+        .expect("alive")
+}
+
+fn sourced(seq: u64, gadget: Option<&str>, op: Option<u64>) -> Arc<Record> {
+    let mut record = Record::new(
+        Level::Info,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!("record {seq}"),
+    );
+    record.seq = seq;
+    record.gadget = gadget.map(str::to_owned);
+    record.op = op;
+    Arc::new(record)
+}
+
+fn row_in_view(visual: &mut VisualTestContext, seq: u64) -> bool {
+    let selector: &'static str = Box::leak(format!("console-row-{seq}").into_boxed_str());
+    let list = visual.debug_bounds("console-list").expect("the list");
+    visual
+        .debug_bounds(selector)
+        .is_some_and(|row| row.top() >= list.top() && row.bottom() <= list.bottom())
+}
+
+#[gpui::test]
+fn the_list_is_one_tab_stop_and_the_arrow_keys_select_in_it(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    assert_eq!(selected(handle, visual), None);
+
+    visual.simulate_keystrokes("down");
+    assert_eq!(selected(handle, visual), Some(1));
+    visual.simulate_keystrokes("down down down");
+    assert_eq!(selected(handle, visual), Some(3), "stops at the last row");
+    visual.simulate_keystrokes("up");
+    assert_eq!(selected(handle, visual), Some(2));
+    visual.simulate_keystrokes("home");
+    assert_eq!(selected(handle, visual), Some(1));
+    visual.simulate_keystrokes("end");
+    assert_eq!(selected(handle, visual), Some(3));
+}
+
+#[gpui::test]
+fn page_keys_move_by_a_page(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 40, visual);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("home pagedown");
+    assert_eq!(selected(handle, visual), Some(1 + model::PAGE_ROWS as u64));
+    visual.simulate_keystrokes("pageup");
+    assert_eq!(selected(handle, visual), Some(1));
+}
+
+#[gpui::test]
+fn the_arrow_keys_scroll_the_selected_row_into_view(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 300, visual);
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+    assert!(!row_in_view(visual, 1), "the list follows the tail");
+
+    visual.simulate_keystrokes("home");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    assert!(row_in_view(visual, 1), "Home reveals the first row");
+    visual.simulate_keystrokes("end");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert!(row_in_view(visual, 300), "End reveals the last row");
+}
+
+#[gpui::test]
+fn selecting_above_the_tail_stops_following_and_counts_new_rows(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 300, visual);
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("home");
+    feed(&fake, 301, 2, visual);
+
+    let (following, pending, kept) = handle
+        .read_with(visual, |window, cx| {
+            (
+                window.list.read(cx).is_following_tail(),
+                window.pending,
+                window.model.read(cx).selected(),
+            )
+        })
+        .expect("alive");
+    assert!(!following);
+    assert_eq!(pending, 2);
+    assert_eq!(kept, Some(1), "arriving rows leave the selection alone");
+}
+
+#[gpui::test]
+fn s_shows_only_the_source_of_the_selected_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        vec![
+            sourced(1, Some("clipboard"), None),
+            sourced(2, Some("calc"), None),
+            sourced(3, Some("clipboard"), None),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down down s");
+
+    let shown = handle
+        .read_with(visual, |window, cx| window.snapshot(cx)["shown"].clone())
+        .expect("alive");
+    assert_eq!(shown, 1);
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the record stays selected"
+    );
+    assert!(visual.debug_bounds("console-row-2").is_some());
+}
+
+#[gpui::test]
+fn o_shows_only_the_operation_of_the_selected_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        vec![
+            sourced(1, None, Some(7)),
+            sourced(2, None, Some(8)),
+            sourced(3, None, Some(7)),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down o");
+
+    let shown = handle
+        .read_with(visual, |window, cx| window.snapshot(cx)["shown"].clone())
+        .expect("alive");
+    assert_eq!(shown, 2);
+    let operation = handle
+        .read_with(visual, |window, cx| {
+            window.model.read(cx).view().operation()
+        })
+        .expect("alive");
+    assert_eq!(operation, Some(7));
+}
+
+#[gpui::test]
+fn o_on_a_record_without_an_operation_changes_nothing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down o");
+
+    let shown = handle
+        .read_with(visual, |window, cx| window.snapshot(cx)["shown"].clone())
+        .expect("alive");
+    assert_eq!(shown, 3);
+}
+
+#[gpui::test]
+fn c_copies_the_selected_line_and_confirms(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    assert!(visual.debug_bounds("console-copied").is_none());
+
+    visual.simulate_keystrokes("down down c");
+
+    let copied = visual
+        .update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+        .expect("something was copied");
+    assert!(copied.contains("record 2"), "{copied}");
+    assert_eq!(copied.lines().count(), 1);
+    assert!(visual.debug_bounds("console-copied").is_some());
+
+    visual.executor().advance_clock(Duration::from_millis(2000));
+    visual.run_until_parked();
+    assert!(visual.debug_bounds("console-copied").is_none());
+}
+
+#[gpui::test]
+fn c_without_a_selection_copies_nothing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("c");
+
+    assert!(visual.update(|_, cx| cx.read_from_clipboard()).is_none());
+    assert!(visual.debug_bounds("console-copied").is_none());
+}
+
+#[gpui::test]
+fn the_selected_row_brings_its_copy_button_into_the_tab_order(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+
+    let forward = crate::shell::testing::tab_order(visual, true);
+
+    assert_eq!(forward.len(), LEVELS.len() + 6);
+}
+
+#[test]
+fn the_selected_row_has_the_theme_selection_background_in_both_themes() {
+    for palette in [Palette::light(), Palette::dark()] {
+        assert_eq!(
+            rows::row_background(&palette, true),
+            Some(palette.selection)
+        );
+        assert_eq!(rows::row_background(&palette, false), None);
+    }
 }

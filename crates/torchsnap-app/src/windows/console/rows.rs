@@ -21,12 +21,15 @@ use super::model::ConsoleModel;
 
 /// The row at `index` of the visible list.
 pub(super) fn row(model: &Entity<ConsoleModel>, index: usize, cx: &mut App) -> AnyElement {
-    let (row, hovered) = {
+    let (row, hovered, selected) = {
         let model = model.read(cx);
-        (model.row(index).cloned(), model.hovered())
+        (model.row(index).cloned(), model.hovered(), model.selected())
     };
     match row {
-        Some(Row::Record(record)) => record_row(model, &record, hovered == Some(record.seq), cx),
+        Some(Row::Record(record)) => {
+            let show_copy = hovered == Some(record.seq) || selected == Some(record.seq);
+            record_row(model, &record, show_copy, selected == Some(record.seq), cx)
+        }
         Some(Row::Gap { missed }) => gap_row(index, missed, cx),
         None => div().into_any_element(),
     }
@@ -41,6 +44,12 @@ fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
         Level::Debug => palette.log_debug,
         Level::Trace => palette.log_trace,
     }
+}
+
+/// The fill of the row the keyboard selected, so it reads as marked in
+/// either theme. A row that is not selected keeps the window's surface.
+pub(super) fn row_background(palette: &Palette, selected: bool) -> Option<gpui::Hsla> {
+    selected.then_some(palette.selection)
 }
 
 /// `HH:MM:SS.mmm` in the local time zone.
@@ -154,7 +163,8 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
 fn record_row(
     model: &Entity<ConsoleModel>,
     record: &Record,
-    hovered: bool,
+    show_copy: bool,
+    selected: bool,
     cx: &App,
 ) -> AnyElement {
     let theme = theme::Theme::of(cx);
@@ -227,6 +237,9 @@ fn record_row(
 
     let mut row = row_accessible(record)
         .apply(div().id(id))
+        .aria_selected(selected)
+        .when(selected, |row| row.aria_active_descendant())
+        .when_some(row_background(&palette, selected), |row, fill| row.bg(fill))
         .debug_selector(move || selector.clone())
         .flex()
         .flex_row()
@@ -273,10 +286,11 @@ fn record_row(
     }
     row = row.child(body);
 
-    // The button exists only under the pointer: an invisible control
-    // would still be a tab stop. "Copy all" is the keyboard's way out.
+    // The button exists only under the pointer or on the selected row: an
+    // invisible control would still be a tab stop, and the list is one
+    // tab stop with `c` as the keyboard's copy.
     row = row.child(div().flex_none().w(px(56.)).when_some(
-        hovered.then(|| View::copy_line(record)),
+        show_copy.then(|| View::copy_line(record)),
         |slot, text| {
             slot.child(
                 CopyButton::new(

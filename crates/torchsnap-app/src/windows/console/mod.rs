@@ -15,26 +15,31 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext as _, Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, Global,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, Render, SharedString, Styled,
-    Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, px, size,
+    App, AppContext as _, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle,
+    Focusable, Global, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
+    SharedString, Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions, div, px, size,
 };
-use torchsnap_core::console::{Level, Source, View};
+use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill};
 use torchsnap_ui::scroll::{VirtualList, VirtualListEvent};
 use torchsnap_ui::text::text_field::{self, TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
-use self::model::{ConsoleEvent, ConsoleModel};
+use self::model::{ConsoleEvent, ConsoleModel, Step};
 use crate::ports::console::ConsolePort;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// The key context of the window's root.
 pub const CONTEXT: &str = "Console";
+
+/// The key context of the record list, which is one tab stop. The arrow
+/// keys move a selection inside it and letters act on the selected row.
+pub const LIST_CONTEXT: &str = "ConsoleList";
 
 actions!(
     console,
@@ -43,6 +48,24 @@ actions!(
         Clear,
         /// Moves focus to the text filter.
         FocusFilter,
+        /// Selects the record above the selected one.
+        SelectPrevious,
+        /// Selects the record below the selected one.
+        SelectNext,
+        /// Selects the record a page above.
+        SelectPagePrevious,
+        /// Selects the record a page below.
+        SelectPageNext,
+        /// Selects the first record.
+        SelectFirst,
+        /// Selects the last record.
+        SelectLast,
+        /// Shows only the source of the selected record.
+        FilterBySource,
+        /// Shows only the operation of the selected record.
+        FilterByOperation,
+        /// Copies the selected record's line.
+        CopyRecord,
     ]
 );
 
@@ -71,6 +94,15 @@ fn bindings() -> Vec<KeyBinding> {
     bindings.extend([
         KeyBinding::new("cmd-k", Clear, Some(CONTEXT)),
         KeyBinding::new("cmd-f", FocusFilter, Some(CONTEXT)),
+        KeyBinding::new("up", SelectPrevious, Some(LIST_CONTEXT)),
+        KeyBinding::new("down", SelectNext, Some(LIST_CONTEXT)),
+        KeyBinding::new("pageup", SelectPagePrevious, Some(LIST_CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageNext, Some(LIST_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(LIST_CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(LIST_CONTEXT)),
+        KeyBinding::new("s", FilterBySource, Some(LIST_CONTEXT)),
+        KeyBinding::new("o", FilterByOperation, Some(LIST_CONTEXT)),
+        KeyBinding::new("c", CopyRecord, Some(LIST_CONTEXT)),
     ]);
     bindings
 }
@@ -93,12 +125,20 @@ pub struct ConsoleWindow {
     list: Entity<VirtualList>,
     filter: Entity<TextField>,
     focus: FocusHandle,
+    /// The record list's tab stop.
+    list_focus: FocusHandle,
     /// Rows that arrived below the viewport while the user read further
     /// up.
     pending: usize,
     /// Whether "Copy all" shows its confirmation.
     copied_all: bool,
     copied_reset: Option<gpui::Task<()>>,
+    /// How many times a record was copied from the keyboard, while its
+    /// confirmation shows. The number is part of the confirmation node's
+    /// id, so a second copy is announced again.
+    copied_record: Option<u64>,
+    copies: u64,
+    copied_record_reset: Option<gpui::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -152,9 +192,13 @@ impl ConsoleWindow {
             list,
             filter,
             focus: cx.focus_handle(),
+            list_focus: cx.focus_handle().tab_stop(true),
             pending: 0,
             copied_all: false,
             copied_reset: None,
+            copied_record: None,
+            copies: 0,
+            copied_record_reset: None,
             _subscriptions: subscriptions,
         }
     }
@@ -193,6 +237,53 @@ impl ConsoleWindow {
 
     fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.filter.focus_handle(cx), cx);
+    }
+
+    /// Moves the selection and scrolls its row into view. Scrolling stops
+    /// the list from following the tail when the row lies above it.
+    fn select(&mut self, step: Step, cx: &mut Context<Self>) {
+        let row = self.model.update(cx, |model, cx| model.select(step, cx));
+        if let Some(row) = row {
+            self.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
+        }
+    }
+
+    /// Applies a filter chosen from the selected record, then keeps that
+    /// record in view: the list jumps to its end when its rows change.
+    fn filter_by_selection(
+        &mut self,
+        filter: impl FnOnce(&mut ConsoleModel, &Record, &mut Context<ConsoleModel>),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(record) = self.model.read(cx).selected_record() else {
+            return;
+        };
+        self.model
+            .update(cx, |model, cx| filter(model, &record, cx));
+        let row = self.model.read(cx).selected_index();
+        if let Some(row) = row {
+            self.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
+        }
+    }
+
+    fn copy_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(record) = self.model.read(cx).selected_record() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(View::copy_line(&record)));
+        self.copies += 1;
+        self.copied_record = Some(self.copies);
+        self.copied_record_reset = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                this.copied_record = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
     }
 
     fn copy_all(&mut self, cx: &mut Context<Self>) {
@@ -426,6 +517,16 @@ impl Render for ConsoleWindow {
                 })
         });
 
+        let copied_note = self.copied_record.map(|copy| {
+            Accessible::labelled(Role::Status, "Record copied to the clipboard")
+                .apply(div().id(ElementId::NamedInteger("console-copied".into(), copy)))
+                .debug_selector(|| "console-copied".into())
+                .flex_none()
+                .text_size(px(12.))
+                .text_color(palette.text_secondary)
+                .child("Copied")
+        });
+
         let second_row = div()
             .flex()
             .flex_none()
@@ -436,6 +537,7 @@ impl Render for ConsoleWindow {
             .child(self.sources_select(cx))
             .child(div().flex_1().min_w_0().child(self.filter.clone()))
             .children(operation_chip)
+            .children(copied_note)
             .child(
                 counter_accessible(view)
                     .apply(div().id("console-counter"))
@@ -506,6 +608,46 @@ impl Render for ConsoleWindow {
                     .child(
                         records_accessible()
                             .apply(div().id("console-records").size_full())
+                            .key_context(LIST_CONTEXT)
+                            .track_focus(&self.list_focus)
+                            .focus_visible(|style| focus_ring(style, cx))
+                            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
+                                this.select(Step::Previous, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
+                                this.select(Step::Next, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &SelectPagePrevious, _, cx| {
+                                this.select(Step::PagePrevious, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &SelectPageNext, _, cx| {
+                                this.select(Step::PageNext, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
+                                this.select(Step::First, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
+                                this.select(Step::Last, cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &FilterBySource, _, cx| {
+                                this.filter_by_selection(
+                                    |model, record, cx| model.only_source(&Source::of(record), cx),
+                                    cx,
+                                );
+                            }))
+                            .on_action(cx.listener(|this, _: &FilterByOperation, _, cx| {
+                                this.filter_by_selection(
+                                    |model, record, cx| {
+                                        if record.op.is_some() {
+                                            model.set_operation(record.op, cx);
+                                        }
+                                    },
+                                    cx,
+                                );
+                            }))
+                            .on_action(cx.listener(|this, _: &CopyRecord, _, cx| {
+                                this.copy_selected(cx);
+                            }))
                             .child(self.list.clone()),
                     )
                     .children(empty)
