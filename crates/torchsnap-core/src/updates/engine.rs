@@ -29,7 +29,7 @@ use super::backend::{
     BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
     SignaturePolicy, SwapError, UpdateBackend,
 };
-use super::download::{DownloadError, Downloader, HttpDownloader};
+use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
 use super::feed::{self, Decision, Target};
 use super::location::{self, LocationProblem};
@@ -125,14 +125,6 @@ fn trust(pubkey_override: Option<String>) -> Trust {
     }
 }
 
-fn url_allowed(url: &Url, allow_local_http: bool) -> bool {
-    match url.scheme() {
-        "https" => true,
-        "http" => allow_local_http && url.host_str() == Some("127.0.0.1"),
-        _ => false,
-    }
-}
-
 fn feed_url(override_url: Option<String>, allow_local_http: bool) -> Result<Url, SetupError> {
     let text = match override_url {
         Some(text) if !text.is_empty() => text,
@@ -161,7 +153,7 @@ impl FeedBackend {
             std::env::var(FEED_OVERRIDE_VAR).ok(),
             trust.allow_local_http,
         )?;
-        let downloader = Arc::new(HttpDownloader::new(!trust.allow_local_http));
+        let downloader = Arc::new(HttpDownloader::new(trust.allow_local_http));
         Ok(Self::from_parts(
             feed_url,
             trust,

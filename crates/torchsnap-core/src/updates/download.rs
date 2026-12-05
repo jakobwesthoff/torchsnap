@@ -74,19 +74,39 @@ pub trait Downloader: Send + Sync {
     ) -> Result<Response, DownloadError>;
 }
 
+/// The URLs the updater fetches from: https anywhere, and plain http only
+/// on 127.0.0.1 when `allow_local_http` is set for the local rehearsal.
+pub fn url_allowed(url: &Url, allow_local_http: bool) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => allow_local_http && url.host_str() == Some("127.0.0.1"),
+        _ => false,
+    }
+}
+
 pub struct HttpDownloader {
     client: reqwest::Client,
+    allow_local_http: bool,
 }
 
 impl HttpDownloader {
-    /// With `https_only`, every request and every redirect target must
-    /// be https.
-    pub fn new(https_only: bool) -> Self {
+    /// Every request and every redirect target must pass [`url_allowed`].
+    pub fn new(allow_local_http: bool) -> Self {
+        let policy = redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= MAX_REDIRECTS {
+                attempt.error("too many redirects")
+            } else if !url_allowed(attempt.url(), allow_local_http) {
+                let refused = format!("refused a redirect to {}", attempt.url());
+                attempt.error(refused)
+            } else {
+                attempt.follow()
+            }
+        });
         // Without transparent decompression the body is the exact bytes
         // the server sent, which is what the signature covers.
         let client = reqwest::Client::builder()
-            .https_only(https_only)
-            .redirect(redirect::Policy::limited(MAX_REDIRECTS))
+            .https_only(!allow_local_http)
+            .redirect(policy)
             .connect_timeout(CONNECT_TIMEOUT)
             .read_timeout(READ_TIMEOUT)
             .no_gzip()
@@ -96,7 +116,10 @@ impl HttpDownloader {
             .user_agent("Torchsnap updater")
             .build()
             .expect("a client with these settings always builds");
-        Self { client }
+        Self {
+            client,
+            allow_local_http,
+        }
     }
 }
 
@@ -109,6 +132,9 @@ impl Downloader for HttpDownloader {
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Response, DownloadError> {
         let transport = |error: reqwest::Error| DownloadError::Transport(error.to_string());
+        if !url_allowed(url, self.allow_local_http) {
+            return Err(DownloadError::Transport(format!("refused to fetch {url}")));
+        }
         runtime::block_on(async {
             let mut response = self
                 .client
@@ -292,7 +318,7 @@ mod tests {
             then.status(200).body("{\"version\":\"0.17.0\"}");
         });
         let (result, seen) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "application/json",
             1024,
@@ -312,7 +338,7 @@ mod tests {
             then.status(204);
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "*/*",
             1024,
@@ -334,7 +360,7 @@ mod tests {
             then.status(404).body("not here");
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/feed"),
             "*/*",
             1024,
@@ -355,12 +381,39 @@ mod tests {
             then.status(200).body("archive");
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/download"),
             "application/octet-stream",
             1024,
         );
         assert_eq!(result.unwrap().body, b"archive");
+    }
+
+    /// With local http allowed, a local feed may still not send the
+    /// client on to plain http anywhere else.
+    #[test]
+    fn a_redirect_from_local_http_to_another_http_host_is_refused() {
+        let server = MockServer::start();
+        let elsewhere = server.url("/cdn/archive").replace("127.0.0.1", "localhost");
+        server.mock(|when, then| {
+            when.method(GET).path("/download");
+            then.status(302).header("location", &elsewhere);
+        });
+        let cdn = server.mock(|when, then| {
+            when.method(GET).path("/cdn/archive");
+            then.status(200).body("archive");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &server.url("/download"),
+            "application/octet-stream",
+            1024,
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Transport(_))),
+            "{result:?}"
+        );
+        cdn.assert_calls(0);
     }
 
     #[test]
@@ -371,7 +424,7 @@ mod tests {
             then.status(200).body(vec![0_u8; 2048]);
         });
         let (result, _) = get(
-            &HttpDownloader::new(false),
+            &HttpDownloader::new(true),
             &server.url("/archive"),
             "*/*",
             1024,
@@ -387,8 +440,28 @@ mod tests {
             then.status(200).body("{}");
         });
         let (result, _) = get(
-            &HttpDownloader::new(true),
+            &HttpDownloader::new(false),
             &server.url("/feed"),
+            "*/*",
+            1024,
+        );
+        assert!(
+            matches!(result, Err(DownloadError::Transport(_))),
+            "{result:?}"
+        );
+        mock.assert_calls(0);
+    }
+
+    #[test]
+    fn local_http_allows_only_127_0_0_1() {
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET).path("/feed");
+            then.status(200).body("{}");
+        });
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &server.url("/feed").replace("127.0.0.1", "localhost"),
             "*/*",
             1024,
         );
