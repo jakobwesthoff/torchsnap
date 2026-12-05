@@ -233,13 +233,15 @@ mod tests {
     }
 
     #[test]
-    fn a_dataless_refusal_tells_the_gadget_to_read_it_through_to_gadget() {
+    fn a_dataless_refusal_tells_the_gadget_to_read_it_in_a_task_of_its_own() {
         let Wit::Io(message) = Wit::from(FilesystemError::Dataless) else {
             panic!("an io error");
         };
+        // The gadget's `update` that `to_gadget` reaches runs in the same
+        // view call, so only a task of the gadget may wait for the file.
         assert_eq!(
             message,
-            "the file is in iCloud and not downloaded; read it in the gadget, which a view reaches through to_gadget"
+            "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget"
         );
     }
 

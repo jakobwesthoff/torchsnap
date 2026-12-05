@@ -62,9 +62,11 @@ pub enum FilesystemError {
     #[error("the file is longer than the {0}-byte read limit")]
     TooLarge(u64),
     /// A view's call read a file that is not downloaded; reading it would
-    /// hold the launcher until the download ends.
+    /// hold the launcher until the download ends. The gadget's `update`
+    /// that `to_gadget` reaches runs inside the same call, so the advice
+    /// names a task of the gadget.
     #[error(
-        "the file is in iCloud and not downloaded; read it in the gadget, which a view reaches through to_gadget"
+        "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget"
     )]
     Dataless,
 }
