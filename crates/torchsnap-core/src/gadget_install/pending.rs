@@ -17,6 +17,7 @@
 //! | none | fresh install | `Installed` |
 //! | `Installed` | replace | `Installed` with the new manifest |
 //! | none (registered) | replace | `Replaced` from the registered version |
+//! | none (archive did not load) | replace | `Replaced` without a `previous_version` |
 //! | `Replaced` | replace | `Replaced`, same `previous_version` |
 //! | `Replaced` | undo | none |
 //! | `Installed` | uninstall, not registered | none |
@@ -26,8 +27,11 @@
 //! | `Reinstalled` | undo | `Uninstalled` |
 //! | `Uninstalled` | undo | none |
 //!
-//! "Uninstalled but not registered" never exists: an id that only
-//! lived as a pending install simply has no record after uninstall.
+//! An archive on disk that did not load at startup counts as the startup
+//! archive: replacing or uninstalling it is recorded like that of a
+//! registered gadget. "Uninstalled but never on disk" does not exist: an
+//! id that only lived as a pending install simply has no record after
+//! uninstall.
 
 use std::collections::HashMap;
 
@@ -38,11 +42,12 @@ pub enum PendingChange {
     /// An archive was published for an id that had no running gadget
     /// to replace. The manifest is the one on disk now.
     Installed { manifest: Manifest },
-    /// The gadget registered at startup was replaced. It keeps running
-    /// in `previous_version` until restart; the manifest is the one on
-    /// disk now.
+    /// The archive of the gadget that was on disk at startup was replaced.
+    /// A gadget that loaded keeps running in `previous_version` until
+    /// restart; the version of an archive that did not load is unknown
+    /// (`None`). The manifest is the one on disk now.
     Replaced {
-        previous_version: String,
+        previous_version: Option<String>,
         manifest: Manifest,
     },
     /// The gadget registered at startup was uninstalled. It keeps
@@ -97,10 +102,16 @@ impl PendingChanges {
     }
 
     /// Record that the archive for `gadget_id` was swapped for one with
-    /// `manifest`. `previous_version` is the version being replaced;
-    /// it is kept only when nothing was replaced yet in this session,
-    /// so it always names what actually runs until restart.
-    pub fn record_replace(&mut self, gadget_id: &str, previous_version: &str, manifest: Manifest) {
+    /// `manifest`. `previous_version` is the version being replaced, or
+    /// `None` for an archive that did not load; it is kept only when
+    /// nothing was replaced yet in this session, so it always names what
+    /// actually runs until restart.
+    pub fn record_replace(
+        &mut self,
+        gadget_id: &str,
+        previous_version: Option<&str>,
+        manifest: Manifest,
+    ) {
         let change = match self.changes.remove(gadget_id) {
             Some(PendingChange::Installed { .. }) => PendingChange::Installed { manifest },
             Some(PendingChange::Reinstalled { .. }) => PendingChange::Reinstalled { manifest },
@@ -111,7 +122,7 @@ impl PendingChanges {
                 manifest,
             },
             None | Some(PendingChange::Uninstalled) => PendingChange::Replaced {
-                previous_version: previous_version.to_string(),
+                previous_version: previous_version.map(str::to_owned),
                 manifest,
             },
         };
@@ -213,7 +224,7 @@ mod tests {
         let mut pending = PendingChanges::default();
         pending.record_install("weather", manifest("1.0.0"));
 
-        pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
 
         assert!(matches!(
             pending.get("weather"),
@@ -226,11 +237,11 @@ mod tests {
     fn replacing_a_registered_gadget_remembers_the_running_version() {
         let mut pending = PendingChanges::default();
 
-        pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
 
         assert!(matches!(
             pending.get("weather"),
-            Some(PendingChange::Replaced { previous_version, .. }) if previous_version == "1.0.0"
+            Some(PendingChange::Replaced { previous_version, .. }) if previous_version.as_deref() == Some("1.0.0")
         ));
         assert_eq!(version_on_disk(&pending).as_deref(), Some("1.1.0"));
     }
@@ -238,13 +249,30 @@ mod tests {
     #[test]
     fn a_second_replace_keeps_the_running_version() {
         let mut pending = PendingChanges::default();
-        pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
 
-        pending.record_replace("weather", "1.1.0", manifest("1.2.0"));
+        pending.record_replace("weather", Some("1.1.0"), manifest("1.2.0"));
 
         assert!(matches!(
             pending.get("weather"),
-            Some(PendingChange::Replaced { previous_version, .. }) if previous_version == "1.0.0"
+            Some(PendingChange::Replaced { previous_version, .. }) if previous_version.as_deref() == Some("1.0.0")
+        ));
+        assert_eq!(version_on_disk(&pending).as_deref(), Some("1.2.0"));
+    }
+
+    #[test]
+    fn replacing_an_archive_that_did_not_load_remembers_no_running_version() {
+        let mut pending = PendingChanges::default();
+
+        pending.record_replace("weather", None, manifest("1.1.0"));
+        pending.record_replace("weather", None, manifest("1.2.0"));
+
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Replaced {
+                previous_version: None,
+                ..
+            })
         ));
         assert_eq!(version_on_disk(&pending).as_deref(), Some("1.2.0"));
     }
@@ -252,7 +280,7 @@ mod tests {
     #[test]
     fn forgetting_a_replace_removes_the_record() {
         let mut pending = PendingChanges::default();
-        pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
 
         pending.forget("weather");
 
@@ -274,7 +302,7 @@ mod tests {
         for before in [None, Some("replaced")] {
             let mut pending = PendingChanges::default();
             if before.is_some() {
-                pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+                pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
             }
 
             pending.record_uninstall("weather", true);
@@ -310,7 +338,7 @@ mod tests {
         pending.record_uninstall("weather", true);
         pending.record_install("weather", manifest("1.0.0"));
 
-        pending.record_replace("weather", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("weather", Some("1.0.0"), manifest("1.1.0"));
 
         assert!(matches!(
             pending.get("weather"),
@@ -340,7 +368,7 @@ mod tests {
     fn the_overview_reports_each_recorded_kind() {
         let mut pending = PendingChanges::default();
         pending.record_install("weather", manifest("1.0.0"));
-        pending.record_replace("calendar", "1.0.0", manifest("1.1.0"));
+        pending.record_replace("calendar", Some("1.0.0"), manifest("1.1.0"));
         pending.record_uninstall("zerotier", true);
 
         let overview = pending.overview();

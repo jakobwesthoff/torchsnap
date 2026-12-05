@@ -291,23 +291,55 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
             )
         });
 
-    // A skipped gadget has no row: the host never registered it.
-    let not_loaded: Vec<AnyElement> = gadgets
-        .read(cx)
-        .load_failures()
-        .iter()
-        .enumerate()
-        .map(|(index, failure)| {
-            div()
-                .debug_selector(|| format!("gadget-load-failure-{index}"))
-                .child(Banner::new(
+    // A skipped gadget has no row: the host never registered it. Its
+    // banner carries the Uninstall of an archive in the gadgets directory,
+    // unless a loaded gadget has the same id or a change for the id waits;
+    // the waiting change shows as a row.
+    let not_loaded: Vec<AnyElement> = {
+        let loaded = gadgets.read(cx).gadgets();
+        gadgets
+            .read(cx)
+            .load_failures()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, failure)| {
+                let uninstallable =
+                    installs
+                        .as_ref()
+                        .zip(failure.path.as_ref())
+                        .and_then(|(installs, path)| {
+                            let id = installs.read(cx).unloaded_gadget_id(path)?;
+                            Some((installs.clone(), path.clone(), id))
+                        });
+                if let Some((_, _, id)) = &uninstallable
+                    && pending.contains_key(id)
+                {
+                    return None;
+                }
+                let mut banner = Banner::new(
                     SharedString::from(format!("load-failure-{index}")),
                     BannerKind::Error,
                     load_failure_text(failure),
-                ))
-                .into_any_element()
-        })
-        .collect();
+                );
+                if let Some((installs, path, id)) = uninstallable
+                    && !loaded.iter().any(|gadget| gadget.id == id)
+                {
+                    banner = banner.selector("load-failure-uninstall").action(
+                        "Uninstall",
+                        move |_, cx| {
+                            installs.update(cx, |model, cx| model.uninstall_unloaded(&path, cx));
+                        },
+                    );
+                }
+                Some(
+                    div()
+                        .debug_selector(move || format!("gadget-load-failure-{index}"))
+                        .child(banner)
+                        .into_any_element(),
+                )
+            })
+            .collect()
+    };
 
     let restart = installs
         .as_ref()
@@ -1335,6 +1367,155 @@ mod tests {
         assert!(cx_window.debug_bounds("gadget-load-failure-0").is_some());
         assert!(cx_window.debug_bounds("gadget-load-failure-1").is_some());
         assert!(cx_window.debug_bounds("gadget-load-failure-2").is_none());
+    }
+
+    /// Announces the failures the fake host reports, the way a start that
+    /// skipped gadgets does.
+    fn fail_to_load(
+        rig: &Rig,
+        cx: &mut VisualTestContext,
+        failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+    ) {
+        rig.gadgets.set_load_failures(failures);
+        rig.gadgets
+            .announce(crate::ports::gadgets::GadgetsChange::Resync);
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_banner_of_a_failed_load_in_the_gadgets_directory_uninstalls_it(cx: &mut TestAppContext) {
+        use crate::test_support::gadgets::load_failure_at;
+        use crate::test_support::install::unloaded_archive;
+        let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
+        let mut cx = open_gadgets(cx);
+        let path = unloaded_archive("weather");
+
+        fail_to_load(
+            &rig,
+            &mut cx,
+            vec![load_failure_at(
+                "Weather",
+                Some(&path),
+                "version is no semver",
+            )],
+        );
+
+        let button = cx
+            .debug_bounds("load-failure-uninstall-action")
+            .expect("the banner offers Uninstall");
+        cx.simulate_click(button.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            rig.install.calls(),
+            ["uninstall-unloaded /data/gadgets/weather.torchsnap"]
+        );
+    }
+
+    #[gpui::test]
+    fn the_banner_of_a_failure_that_is_no_archive_of_the_gadgets_directory_offers_no_uninstall(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure_at;
+        use std::path::Path;
+        let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
+        let mut cx = open_gadgets(cx);
+
+        fail_to_load(
+            &rig,
+            &mut cx,
+            vec![
+                load_failure_at("No path", None, "compiled in"),
+                load_failure_at(
+                    "Elsewhere",
+                    Some(Path::new("/elsewhere/gadgets/weather.torchsnap")),
+                    "not valid",
+                ),
+                load_failure_at(
+                    "Directory form",
+                    Some(Path::new("/data/gadgets/weather")),
+                    "not valid",
+                ),
+                load_failure_at(
+                    "Backup",
+                    Some(Path::new("/data/gadgets/.weather.torchsnap.prev")),
+                    "not valid",
+                ),
+            ],
+        );
+
+        for index in 0..4 {
+            assert!(
+                cx.debug_bounds(leak(format!("gadget-load-failure-{index}")))
+                    .is_some(),
+                "banner {index}"
+            );
+        }
+        assert!(cx.debug_bounds("load-failure-uninstall-action").is_none());
+    }
+
+    #[gpui::test]
+    fn the_banner_of_a_failed_load_whose_id_a_loaded_gadget_has_offers_no_uninstall(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure_at;
+        use crate::test_support::install::unloaded_archive;
+        let rig = app(
+            cx,
+            vec![description("weather", "Weather", GadgetSourceKind::User)],
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut cx = open_gadgets(cx);
+
+        fail_to_load(
+            &rig,
+            &mut cx,
+            vec![load_failure_at(
+                "Weather",
+                Some(&unloaded_archive("weather")),
+                "the name is taken",
+            )],
+        );
+
+        assert!(cx.debug_bounds("gadget-load-failure-0").is_some());
+        assert!(cx.debug_bounds("load-failure-uninstall-action").is_none());
+    }
+
+    #[gpui::test]
+    fn a_failed_load_removed_on_restart_gives_its_banner_to_a_row_with_undo(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::gadgets::load_failure_at;
+        use crate::test_support::install::unloaded_archive;
+        let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
+        let mut cx = open_gadgets(cx);
+        fail_to_load(
+            &rig,
+            &mut cx,
+            vec![load_failure_at(
+                "Weather",
+                Some(&unloaded_archive("weather")),
+                "version is no semver",
+            )],
+        );
+        assert!(cx.debug_bounds("gadget-load-failure-0").is_some());
+
+        rig.install
+            .set_pending([("weather", pending_gadget(PendingKind::Uninstalled))]);
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("gadget-load-failure-0").is_none(),
+            "the row stands in for the banner"
+        );
+        assert!(has(&mut cx, "undo", "weather"));
+
+        click_on(&mut cx, "undo", "weather");
+        rig.install.set_pending([]);
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("gadget-load-failure-0").is_some());
+        assert!(cx.debug_bounds("load-failure-uninstall-action").is_some());
     }
 
     #[gpui::test]

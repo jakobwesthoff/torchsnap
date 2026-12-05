@@ -93,10 +93,11 @@ pub struct Removal {
 
 /// Take a user gadget off disk.
 ///
-/// For a gadget that loaded at startup (`registered`), the archive that
-/// loaded is kept as `.<id>.torchsnap.prev` so the uninstall can be
-/// undone until restart: if a replace already put it there, the newer
-/// archive is simply deleted. An uninstall marker then tells the next
+/// For a gadget whose archive was on disk at startup (`registered`,
+/// whether it loaded or not), that archive is kept as
+/// `.<id>.torchsnap.prev` so the uninstall can be undone until restart:
+/// if a replace already put it there, the newer archive is simply
+/// deleted. An uninstall marker then tells the next
 /// startup to delete the gadget's data and settings; the gadget keeps
 /// running until restart, and deleting them now would pull data out
 /// from under the live instance, which can write it back. A gadget that

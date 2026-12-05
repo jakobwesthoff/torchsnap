@@ -364,6 +364,90 @@ fn check_prepared(name: &str, section: &'static str, prepare: fn(&FakeGadgets)) 
     }
 }
 
+/// Tall enough for the row that waits below the four fixture gadgets.
+const UNLOADED_HEIGHT: f32 = 900.0;
+
+/// The Gadgets page with a gadget in the gadgets directory that did not
+/// load, as its banner with Uninstall (`removed` false) or, once it is
+/// uninstalled, as the row that waits for the restart.
+fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
+    let store = FakeSettings::new(Vec::new());
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    capture(Scene {
+        size: size(px(WINDOW_SIZE.0), px(UNLOADED_HEIGHT)),
+        appearance,
+        setup: move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let gadgets = FakeGadgets::new(fixture_gadgets());
+            gadgets.set_load_failures(vec![crate::test_support::gadgets::load_failure_at(
+                "Tides",
+                Some(&crate::test_support::install::unloaded_archive("tides")),
+                "version `nightly` is not a semantic version",
+            )]);
+            install_fixture(&resources_path, store, gadgets, cx);
+            let pending = removed.then(|| {
+                (
+                    "tides",
+                    torchsnap_core::gadget_install::PendingGadget {
+                        kind: torchsnap_core::gadget_install::pending::PendingKind::Uninstalled,
+                        name: "tides".to_owned(),
+                        description: String::new(),
+                        version: None,
+                        previous_version: None,
+                    },
+                )
+            });
+            let install = crate::test_support::install::FakeInstall::new(Vec::new(), pending);
+            crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("gadgets".to_owned()), gadgets, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+/// The banner of a gadget that did not load, with its Uninstall button.
+#[test]
+fn settings_gadgets_unloaded() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-gadgets-unloaded-{suffix}"),
+            &settings_unloaded(appearance, false),
+            Tolerance::EXACT,
+        );
+    }
+}
+
+/// The same gadget after Uninstall: its row waits for the restart and
+/// offers Undo, and the banner is gone.
+#[test]
+fn settings_gadgets_unloaded_removed() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-gadgets-unloaded-removed-{suffix}"),
+            &settings_unloaded(appearance, true),
+            Tolerance::EXACT,
+        );
+    }
+}
+
 fn a_prefix_the_calculator_lost(gadgets: &FakeGadgets) {
     gadgets.set_prefixes("calculator", &[("=", None), ("w:", Some("weather"))]);
 }

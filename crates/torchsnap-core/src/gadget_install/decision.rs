@@ -195,10 +195,14 @@ pub fn version_relation(installed: &str, incoming: &str) -> VersionRelation {
     }
 }
 
+/// Whether `gadget_id` may be uninstalled. `archive_present` says that
+/// `gadgets/<id>.torchsnap` is on disk, which makes a gadget that did not
+/// load at startup, and so is not registered, removable.
 pub fn decide_uninstall(
     registered: Option<&Registration>,
     pending: Option<&PendingChange>,
     gadget_id: &str,
+    archive_present: bool,
 ) -> UninstallDecision {
     let kind = match registered {
         Some(Registration::Builtin) => Some("built-in"),
@@ -221,11 +225,12 @@ pub fn decide_uninstall(
                 | PendingChange::Reinstalled { .. },
             ),
         ) => UninstallDecision::Allowed,
-        (Some(_), Some(PendingChange::Uninstalled)) => UninstallDecision::Reject(format!(
+        (_, Some(PendingChange::Uninstalled)) => UninstallDecision::Reject(format!(
             "gadget `{gadget_id}` is already uninstalled; restart Torchsnap to finish removing it"
         )),
         (Some(_), None) => UninstallDecision::Allowed,
-        (None, _) => UninstallDecision::Reject(format!("unknown gadget id `{gadget_id}`")),
+        (None, None) if archive_present => UninstallDecision::Allowed,
+        (None, None) => UninstallDecision::Reject(format!("unknown gadget id `{gadget_id}`")),
     }
 }
 
@@ -332,7 +337,7 @@ mod tests {
 
     fn replaced(from: &str, to: &str) -> PendingChange {
         PendingChange::Replaced {
-            previous_version: from.to_string(),
+            previous_version: Some(from.to_string()),
             manifest: manifest(to, ""),
         }
     }
@@ -458,7 +463,7 @@ mod tests {
     fn a_replaced_gadgets_new_name_is_what_counts() {
         let registry = registry_with(&[("weather", "Weather")]);
         let mut pending = PendingChanges::default();
-        pending.record_replace("weather", "1.0.0", named("weather", "Forecast"));
+        pending.record_replace("weather", Some("1.0.0"), named("weather", "Forecast"));
         assert!(name_problem(&registry, &pending, &named("clouds", "Forecast")).is_some());
         assert_eq!(
             name_problem(&registry, &pending, &named("clouds", "Weather")),
@@ -666,7 +671,7 @@ mod tests {
     #[test]
     fn registered_user_gadget_can_be_uninstalled() {
         assert_eq!(
-            decide_uninstall(Some(&user("1.0.0")), None, "weather"),
+            decide_uninstall(Some(&user("1.0.0")), None, "weather", false),
             UninstallDecision::Allowed
         );
     }
@@ -674,18 +679,24 @@ mod tests {
     #[test]
     fn pending_installs_and_replaces_can_be_uninstalled() {
         assert_eq!(
-            decide_uninstall(None, Some(&installed("1.0.0")), "weather"),
+            decide_uninstall(None, Some(&installed("1.0.0")), "weather", false),
             UninstallDecision::Allowed
         );
         assert_eq!(
-            decide_uninstall(Some(&user("1.0.0")), Some(&installed("1.0.0")), "weather"),
+            decide_uninstall(
+                Some(&user("1.0.0")),
+                Some(&installed("1.0.0")),
+                "weather",
+                false
+            ),
             UninstallDecision::Allowed
         );
         assert_eq!(
             decide_uninstall(
                 Some(&user("1.0.0")),
                 Some(&replaced("1.0.0", "1.1.0")),
-                "weather"
+                "weather",
+                false
             ),
             UninstallDecision::Allowed
         );
@@ -697,6 +708,7 @@ mod tests {
             Some(&user("1.0.0")),
             Some(&PendingChange::Uninstalled),
             "weather",
+            false,
         ) else {
             panic!("expected a rejection");
         };
@@ -706,10 +718,52 @@ mod tests {
 
     #[test]
     fn unknown_id_cannot_be_uninstalled() {
-        let UninstallDecision::Reject(message) = decide_uninstall(None, None, "weather") else {
+        let UninstallDecision::Reject(message) = decide_uninstall(None, None, "weather", false)
+        else {
             panic!("expected a rejection");
         };
         assert!(message.contains("unknown gadget id `weather`"));
+    }
+
+    #[test]
+    fn a_gadget_that_did_not_load_can_be_uninstalled_while_its_archive_is_on_disk() {
+        assert_eq!(
+            decide_uninstall(None, None, "weather", true),
+            UninstallDecision::Allowed
+        );
+    }
+
+    #[test]
+    fn an_archive_on_disk_does_not_make_a_non_user_gadget_uninstallable() {
+        assert!(matches!(
+            decide_uninstall(Some(&Registration::System), None, "weather", true),
+            UninstallDecision::Reject(_)
+        ));
+    }
+
+    #[test]
+    fn an_uninstalled_gadget_that_never_loaded_asks_for_a_restart_too() {
+        let UninstallDecision::Reject(message) =
+            decide_uninstall(None, Some(&PendingChange::Uninstalled), "weather", false)
+        else {
+            panic!("expected a rejection");
+        };
+        assert!(message.contains("already uninstalled"));
+    }
+
+    #[test]
+    fn a_reinstalled_or_replaced_gadget_that_never_loaded_can_be_uninstalled() {
+        for change in [
+            PendingChange::Reinstalled {
+                manifest: manifest("1.0.0", ""),
+            },
+            replaced("1.0.0", "1.1.0"),
+        ] {
+            assert_eq!(
+                decide_uninstall(None, Some(&change), "weather", true),
+                UninstallDecision::Allowed
+            );
+        }
     }
 
     #[test]
@@ -720,7 +774,7 @@ mod tests {
             Registration::Dev,
         ] {
             let UninstallDecision::Reject(message) =
-                decide_uninstall(Some(&registration), None, "weather")
+                decide_uninstall(Some(&registration), None, "weather", false)
             else {
                 panic!("expected a rejection for {registration:?}");
             };

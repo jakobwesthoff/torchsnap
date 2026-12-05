@@ -9,7 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::wasm::manifest::validate_gadget_id;
+
 pub const UNINSTALL_MARKER_SUFFIX: &str = ".uninstall";
+const ARCHIVE_SUFFIX: &str = ".torchsnap";
 pub const BACKUP_SUFFIX: &str = ".torchsnap.prev";
 
 #[derive(Debug, Clone)]
@@ -35,13 +38,31 @@ impl InstallPaths {
 
     /// The archive form of a user gadget, `gadgets/<id>.torchsnap`.
     pub fn archive(&self, gadget_id: &str) -> PathBuf {
-        self.gadgets_dir.join(format!("{gadget_id}.torchsnap"))
+        self.gadgets_dir
+            .join(format!("{gadget_id}{ARCHIVE_SUFFIX}"))
     }
 
     /// The directory form of a user gadget, `gadgets/<id>/`. Install
     /// never creates it; it exists only when placed there by hand.
     pub fn directory(&self, gadget_id: &str) -> PathBuf {
         self.gadgets_dir.join(gadget_id)
+    }
+
+    /// The id of the gadget whose archive `path` is, when `path` is
+    /// exactly `<gadgets_dir>/<id>.torchsnap` with a valid id.
+    ///
+    /// A failed load reports the path it came from, not an id, and the
+    /// loader does not require the file stem to be the manifest's id. The
+    /// check is on the path alone, without file access, so a view can ask
+    /// it while drawing; the uninstall repeats the checks that need the
+    /// registry and the disk.
+    pub fn unloaded_archive_id(&self, path: &Path) -> Option<String> {
+        if path.parent()? != self.gadgets_dir {
+            return None;
+        }
+        let stem = path.file_name()?.to_str()?.strip_suffix(ARCHIVE_SUFFIX)?;
+        validate_gadget_id(stem).ok()?;
+        Some(stem.to_owned())
     }
 
     /// The gadget's state tree, `gadget-home/<id>/`.
@@ -97,5 +118,52 @@ mod tests {
             paths.reopen_settings_marker,
             Path::new("/data/.reopen-gadget-settings")
         );
+    }
+
+    #[test]
+    fn the_id_of_an_archive_in_the_gadgets_directory_is_its_file_stem() {
+        let paths = InstallPaths::new(Path::new("/data"));
+
+        assert_eq!(
+            paths.unloaded_archive_id(Path::new("/data/gadgets/weather.torchsnap")),
+            Some("weather".to_owned())
+        );
+        assert_eq!(
+            paths.unloaded_archive_id(&paths.archive("tide-table-2")),
+            Some("tide-table-2".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_path_that_is_not_exactly_an_archive_of_the_gadgets_directory_has_no_id() {
+        let paths = InstallPaths::new(Path::new("/data"));
+
+        for refused in [
+            "/elsewhere/gadgets/weather.torchsnap",
+            "/data/weather.torchsnap",
+            "/data/gadgets/sub/weather.torchsnap",
+            "/data/gadgets/../gadgets/weather.torchsnap",
+            "/data/gadgets/../weather.torchsnap",
+            "/data/gadgets/weather.zip",
+            "/data/gadgets/weather",
+            "/data/gadgets/weather.TORCHSNAP",
+            "/data/gadgets/.weather.torchsnap",
+            "/data/gadgets/.weather.torchsnap.prev",
+            "/data/gadgets/.weather.torchsnap.tmp",
+            "/data/gadgets/.torchsnap",
+            "/data/gadgets/Weather.torchsnap",
+            "/data/gadgets/weather_2.torchsnap",
+            "/data/gadgets/we.ather.torchsnap",
+            "/data/gadgets/",
+            "gadgets/weather.torchsnap",
+            "weather.torchsnap",
+            "",
+        ] {
+            assert_eq!(
+                paths.unloaded_archive_id(Path::new(refused)),
+                None,
+                "{refused:?}"
+            );
+        }
     }
 }

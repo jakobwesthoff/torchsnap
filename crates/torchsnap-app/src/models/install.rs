@@ -134,6 +134,23 @@ impl InstallModel {
         });
     }
 
+    /// The id of the gadget whose archive `path` is, when it is one a
+    /// failed load can be uninstalled by. See
+    /// [`InstallPort::unloaded_gadget_id`].
+    pub fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+        self.port.unloaded_gadget_id(path)
+    }
+
+    /// Removes the gadget whose archive at `path` failed to load, at the
+    /// next start. The change shows up in `pending` once core has
+    /// recorded it.
+    pub fn uninstall_unloaded(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let (port, path) = (self.port.clone(), path.to_owned());
+        self.spawn_job("Failed to uninstall the gadget", cx, move || {
+            port.uninstall_unloaded(&path)
+        });
+    }
+
     /// Takes back a change made since start, before it applies.
     pub fn undo(&mut self, id: &str, cx: &mut Context<Self>) {
         self.run(id, "Failed to undo the change", cx, |port, id| {
@@ -445,6 +462,59 @@ mod tests {
 
         rig.model.update(cx, |model, cx| model.dismiss_error(cx));
         assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn an_uninstall_of_a_failed_load_goes_to_the_port_by_its_path(cx: &mut TestAppContext) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        let path = unloaded_archive("weather");
+
+        rig.model
+            .update(cx, |model, cx| model.uninstall_unloaded(&path, cx));
+        cx.run_until_parked();
+
+        assert_eq!(
+            rig.fake.calls(),
+            ["uninstall-unloaded /data/gadgets/weather.torchsnap"]
+        );
+        assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_refused_uninstall_of_a_failed_load_shows_its_reason(cx: &mut TestAppContext) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.fake.script_failure(
+            "uninstall-unloaded",
+            PortError::new("The gadget was not uninstalled"),
+        );
+
+        rig.model.update(cx, |model, cx| {
+            model.uninstall_unloaded(&unloaded_archive("weather"), cx)
+        });
+        cx.run_until_parked();
+
+        let message = rig
+            .model
+            .read_with(cx, |model, _| model.error().map(|e| e.message.clone()));
+        assert_eq!(message.as_deref(), Some("The gadget was not uninstalled"));
+    }
+
+    #[gpui::test]
+    fn the_model_names_the_id_of_an_archive_in_the_gadgets_directory(cx: &mut TestAppContext) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+
+        let (inside, outside) = rig.model.read_with(cx, |model, _| {
+            (
+                model.unloaded_gadget_id(&unloaded_archive("weather")),
+                model.unloaded_gadget_id(Path::new("/elsewhere/weather.torchsnap")),
+            )
+        });
+
+        assert_eq!(inside.as_deref(), Some("weather"));
+        assert_eq!(outside, None);
     }
 
     #[gpui::test]

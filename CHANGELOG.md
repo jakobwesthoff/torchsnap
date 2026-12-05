@@ -498,10 +498,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `[[permissions.command]]` rule does not know is refused, naming the
   key. Such a key used to read as no permission.
 - A gadget's `version` must be a semantic version such as `1.2.0`. An
-  installed gadget with another version no longer loads and its card says
-  why; installing a new version over it works as a fresh install and
-  keeps its data. The install review's "Replaces version X with Y" for
-  versions it could not order is gone.
+  installed gadget with another version no longer loads and the Gadgets
+  page says why in a banner. The banner has an Uninstall button: the
+  archive stays as a backup until the restart, so Undo brings it back,
+  and the gadget's data goes at the next start as for any uninstall.
+  Installing a new version over it keeps its data and the old archive as
+  the backup, so Undo restores that archive. The install review's
+  "Replaces version X with Y" for versions it could not order is gone.
 - A key at the top of a gadget manifest or in its `[gadget]` table that
   Torchsnap does not read puts a warning in the gadget's console, and the
   SDK's tests print the same line. The gadget loads.

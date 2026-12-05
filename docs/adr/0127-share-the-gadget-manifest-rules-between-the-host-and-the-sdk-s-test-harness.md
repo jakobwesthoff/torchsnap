@@ -83,8 +83,11 @@ hyphens, such as `app-torchsnap-calculator`; a dot stays refused.
   and migration files, the interface gate and the argv rules of a
   command.
 - An installed gadget whose manifest breaks one of these rules no longer
-  loads, and its card names the problem. Installing a new version over
-  it is a fresh install that keeps the gadget's data.
+  loads, and a banner on the Gadgets page names the problem. The banner
+  offers Uninstall: the archive stays as a backup until the restart, so
+  Undo restores it, and the gadget's data goes at the next start as for
+  any uninstall. Installing a new version over it keeps the gadget's data
+  and keeps the old archive as the backup, so Undo restores that archive.
 - The gadgets lockfile holds the crate's dependencies (cron, globset,
   regex, url, semver, unicode-normalization and theirs) for native
   targets.

@@ -108,6 +108,15 @@ pub fn load_failure(name: &str, reason: &str) -> LoadFailure {
     )
 }
 
+/// A skipped gadget that came from `path`.
+pub fn load_failure_at(name: &str, path: Option<&std::path::Path>, reason: &str) -> LoadFailure {
+    LoadFailure::new(
+        name.to_owned(),
+        path.map(std::path::Path::to_owned),
+        anyhow::anyhow!(reason.to_owned()),
+    )
+}
+
 impl FakeGadgets {
     pub fn new(gadgets: Vec<GadgetDescription>) -> Arc<Self> {
         let fake = Self::default();

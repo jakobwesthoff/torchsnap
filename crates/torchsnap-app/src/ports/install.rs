@@ -10,7 +10,7 @@
 //! shows the result therefore reads `pending`, not the gadget list.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use futures::stream::BoxStream;
 use torchsnap_core::gadget_install::InstallOrigin;
@@ -43,6 +43,17 @@ pub trait InstallPort: Send + Sync + 'static {
 
     /// Removes a user gadget at the next start. Does file work: blocks.
     fn uninstall(&self, id: &str) -> Result<(), PortError>;
+
+    /// The id of the gadget whose archive `path` is, when `path` is
+    /// exactly `<gadgets directory>/<id>.torchsnap` with a valid id: the
+    /// archives of failed loads that `uninstall_unloaded` may remove.
+    /// Looks at the path only, so a view may ask while it draws.
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<String>;
+
+    /// Removes the gadget whose archive at `path` did not load, at the
+    /// next start. Refused when a loaded gadget has the id or a change
+    /// for it waits. Does file work: blocks.
+    fn uninstall_unloaded(&self, path: &Path) -> Result<(), PortError>;
 
     /// Takes back the install, replace or uninstall of `id` made since
     /// start. Does file work: blocks.

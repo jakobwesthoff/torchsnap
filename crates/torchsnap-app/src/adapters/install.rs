@@ -130,6 +130,17 @@ impl InstallPort for CoreInstall {
             .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
     }
 
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+        self.installer.paths().unloaded_archive_id(path)
+    }
+
+    fn uninstall_unloaded(&self, path: &Path) -> Result<(), PortError> {
+        self.installer
+            .uninstall_unloaded(path)
+            .map(|_| ())
+            .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
+    }
+
     fn undo(&self, id: &str) -> Result<(), PortError> {
         self.installer
             .undo(id)
@@ -238,6 +249,49 @@ mod tests {
 
         install.undo("weather").expect("undoes");
         assert!(install.pending().is_empty());
+    }
+
+    #[test]
+    fn a_failed_load_is_uninstalled_by_its_archive_path_and_the_undo_restores_it() {
+        let (install, dir) = started();
+        let paths = InstallPaths::new(&dir.path().join("data"));
+        let (_built, broken) = archive_with_manifest("tides", "nightly", "");
+        std::fs::copy(&broken, paths.archive("tides")).expect("the broken archive is in place");
+        let path = paths.archive("tides");
+
+        assert_eq!(install.unloaded_gadget_id(&path), Some("tides".to_owned()));
+        install.uninstall_unloaded(&path).expect("uninstalls");
+        assert_eq!(
+            install.pending().get("tides").map(|gadget| gadget.kind),
+            Some(PendingKind::Uninstalled)
+        );
+        assert!(!path.exists());
+
+        install.undo("tides").expect("undoes");
+        assert!(install.pending().is_empty());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn the_archive_of_a_loaded_gadget_is_not_uninstalled_as_a_failed_load() {
+        let (install, dir) = started();
+        let path = InstallPaths::new(&dir.path().join("data")).archive("weather");
+
+        let error = install.uninstall_unloaded(&path).expect_err("refused");
+
+        assert_eq!(error.message, "The gadget was not uninstalled");
+        assert!(path.exists());
+        assert!(install.pending().is_empty());
+    }
+
+    #[test]
+    fn a_path_outside_the_gadgets_directory_has_no_id() {
+        let (install, dir) = started();
+
+        assert_eq!(
+            install.unloaded_gadget_id(&dir.path().join("weather.torchsnap")),
+            None
+        );
     }
 
     #[test]

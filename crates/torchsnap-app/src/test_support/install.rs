@@ -5,13 +5,14 @@
 //! `FakeInstall`: a scripted `InstallPort` that records its calls.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use gpui::{App, AppContext as _, Entity};
+use torchsnap_core::gadget_install::InstallPaths;
 use torchsnap_core::gadget_install::pending::PendingKind;
 use torchsnap_core::gadget_install::queue::RequestStateView;
 use torchsnap_core::gadget_install::{InstallOrigin, InstallRequestView, PendingGadget};
@@ -20,6 +21,15 @@ use crate::bridge::call::BlockingPool;
 use crate::models::install::InstallModel;
 use crate::ports::PortError;
 use crate::ports::install::{InstallChange, InstallPort};
+
+/// The app data directory the fake's gadgets directory lies in.
+pub const APP_DATA_DIR: &str = "/data";
+
+/// The archive `<APP_DATA_DIR>/gadgets/<id>.torchsnap`, where a gadget
+/// that failed to load lies.
+pub fn unloaded_archive(id: &str) -> PathBuf {
+    InstallPaths::new(Path::new(APP_DATA_DIR)).archive(id)
+}
 
 #[derive(Default)]
 struct State {
@@ -119,8 +129,8 @@ impl FakeInstall {
         self.announce(InstallChange::Pending(pending));
     }
 
-    /// Makes the next `operation` (`"uninstall"`, `"undo"`, `"confirm"`,
-    /// `"dismiss"` or `"restart"`) fail.
+    /// Makes the next `operation` (`"uninstall"`, `"uninstall-unloaded"`,
+    /// `"undo"`, `"confirm"`, `"dismiss"` or `"restart"`) fail.
     pub fn script_failure(&self, operation: &'static str, error: PortError) {
         self.lock().failures.insert(operation, error);
     }
@@ -175,6 +185,14 @@ impl InstallPort for FakeInstall {
 
     fn uninstall(&self, id: &str) -> Result<(), PortError> {
         self.operation("uninstall", id)
+    }
+
+    fn unloaded_gadget_id(&self, path: &Path) -> Option<String> {
+        InstallPaths::new(Path::new(APP_DATA_DIR)).unloaded_archive_id(path)
+    }
+
+    fn uninstall_unloaded(&self, path: &Path) -> Result<(), PortError> {
+        self.operation("uninstall-unloaded", &path.display().to_string())
     }
 
     fn undo(&self, id: &str) -> Result<(), PortError> {

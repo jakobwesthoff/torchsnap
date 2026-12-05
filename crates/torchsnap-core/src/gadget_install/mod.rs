@@ -32,17 +32,21 @@
 //! 3. Publish the archive as `gadgets/<id>.torchsnap`, either
 //!    fresh or as a replace that keeps the current archive as
 //!    `.<id>.torchsnap.prev` for undo, and record it in
-//!    `PendingChanges`. Replacing never touches the gadget's
+//!    `PendingChanges`. An archive that is on disk without a
+//!    record for its id did not load at startup, and an install
+//!    over it is a replace. Replacing never touches the gadget's
 //!    data or settings.
 //!
 //! Uninstall steps:
 //!
 //! 1. Decide the same way (`decision::decide_uninstall`):
-//!    user gadgets and installs made since startup can be
-//!    removed, built-in, system and dev gadgets cannot.
-//! 2. Keep the archive that loaded at startup as the backup for
-//!    undo, remove any archive installed since and the directory
-//!    form, and leave an uninstall marker
+//!    user gadgets, installs made since startup and an archive on
+//!    disk that did not load can be removed, built-in, system and
+//!    dev gadgets cannot. The Gadgets page offers the last one on
+//!    the banner of a failed load (`GadgetInstaller::uninstall_unloaded`).
+//! 2. Keep the archive that was on disk at startup, loaded or not,
+//!    as the backup for undo, remove any archive installed since
+//!    and the directory form, and leave an uninstall marker
 //!    (`archive_ops::remove_user_gadget`).
 //!    The gadget keeps running until restart, so its state tree
 //!    and settings are deleted by the next startup
@@ -81,6 +85,7 @@ pub use submission::{
 };
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::Context;
@@ -93,6 +98,7 @@ use decision::{
 };
 use pending::PendingChange;
 
+use crate::wasm::manifest::validate_gadget_id;
 use crate::wasm::source::{ArchiveSource, GadgetSource};
 
 // =========================================================
@@ -128,7 +134,8 @@ pub struct UninstallResult {
 
 /// Result of undoing an install. `restored_version` is the version
 /// back on disk after undoing a replace; `None` means the undone
-/// install left no archive for the gadget. `requires_restart` is false
+/// install left no archive for the gadget, or the archive that came back
+/// did not load and has no version to read. `requires_restart` is false
 /// when the gadget is back to what loaded at startup.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,17 +179,26 @@ fn pending_overview(
                 _ => None,
             };
             let on_disk = pending.get(&id).and_then(PendingChange::manifest);
-            let described = on_disk.or(running)?;
             let previous_version = match kind {
                 pending::PendingKind::Installed => None,
                 _ => running.map(|manifest| manifest.gadget.version.clone()),
+            };
+            let (name, description) = match on_disk.or(running) {
+                Some(described) => (
+                    described.gadget.name.clone(),
+                    described.gadget.description.clone(),
+                ),
+                // The archive of an uninstalled gadget that never loaded
+                // has no readable manifest, so only its id names it.
+                None if kind == pending::PendingKind::Uninstalled => (id.clone(), String::new()),
+                None => return None,
             };
             Some((
                 id,
                 PendingGadget {
                     kind,
-                    name: described.gadget.name.clone(),
-                    description: described.gadget.description.clone(),
+                    name,
+                    description,
                     version: on_disk.map(|manifest| manifest.gadget.version.clone()),
                     previous_version,
                 },
@@ -233,6 +249,31 @@ impl GadgetInstaller {
     pub fn uninstall(&self, gadget_id: &str) -> anyhow::Result<UninstallResult> {
         let mut pending = self.lock_pending();
         let result = uninstall(&self.paths, &self.registered, &mut pending, gadget_id);
+        self.publish(&pending);
+        result
+    }
+
+    /// Uninstall the gadget whose archive failed to load, named by the
+    /// path of the failure. The path must be `gadgets/<id>.torchsnap`.
+    /// The id is the file stem, which the loader does not tie to the
+    /// manifest's id, so an id that a loaded gadget runs under or that
+    /// has a change waiting is refused: removing the archive of the name
+    /// would otherwise remove the data of that other gadget at restart.
+    pub fn uninstall_unloaded(&self, path: &Path) -> anyhow::Result<UninstallResult> {
+        let gadget_id = self.paths.unloaded_archive_id(path).with_context(|| {
+            format!(
+                "`{}` is not a gadget archive in the gadgets directory",
+                path.display()
+            )
+        })?;
+        let mut pending = self.lock_pending();
+        if self.registered.get(&gadget_id).is_some() {
+            anyhow::bail!("a gadget with the id `{gadget_id}` is loaded, so this file is not it");
+        }
+        if pending.get(&gadget_id).is_some() {
+            anyhow::bail!("a change for `{gadget_id}` is waiting for a restart");
+        }
+        let result = uninstall(&self.paths, &self.registered, &mut pending, &gadget_id);
         self.publish(&pending);
         result
     }
@@ -315,15 +356,25 @@ fn install_staged(
     let (previous_version, version_relation) = match decision {
         InstallDecision::Reject { reason, .. } => anyhow::bail!(reason),
         InstallDecision::Fresh => {
-            archive_ops::publish_fresh(paths, staged.path(), &gadget_id)
-                .with_context(|| format!("install `{gadget_id}`"))?;
-            pending.record_install(&gadget_id, manifest.clone());
+            // Without a record for the id, an archive on disk is the one
+            // that did not load at startup. It becomes the backup, so an
+            // undo brings it back instead of leaving nothing.
+            let unloaded = pending.get(&gadget_id).is_none() && archive_present(paths, &gadget_id);
+            if unloaded {
+                archive_ops::publish_replace(paths, staged.path(), &gadget_id)
+                    .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
+                pending.record_replace(&gadget_id, None, manifest.clone());
+            } else {
+                archive_ops::publish_fresh(paths, staged.path(), &gadget_id)
+                    .with_context(|| format!("install `{gadget_id}`"))?;
+                pending.record_install(&gadget_id, manifest.clone());
+            }
             (None, None)
         }
         InstallDecision::Replace { previous, relation } => {
             archive_ops::publish_replace(paths, staged.path(), &gadget_id)
                 .with_context(|| format!("replace `{gadget_id}` with the new version"))?;
-            pending.record_replace(&gadget_id, &previous.gadget.version, manifest.clone());
+            pending.record_replace(&gadget_id, Some(&previous.gadget.version), manifest.clone());
             (Some(previous.gadget.version), Some(relation))
         }
     };
@@ -363,12 +414,7 @@ fn undo(
             archive_ops::restore_backup(paths, gadget_id)
                 .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            Some(
-                manifest_on_disk(paths, gadget_id)
-                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?
-                    .gadget
-                    .version,
-            )
+            restored_version(paths, registered, gadget_id)?
         }
         // A backup here is the first install of this session, replaced
         // since; without one the install was the only one and goes.
@@ -393,7 +439,9 @@ fn undo(
         PendingChange::Reinstalled { .. } => {
             archive_ops::remove_archive(paths, gadget_id)
                 .with_context(|| format!("remove the archive of `{gadget_id}`"))?;
-            pending.record_uninstall(gadget_id, registered.get(gadget_id).is_some());
+            // A reinstall only follows an uninstall, which left the backup
+            // and the marker, whether or not the gadget had loaded.
+            pending.record_uninstall(gadget_id, true);
             None
         }
         // Uninstall kept the startup archive as a backup; putting it back
@@ -409,12 +457,7 @@ fn undo(
             archive_ops::remove_marker(paths, gadget_id)
                 .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            Some(
-                manifest_on_disk(paths, gadget_id)
-                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?
-                    .gadget
-                    .version,
-            )
+            restored_version(paths, registered, gadget_id)?
         }
     };
 
@@ -425,6 +468,21 @@ fn undo(
         restored_version,
         requires_restart: pending.get(gadget_id).is_some(),
     })
+}
+
+/// The version of the archive that an undo put back. An archive that did
+/// not load at startup is not read: its manifest is why it did not load.
+fn restored_version(
+    paths: &InstallPaths,
+    registered: &RegisteredGadgets,
+    gadget_id: &str,
+) -> anyhow::Result<Option<String>> {
+    if registered.get(gadget_id).is_none() {
+        return Ok(None);
+    }
+    let manifest = manifest_on_disk(paths, gadget_id)
+        .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?;
+    Ok(Some(manifest.gadget.version))
 }
 
 fn manifest_on_disk(
@@ -441,6 +499,17 @@ fn manifest_on_disk(
 // Uninstall
 // =========================================================
 
+/// Whether `gadgets/<id>.torchsnap` is on disk, as a file or as a link to
+/// one. The id is checked first: it becomes a path, and an id that is not
+/// a valid gadget id may climb out of the gadgets directory. A link counts
+/// because discovery loads through links and every operation here moves or
+/// removes the link itself; a directory of that name is not an archive.
+fn archive_present(paths: &InstallPaths, gadget_id: &str) -> bool {
+    validate_gadget_id(gadget_id).is_ok()
+        && std::fs::symlink_metadata(paths.archive(gadget_id))
+            .is_ok_and(|metadata| !metadata.is_dir())
+}
+
 fn uninstall(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
@@ -448,12 +517,22 @@ fn uninstall(
     gadget_id: &str,
 ) -> anyhow::Result<UninstallResult> {
     let registration = registered.get(gadget_id);
-    match decide_uninstall(registration, pending.get(gadget_id), gadget_id) {
+    let change = pending.get(gadget_id);
+    let archive_present = archive_present(paths, gadget_id);
+    match decide_uninstall(registration, change, gadget_id, archive_present) {
         UninstallDecision::Allowed => {}
         UninstallDecision::Reject(message) => anyhow::bail!(message),
     }
 
-    let removal = archive_ops::remove_user_gadget(paths, gadget_id, registration.is_some())
+    // Whether the archive that was on disk at startup is in play: it is
+    // kept as the backup and the gadget's data waits for the marker. That
+    // holds for a gadget that loaded, and for an archive that did not
+    // load, which shows as an archive without a registration or a record,
+    // or as a record other than a plain install of this session.
+    let startup_archive = registration.is_some()
+        || (change.is_none() && archive_present)
+        || change.is_some_and(|change| !matches!(change, PendingChange::Installed { .. }));
+    let removal = archive_ops::remove_user_gadget(paths, gadget_id, startup_archive)
         .with_context(|| format!("uninstall `{gadget_id}`"))?;
     // A registered user gadget without `<id>.torchsnap` means the
     // file on disk does not match its manifest id (a renamed or
@@ -468,7 +547,7 @@ fn uninstall(
         );
     }
 
-    pending.record_uninstall(gadget_id, registration.is_some());
+    pending.record_uninstall(gadget_id, startup_archive);
 
     Ok(UninstallResult {
         requires_restart: true,
@@ -481,8 +560,6 @@ fn uninstall(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
     use crate::gadget_install::registered::Registration;
     use crate::wasm::manifest::Manifest;
@@ -592,40 +669,64 @@ mod tests {
         );
     }
 
-    /// A gadget installed before a manifest rule it breaks no longer
-    /// loads, so startup does not register it. Installing a new version
-    /// over it is a fresh install that takes the place of its archive and
-    /// keeps its data.
-    #[test]
-    fn install_over_a_gadget_whose_manifest_no_longer_loads_replaces_its_archive() {
-        let (_root, paths) = temp_paths();
-        let (_old, broken) = archive_with_manifest("weather", "nightly", "");
+    /// What a previous session left for a gadget that no longer loads: an
+    /// archive whose manifest breaks a rule (the version is no semantic
+    /// version), and data in the gadget's home. Returns the archive's
+    /// bytes.
+    fn unloaded_gadget(paths: &InstallPaths, id: &str) -> Vec<u8> {
+        let (_src, broken) = archive_with_manifest(id, "nightly", "");
+        assert!(
+            ArchiveSource::open(&broken).is_err(),
+            "the fixture archive must not load"
+        );
         std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
-        std::fs::copy(&broken, paths.archive("weather")).expect("place installed archive");
-        std::fs::create_dir_all(paths.home("weather")).expect("create gadget home");
-        std::fs::write(paths.home("weather").join("storage.sqlite3"), b"db")
-            .expect("write gadget data");
+        std::fs::copy(&broken, paths.archive(id)).expect("place installed archive");
+        std::fs::create_dir_all(paths.home(id)).expect("create gadget home");
+        std::fs::write(paths.home(id).join("storage.sqlite3"), b"db").expect("write gadget data");
+        std::fs::read(&broken).expect("read the broken archive")
+    }
+
+    fn data_kept(paths: &InstallPaths, id: &str) -> bool {
+        std::fs::read(paths.home(id).join("storage.sqlite3")).is_ok_and(|data| data == b"db")
+    }
+
+    /// Installing a new version over a gadget that no longer loads takes
+    /// the place of its archive, keeps the old archive as the backup and
+    /// keeps the gadget's data.
+    #[test]
+    fn install_over_a_gadget_whose_manifest_no_longer_loads_keeps_its_archive_as_the_backup() {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
         let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
+        let mut pending = PendingChanges::default();
 
         let info = install(
             &paths,
             &RegisteredGadgets::default(),
-            &mut PendingChanges::default(),
+            &mut pending,
             &archive,
         )
         .expect("the install goes through");
 
         assert_eq!(info.version, "1.4.0");
         assert_eq!(info.previous_version, None);
-        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert_eq!(
+            dir_entries(&paths.gadgets_dir),
+            vec![".weather.torchsnap.prev", "weather.torchsnap"]
+        );
         assert_eq!(
             std::fs::read(paths.archive("weather")).expect("published archive"),
             std::fs::read(&archive).expect("source archive")
         );
         assert_eq!(
-            std::fs::read(paths.home("weather").join("storage.sqlite3")).expect("data kept"),
-            b"db"
+            std::fs::read(paths.backup("weather")).expect("the backup"),
+            broken
         );
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Replaced { .. })
+        ));
+        assert!(data_kept(&paths, "weather"));
     }
 
     #[test]
@@ -1355,5 +1456,409 @@ mod tests {
             "uninstall `weather`: keep the gadget archive for undo",
             error,
         );
+    }
+
+    // =========================================================
+    // A gadget that no longer loads
+    // =========================================================
+
+    #[test]
+    fn uninstalling_a_gadget_that_no_longer_loads_keeps_its_archive_as_the_backup_and_its_data_until_restart()
+     {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
+        let mut pending = PendingChanges::default();
+
+        let result = uninstall(
+            &paths,
+            &RegisteredGadgets::default(),
+            &mut pending,
+            "weather",
+        )
+        .expect("the uninstall goes through");
+
+        assert!(result.requires_restart);
+        assert_eq!(
+            dir_entries(&paths.gadgets_dir),
+            vec![".weather.torchsnap.prev", ".weather.uninstall"]
+        );
+        assert_eq!(
+            std::fs::read(paths.backup("weather")).expect("the backup"),
+            broken
+        );
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Uninstalled)
+        ));
+        assert!(data_kept(&paths, "weather"), "data stays until the restart");
+
+        let settings = crate::gadget_install::store::MemorySettings::with_keys(&[]);
+        let cleaned =
+            process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
+
+        assert_eq!(cleaned, vec!["weather".to_owned()]);
+        assert!(!paths.home("weather").exists());
+    }
+
+    #[test]
+    fn undoing_the_uninstall_of_a_gadget_that_no_longer_loads_restores_its_archive() {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall");
+
+        let undone = undo(&paths, &registered, &mut pending, "weather")
+            .expect("the undo restores the archive although it does not load");
+
+        assert_eq!(undone.restored_version, None);
+        assert!(!undone.requires_restart);
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert_eq!(
+            std::fs::read(paths.archive("weather")).expect("restored archive"),
+            broken
+        );
+        assert!(pending.get("weather").is_none());
+        assert!(data_kept(&paths, "weather"));
+    }
+
+    #[test]
+    fn a_second_uninstall_of_a_gadget_that_no_longer_loads_asks_for_a_restart() {
+        let (_root, paths) = temp_paths();
+        unloaded_gadget(&paths, "weather");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall");
+
+        let error = uninstall(&paths, &registered, &mut pending, "weather")
+            .expect_err("a second uninstall is refused");
+
+        assert!(format!("{error:#}").contains("already uninstalled"));
+    }
+
+    /// The archive path of the id `a/../../outside` is `<root>/outside.torchsnap`
+    /// once `gadgets/a` and `gadgets/.a` exist, and so are its backup and
+    /// directory paths: only the id check keeps them from being acted on.
+    #[test]
+    fn an_id_that_climbs_out_of_the_gadgets_directory_is_not_uninstalled() {
+        let (root, paths) = temp_paths();
+        std::fs::create_dir_all(paths.gadgets_dir.join("a")).expect("create gadgets/a");
+        std::fs::create_dir_all(paths.gadgets_dir.join(".a")).expect("create gadgets/.a");
+        std::fs::write(root.path().join("outside.torchsnap"), b"not a gadget")
+            .expect("write the outside file");
+        std::fs::create_dir_all(root.path().join("outside")).expect("create the outside dir");
+        std::fs::write(root.path().join("outside").join("keep"), b"keep").expect("write inside");
+        let before = dir_entries(root.path());
+
+        let error = uninstall(
+            &paths,
+            &RegisteredGadgets::default(),
+            &mut PendingChanges::default(),
+            "a/../../outside",
+        )
+        .expect_err("the id is refused");
+
+        assert!(format!("{error:#}").contains("unknown gadget id"));
+        assert_eq!(dir_entries(root.path()), before);
+        assert_eq!(
+            std::fs::read(root.path().join("outside.torchsnap")).expect("file stays"),
+            b"not a gadget"
+        );
+        assert_eq!(
+            std::fs::read(root.path().join("outside").join("keep")).expect("dir stays"),
+            b"keep"
+        );
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec![".a", "a"]);
+    }
+
+    #[test]
+    fn a_directory_named_like_an_archive_is_not_uninstalled() {
+        let (_root, paths) = temp_paths();
+        std::fs::create_dir_all(paths.archive("weather")).expect("create the directory");
+        std::fs::write(paths.archive("weather").join("keep"), b"keep").expect("write inside");
+
+        let error = uninstall(
+            &paths,
+            &RegisteredGadgets::default(),
+            &mut PendingChanges::default(),
+            "weather",
+        )
+        .expect_err("a directory is no archive");
+
+        assert!(format!("{error:#}").contains("unknown gadget id"));
+        assert_eq!(
+            std::fs::read(paths.archive("weather").join("keep")).expect("stays"),
+            b"keep"
+        );
+    }
+
+    #[test]
+    fn undoing_an_install_over_a_gadget_that_no_longer_loads_restores_it() {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
+        install(&paths, &registered, &mut pending, &archive).expect("install");
+
+        let undone =
+            undo(&paths, &registered, &mut pending, "weather").expect("the undo restores it");
+
+        assert_eq!(undone.restored_version, None);
+        assert!(!undone.requires_restart);
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert_eq!(
+            std::fs::read(paths.archive("weather")).expect("restored archive"),
+            broken
+        );
+        assert!(pending.get("weather").is_none());
+        assert!(data_kept(&paths, "weather"));
+    }
+
+    #[test]
+    fn an_install_over_a_gadget_that_no_longer_loads_can_be_uninstalled_and_that_undone() {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
+        install(&paths, &registered, &mut pending, &archive).expect("install");
+
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall");
+
+        assert_eq!(
+            dir_entries(&paths.gadgets_dir),
+            vec![".weather.torchsnap.prev", ".weather.uninstall"]
+        );
+        assert_eq!(
+            std::fs::read(paths.backup("weather")).expect("the backup"),
+            broken
+        );
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Uninstalled)
+        ));
+
+        undo(&paths, &registered, &mut pending, "weather").expect("undo");
+
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert_eq!(
+            std::fs::read(paths.archive("weather")).expect("restored archive"),
+            broken
+        );
+        assert!(pending.get("weather").is_none());
+        assert!(data_kept(&paths, "weather"));
+    }
+
+    #[test]
+    fn undoing_a_reinstall_over_a_gadget_that_no_longer_loads_returns_to_uninstalled() {
+        let (_root, paths) = temp_paths();
+        let broken = unloaded_gadget(&paths, "weather");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall");
+        let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
+        install(&paths, &registered, &mut pending, &archive).expect("reinstall");
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Reinstalled { .. })
+        ));
+
+        let undone = undo(&paths, &registered, &mut pending, "weather").expect("undo");
+
+        assert!(undone.requires_restart);
+        assert!(matches!(
+            pending.get("weather"),
+            Some(PendingChange::Uninstalled)
+        ));
+        assert_eq!(
+            dir_entries(&paths.gadgets_dir),
+            vec![".weather.torchsnap.prev", ".weather.uninstall"]
+        );
+        assert_eq!(
+            std::fs::read(paths.backup("weather")).expect("the backup"),
+            broken
+        );
+    }
+
+    /// A symlinked archive is moved and removed as the link; what it points
+    /// to is never touched, not by the uninstall, the undo or the cleanup
+    /// at the next start.
+    #[cfg(unix)]
+    #[test]
+    fn a_gadget_that_no_longer_loads_behind_a_symlink_leaves_its_target_alone() {
+        let (root, paths) = temp_paths();
+        let (_src, broken) = archive_with_manifest("weather", "nightly", "");
+        let target = root.path().join("elsewhere.torchsnap");
+        std::fs::copy(&broken, &target).expect("place the target");
+        let target_bytes = std::fs::read(&target).expect("read the target");
+        std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+        std::os::unix::fs::symlink(&target, paths.archive("weather")).expect("create the link");
+        std::fs::create_dir_all(paths.home("weather")).expect("create gadget home");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        let target_is_untouched = || {
+            std::fs::read(&target).is_ok_and(|bytes| bytes == target_bytes)
+                && std::fs::symlink_metadata(&target).is_ok_and(|meta| meta.is_file())
+        };
+
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall");
+
+        assert!(
+            std::fs::symlink_metadata(paths.backup("weather"))
+                .expect("the backup")
+                .is_symlink(),
+            "the link itself is the backup"
+        );
+        assert!(!paths.archive("weather").exists());
+        assert!(target_is_untouched());
+
+        undo(&paths, &registered, &mut pending, "weather").expect("undo");
+
+        assert!(
+            std::fs::symlink_metadata(paths.archive("weather"))
+                .expect("the restored archive")
+                .is_symlink()
+        );
+        assert!(target_is_untouched());
+
+        uninstall(&paths, &registered, &mut pending, "weather").expect("uninstall again");
+        let settings = crate::gadget_install::store::MemorySettings::with_keys(&[]);
+        process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
+
+        assert!(!paths.home("weather").exists());
+        assert!(target_is_untouched());
+    }
+
+    #[test]
+    fn an_install_over_a_symlinked_gadget_that_no_longer_loads_keeps_the_link_as_the_backup() {
+        let (root, paths) = temp_paths();
+        let (_src, broken) = archive_with_manifest("weather", "nightly", "");
+        let target = root.path().join("elsewhere.torchsnap");
+        std::fs::copy(&broken, &target).expect("place the target");
+        let target_bytes = std::fs::read(&target).expect("read the target");
+        std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+        std::os::unix::fs::symlink(&target, paths.archive("weather")).expect("create the link");
+        let registered = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        let (_new, archive) = archive_with_manifest("weather", "1.4.0", "");
+
+        install(&paths, &registered, &mut pending, &archive).expect("install");
+
+        assert!(
+            std::fs::symlink_metadata(paths.backup("weather"))
+                .expect("the backup")
+                .is_symlink()
+        );
+        assert!(
+            std::fs::symlink_metadata(paths.archive("weather"))
+                .expect("the new archive")
+                .is_file()
+        );
+        assert_eq!(std::fs::read(&target).expect("target"), target_bytes);
+
+        undo(&paths, &registered, &mut pending, "weather").expect("undo");
+
+        assert!(
+            std::fs::symlink_metadata(paths.archive("weather"))
+                .expect("the restored link")
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&target).expect("target"), target_bytes);
+    }
+
+    // =========================================================
+    // Uninstalling a failed load by its archive path
+    // =========================================================
+
+    #[test]
+    fn the_installer_uninstalls_a_failed_load_by_its_archive_path_and_names_it_by_its_id() {
+        let (_root, paths) = temp_paths();
+        unloaded_gadget(&paths, "weather");
+        let installer = GadgetInstaller::new(paths.clone(), RegisteredGadgets::default());
+
+        let result = installer
+            .uninstall_unloaded(&paths.archive("weather"))
+            .expect("the uninstall goes through");
+
+        assert!(result.requires_restart);
+        assert_eq!(
+            installer.pending_overview().get("weather"),
+            Some(&PendingGadget {
+                kind: pending::PendingKind::Uninstalled,
+                name: "weather".to_owned(),
+                description: String::new(),
+                version: None,
+                previous_version: None,
+            })
+        );
+        assert!(paths.backup("weather").exists());
+    }
+
+    #[test]
+    fn a_failed_load_whose_id_another_gadget_runs_under_is_not_uninstalled() {
+        let (_root, paths) = temp_paths();
+        // `foo.torchsnap` does not load, while `other.torchsnap` holds a
+        // healthy gadget whose manifest id is `foo`.
+        let registered = registered_user_gadget(&paths, "foo", "1.0.0");
+        std::fs::remove_file(paths.archive("foo")).expect("move the healthy archive away");
+        let (_src, broken) = archive_with_manifest("foo", "nightly", "");
+        std::fs::copy(&broken, paths.archive("foo")).expect("place the broken archive");
+        let installer = GadgetInstaller::new(paths.clone(), registered);
+
+        let error = installer
+            .uninstall_unloaded(&paths.archive("foo"))
+            .expect_err("a loaded gadget owns the id");
+
+        assert!(format!("{error:#}").contains("loaded"));
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["foo.torchsnap"]);
+        assert!(data_kept(&paths, "foo"));
+        assert!(installer.pending_overview().is_empty());
+    }
+
+    #[test]
+    fn a_failed_load_with_a_change_waiting_for_its_id_is_not_uninstalled_again() {
+        let (_root, paths) = temp_paths();
+        unloaded_gadget(&paths, "weather");
+        let installer = GadgetInstaller::new(paths.clone(), RegisteredGadgets::default());
+        installer
+            .uninstall_unloaded(&paths.archive("weather"))
+            .expect("uninstall");
+        let before = dir_entries(&paths.gadgets_dir);
+
+        let error = installer
+            .uninstall_unloaded(&paths.archive("weather"))
+            .expect_err("a change waits");
+
+        assert!(format!("{error:#}").contains("waiting"));
+        assert_eq!(dir_entries(&paths.gadgets_dir), before);
+    }
+
+    #[test]
+    fn a_path_that_is_no_archive_of_the_gadgets_directory_is_not_uninstalled() {
+        let (root, paths) = temp_paths();
+        unloaded_gadget(&paths, "weather");
+        let installer = GadgetInstaller::new(paths.clone(), RegisteredGadgets::default());
+        let stray = root.path().join("weather.torchsnap");
+        std::fs::write(&stray, b"elsewhere").expect("write the stray file");
+
+        for path in [
+            stray.clone(),
+            paths.directory("weather"),
+            paths.backup("weather"),
+            paths.gadgets_dir.join("..").join("weather.torchsnap"),
+        ] {
+            let error = installer
+                .uninstall_unloaded(&path)
+                .expect_err("not an archive of the gadgets directory");
+            assert!(
+                format!("{error:#}").contains("gadgets directory"),
+                "{path:?}: {error:#}"
+            );
+        }
+
+        assert_eq!(std::fs::read(&stray).expect("stays"), b"elsewhere");
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert!(installer.pending_overview().is_empty());
     }
 }
