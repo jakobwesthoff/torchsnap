@@ -59,7 +59,3 @@ that reads the stored preference and `prefers-color-scheme`) and keep
 the card from painting until the frontend has rendered it. Then record
 cold starts on the testbed again; the frame interval of the recorder
 (above) limits what a recording can rule out.
-
-## Relations
-
-- Relates to: [Decide whether the Linux launcher can realize its webview while hidden](01KPV8GR68K0P9J90GNTV766DR-decide-whether-the-linux-launcher-can-realize-its-webview-while-hidden.md)
