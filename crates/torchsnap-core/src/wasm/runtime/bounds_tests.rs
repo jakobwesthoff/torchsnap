@@ -241,18 +241,24 @@ fn a_call_that_ends_in_time_is_not_stopped() {
     search(&instance, "grow-ok").expect("a quick call finishes within its limit");
 }
 
+/// The budget of a call starts with the call. A budget that kept the start
+/// of the first call would find a later call past its ceiling.
 #[test]
-fn the_deadline_is_set_for_every_call() {
-    let (runtime, instance) = instance_under(fast_limits());
+fn every_call_gets_a_budget_of_its_own() {
+    let limits = GuestLimits {
+        host_allowance: Duration::from_millis(600),
+        ..fast_limits()
+    };
+    let ceiling = limits.quick + limits.host_allowance;
+    let (_runtime, instance) = instance_under(limits);
     search(&instance, "grow-ok").expect("first call");
 
-    // The epoch moves a thousand ticks while nothing runs: a deadline that
-    // was set once, at instantiation, has long passed.
-    for _ in 0..1_000 {
-        runtime.engine().increment_epoch();
-    }
+    // One bounded wait: the ceiling is wall time, and the budget takes its
+    // clock from the system.
+    std::thread::sleep(ceiling + Duration::from_millis(100));
 
-    search(&instance, "grow-ok").expect("second call gets a fresh deadline");
+    answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
+        .expect("the second call waits 300 ms in a ceiling of its own");
 }
 
 #[test]
