@@ -7577,6 +7577,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
+ "tempfile",
  "unicode-segmentation",
 ]
 
