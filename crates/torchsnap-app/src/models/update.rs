@@ -99,11 +99,16 @@ impl UpdateModel {
         model
     }
 
-    /// Parses the notes again when another version is on offer, and drops
-    /// them when none is. Every other change of the offer keeps the parsed
-    /// notes.
+    /// Parses the notes again when another version is on offer. Every other
+    /// change of the offer keeps the parsed notes, and so does the install
+    /// of the offer: the phases that run or retry it (`offered` still names
+    /// the version) have no releases of their own, and the window shows the
+    /// notes through them. Any phase without the offer drops the notes.
     fn refresh_notes(&mut self) {
         let Phase::Available(available) = &self.phase else {
+            if self.offered.is_some() && self.offered == self.notes_for {
+                return;
+            }
             self.notes.clear();
             self.notes_for = None;
             self.notes_text.clear();

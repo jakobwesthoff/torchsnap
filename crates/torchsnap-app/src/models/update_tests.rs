@@ -385,3 +385,70 @@ fn the_notes_are_parsed_once_while_the_same_version_stays_on_offer(cx: &mut Test
         .read_with(cx, |model, _| model.notes()[0].document.clone());
     assert!(Arc::ptr_eq(&first, &second));
 }
+
+fn failed_in(step: FailedStep) -> Phase {
+    Phase::Failed {
+        step,
+        error: SharedError::from(anyhow::anyhow!("dns")),
+    }
+}
+
+#[gpui::test]
+fn the_notes_stay_while_the_offer_downloads_installs_or_fails_to_install(cx: &mut TestAppContext) {
+    let rig = rig(offer_of("0.18.0", &[("0.18.0", None, "- One.")]), cx);
+    let parsed = rig
+        .model
+        .read_with(cx, |model, _| model.notes()[0].document.clone());
+    let later = [
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 1,
+            total: Some(2),
+        },
+        failed_in(FailedStep::Download),
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 0,
+            total: None,
+        },
+        Phase::Installing {
+            version: "0.18.0".into(),
+        },
+    ];
+    for phase in later {
+        rig.fake.announce_phase(phase.clone());
+        cx.run_until_parked();
+        assert_eq!(headings(&rig, cx), ["0.18.0"], "{phase:?}");
+        assert_eq!(notes_text(&rig, cx), "## 0.18.0\n\n- One.", "{phase:?}");
+        let kept = rig
+            .model
+            .read_with(cx, |model, _| model.notes()[0].document.clone());
+        assert!(Arc::ptr_eq(&parsed, &kept), "parsed once: {phase:?}");
+    }
+}
+
+#[gpui::test]
+fn the_notes_go_when_the_failure_does_not_belong_to_the_offer(cx: &mut TestAppContext) {
+    let rig = rig(offer_of("0.18.0", &[("0.18.0", None, "- One.")]), cx);
+    rig.fake.announce_phase(Phase::Downloading {
+        version: "0.18.0".into(),
+        downloaded: 0,
+        total: None,
+    });
+    rig.fake.announce_phase(failed_in(FailedStep::Check));
+    cx.run_until_parked();
+    assert!(headings(&rig, cx).is_empty());
+    assert_eq!(notes_text(&rig, cx), "");
+}
+
+#[gpui::test]
+fn a_download_of_another_version_than_the_notes_shows_none(cx: &mut TestAppContext) {
+    let rig = rig(offer_of("0.18.0", &[("0.18.0", None, "- One.")]), cx);
+    rig.fake.announce_phase(Phase::Downloading {
+        version: "0.19.0".into(),
+        downloaded: 0,
+        total: None,
+    });
+    cx.run_until_parked();
+    assert!(headings(&rig, cx).is_empty());
+}

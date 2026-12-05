@@ -270,6 +270,113 @@ fn a_new_offer_replaces_the_notes_and_leaving_the_offer_drops_them(cx: &mut Test
 }
 
 // =========================================================
+// The notes outlive the offer
+// =========================================================
+
+const NOTES_SELECTORS: [&str; 2] = ["update-notes", "update-release-0"];
+
+/// The window on an offer, then on `phase`, the way an install moves it.
+fn after_an_offer(
+    phase: Phase,
+    cx: &mut TestAppContext,
+) -> (WindowHandle<UpdateWindow>, VisualTestContext) {
+    let rig = app(offer(None, 0), cx);
+    let (handle, cx) = open(cx);
+    rig.fake.announce_phase(phase);
+    cx.run_until_parked();
+    (handle, cx)
+}
+
+fn assert_notes_below(cx: &mut VisualTestContext, above: &'static str) {
+    for selector in NOTES_SELECTORS {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    let above = cx.debug_bounds(above).expect(above);
+    let notes = cx.debug_bounds("update-notes").expect("the notes area");
+    assert!(notes.top() >= above.bottom(), "{notes:?} below {above:?}");
+    assert!(f32::from(notes.size.height) > 100.0, "{notes:?}");
+}
+
+#[gpui::test]
+fn a_download_shows_the_notes_below_its_progress(cx: &mut TestAppContext) {
+    let (_, mut cx) = after_an_offer(
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 10,
+            total: Some(100),
+        },
+        cx,
+    );
+    assert_notes_below(&mut cx, "update-progress");
+    assert!(cx.debug_bounds("copy-idle").is_some(), "Copy release notes");
+}
+
+#[gpui::test]
+fn an_install_shows_the_notes_below_its_bar(cx: &mut TestAppContext) {
+    let (handle, mut cx) = after_an_offer(
+        Phase::Installing {
+            version: "0.18.0".into(),
+        },
+        cx,
+    );
+    assert_eq!(snapshot(handle, &mut cx)["state"], "installing");
+    for selector in NOTES_SELECTORS {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    assert!(cx.debug_bounds("copy-idle").is_some(), "Copy release notes");
+}
+
+#[gpui::test]
+fn a_failed_download_shows_the_notes_below_the_failure(cx: &mut TestAppContext) {
+    let (_, mut cx) = after_an_offer(failed(FailedStep::Download, "connection reset"), cx);
+    assert_notes_below(&mut cx, "update-failure");
+}
+
+#[gpui::test]
+fn phases_without_an_offer_show_no_notes(cx: &mut TestAppContext) {
+    let rig = app(
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 10,
+            total: Some(100),
+        },
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    let cases = [
+        Phase::Downloading {
+            version: "0.18.0".into(),
+            downloaded: 10,
+            total: Some(100),
+        },
+        Phase::Installing {
+            version: "0.18.0".into(),
+        },
+        failed(FailedStep::Download, "connection reset"),
+        failed(FailedStep::Check, "no network"),
+    ];
+    for phase in cases {
+        rig.fake.announce_phase(phase.clone());
+        cx.run_until_parked();
+        for selector in NOTES_SELECTORS {
+            assert!(
+                cx.debug_bounds(selector).is_none(),
+                "{selector} in {phase:?}"
+            );
+        }
+    }
+}
+
+#[gpui::test]
+fn a_failed_check_after_an_offer_shows_no_notes(cx: &mut TestAppContext) {
+    let (_, mut cx) = after_an_offer(failed(FailedStep::Check, "no network"), cx);
+    for selector in NOTES_SELECTORS {
+        assert!(cx.debug_bounds(selector).is_none(), "{selector}");
+    }
+    assert!(cx.debug_bounds("update-failure").is_some());
+}
+
+// =========================================================
 // Buttons
 // =========================================================
 

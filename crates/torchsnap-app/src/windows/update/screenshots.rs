@@ -5,7 +5,8 @@
 //! Screenshots of the update window in each phase of an update, in both
 //! appearances, compared with the references in `tests/references/`.
 //! "Ready" is the installing phase: the update is downloaded and checked,
-//! and the app restarts into it.
+//! and the app restarts into it. The phases after an offer are reached
+//! from it, as in the app, so they show the offer's release notes.
 
 use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
@@ -62,7 +63,11 @@ fn failed() -> Phase {
     }
 }
 
-fn update_image(appearance: WindowAppearance, phase: Phase) -> RgbaImage {
+/// The window as it looks in `phase`, reached from `before`, the phase it
+/// opened on.
+fn update_image(appearance: WindowAppearance, before: Phase, phase: Phase) -> RgbaImage {
+    let fake = FakeUpdate::new(before);
+    let announcer = fake.clone();
     capture(Scene::new(
         size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
@@ -73,19 +78,22 @@ fn update_image(appearance: WindowAppearance, phase: Phase) -> RgbaImage {
             let opener = platform.platform().opener;
             cx.set_global(AppState::new(platform.platform()));
             crate::test_support::app::on_core(cx);
-            install_model(&FakeUpdate::new(phase), cx);
+            install_model(&fake, cx);
             init_with(opener, cx);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| UpdateWindow::new(window, cx)),
-        |cx: &mut HeadlessAppContext, _: &WindowHandle<UpdateWindow>| {
+        move |cx: &mut HeadlessAppContext, _: &WindowHandle<UpdateWindow>| {
+            cx.run_until_parked();
+            announcer.announce_phase(phase);
             cx.run_until_parked();
         },
     ))
 }
 
+/// A window that opens on the offer and moves on to `phase`.
 fn check(name: &str, phase: fn() -> Phase) {
     check_both(&format!("update-{name}"), |appearance| {
-        update_image(appearance, phase())
+        update_image(appearance, available(), phase())
     });
 }
 

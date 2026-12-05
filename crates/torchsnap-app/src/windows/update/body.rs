@@ -97,7 +97,7 @@ pub(super) fn progress_accessible(downloaded: u64, total: Option<u64>) -> Access
 
 pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWindow>) -> AnyElement {
     let area = v_flex().flex_1().min_h_0().gap(px(12.));
-    match phase {
+    let area = match phase {
         Phase::Available(available) => area.child(available_view(window, available, cx)),
         Phase::Checking => {
             area.child(ProgressBar::new("update-checking", "Checking for updates").pulsing())
@@ -139,8 +139,19 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
             &failure_detail(error),
         )),
         Phase::Idle | Phase::UpToDate { .. } | Phase::Unsupported { .. } => area,
-    }
-    .into_any_element()
+    };
+
+    // The notes stay on screen while the offer installs or fails, so the
+    // window keeps its content from one phase to the next. Without notes
+    // (a feed that carries none, or a failure of the check) the phase
+    // shows nothing more than its own content.
+    let keeps_notes = matches!(
+        phase,
+        Phase::Downloading { .. } | Phase::Installing { .. } | Phase::Failed { .. }
+    );
+    let has_notes = !window.model.read(cx).notes().is_empty();
+    area.children((keeps_notes && has_notes).then(|| notes_view(window, cx)))
+        .into_any_element()
 }
 
 /// The reason of a failure and a button that copies the full detail, so
@@ -167,12 +178,31 @@ fn available_view(
     available: &Available,
     cx: &mut Context<UpdateWindow>,
 ) -> impl IntoElement {
-    let palette = theme::palette(cx);
     let hint = available
         .location_problem
         .map(|problem| problem.message().to_owned())
         .or_else(|| words::gadget_hint(available));
 
+    v_flex()
+        .flex_1()
+        .min_h_0()
+        .gap(px(8.))
+        .children(hint.map(|text| {
+            selectable(
+                "update-hint",
+                Label::part(&ElementId::from("update-hint"), "text", text)
+                    .size(TextSize::Sm)
+                    .color(Color::TextSecondary),
+            )
+        }))
+        .child(notes_view(window, cx))
+}
+
+/// The release notes of the offer in a scroll view of their own, with the
+/// button that copies them. It takes the room the phase's other content
+/// leaves.
+fn notes_view(window: &UpdateWindow, cx: &mut Context<UpdateWindow>) -> impl IntoElement {
+    let palette = theme::palette(cx);
     let model = window.model.read(cx);
     let sections = model.notes().iter().enumerate().map(|(index, section)| {
         let opener = window.opener.clone();
@@ -197,14 +227,6 @@ fn available_view(
         .flex_1()
         .min_h_0()
         .gap(px(8.))
-        .children(hint.map(|text| {
-            selectable(
-                "update-hint",
-                Label::part(&ElementId::from("update-hint"), "text", text)
-                    .size(TextSize::Sm)
-                    .color(Color::TextSecondary),
-            )
-        }))
         .child(
             div()
                 .debug_selector(|| "update-notes".into())

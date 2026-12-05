@@ -56,7 +56,8 @@ What remains:
   `launcher-view-calc-preview`), `dcf2c358` (section inset, new scene
   `settings-stats`), `03fd2690` (statistics in `Sm`), `cf6153ba` (key
   caps in Inter) and the light warning badge (2026-12-01, the badges and
-  the install review dialog). Check on the Mac that the key caps' symbols now come
+  the install review dialog) and the update window's release notes in
+  every state (2026-12-01, `update-downloading`, `-ready`, `-failed`). Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

@@ -602,6 +602,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The update window keeps the release notes while the update downloads,
+  installs or has failed. The progress or the error message stands at the
+  top and the notes below it, as in the offer. A failed check has no offer
+  and shows no notes.
 - Key caps with a symbol (`⌘`, `⌥`, `⌃`, `⇧`, `↵`, `⌫`, `⇥`, the arrows) are set
   in the app's UI font, Inter, so they look the same on every platform.
   Letters, digits and names such as `Esc` stay in Geist Mono.
