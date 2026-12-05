@@ -27,7 +27,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::time_label::TimeSource;
 use torchsnap_ui::theme::Theme;
 
-use super::content::{Cap, Drawer, InlineIcon, LinkHandler};
+use super::content::{Cap, Content, Drawer, InlineIcon, LinkHandler, Mode};
 use super::{Documents, ImageRequest, ShownImage};
 
 /// The id of the frame, and the selector tests find it by.
@@ -183,26 +183,25 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(cx);
         let requests = std::cell::RefCell::new(Vec::new());
-        let drawer = Drawer {
-            palette: theme.colors,
-            metrics: theme.metrics,
-            mono: theme.fonts.mono,
-            icons: &self.icons,
-            time_source: &self.time_source,
-            spoken: false,
-            stops: false,
-            state: SharedString::new_static("inline"),
-            cap: Cap::Points(INLINE_MAX_HEIGHT),
-            in_detail_column: false,
-            fits_parent: false,
-            markdown: &self.markdown,
-            on_link: self.on_link.clone(),
-            link_focus: self.link_focus.clone(),
-            images: &self.images,
-            requests: &requests,
-            code_lists: None,
-            fact_cells: false,
-        };
+        let drawer = Drawer::new(
+            &theme,
+            Content {
+                icons: &self.icons,
+                time_source: &self.time_source,
+                markdown: &self.markdown,
+                on_link: self.on_link.clone(),
+                link_focus: self.link_focus.clone(),
+                images: &self.images,
+                requests: &requests,
+            },
+            Mode {
+                spoken: false,
+                stops: false,
+                state: SharedString::new_static("inline"),
+                cap: Cap::Points(INLINE_MAX_HEIGHT),
+                fits_parent: false,
+            },
+        );
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let drawn = requests.take();
         if let Some(surface) = &self.requests {

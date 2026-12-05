@@ -163,14 +163,8 @@ impl Launcher {
                 );
             })
         });
-        // The list pages in its pane: its own scroll from the top of the
-        // pane's column, in the pane's height.
-        let list_scroll = (open.scroll - open.measure.list_top).max(0.0);
-        let surface = surface.map(|surface| {
-            surface
-                .pane_overlay(scrollbar)
-                .list_viewport(list_scroll, list_viewport)
-        });
+        // The scrollbar lies over the pane the list scrolls in.
+        let surface = surface.map(|surface| surface.pane_overlay(scrollbar));
         // A grid names its selected cell on a line under the list, which
         // stays in sight however far the grid scrolls.
         let caption = open.shows_grid().then(|| {

@@ -44,7 +44,7 @@ use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::{ScrollView, VirtualList};
 use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
 use torchsnap_ui::text::highlight::highlight_ranges;
-use torchsnap_ui::theme::{Metrics, Palette, TextSize};
+use torchsnap_ui::theme::{Metrics, Palette, TextSize, Theme};
 
 /// The widest an image of a row is, however wide the row.
 const ROW_IMAGE_MAX_WIDTH: f32 = 240.0;
@@ -423,6 +423,27 @@ pub(super) fn scroll_by_key(scroll: &gpui::ScrollHandle, keystroke: &gpui::Keyst
     true
 }
 
+/// What a drawer draws the nodes from, the same for a view and for an inline
+/// frame.
+pub(super) struct Content<'a, I> {
+    pub(super) icons: &'a HashMap<I, InlineIcon>,
+    pub(super) time_source: &'a Arc<dyn TimeSource>,
+    pub(super) markdown: &'a HashMap<String, Arc<Document>>,
+    pub(super) on_link: Option<LinkHandler>,
+    pub(super) link_focus: Option<super::LinkFocus>,
+    pub(super) images: &'a HashMap<ImageRequest, ShownImage>,
+    pub(super) requests: &'a RefCell<Vec<ImageRequest>>,
+}
+
+/// How a drawer sets its nodes up: see the fields of [`Drawer`].
+pub(super) struct Mode {
+    pub(super) spoken: bool,
+    pub(super) stops: bool,
+    pub(super) state: SharedString,
+    pub(super) cap: Cap,
+    pub(super) fits_parent: bool,
+}
+
 /// Draws display nodes. `spoken` gives each node its own place in the
 /// accessibility tree; without it the caller speaks for the nodes.
 pub(super) struct Drawer<'a, I> {
@@ -475,6 +496,32 @@ pub(super) struct Drawer<'a, I> {
 pub(super) type LinkHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 impl<'a, I: Eq + Hash> Drawer<'a, I> {
+    /// A drawer of `content` in the theme's colours and sizes, set up as
+    /// `mode` says. It starts outside the detail column and collects no
+    /// code lists.
+    pub(super) fn new(theme: &Theme, content: Content<'a, I>, mode: Mode) -> Self {
+        Drawer {
+            palette: theme.colors,
+            metrics: theme.metrics,
+            mono: theme.fonts.mono,
+            icons: content.icons,
+            time_source: content.time_source,
+            spoken: mode.spoken,
+            stops: mode.stops,
+            state: mode.state,
+            cap: mode.cap,
+            in_detail_column: false,
+            fits_parent: mode.fits_parent,
+            markdown: content.markdown,
+            on_link: content.on_link,
+            link_focus: content.link_focus,
+            images: content.images,
+            requests: content.requests,
+            code_lists: None,
+            fact_cells: false,
+        }
+    }
+
     /// The same drawer keeping its nodes' state under `state`, such as the
     /// detail of one item, whose scroll areas start fresh for another.
     pub(super) fn keyed(&self, state: SharedString) -> Drawer<'a, I> {

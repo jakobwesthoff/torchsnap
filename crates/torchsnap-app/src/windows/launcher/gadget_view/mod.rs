@@ -59,7 +59,7 @@ pub(crate) use collection::held;
 use collection::{
     Built, ShownSection, built, first_row_height, geometry, layout_geometry, row_size, shown,
 };
-use content::{Cap, Drawer, badge_tone, holds_shrinkable, time_label_entity};
+use content::{Cap, Content, Drawer, Mode, badge_tone, holds_shrinkable, time_label_entity};
 use detail::split_share;
 
 /// The host's words for a filtered list that kept nothing.
@@ -185,14 +185,14 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     view: Arc<ValidView<I>>,
     filtered: Option<Arc<Filtered>>,
     selected: Option<SurfaceStop>,
+    /// How far the column the list scrolls in is scrolled.
     scroll: f32,
+    /// The height of the pane the list scrolls in, which decides how many
+    /// of its rows are built.
     viewport: f32,
-    /// Where the list starts below the surface's top, as the last frame
-    /// laid it out.
+    /// Where the list starts below the top of that column, as the last
+    /// frame laid it out.
     list_top: f32,
-    /// The list's own scroll and room, when it scrolls apart from the
-    /// surface (in a split's pane); `None` scrolls it with the surface.
-    list_viewport: Option<(f32, f32)>,
     /// Whether a place of the list the tree does not hold draws its
     /// stand-in; until then it keeps its room empty.
     stand_ins: bool,
@@ -236,7 +236,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             scroll: 0.0,
             viewport,
             list_top: 0.0,
-            list_viewport: None,
             stand_ins: false,
             list_width: None,
             detail_scroll: None,
@@ -268,27 +267,19 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         self
     }
 
-    /// How far the surface is scrolled, in points: the display nodes, the
-    /// inline and the list scroll as one.
+    /// How far the column the list scrolls in is scrolled, in points.
     #[must_use]
     pub fn scroll(mut self, scroll: f32) -> Self {
         self.scroll = scroll.max(0.0);
         self
     }
 
-    /// Where the list starts below the surface's top, as `on_measure` last
-    /// reported it; it decides which rows the room shows.
+    /// Where the list starts below the top of the column it scrolls in, as
+    /// `on_measure` last reported it; it decides which rows the viewport
+    /// shows.
     #[must_use]
     pub fn list_top(mut self, list_top: f32) -> Self {
         self.list_top = list_top.max(0.0);
-        self
-    }
-
-    /// The list's own scroll and visible height, for a list that scrolls
-    /// apart from the surface.
-    #[must_use]
-    pub fn list_viewport(mut self, scroll: f32, viewport: f32) -> Self {
-        self.list_viewport = Some((scroll.max(0.0), viewport));
         self
     }
 
@@ -621,26 +612,25 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
         // The pictures this frame draws, collected while the nodes are
         // built and handed on once the frame is laid out.
         let requests: Rc<std::cell::RefCell<Vec<ImageRequest>>> = Rc::default();
-        let drawer = Drawer {
-            palette: theme.colors,
-            metrics: theme.metrics,
-            mono: theme.fonts.mono,
-            icons: &self.icons,
-            time_source: &self.time_source,
-            spoken: true,
-            stops: true,
-            state: self.state.clone(),
-            cap: Cap::Parent,
-            in_detail_column: false,
-            fits_parent: true,
-            markdown: &self.markdown,
-            on_link: self.on_link.clone(),
-            link_focus: self.link_focus.clone(),
-            images: &self.images,
-            requests: &requests,
-            code_lists: None,
-            fact_cells: false,
-        };
+        let drawer = Drawer::new(
+            &theme,
+            Content {
+                icons: &self.icons,
+                time_source: &self.time_source,
+                markdown: &self.markdown,
+                on_link: self.on_link.clone(),
+                link_focus: self.link_focus.clone(),
+                images: &self.images,
+                requests: &requests,
+            },
+            Mode {
+                spoken: true,
+                stops: true,
+                state: self.state.clone(),
+                cap: Cap::Parent,
+                fits_parent: true,
+            },
+        );
         // Where the list and the inline stand comes back from the layout:
         // a canvas at the list's top, one around the inline where it scrolls
         // with the list, one around the scrolling column and one over the
@@ -1096,13 +1086,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         let layout = layout_geometry(collection, self.list_width_or_card());
         let size = row_size(layout);
         let geometry = geometry(&sections, layout);
-        // The list scrolls with the surface, unless it has a viewport of
-        // its own: the room shows it from the surface's scroll less the
+        // The viewport shows the list from the column's scroll less the
         // list's own top.
-        let (scroll, viewport) = self
-            .list_viewport
-            .unwrap_or((self.scroll - self.list_top, self.viewport));
-        let Built { rows, above, below } = built(&geometry, scroll, viewport);
+        let scroll = (self.scroll - self.list_top).max(0.0);
+        let Built { rows, above, below } = built(&geometry, scroll, self.viewport);
         if let LayoutGeometry::Grid(grid) = layout {
             let frame = GridFrame {
                 collection,

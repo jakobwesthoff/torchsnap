@@ -453,7 +453,7 @@ fn a_view_draws_its_whole_list_with_spacers_and_reports_where_it_starts(cx: &mut
             .into();
         Arc::new(view_of(node, 512))
     };
-    let room = 6.0 * ROW_HEIGHT;
+    let viewport = 6.0 * ROW_HEIGHT;
     let measured: Arc<std::sync::Mutex<Option<SurfaceMeasure>>> = Arc::default();
     let into = Arc::clone(&measured);
     let height = torchsnap_ui::test_support::laid_out_height(cx, move || {
@@ -462,7 +462,7 @@ fn a_view_draws_its_whole_list_with_spacers_and_reports_where_it_starts(cx: &mut
             Arc::clone(&view),
             HashMap::new(),
             Arc::new(SystemClock),
-            room,
+            viewport,
         )
         .selected(Some(SurfaceStop::Item(3)))
         .scroll(2.0 * ROW_HEIGHT)
@@ -562,7 +562,7 @@ fn the_display_nodes_of_a_view_start_where_its_inline_content_and_status_line_do
     assert_eq!(
         f32::from(hint.top() - surface.top()),
         HOST.frame_padding_y,
-        "the hint keeps the room an inline's content keeps from the field"
+        "the hint keeps the viewport an inline's content keeps from the field"
     );
 }
 
@@ -631,7 +631,7 @@ fn a_group_draws_its_children_in_a_titled_section(cx: &mut TestAppContext) {
         .expect("the group's child is drawn");
     assert!(
         f32::from(size.size.height) > 0.0,
-        "the child takes room: {size:?}"
+        "the child takes viewport: {size:?}"
     );
 }
 
@@ -650,22 +650,22 @@ fn the_icons_inside_a_group_are_found_for_the_icon_cache() {
 
 // ----- code and scroll areas --------------------------------------------------
 
-/// `node` drawn as a view of session 1 in a probe whose room is `room`.
+/// `node` drawn as a view of session 1 in a probe whose viewport is `viewport`.
 fn drawn_view(
     cx: &mut TestAppContext,
     node: ui::Node<String>,
-    room: f32,
+    viewport: f32,
 ) -> &mut gpui::VisualTestContext {
     cx.update(torchsnap_ui::theme::init);
     let view = Arc::new(view_of(node, 50));
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
         in_area(
-            room,
+            viewport,
             ViewSurface::new(
                 Arc::clone(&view),
                 HashMap::new(),
                 Arc::new(SystemClock),
-                room,
+                viewport,
             )
             .session(1),
         )
@@ -849,7 +849,7 @@ fn an_image_with_alt_text_is_named_by_it_and_a_decorative_one_is_hidden() {
 /// of pictures a frame asks for lands in `asked`.
 fn photo_surface(
     cx: &mut TestAppContext,
-    room: f32,
+    viewport: f32,
     shown: std::rc::Rc<std::cell::RefCell<HashMap<ImageRequest, ShownImage>>>,
     asked: std::rc::Rc<std::cell::RefCell<Vec<Vec<ImageRequest>>>>,
 ) -> &mut gpui::VisualTestContext {
@@ -858,12 +858,12 @@ fn photo_surface(
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
         let asked = std::rc::Rc::clone(&asked);
         in_area(
-            room,
+            viewport,
             ViewSurface::new(
                 Arc::clone(&view),
                 HashMap::new(),
                 Arc::new(SystemClock),
-                room,
+                viewport,
             )
             .session(1)
             .images(Arc::new(shown.borrow().clone()))
@@ -1226,13 +1226,17 @@ fn notes_split(for_key: Option<&str>, above: usize, empty: bool) -> Arc<ValidVie
 /// A view and its selection that a test swaps between frames.
 type Shown = std::rc::Rc<std::cell::RefCell<(Arc<ValidView<String>>, Option<SurfaceStop>)>>;
 
-/// Draws the view `shown` holds with its selection, in a room of `room`;
+/// Draws the view `shown` holds with its selection, in a viewport of `viewport`;
 /// a test swaps either between frames.
-fn split_surface(cx: &mut TestAppContext, shown: Shown, room: f32) -> &mut gpui::VisualTestContext {
+fn split_surface(
+    cx: &mut TestAppContext,
+    shown: Shown,
+    viewport: f32,
+) -> &mut gpui::VisualTestContext {
     cx.update(torchsnap_ui::theme::init);
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
         let (view, selected) = shown.borrow().clone();
-        ViewSurface::new(view, HashMap::new(), Arc::new(SystemClock), room)
+        ViewSurface::new(view, HashMap::new(), Arc::new(SystemClock), viewport)
             .session(1)
             .selected(selected)
             .into_any_element()
@@ -1438,7 +1442,7 @@ fn picture_in_box(
 }
 
 /// The element of a picture is the image's box, whatever the picture's shape.
-/// The box is where `object_fit` finds the room to put the whole picture in
+/// The box is where `object_fit` finds the viewport to put the whole picture in
 /// the middle; that the picture is then whole and centred is the pixel test
 /// of the visual module.
 #[gpui::test]
@@ -1791,7 +1795,7 @@ fn an_image_in_a_row_of_an_inline_frame_takes_a_third_of_it_too(cx: &mut TestApp
 
 #[gpui::test]
 fn a_box_the_inline_room_caps_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
-    // The room of an inline frame is 140 points, so its box is 186.67 wide
+    // The viewport of an inline frame is 140 points, so its box is 186.67 wide
     // in a column of 448 (480 less the frame's padding of 16 each side).
     let (column_width, box_width) = (448.0, 140.0 * 4.0 / 3.0);
     for (align, offset) in [
