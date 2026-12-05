@@ -192,6 +192,9 @@ pub(super) struct OpenedView {
     speech_timer: Option<Task<()>>,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
+    /// The launcher hid and closed the session in the host. The view stays
+    /// drawn while the window fades out and hears nothing more.
+    pub(super) closed: bool,
     /// Hands the session's messages to the launcher.
     _pump: Task<()>,
 }
@@ -638,6 +641,7 @@ impl Launcher {
             painted_before: None,
             last_change: None,
             input_at: None,
+            closed: false,
             host_moved: false,
             confirm: None,
             spoken: None,
@@ -660,7 +664,7 @@ impl Launcher {
     fn send_view_query(&mut self, query: String, cx: &mut Context<Self>) {
         let stamp = session::interaction(cx).bump();
         let now = cx.background_executor().now();
-        let Some(open) = &mut self.view else {
+        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
         };
         open.user_input(now);
@@ -718,7 +722,11 @@ impl Launcher {
 
     /// Sends the selection that waits for its rest to session `id` now.
     fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id == id && !open.closed)
+        else {
             return;
         };
         open.rest = None;
@@ -834,9 +842,35 @@ impl Launcher {
     /// Ends the view's session, if one shows.
     pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
         if let Some(open) = self.view.take() {
-            session::session(cx).port.close(&open.session);
+            if !open.closed {
+                session::session(cx).port.close(&open.session);
+            }
             cx.notify();
         }
+    }
+
+    /// The launcher hides: the host closes the view's session at once, so
+    /// its timers stop and the gadget's next view may open, while the
+    /// fading window keeps drawing the view as it was.
+    pub(super) fn close_view_session(&mut self, cx: &mut Context<Self>) {
+        if let Some(open) = self.view.as_mut().filter(|open| !open.closed) {
+            open.closed = true;
+            open.rest = None;
+            open.busy_timer = None;
+            open.speech_timer = None;
+            session::session(cx).port.close(&open.session);
+        }
+    }
+
+    /// A window shown again after a hide drops the view the hide closed,
+    /// and the levels below it. Returns whether there was one.
+    pub(super) fn forget_closed_view(&mut self) -> bool {
+        if !self.view.as_ref().is_some_and(|open| open.closed) {
+            return false;
+        }
+        self.view = None;
+        self.stack.clear();
+        true
     }
 
     /// One message of the view's session `id`. A message of a session the
@@ -848,7 +882,11 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+        let Some(open) = self
+            .view
+            .as_mut()
+            .filter(|open| open.session.id == id && !open.closed)
+        else {
             log::debug!("dropped a message of the closed view session {id}");
             return;
         };
@@ -1042,7 +1080,7 @@ impl Launcher {
     /// prefix, as if typed, without routing it, and the view hears it as
     /// an unstamped `query-changed`, which is no interaction of the user.
     fn set_view_query(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.view else {
+        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
             return;
         };
         let field = match &open.activation {
@@ -1164,7 +1202,7 @@ impl Launcher {
         }
         let id = open.session.id;
         self.send_held_selection(id, cx);
-        let Some(open) = &self.view else {
+        let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
             return;
         };
         let ran =
@@ -1190,7 +1228,7 @@ impl Launcher {
         open.user_input(now);
         let id = open.session.id;
         self.send_held_selection(id, cx);
-        let Some(open) = &self.view else {
+        let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
             return;
         };
         let ran = session::session(cx).port.activate(
@@ -1286,7 +1324,9 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        if let Some(version) = open.paint() {
+        if let Some(version) = open.paint()
+            && !open.closed
+        {
             session::session(cx)
                 .port
                 .report_painted(&open.session, version);

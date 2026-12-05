@@ -175,6 +175,7 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     // there is no query left to keep.
     let (query, shown) = handle
         .update(cx, |launcher, window, cx| {
+            launcher.close_view_session(cx);
             (
                 launcher.snapshot(false, window, cx).query,
                 launcher.mascot.clone(),

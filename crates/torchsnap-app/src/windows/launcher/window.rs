@@ -103,10 +103,15 @@ impl WindowSpec for Launcher {
         // The panel is placed on the screen under the cursor next, which
         // is not necessarily the one the window faded out on.
         self.apply_mascot_settings(mascot_lifecycle::launch_scale(), window, cx);
+        let closed_view = self.forget_closed_view();
         match session::take_pending_query(cx) {
             Some(query) => {
                 if query != self.query {
                     self.set_query(&query, window, cx);
+                } else if closed_view {
+                    // The field still holds the query, so routing it again
+                    // opens the view the hide closed as typing it would.
+                    self.query_changed(query, window, cx);
                 }
                 self.footer_line = None;
                 cx.notify();

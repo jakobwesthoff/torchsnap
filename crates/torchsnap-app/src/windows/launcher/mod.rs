@@ -501,6 +501,16 @@ impl Launcher {
             }
         })
         .detach();
+        // A window that goes without a hide still ends its view's session;
+        // the host refuses the gadget's next view while one is live.
+        cx.on_release(|this, cx| {
+            if let Some(open) = this.view.take().filter(|open| !open.closed)
+                && let Some(launcher_window) = cx.try_global::<session::LauncherWindow>()
+            {
+                launcher_window.port.close(&open.session);
+            }
+        })
+        .detach();
 
         window.focus(&input.focus_handle(cx), cx);
 

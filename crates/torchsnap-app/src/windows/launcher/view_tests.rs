@@ -45,6 +45,9 @@ struct ViewPort {
     declared: Vec<(String, String, String)>,
     /// Views the gadget does not describe.
     missing: Vec<String>,
+    /// Refuses an open while a session the launcher has not closed is
+    /// live, as the host's lane does (`OpenRefused::AlreadyOpen`).
+    one_live_session: bool,
     state: Mutex<PortState>,
 }
 
@@ -53,6 +56,8 @@ struct PortState {
     calls: Vec<ViewCall>,
     searches: Vec<String>,
     sinks: HashMap<u64, ViewSink>,
+    /// The sessions opened and not closed yet.
+    live: Vec<u64>,
     /// The stamp of each `send`, in order: its value, or `None`.
     stamps: Vec<Option<u64>>,
     routes_asked: usize,
@@ -179,11 +184,16 @@ impl LauncherPort for ViewPort {
             return Err(ViewRefused::NoSuchView);
         }
         let mut state = self.state();
+        if self.one_live_session && !state.live.is_empty() {
+            return Err(ViewRefused::AlreadyOpen);
+        }
         state.next_id += 1;
         let session = ViewSession {
             gadget: request.gadget.clone(),
             id: state.next_id,
         };
+        let id = state.next_id;
+        state.live.push(id);
         state.calls.push(ViewCall::Open(request));
         state.sinks.insert(session.id, sink);
         Ok(session)
@@ -226,7 +236,9 @@ impl LauncherPort for ViewPort {
     }
 
     fn close(&self, session: &ViewSession) {
-        self.state().calls.push(ViewCall::Close(session.clone()));
+        let mut state = self.state();
+        state.live.retain(|id| *id != session.id);
+        state.calls.push(ViewCall::Close(session.clone()));
     }
 }
 
@@ -2280,6 +2292,177 @@ fn a_dismiss_of_the_latest_interaction_hides_the_launcher(cx: &mut TestAppContex
     );
     window.run_until_parked();
     assert!(!cx.update(|cx| session::is_visible(cx)));
+}
+
+// =========================================================
+// Hiding ends the view's session (U9)
+// =========================================================
+
+/// The calculator's `=` view in a shown launcher behind a port that, as the
+/// host does, refuses a second live session.
+fn shown_calc(
+    cx: &mut TestAppContext,
+) -> (
+    Arc<ViewPort>,
+    gpui::WindowHandle<Launcher>,
+    torchsnap_platform::fake::Fake,
+) {
+    let port = Arc::new(ViewPort {
+        routes: vec![("=".into(), "calculator".into(), "calc".into())],
+        one_live_session: true,
+        ..ViewPort::default()
+    });
+    let (handle, fake) = shown_launcher(&port, cx);
+    (port, handle, fake)
+}
+
+#[gpui::test]
+fn a_dismiss_closes_the_views_session_at_once_and_draws_the_view_until_the_window_is_gone(
+    cx: &mut TestAppContext,
+) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=2", &mut window);
+    port.deliver(1, update(1, 1, Some(tree(&["4"])), None, None, 1));
+    window.run_until_parked();
+    port.calls();
+
+    cx.update(session::dismiss);
+    window.run_until_parked();
+
+    let calls = port.calls();
+    assert!(
+        calls.contains(&ViewCall::Close(session(1))),
+        "the host hears the close before the fade ends: {calls:?}"
+    );
+    assert!(
+        !calls
+            .iter()
+            .any(|call| matches!(call, ViewCall::Painted(..) | ViewCall::Send(..))),
+        "a closed session hears nothing more: {calls:?}"
+    );
+    assert!(
+        window.debug_bounds("gadget-view-room").is_some(),
+        "the fading window still shows the view"
+    );
+
+    // A late message of the closed session changes nothing on screen.
+    port.deliver(1, update(1, 2, Some(tree(&["5"])), None, None, 1));
+    window.run_until_parked();
+    assert!(port.calls().is_empty());
+}
+
+#[gpui::test]
+fn a_dismissed_view_opens_again_on_the_next_show(cx: &mut TestAppContext) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=", &mut window);
+
+    cx.update(session::dismiss);
+    cx.executor()
+        .advance_clock(super::super::window::FADE_OUT * 2);
+    cx.run_until_parked();
+    cx.update(session::show);
+    cx.run_until_parked();
+    port.calls();
+    let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=", &mut window);
+
+    assert_eq!(
+        opened_query(&port.calls()),
+        [("calc".into(), String::new())]
+    );
+    assert!(launcher.read_with(&window, |launcher, _| launcher.view.is_some()));
+    assert_eq!(
+        launcher.read_with(&window, |launcher, _| launcher.footer_text()),
+        None
+    );
+}
+
+#[gpui::test]
+fn a_view_hidden_past_the_fade_opens_again_with_the_kept_query(cx: &mut TestAppContext) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=2", &mut window);
+
+    cx.update(session::hide);
+    cx.executor()
+        .advance_clock(super::super::window::FADE_OUT * 2);
+    cx.run_until_parked();
+    assert!(port.calls().contains(&ViewCall::Close(session(1))));
+    cx.update(session::show);
+    cx.run_until_parked();
+
+    assert_eq!(opened_query(&port.calls()), [("calc".into(), "2".into())]);
+}
+
+#[gpui::test]
+fn a_view_hidden_and_shown_within_the_fade_opens_again_with_the_kept_query(
+    cx: &mut TestAppContext,
+) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=2", &mut window);
+    port.calls();
+
+    cx.update(session::hide);
+    window.run_until_parked();
+    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
+    cx.update(session::show);
+    window.run_until_parked();
+
+    assert_eq!(opened_query(&port.calls()), [("calc".into(), "2".into())]);
+    assert_eq!(field(&launcher, &mut window), "=2");
+    assert!(launcher.read_with(&window, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .is_some_and(|open| open.session.id == 2)
+    }));
+}
+
+#[gpui::test]
+fn a_dismissed_view_shown_within_the_fade_leaves_the_launcher_empty(cx: &mut TestAppContext) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=2", &mut window);
+    port.calls();
+
+    cx.update(session::dismiss);
+    window.run_until_parked();
+    cx.update(session::show);
+    window.run_until_parked();
+
+    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
+    assert_eq!(field(&launcher, &mut window), "");
+    assert!(launcher.read_with(&window, |launcher, _| {
+        launcher.view.is_none() && launcher.stack.is_empty()
+    }));
+}
+
+#[gpui::test]
+fn a_launcher_window_that_goes_without_a_hide_closes_its_views_session(cx: &mut TestAppContext) {
+    use crate::shell::registry;
+    use crate::shell::spec::WindowId;
+
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=", &mut window);
+    port.calls();
+    drop(launcher);
+
+    cx.update(|cx| registry::force_close(WindowId::Launcher, cx));
+    cx.run_until_parked();
+
+    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
 }
 
 // =========================================================
