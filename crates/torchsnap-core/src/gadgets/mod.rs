@@ -188,6 +188,13 @@ pub trait Gadget: ErasedSearch {
         self.disable();
     }
 
+    /// The quit deadline passed: cut the calls that still run, without
+    /// waiting for them. Called for every gadget at the same moment, so the
+    /// waits for the cut overlap. A gadget with no call running must keep
+    /// working, as its `disable_by` still has to run. The default does
+    /// nothing.
+    fn abort_calls(&self) {}
+
     /// The switch went off while `enable()` still runs: cut the start so
     /// the pending `disable` does not wait for it. Called before the
     /// change waits for the slot's lifecycle lock. The default does
