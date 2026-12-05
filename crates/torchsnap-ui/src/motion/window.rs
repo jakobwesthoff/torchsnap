@@ -96,6 +96,14 @@ pub fn fade_out(window: &mut Window, duration: Duration, cx: &mut App) {
     window.refresh();
 }
 
+/// Holds the window at `alpha` without moving, for tests that look at a
+/// frame of the fade.
+#[cfg(any(test, feature = "test-support"))]
+pub fn hold_alpha(window: &mut Window, alpha: f32, cx: &mut App) {
+    fades(cx).map.insert(key(window), Tween::new(alpha));
+    window.refresh();
+}
+
 /// The alpha the window was last drawn at, or `None` for a window that
 /// is not faded.
 #[cfg(test)]

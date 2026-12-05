@@ -14,6 +14,8 @@ Amends [20. Size launcher webview to content and shrink on hide](0020-size-launc
 
 Supersedes [34. Custom title bar for auxiliary windows with native controls hidden](0034-custom-title-bar-for-auxiliary-windows-with-native-controls-hidden.md)
 
+Amended by [97. Fade a panel with its root opacity and close it after the fade-out](0097-fade-a-panel-with-its-root-opacity-and-close-it-after-the-fade-out.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

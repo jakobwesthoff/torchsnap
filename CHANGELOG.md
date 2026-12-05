@@ -135,6 +135,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The launcher fades in over about 80 ms and out over about 100 ms
+  instead of appearing and vanishing at once. Typing works from the
+  first moment, and nothing fades when macOS Reduce motion is on.
 - The launcher chooses its mascot when it opens, not after the previous
   dismiss, so a seasonal or full-moon costume matches the time of opening.
   Opening takes a few milliseconds more for decoding the image.

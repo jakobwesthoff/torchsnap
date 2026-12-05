@@ -35,8 +35,8 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
-use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, WindowId};
+use crate::shell::{fade, registry};
 
 /// The launcher window's handles: its port, its window while one exists,
 /// and the process-wide session it reads and writes.
@@ -111,10 +111,14 @@ pub fn show(cx: &mut App) {
         return;
     }
     crate::platform::sync_reduce_motion(cx);
-    let scale = MainThreadPlatform::current()
-        .and_then(|platform| crate::shell::present::panel_screen(&platform))
-        .map_or(FALLBACK_SCALE, |screen| screen.scale);
-    mascot_lifecycle::show_mascot(scale, cx);
+    // A launcher that is fading out comes back as it is, mascot included:
+    // drawing another would swap the picture in a half-visible window.
+    if !registry::is_closing(WindowId::Launcher, cx) {
+        let scale = MainThreadPlatform::current()
+            .and_then(|platform| crate::shell::present::panel_screen(&platform))
+            .map_or(FALLBACK_SCALE, |screen| screen.scale);
+        mascot_lifecycle::show_mascot(scale, cx);
+    }
     // `open` logs a failure itself.
     registry::open(OpenRequest::Launcher, cx).ok();
 }
@@ -125,24 +129,22 @@ pub fn take_pending_query(cx: &mut App) -> Option<String> {
     session_model.update(cx, |session, _| session.take_query())
 }
 
-/// Closes the window, after emptying the query, the selection and the
-/// error with `reset`. Without `reset` the window's query goes to the
-/// session for the next show. Returns whether the launcher was visible.
+/// Hides the window, fading it out first. Without `reset` the window's
+/// query goes to the session for the next show. Returns whether the
+/// launcher was visible. A dismissed launcher is not emptied while it
+/// fades: the session forgets its query, and a window that is shown again
+/// before it is gone empties itself (`WindowSpec::revive`).
 fn hide_window(reset: bool, cx: &mut App) -> bool {
     let Some(handle) = launcher_window(cx) else {
         return false;
     };
     let query = handle
         .update(cx, |launcher, window, cx| {
-            let query = launcher.snapshot(false, window, cx).query;
-            if reset {
-                launcher.reset(window, cx);
-            }
-            query
+            launcher.snapshot(false, window, cx).query
         })
         .ok();
-    registry::force_close(WindowId::Launcher, cx);
-    mascot_lifecycle::release_mascot(cx);
+    // The mascot goes with the window, not at the start of the fade.
+    fade::close_faded(WindowId::Launcher, mascot_lifecycle::release_mascot, cx);
     if !reset && let Some(query) = query {
         let session_model = session(cx).session.clone();
         session_model.update(cx, |session, cx| session.keep_query(query, cx));
@@ -324,6 +326,13 @@ mod tests {
         registry::register::<Launcher>(cx);
     }
 
+    /// Lets a window that fades out finish and be removed.
+    fn finish_fade(cx: &mut TestAppContext) {
+        cx.executor()
+            .advance_clock(crate::windows::launcher::window::FADE_OUT * 2);
+        cx.run_until_parked();
+    }
+
     #[gpui::test]
     fn showing_prepares_the_mascot_and_hiding_releases_it(cx: &mut TestAppContext) {
         torchsnap_platform::fake::Fake::new()
@@ -341,7 +350,17 @@ mod tests {
                 "the open launcher shows a mascot"
             );
             hide(cx);
-            assert!(prepared_mascot(cx).is_none(), "hide releases the image");
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "the mascot stays while the window fades out"
+            );
+        });
+        finish_fade(cx);
+        cx.update(|cx| {
+            assert!(
+                prepared_mascot(cx).is_none(),
+                "hide releases the image when the window is gone"
+            );
             show(cx);
             assert!(
                 prepared_mascot(cx).is_some(),
@@ -359,6 +378,9 @@ mod tests {
             install_with_mascots(cx);
             show(cx);
             dismiss(cx);
+        });
+        finish_fade(cx);
+        cx.update(|cx| {
             assert!(prepared_mascot(cx).is_none(), "dismiss releases the image");
             let recent = session(cx).session.read(cx).recent_characters().len();
             assert_eq!(recent, 1);
@@ -374,8 +396,39 @@ mod tests {
             install_with_mascots(cx);
             show(cx);
             hide(cx);
+        });
+        finish_fade(cx);
+        cx.update(|cx| {
             let recent = session(cx).session.read(cx).recent_characters().len();
             assert_eq!(recent, 1);
+        });
+    }
+
+    #[gpui::test]
+    fn a_show_during_the_fade_out_keeps_the_mascot_on_screen(cx: &mut TestAppContext) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+            let shown = prepared_mascot(cx).expect("a mascot is shown").image;
+            hide(cx);
+            show(cx);
+            let kept = prepared_mascot(cx).expect("the mascot stays").image;
+            assert!(
+                std::sync::Arc::ptr_eq(&shown, &kept),
+                "another mascot was drawn inside the window that came back"
+            );
+            let recent = session(cx).session.read(cx).recent_characters().len();
+            assert_eq!(recent, 0, "a mascot that never left was remembered");
+        });
+        finish_fade(cx);
+        cx.update(|cx| {
+            assert!(
+                prepared_mascot(cx).is_some(),
+                "the cancelled close released it"
+            );
         });
     }
 

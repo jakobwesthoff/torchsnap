@@ -127,6 +127,63 @@ fn launcher_scene(
     })
 }
 
+/// The launcher with results and a mascot, held at `alpha` of its fade.
+fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            launcher_session.update(cx, |session, cx| {
+                session.replace_mascot(Some(fixture_mascot()), cx);
+            });
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                Arc::new(FixtureBackend(fixture_entries())),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx);
+                    torchsnap_ui::motion::hold_alpha(window, alpha, cx);
+                })
+                .expect("the window is open");
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+/// A flat disc standing in for a mascot, drawn in a colour that tells it
+/// from the card.
+fn fixture_mascot() -> crate::models::launcher_session::PreparedMascot {
+    use crate::shared::launcher_parts::mascot::MascotMode;
+    const EDGE: u32 = 192;
+    let centre = f64::from(EDGE) / 2.0;
+    let pixels = RgbaImage::from_fn(EDGE, EDGE, |x, y| {
+        let (dx, dy) = (f64::from(x) - centre, f64::from(y) - centre);
+        if dx * dx + dy * dy < centre * centre {
+            image::Rgba([230, 90, 40, 255])
+        } else {
+            image::Rgba([0, 0, 0, 0])
+        }
+    });
+    crate::models::launcher_session::PreparedMascot {
+        mode: MascotMode::Sidekick,
+        variant: "fixture".into(),
+        info: None,
+        image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)])),
+        file_size: EDGE,
+        random: false,
+    }
+}
+
 #[test]
 #[should_panic(expected = "of the pixels differ")]
 fn a_changed_rendering_fails_against_its_reference() {
@@ -182,6 +239,26 @@ fn launcher_mascot_info_over_results_dark() {
         &references(),
         "launcher-mascot-info-dark",
         &launcher_scene(WindowAppearance::Dark, "ca", Some(super::tests::LONG_ALT)),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_half_faded_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-fade-half-light",
+        &launcher_faded(WindowAppearance::Light, 0.5),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_half_faded_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-fade-half-dark",
+        &launcher_faded(WindowAppearance::Dark, 0.5),
         Tolerance::EXACT,
     );
 }

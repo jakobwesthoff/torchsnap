@@ -5,6 +5,8 @@
 //! The launcher as a window of the registry: a panel that becomes key
 //! without activating the app (ADR 0072).
 
+use std::time::Duration;
+
 use gpui::{
     App, Bounds, Context, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
     WindowOptions, point, px, size,
@@ -13,11 +15,20 @@ use torchsnap_platform::Rect;
 use torchsnap_ui::theme;
 
 use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH, placement, session, unplaced_window_height};
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
+
+/// How long the launcher takes to fade in when it opens.
+pub(super) const FADE_IN: Duration = Duration::from_millis(80);
+/// How long it takes to fade out before it closes.
+pub(super) const FADE_OUT: Duration = Duration::from_millis(100);
 
 impl WindowSpec for Launcher {
     const ID: WindowId = WindowId::Launcher;
     const PRESENTATION: Presentation = Presentation::Panel;
+    const FADE: Option<FadeSpec> = Some(FadeSpec {
+        fade_in: FADE_IN,
+        fade_out: FADE_OUT,
+    });
     type Params = ();
 
     fn params(request: OpenRequest) -> Option<Self::Params> {
@@ -42,6 +53,10 @@ impl WindowSpec for Launcher {
             is_minimizable: false,
             focus: false,
             show: false,
+            // The panel is key but not an active window of an active app,
+            // and GPUI would draw such a window at about 30 frames per
+            // second, too few for an 80 ms fade.
+            inactive_frame_interval: None,
             ..Default::default()
         }
     }
@@ -69,6 +84,23 @@ impl WindowSpec for Launcher {
 
     /// An open launcher that is asked for again stays as it is.
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+
+    /// A launcher that was fading out is shown again with what a freshly
+    /// built one would show. A query kept for the next show stays on screen
+    /// with its results; a dismissed launcher, whose query is gone, empties.
+    fn revive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match session::take_pending_query(cx) {
+            Some(query) => {
+                if query != self.query {
+                    self.set_query(&query, window, cx);
+                }
+                self.action_error = None;
+                cx.notify();
+            }
+            None => self.reset(window, cx),
+        }
+        self.prepare_show(window, cx);
+    }
 
     /// The control channel's launcher snapshot as JSON. Without the
     /// window it cannot tell whether the input has focus, so it reports

@@ -27,6 +27,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
+use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};
@@ -200,7 +201,8 @@ impl Launcher {
 
         // Focus loss hides the launcher, like `tauri://blur` does.
         let activation = cx.observe_window_activation(window, |_, window, cx| {
-            if !window.is_window_active() {
+            // A window that is fading out has already been hidden.
+            if !window.is_window_active() && session::is_visible(cx) {
                 cx.defer(session::dismiss);
             }
         });
@@ -698,7 +700,7 @@ impl Render for Launcher {
             })
         });
 
-        theme::window_root(cx)
+        let root = theme::window_root(cx)
             .id("launcher-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
@@ -714,7 +716,8 @@ impl Render for Launcher {
                     .child(card)
                     .children(announcement.map(announce::status_node))
                     .children(mascot_element),
-            )
+            );
+        motion::window_fade(root, window, cx)
     }
 }
 
@@ -2541,6 +2544,8 @@ mod tests {
             session::dismiss(cx);
             session::dismiss(cx);
         });
+        assert!(!cx.update(|cx| session::is_visible(cx)));
+        cx.executor().advance_clock(window::FADE_OUT * 2);
         cx.run_until_parked();
         assert!(
             cx.windows()
@@ -2548,6 +2553,132 @@ mod tests {
                 .all(|window| window.downcast::<Launcher>().is_none())
         );
         assert!(!cx.update(|cx| session::is_visible(cx)));
+    }
+
+    fn windows_of_the_launcher(cx: &TestAppContext) -> usize {
+        cx.windows()
+            .iter()
+            .filter(|window| window.downcast::<Launcher>().is_some())
+            .count()
+    }
+
+    fn shown(fake: &torchsnap_platform::fake::Fake) -> usize {
+        fake.calls()
+            .iter()
+            .filter(|call| *call == "NativeWindow::show_without_activation")
+            .count()
+    }
+
+    #[gpui::test]
+    fn hiding_fades_the_window_out_before_removing_it(cx: &mut TestAppContext) {
+        let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(session::hide);
+        assert!(!cx.update(|cx| session::is_visible(cx)), "hidden at once");
+        assert_eq!(windows_of_the_launcher(cx), 1, "still drawn while it fades");
+
+        cx.executor().advance_clock(window::FADE_OUT / 2);
+        cx.run_until_parked();
+        assert_eq!(windows_of_the_launcher(cx), 1);
+        cx.executor().advance_clock(window::FADE_OUT);
+        cx.run_until_parked();
+        assert_eq!(windows_of_the_launcher(cx), 0);
+    }
+
+    #[gpui::test]
+    fn reduce_motion_removes_the_window_at_once(cx: &mut TestAppContext) {
+        let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(|cx| theme::Theme::set_reduce_motion(true, cx));
+        cx.update(session::hide);
+        cx.run_until_parked();
+        assert_eq!(windows_of_the_launcher(cx), 0);
+    }
+
+    #[gpui::test]
+    fn a_show_during_the_fade_out_brings_the_same_window_back(cx: &mut TestAppContext) {
+        let (_, fake) = open_launcher(backend(Vec::new()), cx);
+        let before = shown(&fake);
+        cx.update(session::hide);
+        cx.update(session::show);
+        assert!(cx.update(|cx| session::is_visible(cx)));
+        assert_eq!(
+            cx.update(|cx| registry::created_count(crate::shell::spec::WindowId::Launcher, cx)),
+            1,
+            "a second window was created"
+        );
+        assert_eq!(
+            shown(&fake),
+            before + 1,
+            "the panel was not presented again"
+        );
+
+        cx.executor().advance_clock(window::FADE_OUT * 3);
+        cx.run_until_parked();
+        assert_eq!(
+            windows_of_the_launcher(cx),
+            1,
+            "the cancelled fade-out closed it"
+        );
+        assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_toggle_during_the_fade_out_shows_the_launcher(cx: &mut TestAppContext) {
+        let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+        cx.update(session::hide);
+        cx.update(session::toggle);
+        assert!(cx.update(|cx| session::is_visible(cx)));
+    }
+
+    #[gpui::test]
+    fn a_kept_query_stays_on_screen_when_the_launcher_returns(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+
+        cx.update(session::hide);
+        cx.update(session::show);
+        cx.run_until_parked();
+        let snapshot = cx.update(session::snapshot);
+        assert_eq!(snapshot.query, "alpha");
+        assert_eq!(snapshot.results.len(), 1, "the results were emptied");
+    }
+
+    #[gpui::test]
+    fn a_dismissed_launcher_that_returns_during_the_fade_out_is_empty(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+
+        cx.update(session::dismiss);
+        // The view keeps what it showed while it fades.
+        assert_eq!(
+            launcher.read_with(&window, |launcher, _| launcher.query.clone()),
+            "alpha"
+        );
+        cx.update(session::show);
+        cx.run_until_parked();
+        assert_eq!(cx.update(session::snapshot).query, "");
+    }
+
+    #[gpui::test]
+    fn a_launcher_that_fades_out_runs_no_action_and_takes_no_input(cx: &mut TestAppContext) {
+        let test_backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+        let (handle, _fake) = open_launcher(test_backend.clone(), cx);
+        let (launcher, mut window) = window_of(handle, cx);
+        type_query(&launcher, "alpha", &mut window);
+
+        cx.update(session::hide);
+        window.simulate_keystrokes("enter");
+        window.simulate_input("x");
+        window.run_until_parked();
+        assert!(
+            executed(&test_backend).is_empty(),
+            "an action ran while the launcher faded out"
+        );
+        assert_eq!(
+            launcher.read_with(&window, |launcher, _| launcher.query.clone()),
+            "alpha"
+        );
     }
 
     #[gpui::test]
