@@ -20,6 +20,18 @@ fn loop_free_statement(terms: usize) -> String {
     )
 }
 
+/// Waits until `done` holds, looking again at once, for at most `limit`.
+fn wait_until(limit: Duration, done: impl Fn() -> bool) -> bool {
+    let until = Instant::now() + limit;
+    while !done() {
+        if Instant::now() >= until {
+            return false;
+        }
+        std::thread::yield_now();
+    }
+    true
+}
+
 fn bounds_in(limit: Duration) -> StatementBounds {
     StatementBounds {
         deadline: Instant::now() + limit,
@@ -333,6 +345,11 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
         opened.map(|_| ())
     );
     assert_eq!(alive.load(Ordering::SeqCst), 1);
+    assert!(
+        wait_until(Duration::from_secs(60), || alive.load(Ordering::SeqCst)
+            == 0),
+        "the given-up migration is still counted"
+    );
 }
 
 // =========================================================
@@ -1010,14 +1027,18 @@ fn a_glob_over_a_long_pattern_stops_at_the_deadline() {
     ));
 }
 
-/// Nothing else looks at the abort while one `instr` runs.
+/// Nothing else looks at the abort while one `instr` runs. The haystack
+/// is built without a replaced function, which would stop at the abort
+/// before `instr` runs.
 #[test]
 fn an_abort_stops_an_instr_that_runs() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
 
     let result = database.query(
-        format!("{TWO_MB_OF_A} SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"),
+        "WITH h(s) AS (SELECT hex(zeroblob(1000000))) \
+         SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"
+            .to_owned(),
         vec![],
         StatementBounds {
             abort: Some(Arc::new(AtomicBool::new(true))),
@@ -1133,10 +1154,10 @@ fn a_statement_waiting_for_a_lock_ends_at_its_deadline() {
     }
 }
 
-/// Whether the lock goes before or while the statement waits, the
-/// statement gets it.
+/// The lock goes only once the statement has waited for it, and the
+/// statement then gets it.
 #[test]
-fn a_statement_gets_a_lock_that_is_released() {
+fn a_statement_gets_a_lock_that_is_released_while_it_waits() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = Arc::new(open_in(&dir));
     let lock = hold_the_write_lock(&dir);
@@ -1144,6 +1165,10 @@ fn a_statement_gets_a_lock_that_is_released() {
         let database = Arc::clone(&database);
         std::thread::spawn(move || insert_within(&database, bounds_in(Duration::from_secs(10))))
     };
+    assert!(
+        wait_until(Duration::from_secs(10), || database.busy_waits() > 0),
+        "the statement never waited for the lock"
+    );
 
     lock.execute_batch("COMMIT").expect("release the lock");
 

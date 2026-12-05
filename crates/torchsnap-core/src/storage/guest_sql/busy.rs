@@ -57,6 +57,8 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
         // SAFETY: the slot `install` was given, alive while the connection
         // is open.
         let slot = unsafe { &*slot.cast::<ClockSlot>() };
+        #[cfg(test)]
+        slot.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Some(clock) = slot.current()
             && clock.ran_out()
         {

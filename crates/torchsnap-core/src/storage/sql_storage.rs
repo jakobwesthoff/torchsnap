@@ -512,7 +512,13 @@ pub(super) struct GuestStatement<'a> {
 /// The bounds of the running statement, for code that runs inside it:
 /// the functions and the busy handler of a gadget's connection.
 #[derive(Default)]
-pub(super) struct ClockSlot(Mutex<Option<StatementClock>>);
+pub(super) struct ClockSlot(
+    Mutex<Option<StatementClock>>,
+    /// How often the connection's busy handler was called, for tests that
+    /// must know a statement waits for a lock.
+    #[cfg(test)]
+    pub(super) std::sync::atomic::AtomicUsize,
+);
 
 impl ClockSlot {
     fn set(&self, clock: Option<StatementClock>) {

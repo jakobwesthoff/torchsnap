@@ -194,6 +194,9 @@ pub struct GuestDatabase {
     owner: Arc<alloc::Owner>,
     /// Disconnects when the worker has closed the connection and ended.
     exited: Mutex<mpsc::Receiver<()>>,
+    /// Where the worker's connection finds the bounds of its statement.
+    #[cfg(test)]
+    clock: Arc<ClockSlot>,
 }
 
 impl GuestDatabase {
@@ -228,6 +231,8 @@ impl GuestDatabase {
         let worker_bounds = bounds.clone();
         let worker_cut = Arc::clone(&cut);
         let worker_owner = Arc::clone(&owner);
+        let clock = Arc::new(ClockSlot::default());
+        let worker_clock = Arc::clone(&clock);
         std::thread::Builder::new()
             .name("torchsnap-sql".into())
             .spawn(move || {
@@ -236,7 +241,7 @@ impl GuestDatabase {
                 let _exit_signal = exit_signal;
                 let _exit_mark = ExitMark(Arc::clone(&worker_shared));
                 let _charge = alloc::charge_thread_to(Arc::clone(&worker_owner));
-                let clock = Arc::new(ClockSlot::default());
+                let clock = worker_clock;
                 let opened = charged(&worker_owner, || {
                     open_and_migrate(
                         &path,
@@ -273,6 +278,8 @@ impl GuestDatabase {
             shared,
             owner,
             exited: Mutex::new(exited),
+            #[cfg(test)]
+            clock,
         };
         database.await_answer(&answer, &bounds, &cut)?;
         Ok(database)
@@ -441,6 +448,12 @@ impl GuestDatabase {
     #[cfg(test)]
     pub(crate) fn give_back(&self, held: usize) {
         self.owner.unhold(held);
+    }
+
+    /// How often a statement of the connection waited for a lock.
+    #[cfg(test)]
+    pub(crate) fn busy_waits(&self) -> usize {
+        self.clock.1.load(Ordering::SeqCst)
     }
 
     /// How many allocations the connection's budget refused so far.
