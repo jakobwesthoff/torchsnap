@@ -437,8 +437,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after `start` and after every call that changed it; the score and
   highlights of an entry are ignored and at most 512 entries are kept.
   `testing::catalog` fails a test whose catalog changed without being
-  published or would be refused, and `testing::published` counts the
-  publishes. `CatalogEntry` and `Search::entries` are gone. Gadgets built
+  published or would be refused or repaired, and `testing::published`
+  counts the publishes. `CatalogEntry` and `Search::entries` are gone. Gadgets built
   for API 0.6 must be rebuilt.
 - A gadget's database is opened, and its migrations run, when the gadget
   is turned on, no longer while Torchsnap starts. A gadget that is off

@@ -8,6 +8,7 @@
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
+use torchsnap_gadget_ui::ui::DiagnosticKind;
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Icon, Value, ui};
 
@@ -461,10 +462,25 @@ fn the_harness_fails_a_catalog_the_host_refuses() {
 }
 
 #[test]
-fn the_harness_passes_a_catalog_the_host_cuts_to_512_entries() {
+#[should_panic(expected = "the host repairs the catalog: ChildrenCut")]
+fn the_harness_fails_a_catalog_the_host_cuts() {
     SIZE.with(|size| size.set(600));
     let gadget = testing::start::<Huge>().expect("starts");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
+fn a_catalog_test_that_allows_repairs_gets_the_declared_list_and_the_cut() {
+    SIZE.with(|size| size.set(600));
+    let gadget = testing::start::<Huge>().expect("starts");
+    Fakes::current().allow_repairs(true);
+
     assert_eq!(testing::catalog(&gadget).len(), 600, "the declared list");
+
+    let repairs = testing::repairs();
+    assert_eq!(repairs.len(), 1, "{repairs:?}");
+    assert_eq!(repairs[0].tree, "the catalog");
+    assert_eq!(repairs[0].diagnostic.kind, DiagnosticKind::ChildrenCut);
 }
 
 #[test]

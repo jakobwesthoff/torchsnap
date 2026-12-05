@@ -566,8 +566,8 @@ pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mu
 /// gadget declares now is not the one its running instance published
 /// last, nothing since a [`restart`] meaning an empty list (its catalog
 /// reads state outside its value, which the host does not see change),
-/// when the host would refuse the published tree, and when an action's
-/// message does not survive its JSON. The host's repairs are printed.
+/// when the host would refuse or repair the published tree, and when an
+/// action's message does not survive its JSON.
 pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
     runtime::end_of_call::<G>();
     let entries = runtime::catalog::<G>()
@@ -603,12 +603,7 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
     if let Some(tree) = &held {
         match ui::validate_results(tree, &Caps::HOST) {
             Ok(checked) => {
-                for diagnostic in &checked.diagnostics {
-                    eprintln!(
-                        "the host repairs the catalog: {:?} at {}: {}",
-                        diagnostic.kind, diagnostic.path, diagnostic.detail
-                    );
-                }
+                check_repairs("the catalog", &checked.diagnostics, checked.omitted);
             }
             Err(refusal) => panic!(
                 "the host refuses the catalog ({:?}), its previous entries stay: {refusal}",
