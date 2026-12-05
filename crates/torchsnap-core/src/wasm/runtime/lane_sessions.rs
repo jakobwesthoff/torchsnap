@@ -1007,6 +1007,11 @@ impl Sessions {
     /// lane, as the quit ends the sessions and the gadget's stop ends them
     /// again: an open the first call left running has heard its end and
     /// stays to be owed its close.
+    /// Whether session `id` is still in the table.
+    pub(super) fn has(&self, id: SessionId) -> bool {
+        self.slots.contains_key(&id)
+    }
+
     pub(super) fn close_all(&mut self, reason: EndReason) {
         for (id, mut slot) in std::mem::take(&mut self.slots) {
             if matches!(slot.phase, Phase::Orphaned) {
@@ -1154,6 +1159,28 @@ struct HeldSince {
 }
 
 impl HeldLines {
+    /// The session ended: it leaves the table, and the lines it held since
+    /// its last record are named.
+    pub(super) fn end(&mut self, session: SessionId) -> Option<String> {
+        let unrecorded = self.sessions.remove(&session)?.unrecorded;
+        match unrecorded {
+            0 => None,
+            1 => Some("1 more footer line of a view was held back before it ended".to_owned()),
+            more => Some(format!(
+                "{more} more footer lines of a view were held back before it ended"
+            )),
+        }
+    }
+
+    /// Every session ended, as the gadget was turned off.
+    pub(super) fn end_all(&mut self) -> Vec<String> {
+        let sessions: Vec<SessionId> = self.sessions.keys().copied().collect();
+        sessions
+            .into_iter()
+            .filter_map(|session| self.end(session))
+            .collect()
+    }
+
     /// Notes one held-back line of `session`; the record text when it is
     /// the first of a window.
     fn hold(&mut self, session: SessionId, now: Instant, text: &str) -> Option<String> {
@@ -1953,6 +1980,38 @@ mod tests {
                  1 more held back since the last record"
             )
         );
+    }
+
+    /// Lines held after the last record of a burst are named when the
+    /// session ends, and the session leaves the table.
+    #[test]
+    fn the_lines_held_since_the_last_record_are_named_when_the_session_ends() {
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        let notes =
+            GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+        let mut held = HeldLines::default();
+        let mut burst = update_saying(1, None, &["one", "two", "three", "four"]);
+        limit_lines(&notes, &mut held, clock.now(), &mut burst);
+
+        let ended = held.end(SessionId(1));
+
+        assert_eq!(
+            ended.as_deref(),
+            Some("2 more footer lines of a view were held back before it ended")
+        );
+        assert_eq!(held.end(SessionId(1)), None, "the session left the table");
+    }
+
+    #[test]
+    fn a_session_that_held_nothing_since_its_record_ends_without_one() {
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        let notes =
+            GadgetNotes::new(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+        let mut held = HeldLines::default();
+        let mut burst = update_saying(1, None, &["one", "two"]);
+        limit_lines(&notes, &mut held, clock.now(), &mut burst);
+
+        assert_eq!(held.end(SessionId(1)), None);
     }
 
     #[test]

@@ -464,6 +464,7 @@ impl<T: LaneTarget> GadgetLane<T> {
     pub(crate) fn close_with(&self, reason: EndReason) {
         let mut state = self.shared.lock();
         state.sessions.close_all(reason);
+        let held = state.held_lines.end_all();
         state.closed = true;
         for job in state.pending.drain(..) {
             match job {
@@ -478,6 +479,11 @@ impl<T: LaneTarget> GadgetLane<T> {
         }
         state.wake_queued = false;
         self.shared.changed.notify_all();
+        drop(state);
+        // Outside the lock: the record goes through the target.
+        for line in &held {
+            self.shared.target.warn(line);
+        }
     }
 
     /// The sessions whose view heard `open` and not `close` when the lane
@@ -1021,6 +1027,11 @@ impl<T: LaneTarget> Shared<T> {
                 sink.send(message),
                 "the launcher may have dropped its receiver",
             );
+        }
+        if !state.sessions.has(id)
+            && let Some(held) = state.held_lines.end(id)
+        {
+            warnings.push(held);
         }
         self.changed.notify_all();
         drop(state);
@@ -2977,6 +2988,73 @@ mod tests {
         let warns = rig.fake.warns.lock().unwrap().clone();
         assert!(
             warns.contains(&"Held back a view's footer line (one per 2 s): and again".to_owned()),
+            "{warns:?}"
+        );
+    }
+
+    #[test]
+    fn the_footer_lines_held_since_the_last_record_are_named_when_the_view_closes() {
+        use torchsnap_gadget_ui::Effect;
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![
+                    Effect::ShowMessage("one".into()),
+                    Effect::ShowMessage("two".into()),
+                    Effect::ShowMessage("three".into()),
+                ],
+                subscriptions: Vec::new(),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        });
+        let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
+        let mut open = request("list");
+        open.rebuild = true;
+        let id = ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+        assert!(rig.lane.wait_idle(WAIT));
+
+        ViewSessions::close(&*rig.lane, id);
+        assert!(rig.lane.wait_idle(WAIT));
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert!(
+            warns
+                .contains(&"1 more footer line of a view was held back before it ended".to_owned()),
+            "{warns:?}"
+        );
+    }
+
+    #[test]
+    fn the_footer_lines_held_since_the_last_record_are_named_when_the_gadget_goes() {
+        use torchsnap_gadget_ui::Effect;
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![
+                    Effect::ShowMessage("one".into()),
+                    Effect::ShowMessage("two".into()),
+                    Effect::ShowMessage("three".into()),
+                ],
+                subscriptions: Vec::new(),
+                ..SessionReply::default()
+            }),
+            wake_gadget: false,
+        });
+        let (sink, _messages) = tokio::sync::mpsc::unbounded_channel();
+        let mut open = request("list");
+        open.rebuild = true;
+        ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+        assert!(rig.lane.wait_idle(WAIT));
+
+        rig.lane.close();
+
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert!(
+            warns
+                .contains(&"1 more footer line of a view was held back before it ended".to_owned()),
             "{warns:?}"
         );
     }
