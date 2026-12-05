@@ -760,6 +760,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget's SQL call with many statements in its text, such as 100 000
+  times `SELECT(1);`, no longer crashes Torchsnap; it fails with "Multiple
+  statements provided" like a call with two, and the gadget's database
+  goes on.
 - Opening a link or a file from a Torchsnap window gives up after 30
   seconds when macOS does not finish it, and logs a warning. Opening or
   revealing an app and opening a System Settings pane from the launcher

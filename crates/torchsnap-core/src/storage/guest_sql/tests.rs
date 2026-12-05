@@ -766,6 +766,58 @@ fn run(database: &GuestDatabase, sql: &str) -> Result<Vec<Vec<SqlValue>>, GuestS
     database.query(sql.to_owned(), vec![], bounds_in(Duration::from_secs(10)))
 }
 
+// =========================================================
+// One statement per call
+// =========================================================
+
+/// Set in the child process of
+/// [`many_statements_in_one_call_are_refused_without_overflowing_the_stack`].
+const MANY_STATEMENTS_CHILD: &str = "TORCHSNAP_SQL_MANY_STATEMENTS_CHILD";
+
+/// 100 000 statements fit a call's 1 MiB of SQL. Each statement past the
+/// first once took a frame of the worker's stack, so the test runs them in
+/// a process of its own, which a stack overflow aborts.
+#[test]
+fn many_statements_in_one_call_are_refused_without_overflowing_the_stack() {
+    if std::env::var_os(MANY_STATEMENTS_CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args([
+                "--exact",
+                "storage::guest_sql::tests::many_statements_in_one_call_are_refused_without_overflowing_the_stack",
+                "--test-threads=1",
+            ])
+            .env(MANY_STATEMENTS_CHILD, "1")
+            .output()
+            .expect("the child runs");
+        assert!(
+            output.status.success(),
+            "the child failed: {}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let many = "SELECT(1);".repeat(100_000);
+
+    let executed = database.execute(many.clone(), vec![], bounds_in(Duration::from_secs(10)));
+    let queried = run(&database, &many);
+
+    for result in [executed.map(|_| ()), queried.map(|_| ())] {
+        match result {
+            Err(GuestSqlError::Failed(error)) => assert!(
+                format!("{error:#}").contains("Multiple statements provided"),
+                "{error:#}"
+            ),
+            other => panic!("{other:?}"),
+        }
+    }
+    insert(&database, "after");
+    assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
+}
+
 /// Refused statements fail as SQLite reports a denial of the authorizer.
 fn assert_refused(database: &GuestDatabase, sql: &str) {
     match run(database, sql) {

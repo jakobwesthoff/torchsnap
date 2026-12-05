@@ -671,7 +671,8 @@ pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> R
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
         .collect();
-    conn.execute(&expanded_sql, param_refs.as_slice())
+    torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
+        .and_then(|mut statement| statement.execute(param_refs.as_slice()))
         .context("execute SQL statement")
 }
 
@@ -688,7 +689,8 @@ pub(super) fn query_map_on<T>(
         .iter()
         .map(|v| v as &dyn rusqlite::types::ToSql)
         .collect();
-    let mut stmt = conn.prepare(&expanded_sql).context("prepare SQL query")?;
+    let mut stmt = torchsnap_gadget_sql::statement::prepare_one(conn, &expanded_sql)
+        .context("prepare SQL query")?;
 
     // The mapper runs as the loop below pulls each row, so it sees what the
     // rows before it have already taken.

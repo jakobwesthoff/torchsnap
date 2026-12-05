@@ -703,11 +703,10 @@ pub mod sql_storage {
         pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, String> {
             granted()?;
             sized(&self.connection, || {
-                self.connection
-                    .execute(
-                        sql,
-                        rusqlite::params_from_iter(params.iter().map(to_sqlite)),
-                    )
+                torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
+                    .and_then(|mut statement| {
+                        statement.execute(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
+                    })
                     .map(|changed| changed as u64)
                     .map_err(|e| failed("execute", "execute SQL statement", &e))
             })
@@ -719,9 +718,7 @@ pub mod sql_storage {
         }
 
         fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
-            let mut statement = self
-                .connection
-                .prepare(sql)
+            let mut statement = torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                 .map_err(|e| failed("query", "prepare SQL query", &e))?;
             let columns = statement.column_count();
             let mut rows = statement

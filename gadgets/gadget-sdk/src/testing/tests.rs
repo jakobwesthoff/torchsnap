@@ -656,6 +656,31 @@ fn a_statement_of_more_than_16_384_instructions_fails_with_the_hosts_text() {
     );
 }
 
+/// A call sends one statement; 100 000 of them fit its 1 MiB of SQL and
+/// are refused without a stack frame for each.
+#[test]
+fn many_statements_in_one_call_are_refused_and_the_connection_goes_on() {
+    fakes();
+    let db = sql_storage::connection();
+    let many = "SELECT(1);".repeat(100_000);
+
+    let executed = db.execute(&many, &[]).expect_err("refused");
+    let queried = refused(sql_storage::query_all(&db, &many, &[]));
+
+    assert!(
+        executed.contains("Multiple statements provided"),
+        "{executed}"
+    );
+    assert!(
+        queried.contains("Multiple statements provided"),
+        "{queried}"
+    );
+    let row = sql_storage::query_one(&db, "SELECT 7", &[])
+        .expect("the connection goes on")
+        .expect("one row");
+    assert_eq!(row.integer(0), Some(7));
+}
+
 /// Tables `chain_0` to `chain_<links>`, each insert firing the next.
 fn trigger_chain(links: usize) {
     let db = sql_storage::connection();

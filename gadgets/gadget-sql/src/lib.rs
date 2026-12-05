@@ -21,6 +21,7 @@ pub mod migrate;
 pub mod overrides;
 pub mod policy;
 pub mod size;
+pub mod statement;
 
 use anyhow::Context as _;
 use rusqlite::Connection;
