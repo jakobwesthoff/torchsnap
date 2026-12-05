@@ -36,6 +36,7 @@ use crate::commands::types::{
     GadgetResponse, GadgetViewRef, PostAction, ResultSource, ScoredEntry, SearchMessage, Slot,
     SourcedEntry,
 };
+use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::frecency::FrecencyStore;
 use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
@@ -122,7 +123,7 @@ where
 // Shortcut dispatch
 // =========================================================
 
-fn dispatch_shortcut(services: &dyn HostServices, target: &ShortcutTarget) {
+fn dispatch_shortcut(services: &dyn HostServices, console: &Log, target: &ShortcutTarget) {
     match target {
         ShortcutTarget::Launcher => services.on_launcher_shortcut(),
         ShortcutTarget::Gadget {
@@ -135,7 +136,13 @@ fn dispatch_shortcut(services: &dyn HostServices, target: &ShortcutTarget) {
             }
             Ok(_) => {}
             Err(e) => {
-                eprintln!("shortcut: {gadget_id}.{shortcut_id} handler failed: {e:#}");
+                crate::record!(
+                    console.for_gadget(gadget_id),
+                    Error,
+                    "gadget.shortcut",
+                    shortcut = shortcut_id;
+                    "Shortcut {shortcut_id} of {gadget_id} failed: {e:#}"
+                );
             }
         },
     }
@@ -305,6 +312,9 @@ pub struct GadgetHost {
     shortcut_signal_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
     shortcut_problems: ShortcutProblems,
     enable_failures: Arc<EnableFailures>,
+    /// Where the host's own records go. Off until the app hands in
+    /// the collector's handle with `set_console`.
+    console: Log,
 }
 
 impl GadgetHost {
@@ -320,7 +330,14 @@ impl GadgetHost {
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
             shortcut_problems: ShortcutProblems::default(),
             enable_failures: Arc::new(EnableFailures::default()),
+            console: Collector::new(false).log(),
         }
+    }
+
+    /// Write the host's records through `console`, the handle of the
+    /// process's collector.
+    pub fn set_console(&mut self, console: Log) {
+        self.console = console;
     }
 
     // =========================================================
@@ -342,6 +359,7 @@ impl GadgetHost {
         requests: &[crate::caps::CapRequest],
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
+        console: &Log,
     ) -> anyhow::Result<Arc<crate::caps::ProvisionedCaps>> {
         use crate::caps::*;
         use crate::frecency::GadgetFrecency;
@@ -433,7 +451,8 @@ impl GadgetHost {
                         .expect("GadgetPaths built when Command requested");
                     let cmd_cap =
                         CommandCap::new(&permissions.rules, paths, paths.gadget_data.clone())
-                            .context("compile command rules")?;
+                            .context("compile command rules")?
+                            .with_console(console.for_gadget(gadget_id));
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {
@@ -514,7 +533,8 @@ impl GadgetHost {
         G: Gadget + 'static,
         F: FnOnce(Arc<crate::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
-        let caps = Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path)?;
+        let caps =
+            Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)?;
         self.slots.push(build_slot(
             caps,
             factory,
@@ -714,10 +734,13 @@ impl GadgetHost {
                     ..
                 } = request;
                 let press_services = Arc::clone(services);
+                let press_console = self.console.clone();
                 ShortcutRegistration {
                     settings_key,
                     shortcut,
-                    on_press: Arc::new(move || dispatch_shortcut(&*press_services, &target)),
+                    on_press: Arc::new(move || {
+                        dispatch_shortcut(&*press_services, &press_console, &target)
+                    }),
                 }
             })
             .collect();
@@ -727,7 +750,13 @@ impl GadgetHost {
         }
 
         for (settings_key, problem) in &problems {
-            eprintln!("shortcut: {settings_key} is not registered: {problem:?}");
+            crate::record!(
+                self.console,
+                Warn,
+                "shortcuts.register",
+                key = settings_key;
+                "Shortcut {settings_key} is not registered: {problem:?}"
+            );
         }
         self.shortcut_problems.replace(problems);
         services.emit(HostEvent::ShortcutProblemsChanged);
@@ -933,10 +962,11 @@ impl GadgetHost {
                     Some(vr)
                 }
                 Some((ViewKind::Inline, _)) => {
-                    eprintln!(
-                        "search: dropping InlineUI from gadget '{}' — \
-                         another gadget already claimed the inline slot",
-                        source
+                    crate::record!(
+                        self.console.for_gadget(&source),
+                        Warn,
+                        "gadget.search";
+                        "Dropped the InlineUI of {source}: another gadget already claimed the inline slot"
                     );
                     None
                 }
@@ -979,7 +1009,7 @@ impl GadgetHost {
         source: &str,
         allow_custom_ui: bool,
     ) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
-        process_gadget_response(response, source, allow_custom_ui)
+        process_gadget_response(response, source, allow_custom_ui, &self.console)
     }
 
     /// Delegate to the standalone function for testability.
@@ -1101,16 +1131,22 @@ impl GadgetHost {
         ) {
             Ok(command) => command,
             Err(Unresolved::UnknownEntry) => {
-                eprintln!(
-                    "execute: entry '{entry_id}' from gadget '{source}' not found in entry store \
-                     (bug — the UI should only execute entries from the current search)"
+                crate::record!(
+                    self.console.for_gadget(source),
+                    Error,
+                    "gadget.execute",
+                    entry = entry_id;
+                    "Entry '{entry_id}' of {source} is not in the entry store (bug: the UI should only execute entries from the current search)"
                 );
                 return Ok(PostAction::Nothing);
             }
             Err(Unresolved::EmptySlot) => {
-                eprintln!(
-                    "execute: entry '{entry_id}' from gadget '{source}' has no action in slot \
-                     {slot:?} (bug: the UI should only offer filled slots)"
+                crate::record!(
+                    self.console.for_gadget(source),
+                    Error,
+                    "gadget.execute",
+                    entry = entry_id;
+                    "Entry '{entry_id}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
                 );
                 return Ok(PostAction::Nothing);
             }
@@ -1244,6 +1280,7 @@ fn process_gadget_response(
     response: GadgetResponse,
     source: &str,
     allow_custom_ui: bool,
+    console: &Log,
 ) -> (Option<(ViewKind, GadgetViewRef)>, Vec<SourcedEntry>) {
     let mut view_ref = None;
 
@@ -1262,10 +1299,11 @@ fn process_gadget_response(
             // CustomUI is only honoured in prefix mode. In non-prefix
             // (always-on) mode we downgrade to plain results so the
             // gadget's entries still appear but without the custom view.
-            eprintln!(
-                "search: dropping CustomUI from gadget '{}' — \
-                 CustomUI is only supported in prefix mode",
-                source
+            crate::record!(
+                console.for_gadget(source),
+                Warn,
+                "gadget.search";
+                "Dropped the CustomUI of {source}: it is only supported in prefix mode"
             );
         }
         GadgetResponse::InlineUI { view, data, .. } => {
@@ -1797,7 +1835,8 @@ pub(super) mod tests {
     #[test]
     fn results_response_extracts_entries() {
         let response = GadgetResponse::Results(vec![scored_entry("a", 100), scored_entry("b", 50)]);
-        let (view, entries) = process_gadget_response(response, "test-gadget", false);
+        let (view, entries) =
+            process_gadget_response(response, "test-gadget", false, &Collector::new(false).log());
         assert!(view.is_none());
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].inner.id, "a");
@@ -1808,7 +1847,8 @@ pub(super) mod tests {
     #[test]
     fn empty_results_yields_empty_entries() {
         let response = GadgetResponse::Results(vec![]);
-        let (view, entries) = process_gadget_response(response, "p", false);
+        let (view, entries) =
+            process_gadget_response(response, "p", false, &Collector::new(false).log());
         assert!(view.is_none());
         assert!(entries.is_empty());
     }
@@ -1820,7 +1860,8 @@ pub(super) mod tests {
             data: Some(serde_json::json!({"x": 1})),
             results: vec![scored_entry("h1", 10)],
         };
-        let (view, entries) = process_gadget_response(response, "calc", true);
+        let (view, entries) =
+            process_gadget_response(response, "calc", true, &Collector::new(false).log());
         let (kind, vr) = view.unwrap();
         assert!(matches!(kind, ViewKind::Custom));
         assert_eq!(vr.gadget_id, "calc");
@@ -1837,7 +1878,8 @@ pub(super) mod tests {
             data: None,
             results: vec![scored_entry("e1", 20), scored_entry("e2", 10)],
         };
-        let (view, entries) = process_gadget_response(response, "emoji", false);
+        let (view, entries) =
+            process_gadget_response(response, "emoji", false, &Collector::new(false).log());
         // View is dropped (not allowed outside prefix mode).
         assert!(view.is_none());
         // Entries are still extracted from the CustomUI response.
@@ -1851,7 +1893,8 @@ pub(super) mod tests {
             data: Some(serde_json::json!({"result": "42"})),
             results: vec![],
         };
-        let (view, entries) = process_gadget_response(response, "calc", false);
+        let (view, entries) =
+            process_gadget_response(response, "calc", false, &Collector::new(false).log());
         let (kind, vr) = view.unwrap();
         assert!(matches!(kind, ViewKind::Inline));
         assert_eq!(vr.view, "result");
@@ -1867,7 +1910,8 @@ pub(super) mod tests {
                 data: None,
                 results: vec![],
             };
-            let (view, _) = process_gadget_response(response, "p", allow_custom);
+            let (view, _) =
+                process_gadget_response(response, "p", allow_custom, &Collector::new(false).log());
             assert!(
                 view.is_some(),
                 "InlineUI should produce view ref with allow_custom={allow_custom}"
@@ -1882,7 +1926,8 @@ pub(super) mod tests {
             data: None,
             results: vec![],
         };
-        let (view, entries) = process_gadget_response(response, "emoji", true);
+        let (view, entries) =
+            process_gadget_response(response, "emoji", true, &Collector::new(false).log());
         assert!(view.is_some());
         assert!(entries.is_empty());
     }
@@ -1890,7 +1935,8 @@ pub(super) mod tests {
     #[test]
     fn source_id_propagated_to_entries() {
         let response = GadgetResponse::Results(vec![scored_entry("x", 1)]);
-        let (_, entries) = process_gadget_response(response, "my-gadget", false);
+        let (_, entries) =
+            process_gadget_response(response, "my-gadget", false, &Collector::new(false).log());
         assert_eq!(entries[0].source, "my-gadget");
     }
 
@@ -2868,6 +2914,7 @@ mod host_services_tests {
             &[CapRequest::Clipboard],
             &fixture.context(),
             None,
+            &Collector::new(false).log(),
         )
         .expect("caps");
         caps.clipboard
@@ -2895,6 +2942,7 @@ mod host_services_tests {
             &[CapRequest::Clipboard],
             &fixture.context(),
             None,
+            &Collector::new(false).log(),
         )
         .expect("caps");
 
@@ -2922,6 +2970,7 @@ mod host_services_tests {
             }],
             &fixture.context(),
             None,
+            &Collector::new(false).log(),
         )
         .expect("caps");
         let opener = caps.opener.as_ref().expect("opener cap");
@@ -2950,6 +2999,7 @@ mod host_services_tests {
             }],
             &fixture.context(),
             None,
+            &Collector::new(false).log(),
         )
         .expect("caps");
 
@@ -2973,6 +3023,7 @@ mod host_services_tests {
             &[CapRequest::Settings],
             &fixture.context(),
             None,
+            &Collector::new(false).log(),
         )
         .expect("caps");
 
@@ -3012,6 +3063,46 @@ mod host_services_tests {
             .execute("gadget-a", "e1", Slot::Primary, &*fixture.services)
             .expect("executes");
         (fixture.services.calls(), forwarded)
+    }
+
+    #[test]
+    fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget() {
+        let mut fixture = fixture();
+        fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+
+        let forwarded = fixture
+            .host
+            .execute("gadget-a", "missing", Slot::Primary, &*fixture.services)
+            .expect("executes");
+
+        assert!(matches!(forwarded, PostAction::Nothing));
+        let records: Vec<_> = collector.records().into_iter().skip(1).collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Error);
+        assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
+        assert_eq!(records[0].target, "gadget.execute");
+        assert!(
+            records[0].message.contains("'missing'"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn a_custom_ui_dropped_outside_prefix_mode_writes_one_warn_about_its_gadget() {
+        let collector = Collector::new(true);
+        let response = GadgetResponse::CustomUI {
+            view: "picker".into(),
+            data: None,
+            results: vec![scored_entry("e1", 20)],
+        };
+        let _ = process_gadget_response(response, "emoji", false, &collector.log());
+        let records: Vec<_> = collector.records().into_iter().skip(1).collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert_eq!(records[0].gadget.as_deref(), Some("emoji"));
     }
 
     #[test]
