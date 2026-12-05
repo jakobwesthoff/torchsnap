@@ -7,3 +7,5 @@ publish = false
 description = "Torchsnap's GPUI components and theme, free of Torchsnap's domain types"
 
 [dependencies]
+comrak = { version = "0.59", default-features = false }
+log = "0.4"
