@@ -758,8 +758,12 @@ launcher does next:
 - `Cmd::show_message(text)` is the action's failure. The launcher stays
   open and shows `<entry title> failed: <text>` in its footer until the
   user's next key press, action, query or selection change (ADR 0062).
-  The host drops every other effect of that answer, so return the
-  message alone.
+  Beside the message the host still applies `refresh_search`,
+  `report_problem` and `clear_problem`. It drops the message when the
+  answer also closes the launcher (`dismiss`, `open_settings`) or asks
+  for a view, and of several messages it shows the first. The test
+  drivers fail an action that returns a message beside any other
+  effect, so return the message alone.
 - `Cmd::open_view(..)` asks for a view of the gadget.
   <!-- docs-rewrite: changes with U4 -->
   No window draws gadget views yet: the launcher stays open and shows
