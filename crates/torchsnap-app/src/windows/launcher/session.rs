@@ -29,6 +29,7 @@ use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
+use super::mascot_lifecycle;
 #[cfg(test)]
 use super::mascot_lifecycle::PreparedMascot;
 use crate::models::gadgets::GadgetsModel;
@@ -160,11 +161,23 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     };
     // The update fails only when the window is already gone, and then
     // there is no query left to keep.
-    let query = handle
+    let (query, shown) = handle
         .update(cx, |launcher, window, cx| {
-            launcher.snapshot(false, window, cx).query
+            (
+                launcher.snapshot(false, window, cx).query,
+                launcher.mascot.clone(),
+            )
         })
-        .ok();
+        .ok()
+        .unzip();
+    // A window that closes at once is released only when the effects of
+    // this update are flushed, which a show in the same turn would not wait
+    // for: its draw has to avoid this character already.
+    if !fade::fades_out(WindowId::Launcher, cx)
+        && let Some(shown) = shown.flatten()
+    {
+        mascot_lifecycle::remember(&shown, cx);
+    }
     fade::close_faded(WindowId::Launcher, cx);
     if !reset && let Some(query) = query {
         let session_model = session(cx).session.clone();
@@ -701,6 +714,35 @@ mod tests {
             );
             assert!(launcher_window(cx).is_none());
         });
+    }
+
+    #[gpui::test]
+    fn a_launcher_closed_without_a_fade_is_remembered_before_the_next_draw(
+        cx: &mut TestAppContext,
+    ) {
+        torchsnap_platform::fake::Fake::new()
+            .main_thread()
+            .install();
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            torchsnap_ui::theme::Theme::set_reduce_motion(true, cx);
+        });
+        let character = |cx: &App| {
+            prepared_mascot(cx)
+                .and_then(|mascot| mascot.info)
+                .map(|info| info.character)
+                .expect("a mascot is shown")
+        };
+
+        let (first, second) = cx.update(|cx| {
+            show(cx);
+            let first = character(cx);
+            dismiss(cx);
+            show(cx);
+            (first, character(cx))
+        });
+
+        assert_ne!(first, second, "the same character twice in a row");
     }
 
     #[gpui::test]

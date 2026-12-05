@@ -62,13 +62,26 @@ pub fn close_faded(id: WindowId, cx: &mut App) {
     let Some(handle) = registry::open_handle(id, cx) else {
         return;
     };
-    let duration = registry::fade_spec(id, cx).map(|fade| motion::duration(fade.fade_out, cx));
-    let Some(duration) = duration.filter(|duration| !duration.is_zero()) else {
+    let Some(duration) = fade_out_duration(id, cx) else {
         registry::force_close(id, cx);
         return;
     };
     fade_out(handle, duration, cx);
     registry::close_after(id, duration, cx);
+}
+
+/// Whether [`close_faded`] fades the window `id` out, as opposed to
+/// closing it at once.
+pub fn fades_out(id: WindowId, cx: &mut App) -> bool {
+    fade_out_duration(id, cx).is_some()
+}
+
+/// How long the window `id` fades out for. `None` for a window without a
+/// fade and under Reduce motion.
+fn fade_out_duration(id: WindowId, cx: &mut App) -> Option<std::time::Duration> {
+    registry::fade_spec(id, cx)
+        .map(|fade| motion::duration(fade.fade_out, cx))
+        .filter(|duration| !duration.is_zero())
 }
 
 fn fade_out(handle: AnyWindowHandle, duration: std::time::Duration, cx: &mut App) {
