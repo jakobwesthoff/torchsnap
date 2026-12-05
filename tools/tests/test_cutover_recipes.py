@@ -45,6 +45,21 @@ class FullcycleTest(unittest.TestCase):
         self.assertIn("bundle-smoke", just_summary())
 
 
+class ReleaseLintTest(unittest.TestCase):
+    """Release builds warn about code and imports that debug builds use."""
+
+    def setUp(self):
+        self.source = text("just/rewrite.just")
+
+    def test_lint_workspace_includes_the_release_lint(self):
+        match = re.search(r"^lint-workspace:([^\n]*)$", self.source, re.MULTILINE)
+        self.assertIn("lint-workspace-release", match.group(1).split())
+
+    def test_the_release_lint_denies_warnings_of_the_release_profile(self):
+        body = recipe_body(self.source, "lint-workspace-release")
+        self.assertIn("cargo clippy --workspace --release -- -D warnings", body)
+
+
 class BundleSmokeTest(unittest.TestCase):
     def setUp(self):
         self.body = recipe_body(text("just/bundle.just"), "bundle-smoke")

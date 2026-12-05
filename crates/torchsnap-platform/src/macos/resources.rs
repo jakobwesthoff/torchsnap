@@ -5,7 +5,10 @@
 //! `Contents/Resources` of the bundle, an override, and the checkout
 //! in debug builds only.
 
-use std::path::{Path, PathBuf};
+// Only the debug `checkout_root` builds a path from a `&Path`.
+#[cfg(debug_assertions)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use crate::{ResourceName, Resources};
 
