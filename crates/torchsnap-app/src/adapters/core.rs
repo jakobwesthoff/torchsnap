@@ -38,6 +38,7 @@ use torchsnap_platform::{Platform, ResourceName, Resources};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
+use super::discovery::{PlatformApps, PlatformPanes};
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::CoreInstall;
@@ -232,6 +233,14 @@ pub fn start(
     });
     let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
+    let app_discovery = PlatformApps::new(
+        Arc::clone(&platform.app_discovery),
+        Arc::clone(&platform.icons),
+    );
+    let settings_discovery = PlatformPanes::new(
+        Arc::clone(&platform.settings_discovery),
+        Arc::clone(&platform.icons),
+    );
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
@@ -274,7 +283,7 @@ pub fn start(
         icon_cache: Arc::new(IconCache::new(cache_dir.join("icons"))),
         metadata_service: Arc::clone(&metadata_service),
     };
-    gadget_loader::register_builtin_gadgets(&mut host, &context);
+    gadget_loader::register_builtin_gadgets(&mut host, &context, app_discovery, settings_discovery);
     let source_registry = wasm::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,

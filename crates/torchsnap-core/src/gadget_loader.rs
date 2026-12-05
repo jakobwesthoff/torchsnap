@@ -10,10 +10,13 @@ use std::sync::Arc;
 
 /// Register the gadgets compiled into the binary. They are tagged
 /// `Builtin`, which the Gadgets settings panel uses to suppress the
-/// uninstall action.
+/// uninstall action. The app launcher and the system settings gadget
+/// list what the embedding application's discoveries find.
 pub fn register_builtin_gadgets(
     host: &mut crate::gadget_host::GadgetHost,
     prov_ctx: &crate::gadget_host::ProvisioningContext,
+    app_discovery: impl crate::platform::app_discovery::AppDiscovery + 'static,
+    settings_discovery: impl crate::platform::settings_discovery::SettingsDiscovery + 'static,
 ) {
     host.register_with_caps::<crate::gadgets::commands::BuiltInCommandsGadget, _>(
         "builtin-commands",
@@ -45,7 +48,7 @@ pub fn register_builtin_gadgets(
         |caps| {
             Ok(crate::gadgets::app_launcher::AppLauncherGadget::new(
                 caps,
-                crate::platform::PlatformAppDiscovery,
+                app_discovery,
             ))
         },
         crate::wasm::source::GadgetSourceKind::Builtin,
@@ -60,7 +63,7 @@ pub fn register_builtin_gadgets(
             Ok(
                 crate::gadgets::system_preferences::SystemPreferencesGadget::new(
                     caps,
-                    crate::platform::PlatformSettingsDiscovery,
+                    settings_discovery,
                 ),
             )
         },
@@ -328,6 +331,40 @@ mod tests {
     const MINIMAL_FIXTURE: &str =
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
 
+    /// Registration needs discoveries; these tests never search.
+    struct NoApps;
+
+    impl crate::platform::app_discovery::AppDiscovery for NoApps {
+        fn discover(&self) -> anyhow::Result<Vec<crate::platform::app_discovery::DiscoveredApp>> {
+            Ok(Vec::new())
+        }
+
+        fn icon(
+            &self,
+            _app: &crate::platform::app_discovery::DiscoveredApp,
+        ) -> anyhow::Result<Option<image::DynamicImage>> {
+            Ok(None)
+        }
+    }
+
+    struct NoPanes;
+
+    impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
+        fn discover(
+            &self,
+        ) -> anyhow::Result<Vec<crate::platform::settings_discovery::SettingsPane>> {
+            Ok(Vec::new())
+        }
+
+        fn icon(&self, _source: &Path) -> anyhow::Result<Option<image::DynamicImage>> {
+            Ok(None)
+        }
+
+        fn pane_url(&self, pane_id: &str) -> anyhow::Result<String> {
+            anyhow::bail!("no pane {pane_id}")
+        }
+    }
+
     struct Fixture {
         dir: tempfile::TempDir,
         host: GadgetHost,
@@ -374,7 +411,7 @@ mod tests {
     fn the_native_gadgets_register_as_builtin() {
         let mut fixture = fixture();
 
-        register_builtin_gadgets(&mut fixture.host, &fixture.context);
+        register_builtin_gadgets(&mut fixture.host, &fixture.context, NoApps, NoPanes);
 
         let sources = fixture.host.gadget_sources();
         let mut ids: Vec<&str> = sources.keys().map(String::as_str).collect();

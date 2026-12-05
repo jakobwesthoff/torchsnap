@@ -209,7 +209,6 @@ mod tests {
 
     use crate::caps::OpenerCap;
     use crate::commands::types::Action;
-    use crate::platform::PlatformPaneIcon;
 
     #[test]
     fn pane_opens_on_enter() {
@@ -235,7 +234,7 @@ mod tests {
             Ok(Vec::new())
         }
 
-        fn icon(&self, _source: &PlatformPaneIcon) -> anyhow::Result<Option<image::DynamicImage>> {
+        fn icon(&self, _source: &std::path::Path) -> anyhow::Result<Option<image::DynamicImage>> {
             Ok(None)
         }
 

@@ -8,14 +8,10 @@
 // Platform-abstracted trait for discovering installed
 // applications and extracting their icons.
 //
-// Each platform provides its own implementation:
-//   - macOS: Spotlight (mdfind) + Info.plist + NSWorkspace icons
-//   - Linux/Windows: stub (TODO)
-//
-// The trait is cfg-dispatched as `PlatformAppDiscovery` in
-// the parent module. All platform-specific behavior is
-// encapsulated here so the app launcher gadget itself stays
-// fully platform-agnostic.
+// The embedding application implements it; the GPUI app does so
+// over the platform crate (Spotlight, `Info.plist` and
+// NSWorkspace icons on macOS), so the app launcher gadget itself
+// stays fully platform-agnostic.
 // =========================================================
 
 use std::path::PathBuf;
