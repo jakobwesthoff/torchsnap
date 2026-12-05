@@ -15,16 +15,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 wit_bindgen::generate!({
     path: "../../../../../gadgets/gadget-sdk/wit",
     world: "gadget",
+    generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, PostAction, ScoredEntry, SearchResponse,
+    CatalogEntry, Guest as SearchGuest, ScoredEntry, SearchResponse,
 };
+use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
+use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::gadget::clipboard;
 use torchsnap::gadget::types::EntryActions;
+use torchsnap::gadget::ui_types::Effect;
+use torchsnap::host::clipboard;
 
 const MIB: usize = 1024 * 1024;
 
@@ -44,14 +48,18 @@ impl LifecycleGuest for BoundsGadget {
     }
 
     fn disable() {}
+}
 
+impl SettingEventsGuest for BoundsGadget {
     fn on_setting_changed(key: String, _value: String) {
         if key == "loop_enable" {
             LOOP_ENABLE.store(true, Ordering::SeqCst);
         }
     }
+}
 
-    fn shortcut_pressed(id: String) -> Result<PostAction, String> {
+impl ShortcutsGuest for BoundsGadget {
+    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
         Err(format!("declares no shortcuts: {id}"))
     }
 }
@@ -166,8 +174,8 @@ impl SearchGuest for BoundsGadget {
         }
     }
 
-    fn execute(_command: String) -> Result<PostAction, String> {
-        Ok(PostAction::Nothing)
+    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+        Ok(Vec::new())
     }
 }
 

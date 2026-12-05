@@ -51,8 +51,8 @@
 
 pub mod cached_component;
 pub mod engine;
-pub mod exports;
 pub(crate) mod epoch;
+pub mod exports;
 pub mod host;
 pub mod instance;
 pub mod limits;

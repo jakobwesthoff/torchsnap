@@ -1115,7 +1115,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refusal_reaches_the_guest_as_an_io_error_without_the_path() {
-        use crate::wasm::bindings::torchsnap::gadget::filesystem::FsError as Wit;
+        use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
 
         let tmp = TempDir::new().expect("tempdir");
         let (cap, dir) = cap_for_dat_files(&tmp);
