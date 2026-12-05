@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 use super::{Gadget, Search};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 
+/// The name no WASM gadget may take: the host's own commands (Quit,
+/// Settings, Developer Tools).
+pub const LABEL: &str = "Commands";
+
 pub struct BuiltInCommandsGadget;
 
 impl Gadget for BuiltInCommandsGadget {

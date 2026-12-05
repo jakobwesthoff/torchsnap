@@ -95,13 +95,16 @@ pub struct GadgetMetadata {
     pub icon: &'static str,
 }
 
-/// The labels of the native gadgets Settings lists. A WASM gadget may
-/// not take one as its display name.
-pub fn native_gadget_labels() -> [&'static str; 3] {
+/// The labels of the native gadgets: the ones Settings lists, and the
+/// commands gadgets it does not. A WASM gadget may not take one as its
+/// display name.
+pub fn native_gadget_labels() -> [&'static str; 5] {
     [
         app_launcher::metadata().label,
         clipboard::metadata().label,
         system_preferences::metadata().label,
+        commands::LABEL,
+        system_commands::LABEL,
     ]
 }
 

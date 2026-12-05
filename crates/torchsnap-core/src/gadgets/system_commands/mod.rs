@@ -12,6 +12,9 @@
 // platform-specific factory function.
 // =========================================================
 
+/// The name no WASM gadget may take: the host's own system commands.
+pub const LABEL: &str = "System Commands";
+
 use std::sync::Arc;
 
 use crate::caps::{CapRequest, ProvisionedCaps};

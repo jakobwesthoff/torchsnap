@@ -162,7 +162,7 @@ pub fn load_wasm_gadgets(
     let bundled_ids = bundled_dev_ids(console);
     // Bundled gadgets load first, so their names are protected for the
     // user's gadgets by the time those are checked.
-    let mut protected = fixed_protected_names();
+    let mut protected = crate::gadget_name::fixed_protected_names();
     let mut ctx = GadgetLoadContext {
         bundled_prefixes: Arc::default(),
         bundled_ids,
@@ -302,16 +302,6 @@ fn is_bundled_gadget(
     use crate::wasm::source::GadgetSourceKind;
     source_kind == GadgetSourceKind::System
         || (source_kind == GadgetSourceKind::Dev && bundled_ids.iter().any(|id| id == gadget_id))
-}
-
-/// The names no gadget may take before any gadget has loaded: the
-/// app's and the native gadgets'.
-fn fixed_protected_names() -> Vec<crate::gadget_name::ProtectedName> {
-    use crate::gadget_name::ProtectedName;
-    std::iter::once("Torchsnap")
-        .chain(crate::gadgets::native_gadget_labels())
-        .map(|name| ProtectedName::new(None, name))
-        .collect()
 }
 
 /// The ids of `gadgets/bundled.toml`, which a debug build reads because
@@ -1088,6 +1078,9 @@ mod tests {
             "Clipboard",
             "App Launcher",
             "System Settings",
+            "Commands",
+            "System Commands",
+            "C0mmands",
         ] {
             let failure =
                 failure_of_minimal_gadget_named(name).unwrap_or_else(|| panic!("{name} loaded"));

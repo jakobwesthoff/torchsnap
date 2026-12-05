@@ -47,6 +47,15 @@ pub enum DisplayNameError {
     Collides { with: String },
 }
 
+/// The names no gadget may take before any gadget has loaded: the app's
+/// and the native gadgets'.
+pub fn fixed_protected_names() -> Vec<ProtectedName> {
+    std::iter::once("Torchsnap")
+        .chain(crate::gadgets::native_gadget_labels())
+        .map(|name| ProtectedName::new(None, name))
+        .collect()
+}
+
 /// What two names look like to a reader: case folded, confusable
 /// characters mapped to one prototype (UTS #39 skeleton) and spaces
 /// removed, so `Tоrch snap` with a Cyrillic `о` equals `torchsnap`.
