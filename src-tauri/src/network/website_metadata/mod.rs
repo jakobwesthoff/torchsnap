@@ -28,11 +28,11 @@
 // =========================================================
 
 mod cache;
-mod favicon_store;
+pub mod favicon_store;
+pub mod favicon_url;
 mod fetch;
 mod html_fields;
 mod metadata;
-pub mod protocol;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -50,8 +50,8 @@ use crate::settings::notifier::SettingsNotifier;
 use crate::storage::SqlStorage;
 
 use self::favicon_store::FaviconStore;
+use self::favicon_url::host_favicon_url;
 use self::fetch::FetchError;
-use self::protocol::host_favicon_url;
 
 #[cfg(test)]
 mod service_tests;

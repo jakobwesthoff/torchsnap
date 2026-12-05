@@ -1,0 +1,467 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::sync::Arc;
+
+// =========================================================
+// Built-in gadgets
+// =========================================================
+
+/// Register the gadgets compiled into the binary. They are tagged
+/// `Builtin`, which the Gadgets settings panel uses to suppress the
+/// uninstall action.
+pub fn register_builtin_gadgets(
+    host: &mut crate::gadget_host::GadgetHost,
+    prov_ctx: &crate::gadget_host::ProvisioningContext,
+) {
+    host.register_with_caps::<crate::gadgets::commands::BuiltInCommandsGadget, _>(
+        "builtin-commands",
+        vec![],
+        prov_ctx,
+        None,
+        |_caps| Ok(crate::gadgets::commands::BuiltInCommandsGadget),
+        crate::wasm::source::GadgetSourceKind::Builtin,
+    )
+    .expect("register builtin-commands gadget");
+    host.register_with_caps::<crate::gadgets::system_commands::SystemCommandsGadget, _>(
+        "system-commands",
+        crate::gadgets::system_commands::SystemCommandsGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(crate::gadgets::system_commands::SystemCommandsGadget::new(
+                caps,
+            ))
+        },
+        crate::wasm::source::GadgetSourceKind::Builtin,
+    )
+    .expect("register system-commands gadget");
+    host.register_with_caps::<crate::gadgets::app_launcher::AppLauncherGadget, _>(
+        "app-launcher",
+        crate::gadgets::app_launcher::AppLauncherGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(crate::gadgets::app_launcher::AppLauncherGadget::new(
+                caps,
+                crate::platform::PlatformAppDiscovery,
+            ))
+        },
+        crate::wasm::source::GadgetSourceKind::Builtin,
+    )
+    .expect("register app-launcher gadget");
+    host.register_with_caps::<crate::gadgets::system_preferences::SystemPreferencesGadget, _>(
+        "system-preferences",
+        crate::gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(
+                crate::gadgets::system_preferences::SystemPreferencesGadget::new(
+                    caps,
+                    crate::platform::PlatformSettingsDiscovery,
+                ),
+            )
+        },
+        crate::wasm::source::GadgetSourceKind::Builtin,
+    )
+    .expect("register system-preferences gadget");
+    host.register_with_caps::<crate::gadgets::clipboard::ClipboardGadget, _>(
+        "clipboard-manager",
+        crate::gadgets::clipboard::ClipboardGadget::cap_requests(),
+        prov_ctx,
+        None,
+        |caps| {
+            Ok(crate::gadgets::clipboard::ClipboardGadget::new(
+                caps,
+                crate::platform::PlatformClipboard,
+            ))
+        },
+        crate::wasm::source::GadgetSourceKind::Builtin,
+    )
+    .expect("register clipboard-manager gadget");
+}
+
+// =========================================================
+// WASM Gadget Loader
+//
+// Scans every configured search root (see
+// `crate::wasm::discovery`) for gadget archives and directory-form
+// gadgets, instantiates each one once, and registers it with
+// the `GadgetHost` tagged with its `GadgetSourceKind`.
+//
+// Cross-root collision rule: the first root that registers a
+// given gadget id wins. Since `enumerate_search_roots` orders
+// the roots System → Dev → User, a bundled gadget always
+// shadows a user copy that happens to share its id. A
+// warning is logged for the skipped copy so the user can see
+// why their install did not take effect.
+//
+// Per-root precedence (archive-over-directory) is owned by
+// `crate::wasm::discovery::scan_gadget_entries`.
+// =========================================================
+
+pub fn load_wasm_gadgets(
+    host: &mut crate::gadget_host::GadgetHost,
+    log_ctx: &crate::wasm::logging::channel::LogContext,
+    source_registry: &crate::wasm::source_registry::GadgetSourceRegistry,
+    app_data_dir: &std::path::Path,
+    resource_dir: Option<&std::path::Path>,
+    prov_ctx: &crate::gadget_host::ProvisioningContext,
+) -> anyhow::Result<usize> {
+    let runtime: Arc<crate::wasm::runtime::WasmRuntime> = crate::wasm::runtime::WasmRuntime::new()?;
+    let log_sender = &log_ctx.sender;
+
+    let roots = crate::wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
+
+    let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut count: usize = 0;
+
+    let mut ctx = GadgetLoadContext {
+        runtime,
+        host,
+        log_ctx,
+        source_registry,
+        app_data_dir,
+        prov_ctx,
+    };
+
+    for (source_kind, root) in roots {
+        for path in crate::wasm::discovery::scan_gadget_entries(&root) {
+            // Open the source once. On any error — corrupt
+            // archive, missing manifest, failing path guard —
+            // log and move on so one broken gadget does not
+            // prevent the rest from loading.
+            let source: Arc<dyn crate::wasm::source::GadgetSource + Send + Sync> =
+                match open_gadget_source(&path) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        log_loader_error(log_sender, &path, source_kind, &e);
+                        continue;
+                    }
+                };
+
+            // Dedup across roots: the System/Dev/User ordering
+            // means the first registration of a given id wins.
+            // Subsequent appearances are skipped with a warning
+            // so an install-time collision bug surfaces visibly
+            // instead of silently.
+            let gadget_id = source.manifest().gadget.id.as_str().to_string();
+            if !loaded_ids.insert(gadget_id.clone()) {
+                log_sender.send(crate::wasm::logging::LogItem {
+                    seq: 0,
+                    timestamp: std::time::SystemTime::now(),
+                    source: crate::wasm::logging::LogSource::Host,
+                    kind: crate::wasm::logging::LogItemKind::Message {
+                        level: crate::wasm::logging::LogLevel::Warn,
+                        message: format!(
+                            "gadget id `{gadget_id}` already loaded from an earlier root — skipping {}",
+                            path.display()
+                        ),
+                        metadata: vec![
+                            ("gadget_id".to_string(), gadget_id.clone()),
+                            ("source".to_string(), format!("{source_kind:?}")),
+                            ("skipped_path".to_string(), path.display().to_string()),
+                        ],
+                        span_id: None,
+                    },
+                });
+                continue;
+            }
+
+            match load_single_wasm_gadget(&mut ctx, source, source_kind) {
+                Ok(gadget_id) => {
+                    log_sender.send(crate::wasm::logging::LogItem {
+                        seq: 0,
+                        timestamp: std::time::SystemTime::now(),
+                        source: crate::wasm::logging::LogSource::Host,
+                        kind: crate::wasm::logging::LogItemKind::Message {
+                            level: crate::wasm::logging::LogLevel::Info,
+                            message: format!("Loaded gadget: {gadget_id} ({source_kind:?})"),
+                            metadata: vec![
+                                ("gadget_id".to_string(), gadget_id),
+                                ("source".to_string(), format!("{source_kind:?}")),
+                            ],
+                            span_id: None,
+                        },
+                    });
+                    count += 1;
+                }
+                Err(e) => {
+                    // Removing from loaded_ids so a fallback
+                    // copy in a later root could still get a
+                    // chance. Nothing was registered: a failing
+                    // cap provisioning or bridge construction
+                    // (such as a WASM binary that does not
+                    // compile) returns before the slot is added.
+                    loaded_ids.remove(&gadget_id);
+                    log_loader_error(log_sender, &path, source_kind, &e);
+                }
+            }
+        }
+    }
+
+    Ok(count)
+}
+
+/// Open a gadget source from a filesystem path, choosing
+/// `DirectorySource` vs `ArchiveSource` by directory-ness.
+/// Split out of `load_wasm_gadgets` so the collision check
+/// can run against the manifest id *before* the expensive
+/// WASM compile in `WasmGadgetBridge::new`.
+fn open_gadget_source(
+    path: &std::path::Path,
+) -> anyhow::Result<Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>> {
+    if path.is_dir() {
+        Ok(Arc::new(crate::wasm::source::DirectorySource::open(path)?))
+    } else {
+        Ok(Arc::new(crate::wasm::source::ArchiveSource::open(path)?))
+    }
+}
+
+/// Emit a load-failure log entry. Used for both source-open
+/// and bridge-construction failures so the two failure modes
+/// surface identically in the devtools log viewer.
+fn log_loader_error(
+    log_sender: &crate::wasm::logging::channel::LogSender,
+    path: &std::path::Path,
+    source_kind: crate::wasm::source::GadgetSourceKind,
+    error: &anyhow::Error,
+) {
+    log_sender.send(crate::wasm::logging::LogItem {
+        seq: 0,
+        timestamp: std::time::SystemTime::now(),
+        source: crate::wasm::logging::LogSource::Host,
+        kind: crate::wasm::logging::LogItemKind::Message {
+            level: crate::wasm::logging::LogLevel::Error,
+            message: format!("Failed to load {}: {error:#}", path.display()),
+            metadata: vec![
+                ("source".to_string(), format!("{source_kind:?}")),
+                ("path".to_string(), path.display().to_string()),
+            ],
+            span_id: None,
+        },
+    });
+}
+
+/// Host state shared across every gadget discovered during a
+/// `load_wasm_gadgets` scan, as opposed to the per-gadget
+/// `source`/`source_kind` pair passed alongside it to
+/// `load_single_wasm_gadget`.
+struct GadgetLoadContext<'a> {
+    runtime: Arc<crate::wasm::runtime::WasmRuntime>,
+    host: &'a mut crate::gadget_host::GadgetHost,
+    log_ctx: &'a crate::wasm::logging::channel::LogContext,
+    source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
+    app_data_dir: &'a std::path::Path,
+    prov_ctx: &'a crate::gadget_host::ProvisioningContext,
+}
+
+fn load_single_wasm_gadget(
+    ctx: &mut GadgetLoadContext,
+    source: Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>,
+    source_kind: crate::wasm::source::GadgetSourceKind,
+) -> anyhow::Result<String> {
+    let gadget_id = source.manifest().gadget.id.as_str().to_string();
+    let manifest = source.manifest().clone();
+    let source_path = source.root_path().to_path_buf();
+
+    let cap_requests =
+        crate::wasm::bridge::WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)?;
+
+    let runtime = Arc::clone(&ctx.runtime);
+    let log_ctx = ctx.log_ctx.clone();
+    let app_data_dir = ctx.app_data_dir;
+
+    ctx.host
+        .register_with_caps::<crate::wasm::bridge::WasmGadgetBridge, _>(
+            &gadget_id,
+            cap_requests,
+            ctx.prov_ctx,
+            Some(&source_path),
+            |caps| {
+                crate::wasm::bridge::WasmGadgetBridge::new(
+                    manifest,
+                    runtime,
+                    log_ctx,
+                    Arc::clone(&source),
+                    app_data_dir,
+                    caps,
+                )
+            },
+            source_kind,
+        )?;
+
+    // Retain the source in the registry so the protocol
+    // handler can serve frontend assets from it.
+    ctx.source_registry
+        .write()
+        .expect("source registry not poisoned")
+        .insert(gadget_id.clone(), source);
+
+    Ok(gadget_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::frecency::FrecencyStore;
+    use crate::gadget_host::{GadgetHost, ProvisioningContext};
+    use crate::host::testing::RecordingHost;
+    use crate::icons::IconCache;
+    use crate::network::website_metadata::WebsiteMetadataService;
+    use crate::settings::notifier::SettingsNotifier;
+    use crate::settings::{FileSettingsStore, SettingsStore};
+    use crate::wasm::logging::channel::LogContext;
+    use crate::wasm::source::GadgetSourceKind;
+    use crate::wasm::source_registry::new_registry;
+
+    const MINIMAL_FIXTURE: &str =
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        host: GadgetHost,
+        context: ProvisioningContext,
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        let notifier = SettingsNotifier::new();
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
+        );
+        let context = ProvisioningContext {
+            services: Arc::new(RecordingHost::rooted_at(dir.path())),
+            store: Arc::clone(&store),
+            frecency: Arc::clone(&frecency),
+            icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
+            metadata_service: Arc::new(
+                WebsiteMetadataService::new(dir.path().join("metadata"), &notifier, 30)
+                    .expect("metadata service"),
+            ),
+        };
+        Fixture {
+            host: GadgetHost::new(store, frecency),
+            dir,
+            context,
+        }
+    }
+
+    /// Copy the committed minimal gadget into `<root>/gadgets/<name>`.
+    fn install_minimal(root: &Path, name: &str) {
+        let target = root.join("gadgets").join(name);
+        std::fs::create_dir_all(&target).expect("create gadget dir");
+        for file in ["manifest.toml", "minimal_gadget.wasm"] {
+            std::fs::copy(Path::new(MINIMAL_FIXTURE).join(file), target.join(file))
+                .expect("copy fixture file");
+        }
+    }
+
+    #[test]
+    fn the_native_gadgets_register_as_builtin() {
+        let mut fixture = fixture();
+
+        register_builtin_gadgets(&mut fixture.host, &fixture.context);
+
+        let sources = fixture.host.gadget_sources();
+        let mut ids: Vec<&str> = sources.keys().map(String::as_str).collect();
+        ids.sort();
+        assert_eq!(
+            ids,
+            [
+                "app-launcher",
+                "builtin-commands",
+                "clipboard-manager",
+                "system-commands",
+                "system-preferences",
+            ]
+        );
+        assert!(
+            sources
+                .values()
+                .all(|kind| *kind == GadgetSourceKind::Builtin)
+        );
+    }
+
+    #[test]
+    fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let registry = new_registry();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &registry,
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        assert_eq!(
+            fixture.host.gadget_sources().get("minimal-gadget"),
+            Some(&GadgetSourceKind::User)
+        );
+        assert!(
+            registry
+                .read()
+                .expect("not poisoned")
+                .contains_key("minimal-gadget")
+        );
+    }
+
+    #[test]
+    fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
+        let mut fixture = fixture();
+        let resources = fixture.dir.path().join("resources");
+        install_minimal(&resources, "minimal-gadget");
+        install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            Some(&resources),
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        assert_eq!(
+            fixture.host.gadget_sources().get("minimal-gadget"),
+            Some(&GadgetSourceKind::System)
+        );
+    }
+
+    #[test]
+    fn a_broken_gadget_does_not_stop_the_others() {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let broken = fixture.dir.path().join("gadgets/broken");
+        std::fs::create_dir_all(&broken).expect("create broken dir");
+        std::fs::write(broken.join("manifest.toml"), "this is not a manifest")
+            .expect("write manifest");
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let sources = fixture.host.gadget_sources();
+        assert!(sources.contains_key("minimal-gadget"));
+        assert!(!sources.contains_key("broken"));
+    }
+}

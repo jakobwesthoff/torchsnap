@@ -18,27 +18,12 @@
 // We parse from the `http::Request` path, so both shapes work.
 // =========================================================
 
-use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use tauri::http;
 
-use super::source::GadgetSource;
-
-// =========================================================
-// Gadget Source Registry
-// =========================================================
-
-/// Shared registry mapping gadget IDs to their sources.
-/// Populated during gadget loading, read by the protocol
-/// handler on every asset request.
-pub type GadgetSourceRegistry = Arc<RwLock<HashMap<String, Arc<dyn GadgetSource>>>>;
-
-/// Create an empty registry.
-pub fn new_registry() -> GadgetSourceRegistry {
-    Arc::new(RwLock::new(HashMap::new()))
-}
+use crate::wasm::source_registry::GadgetSourceRegistry;
 
 // =========================================================
 // Protocol Registration
@@ -234,9 +219,12 @@ fn detect_content_type(path: &str, data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
     use crate::wasm::manifest::Manifest;
     use crate::wasm::source::GadgetSource;
+    use crate::wasm::source_registry::new_registry;
 
     // =====================================================
     // Test helpers

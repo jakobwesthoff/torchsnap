@@ -5,11 +5,15 @@
 mod caps;
 mod commands;
 mod control;
+mod devtools_commands;
 mod entry_store;
+mod favicon_protocol;
 mod frecency;
 mod frontend_control;
 mod gadget_host;
 mod gadget_install;
+pub mod gadget_loader;
+mod gadget_protocol;
 mod gadget_status;
 mod gadgets;
 pub mod host;
@@ -757,7 +761,7 @@ fn website_metadata_clear_cache(
 /// gadget components and settings entries.
 #[tauri::command]
 fn wasm_gadgets(
-    registry: tauri::State<'_, wasm::protocol::GadgetSourceRegistry>,
+    registry: tauri::State<'_, wasm::source_registry::GadgetSourceRegistry>,
 ) -> Vec<wasm::manifest::Manifest> {
     let sources = registry.read().expect("source registry not poisoned");
     sources.values().map(|s| s.manifest().clone()).collect()
@@ -878,13 +882,13 @@ pub fn run() {
             frecency_clear,
             website_metadata_stats,
             website_metadata_clear_cache,
-            wasm::logging::commands::devtools_log_history,
-            wasm::logging::commands::devtools_log_subscribe,
-            wasm::logging::commands::devtools_log_clear,
-            wasm::logging::commands::devtools_log_stats,
-            wasm::logging::commands::logger_emit,
-            wasm::logging::commands::logger_span_start,
-            wasm::logging::commands::logger_span_end,
+            devtools_commands::devtools_log_history,
+            devtools_commands::devtools_log_subscribe,
+            devtools_commands::devtools_log_clear,
+            devtools_commands::devtools_log_stats,
+            devtools_commands::logger_emit,
+            devtools_commands::logger_span_start,
+            devtools_commands::logger_span_end,
             wasm_gadgets,
             gadget_sources,
             shortcut_problems,
@@ -929,19 +933,17 @@ pub fn run() {
     // Shared registry mapping gadget IDs to their sources.
     // The protocol handler reads from these to serve frontend
     // assets; gadget loading populates the registry.
-    let source_registry = wasm::protocol::new_registry();
-    let builder = wasm::protocol::register_gadget_protocol(builder, Arc::clone(&source_registry));
+    let source_registry = wasm::source_registry::new_registry();
+    let builder = gadget_protocol::register_gadget_protocol(builder, Arc::clone(&source_registry));
 
     // Host favicon URI scheme. Custom schemes must be registered
     // on the builder before `.setup()` runs, but
     // `WebsiteMetadataService` (which owns the favicon store) is
     // constructed inside `.setup()` — the `OnceLock` registry
     // bridges the gap, populated below once the service exists.
-    let favicon_registry = network::website_metadata::protocol::new_registry();
-    let builder = network::website_metadata::protocol::register_favicon_protocol(
-        builder,
-        Arc::clone(&favicon_registry),
-    );
+    let favicon_registry = favicon_protocol::new_registry();
+    let builder =
+        favicon_protocol::register_favicon_protocol(builder, Arc::clone(&favicon_registry));
 
     let app = builder
         .setup(move |app| {
@@ -1091,70 +1093,7 @@ pub fn run() {
                 metadata_service: Arc::clone(&metadata_service),
             };
 
-            // All built-in gadgets are native Rust code compiled
-            // into the binary — tag them `Builtin`. The Gadgets
-            // settings panel uses this to suppress the uninstall
-            // action for built-ins.
-            host.register_with_caps::<gadgets::commands::BuiltInCommandsGadget, _>(
-                "builtin-commands",
-                vec![],
-                &prov_ctx,
-                None,
-                |_caps| Ok(gadgets::commands::BuiltInCommandsGadget),
-                wasm::source::GadgetSourceKind::Builtin,
-            )
-            .expect("register builtin-commands gadget");
-            host.register_with_caps::<gadgets::system_commands::SystemCommandsGadget, _>(
-                "system-commands",
-                gadgets::system_commands::SystemCommandsGadget::cap_requests(),
-                &prov_ctx,
-                None,
-                |caps| Ok(gadgets::system_commands::SystemCommandsGadget::new(caps)),
-                wasm::source::GadgetSourceKind::Builtin,
-            )
-            .expect("register system-commands gadget");
-            host.register_with_caps::<gadgets::app_launcher::AppLauncherGadget, _>(
-                "app-launcher",
-                gadgets::app_launcher::AppLauncherGadget::cap_requests(),
-                &prov_ctx,
-                None,
-                |caps| {
-                    Ok(gadgets::app_launcher::AppLauncherGadget::new(
-                        caps,
-                        platform::PlatformAppDiscovery,
-                    ))
-                },
-                wasm::source::GadgetSourceKind::Builtin,
-            )
-            .expect("register app-launcher gadget");
-            host.register_with_caps::<gadgets::system_preferences::SystemPreferencesGadget, _>(
-                "system-preferences",
-                gadgets::system_preferences::SystemPreferencesGadget::cap_requests(),
-                &prov_ctx,
-                None,
-                |caps| {
-                    Ok(gadgets::system_preferences::SystemPreferencesGadget::new(
-                        caps,
-                        platform::PlatformSettingsDiscovery,
-                    ))
-                },
-                wasm::source::GadgetSourceKind::Builtin,
-            )
-            .expect("register system-preferences gadget");
-            host.register_with_caps::<gadgets::clipboard::ClipboardGadget, _>(
-                "clipboard-manager",
-                gadgets::clipboard::ClipboardGadget::cap_requests(),
-                &prov_ctx,
-                None,
-                |caps| {
-                    Ok(gadgets::clipboard::ClipboardGadget::new(
-                        caps,
-                        platform::PlatformClipboard,
-                    ))
-                },
-                wasm::source::GadgetSourceKind::Builtin,
-            )
-            .expect("register clipboard-manager gadget");
+            gadget_loader::register_builtin_gadgets(&mut host, &prov_ctx);
 
             // =========================================================
             // WASM gadgets
@@ -1173,7 +1112,7 @@ pub fn run() {
             // - `app_data_dir/gadgets/` — User-installed gadgets.
             // =========================================================
             let resource_dir = app.path().resource_dir().ok();
-            match load_wasm_gadgets(
+            match gadget_loader::load_wasm_gadgets(
                 &mut host,
                 &log_ctx,
                 &source_registry,
@@ -1483,226 +1422,6 @@ pub fn run() {
         }
         _ => {}
     });
-}
-
-// =========================================================
-// WASM Gadget Loader
-//
-// Scans every configured search root (see
-// `wasm::discovery`) for gadget archives and directory-form
-// gadgets, instantiates each one once, and registers it with
-// the `GadgetHost` tagged with its `GadgetSourceKind`.
-//
-// Cross-root collision rule: the first root that registers a
-// given gadget id wins. Since `enumerate_search_roots` orders
-// the roots System → Dev → User, a bundled gadget always
-// shadows a user copy that happens to share its id. A
-// warning is logged for the skipped copy so the user can see
-// why their install did not take effect.
-//
-// Per-root precedence (archive-over-directory) is owned by
-// `wasm::discovery::scan_gadget_entries`.
-// =========================================================
-
-fn load_wasm_gadgets(
-    host: &mut gadget_host::GadgetHost,
-    log_ctx: &wasm::logging::channel::LogContext,
-    source_registry: &wasm::protocol::GadgetSourceRegistry,
-    app_data_dir: &std::path::Path,
-    resource_dir: Option<&std::path::Path>,
-    prov_ctx: &gadget_host::ProvisioningContext,
-) -> anyhow::Result<usize> {
-    let runtime: Arc<wasm::runtime::WasmRuntime> = wasm::runtime::WasmRuntime::new()?;
-    let log_sender = &log_ctx.sender;
-
-    let roots = wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
-
-    let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let mut count: usize = 0;
-
-    let mut ctx = GadgetLoadContext {
-        runtime,
-        host,
-        log_ctx,
-        source_registry,
-        app_data_dir,
-        prov_ctx,
-    };
-
-    for (source_kind, root) in roots {
-        for path in wasm::discovery::scan_gadget_entries(&root) {
-            // Open the source once. On any error — corrupt
-            // archive, missing manifest, failing path guard —
-            // log and move on so one broken gadget does not
-            // prevent the rest from loading.
-            let source: Arc<dyn wasm::source::GadgetSource + Send + Sync> =
-                match open_gadget_source(&path) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        log_loader_error(log_sender, &path, source_kind, &e);
-                        continue;
-                    }
-                };
-
-            // Dedup across roots: the System/Dev/User ordering
-            // means the first registration of a given id wins.
-            // Subsequent appearances are skipped with a warning
-            // so an install-time collision bug surfaces visibly
-            // instead of silently.
-            let gadget_id = source.manifest().gadget.id.as_str().to_string();
-            if !loaded_ids.insert(gadget_id.clone()) {
-                log_sender.send(wasm::logging::LogItem {
-                    seq: 0,
-                    timestamp: std::time::SystemTime::now(),
-                    source: wasm::logging::LogSource::Host,
-                    kind: wasm::logging::LogItemKind::Message {
-                        level: wasm::logging::LogLevel::Warn,
-                        message: format!(
-                            "gadget id `{gadget_id}` already loaded from an earlier root — skipping {}",
-                            path.display()
-                        ),
-                        metadata: vec![
-                            ("gadget_id".to_string(), gadget_id.clone()),
-                            ("source".to_string(), format!("{source_kind:?}")),
-                            ("skipped_path".to_string(), path.display().to_string()),
-                        ],
-                        span_id: None,
-                    },
-                });
-                continue;
-            }
-
-            match load_single_wasm_gadget(&mut ctx, source, source_kind) {
-                Ok(gadget_id) => {
-                    log_sender.send(wasm::logging::LogItem {
-                        seq: 0,
-                        timestamp: std::time::SystemTime::now(),
-                        source: wasm::logging::LogSource::Host,
-                        kind: wasm::logging::LogItemKind::Message {
-                            level: wasm::logging::LogLevel::Info,
-                            message: format!("Loaded gadget: {gadget_id} ({source_kind:?})"),
-                            metadata: vec![
-                                ("gadget_id".to_string(), gadget_id),
-                                ("source".to_string(), format!("{source_kind:?}")),
-                            ],
-                            span_id: None,
-                        },
-                    });
-                    count += 1;
-                }
-                Err(e) => {
-                    // Removing from loaded_ids so a fallback
-                    // copy in a later root could still get a
-                    // chance. Nothing was registered: a failing
-                    // cap provisioning or bridge construction
-                    // (such as a WASM binary that does not
-                    // compile) returns before the slot is added.
-                    loaded_ids.remove(&gadget_id);
-                    log_loader_error(log_sender, &path, source_kind, &e);
-                }
-            }
-        }
-    }
-
-    Ok(count)
-}
-
-/// Open a gadget source from a filesystem path, choosing
-/// `DirectorySource` vs `ArchiveSource` by directory-ness.
-/// Split out of `load_wasm_gadgets` so the collision check
-/// can run against the manifest id *before* the expensive
-/// WASM compile in `WasmGadgetBridge::new`.
-fn open_gadget_source(
-    path: &std::path::Path,
-) -> anyhow::Result<Arc<dyn wasm::source::GadgetSource + Send + Sync>> {
-    if path.is_dir() {
-        Ok(Arc::new(wasm::source::DirectorySource::open(path)?))
-    } else {
-        Ok(Arc::new(wasm::source::ArchiveSource::open(path)?))
-    }
-}
-
-/// Emit a load-failure log entry. Used for both source-open
-/// and bridge-construction failures so the two failure modes
-/// surface identically in the devtools log viewer.
-fn log_loader_error(
-    log_sender: &wasm::logging::channel::LogSender,
-    path: &std::path::Path,
-    source_kind: wasm::source::GadgetSourceKind,
-    error: &anyhow::Error,
-) {
-    log_sender.send(wasm::logging::LogItem {
-        seq: 0,
-        timestamp: std::time::SystemTime::now(),
-        source: wasm::logging::LogSource::Host,
-        kind: wasm::logging::LogItemKind::Message {
-            level: wasm::logging::LogLevel::Error,
-            message: format!("Failed to load {}: {error:#}", path.display()),
-            metadata: vec![
-                ("source".to_string(), format!("{source_kind:?}")),
-                ("path".to_string(), path.display().to_string()),
-            ],
-            span_id: None,
-        },
-    });
-}
-
-/// Host state shared across every gadget discovered during a
-/// `load_wasm_gadgets` scan, as opposed to the per-gadget
-/// `source`/`source_kind` pair passed alongside it to
-/// `load_single_wasm_gadget`.
-struct GadgetLoadContext<'a> {
-    runtime: Arc<wasm::runtime::WasmRuntime>,
-    host: &'a mut gadget_host::GadgetHost,
-    log_ctx: &'a wasm::logging::channel::LogContext,
-    source_registry: &'a wasm::protocol::GadgetSourceRegistry,
-    app_data_dir: &'a std::path::Path,
-    prov_ctx: &'a gadget_host::ProvisioningContext,
-}
-
-fn load_single_wasm_gadget(
-    ctx: &mut GadgetLoadContext,
-    source: Arc<dyn wasm::source::GadgetSource + Send + Sync>,
-    source_kind: wasm::source::GadgetSourceKind,
-) -> anyhow::Result<String> {
-    let gadget_id = source.manifest().gadget.id.as_str().to_string();
-    let manifest = source.manifest().clone();
-    let source_path = source.root_path().to_path_buf();
-
-    let cap_requests =
-        wasm::bridge::WasmGadgetBridge::cap_requests_from_manifest(&manifest, &*source)?;
-
-    let runtime = Arc::clone(&ctx.runtime);
-    let log_ctx = ctx.log_ctx.clone();
-    let app_data_dir = ctx.app_data_dir;
-
-    ctx.host
-        .register_with_caps::<wasm::bridge::WasmGadgetBridge, _>(
-            &gadget_id,
-            cap_requests,
-            ctx.prov_ctx,
-            Some(&source_path),
-            |caps| {
-                wasm::bridge::WasmGadgetBridge::new(
-                    manifest,
-                    runtime,
-                    log_ctx,
-                    Arc::clone(&source),
-                    app_data_dir,
-                    caps,
-                )
-            },
-            source_kind,
-        )?;
-
-    // Retain the source in the registry so the protocol
-    // handler can serve frontend assets from it.
-    ctx.source_registry
-        .write()
-        .expect("source registry not poisoned")
-        .insert(gadget_id.clone(), source);
-
-    Ok(gadget_id)
 }
 
 #[cfg(test)]

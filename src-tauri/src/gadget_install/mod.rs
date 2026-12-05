@@ -247,7 +247,7 @@ pub fn pending_gadget_changes(
 /// for the gadget cards in the settings.
 #[tauri::command]
 pub fn gadget_permissions(
-    registry: tauri::State<'_, crate::wasm::protocol::GadgetSourceRegistry>,
+    registry: tauri::State<'_, crate::wasm::source_registry::GadgetSourceRegistry>,
 ) -> std::collections::HashMap<String, Vec<review::PermissionItem>> {
     let sources = registry
         .read()

@@ -206,7 +206,7 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 //    bundle assets inside their `.torchsnap` archive and
 //    reference them by relative path. We rewrite these into
 //    `torchsnap-gadget://localhost/<gadget-id>/<path>` URLs
-//    so the gadget asset URI scheme (`wasm/protocol.rs`)
+//    so the gadget asset URI scheme (`gadget_protocol.rs`)
 //    serves them to the launcher.
 //
 // 2. `torchsnap-favicon://localhost/<key>.<ext>` URLs
@@ -235,7 +235,7 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 // the icon is dropped and a warning is recorded.
 // =========================================================
 
-use crate::network::website_metadata::protocol::HOST_FAVICON_SCHEME;
+use crate::network::website_metadata::favicon_url::HOST_FAVICON_SCHEME;
 
 /// Resolves a platform-native application identifier (on macOS a
 /// bundle identifier) to the absolute path of a cached icon file

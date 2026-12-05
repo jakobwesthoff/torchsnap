@@ -7,7 +7,7 @@
 //
 // Registers a `torchsnap-favicon://` custom URI scheme that
 // serves cached favicons from the host-owned `FaviconStore`.
-// Mirrors `wasm/protocol.rs` (the gadget asset scheme) — the
+// Mirrors `gadget_protocol.rs` (the gadget asset scheme) — the
 // host owns two parallel asset roots, one for gadget-bundled
 // files and one for cached favicons, so gadget- and host-
 // issued icons can both ride a typed URL through the
@@ -29,13 +29,7 @@ use std::sync::{Arc, OnceLock};
 
 use tauri::http;
 
-use super::favicon_store::FaviconStore;
-
-/// URI scheme prefix used by host-issued favicons. Single
-/// source of truth — the website-metadata service formats
-/// output with this prefix and the WASM bridge resolver
-/// recognizes it on the response path.
-pub const HOST_FAVICON_SCHEME: &str = "torchsnap-favicon://";
+use crate::network::website_metadata::favicon_store::FaviconStore;
 
 // =========================================================
 // Favicon Store Registry
@@ -57,18 +51,6 @@ pub type FaviconRegistry = Arc<OnceLock<Arc<FaviconStore>>>;
 /// `setup()` once `WebsiteMetadataService` is constructed.
 pub fn new_registry() -> FaviconRegistry {
     Arc::new(OnceLock::new())
-}
-
-// =========================================================
-// URL formatting
-// =========================================================
-
-/// Format a favicon URL for the host-owned scheme. Used by
-/// `WebsiteMetadataService` to populate
-/// `EntryIcon::AssetIcon(...)` with a renderable reference
-/// instead of an absolute filesystem path.
-pub fn host_favicon_url(key: &str, ext: &str) -> String {
-    format!("{HOST_FAVICON_SCHEME}localhost/{key}.{ext}")
 }
 
 // =========================================================
@@ -107,7 +89,7 @@ fn handle_request(
     request: &http::Request<Vec<u8>>,
 ) -> http::Response<Vec<u8>> {
     // Echo the request's `Origin` for CORS — same pattern as
-    // `wasm/protocol.rs` so the scheme works in both dev
+    // `gadget_protocol.rs` so the scheme works in both dev
     // (http://localhost:1420) and prod (tauri://localhost,
     // https://tauri.localhost).
     let origin = request
@@ -218,18 +200,6 @@ fn content_type_for_ext(ext: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn host_favicon_url_formats_scheme_authority_and_path() {
-        let url = host_favicon_url("abc123", "webp");
-        assert_eq!(url, "torchsnap-favicon://localhost/abc123.webp");
-    }
-
-    #[test]
-    fn host_favicon_url_uses_constant_prefix() {
-        let url = host_favicon_url("k", "ext");
-        assert!(url.starts_with(HOST_FAVICON_SCHEME));
-    }
 
     #[test]
     fn content_type_maps_known_extensions() {

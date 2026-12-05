@@ -23,9 +23,9 @@ use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
 
-use super::channel::LoggingSystem;
-use super::spans::SpanRegistry;
-use super::{LogItem, LogItemKind, LogLevel, LogSource};
+use crate::wasm::logging::channel::LoggingSystem;
+use crate::wasm::logging::spans::SpanRegistry;
+use crate::wasm::logging::{LogItem, LogItemKind, LogLevel, LogSource};
 
 // =========================================================
 // Response Types
@@ -580,7 +580,7 @@ mod tests {
 
         // Build a chain up to MAX_SPAN_NESTING.
         let mut current = None;
-        for i in 0..super::super::MAX_SPAN_NESTING {
+        for i in 0..crate::wasm::logging::MAX_SPAN_NESTING {
             let (id, _) = registry
                 .start(format!("span-{i}"), current, source.clone(), vec![])
                 .expect("should start");

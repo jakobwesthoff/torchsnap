@@ -65,7 +65,7 @@ pub struct WasmGadgetBridge {
     /// bridge construction.
     ///
     /// Stored as `Arc<_>` because the same underlying source
-    /// is simultaneously retained by `wasm::protocol`'s
+    /// is simultaneously retained by `gadget_protocol`'s
     /// `GadgetSourceRegistry` for frontend asset serving
     /// (the `torchsnap-gadget://` custom protocol handler).
     /// Two independent owners of the same source — shared
