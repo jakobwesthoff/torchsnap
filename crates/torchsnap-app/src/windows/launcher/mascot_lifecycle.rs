@@ -332,7 +332,6 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::bridge::call::BlockingPool;
     use crate::ports::settings::SettingsPort;
     use crate::test_support::settings::FakeSettings;
 
@@ -356,8 +355,7 @@ mod tests {
     fn rig(initial: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
         let port: Arc<dyn SettingsPort> = FakeSettings::new(initial.iter().cloned());
         let rig = cx.update(|cx| {
-            let settings =
-                cx.new(|cx| SettingsModel::with_pool(port, BlockingPool::TestExecutor, cx));
+            let settings = crate::test_support::settings::model(port, cx);
             let session = cx.new(|_| LauncherSession::default());
             let mut state = 0.0_f64;
             start(

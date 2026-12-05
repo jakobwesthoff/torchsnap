@@ -31,6 +31,7 @@ use crate::ports::launcher::{
 };
 use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
 use crate::shared::launcher_parts::mascot;
+use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
@@ -99,6 +100,9 @@ pub struct Launcher {
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
+    /// The alt text of the mascot, shown over the card after a double
+    /// click on it.
+    mascot_info: Entity<MascotInfoOverlay>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -163,6 +167,7 @@ impl Launcher {
             icons: IconCache::new(ICON_CACHE_CAPACITY),
             requested_height: None,
             rendered_since_show: false,
+            mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             _subscriptions: vec![
                 input_changed,
                 activation,
@@ -429,12 +434,19 @@ impl Render for Launcher {
             .w(px(CARD_WIDTH))
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(self.mascot_info.clone())
             .child(search_row)
             .children(content);
 
-        let mascot_element = mascot
-            .zip(mascot_placement)
-            .map(|(prepared, placement)| LauncherMascot::new(prepared.image, placement));
+        let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
+            let overlay = self.mascot_info.clone();
+            let alt = prepared.info.map(|info| info.alt).unwrap_or_default();
+            LauncherMascot::new(prepared.image, placement, move |_, cx| {
+                if !alt.is_empty() {
+                    overlay.update(cx, |overlay, cx| overlay.show(alt.clone(), cx));
+                }
+            })
+        });
 
         div()
             .id("launcher-window")
@@ -1032,5 +1044,83 @@ mod tests {
             launcher.snapshot(false, window, cx).content_visible
         });
         assert!(!hidden);
+    }
+
+    // ---- mascot info overlay ----
+
+    fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
+        let path = mascot::image_path(
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            "original",
+            192,
+        );
+        let prepared = crate::models::launcher_session::PreparedMascot {
+            mode: mascot::MascotMode::Center,
+            variant: "original".into(),
+            info: Some(mascot::MascotInfo {
+                alt: alt.into(),
+                character: "original".into(),
+                group: "Core".into(),
+                nsfw: false,
+                occasions: Vec::new(),
+                ground_anchor: None,
+                box_left: None,
+            }),
+            image: mascot::decode(&path, false).expect("the export has the file"),
+            file_size: 192,
+            random: true,
+        };
+        cx.update(|_, cx| {
+            let session = cx.global::<LauncherWindow>().session.clone();
+            session.update(cx, |session, cx| {
+                session.replace_mascot(Some(prepared), cx);
+            });
+        });
+        cx.run_until_parked();
+    }
+
+    fn double_click_on_the_mascot(click_count: usize, cx: &mut VisualTestContext) {
+        // Bottom centre anchored: the image's middle is 96 px above the
+        // feet line, which is 10.1 px below the card's top edge.
+        let position = gpui::point(
+            px(SHADOW_PADDING + CARD_WIDTH / 2.0),
+            px(CARD_TOP_OFFSET + 10.1 - 96.0),
+        );
+        cx.simulate_event(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Left,
+            position,
+            modifiers: gpui::Modifiers::none(),
+            click_count,
+            first_mouse: false,
+        });
+    }
+
+    #[gpui::test]
+    fn a_double_click_on_the_mascot_opens_the_info_overlay(cx: &mut TestAppContext) {
+        use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        show_a_mascot_with_alt("Snappy waves.", cx);
+        let phase = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+            launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase())
+        };
+        assert_eq!(phase(&launcher, cx), Phase::Hidden);
+        double_click_on_the_mascot(1, cx);
+        assert_eq!(
+            phase(&launcher, cx),
+            Phase::Hidden,
+            "one click is not enough"
+        );
+        double_click_on_the_mascot(2, cx);
+        assert_eq!(phase(&launcher, cx), Phase::Shown);
+    }
+
+    #[gpui::test]
+    fn a_mascot_without_alt_text_opens_no_overlay(cx: &mut TestAppContext) {
+        use crate::shared::launcher_parts::mascot_info_overlay::Phase;
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        show_a_mascot_with_alt("", cx);
+        double_click_on_the_mascot(2, cx);
+        let phase = launcher.read_with(cx, |launcher, cx| launcher.mascot_info.read(cx).phase());
+        assert_eq!(phase, Phase::Hidden);
     }
 }

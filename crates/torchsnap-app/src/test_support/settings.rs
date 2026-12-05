@@ -161,3 +161,20 @@ impl SettingsPort for FakeSettings {
         receiver.boxed()
     }
 }
+
+/// A settings model over `port` whose writes run on the test executor,
+/// for tests of windows, which may not reach into the bridge themselves.
+pub fn model(
+    port: Arc<dyn SettingsPort>,
+    cx: &mut gpui::App,
+) -> gpui::Entity<crate::models::settings::SettingsModel> {
+    use gpui::AppContext as _;
+
+    cx.new(|cx| {
+        crate::models::settings::SettingsModel::with_pool(
+            port,
+            crate::bridge::call::BlockingPool::TestExecutor,
+            cx,
+        )
+    })
+}
