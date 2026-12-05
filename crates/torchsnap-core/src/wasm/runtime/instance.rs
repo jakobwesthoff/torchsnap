@@ -494,15 +494,59 @@ fn guest_returned_error(message: String) -> anyhow::Error {
     anyhow::Error::new(GadgetMessage(message)).context("gadget enable() returned error")
 }
 
-/// A guest call that failed in wasmtime, for example on a trap. The
-/// outermost layer of a trap is the multi-line wasm backtrace, so the
-/// error keeps only `step` and the root cause, one line for the launcher
+/// A guest call that failed inside wasmtime: a trap in the guest, an error
+/// from a host import, or a value that did not lower or lift. Wasmtime
+/// poisons the store on every such failure, so the instance cannot be
+/// entered again. A gadget's own `Err(string)` answer is not one.
+///
+/// `Display` is the one line the launcher footer and the copied details
+/// show: the step and the root cause. The wasm backtrace of a trap is the
+/// outermost layer of the wasmtime error and spans several lines, so the
+/// whole error hangs off [`GuestCallFailed::cause`] and not off `source()`,
+/// which anyhow's `{:#}` would print.
+#[derive(Debug, thiserror::Error)]
+#[error("{step}: {root_cause}")]
+pub struct GuestCallFailed {
+    step: &'static str,
+    root_cause: String,
+    trap: Option<wasmtime::Trap>,
+    cause: anyhow::Error,
+}
+
+impl GuestCallFailed {
+    /// The wasm trap behind the failure; `None` when the failure came from
+    /// a host import or from lowering or lifting a value.
+    pub fn trap(&self) -> Option<wasmtime::Trap> {
+        self.trap
+    }
+
+    /// The wasmtime error as it came out of the call, backtrace included.
+    pub fn cause(&self) -> &anyhow::Error {
+        &self.cause
+    }
+}
+
+/// Whether `error` is a failed guest call, whatever context was added
+/// to it on the way up.
+pub fn is_guest_call_failure(error: &anyhow::Error) -> bool {
+    error.chain().any(|link| link.is::<GuestCallFailed>())
+}
+
+/// Turn the error of a failed guest call into a [`GuestCallFailed`]. Its
+/// `Display` is `step` and the root cause, one line for the launcher
 /// footer and the copied details. The whole chain, backtrace included,
-/// goes to the call's console record as the field `trap`.
+/// also goes to the call's console record as the field `trap`.
 fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
     let root_cause = trap.root_cause().to_string();
-    op.field("trap", format!("{:#}", into_anyhow(trap)));
-    anyhow::anyhow!(root_cause).context(step)
+    let wasm_trap = trap.downcast_ref::<wasmtime::Trap>().copied();
+    let cause = into_anyhow(trap);
+    op.field("trap", format!("{cause:#}"));
+    anyhow::Error::new(GuestCallFailed {
+        step,
+        root_cause,
+        trap: wasm_trap,
+        cause,
+    })
 }
 
 /// The guest's `enable()` trapped, for example on a guest panic.
@@ -579,5 +623,63 @@ mod tests {
             chain.contains("`unreachable` instruction executed"),
             "{chain}"
         );
+    }
+
+    /// What wasmtime returns for a guest that hit `unreachable`: the trap
+    /// under a multi-line backtrace.
+    fn unreachable_trap() -> wasmtime::Error {
+        wasmtime::Error::new(wasmtime::Trap::UnreachableCodeReached)
+            .context("error while executing at wasm backtrace:\n    0: 0x1f2 - search")
+    }
+
+    #[test]
+    fn a_failed_call_keeps_a_typed_error_with_the_trap() {
+        let collector = crate::console::Collector::new(true);
+        let op = collector.log().op("gadget.search");
+
+        let error = trapped(&op, "call the gadget's search()", unreachable_trap());
+        op.finish("done");
+
+        let failed = error
+            .chain()
+            .find_map(|link| link.downcast_ref::<GuestCallFailed>())
+            .expect("the error carries the typed failure");
+        assert_eq!(failed.trap(), Some(wasmtime::Trap::UnreachableCodeReached));
+        assert!(
+            format!("{:#}", failed.cause()).contains("wasm backtrace"),
+            "the cause keeps the backtrace"
+        );
+        assert_eq!(
+            format!("{error:#}"),
+            "call the gadget's search(): wasm trap: wasm `unreachable` instruction executed",
+            "the footer line stays one line"
+        );
+    }
+
+    #[test]
+    fn a_failure_of_a_host_import_is_a_guest_call_failure_without_a_trap() {
+        let collector = crate::console::Collector::new(true);
+        let op = collector.log().op("gadget.search");
+
+        let error = trapped(
+            &op,
+            "call the gadget's search()",
+            wasmtime::Error::msg("the sql handle is gone"),
+        );
+        op.finish("done");
+
+        assert!(is_guest_call_failure(&error));
+        let failed = error
+            .chain()
+            .find_map(|link| link.downcast_ref::<GuestCallFailed>())
+            .expect("the error carries the typed failure");
+        assert_eq!(failed.trap(), None);
+    }
+
+    #[test]
+    fn a_plain_error_is_no_guest_call_failure() {
+        assert!(!is_guest_call_failure(&anyhow::anyhow!(
+            "gadget execute() returned error: nope"
+        )));
     }
 }

@@ -1477,6 +1477,11 @@ migrations = ["migrations/001_init.sql"]
             footer,
             "call the gadget's execute(): wasm trap: wasm `unreachable` instruction executed"
         );
+        let failed = error
+            .chain()
+            .find_map(|link| link.downcast_ref::<crate::wasm::runtime::instance::GuestCallFailed>())
+            .expect("the error carries the typed failure");
+        assert_eq!(failed.trap(), Some(wasmtime::Trap::UnreachableCodeReached));
         let record = collector
             .records()
             .into_iter()
