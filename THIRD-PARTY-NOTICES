@@ -16,7 +16,9 @@ gadgets/emoji-picker/src/emojibase/
 crates/torchsnap-ui/assets/fonts/
   Inter-Variable.woff2 is the Inter 4.001 font
   (https://github.com/rsms/inter). Inter-Regular.ttf and
-  Inter-SemiBold.ttf are static instances made from it.
+  Inter-SemiBold.ttf are static instances made from it. Inter-Italic.ttf
+  is a static instance of InterVariable-Italic.woff2 from the Inter
+  v4.1 release (also version 4.001).
   Copyright (c) 2016 The Inter Project Authors
   Licensed under the SIL Open Font License, Version 1.1
   (crates/torchsnap-ui/assets/fonts/LICENSE.txt).

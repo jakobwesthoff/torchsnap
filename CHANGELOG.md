@@ -178,6 +178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Italic text in the GPUI build is drawn italic. The build embeds Inter
+  Italic, since GPUI does not slant an upright face: the launcher mascot
+  info overlay, the "waiting" hint of the shortcut recorder and
+  emphasis in the update notes were upright before.
 - In the GPUI build, gadget icons draw everything the icon protocol
   allows. A manifest `icon` of `emoji:<character>` shows the character,
   and a `data:image/...;base64,` icon, also of a result entry, shows
