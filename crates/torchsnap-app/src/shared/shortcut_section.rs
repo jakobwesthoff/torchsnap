@@ -14,8 +14,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Context, Div, ElementId, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Stateful, Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
 use torchsnap_core::shortcuts::ShortcutProblem;
@@ -201,8 +201,7 @@ fn stored_combo(settings: &SettingsModel, key: &str) -> String {
 /// Wraps `element` so a test finds it under the debug selector
 /// `<id>-<part>`.
 fn selectable(id: &SharedString, part: &str, element: impl IntoElement) -> impl IntoElement {
-    let selector = format!("{id}-{part}");
-    div().debug_selector(move || selector).child(element)
+    torchsnap_ui::layout::selectable(format!("{id}-{part}"), element)
 }
 
 /// A problem or save error below the recorder, as an alert named by its

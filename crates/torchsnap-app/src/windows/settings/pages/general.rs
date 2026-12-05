@@ -248,7 +248,7 @@ impl General {
 
 /// Wraps `element` so a test finds it under the debug selector `id`.
 fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
-    div().debug_selector(|| id.to_owned()).child(element)
+    torchsnap_ui::layout::selectable(id, element)
 }
 
 /// The reason launch at login did not change, as an alert named by its

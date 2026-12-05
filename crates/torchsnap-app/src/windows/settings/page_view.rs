@@ -1046,7 +1046,7 @@ fn row(
 
 /// Wraps `element` so a test can find it by `selector`.
 fn selected_as(selector: String, element: impl IntoElement) -> impl IntoElement {
-    div().debug_selector(move || selector).child(element)
+    torchsnap_ui::layout::selectable(selector, element)
 }
 
 /// The control of the item at `pos`, findable by tests.

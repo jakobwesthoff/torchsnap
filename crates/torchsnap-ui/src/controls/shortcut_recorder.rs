@@ -441,8 +441,7 @@ fn element_id(id: &SharedString, part: &str) -> ElementId {
 
 /// Wraps `element` so a test can find it under `<id>-<part>`.
 fn selectable(id: &SharedString, part: &str, element: impl IntoElement) -> impl IntoElement {
-    let selector = format!("{id}-{part}");
-    div().debug_selector(move || selector).child(element)
+    crate::layout::selectable(format!("{id}-{part}"), element)
 }
 
 #[cfg(test)]
