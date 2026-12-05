@@ -150,12 +150,15 @@ const FRAME_SEPARATOR: &str = " | ";
 /// A record written through core's `console::Log` captures its stack inside
 /// the collector, called straight from the caller's code, so no runtime frame
 /// sits below that machinery and [`ANCHORS`] cannot find its end. Its frames
-/// are `capture_stack` (a name no other function has) and the functions of
-/// `console/log.rs` and `console/stack.rs`, which hold the logging API only.
+/// are `capture_stack`, `capture_within`, `capture_unbudgeted` and
+/// `capture_for` (names that carry no position when std prints an inlined
+/// function whose line is unknown, so no path can mark them) and the
+/// functions of `console/log.rs` and `console/stack.rs`, which hold the
+/// logging API only.
 /// The entries start at `/console/` so that the path matches whether std
 /// prints it absolute, remapped or relative to the working directory, and
 /// only `torchsnap-core` has such a directory.
-const MACHINERY: [&str; 20] = [
+const MACHINERY: [&str; 23] = [
     "std::backtrace",
     "std::panicking",
     "core::panicking",
@@ -172,6 +175,9 @@ const MACHINERY: [&str; 20] = [
     "/library/core/",
     "/library/alloc/",
     "capture_stack",
+    "capture_within",
+    "capture_unbudgeted",
+    "capture_for",
     "/console/log.rs",
     "/console/stack.rs",
     "torchsnap-app/src/crash.rs",
@@ -1767,6 +1773,39 @@ mod tests {
     #[test]
     fn a_console_log_stack_starts_at_the_caller_of_a_debug_app_started_at_the_root() {
         assert_console_log_stack_starts_at_the_caller(PathForm::DebugAppAtTheRoot);
+    }
+
+    /// A capture frame that the debug info names but gives no position, as
+    /// std prints an inlined function whose line is unknown: only its name
+    /// is left to tell it from the caller's code.
+    fn assert_a_capture_frame_without_a_position_does_not_lead(name: &str) {
+        let stack = file_stack(&backtrace_of(&[
+            (name, String::new()),
+            (
+                "write<&str, &str>",
+                PathForm::Remapped.core("src/console/log.rs:85:36"),
+            ),
+            (
+                "the_logging_function",
+                PathForm::Remapped.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    #[test]
+    fn capture_unbudgeted_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_capture_frame_without_a_position_does_not_lead("capture_unbudgeted");
+    }
+
+    #[test]
+    fn capture_within_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_capture_frame_without_a_position_does_not_lead("capture_within");
+    }
+
+    #[test]
+    fn capture_for_without_a_position_does_not_lead_a_console_log_stack() {
+        assert_a_capture_frame_without_a_position_does_not_lead("capture_for");
     }
 
     #[test]
