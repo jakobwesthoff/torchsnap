@@ -93,3 +93,23 @@ pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> b
             .any(|quad| quad.border_color == colour && quad.border_widths.top.0 > 0.0)
     })
 }
+
+/// Whether some painted quad is filled with the solid `colour`.
+pub(crate) fn paints_background(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
+    cx.update(|window, _| {
+        window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.background.as_solid() == Some(colour))
+    })
+}
+
+/// The width a control takes when it keeps its natural width.
+pub(crate) fn laid_out_width<E: IntoElement>(
+    cx: &mut gpui::TestAppContext,
+    build: impl Fn() -> E + 'static,
+) -> f32 {
+    let (_, cx) = crate::test_support::probe(cx, move || target(build()));
+    let bounds = cx.debug_bounds("target").expect("the control was laid out");
+    f32::from(bounds.size.width)
+}
