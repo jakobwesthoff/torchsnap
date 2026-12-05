@@ -290,7 +290,7 @@ fn count_setter_calls(_: LevelFilter) {
 #[test]
 fn a_logger_with_its_own_setter_leaves_the_global_max_level_alone() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let logger = Logger::with_max_setter(false, count_setter_calls);
+    let logger = Logger::with_setter(false, count_setter_calls);
     logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
     let before = SETTER_CALLS.load(Ordering::SeqCst);
 
@@ -320,7 +320,7 @@ impl log::kv::Source for CountingPairs {
 fn a_record_with_key_values_is_visited_once_by_the_logger() {
     let _serial = stack_serial();
     let dir = tempfile::tempdir().expect("a temp dir");
-    let logger = Logger::with_max_setter(false, count_setter_calls);
+    let logger = Logger::with_setter(false, count_setter_calls);
     logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
     let pairs = CountingPairs(Recorded::new(0));
 
@@ -369,7 +369,7 @@ fn record_max(filter: LevelFilter) {
 #[test]
 fn the_macro_level_ends_up_matching_the_final_state_after_changes_from_many_threads() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let logger = std::sync::Arc::new(Logger::with_max_setter(false, record_max));
+    let logger = std::sync::Arc::new(Logger::with_setter(false, record_max));
     logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
     let levels = [
         Level::Error,
@@ -594,7 +594,7 @@ fn a_burst_of_long_lines_rotates_the_file_and_keeps_every_line_whole() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let path = dir.path().join("torchsnap.log");
     let file = LogFile::new(path.clone(), 16 * 1024, Box::new(|_| {}));
-    let logger = Logger::with_max_setter(false, |_| {});
+    let logger = Logger::with_setter(false, |_| {});
     logger.attach_file(FileSink::start(file).expect("the writer starts"));
     logger.set_file_level(Level::Info);
     let filler = "x".repeat(4000);

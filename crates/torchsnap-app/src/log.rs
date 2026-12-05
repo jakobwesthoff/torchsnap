@@ -377,14 +377,6 @@ fn format_line(record: &Record) -> String {
     )
 }
 
-/// The setter of the process's `log` level. A test never writes it: tests
-/// run in one process, and a level that one of them sets filters the records
-/// of the others.
-#[cfg(not(test))]
-const DEFAULT_MAX_SETTER: fn(LevelFilter) = log::set_max_level;
-#[cfg(test)]
-const DEFAULT_MAX_SETTER: fn(LevelFilter) = |_| {};
-
 struct Logger {
     /// Whether this build writes to stderr (debug builds).
     stderr: bool,
@@ -397,19 +389,17 @@ struct Logger {
     /// second.
     capture: CaptureBudget,
     /// Sets the level the `log` macros format down to. The `log` crate has
-    /// one such level for the process, so a test hands a logger a setter of
-    /// its own.
-    set_max: fn(LevelFilter),
+    /// one such level for the process, so only the logger that [`init`]
+    /// installs writes it: `init` fills this cell, and a logger whose cell
+    /// stays empty leaves the level alone. A test that observes the level
+    /// fills the cell with a setter of its own.
+    set_max: OnceLock<fn(LevelFilter)>,
 }
 
 impl Logger {
     const fn new(stderr: bool) -> Self {
-        Self::with_max_setter(stderr, DEFAULT_MAX_SETTER)
-    }
-
-    const fn with_max_setter(stderr: bool, set_max: fn(LevelFilter)) -> Self {
         Self {
-            set_max,
+            set_max: OnceLock::new(),
             stderr,
             sink: OnceLock::new(),
             collecting: AtomicBool::new(false),
@@ -417,6 +407,17 @@ impl Logger {
             file_level: AtomicUsize::new(Level::Warn as usize),
             capture: CaptureBudget::new(),
         }
+    }
+
+    /// A logger that sets the `log` level through `set_max`.
+    #[cfg(test)]
+    fn with_setter(stderr: bool, set_max: fn(LevelFilter)) -> Self {
+        let logger = Self::new(stderr);
+        logger
+            .set_max
+            .set(set_max)
+            .expect("the cell of a new logger is empty");
+        logger
     }
 
     /// Only the first file counts.
@@ -450,11 +451,13 @@ impl Logger {
         let _held = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (self.set_max)(max_level(
-            self.stderr,
-            self.collecting(),
-            self.has_file().then(|| self.chosen_file_level()),
-        ));
+        if let Some(set_max) = self.set_max.get() {
+            set_max(max_level(
+                self.stderr,
+                self.collecting(),
+                self.has_file().then(|| self.chosen_file_level()),
+            ));
+        }
     }
 
     fn set_file_level(&self, level: Level) {
@@ -629,6 +632,13 @@ static LOGGER: Logger = Logger::new(cfg!(debug_assertions));
 /// Installs the logger. A second call keeps the first logger.
 pub fn init() {
     if log::set_logger(&LOGGER).is_ok() {
+        // Only the logger that is installed owns the process's level. A
+        // second `init`, or a test binary with a logger of its own, fails
+        // `set_logger` and leaves the cell empty.
+        LOGGER
+            .set_max
+            .set(log::set_max_level)
+            .expect("only the call that installed the logger fills the cell");
         LOGGER.refresh_max_level();
     }
 }
