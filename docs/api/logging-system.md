@@ -119,7 +119,7 @@ build has function names in a stack and no source positions.
 ## Gadget authors (WASM guest)
 
 Gadgets use the `logging` interface of the WIT package
-`torchsnap:host@0.5.0`:
+`torchsnap:host`:
 
 ```wit
 interface logging {
@@ -296,18 +296,20 @@ target is the dotted name in the first column.
 | `gadget.crash` | Warn | The switch of a crashed gadget could not be saved |
 | `gadget.setting` | Error | A setting value could not be encoded for a WASM gadget, or a native gadget panicked while handling a settings change |
 | `gadget.task` | Info or Error | A scheduled task of a WASM gadget ran or failed, with the `task` id |
-| `gadget.message` | Debug or Error | A message was handled or answered with an error, with `method` and `bytes` |
-| `gadget.entries` | Info or Error | The catalog was read, with the `count`, or reading it failed |
+| `gadget.catalog` | Debug | A WASM gadget published its catalog: "published N catalog entries" |
+| `gadget.catalog` | Warn | The host refused a published catalog (the previous entries stay) or repaired it, at most one record a second each; the icon gate dropped an icon of a new list; or a publish reached an instance that keeps no catalog |
 | `gadget.search` | Error | A search failed. A successful search writes no record |
-| `gadget.search` | Warn | The host dropped a `CustomUI` (only prefix mode honours it) or an `InlineUI` (another gadget already holds the inline slot) |
+| `gadget.search` | Warn | The host dropped an icon of a WASM gadget's search answer: an `AppIcon` without the `icon-cache` permission or of an app it did not find, or an `AssetIcon` path that is absolute, a URL, has a `..` segment or names no favicon the host issued |
+| `gadget.ui` | Warn | The host refused a WASM gadget's rows tree or inline view, naming the rule, repaired one (at most one record a second per gadget), or dropped an inline view because the manifest lacks the `inline-view` permission |
 | `gadget.execute` | Error | The UI asked for an entry or slot the host does not hold |
 | `gadget.shortcut` | Error | The handler of a gadget's global shortcut failed |
 | `shortcuts.register` | Warn | A global shortcut could not be registered, with the settings `key` |
 | `gadget.cap.command` | Warn | The spawn directory of a command call could not be removed |
 | `console.enabled` | Info | The console was switched on: "Collecting records from now on" |
 
-Records written by operations (the calls into a gadget, `gadget.enable`
-to `gadget.entries`) carry the operation id of the call. A call into a gadget waits when the gadget
+Records written by operations (the calls into a gadget: `gadget.enable`,
+`gadget.disable`, `gadget.describe`, `gadget.update`, `gadget.stats` and
+`gadget.search`) carry the operation id of the call. A call into a gadget waits when the gadget
 is still busy with an earlier call. When the wait was longer than 1 ms,
 the record has a `wait` field with the duration, so a slow call can be
 told from a gadget that was blocked.
