@@ -63,14 +63,14 @@ fn card_shadow(palette: &Palette) -> Vec<BoxShadow> {
     let mut layers = vec![
         BoxShadow::new(px(0.), px(0.), palette.border).spread_radius(px(1.)),
         BoxShadow {
-            color: palette.card_highlight,
+            color: palette.elevation_highlight,
             offset: point(px(0.), px(1.)),
             blur_radius: px(0.),
             spread_radius: px(0.),
             inset: true,
         },
-        BoxShadow::new(px(0.), px(4.), palette.card_shadow_near).blur_radius(px(16.)),
-        BoxShadow::new(px(0.), px(16.), palette.card_shadow_far).blur_radius(px(48.)),
+        BoxShadow::new(px(0.), px(4.), palette.elevation_shadow_near).blur_radius(px(16.)),
+        BoxShadow::new(px(0.), px(16.), palette.elevation_shadow_far).blur_radius(px(48.)),
     ];
     // GPUI paints the list in order, so the bottom layer goes first.
     layers.reverse();

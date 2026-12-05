@@ -14,10 +14,10 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
+use crate::tokens::GADGET_DOT_COUNT;
 use futures::StreamExt as _;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use torchsnap_core::console::{Batch, Level, OpId, Record, Row, Source, View};
-use torchsnap_ui::theme::colors::GADGET_DOT_COUNT;
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::{ConsolePort, CrashNote};

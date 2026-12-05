@@ -853,7 +853,7 @@ mod tests {
         let palette = theme::Palette::light();
         let (_, cx) = probe(cx, move || {
             let mut options = options(3);
-            options[1] = options[1].clone().dot(palette.gadget_dot(0));
+            options[1] = options[1].clone().dot(palette.accent);
             target(Select::new("level", "Level", options, None).default_open(true))
         });
         assert!(cx.debug_bounds("select-option-dot-0").is_none());

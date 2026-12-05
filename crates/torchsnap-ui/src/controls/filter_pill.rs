@@ -33,12 +33,12 @@ pub struct FilterPill {
 
 /// The colours of one pill state.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct PillColors {
-    border: Hsla,
+pub struct PillColors {
+    pub border: Hsla,
     /// The fill at rest; an inactive pill has none.
-    fill: Option<Hsla>,
-    hover: Hsla,
-    text: Hsla,
+    pub fill: Option<Hsla>,
+    pub hover: Hsla,
+    pub text: Hsla,
 }
 
 /// An active pill is drawn in `tint`, the accent unless the caller gives
@@ -73,6 +73,12 @@ fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColor
 
 impl FilterPill {
     pub const HEIGHT: f32 = 24.0;
+
+    /// The colours a pill with `tint` draws in the given state, so a
+    /// caller that picks tints can check them against its theme.
+    pub fn colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColors {
+        pill_colors(palette, tint, active)
+    }
     /// The side of the dot a tinted pill shows before its label.
     pub const DOT: f32 = 6.0;
 
@@ -198,7 +204,7 @@ mod tests {
 
     /// A tint that no theme token equals.
     fn red() -> Hsla {
-        Palette::light().log_error
+        Palette::light().error.opacity(0.99)
     }
 
     #[test]
@@ -276,15 +282,15 @@ mod tests {
     }
 
     #[test]
-    fn the_label_of_a_level_pill_reads_on_every_level_fill_in_both_themes() {
+    fn the_label_of_a_tinted_pill_reads_on_every_tint_fill_in_both_themes() {
         for palette in [Palette::light(), Palette::dark()] {
             let surface = gpui::Rgba::from(palette.surface);
             for tint in [
-                palette.log_error,
-                palette.log_warn,
-                palette.log_info,
-                palette.log_debug,
-                palette.log_trace,
+                palette.error,
+                palette.warning,
+                palette.accent,
+                palette.text_secondary,
+                palette.text_muted,
             ] {
                 let colors = pill_colors(&palette, Some(tint), true);
                 let fill = over(colors.fill.expect("an active pill has a fill"), surface);

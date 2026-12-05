@@ -872,7 +872,7 @@ fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
     let (handle, visual) = window(cx);
     visual.run_until_parked();
 
-    let palette = visual.update(|_, cx| torchsnap_ui::theme::palette(cx));
+    let colors = visual.update(|_, cx| crate::tokens::AppColors::of(cx));
     let shown = |visual: &mut VisualTestContext, level: Level| {
         handle
             .read_with(visual, |window, cx| {
@@ -898,7 +898,7 @@ fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
         Level::Trace,
     ] {
         // A pill that is off keeps its dot, dimmed.
-        let colour = rows::level_color(&palette, level);
+        let colour = rows::level_color(&colors, level);
         let expected = if shown(visual, level) {
             colour
         } else {

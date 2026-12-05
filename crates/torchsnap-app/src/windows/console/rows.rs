@@ -19,6 +19,8 @@ use torchsnap_ui::controls::{Button, ButtonSize, CopyButton};
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::theme::{self, Palette};
 
+use crate::tokens::AppColors;
+
 use super::model::ConsoleModel;
 
 /// The row at `index` of the visible list.
@@ -53,13 +55,13 @@ pub(super) fn row(
 
 /// The text colour of a level, which also paints the row's left edge and
 /// tints the level's filter pill.
-pub(super) fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
+pub(super) fn level_color(colors: &AppColors, level: Level) -> gpui::Hsla {
     match level {
-        Level::Error => palette.log_error,
-        Level::Warn => palette.log_warn,
-        Level::Info => palette.log_info,
-        Level::Debug => palette.log_debug,
-        Level::Trace => palette.log_trace,
+        Level::Error => colors.log_error,
+        Level::Warn => colors.log_warn,
+        Level::Info => colors.log_info,
+        Level::Debug => colors.log_debug,
+        Level::Trace => colors.log_trace,
     }
 }
 
@@ -71,8 +73,12 @@ pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
 /// The colour of the dot before a source's name. A gadget takes the colour
 /// of its position among the gadgets seen. The host is not one of them and
 /// gets a neutral dot, so that its name still lines up with the others.
-pub(super) fn source_dot_color(palette: &Palette, position: Option<usize>) -> gpui::Hsla {
-    position.map_or(palette.text_muted, |position| palette.gadget_dot(position))
+pub(super) fn source_dot_color(
+    palette: &Palette,
+    colors: &AppColors,
+    position: Option<usize>,
+) -> gpui::Hsla {
+    position.map_or(palette.text_muted, |position| colors.gadget_dot(position))
 }
 
 /// The fill of a row: the selection's while the keyboard has it selected,
@@ -133,12 +139,16 @@ fn fields_text(record: &Record) -> String {
 
 /// A duration's colour step: dim under 1 ms, then plain, amber from
 /// 10 ms and red from 100 ms.
-fn duration_color(palette: &Palette, duration: std::time::Duration) -> gpui::Hsla {
+fn duration_color(
+    palette: &Palette,
+    colors: &AppColors,
+    duration: std::time::Duration,
+) -> gpui::Hsla {
     let millis = duration.as_secs_f64() * 1000.0;
     if millis >= 100.0 {
-        palette.log_error
+        colors.log_error
     } else if millis >= 10.0 {
-        palette.log_warn
+        colors.log_warn
     } else if millis >= 1.0 {
         palette.text_secondary
     } else {
@@ -294,6 +304,7 @@ fn record_row(
     ROWS_BUILT.with(|built| built.set(built.get() + 1));
     let theme = theme::Theme::of(cx);
     let palette = theme.colors;
+    let app_colors = AppColors::of(cx);
     let seq = record.seq;
     let selector = format!("console-row-{seq}");
     let source = Source::of(record);
@@ -305,7 +316,7 @@ fn record_row(
     let source_target = source.clone();
     let id = ElementId::NamedInteger("console-row".into(), seq);
 
-    let dot_color = source_dot_color(&palette, model.read(cx).dot_position(&source));
+    let dot_color = source_dot_color(&palette, &app_colors, model.read(cx).dot_position(&source));
 
     let columns = columns.read(cx);
     let source_cell = source_accessible(&source)
@@ -356,7 +367,7 @@ fn record_row(
         head = head.child(
             div()
                 .flex_none()
-                .text_color(duration_color(&palette, duration))
+                .text_color(duration_color(&palette, &app_colors, duration))
                 .child(SharedString::from(format_duration(duration))),
         );
     }
@@ -410,7 +421,7 @@ fn record_row(
         .px(px(ROW_PAD))
         .py(px(4.))
         .border_l(px(ROW_STRIPE))
-        .border_color(level_color(&palette, record.level))
+        .border_color(level_color(&app_colors, record.level))
         .font_family(theme.fonts.mono)
         .text_size(px(ROW_TEXT_SIZE))
         .line_height(px(LINE_HEIGHT))
@@ -432,7 +443,7 @@ fn record_row(
                 .debug_selector(cell_selector("console-level", seq))
                 .whitespace_nowrap()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(level_color(&palette, record.level))
+                .text_color(level_color(&app_colors, record.level))
                 .child(record.level.label()),
         )
         .child(source_cell)
@@ -559,18 +570,16 @@ mod tests {
 
     #[test]
     fn a_gadgets_dot_follows_its_position_and_the_hosts_is_neutral() {
-        for palette in [Palette::light(), Palette::dark()] {
-            assert_ne!(
-                source_dot_color(&palette, Some(0)),
-                source_dot_color(&palette, Some(1))
-            );
-            assert_eq!(
-                source_dot_color(&palette, Some(0)),
-                source_dot_color(&palette, Some(16))
-            );
-            assert_eq!(source_dot_color(&palette, Some(3)), palette.gadget_dot(3));
-            assert_eq!(source_dot_color(&palette, None), palette.text_muted);
-            assert!(!palette.gadget_dots.contains(&palette.text_muted));
+        for (palette, colors) in [
+            (Palette::light(), AppColors::light()),
+            (Palette::dark(), AppColors::dark()),
+        ] {
+            let dot = |position| source_dot_color(&palette, &colors, position);
+            assert_ne!(dot(Some(0)), dot(Some(1)));
+            assert_eq!(dot(Some(0)), dot(Some(16)));
+            assert_eq!(dot(Some(3)), colors.gadget_dot(3));
+            assert_eq!(dot(None), palette.text_muted);
+            assert!(!colors.gadget_dots.contains(&palette.text_muted));
         }
     }
 
@@ -588,11 +597,12 @@ mod tests {
     #[test]
     fn durations_change_colour_at_one_ten_and_one_hundred_milliseconds() {
         let palette = Palette::light();
-        let at = |ms: u64| duration_color(&palette, Duration::from_millis(ms));
+        let colors = AppColors::light();
+        let at = |ms: u64| duration_color(&palette, &colors, Duration::from_millis(ms));
         assert_eq!(at(0), palette.text_muted);
         assert_eq!(at(1), palette.text_secondary);
-        assert_eq!(at(10), palette.log_warn);
-        assert_eq!(at(100), palette.log_error);
+        assert_eq!(at(10), colors.log_warn);
+        assert_eq!(at(100), colors.log_error);
     }
 }
 

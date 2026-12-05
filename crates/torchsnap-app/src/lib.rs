@@ -25,6 +25,7 @@ pub mod single_instance;
 pub mod start;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
+pub mod tokens;
 pub mod tray;
 pub mod update;
 pub mod welcome;

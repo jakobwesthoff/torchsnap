@@ -91,7 +91,9 @@ build does not), then a scan for colour literals.
   `#[allow]`.
 - The colour scan fails on `rgb(`, `rgba(`, `hsl(`, `hsla(` and on struct
   literals of `Hsla` and `Rgba` in the app, ui and platform crates, except
-  under `crates/torchsnap-ui/src/theme/`. Colours come from the theme,
+  under `crates/torchsnap-ui/src/theme/` and in the app's
+  `src/tokens.rs`, which holds the few colours only the app uses (the
+  console's log levels and gadget dots). Colours come from the theme,
   tests included.
 
 ## Environment variables

@@ -31,7 +31,8 @@ lint-workspace-clippy:
 lint-workspace-release:
     cargo clippy --workspace --release -- -D warnings
 
-# Colours come from `Theme`, so a literal anywhere else in the GPUI
+# Colours come from `Theme` (or, for the few that only the app uses,
+# `crates/torchsnap-app/src/tokens.rs`), so a literal anywhere else in the GPUI
 # crates is a colour the light and dark appearances cannot both get
 # right. Tests are scanned too: a test that needs a colour reads it from
 # the theme. A struct literal is matched by its first field, so a
@@ -44,10 +45,11 @@ lint-workspace-colours:
     set -uo pipefail
     rg --line-number --multiline \
         --glob '!crates/torchsnap-ui/src/theme/**' \
+        --glob '!crates/torchsnap-app/src/tokens.rs' \
         '\b(rgba?|hsla?)\(|\b(Hsla|Rgba)\s*\{\s*[hr]\s*:' \
         crates/torchsnap-app crates/torchsnap-ui crates/torchsnap-platform
     case $? in
-        0) echo "colour literals outside crates/torchsnap-ui/src/theme/" >&2; exit 1 ;;
+        0) echo "colour literals outside crates/torchsnap-ui/src/theme/ and crates/torchsnap-app/src/tokens.rs" >&2; exit 1 ;;
         1) exit 0 ;;
         *) exit 2 ;;
     esac

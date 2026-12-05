@@ -42,6 +42,7 @@ use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
+use crate::tokens::AppColors;
 
 /// The key context of the window's root.
 pub const CONTEXT: &str = "Console";
@@ -582,6 +583,7 @@ impl Render for ConsoleWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.measure_columns(window, cx);
         let palette = theme::palette(cx);
+        let app_colors = AppColors::of(cx);
         let this = cx.weak_entity();
         let model = self.model.clone();
         let view = self.model.read(cx).view();
@@ -593,7 +595,7 @@ impl Render for ConsoleWindow {
                 label,
                 view.level_shown(level),
             )
-            .tint(rows::level_color(&palette, level))
+            .tint(rows::level_color(&app_colors, level))
             .count(view.level_count(level))
             .on_change(move |shown, _, cx| {
                 let shown = *shown;
@@ -867,9 +869,10 @@ impl ConsoleWindow {
 
         let mut options = vec![SelectOption::new(ALL_SOURCES, "All sources")];
         let palette = theme::palette(cx);
+        let app_colors = AppColors::of(cx);
         let model = self.model.read(cx);
         options.extend(sources.iter().map(|source| {
-            let dot = rows::source_dot_color(&palette, model.dot_position(source));
+            let dot = rows::source_dot_color(&palette, &app_colors, model.dot_position(source));
             SelectOption::new(source_value(source), source.label().to_owned()).dot(dot)
         }));
         let mut selected: Vec<SharedString> = Vec::new();
