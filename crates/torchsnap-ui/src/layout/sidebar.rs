@@ -18,11 +18,12 @@ use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::controls::Ring;
-use crate::focus_ring::RingGroup;
+use crate::focus_ring::{REACH, RingGroup};
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
+use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH};
 use crate::theme::{self, Palette};
 use crate::traits::Selectable;
 
@@ -45,6 +46,14 @@ impl Sidebar {
     pub const TRAFFIC_LIGHT_INSET: f32 = 36.0;
     /// The space between two groups.
     const GROUP_GAP: f32 = 12.0;
+    /// The space between the items' right edge and the sidebar's inner
+    /// edge. The scrollbar thumb is centred in a `TRACK_WIDTH` strip at
+    /// that edge and is `THUMB_WIDTH_ENGAGED` wide at its widest, and the
+    /// focus ring of an item reaches `REACH` beyond the item, so this keeps
+    /// the ring clear of the thumb in every state.
+    const END_MARGIN: f32 = (TRACK_WIDTH - THUMB_WIDTH_ENGAGED) / 2. + THUMB_WIDTH_ENGAGED + REACH;
+    /// The space under the last item at the end of the scroll.
+    const BOTTOM_ROOM: f32 = 8.0;
 
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
@@ -279,14 +288,16 @@ impl RenderOnce for Sidebar {
                 };
                 children.push(
                     div()
-                        .mx(px(Self::PADDING))
-                        .mt(px(gap))
+                        .ml(px(Self::PADDING))
+                        .mr(px(Self::END_MARGIN))
+                        .mt(px(slot_margin(children.is_empty(), gap)))
+                        .py(px(REACH))
                         .child(element)
                         .into_any_element(),
                 );
             }
         }
-        children.push(div().h(px(Self::PADDING)).into_any_element());
+        children.push(div().h(px(Self::BOTTOM_ROOM)).into_any_element());
         children.push(ring_group.ring(cx).into_any_element());
 
         // A selection that moved is brought into view once. Doing it on
@@ -346,6 +357,19 @@ impl RenderOnce for Sidebar {
                 ),
         )
     }
+}
+
+/// The top margin of a child of the scroll area that is `gap` below what
+/// comes before it (the area's top edge for the first child).
+///
+/// Every child carries `REACH` of padding above and below it, because
+/// `ScrollHandle::scroll_to_item` aligns the child's bounds, padding
+/// included, with the area's edge, and the focus ring of an item reaches
+/// `REACH` beyond it. The margin takes the padding back out, so the items
+/// keep their distances. Between two children the padding of both counts,
+/// which makes the margin negative for a gap smaller than `2 * REACH`.
+fn slot_margin(first: bool, gap: f32) -> f32 {
+    if first { gap - REACH } else { gap - 2. * REACH }
 }
 
 /// The heading of a group, as tall as `SidebarGroup::TITLE_HEIGHT`.
@@ -514,7 +538,7 @@ mod tests {
         assert_eq!(d - c, step);
     }
 
-    /// Sixty characters in a 200 pt sidebar: wider than the 168 pt a
+    /// Sixty characters in a 200 pt sidebar: wider than the 162 pt a
     /// label has even without an icon.
     const LONG_NAME: &str = "A gadget whose author gave it a name that goes on and on forever";
 
@@ -1065,6 +1089,105 @@ mod tests {
         assert!(
             inside(last, sidebar),
             "the focused item is at {last:?}, outside the sidebar {sidebar:?}"
+        );
+    }
+
+    #[test]
+    fn a_slot_margin_takes_the_padding_of_the_slots_back_out() {
+        // The first child sits `gap` below the top edge: its own padding
+        // counts once. Between two children both paddings count.
+        assert_eq!(
+            slot_margin(true, Sidebar::PADDING),
+            Sidebar::PADDING - REACH
+        );
+        assert_eq!(slot_margin(false, SidebarGroup::ITEM_GAP), -6.);
+        assert_eq!(slot_margin(false, Sidebar::GROUP_GAP), 4.);
+    }
+
+    #[gpui::test]
+    fn the_last_item_keeps_the_padding_below_it_at_the_end_of_the_scroll(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_list(None, false));
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        cx.simulate_event(gpui::ScrollEvent {
+            position: sidebar.center(),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-1000.))),
+            ..Default::default()
+        });
+        settle(cx);
+        let last = entry(cx, LONG_LIST - 1);
+        assert_eq!(sidebar.bottom() - last.bottom(), px(Sidebar::BOTTOM_ROOM));
+    }
+
+    /// The thumb is at its widest while the pointer is on the track. A key
+    /// press ends that hover and the pointer hides the ring, so the test
+    /// measures the widest thumb first and the ring after a key.
+    #[gpui::test]
+    fn the_ring_of_an_item_ends_left_of_the_widest_scrollbar_thumb(cx: &mut TestAppContext) {
+        use crate::test_support::ring::{keyboard_input, ring_quad};
+
+        let (_, cx) = probe(cx, long_list(Some(0), false));
+        settle(cx);
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("end");
+        settle(cx);
+        let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+        // The track is the 12 px strip inside the sidebar's right border.
+        cx.simulate_mouse_move(
+            gpui::point(sidebar.right() - px(8.), sidebar.center().y),
+            None,
+            Modifiers::none(),
+        );
+        settle(cx);
+        let widest = cx
+            .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+            .expect("the list overflows, so the thumb shows");
+        assert_eq!(f32::from(widest.size.width), 8., "the thumb is not engaged");
+        keyboard_input(cx);
+        settle(cx);
+        let (ring, _) = ring_quad(cx).expect("a ring round the focused item");
+        assert!(
+            ring.right() <= widest.left(),
+            "the ring ends at {:?}, past the widest thumb's left edge at {:?}",
+            ring.right(),
+            widest.left()
+        );
+    }
+
+    /// Focus reaches the last item with `end` and the list scrolls to put
+    /// it flush with the bottom edge of the scroll area.
+    #[gpui::test]
+    fn the_ring_of_an_item_scrolled_to_the_bottom_edge_is_whole(cx: &mut TestAppContext) {
+        use crate::test_support::ring::ring_is_clipped;
+
+        let (_, cx) = probe(cx, long_list(Some(0), false));
+        settle(cx);
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("end");
+        settle(cx);
+        assert_eq!(
+            ring_is_clipped(cx),
+            Some(false),
+            "the scroll area clips the ring of the last item"
+        );
+    }
+
+    /// The list is scrolled to the bottom, then `home` brings the first item
+    /// back flush with the top edge.
+    #[gpui::test]
+    fn the_ring_of_an_item_scrolled_to_the_top_edge_is_whole(cx: &mut TestAppContext) {
+        use crate::test_support::ring::ring_is_clipped;
+
+        let (_, cx) = probe(cx, long_list(Some(0), false));
+        settle(cx);
+        focus_tab_stop(cx, 1);
+        cx.simulate_keystrokes("end");
+        settle(cx);
+        cx.simulate_keystrokes("home");
+        settle(cx);
+        assert_eq!(
+            ring_is_clipped(cx),
+            Some(false),
+            "the scroll area clips the ring of the first item"
         );
     }
 

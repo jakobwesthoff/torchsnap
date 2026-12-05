@@ -135,7 +135,7 @@ pub const TRACK_WIDTH: f32 = 12.0;
 
 /// Thumb width at rest and while hovered or dragged.
 const THUMB_WIDTH: f32 = 5.0;
-const THUMB_WIDTH_ENGAGED: f32 = 8.0;
+pub const THUMB_WIDTH_ENGAGED: f32 = 8.0;
 
 /// Debug selector of the thumb, for tests that look up its bounds.
 pub const THUMB_SELECTOR: &str = "scrollbar-thumb";

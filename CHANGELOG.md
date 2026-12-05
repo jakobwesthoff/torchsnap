@@ -429,6 +429,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The focus ring of a sidebar entry in the settings window shows whole
+  where the list scrolls the entry to its top or bottom edge, and no
+  longer runs under the scrollbar. The entries end 14 px from the
+  sidebar's right edge to leave room for the scrollbar, and an entry that
+  the arrow keys bring to an edge stops 4 px short of it. The list has
+  8 px of room under its last entry at the end of the scroll.
 - Quitting after a failed settings write no longer writes the older value
   of a setting over one that another part of Torchsnap stored just before
   (the updater, a gadget turned off after a crash).

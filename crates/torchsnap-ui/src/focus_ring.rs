@@ -24,8 +24,10 @@
 //! layout:
 //!
 //! - [`Placement::OUTSIDE`] for a control in a padded row, card, section
-//!   or sidebar. The sidebar's items sit `Sidebar::PADDING` (8 px) inside
-//!   their scroll area on both sides.
+//!   or sidebar. The sidebar's items sit 8 px inside their scroll area on
+//!   the left, and clear of the scrollbar thumb on the right. A scroll
+//!   that brings an item to the area's top or bottom edge leaves the item
+//!   [`REACH`] short of it.
 //! - [`Placement::Inside`] for a control that runs edge to edge inside a
 //!   clipping container: the console's record list fills its bordered
 //!   panel. The ring then follows the control's own edge.
