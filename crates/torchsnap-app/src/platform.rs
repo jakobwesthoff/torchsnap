@@ -43,7 +43,6 @@ pub fn init(cx: &mut App) {
             Some(main_thread) => main_thread.post(move |cx| tray::handle(event, cx)),
             None => log::warn!("a tray event arrived before the main thread queue"),
         }),
-        ..PlatformSinks::discard()
     };
     let (platform, main_thread) = build(&sinks);
     main_thread.install();

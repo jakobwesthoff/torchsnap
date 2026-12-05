@@ -11,6 +11,13 @@
 //! helpers return at once, so a plain `cargo test` runs only the driver.
 
 #![cfg(target_os = "macos")]
+// This file's job is to start processes and read their stdout, and its
+// helper processes have no GPUI, logger or timer to use instead.
+#![expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_macros,
+    reason = "a test driver of real processes that talk over stdout"
+)]
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;

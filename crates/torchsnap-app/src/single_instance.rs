@@ -58,6 +58,17 @@ pub fn deliver(action: LaunchAction, cx: &mut App) {
     }
 }
 
+/// Tells the person who started the app from a terminal or `open` why it
+/// exits. The logger is not up before the guard, so stderr is the only
+/// channel.
+#[expect(
+    clippy::disallowed_macros,
+    reason = "the guard runs before the logger starts"
+)]
+fn report(message: &str) {
+    eprintln!("torchsnap: {message}");
+}
+
 /// Claims the endpoint through `service`. Returns the exit code when
 /// another instance runs and this launch was handed to it, or when the
 /// endpoint cannot be claimed: a second instance that went on regardless
@@ -68,12 +79,14 @@ pub fn guard_with(service: &dyn SingleInstance, args: Vec<String>, cwd: PathBuf)
         Ok(InstanceRole::Secondary) => match service.forward(&ForwardedLaunch { args, cwd }) {
             Ok(()) => Some(0),
             Err(error) => {
-                eprintln!("torchsnap: cannot reach the running instance: {error}");
+                report(&format!("cannot reach the running instance: {error}"));
                 Some(1)
             }
         },
         Err(error) => {
-            eprintln!("torchsnap: cannot claim the single-instance endpoint: {error}");
+            report(&format!(
+                "cannot claim the single-instance endpoint: {error}"
+            ));
             Some(1)
         }
     }
@@ -85,7 +98,9 @@ pub fn guard() -> Option<i32> {
     let service = match torchsnap_platform::macos::single_instance::process_instance() {
         Ok(service) => service,
         Err(error) => {
-            eprintln!("torchsnap: cannot claim the single-instance endpoint: {error}");
+            report(&format!(
+                "cannot claim the single-instance endpoint: {error}"
+            ));
             return Some(1);
         }
     };

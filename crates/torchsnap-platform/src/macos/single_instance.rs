@@ -236,6 +236,17 @@ impl Default for Timing {
     }
 }
 
+/// The pause between two attempts. The guard and the forwarding second
+/// start run before GPUI exists and on no executor, so a blocking sleep
+/// is the only wait there is.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the guard runs before GPUI starts, so there is no timer to wait on"
+)]
+fn pause(duration: Duration) {
+    thread::sleep(duration);
+}
+
 enum Probe {
     /// A primary answered.
     Alive,
@@ -324,7 +335,7 @@ impl MacSingleInstance {
                         if refusals == 3 {
                             return Probe::Dead;
                         }
-                        thread::sleep(self.timing.poll);
+                        pause(self.timing.poll);
                     }
                     _ => return Probe::Silent,
                 },
@@ -416,7 +427,7 @@ impl SingleInstance for MacSingleInstance {
                     );
                     self.remove_endpoint()?;
                 }
-                Probe::Silent => thread::sleep(self.timing.poll),
+                Probe::Silent => pause(self.timing.poll),
             }
         }
     }
@@ -441,7 +452,7 @@ impl SingleInstance for MacSingleInstance {
                         io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
                     ) && Instant::now() < deadline =>
                 {
-                    thread::sleep(self.timing.poll);
+                    pause(self.timing.poll);
                 }
                 Err(error) => return Err(fail(format!("cannot reach the primary: {error}"))),
             }
@@ -506,6 +517,17 @@ mod tests {
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             cwd: PathBuf::from("/work"),
         }
+    }
+
+    /// The next delivered launch, within two seconds.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test thread waits for another thread's delivery, bounded by a deadline"
+    )]
+    fn next(received: &mpsc::Receiver<ForwardedLaunch>) -> ForwardedLaunch {
+        received
+            .recv_timeout(Duration::from_secs(2))
+            .expect("a launch is delivered")
     }
 
     fn collecting(instance: &MacSingleInstance) -> mpsc::Receiver<ForwardedLaunch> {
@@ -614,9 +636,7 @@ mod tests {
             .forward(&launch(&["a.tgz", "b.tgz"]))
             .expect("forwards");
 
-        let got = received
-            .recv_timeout(Duration::from_secs(2))
-            .expect("delivered");
+        let got = next(&received);
         assert_eq!(got, launch(&["a.tgz", "b.tgz"]));
     }
 
@@ -773,11 +793,6 @@ mod tests {
             .forward(&launch(&["still-works"]))
             .expect("forwards");
 
-        assert_eq!(
-            received
-                .recv_timeout(Duration::from_secs(2))
-                .expect("delivered"),
-            launch(&["still-works"])
-        );
+        assert_eq!(next(&received), launch(&["still-works"]));
     }
 }
