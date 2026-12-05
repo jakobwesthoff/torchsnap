@@ -380,7 +380,6 @@ pub fn start(
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),
         services,
-        Arc::clone(&settings),
         metadata_service.favicon_store(),
         Arc::clone(&source_registry),
     ));

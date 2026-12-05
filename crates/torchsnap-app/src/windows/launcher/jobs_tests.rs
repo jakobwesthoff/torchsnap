@@ -94,10 +94,6 @@ impl LauncherPort for Probe {
         }
         None
     }
-
-    fn setting(&self, _: &str) -> Option<serde_json::Value> {
-        None
-    }
 }
 
 fn action_entry() -> SourcedEntry {

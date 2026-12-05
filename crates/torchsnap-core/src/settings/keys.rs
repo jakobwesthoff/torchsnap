@@ -211,7 +211,7 @@ mod tests {
         );
     }
 
-    /// The values `src-tauri/src/lib.rs` ensures at start-up, so a profile
+    /// The values `548d921b:src-tauri/src/lib.rs` ensures at start-up, so a profile
     /// both builds share stays the same.
     #[test]
     fn the_start_defaults_are_those_of_the_tauri_build() {

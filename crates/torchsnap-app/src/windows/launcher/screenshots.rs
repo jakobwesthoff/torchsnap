@@ -50,10 +50,6 @@ impl LauncherPort for FixtureBackend {
     fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
         None
     }
-
-    fn setting(&self, _: &str) -> Option<serde_json::Value> {
-        None
-    }
 }
 
 fn fixture_entries() -> Vec<SourcedEntry> {

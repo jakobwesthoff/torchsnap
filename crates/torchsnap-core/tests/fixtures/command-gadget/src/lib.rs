@@ -6,7 +6,7 @@
 // Command Test Gadget
 //
 // Test-only WASM gadget used by the Rust test suite in
-// `src-tauri/src/wasm/runtime.rs`. Exercises the `command`
+// `548d921b:src-tauri/src/wasm/runtime.rs`. Exercises the `command`
 // host interface via `messaging::handle-message` dispatch
 // so tests get a clean `Result<String, String>` oracle to
 // assert against.

@@ -2,8 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The real host: `torchsnap-core`'s gadget host, settings store and
-//! favicon store behind the launcher's `LauncherPort` trait.
+//! The real host: `torchsnap-core`'s gadget host and favicon store behind the launcher's `LauncherPort` trait.
 //!
 //! Searches run on the core's tokio runtime. Their messages are converted
 //! to the UI's types on the way out: UTF-16 match offsets become char
@@ -24,7 +23,6 @@ use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 use torchsnap_core::runtime;
-use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::sinks::SinkClosed;
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
@@ -37,7 +35,6 @@ use crate::shared::gadget_icon;
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
     services: Arc<dyn HostServices>,
-    settings: Arc<dyn SettingsStore>,
     favicons: Arc<FaviconStore>,
     registry: GadgetSourceRegistry,
 }
@@ -50,14 +47,12 @@ impl CoreLauncher {
     pub fn new(
         host: Arc<GadgetHost>,
         services: Arc<dyn HostServices>,
-        settings: Arc<dyn SettingsStore>,
         favicons: Arc<FaviconStore>,
         registry: GadgetSourceRegistry,
     ) -> Self {
         Self {
             host,
             services,
-            settings,
             favicons,
             registry,
         }
@@ -101,10 +96,6 @@ impl LauncherPort for CoreLauncher {
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
         icon_bytes_of(icon, &self.favicons, &self.registry)
-    }
-
-    fn setting(&self, key: &str) -> Option<serde_json::Value> {
-        self.settings.get(key)
     }
 }
 
@@ -885,7 +876,6 @@ mod tests {
         let launcher = CoreLauncher::new(
             Arc::clone(&host),
             services,
-            store,
             metadata.favicon_store(),
             torchsnap_core::wasm::source_registry::new_registry(),
         );

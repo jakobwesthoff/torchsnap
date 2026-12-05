@@ -190,7 +190,4 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
-
-    /// One value of the shared `settings.json`, `None` when unset.
-    fn setting(&self, key: &str) -> Option<serde_json::Value>;
 }

@@ -9,10 +9,9 @@
 //! platform's `Icons`) and a few command entries, and answers the way the host
 //! does: a catalog batch first, then a slower "query gadget" batch from
 //! another thread, then `Done`. Some entries fail on purpose so the
-//! footer's error line can be seen. Settings come from the shared
-//! `settings.json`.
+//! footer's error line can be seen.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -49,17 +48,15 @@ struct CatalogItem {
 
 pub struct MockLauncher {
     catalog: Arc<Vec<CatalogItem>>,
-    settings_path: PathBuf,
     platform: Platform,
 }
 
 impl MockLauncher {
-    pub fn new(settings_path: PathBuf, platform: Platform) -> Self {
+    pub fn new(platform: Platform) -> Self {
         let mut catalog = apps();
         catalog.extend(commands());
         Self {
             catalog: Arc::new(catalog),
-            settings_path,
             platform,
         }
     }
@@ -354,13 +351,6 @@ impl LauncherPort for MockLauncher {
             bytes: std::fs::read(path).ok()?,
         })
     }
-
-    fn setting(&self, key: &str) -> Option<serde_json::Value> {
-        let text = std::fs::read_to_string(&self.settings_path).ok()?;
-        let mut settings: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&text).ok()?;
-        settings.remove(key)
-    }
 }
 
 fn url_encode(text: &str) -> String {
@@ -376,6 +366,8 @@ fn url_encode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use torchsnap_platform::PlatformSinks;
     use torchsnap_platform::fake::Fake;
 
@@ -398,10 +390,7 @@ mod tests {
 
     #[test]
     fn search_streams_catalog_then_slow_source_then_done() {
-        let backend = MockLauncher::new(
-            PathBuf::from("/nonexistent/settings.json"),
-            Fake::new().platform(),
-        );
+        let backend = MockLauncher::new(Fake::new().platform());
         let (sender, receiver) = std::sync::mpsc::channel();
         let _handle = backend.search(
             "quit".into(),
@@ -419,10 +408,7 @@ mod tests {
 
     #[test]
     fn a_dropped_handle_stops_the_search() {
-        let backend = MockLauncher::new(
-            PathBuf::from("/nonexistent/settings.json"),
-            Fake::new().platform(),
-        );
+        let backend = MockLauncher::new(Fake::new().platform());
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(backend.search(
             "quit".into(),
@@ -438,10 +424,7 @@ mod tests {
 
     #[test]
     fn failing_actions_report_a_message() {
-        let backend = MockLauncher::new(
-            PathBuf::from("/nonexistent/settings.json"),
-            Fake::new().platform(),
-        );
+        let backend = MockLauncher::new(Fake::new().platform());
         let error = backend
             .execute("torchsnap", "settings", ActionSlot::Primary)
             .expect_err("no settings window");
@@ -461,8 +444,7 @@ mod tests {
     fn a_failed_action_keeps_the_platform_error_as_its_cause() {
         let fake = Fake::new();
         fake.fail("Opener::open_url");
-        let backend =
-            MockLauncher::new(PathBuf::from("/nonexistent/settings.json"), fake.platform());
+        let backend = MockLauncher::new(fake.platform());
 
         let error = backend
             .execute("web-search", "web:rust", ActionSlot::Primary)
@@ -476,21 +458,9 @@ mod tests {
     }
 
     #[test]
-    fn settings_come_from_the_json_file() {
-        let dir = std::env::temp_dir().join(format!("torchsnap-gpui-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir is writable");
-        let path = dir.join("settings.json");
-        std::fs::write(&path, r#"{"mascotMode":"sidekick"}"#).expect("temp file is writable");
-        let backend = MockLauncher::new(path, Fake::new().platform());
-        assert_eq!(backend.setting("mascotMode"), Some("sidekick".into()));
-        assert_eq!(backend.setting("missing"), None);
-        std::fs::remove_dir_all(&dir).expect("temp dir is removable");
-    }
-
-    #[test]
     fn app_icons_come_from_the_workspace() {
         let platform = torchsnap_platform::macos::platform(&PlatformSinks::discard());
-        let backend = MockLauncher::new(PathBuf::from("/nonexistent/settings.json"), platform);
+        let backend = MockLauncher::new(platform);
         let icon = EntryIcon::AssetIcon(PathBuf::from("/System/Applications/Calculator.app"));
         let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
         assert_eq!(bytes.format, IconFormat::Png);

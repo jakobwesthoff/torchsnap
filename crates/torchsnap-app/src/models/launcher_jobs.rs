@@ -114,10 +114,6 @@ mod tests {
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             unreachable!("a lost job never runs")
         }
-
-        fn setting(&self, _: &str) -> Option<serde_json::Value> {
-            None
-        }
     }
 
     fn lost_jobs() -> LauncherJobs {

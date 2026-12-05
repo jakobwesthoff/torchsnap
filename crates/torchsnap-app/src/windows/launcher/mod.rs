@@ -8,7 +8,7 @@
 //! while it shows; only the card inside changes.
 //!
 //! Behaviour follows the React launcher (`src/launcher/Launcher.tsx` and
-//! its hooks); the measurements follow its Tailwind classes, noted next to
+//! its hooks, at `548d921b`); the measurements follow its Tailwind classes, noted next to
 //! each block here and in the components (`crate::shared::launcher_parts`) the view
 //! is built from. The view's `render` only reads: the list's page and
 //! icon decodes follow the content from an observer, and the frame signal
@@ -70,7 +70,7 @@ use actions::LAUNCHER_CONTEXT;
 pub use actions::bindings;
 
 // =========================================================
-// Geometry (analysis section 4.3, `src/launcher/layout.ts`)
+// Geometry (analysis section 4.3, `src/launcher/layout.ts` at `548d921b`)
 // =========================================================
 
 /// `w-[680px]`.
@@ -335,8 +335,8 @@ impl Launcher {
             .update(cx, |input, cx| input.set_text(text, window, cx));
     }
 
-    /// The control channel's view of the launcher, in the Tauri
-    /// frontend's terms (`src/launcher/snapshot.ts`). Gadget views do not
+    /// The control channel's view of the launcher, in the terms of the
+    /// 0.16 frontend (`src/launcher/snapshot.ts` at `548d921b`). Gadget views do not
     /// exist here, so their fields stay empty.
     pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {
         let input_focused =
@@ -1116,10 +1116,6 @@ mod tests {
         }
 
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-            None
-        }
-
-        fn setting(&self, _: &str) -> Option<serde_json::Value> {
             None
         }
     }
@@ -2071,10 +2067,6 @@ mod tests {
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
-
-        fn setting(&self, _: &str) -> Option<serde_json::Value> {
-            None
-        }
     }
 
     /// Typing "orbstack" in the real app changes the row count with
@@ -2674,10 +2666,6 @@ mod tests {
         }
 
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
-            None
-        }
-
-        fn setting(&self, _: &str) -> Option<serde_json::Value> {
             None
         }
     }

@@ -283,9 +283,6 @@ mod tests {
         fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
             None
         }
-        fn setting(&self, _: &str) -> Option<serde_json::Value> {
-            None
-        }
     }
 
     fn install(cx: &mut App) -> Entity<LauncherSession> {
