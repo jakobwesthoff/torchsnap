@@ -481,6 +481,20 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn the_image_decode_pool_runs_a_plain_job_on_the_image_pool(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let task = cx.update(|cx| {
+            BlockingPool::ImageDecode.run(cx, || std::thread::current().name().map(str::to_owned))
+        });
+        assert_eq!(
+            task.await,
+            Ok(Some(
+                torchsnap_core::runtime::IMAGE_DECODE_THREAD.to_owned()
+            ))
+        );
+    }
+
+    #[gpui::test]
     async fn a_full_image_pool_answers_pool_full_at_once(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let private = PrivatePool::new(2);
