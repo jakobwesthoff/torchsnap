@@ -246,7 +246,10 @@ impl SharedState {
                 &[SqlValue::from(id.as_str())],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
-            .unwrap_or_default();
+            .unwrap_or_else(|error| {
+                log::warn!("clipboard: load the formats of entry {id}: {error:#}");
+                Vec::new()
+            });
 
         // Build the format name list for primary_format derivation.
         let format_names_csv: String = content_rows
@@ -1072,28 +1075,8 @@ mod tests {
         assert!(dir.path().join("sql").join("clipboard.sqlite3").exists());
     }
 
-    /// Make a directory read-only so files in it cannot be deleted, and
-    /// give the permissions back when dropped so the temp dir can go.
     #[cfg(unix)]
-    struct ReadOnlyDir(std::path::PathBuf);
-
-    #[cfg(unix)]
-    impl ReadOnlyDir {
-        fn new(dir: std::path::PathBuf) -> Self {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555))
-                .expect("make the directory read-only");
-            Self(dir)
-        }
-    }
-
-    #[cfg(unix)]
-    impl Drop for ReadOnlyDir {
-        fn drop(&mut self) {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
-        }
-    }
+    use crate::test_support::ReadOnlyDir;
 
     #[cfg(unix)]
     #[test]
@@ -1625,6 +1608,39 @@ mod tests {
         assert_failed_at(
             "bump the timestamp of the entry",
             state.touch_entry("e1").expect_err("the table is gone"),
+        );
+    }
+
+    #[test]
+    fn a_content_query_that_fails_logs_the_cause_and_loads_the_entry_without_formats() {
+        let (state, _dir) = test_state();
+        store_text(&state, "e1", "hello", "2024-01-01T00:00:00.000Z");
+        // The lookup of the entry itself must still work, so only the
+        // content table goes.
+        state
+            .sql
+            .execute("DROP TABLE clipboard_content", &[])
+            .expect("drop the table");
+
+        let mut entry = None;
+        let records = crate::log_capture::capture(|| {
+            entry = state.load_full_entry("e1").expect("the entry loads");
+        });
+
+        let entry = entry.expect("the entry exists");
+        assert!(entry.formats.is_empty());
+        let warnings: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(warnings.len(), 1, "{records:?}");
+        assert!(
+            warnings[0].starts_with(
+                "clipboard: load the formats of entry e1: prepare SQL query: no such table"
+            ),
+            "{}",
+            warnings[0]
         );
     }
 }

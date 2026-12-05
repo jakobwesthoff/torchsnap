@@ -94,7 +94,7 @@ pub struct CacheEntry<'a> {
 
 /// Insert or replace a metadata entry for a domain.
 pub fn store(db: &SqlStorage, entry: &CacheEntry<'_>) {
-    let _ = db.execute(
+    if let Err(error) = db.execute(
         "INSERT OR REPLACE INTO website_metadata \
              (domain, title, description, favicon_url, favicon_key, favicon_ext, reachable, fetched_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
@@ -107,18 +107,25 @@ pub fn store(db: &SqlStorage, entry: &CacheEntry<'_>) {
             entry.favicon_ext.map(|s| SqlValue::from(s.to_string())).unwrap_or(SqlValue::Null),
             SqlValue::from(if entry.reachable { 1i64 } else { 0i64 }),
         ],
-    );
+    ) {
+        log::warn!(
+            "website metadata: cache the entry of {}: {error:#}",
+            entry.domain
+        );
+    }
 }
 
 /// Delete expired entries and return the favicon keys of remaining
 /// (non-expired) rows. Callers use this set for `FaviconStore::cleanup`.
 pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Vec<String> {
     // Delete expired rows.
-    let _ = db.execute(
+    if let Err(error) = db.execute(
         "DELETE FROM website_metadata \
          WHERE fetched_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
         &[SqlValue::from(format!("-{ttl_days} days"))],
-    );
+    ) {
+        log::warn!("website metadata: delete the expired entries: {error:#}");
+    }
 
     // Collect remaining favicon keys for cleanup validation.
     db.query_map(
@@ -126,7 +133,10 @@ pub fn evict_expired(db: &SqlStorage, ttl_days: u32) -> Vec<String> {
         &[],
         |row| Ok(row.get::<String>(0).unwrap_or_default()),
     )
-    .unwrap_or_default()
+    .unwrap_or_else(|error| {
+        log::warn!("website metadata: list the favicon keys still in use: {error:#}");
+        Vec::new()
+    })
 }
 
 /// Remove all cached entries.
@@ -386,5 +396,74 @@ mod tests {
             "{chain}"
         );
         assert!(chain.contains("no such table"), "{chain}");
+    }
+
+    /// The warnings `body` logged, one string per record.
+    fn warnings_of(body: impl FnOnce()) -> Vec<String> {
+        crate::log_capture::capture(body)
+            .into_iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    #[test]
+    fn a_failed_cache_write_logs_the_domain_and_the_cause() {
+        let tmp = TempDir::new().expect("tempdir");
+        let db = open_db(&tmp);
+        db.execute("DROP TABLE website_metadata", &[])
+            .expect("drop the table");
+
+        let warnings = warnings_of(|| {
+            store(
+                &db,
+                &CacheEntry {
+                    domain: "example.test",
+                    title: None,
+                    description: None,
+                    favicon_url: None,
+                    favicon_key: None,
+                    favicon_ext: None,
+                    reachable: true,
+                },
+            );
+        });
+
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with(
+                "website metadata: cache the entry of example.test: execute SQL statement: no such table"
+            ),
+            "{}",
+            warnings[0]
+        );
+    }
+
+    #[test]
+    fn a_failed_eviction_logs_both_statements_and_keeps_no_favicon_keys() {
+        let tmp = TempDir::new().expect("tempdir");
+        let db = open_db(&tmp);
+        db.execute("DROP TABLE website_metadata", &[])
+            .expect("drop the table");
+
+        let mut kept = vec!["unset".to_owned()];
+        let warnings = warnings_of(|| kept = evict_expired(&db, 30));
+
+        assert!(kept.is_empty());
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with(
+                "website metadata: delete the expired entries: execute SQL statement: no such table"
+            ),
+            "{}",
+            warnings[0]
+        );
+        assert!(
+            warnings[1].starts_with(
+                "website metadata: list the favicon keys still in use: prepare SQL query: no such table"
+            ),
+            "{}",
+            warnings[1]
+        );
     }
 }

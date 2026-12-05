@@ -178,7 +178,7 @@ impl FrecencyStore {
 
         // INSERT OR IGNORE handles the (practically impossible)
         // same-millisecond collision gracefully.
-        let _ = self.db.execute(
+        if let Err(error) = self.db.execute(
             "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
              VALUES (?, ?, ?)",
             &[
@@ -186,10 +186,12 @@ impl FrecencyStore {
                 SqlValue::from(item_id),
                 SqlValue::from(now),
             ],
-        );
+        ) {
+            log::warn!("frecency: record a usage event: {error:#}");
+        }
 
         // Prune oldest events beyond the per-item cap.
-        let _ = self.db.execute(
+        if let Err(error) = self.db.execute(
             "DELETE FROM frecency_events \
              WHERE gadget_id = ? AND item_id = ? AND timestamp NOT IN (\
                  SELECT timestamp FROM frecency_events \
@@ -203,7 +205,9 @@ impl FrecencyStore {
                 SqlValue::from(item_id),
                 SqlValue::from(MAX_EVENTS_PER_ITEM),
             ],
-        );
+        ) {
+            log::warn!("frecency: prune the usage events: {error:#}");
+        }
     }
 
     /// Compute the frecency score for a single item.
@@ -227,7 +231,10 @@ impl FrecencyStore {
                 &[SqlValue::from(gadget_id), SqlValue::from(item_id)],
                 |row| row.get::<i64>(0),
             )
-            .unwrap_or_default();
+            .unwrap_or_else(|error| {
+                log::warn!("frecency: read the events of an item: {error:#}");
+                Vec::new()
+            });
 
         compute_score(&timestamps, now)
     }
@@ -294,7 +301,10 @@ impl FrecencyStore {
                 &[SqlValue::from(gadget_id)],
                 |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
             )
-            .unwrap_or_default();
+            .unwrap_or_else(|error| {
+                log::warn!("frecency: read the events of a gadget: {error:#}");
+                Vec::new()
+            });
 
         // Group timestamps by item_id.
         let mut grouped: HashMap<String, Vec<i64>> = HashMap::new();
@@ -416,7 +426,10 @@ impl FrecencyStore {
                 &[SqlValue::from(gadget_id), SqlValue::List(id_list)],
                 |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
             )
-            .unwrap_or_default();
+            .unwrap_or_else(|error| {
+                log::warn!("frecency: read the events of the items: {error:#}");
+                Vec::new()
+            });
 
         let mut grouped: HashMap<String, Vec<i64>> = HashMap::new();
         for (item_id, ts) in rows {
@@ -655,5 +668,79 @@ mod tests {
             MAX_EVENTS_PER_ITEM,
             timestamps.len()
         );
+    }
+
+    // ---- failing database --------------------------------
+
+    fn store_without_events_table() -> (FrecencyStore, tempfile::TempDir) {
+        let (store, dir) = test_store();
+        store
+            .db
+            .execute("DROP TABLE frecency_events", &[])
+            .expect("drop the table");
+        (store, dir)
+    }
+
+    /// The warnings `body` logged, as one string per record.
+    fn warnings_of(body: impl FnOnce()) -> Vec<String> {
+        crate::log_capture::capture(body)
+            .into_iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    #[test]
+    fn a_usage_event_that_cannot_be_written_logs_both_statements() {
+        let (store, _dir) = store_without_events_table();
+
+        let warnings = warnings_of(|| store.record("gadget", "item"));
+
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(
+            warnings[0].starts_with(
+                "frecency: record a usage event: execute SQL statement: no such table"
+            ),
+            "{}",
+            warnings[0]
+        );
+        assert!(
+            warnings[1].starts_with(
+                "frecency: prune the usage events: execute SQL statement: no such table"
+            ),
+            "{}",
+            warnings[1]
+        );
+    }
+
+    #[test]
+    fn scores_that_cannot_be_read_log_the_failed_query_and_read_as_zero() {
+        let (store, _dir) = store_without_events_table();
+
+        let mut single = 1;
+        let mut batch = HashMap::new();
+        let mut for_gadget = Vec::new();
+        let warnings = warnings_of(|| {
+            single = store.score("gadget", "item");
+            batch = store.scores("gadget", &["a", "b"]);
+            for_gadget = store.top_items("gadget", 5);
+        });
+
+        assert_eq!(single, 0);
+        assert!(batch.is_empty());
+        assert!(for_gadget.is_empty());
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        for (warning, what) in warnings.iter().zip([
+            "read the events of an item",
+            "read the events of the items",
+            "read the events of a gadget",
+        ]) {
+            assert!(
+                warning.starts_with(&format!(
+                    "frecency: {what}: prepare SQL query: no such table"
+                )),
+                "{warning}"
+            );
+        }
     }
 }

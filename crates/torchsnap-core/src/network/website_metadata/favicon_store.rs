@@ -116,8 +116,10 @@ impl FaviconStore {
             valid_keys.iter().map(|k| k.as_str()).collect();
 
         for (key, ext, _meta) in self.storage.entries() {
-            if !valid_set.contains(&*key) {
-                let _ = self.storage.delete(&key, &ext);
+            if !valid_set.contains(&*key)
+                && let Err(error) = self.storage.delete(&key, &ext)
+            {
+                log::debug!("website metadata: remove an orphaned favicon: {error:#}");
             }
         }
     }
@@ -125,7 +127,9 @@ impl FaviconStore {
     /// Remove all stored favicon files.
     pub fn clear(&self) {
         for (key, ext, _meta) in self.storage.entries() {
-            let _ = self.storage.delete(&key, &ext);
+            if let Err(error) = self.storage.delete(&key, &ext) {
+                log::debug!("website metadata: remove a cached favicon: {error:#}");
+            }
         }
     }
 
@@ -375,5 +379,64 @@ mod tests {
         assert_eq!(ext_from_content_type("image/heic"), "bin");
         assert_eq!(ext_from_content_type("application/json"), "bin");
         assert_eq!(ext_from_content_type(""), "bin");
+    }
+
+    /// A store holding one favicon in a directory that cannot be
+    /// changed, so removing the file fails.
+    #[cfg(unix)]
+    fn store_with_undeletable_favicon(
+        tmp: &TempDir,
+    ) -> (FaviconStore, crate::test_support::ReadOnlyDir) {
+        let s = store(tmp);
+        let stored = s
+            .store("https://example.test/icon.svg", SVG_BYTES, "image/svg+xml")
+            .expect("svg stored");
+        let shard = std::path::Path::new(&stored.path)
+            .parent()
+            .expect("shard directory")
+            .to_owned();
+        (s, crate::test_support::ReadOnlyDir::new(shard))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_that_cannot_delete_a_file_logs_the_cause_at_debug() {
+        let tmp = TempDir::new().expect("temp dir");
+        let (s, _locked) = store_with_undeletable_favicon(&tmp);
+
+        let records = crate::log_capture::capture(|| s.cleanup(&[]));
+
+        let debug: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Debug)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(debug.len(), 1, "{records:?}");
+        assert!(
+            debug[0].starts_with("website metadata: remove an orphaned favicon: delete "),
+            "{}",
+            debug[0]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clearing_the_favicons_logs_a_file_that_cannot_be_deleted_at_debug() {
+        let tmp = TempDir::new().expect("temp dir");
+        let (s, _locked) = store_with_undeletable_favicon(&tmp);
+
+        let records = crate::log_capture::capture(|| s.clear());
+
+        let debug: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Debug)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(debug.len(), 1, "{records:?}");
+        assert!(
+            debug[0].starts_with("website metadata: remove a cached favicon: delete "),
+            "{}",
+            debug[0]
+        );
     }
 }

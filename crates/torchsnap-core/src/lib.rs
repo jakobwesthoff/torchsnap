@@ -25,6 +25,8 @@ pub mod gadget_status;
 pub mod gadgets;
 pub mod host;
 pub mod icons;
+#[cfg(test)]
+mod log_capture;
 pub mod mascot;
 pub mod network;
 pub mod paths;
@@ -34,6 +36,8 @@ pub mod settings;
 pub mod shortcuts;
 pub mod sinks;
 pub mod storage;
+#[cfg(all(test, unix))]
+mod test_support;
 pub mod unicode;
 pub mod updates;
 pub mod wasm;

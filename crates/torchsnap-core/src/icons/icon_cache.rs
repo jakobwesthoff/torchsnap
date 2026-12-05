@@ -127,9 +127,11 @@ impl IconCache {
         let valid_stems: HashSet<&str> = valid_keys.iter().map(|k| &**k).collect();
 
         for (key, ext, _meta) in gadget_storage.entries() {
-            if !valid_stems.contains(&*key) {
-                // Best effort — ignore errors during cleanup.
-                let _ = gadget_storage.delete(&key, &ext);
+            if !valid_stems.contains(&*key)
+                && let Err(error) = gadget_storage.delete(&key, &ext)
+            {
+                // Best effort: an icon that stays is only a leftover file.
+                log::debug!("icon cache: remove an unused icon of {gadget_id}: {error:#}");
             }
         }
     }
@@ -154,5 +156,41 @@ impl IconCache {
             None => true,
             Some(source_time) => entry_meta.modified >= source_time,
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let cache = IconCache::new(tmp.path().to_path_buf());
+        let orphan = StorageKey::new("orphan");
+        let gadget = cache.storage.scoped("weather");
+        gadget
+            .store(&orphan, b"icon", ICON_EXT)
+            .expect("icon stored");
+        let shard = gadget
+            .resolve(&orphan, ICON_EXT)
+            .parent()
+            .expect("shard directory")
+            .to_owned();
+        let _locked = crate::test_support::ReadOnlyDir::new(shard);
+
+        let records = crate::log_capture::capture(|| cache.cleanup("weather", &HashSet::new()));
+
+        let debug: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Debug)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(debug.len(), 1, "{records:?}");
+        assert!(
+            debug[0].starts_with("icon cache: remove an unused icon of weather: delete "),
+            "{}",
+            debug[0]
+        );
     }
 }

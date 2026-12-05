@@ -989,67 +989,19 @@ mod log_tests {
     use super::*;
     use crate::platform::app_discovery::AppDiscoveryError;
     use std::path::PathBuf;
-    use std::sync::Mutex;
     use std::thread::ThreadId;
 
-    /// One record the capturing logger saw.
-    struct Captured {
-        thread: ThreadId,
-        level: log::Level,
-        message: String,
-    }
-
-    static CAPTURED: Mutex<Vec<Captured>> = Mutex::new(Vec::new());
-
-    struct CapturingLogger;
-
-    impl log::Log for CapturingLogger {
-        fn enabled(&self, metadata: &log::Metadata) -> bool {
-            metadata.target().ends_with("app_launcher")
-        }
-
-        fn log(&self, record: &log::Record) {
-            if !self.enabled(record.metadata()) {
-                return;
-            }
-            CAPTURED
-                .lock()
-                .expect("capture list not poisoned")
-                .push(Captured {
-                    thread: thread::current().id(),
-                    level: record.level(),
-                    message: record.args().to_string(),
-                });
-        }
-
-        fn flush(&self) {}
-    }
-
-    /// Installs the logger once per test binary. Tests run in parallel
-    /// threads of one process, so each test reads only the records of
-    /// the thread that ran the code under test. The logger keeps only
-    /// the app launcher's records and the level stops at `Info`:
-    /// wasmtime and cranelift emit trace records by the million while
-    /// a wasm test compiles a component, and capturing those stalls
-    /// the whole suite.
     fn install_logger() {
-        static LOGGER: CapturingLogger = CapturingLogger;
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            log::set_logger(&LOGGER).expect("no other logger in the core test binary");
-            log::set_max_level(log::LevelFilter::Info);
-        });
+        crate::log_capture::install();
     }
 
     /// Level and message of every record `thread` logged for the app
     /// launcher, in order.
     fn records_of(thread: ThreadId) -> Vec<(log::Level, String)> {
-        CAPTURED
-            .lock()
-            .expect("capture list not poisoned")
-            .iter()
-            .filter(|c| c.thread == thread)
-            .map(|c| (c.level, c.message.clone()))
+        crate::log_capture::records_of(thread)
+            .into_iter()
+            .filter(|record| record.target.ends_with("app_launcher"))
+            .map(|record| (record.level, record.message))
             .collect()
     }
 

@@ -115,8 +115,15 @@ impl SettingsInit {
             // values that need writing.
             store.set(&full_key, value);
         }
-        // Persist to disk so the defaults are in the file at once.
-        let _ = store.save();
+        // Persist to disk so the defaults are in the file at once. A
+        // failed save leaves them in memory only, which is enough to
+        // run on, so it is a warning.
+        if let Err(error) = store.save() {
+            log::warn!(
+                "settings: save the seeded defaults: {}",
+                crate::error::Chain(&error)
+            );
+        }
     }
 }
 
@@ -261,5 +268,40 @@ mod tests {
         let settings = GadgetSettings::new(store, "calculator");
 
         assert_eq!(settings.get::<u32>("precision"), None);
+    }
+
+    #[test]
+    fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        let store: Arc<dyn SettingsStore> =
+            Arc::new(FileSettingsStore::open(&path).expect("opens"));
+        // A directory where the save stages its file makes the write fail.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+
+        let records = crate::log_capture::capture(|| {
+            SettingsInit::from_store(&store, "gadgets.demo.")
+                .ensure("limit", 3)
+                .apply(&store, "gadgets.demo.");
+        });
+
+        assert_eq!(store.get("gadgets.demo.limit"), Some(json!(3)));
+        let warnings: Vec<_> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .collect();
+        assert_eq!(warnings.len(), 1, "{records:?}");
+        assert!(
+            warnings[0]
+                .message
+                .starts_with("settings: save the seeded defaults: save the settings to "),
+            "{}",
+            warnings[0].message
+        );
+        assert!(
+            warnings[0].message.contains("write "),
+            "{}",
+            warnings[0].message
+        );
     }
 }
