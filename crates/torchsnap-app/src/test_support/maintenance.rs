@@ -2,140 +2,156 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `FakeMaintenance`: a scripted `MaintenancePort`.
+//! `MaintenanceStores`: core's frecency store and website metadata service
+//! over a temporary directory, with ways to fill and to break them.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+#![expect(
+    clippy::disallowed_types,
+    reason = "builds core's stores, whose start needs a `SettingsNotifier`, for the maintenance model's tests"
+)]
 
-use gpui::{App, AppContext as _, Entity};
+use std::path::PathBuf;
+use std::sync::Arc;
 
+use gpui::{App, AppContext as _, Entity, Global};
+use tempfile::TempDir;
+use torchsnap_core::frecency::FrecencyStore;
+use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_core::storage::{FileStorage, SqlStorage, SqlValue, StorageKey};
+
+use crate::adapters::core::open_settings;
 use crate::bridge::call::BlockingPool;
 use crate::models::maintenance::{self, MaintenanceModel};
 
-use crate::ports::PortError;
-use crate::ports::maintenance::{FrecencyUsage, MaintenancePort, MetadataUsage};
+/// A migration list that makes `SqlStorage::open` accept a database the
+/// real store created: it holds as many steps as the real list (one), so
+/// none runs again, and the text is never executed.
+const ALREADY_MIGRATED: &[&str] = &["SELECT 1"];
 
-struct State {
-    frecency: Result<FrecencyUsage, PortError>,
-    metadata: Result<MetadataUsage, PortError>,
-    clear_failure: Option<PortError>,
-    calls: Vec<&'static str>,
+pub struct MaintenanceStores {
+    dir: TempDir,
+    pub frecency: Arc<FrecencyStore>,
+    pub metadata: Arc<WebsiteMetadataService>,
 }
 
-pub struct FakeMaintenance {
-    state: Mutex<State>,
-}
-
-impl FakeMaintenance {
-    /// A fake whose stores are empty.
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            state: Mutex::new(State {
-                frecency: Ok(FrecencyUsage {
-                    total_events: 0,
-                    unique_items: 0,
-                    by_gadget: Vec::new(),
-                    oldest_event_ms: None,
-                }),
-                metadata: Ok(MetadataUsage {
-                    domains: 0,
-                    favicon_bytes: 0,
-                }),
-                clear_failure: None,
-                calls: Vec::new(),
-            }),
-        })
-    }
-
-    fn lock(&self) -> MutexGuard<'_, State> {
-        // A test that panicked while holding the lock has failed already.
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    pub fn set_frecency(&self, usage: Result<FrecencyUsage, PortError>) {
-        self.lock().frecency = usage;
-    }
-
-    pub fn set_metadata(&self, usage: Result<MetadataUsage, PortError>) {
-        self.lock().metadata = usage;
-    }
-
-    /// Both clear calls fail with `error`.
-    pub fn fail_clears(&self, error: PortError) {
-        self.lock().clear_failure = Some(error);
-    }
-
-    /// The port calls so far, by method name.
-    pub fn calls(&self) -> Vec<&'static str> {
-        self.lock().calls.clone()
-    }
-
-    fn record(&self, call: &'static str) -> MutexGuard<'_, State> {
-        let mut state = self.lock();
-        state.calls.push(call);
-        state
+impl Default for MaintenanceStores {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
-impl MaintenancePort for FakeMaintenance {
-    fn frecency_usage(&self) -> Result<FrecencyUsage, PortError> {
-        self.record("frecency_usage").frecency.clone()
-    }
-
-    fn clear_frecency(&self) -> Result<(), PortError> {
-        let failure = self.record("clear_frecency").clear_failure.clone();
-        match failure {
-            Some(error) => Err(error),
-            None => {
-                // An emptied store reports nothing afterwards.
-                self.lock().frecency = Ok(FrecencyUsage {
-                    total_events: 0,
-                    unique_items: 0,
-                    by_gadget: Vec::new(),
-                    oldest_event_ms: None,
-                });
-                Ok(())
-            }
+impl MaintenanceStores {
+    /// Both stores, empty.
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let settings = open_settings(dir.path()).expect("the settings open");
+        let notifier = SettingsNotifier::new();
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, settings.as_ref())
+                .expect("the frecency store opens"),
+        );
+        let metadata = Arc::new(
+            WebsiteMetadataService::new(dir.path().join("website-metadata"), &notifier, 30)
+                .expect("the metadata service starts"),
+        );
+        Self {
+            dir,
+            frecency,
+            metadata,
         }
     }
 
-    fn metadata_usage(&self) -> Result<MetadataUsage, PortError> {
-        self.record("metadata_usage").metadata.clone()
+    fn frecency_db(&self) -> SqlStorage {
+        SqlStorage::open(self.dir.path().join("frecency.sqlite3"), ALREADY_MIGRATED)
+            .expect("a second connection to the frecency database")
     }
 
-    fn clear_metadata(&self) -> Result<(), PortError> {
-        let failure = self.record("clear_metadata").clear_failure.clone();
-        match failure {
-            Some(error) => Err(error),
-            None => {
-                self.lock().metadata = Ok(MetadataUsage {
-                    domains: 0,
-                    favicon_bytes: 0,
-                });
-                Ok(())
-            }
+    fn metadata_db(&self) -> SqlStorage {
+        SqlStorage::open(
+            self.metadata_dir().join("metadata.sqlite3"),
+            ALREADY_MIGRATED,
+        )
+        .expect("a second connection to the metadata database")
+    }
+
+    fn metadata_dir(&self) -> PathBuf {
+        self.dir.path().join("website-metadata")
+    }
+
+    /// An event of `gadget` on `item` at `timestamp_ms`, as if it had
+    /// happened then.
+    pub fn add_event(&self, gadget: &str, item: &str, timestamp_ms: i64) {
+        self.frecency_db()
+            .execute(
+                "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
+                &[
+                    SqlValue::Text(gadget.to_owned()),
+                    SqlValue::Text(item.to_owned()),
+                    SqlValue::Integer(timestamp_ms),
+                ],
+            )
+            .expect("the event is stored");
+    }
+
+    /// `count` cached domains.
+    pub fn add_domains(&self, count: u32) {
+        let db = self.metadata_db();
+        for number in 0..count {
+            db.execute(
+                "INSERT INTO website_metadata (domain) VALUES (?)",
+                &[SqlValue::Text(format!("site-{number}.example"))],
+            )
+            .expect("the domain is stored");
         }
+    }
+
+    /// A favicon file of `bytes` bytes.
+    pub fn add_favicon(&self, bytes: usize) {
+        FileStorage::new(self.metadata_dir().join("favicons"))
+            .store(&StorageKey::new("a-favicon"), &vec![0; bytes], "png")
+            .expect("the favicon is stored");
+    }
+
+    /// The frecency database loses its table, so every call on it fails.
+    pub fn break_frecency(&self) {
+        self.frecency_db()
+            .execute("DROP TABLE frecency_events", &[])
+            .expect("the table drops");
+    }
+
+    /// The metadata database loses its table, so clearing the cache fails.
+    pub fn break_metadata(&self) {
+        self.metadata_db()
+            .execute("DROP TABLE website_metadata", &[])
+            .expect("the table drops");
     }
 }
 
-/// A maintenance model over `fake`, its calls on GPUI's test executor
+/// A maintenance model over `stores`, its calls on GPUI's test executor
 /// and its clock fixed at `now_ms`.
 pub fn maintenance_model(
-    fake: Arc<FakeMaintenance>,
+    stores: &MaintenanceStores,
     now_ms: fn() -> i64,
     cx: &mut App,
 ) -> Entity<MaintenanceModel> {
-    let port: Arc<dyn MaintenancePort> = fake;
-    cx.new(|_| MaintenanceModel::with_pool(port, BlockingPool::TestExecutor, now_ms))
+    let (frecency, metadata) = (stores.frecency.clone(), stores.metadata.clone());
+    cx.new(|_| MaintenanceModel::with_pool(frecency, metadata, BlockingPool::TestExecutor, now_ms))
 }
 
-/// Makes a maintenance model over a fake the process-wide one, for tests
-/// of windows that show the pages that need it. The fake's stores are
-/// empty and its clock stands still.
-pub fn install_fake(cx: &mut App) -> Arc<FakeMaintenance> {
-    let fake = FakeMaintenance::new();
-    let model = maintenance_model(fake.clone(), || 0, cx);
+/// Keeps the stores of [`install_stores`] alive with the app.
+struct Installed(
+    #[expect(dead_code, reason = "held so the directory outlives the model")] MaintenanceStores,
+);
+
+impl Global for Installed {}
+
+/// Makes a maintenance model over empty stores the process-wide one, for
+/// tests of windows that show the pages that need it. The clock stands
+/// still.
+pub fn install_stores(cx: &mut App) {
+    let stores = MaintenanceStores::new();
+    let model = maintenance_model(&stores, || 0, cx);
     maintenance::install(model, cx);
-    fake
+    cx.set_global(Installed(stores));
 }

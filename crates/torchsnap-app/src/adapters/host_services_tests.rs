@@ -233,13 +233,12 @@ thread_local! {
 /// last page when `ready`.
 fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
     TOGGLES.set(0);
-    use crate::ports::welcome::WelcomePort as _;
-    let port = crate::test_support::welcome::FakeWelcome::new();
+    let state = std::sync::Arc::<torchsnap_updates::welcome::WelcomeState>::default();
     if ready {
-        port.ready_to_finish(true);
+        state.ready_to_finish(true);
     }
     cx.update(|cx| {
-        crate::welcome::init(port, cx);
+        crate::welcome::init(state, cx);
         registry::register_launcher_control(
             registry::LauncherControl {
                 show: |_| {},

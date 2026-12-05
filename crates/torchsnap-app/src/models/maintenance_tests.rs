@@ -3,10 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::TestAppContext;
-use torchsnap_core::error::SharedError;
 
 use super::*;
-use crate::test_support::maintenance::FakeMaintenance;
+use crate::test_support::maintenance::MaintenanceStores;
 
 const NOW: i64 = 1_800_000_000_000;
 
@@ -118,16 +117,27 @@ fn metadata_rows_show_the_domains_and_the_favicon_size() {
     );
 }
 
-fn model(fake: &Arc<FakeMaintenance>) -> MaintenanceModel {
-    MaintenanceModel::with_pool(fake.clone(), BlockingPool::TestExecutor, || NOW)
+fn model(stores: &MaintenanceStores) -> MaintenanceModel {
+    MaintenanceModel::with_pool(
+        stores.frecency.clone(),
+        stores.metadata.clone(),
+        BlockingPool::TestExecutor,
+        || NOW,
+    )
 }
 
 #[gpui::test]
 async fn a_job_the_pool_lost_fails_with_its_sentence_and_the_background_task_text(
     cx: &mut TestAppContext,
 ) {
-    let fake = FakeMaintenance::new();
-    let model = MaintenanceModel::with_pool(fake.clone(), BlockingPool::Failing, || NOW);
+    let stores = MaintenanceStores::new();
+    stores.add_event("calculator", "x", days_ago(1));
+    let model = MaintenanceModel::with_pool(
+        stores.frecency.clone(),
+        stores.metadata.clone(),
+        BlockingPool::Failing,
+        || NOW,
+    );
 
     let error = cx
         .update(|cx| model.clear_frecency(cx))
@@ -139,66 +149,162 @@ async fn a_job_the_pool_lost_fails_with_its_sentence_and_the_background_task_tex
         error.to_string(),
         "Could not clear the frecency history: a background task failed"
     );
-    assert!(fake.calls().is_empty());
+    let lines = cx
+        .update(|cx| self::model(&stores).frecency_stats(cx))
+        .await
+        .expect("the store answers");
+    assert_eq!(
+        labels(&lines)[0],
+        ("Total events", "1"),
+        "nothing was cleared"
+    );
 }
 
 #[gpui::test]
-async fn stats_ask_the_port_and_age_the_oldest_event_from_the_clock(cx: &mut TestAppContext) {
-    let fake = FakeMaintenance::new();
-    fake.set_frecency(Ok(usage(Some(days_ago(45)))));
-    let model = model(&fake);
+async fn frecency_stats_list_the_busiest_gadget_first_and_age_the_oldest_event(
+    cx: &mut TestAppContext,
+) {
+    let stores = MaintenanceStores::new();
+    for (gadget, item, age) in [
+        ("bangs", "a", 45),
+        ("calculator", "x", 3),
+        ("calculator", "y", 2),
+    ] {
+        stores.add_event(gadget, item, days_ago(age));
+    }
+    let model = model(&stores);
 
     let lines = cx
         .update(|cx| model.frecency_stats(cx))
         .await
-        .expect("the port answers");
+        .expect("the store answers");
 
-    assert_eq!(lines.last(), Some(&line("Oldest event", "1 month ago")));
-    assert_eq!(fake.calls(), ["frecency_usage"]);
+    assert_eq!(
+        labels(&lines),
+        [
+            ("Total events", "3"),
+            ("Unique items", "3"),
+            ("calculator", "2"),
+            ("bangs", "1"),
+            ("Oldest event", "1 month ago"),
+        ]
+    );
 }
 
 #[gpui::test]
-async fn a_failing_port_fails_the_stats_with_its_own_error(cx: &mut TestAppContext) {
-    let fake = FakeMaintenance::new();
-    fake.set_metadata(Err(PortError::new("The cache is locked")));
-    let model = model(&fake);
+async fn gadgets_with_equal_counts_are_listed_by_id(cx: &mut TestAppContext) {
+    let stores = MaintenanceStores::new();
+    for gadget in ["zeta", "alpha"] {
+        stores.add_event(gadget, "item", days_ago(1));
+    }
+    let model = model(&stores);
+
+    let lines = cx
+        .update(|cx| model.frecency_stats(cx))
+        .await
+        .expect("the store answers");
+
+    let ids: Vec<&str> = labels(&lines)[2..4].iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, ["alpha", "zeta"]);
+}
+
+#[gpui::test]
+async fn a_broken_frecency_store_fails_the_stats_with_a_sentence_and_its_cause(
+    cx: &mut TestAppContext,
+) {
+    let stores = MaintenanceStores::new();
+    stores.break_frecency();
+    let model = model(&stores);
 
     let error = cx
-        .update(|cx| model.website_metadata_stats(cx))
+        .update(|cx| model.frecency_stats(cx))
         .await
-        .expect_err("the port fails");
+        .expect_err("the store fails");
 
-    assert_eq!(error, PortError::new("The cache is locked"));
+    assert_eq!(error.message, "Could not read the frecency statistics");
+    assert!(error.cause.is_some(), "the store's error is the cause");
 }
 
 #[gpui::test]
-async fn clearing_empties_the_store_and_the_next_stats_show_it(cx: &mut TestAppContext) {
-    let fake = FakeMaintenance::new();
-    fake.set_frecency(Ok(usage(None)));
-    let model = model(&fake);
+async fn clearing_empties_the_frecency_store_and_the_next_stats_show_it(cx: &mut TestAppContext) {
+    let stores = MaintenanceStores::new();
+    stores.add_event("calculator", "x", days_ago(1));
+    let model = model(&stores);
 
     cx.update(|cx| model.clear_frecency(cx))
         .await
-        .expect("the port clears");
+        .expect("the store clears");
     let lines = cx
         .update(|cx| model.frecency_stats(cx))
         .await
-        .expect("the port answers");
+        .expect("the store answers");
 
-    assert_eq!(labels(&lines)[0], ("Total events", "0"));
-    assert_eq!(fake.calls(), ["clear_frecency", "frecency_usage"]);
+    assert_eq!(
+        labels(&lines),
+        [("Total events", "0"), ("Unique items", "0")]
+    );
 }
 
 #[gpui::test]
-async fn a_failing_clear_reports_the_port_error(cx: &mut TestAppContext) {
-    let fake = FakeMaintenance::new();
-    let failure = PortError::caused_by("Could not clear", SharedError::msg("disk full"));
-    fake.fail_clears(failure.clone());
-    let model = model(&fake);
+async fn the_metadata_stats_count_the_domains_and_the_favicon_bytes(cx: &mut TestAppContext) {
+    let stores = MaintenanceStores::new();
+    stores.add_domains(3);
+    stores.add_favicon(2 * 1024 * 1024);
+    let model = model(&stores);
 
-    let metadata = cx.update(|cx| model.clear_website_metadata(cx)).await;
-    let frecency = cx.update(|cx| model.clear_frecency(cx)).await;
+    let lines = cx
+        .update(|cx| model.website_metadata_stats(cx))
+        .await
+        .expect("the service answers");
 
-    assert_eq!(metadata, Err(failure.clone()));
-    assert_eq!(frecency, Err(failure));
+    assert_eq!(
+        labels(&lines),
+        [("Cached domains", "3"), ("Favicon storage", "2.0 MB")]
+    );
+}
+
+#[gpui::test]
+async fn clearing_the_cache_empties_the_domains_and_the_favicons(cx: &mut TestAppContext) {
+    let stores = MaintenanceStores::new();
+    stores.add_domains(3);
+    stores.add_favicon(1024);
+    let model = model(&stores);
+
+    cx.update(|cx| model.clear_website_metadata(cx))
+        .await
+        .expect("the service clears");
+    let lines = cx
+        .update(|cx| model.website_metadata_stats(cx))
+        .await
+        .expect("the service answers");
+
+    assert_eq!(
+        labels(&lines),
+        [("Cached domains", "0"), ("Favicon storage", "0 B")]
+    );
+}
+
+#[gpui::test]
+async fn a_failing_clear_reports_a_sentence_and_its_cause(cx: &mut TestAppContext) {
+    let stores = MaintenanceStores::new();
+    stores.break_frecency();
+    stores.break_metadata();
+    let model = model(&stores);
+
+    let metadata = cx
+        .update(|cx| model.clear_website_metadata(cx))
+        .await
+        .expect_err("the cache fails");
+    let frecency = cx
+        .update(|cx| model.clear_frecency(cx))
+        .await
+        .expect_err("the store fails");
+
+    assert_eq!(
+        metadata.message,
+        "Could not clear the website metadata cache"
+    );
+    assert!(metadata.cause.is_some());
+    assert_eq!(frecency.message, "Could not clear the frecency history");
+    assert!(frecency.cause.is_some());
 }

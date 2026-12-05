@@ -50,7 +50,7 @@ impl WindowSpec for Welcome {
     /// The window closes only through the finish: the close button is
     /// disabled, Cmd+W goes through here as well, and quitting forces it.
     fn may_close(&self, cx: &App) -> bool {
-        crate::welcome::port(cx).may_close()
+        crate::welcome::state(cx).may_close()
     }
 
     fn snapshot(&self, cx: &App) -> serde_json::Value {

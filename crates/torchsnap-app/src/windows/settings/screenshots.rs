@@ -210,7 +210,7 @@ fn install_fixture_on(
     general::install_host(Rc::new(FixedBuild), cx);
     developer::install_host(Rc::new(FixedLogFile), cx);
     crate::shortcuts::init(FakeShortcuts::new([]), cx);
-    crate::test_support::maintenance::install_fake(cx);
+    crate::test_support::maintenance::install_stores(cx);
     cx.set_global(crate::models::login_item::PoolOverride::test_executor());
 }
 

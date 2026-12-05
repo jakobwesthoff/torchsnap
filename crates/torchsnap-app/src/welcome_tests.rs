@@ -17,10 +17,9 @@ use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{Presentation, WindowSpec};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
-use crate::test_support::welcome::FakeWelcome;
 
 /// A stand-in for the window, which refuses to close like the real
-/// one until its port says it may.
+/// one until its state says it may.
 struct Probe;
 
 impl Render for Probe {
@@ -45,7 +44,7 @@ impl WindowSpec for Probe {
     }
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
     fn may_close(&self, cx: &App) -> bool {
-        port(cx).may_close()
+        state(cx).may_close()
     }
     fn snapshot(&self, _: &App) -> serde_json::Value {
         serde_json::Value::Null
@@ -59,7 +58,7 @@ thread_local! {
 
 struct Rig {
     settings: Arc<FakeSettings>,
-    port: Arc<FakeWelcome>,
+    state: Arc<WelcomeState>,
 }
 
 /// The app over fakes, with the probe registered as the welcome
@@ -68,9 +67,9 @@ fn rig(stored: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
     LAUNCHER_SHOWN.set(0);
     FINISHED.take();
     let settings = FakeSettings::new(stored.iter().cloned());
-    let port = FakeWelcome::new();
+    let state = Arc::<WelcomeState>::default();
     let shared = settings.clone();
-    let welcome_port: Arc<dyn WelcomePort> = port.clone();
+    let welcome_state = state.clone();
     cx.update(move |cx| {
         let settings = settings_model(shared, cx);
         let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
@@ -82,7 +81,7 @@ fn rig(stored: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
             launcher_session,
         });
         cx.set_global(state);
-        init(welcome_port, cx);
+        init(welcome_state, cx);
         on_finished(
             |delay, _| FINISHED.with_borrow_mut(|seen| seen.push(delay)),
             cx,
@@ -101,7 +100,7 @@ fn rig(stored: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
             cx,
         );
     });
-    Rig { settings, port }
+    Rig { settings, state }
 }
 
 fn is_open(cx: &mut TestAppContext) -> bool {
@@ -147,7 +146,7 @@ fn a_welcome_opened_at_start_is_pending_until_it_finishes(cx: &mut TestAppContex
     cx.update(maybe_open);
     assert!(cx.update(|cx| is_pending(cx)));
 
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
     assert!(cx.update(finish_from_link));
     assert!(!cx.update(|cx| is_pending(cx)));
 }
@@ -159,7 +158,7 @@ fn show_welcome_reopens_a_window_that_finished(cx: &mut TestAppContext) {
         .expect("opens");
     assert!(is_open(cx));
 
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
     assert!(cx.update(finish_from_link));
     assert!(!is_open(cx));
 
@@ -190,7 +189,7 @@ fn the_link_finishes_nothing_before_the_last_page(cx: &mut TestAppContext) {
 fn the_link_stores_the_answers_closes_the_window_and_shows_the_launcher(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(false);
+    rig.state.ready_to_finish(false);
 
     assert!(cx.update(finish_from_link));
     cx.run_until_parked();
@@ -211,7 +210,7 @@ fn the_link_stores_the_answers_closes_the_window_and_shows_the_launcher(cx: &mut
 fn the_launcher_shortcut_finishes_on_the_last_page_and_is_consumed(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
 
     assert!(cx.update(launcher_shortcut_pressed));
     cx.run_until_parked();
@@ -244,8 +243,8 @@ fn the_launcher_shortcut_is_a_normal_press_before_the_last_page(cx: &mut TestApp
 fn the_launcher_shortcut_is_a_normal_press_after_going_back(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(true);
-    rig.port.not_ready();
+    rig.state.ready_to_finish(true);
+    rig.state.not_ready();
     assert!(!cx.update(launcher_shortcut_pressed));
 }
 
@@ -259,7 +258,7 @@ fn the_launcher_shortcut_is_a_normal_press_without_a_welcome(cx: &mut TestAppCon
 fn the_first_check_waits_sixty_seconds_when_checks_are_on(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
     assert!(cx.update(finish_from_link));
     assert_eq!(
         FINISHED.with_borrow(Clone::clone),
@@ -271,7 +270,7 @@ fn the_first_check_waits_sixty_seconds_when_checks_are_on(cx: &mut TestAppContex
 fn no_first_check_is_scheduled_when_checks_are_off(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(false);
+    rig.state.ready_to_finish(false);
     assert!(cx.update(finish_from_link));
     assert_eq!(FINISHED.with_borrow(Clone::clone), [None]);
 }
@@ -286,7 +285,7 @@ fn the_window_refuses_to_close_before_it_finished(cx: &mut TestAppContext) {
     cx.update(maybe_open);
     assert!(!cx.update(|cx| registry::close(WindowId::Welcome, cx)));
 
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
     assert!(!cx.update(|cx| registry::close(WindowId::Welcome, cx)));
     assert!(is_open(cx));
 }
@@ -309,7 +308,7 @@ fn cmd_w_leaves_the_welcome_open(cx: &mut TestAppContext) {
 fn quitting_stores_nothing_and_the_welcome_is_due_again(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
-    rig.port.ready_to_finish(true);
+    rig.state.ready_to_finish(true);
 
     cx.update(app_state::shutdown);
     cx.run_until_parked();

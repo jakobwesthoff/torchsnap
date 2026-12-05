@@ -2,8 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::sync::Arc;
-
 use gpui::{
     AppContext as _, Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render,
     Styled as _, TestAppContext, VisualTestContext, WindowHandle, div, point, px,
@@ -12,8 +10,7 @@ use torchsnap_core::settings::page::{CallProblem, PageNamespace};
 
 use super::*;
 use crate::models::settings::SettingsModel;
-use crate::ports::maintenance::{FrecencyUsage, MetadataUsage};
-use crate::test_support::maintenance::{FakeMaintenance, maintenance_model};
+use crate::test_support::maintenance::{MaintenanceStores, maintenance_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 // =========================================================
@@ -112,23 +109,28 @@ struct Rig {
     _window: WindowHandle<Harness>,
     view: Entity<PageView>,
     settings: Entity<SettingsModel>,
-    fake: Arc<FakeMaintenance>,
+    stores: MaintenanceStores,
 }
 
 fn rig(page: HostPage, stored: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
-    let fake = FakeMaintenance::new();
-    fake.set_frecency(Ok(FrecencyUsage {
-        total_events: 12,
-        unique_items: 5,
-        by_gadget: vec![("calculator".to_owned(), 8), ("bangs".to_owned(), 4)],
-        oldest_event_ms: Some(NOW - 3 * DAY_MS),
-    }));
-    fake.set_metadata(Ok(MetadataUsage {
-        domains: 42,
-        favicon_bytes: 3 * 1024 * 1024,
-    }));
+    let stores = MaintenanceStores::new();
+    // Twelve events of five items: eight of the calculator, four of bangs,
+    // the oldest three days old.
+    for (gadget, item, events) in [
+        ("calculator", "a", 3),
+        ("calculator", "b", 3),
+        ("calculator", "c", 2),
+        ("bangs", "a", 2),
+        ("bangs", "b", 2),
+    ] {
+        for event in 0..events {
+            stores.add_event(gadget, item, NOW - 3 * DAY_MS + event);
+        }
+    }
+    stores.add_domains(42);
+    stores.add_favicon(3 * 1024 * 1024);
     let settings = cx.update(|cx| settings_model(FakeSettings::new(stored.iter().cloned()), cx));
-    let model = cx.update(|cx| maintenance_model(fake.clone(), || NOW, cx));
+    let model = cx.update(|cx| maintenance_model(&stores, || NOW, cx));
     let source: Rc<dyn PageSource> = Rc::new(
         HostSource::new(settings.clone(), Rc::new(MaintenanceCalls::new(model)))
             .with_defaults(defaults()),
@@ -147,7 +149,7 @@ fn rig(page: HostPage, stored: &[(&'static str, Value)], cx: &mut TestAppContext
         _window: window,
         view,
         settings,
-        fake,
+        stores,
     }
 }
 
@@ -304,14 +306,14 @@ fn the_frecency_switch_writes_its_key(cx: &mut TestAppContext) {
 fn clearing_the_history_asks_first_then_clears_and_shows_the_empty_store(cx: &mut TestAppContext) {
     let mut rig = rig(HostPage::Frecency, &[], cx);
     rig.click("confirm-arm");
-    assert!(
-        !rig.fake.calls().contains(&"clear_frecency"),
+    assert_eq!(
+        rig.rows((1, 0))[0],
+        ("Total events".to_owned(), "12".to_owned()),
         "the first press only asks"
     );
 
     rig.click("confirm-yes");
 
-    assert!(rig.fake.calls().contains(&"clear_frecency"));
     assert_eq!(
         rig.rows((1, 0)),
         pairs(&[("Total events", "0"), ("Unique items", "0")]),
@@ -322,29 +324,32 @@ fn clearing_the_history_asks_first_then_clears_and_shows_the_empty_store(cx: &mu
 #[gpui::test]
 fn a_failed_clear_shows_its_reason_under_the_row(cx: &mut TestAppContext) {
     let mut rig = rig(HostPage::Frecency, &[], cx);
-    rig.fake
-        .fail_clears(PortError::new("Could not clear the frecency history"));
+    rig.stores.break_frecency();
     rig.click("confirm-arm");
     rig.click("confirm-yes");
-    assert_eq!(
-        rig.action_error((2, 0)),
-        Some("Could not clear the frecency history".to_owned())
+    let error = rig.action_error((2, 0)).expect("the row shows the failure");
+    assert!(
+        error.starts_with("Could not clear the frecency history: ")
+            && error.contains("frecency_events"),
+        "the sentence and the store's own reason: {error}"
     );
 }
 
 #[gpui::test]
 fn refresh_reads_the_store_again(cx: &mut TestAppContext) {
     let mut rig = rig(HostPage::Frecency, &[], cx);
-    rig.fake.set_frecency(Ok(FrecencyUsage {
-        total_events: 99,
-        unique_items: 9,
-        by_gadget: Vec::new(),
-        oldest_event_ms: None,
-    }));
+    rig.stores.add_event("clock", "now", NOW);
     rig.click("refresh-1-0");
     assert_eq!(
         rig.rows((1, 0)),
-        pairs(&[("Total events", "99"), ("Unique items", "9")])
+        pairs(&[
+            ("Total events", "13"),
+            ("Unique items", "6"),
+            ("calculator", "8"),
+            ("bangs", "4"),
+            ("clock", "1"),
+            ("Oldest event", "3 days ago"),
+        ])
     );
 }
 
@@ -416,7 +421,6 @@ fn clearing_the_cache_runs_after_the_confirmation(cx: &mut TestAppContext) {
     let mut rig = rig(HostPage::WebsiteMetadata, &[], cx);
     rig.click("confirm-arm");
     rig.click("confirm-yes");
-    assert!(rig.fake.calls().contains(&"clear_metadata"));
     assert_eq!(
         rig.rows((2, 0)),
         pairs(&[("Cached domains", "0"), ("Favicon storage", "0 B")])
@@ -429,8 +433,8 @@ fn clearing_the_cache_runs_after_the_confirmation(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_call_the_host_does_not_know_is_an_error(cx: &mut TestAppContext) {
-    let fake = FakeMaintenance::new();
-    let model = cx.update(|cx| maintenance_model(fake, || NOW, cx));
+    let stores = MaintenanceStores::new();
+    let model = cx.update(|cx| maintenance_model(&stores, || NOW, cx));
     let calls = MaintenanceCalls::new(model);
 
     let stats = cx.update(|cx| calls.stats("frecency.nope", cx)).await;

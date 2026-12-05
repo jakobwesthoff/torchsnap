@@ -65,7 +65,7 @@ fn app_over_on(
         });
         cx.set_global(state);
         crate::shortcuts::init(FakeShortcuts::new([]), cx);
-        crate::test_support::maintenance::install_fake(cx);
+        crate::test_support::maintenance::install_stores(cx);
         cx.set_global(crate::models::login_item::PoolOverride::test_executor());
         init(cx);
         cx.bind_keys(crate::keymap::all_bindings());

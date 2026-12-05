@@ -21,11 +21,9 @@ pub mod install;
 pub mod launcher;
 #[cfg(test)]
 mod launcher_window_tests;
-pub mod maintenance;
 #[cfg(test)]
 mod recording_source;
 pub mod settings;
 pub mod shortcuts;
 pub mod system;
 pub mod update;
-pub mod welcome;

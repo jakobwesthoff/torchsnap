@@ -51,6 +51,14 @@ Each model reaches core through one port trait (`SettingsPort`,
 implements the ports over core and is the only module that names core
 handle types; `test_support/` has a fake per port.
 
+Two models have no port: the maintenance model holds core's
+`FrecencyStore` and `WebsiteMetadataService`, and the welcome window
+holds core's `WelcomeState`. Their tests run over stores in a temporary
+directory and over a real `WelcomeState`. Both are built where the other
+adapters are, in `adapters/core.rs`, and handed to the model at start. A
+model over a core handle that needs no fake may name the handle, with an
+`#[expect(clippy::disallowed_types)]` that states this.
+
 `SettingsModel` is the only writer of the user's changes in the app. Core
 writes its own keys (`updates.*`, the gadget settings strip, the welcome
 flag, the defaults) through the same save, which `FileSettingsStore`

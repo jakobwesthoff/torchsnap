@@ -136,7 +136,7 @@ fn the_first_due_check_waits_for_the_delay_and_then_follows_every_tick(cx: &mut 
 /// A welcome that opened at start and has not finished.
 fn pending_welcome(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::welcome::init(crate::test_support::welcome::FakeWelcome::new(), cx);
+        crate::welcome::init(Arc::default(), cx);
         crate::welcome::set_pending(cx);
     });
 }

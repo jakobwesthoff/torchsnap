@@ -108,8 +108,8 @@ impl Welcome {
         let settings = app_state::models(cx).settings;
         let stored_checks = settings.read(cx).get::<UpdatesAutomaticChecks>();
         let login_item = cx.global::<AppState>().platform.login_item.clone();
-        let port = crate::welcome::port(cx);
-        let model = cx.new(|cx| WelcomeModel::new(port, login_item, stored_checks, cx));
+        let state = crate::welcome::state(cx);
+        let model = cx.new(|cx| WelcomeModel::new(state, login_item, stored_checks, cx));
 
         let keys = MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
         let shortcuts_model = shortcuts::model(cx);

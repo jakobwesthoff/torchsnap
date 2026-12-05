@@ -19,11 +19,10 @@ use std::time::Duration;
 use gpui::{App, Global};
 use serde_json::Value;
 use torchsnap_updates::welcome::{
-    AUTOMATIC_CHECKS_KEY, Finish, SEEN_REVISION_KEY, WELCOME_REVISION, welcome_due,
+    AUTOMATIC_CHECKS_KEY, Finish, SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState, welcome_due,
 };
 
 use crate::app_state;
-use crate::ports::welcome::WelcomePort;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, WindowId};
 
@@ -32,7 +31,7 @@ use crate::shell::spec::{OpenRequest, WindowId};
 type OnFinished = Rc<dyn Fn(Option<Duration>, &mut App)>;
 
 struct Service {
-    port: Arc<dyn WelcomePort>,
+    state: Arc<WelcomeState>,
     on_finished: Option<OnFinished>,
     /// The welcome opened at start and has not finished yet.
     pending: bool,
@@ -40,20 +39,20 @@ struct Service {
 
 impl Global for Service {}
 
-/// Makes the welcome's port known to the window and to the launcher
+/// Makes the welcome's state known to the window and to the launcher
 /// shortcut's handler.
-pub fn init(port: Arc<dyn WelcomePort>, cx: &mut App) {
+pub fn init(state: Arc<WelcomeState>, cx: &mut App) {
     cx.set_global(Service {
-        port,
+        state,
         on_finished: None,
         pending: false,
     });
 }
 
-/// The port the window talks to. Panics before [`init`], when no welcome
-/// window can exist.
-pub fn port(cx: &App) -> Arc<dyn WelcomePort> {
-    cx.global::<Service>().port.clone()
+/// The state the window reports its progress to. Panics before [`init`],
+/// when no welcome window can exist.
+pub fn state(cx: &App) -> Arc<WelcomeState> {
+    cx.global::<Service>().state.clone()
 }
 
 /// Opens the welcome window when its revision was not seen yet (start
@@ -114,7 +113,7 @@ pub(crate) fn announce_finished(first_check: Option<Duration>, cx: &mut App) {
 /// The "Open the launcher" link. Returns whether the welcome finished:
 /// it does not before the last page.
 pub fn finish_from_link(cx: &mut App) -> bool {
-    let finish = port(cx).finish();
+    let finish = state(cx).finish();
     carry_out(finish, cx)
 }
 
@@ -124,7 +123,7 @@ pub fn launcher_shortcut_pressed(cx: &mut App) -> bool {
     let Some(service) = cx.try_global::<Service>() else {
         return false;
     };
-    let finish = service.port.launcher_shortcut_pressed();
+    let finish = service.state.launcher_shortcut_pressed();
     carry_out(finish, cx)
 }
 

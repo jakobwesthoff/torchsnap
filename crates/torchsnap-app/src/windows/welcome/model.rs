@@ -3,19 +3,19 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `WelcomeModel`: which page the welcome shows and the two answers of
-//! its third page, over `WelcomePort` and the platform's login item,
+//! its third page, over core's `WelcomeState` and the platform's login item,
 //! which `LoginItemModel` keeps.
 //!
 //! Every page is prefilled, so going forward through all of them is a
-//! valid way through. The last page hands the update answer to the port,
+//! valid way through. The last page hands the update answer to the state,
 //! which stores nothing: the answer is written when the welcome finishes.
 
 use gpui::{App, AppContext as _, Context, Entity, Subscription};
 use std::sync::Arc;
 use torchsnap_platform::LoginItem;
+use torchsnap_updates::welcome::WelcomeState;
 
 use crate::models::login_item::LoginItemModel;
-use crate::ports::welcome::WelcomePort;
 
 /// The four pages, in the order the user meets them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,7 +54,7 @@ impl Page {
 }
 
 pub struct WelcomeModel {
-    port: Arc<dyn WelcomePort>,
+    state: Arc<WelcomeState>,
     login: Entity<LoginItemModel>,
     page: Page,
     automatic_checks: bool,
@@ -68,7 +68,7 @@ impl WelcomeModel {
     /// A model on the first page. `stored_checks` is the answer the user
     /// gave before, if any; someone never asked starts with checks on.
     pub fn new(
-        port: Arc<dyn WelcomePort>,
+        state: Arc<WelcomeState>,
         login_item: Arc<dyn LoginItem>,
         stored_checks: Option<bool>,
         cx: &mut Context<Self>,
@@ -76,7 +76,7 @@ impl WelcomeModel {
         let login = cx.new(|cx| LoginItemModel::new(login_item, cx));
         let login_changes = cx.observe(&login, |_, _, cx| cx.notify());
         Self {
-            port,
+            state,
             login,
             page: Page::Welcome,
             automatic_checks: stored_checks.unwrap_or(true),
@@ -131,14 +131,14 @@ impl WelcomeModel {
         std::mem::take(&mut self.change_shortcut_requested)
     }
 
-    /// Moves to `page`. The port knows whether the last page shows: it
+    /// Moves to `page`. The state knows whether the last page shows: it
     /// finishes the welcome only then.
     fn show(&mut self, page: Page, cx: &mut Context<Self>) {
         let was_last = self.page == Page::Done;
         self.page = page;
         match (was_last, page == Page::Done) {
-            (false, true) => self.port.ready_to_finish(self.automatic_checks),
-            (true, false) => self.port.not_ready(),
+            (false, true) => self.state.ready_to_finish(self.automatic_checks),
+            (true, false) => self.state.not_ready(),
             _ => {}
         }
         cx.notify();
@@ -161,7 +161,7 @@ impl WelcomeModel {
 impl Drop for WelcomeModel {
     /// The window is gone; a reopened one starts over.
     fn drop(&mut self) {
-        self.port.closed();
+        self.state.closed();
     }
 }
 

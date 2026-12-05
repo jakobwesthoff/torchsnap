@@ -453,8 +453,15 @@ Each model reaches core through one trait in `src/ports/` that takes and
 returns plain data and core data types, never a GPUI type. The adapters in
 `src/adapters/` implement the ports over core's handles, and `src/test_support/`
 has fakes of the ports for model and window tests (behind the
-`test-support` feature). Windows never name an adapter or the bridge, as the
-architecture test requires.
+`test-support` feature). The maintenance model and the welcome window have
+no port: they hold core's frecency store, website metadata service and
+`WelcomeState`, and `test_support::maintenance::MaintenanceStores` builds the
+stores over a temporary directory. Windows never name an adapter or the
+bridge, as the architecture test requires.
+
+A model runs a port call that returns `Result<_, PortError>` through
+`BlockingPool::run_port`, which turns a job that did not finish into a
+`PortError` with the sentence it is given.
 
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the

@@ -6,11 +6,10 @@ use gpui::{Entity, TestAppContext};
 use torchsnap_platform::fake::Fake;
 
 use super::*;
-use crate::test_support::welcome::{Call, FakeWelcome};
 
 struct Rig {
     model: Entity<WelcomeModel>,
-    port: Arc<FakeWelcome>,
+    state: Arc<WelcomeState>,
     platform: Fake,
 }
 
@@ -20,14 +19,14 @@ fn rig(stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
 
 fn rig_on(platform: Fake, stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
     cx.update(|cx| cx.set_global(crate::models::login_item::PoolOverride::test_executor()));
-    let port = FakeWelcome::new();
-    let (welcome_port, login_item) = (port.clone(), platform.platform().login_item);
-    let model =
-        cx.update(|cx| cx.new(|cx| WelcomeModel::new(welcome_port, login_item, stored_checks, cx)));
+    let state = Arc::<WelcomeState>::default();
+    let (welcome_state, login_item) = (state.clone(), platform.platform().login_item);
+    let model = cx
+        .update(|cx| cx.new(|cx| WelcomeModel::new(welcome_state, login_item, stored_checks, cx)));
     cx.run_until_parked();
     Rig {
         model,
-        port,
+        state,
         platform,
     }
 }
@@ -51,13 +50,13 @@ impl LoginItem for Exploding {
 
 /// A model whose login item calls run on GPUI's test executor.
 fn built_on_the_test_executor(
-    port: Arc<FakeWelcome>,
+    state: Arc<WelcomeState>,
     login_item: Arc<dyn LoginItem>,
     cx: &mut TestAppContext,
 ) -> Entity<WelcomeModel> {
     cx.update(|cx| {
         cx.set_global(crate::models::login_item::PoolOverride::test_executor());
-        cx.new(|cx| WelcomeModel::new(port, login_item, None, cx))
+        cx.new(|cx| WelcomeModel::new(state, login_item, None, cx))
     })
 }
 
@@ -97,7 +96,7 @@ async fn a_panicking_login_item_read_counts_as_off(cx: &mut TestAppContext) {
         panic_on_read: true,
     });
     let model =
-        cx.update(|cx| cx.new(|cx| WelcomeModel::new(FakeWelcome::new(), login_item, None, cx)));
+        cx.update(|cx| cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx)));
 
     cx.run_until_parked();
     until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
@@ -112,7 +111,7 @@ async fn a_panicking_login_item_change_puts_the_switch_back(cx: &mut TestAppCont
         panic_on_read: false,
     });
     let model =
-        cx.update(|cx| cx.new(|cx| WelcomeModel::new(FakeWelcome::new(), login_item, None, cx)));
+        cx.update(|cx| cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx)));
     cx.run_until_parked();
     until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
 
@@ -256,14 +255,20 @@ fn back_walks_the_pages_and_stops_on_the_first(cx: &mut TestAppContext) {
 }
 
 // =========================================================
-// Handshake with the port
+// Handshake with the welcome state
 // =========================================================
+
+/// The update answer the last page handed over, `None` while no last
+/// page shows. Asking finishes the welcome, so a test asks once, last.
+fn answer_handed_over(state: &WelcomeState) -> Option<bool> {
+    state.finish().map(|finish| finish.automatic_checks)
+}
 
 #[gpui::test]
 fn no_answer_is_handed_over_before_the_last_page(cx: &mut TestAppContext) {
     let rig = rig(None, cx);
     rig.go_to(Page::Choices, cx);
-    assert_eq!(rig.port.calls(), []);
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 #[gpui::test]
@@ -273,7 +278,7 @@ fn reaching_the_last_page_hands_over_the_update_answer(cx: &mut TestAppContext) 
     rig.model
         .update(cx, |model, cx| model.set_automatic_checks(false, cx));
     rig.forward(cx);
-    assert_eq!(rig.port.calls(), [Call::ReadyToFinish(false)]);
+    assert_eq!(answer_handed_over(&rig.state), Some(false));
 }
 
 #[gpui::test]
@@ -281,11 +286,7 @@ fn going_back_from_the_last_page_withdraws_the_answer(cx: &mut TestAppContext) {
     let rig = rig(None, cx);
     rig.go_to(Page::Done, cx);
     rig.back(cx);
-    assert_eq!(
-        rig.port.calls(),
-        [Call::ReadyToFinish(true), Call::NotReady]
-    );
-    assert_eq!(rig.port.finish(), None);
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 #[gpui::test]
@@ -294,7 +295,7 @@ fn going_back_from_an_earlier_page_withdraws_nothing(cx: &mut TestAppContext) {
     rig.go_to(Page::Choices, cx);
     rig.back(cx);
     rig.back(cx);
-    assert_eq!(rig.port.calls(), []);
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 #[gpui::test]
@@ -305,24 +306,25 @@ fn the_last_answer_counts_after_a_round_trip(cx: &mut TestAppContext) {
     rig.model
         .update(cx, |model, cx| model.set_automatic_checks(false, cx));
     rig.forward(cx);
-    assert_eq!(rig.port.calls().last(), Some(&Call::ReadyToFinish(false)));
+    assert_eq!(answer_handed_over(&rig.state), Some(false));
 }
 
 #[gpui::test]
-fn forward_on_the_last_page_hands_over_nothing_again(cx: &mut TestAppContext) {
+fn forward_on_the_last_page_keeps_the_answer_handed_over(cx: &mut TestAppContext) {
     let rig = rig(None, cx);
     rig.go_to(Page::Done, cx);
     rig.forward(cx);
-    assert_eq!(rig.port.calls(), [Call::ReadyToFinish(true)]);
+    assert_eq!(answer_handed_over(&rig.state), Some(true));
 }
 
 #[gpui::test]
-fn dropping_the_model_tells_the_port_the_window_is_gone(cx: &mut TestAppContext) {
-    let Rig { model, port, .. } = rig(None, cx);
+fn dropping_the_model_resets_the_state_for_a_reopened_window(cx: &mut TestAppContext) {
+    let Rig { model, state, .. } = rig(None, cx);
+    state.ready_to_finish(true);
     drop(model);
     cx.update(|_| {});
     cx.run_until_parked();
-    assert_eq!(port.calls(), [Call::Closed]);
+    assert_eq!(answer_handed_over(&state), None);
 }
 
 // =========================================================
@@ -369,10 +371,10 @@ fn a_refused_change_leaves_a_reason_that_the_next_change_clears(cx: &mut TestApp
 
 #[gpui::test]
 fn launch_at_login_is_unknown_until_the_login_item_answers(cx: &mut TestAppContext) {
-    let port = FakeWelcome::new();
+    let state = Arc::<WelcomeState>::default();
     let platform = Fake::new();
     let login_item = platform.platform().login_item;
-    let model = built_on_the_test_executor(port, login_item, cx);
+    let model = built_on_the_test_executor(state, login_item, cx);
     assert_eq!(
         model.read_with(cx, |model, cx| model.launch_at_login(cx)),
         None
@@ -388,9 +390,9 @@ fn launch_at_login_is_unknown_until_the_login_item_answers(cx: &mut TestAppConte
 fn launch_at_login_shows_the_state_of_the_login_item(cx: &mut TestAppContext) {
     let platform = Fake::new();
     platform.state().login_enabled = true;
-    let port = FakeWelcome::new();
+    let state = Arc::<WelcomeState>::default();
     let login_item = platform.platform().login_item;
-    let model = built_on_the_test_executor(port, login_item, cx);
+    let model = built_on_the_test_executor(state, login_item, cx);
     cx.run_until_parked();
     assert_eq!(
         model.read_with(cx, |model, cx| model.launch_at_login(cx)),
@@ -402,9 +404,9 @@ fn launch_at_login_shows_the_state_of_the_login_item(cx: &mut TestAppContext) {
 fn a_login_item_that_cannot_be_read_counts_as_off(cx: &mut TestAppContext) {
     let platform = Fake::new();
     platform.state().failing.insert("LoginItem::is_enabled");
-    let port = FakeWelcome::new();
+    let state = Arc::<WelcomeState>::default();
     let login_item = platform.platform().login_item;
-    let model = built_on_the_test_executor(port, login_item, cx);
+    let model = built_on_the_test_executor(state, login_item, cx);
     cx.run_until_parked();
     assert_eq!(
         model.read_with(cx, |model, cx| model.launch_at_login(cx)),
@@ -455,5 +457,5 @@ fn switching_checks_changes_only_the_model(cx: &mut TestAppContext) {
     rig.model
         .update(cx, |model, cx| model.set_automatic_checks(false, cx));
     assert!(!rig.model.read_with(cx, |model, _| model.automatic_checks()));
-    assert_eq!(rig.port.calls(), []);
+    assert_eq!(answer_handed_over(&rig.state), None);
 }

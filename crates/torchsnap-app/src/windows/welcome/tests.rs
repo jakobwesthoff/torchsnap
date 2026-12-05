@@ -15,19 +15,19 @@ use serde_json::{Value, json};
 use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::Theme;
-use torchsnap_updates::welcome::{AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION};
+use torchsnap_updates::welcome::{
+    AUTOMATIC_CHECKS_KEY, SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState,
+};
 
 use super::*;
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
-use crate::ports::welcome::WelcomePort as _;
 use crate::shell::registry::LauncherControl;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
-use crate::test_support::welcome::{Call, FakeWelcome};
 
 thread_local! {
     static LAUNCHER_SHOWN: Cell<usize> = const { Cell::new(0) };
@@ -35,7 +35,7 @@ thread_local! {
 
 struct Rig {
     settings: Arc<FakeSettings>,
-    port: Arc<FakeWelcome>,
+    state: Arc<WelcomeState>,
     platform: Fake,
     shortcuts: Arc<FakeShortcuts>,
 }
@@ -52,9 +52,9 @@ fn app(
     let platform = Fake::new();
     platform.main_thread().install();
     let settings = FakeSettings::new(stored.iter().cloned());
-    let port = FakeWelcome::new();
+    let state = Arc::<WelcomeState>::default();
     let shared_settings = settings.clone();
-    let shared_port: Arc<dyn crate::ports::welcome::WelcomePort> = port.clone();
+    let shared_state = state.clone();
     let shortcuts = FakeShortcuts::new(problems.iter().cloned());
     let shortcuts_port = shortcuts.clone();
     let fake = platform.clone();
@@ -71,7 +71,7 @@ fn app(
         });
         cx.set_global(state);
         crate::shortcuts::init(shortcuts_port, cx);
-        crate::welcome::init(shared_port, cx);
+        crate::welcome::init(shared_state, cx);
         init(cx);
         cx.bind_keys(bindings());
         registry::register_launcher_control(
@@ -89,7 +89,7 @@ fn app(
     });
     Rig {
         settings,
-        port,
+        state,
         platform,
         shortcuts,
     }
@@ -132,6 +132,12 @@ fn go_to(page_number: u64, handle: WindowHandle<Welcome>, cx: &mut VisualTestCon
     while page(handle, cx) < page_number {
         click(cx, "welcome-forward");
     }
+}
+
+/// The update answer the last page handed over, `None` while no last
+/// page shows. Asking finishes the welcome, so a test asks once, last.
+fn answer_handed_over(state: &WelcomeState) -> Option<bool> {
+    state.finish().map(|finish| finish.automatic_checks)
 }
 
 fn is_open(cx: &mut TestAppContext) -> bool {
@@ -422,10 +428,7 @@ fn the_way_back_leads_to_the_shortcut_page_and_withdraws_the_answer(cx: &mut Tes
     click(&mut visual, "welcome-go-back-to-shortcut");
 
     assert_eq!(page(handle, &mut visual), 2);
-    assert_eq!(
-        rig.port.calls(),
-        [Call::ReadyToFinish(true), Call::NotReady]
-    );
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 #[gpui::test]
@@ -716,7 +719,7 @@ fn no_answer_is_handed_over_before_the_last_page(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);
     let (handle, mut cx) = open(cx);
     go_to(3, handle, &mut cx);
-    assert_eq!(rig.port.calls(), []);
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 // =========================================================
@@ -862,21 +865,24 @@ fn a_go_back_button_that_goes_away_while_focused_leaves_the_windows_keys_working
 // =========================================================
 
 #[gpui::test]
-fn reaching_the_last_page_hands_over_the_answer_and_going_back_withdraws_it(
-    cx: &mut TestAppContext,
-) {
+fn reaching_the_last_page_hands_over_the_answer(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);
     let (handle, mut cx) = open(cx);
     go_to(3, handle, &mut cx);
     click(&mut cx, "welcome-checks-switch");
     click(&mut cx, "welcome-forward");
-    assert_eq!(rig.port.calls(), [Call::ReadyToFinish(false)]);
+    assert_eq!(answer_handed_over(&rig.state), Some(false));
+}
 
+#[gpui::test]
+fn going_back_from_the_last_page_withdraws_the_answer(cx: &mut TestAppContext) {
+    let rig = app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(3, handle, &mut cx);
+    click(&mut cx, "welcome-checks-switch");
+    click(&mut cx, "welcome-forward");
     click(&mut cx, "welcome-back");
-    assert_eq!(
-        rig.port.calls(),
-        [Call::ReadyToFinish(false), Call::NotReady]
-    );
+    assert_eq!(answer_handed_over(&rig.state), None);
 }
 
 #[gpui::test]
@@ -958,7 +964,7 @@ fn the_window_refuses_to_close_on_every_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_finished_window_releases_its_models_and_tells_the_port(cx: &mut TestAppContext) {
+fn a_finished_window_releases_its_models_and_resets_the_state(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);
     let (handle, mut visual) = open(cx);
     go_to(4, handle, &mut visual);
@@ -973,8 +979,7 @@ fn a_finished_window_releases_its_models_and_tells_the_port(cx: &mut TestAppCont
 
     weak.assert_released();
     model.assert_released();
-    assert_eq!(rig.port.calls().last(), Some(&Call::Closed));
-    assert!(!rig.port.may_close());
+    assert!(!rig.state.may_close());
 }
 
 #[gpui::test]
@@ -986,7 +991,7 @@ fn a_reopened_welcome_starts_on_its_first_page(cx: &mut TestAppContext) {
     drop(visual);
     assert!(cx.update(crate::welcome::finish_from_link));
     cx.run_until_parked();
-    assert_eq!(rig.port.finish(), None);
+    assert_eq!(answer_handed_over(&rig.state), None);
 
     let (handle, mut visual) = open(cx);
     assert_eq!(page(handle, &mut visual), 1);

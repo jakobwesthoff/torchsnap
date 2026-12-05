@@ -18,4 +18,3 @@ pub mod probe_opener;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;
-pub mod welcome;

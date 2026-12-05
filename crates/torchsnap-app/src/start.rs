@@ -14,7 +14,18 @@ use std::sync::Arc;
 
 use gpui::App;
 use torchsnap_core::error::Chain;
+#[expect(
+    clippy::disallowed_types,
+    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0090)"
+)]
+use torchsnap_core::frecency::FrecencyStore;
+#[expect(
+    clippy::disallowed_types,
+    reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0090)"
+)]
+use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Alert, AlertLevel, Alerts, MainThreadPlatform};
+use torchsnap_updates::welcome::WelcomeState;
 
 use crate::adapters;
 use crate::app_state::{self, AppState};
@@ -23,10 +34,8 @@ use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
-use crate::ports::maintenance::MaintenancePort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use crate::ports::welcome::WelcomePort;
 use crate::{dock, install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
 
 /// One method per start step, in the order [`run`] calls them.
@@ -98,9 +107,13 @@ pub struct AppStart {
     gadgets: Option<Arc<dyn GadgetsPort>>,
     console: Option<Arc<dyn ConsolePort>>,
     shortcuts: Option<Arc<dyn ShortcutsPort>>,
-    welcome: Option<Arc<dyn WelcomePort>>,
+    welcome: Option<Arc<WelcomeState>>,
     install: Option<Arc<dyn InstallPort>>,
-    maintenance: Option<Arc<dyn MaintenancePort>>,
+    #[expect(
+        clippy::disallowed_types,
+        reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0090)"
+    )]
+    maintenance: Option<(Arc<FrecencyStore>, Arc<WebsiteMetadataService>)>,
 }
 
 impl StartSteps for AppStart {
@@ -152,7 +165,7 @@ impl StartSteps for AppStart {
                 self.shortcuts = Some(core.shortcuts);
                 self.welcome = Some(core.welcome);
                 self.install = Some(core.install);
-                self.maintenance = Some(core.maintenance);
+                self.maintenance = Some((core.frecency, core.website_metadata));
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
                 app_state::install_quit_hook(cx);
                 true
@@ -210,8 +223,8 @@ impl StartSteps for AppStart {
         if let Some(console) = self.console.take() {
             windows::console::init(console, cx);
         }
-        if let Some(port) = self.welcome.take() {
-            welcome::init(port, cx);
+        if let Some(state) = self.welcome.take() {
+            welcome::init(state, cx);
             windows::welcome::init(cx);
         }
     }
@@ -223,8 +236,8 @@ impl StartSteps for AppStart {
         if let Some(port) = self.install.take() {
             install::init(port, cx);
         }
-        if let Some(port) = self.maintenance.take() {
-            models::maintenance::init(port, cx);
+        if let Some((frecency, metadata)) = self.maintenance.take() {
+            models::maintenance::init(frecency, metadata, cx);
         }
         update::init(cx);
     }

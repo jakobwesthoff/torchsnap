@@ -3,20 +3,27 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `MaintenanceModel`: the statistics and the clear actions of the
-//! Frecency and Website Metadata pages, over `MaintenancePort`.
+//! Frecency and Website Metadata pages, over core's frecency store and
+//! website metadata service.
 //!
 //! The model keeps no state of its own. The stores change under it, so
 //! every call asks again, and a page that wants current numbers calls
 //! again. It owns the wording of the numbers: the formatters at the end
 //! of this file.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "a model over core handles that need no fake (ADR 0090)"
+)]
+
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global, Task};
+use torchsnap_core::frecency::FrecencyStore;
+use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 
 use crate::bridge::call::BlockingPool;
 use crate::ports::PortError;
-use crate::ports::maintenance::{FrecencyUsage, MaintenancePort, MetadataUsage};
 
 /// One formatted row of a statistics block.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,61 +39,113 @@ fn line(label: impl Into<String>, value: impl Into<String>) -> Line {
     }
 }
 
+/// What the frecency store holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FrecencyUsage {
+    total_events: u64,
+    unique_items: u64,
+    /// Events per gadget id, most events first; equal counts by id.
+    by_gadget: Vec<(String, u64)>,
+    /// Unix milliseconds of the oldest event. `None` for an empty store.
+    oldest_event_ms: Option<i64>,
+}
+
+/// What the website metadata cache holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MetadataUsage {
+    domains: u64,
+    favicon_bytes: u64,
+}
+
+/// Every call reads or deletes database rows or files, so each runs on
+/// the pool.
 pub struct MaintenanceModel {
-    port: Arc<dyn MaintenancePort>,
+    frecency: Arc<FrecencyStore>,
+    metadata: Arc<WebsiteMetadataService>,
     pool: BlockingPool,
     /// Unix milliseconds now, for the age of the oldest event.
     clock: fn() -> i64,
 }
 
 impl MaintenanceModel {
-    pub fn new(port: Arc<dyn MaintenancePort>) -> Self {
-        Self::with_pool(port, BlockingPool::Core, unix_ms_now)
+    pub fn new(frecency: Arc<FrecencyStore>, metadata: Arc<WebsiteMetadataService>) -> Self {
+        Self::with_pool(frecency, metadata, BlockingPool::Core, unix_ms_now)
     }
 
     /// A model whose calls run on `pool` and whose ages count from
     /// `clock`; tests pass the test executor and a fixed time.
     pub fn with_pool(
-        port: Arc<dyn MaintenancePort>,
+        frecency: Arc<FrecencyStore>,
+        metadata: Arc<WebsiteMetadataService>,
         pool: BlockingPool,
         clock: fn() -> i64,
     ) -> Self {
-        Self { port, pool, clock }
+        Self {
+            frecency,
+            metadata,
+            pool,
+            clock,
+        }
     }
 
     pub fn frecency_stats(&self, cx: &App) -> Task<Result<Vec<Line>, PortError>> {
-        let port = self.port.clone();
+        let store = self.frecency.clone();
         let now = (self.clock)();
         self.pool
             .run_port(cx, "Could not read the frecency statistics", move || {
-                port.frecency_usage()
-                    .map(|usage| frecency_lines(&usage, now))
+                let stats = store.stats().map_err(|error| {
+                    PortError::caused_by("Could not read the frecency statistics", error)
+                })?;
+                let mut by_gadget: Vec<(String, u64)> =
+                    stats.events_by_gadget.into_iter().collect();
+                by_gadget.sort_by(|(a_id, a), (b_id, b)| b.cmp(a).then_with(|| a_id.cmp(b_id)));
+                Ok(frecency_lines(
+                    &FrecencyUsage {
+                        total_events: stats.total_events,
+                        unique_items: stats.unique_items,
+                        by_gadget,
+                        oldest_event_ms: stats.oldest_event,
+                    },
+                    now,
+                ))
             })
     }
 
     pub fn clear_frecency(&self, cx: &App) -> Task<Result<(), PortError>> {
-        let port = self.port.clone();
+        let store = self.frecency.clone();
         self.pool
             .run_port(cx, "Could not clear the frecency history", move || {
-                port.clear_frecency()
+                store.clear_all().map_err(|error| {
+                    PortError::caused_by("Could not clear the frecency history", error)
+                })
             })
     }
 
     pub fn website_metadata_stats(&self, cx: &App) -> Task<Result<Vec<Line>, PortError>> {
-        let port = self.port.clone();
+        let service = self.metadata.clone();
         self.pool.run_port(
             cx,
             "Could not read the website metadata statistics",
-            move || port.metadata_usage().map(|usage| metadata_lines(&usage)),
+            move || {
+                let stats = service.stats();
+                Ok(metadata_lines(&MetadataUsage {
+                    domains: u64::try_from(stats.entry_count).unwrap_or(0),
+                    favicon_bytes: stats.favicon_bytes,
+                }))
+            },
         )
     }
 
     pub fn clear_website_metadata(&self, cx: &App) -> Task<Result<(), PortError>> {
-        let port = self.port.clone();
+        let service = self.metadata.clone();
         self.pool.run_port(
             cx,
             "Could not clear the website metadata cache",
-            move || port.clear_metadata(),
+            move || {
+                service.clear_cache().map_err(|error| {
+                    PortError::caused_by("Could not clear the website metadata cache", error)
+                })
+            },
         )
     }
 }
@@ -99,9 +158,9 @@ struct Maintenance(Entity<MaintenanceModel>);
 
 impl Global for Maintenance {}
 
-/// Builds the model over `port` (start step 13).
-pub fn init(port: Arc<dyn MaintenancePort>, cx: &mut App) {
-    let model = cx.new(|_| MaintenanceModel::new(port));
+/// Builds the model over the two stores (start step 13).
+pub fn init(frecency: Arc<FrecencyStore>, metadata: Arc<WebsiteMetadataService>, cx: &mut App) {
+    let model = cx.new(|_| MaintenanceModel::new(frecency, metadata));
     install(model, cx);
 }
 

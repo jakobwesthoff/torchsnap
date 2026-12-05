@@ -27,7 +27,6 @@ use crate::models::launcher_session::LauncherSession;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
-use crate::test_support::welcome::FakeWelcome;
 
 fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
@@ -71,7 +70,7 @@ fn install_fixture(variant: Variant, cx: &mut App) {
         Variant::Plain | Variant::LoginRefused => Vec::new(),
     };
     crate::shortcuts::init(FakeShortcuts::new(problems), cx);
-    crate::welcome::init(FakeWelcome::new() as Arc<_>, cx);
+    crate::welcome::init(Arc::default(), cx);
     cx.set_global(crate::models::login_item::PoolOverride::test_executor());
 }
 

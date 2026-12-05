@@ -32,7 +32,7 @@ use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, Setti
 use torchsnap_core::{gadget_loader, gadget_source, runtime};
 use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::{Platform, ResourceName, Resources};
-use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
+use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
@@ -41,21 +41,17 @@ use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
-use super::maintenance::CoreMaintenance;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
 use super::system::{PasteboardMarks, PlatformAppLookup, PlatformScripts};
-use super::welcome::CoreWelcome;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
-use crate::ports::maintenance::MaintenancePort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use crate::ports::welcome::WelcomePort;
 use torchsnap_core::platform::scripts::ScriptRunner;
 
 /// The bundle identifier whose directories the Tauri build uses.
@@ -94,9 +90,10 @@ pub struct StartedCore {
     pub gadgets: Arc<dyn GadgetsPort>,
     pub console: Arc<dyn ConsolePort>,
     pub shortcuts: Arc<dyn ShortcutsPort>,
-    pub welcome: Arc<dyn WelcomePort>,
+    pub welcome: Arc<WelcomeState>,
     pub install: Arc<dyn InstallPort>,
-    pub maintenance: Arc<dyn MaintenancePort>,
+    pub frecency: Arc<FrecencyStore>,
+    pub website_metadata: Arc<WebsiteMetadataService>,
     pub shutdown: Shutdown,
 }
 
@@ -344,13 +341,11 @@ pub fn start(
     // Each gadget slot takes the console handle when the gadget is
     // registered, so the handle has to be in before the first one.
     host.set_console(collector.log());
-    let maintenance: Arc<dyn MaintenancePort> = Arc::new(CoreMaintenance::new(
-        Arc::clone(&frecency),
-        Arc::clone(&metadata_service),
-    ));
     // The launcher judges which icons the host made against this very
     // cache, the one the gadgets write into.
     let icon_cache = Arc::new(IconCache::new(cache_dir.join("icons")).with_app_lookup(app_lookup));
+    let maintenance_frecency = Arc::clone(&frecency);
+    let maintenance_metadata = Arc::clone(&metadata_service);
     let context = ProvisioningContext {
         services: Arc::clone(&services),
         store: Arc::clone(&settings),
@@ -443,9 +438,10 @@ pub fn start(
         gadgets,
         console,
         shortcuts,
-        welcome: Arc::new(CoreWelcome::default()),
+        welcome: Arc::default(),
         install,
-        maintenance,
+        frecency: maintenance_frecency,
+        website_metadata: maintenance_metadata,
         shutdown: Box::new(move || shutdown.run()),
     })
 }

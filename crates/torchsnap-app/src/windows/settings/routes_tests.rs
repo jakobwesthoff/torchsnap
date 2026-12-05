@@ -67,7 +67,7 @@ fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
             launcher_session,
         });
         cx.set_global(state);
-        crate::test_support::maintenance::install_fake(cx);
+        crate::test_support::maintenance::install_stores(cx);
         super::super::init(cx);
     });
     (store, fake)

@@ -74,7 +74,8 @@ the test.
 Inside `torchsnap-app`, a window module under `windows/` imports no
 other window, no adapter and nothing of the bridge; `shared/` imports
 no window. Only `adapters/` names core handle types such as
-`GadgetHost` or the settings store. Only the window registry calls
+`GadgetHost` or the settings store, except in a model over a core handle
+that needs no fake, which carries an `#[expect]` with its reason. Only the window registry calls
 GPUI's `remove_window`.
 
 `crates/torchsnap-app/tests/architecture/` checks the dependency table
