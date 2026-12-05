@@ -141,11 +141,6 @@ fn an_empty_query_shows_the_hint_in_the_card_and_is_no_stop() {
 }
 
 #[test]
-fn the_manifest_asks_for_no_inline_view() {
-    assert!(!include_str!("../manifest.toml").contains("inline-view"));
-}
-
-#[test]
 fn the_fetch_slot_loads_example_com_and_shows_what_came_back() {
     let gadget = started();
     let mut echo = testing::open::<EchoView>(&gadget, OpenRequest::new("hi")).expect("opens");
@@ -219,15 +214,6 @@ fn the_status_line_stands_in_the_views_side_padding() {
     assert_eq!(padded.layout.padding.left, ui::Space::Points(16.0));
     assert_eq!(padded.layout.padding.right, ui::Space::Points(16.0));
     assert!(holds(echo.tree(), &status("Loading")));
-}
-
-#[test]
-fn the_manifest_grants_the_one_origin_the_fetch_needs() {
-    let manifest = include_str!("../manifest.toml");
-    assert!(
-        manifest.contains("origins = [\"https://example.com\"]"),
-        "{manifest}"
-    );
 }
 
 #[test]

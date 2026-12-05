@@ -42,4 +42,3 @@ Found by Opus in the review of 2026-11-29 (tests).
 
 - Verdict: do with workspace lints. Effort: small to medium.
 - Holds. Details from the check: the root `Cargo.toml` already has `[workspace.lints.clippy]`; app, ui, platform and markdown have their own `[lints.clippy]` tables to merge; the gadget workspace needs its own table for gadget-sql and gadget-manifest. The walker only scans `src/`, so its build-script reason never applied.
-- Supersedes the print-ban remark in 01M8MJTA2S.

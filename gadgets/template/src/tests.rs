@@ -219,12 +219,6 @@ fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<
 }
 
 #[test]
-fn the_manifest_asks_for_no_permission_the_pattern_does_not_need() {
-    let manifest = include_str!("../manifest.toml");
-    assert!(!manifest.contains("website-metadata"), "{manifest}");
-}
-
-#[test]
 fn a_search_behind_the_prefix_starts_one_timer_and_shows_the_settled_row_after_it() {
     let mut gadget = started();
 

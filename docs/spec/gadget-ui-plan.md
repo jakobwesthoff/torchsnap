@@ -21,7 +21,8 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 ### 1.1 Count and measure
 
-Done; the counting script came in `38574ddf8`.
+Done. The counting script came in `38574ddf8` and went away after phase 4,
+whose step 4 holds the numbers it reported.
 
 - Count the code with one method: non-blank lines, without `*_tests.rs`,
   `tests.rs`, `test_support.rs` and `tests/` directories, comments
@@ -33,8 +34,8 @@ Done; the counting script came in `38574ddf8`.
   the `torchsnap-ui` parts the primitives and shared components replace
   (`controls/badge.rs`, `overlay/modal.rs`, `loading/`,
   `scroll/scroll_view.rs`, `text/code_view.rs`). `8640c595` deleted
-  `gadget_view/` and `view_stops.rs`; the default places of
-  `tools/count-gadget-ui-code`, which phase 4 runs, add
+  `gadget_view/` and `view_stops.rs`; the places counted in
+  step 4 of phase 4 add
   `gadgets/ui-kit/src` and the launcher's `view_owner.rs`,
   `view_keyboard.rs` and `view_excerpts.rs`.
 - Measure a long text, 128 000 characters in several thousand lines, in
@@ -183,7 +184,7 @@ Done in `8640c595`.
    entries in `accepted-breaks.toml` (ADR 26), which holds none.
 3. The docs: `docs/Gadget-Architecture/`, `docs/api/gadget-development.md`
    and the gadget pages of `../torchsnap-docs`. Done on 2026-11-29.
-4. Count the code again with the script of step 1.1 and report the
+4. Count the code again by the method of step 1.1 and report the
    difference per place. Done on 2026-11-29 at `9aa61435`: 18 193 lines
    (14 215 without comments) against 19 417 (15 977); the table per place
    follows.

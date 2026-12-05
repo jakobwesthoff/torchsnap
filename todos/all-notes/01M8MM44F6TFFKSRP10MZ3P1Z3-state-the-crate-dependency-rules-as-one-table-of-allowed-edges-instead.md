@@ -46,7 +46,7 @@ Small to medium, in one test file and two documents. The check to make: run the 
 
 - Verdict: do. Effort: small to medium.
 - Holds partly on counts (276 single-string lines, 21 tests; 15 core-family rules share `CORE_FAMILY_BANS`). The table is also the crate picture Jakob asked for.
-- Order after the crate-count investigation and 01M8MJN4F1, since both may change the crate set; drop the `tauri*` bans in the same step (also asked by 01M8MJTA2S).
+- Order after the crate-count investigation and 01M8MJN4F1, since both may change the crate set. The `tauri*` bans are already gone.
 
 ## Relations
 

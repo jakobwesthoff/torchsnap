@@ -26,7 +26,7 @@ test-tools-all:
     PYTHONDONTWRITEBYTECODE=1 uv run --quiet --with skia-pathops --with fonttools python -m unittest discover -s tools/tests -p 'test_*.py'
 
 # The unit and integration tests of the crates run in `test-workspace`
-# (`rewrite.just`). The tests of `torchsnap-gadget-runtime`, under its
+# (`workspace.just`). The tests of `torchsnap-gadget-runtime`, under its
 # `src/` and `tests/`, load the committed `.wasm` fixtures from
 # `crates/torchsnap-gadget-runtime/tests/fixtures/`, so run `just
 # build-test-fixtures` first if you've edited any fixture source.

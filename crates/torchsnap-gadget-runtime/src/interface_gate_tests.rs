@@ -494,26 +494,6 @@ fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
     );
 }
 
-// ----- the interfaces the API no longer has --------------
-
-/// The interfaces of the gadget package that the API no longer has.
-/// Their cases reach a gadget through `gadget-events`, except `search`,
-/// which is `query` from 0.11.
-const REMOVED_INTERFACES: [&str; 6] = [
-    "types",
-    "setting-events",
-    "shortcuts",
-    "messaging",
-    "tasks",
-    "search",
-];
-
-#[test]
-fn the_gate_refuses_an_import_of_the_removed_types_interface() {
-    let name = versioned("torchsnap:gadget/types@TRACK.0");
-    assert_eq!(classify(&name), Import::Unknown(name.clone()));
-}
-
 /// The convention that makes an extension skippable is told where an
 /// author meets an extension: its record.
 #[test]
@@ -529,92 +509,6 @@ fn the_extension_record_documents_the_optional_flag() {
     let doc = doc.replace("///", " ");
     let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(doc.contains("optional: flag(true)"), "{doc}");
-}
-
-#[test]
-fn no_wit_file_declares_a_removed_interface() {
-    let mut resolve = wit_parser::Resolve::default();
-    let wit_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../gadgets/gadget-sdk/wit");
-    let (package, _) = resolve.push_dir(wit_dir).expect("the WIT files parse");
-    let interfaces = &resolve.packages[package].interfaces;
-    for removed in REMOVED_INTERFACES {
-        assert!(!interfaces.contains_key(removed), "{removed} is declared");
-    }
-    let query = interfaces.get("query").expect("the query interface exists");
-    assert!(
-        !resolve.interfaces[*query].functions.contains_key("execute"),
-        "query declares execute"
-    );
-}
-
-/// The `.rs` files below `dir`, build output left out.
-fn rust_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(dir).expect("the directory reads") {
-        let path = entry.expect("the entry reads").path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|name| name != "target") {
-                rust_sources(&path, found);
-            }
-        } else if path.extension().is_some_and(|ext| ext == "rs") {
-            found.push(path);
-        }
-    }
-}
-
-#[test]
-fn no_gadget_or_fixture_source_names_a_removed_interface() {
-    // The generated module paths and guest traits of the removed
-    // interfaces, the SDK module that served `messaging`, and the
-    // names `search` and the `_async` calls had before 0.11.
-    const NAMES: [&str; 31] = [
-        "gadget::types",
-        "gadget::setting_events",
-        "gadget::shortcuts",
-        "gadget::messaging",
-        "gadget::tasks",
-        "SettingEventsGuest",
-        "ShortcutsGuest",
-        "MessagingGuest",
-        "TasksGuest",
-        "sdk::messaging",
-        "mod messaging",
-        "gadget::search",
-        "SearchGuest",
-        "wit_search",
-        "refresh_search",
-        "RefreshSearch",
-        "fetch_async",
-        "run_async",
-        "invoke_async",
-        "lookup_async",
-        "Cmd::close()",
-        "http_types",
-        "command_types",
-        "start_http",
-        "start_command",
-        "start_metadata",
-        "take_http",
-        "take_command",
-        "take_metadata",
-        "filesystem::read_file",
-        "filesystem::file_exists",
-    ];
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = Vec::new();
-    rust_sources(&root.join("../../gadgets"), &mut sources);
-    rust_sources(&root.join("tests/fixtures"), &mut sources);
-    assert!(sources.len() > 50, "only {} sources found", sources.len());
-
-    let mut named = Vec::new();
-    for path in &sources {
-        let text = std::fs::read_to_string(path).expect("the source reads");
-        for name in NAMES {
-            if text.contains(name) {
-                named.push(format!("{}: {name}", path.display()));
-            }
-        }
-    }
-    assert!(named.is_empty(), "{named:#?}");
 }
 
 /// Every import of the world, read from the WIT files: closes the
@@ -772,52 +666,6 @@ fn http_and_command_are_gated() {
     for interface in ["http", "command"] {
         let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
         assert_eq!(classify(&import), Import::Gated(interface.to_owned()));
-    }
-}
-
-/// The type-only interfaces that held the records of the requests are
-/// gone: their records are in `http` and `command`.
-#[test]
-fn the_type_only_interfaces_of_the_requests_are_unknown_to_the_gate() {
-    for interface in ["http-types", "command-types"] {
-        let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
-        assert_eq!(classify(&import), Import::Unknown(import.clone()));
-    }
-}
-
-#[test]
-fn the_wit_declares_none_of_the_removed_request_calls_and_no_lookup_mode() {
-    let wit = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gadgets/gadget-sdk/wit/deps/host/host.wit"),
-    )
-    .expect("the host WIT exists");
-    for removed in [
-        "lookup-mode",
-        "start-http:",
-        "start-command:",
-        "start-metadata:",
-        "take-http:",
-        "take-command:",
-        "take-metadata:",
-        "interface http-types",
-        "interface command-types",
-    ] {
-        assert!(!wit.contains(removed), "host.wit still has `{removed}`");
-    }
-    let world = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"),
-    )
-    .expect("the gadget WIT exists");
-    for removed in [
-        "torchsnap:host/http-types@",
-        "torchsnap:host/command-types@",
-    ] {
-        assert!(
-            !world.contains(removed),
-            "the world still imports `{removed}`"
-        );
     }
 }
 

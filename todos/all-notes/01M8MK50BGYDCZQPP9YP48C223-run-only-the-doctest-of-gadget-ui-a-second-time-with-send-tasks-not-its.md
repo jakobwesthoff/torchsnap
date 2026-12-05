@@ -30,7 +30,7 @@ What would be lost: a unit test that compiles only without `Send` would no longe
 
 ## Effort and risk
 
-Small: one recipe line and its comment. `tools/tests/` may hold a test that mirrors the recipe text (see todo `01M8MJVCWRFEPEMEW0D6A00WVQ`); check with `rg send-tasks tools/tests`.
+Small: one recipe line and its comment. Check `rg send-tasks tools/tests` for a test that runs the recipe.
 
 ## To assess
 

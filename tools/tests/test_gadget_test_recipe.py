@@ -66,11 +66,6 @@ class TestGadgetRecipeTest(unittest.TestCase):
         self.assertIn("no crate at gadgets/nope/", process.stderr)
         self.assertIsNone(calls)
 
-    def test_just_lists_the_recipe(self):
-        summary = subprocess.run(["just", "--summary"], cwd=REPO, capture_output=True, text=True,
-                                 check=True).stdout.split()
-        self.assertIn("test-gadget", summary)
-
 
 if __name__ == "__main__":
     unittest.main()

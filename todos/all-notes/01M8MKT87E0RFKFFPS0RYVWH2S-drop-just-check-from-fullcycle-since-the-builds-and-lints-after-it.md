@@ -31,7 +31,7 @@ What would be lost: a WIT error shows in the first `cargo` step that parses the 
 
 ## Effort and risk
 
-Small: two recipe lines and the `fullcycle` line. `tools/tests/test_cutover_recipes.py` pins the five lines of `fullcycle` (`test_fullcycle_ends_in_the_bundle_smoke_test`; todo `01M8MJVCWRFEPEMEW0D6A00WVQ` proposes dropping that kind of test). `docs/development.md` and the README may name `just check`.
+Small: two recipe lines and the `fullcycle` line. `JustfileResolvesTest` in `tools/tests/test_cutover_recipes.py` checks that `just --dry-run fullcycle` resolves. `docs/development.md` and the README may name `just check`.
 
 ## To assess
 

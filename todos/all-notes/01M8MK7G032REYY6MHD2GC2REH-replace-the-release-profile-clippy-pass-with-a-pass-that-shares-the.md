@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, perfor
 
 ## Finding
 
-- `just/rewrite.just`, `lint-workspace-release`: `cargo clippy --workspace --release -- -D warnings`, part of `lint-workspace` and so of `fullcycle`.
+- `just/workspace.just`, `lint-workspace-release`: `cargo clippy --workspace --release -- -D warnings`, part of `lint-workspace` and so of `fullcycle`.
 - `docs/development.md` ("Lints") gives its two purposes: code and imports under `#[cfg(debug_assertions)]` or its negation ("Three places in the workspace have such code": `torchsnap-gadget-source/src/discovery.rs`, `torchsnap-platform/src/macos/resources.rs` and its tests), and linting the libraries without the test features that `--all-targets` turns on. It names the price: "It checks the whole dependency graph in the release profile, the first time on a machine cold (153 s on that Linux machine)", and allows gates to skip it when no changed file names `debug_assertions`.
 - The sites today (`rg debug_assertions crates gadgets`):
   - `crates/torchsnap-platform/src/macos/resources.rs` lines 19 and 26: two definitions of `checkout_root()`, the release one returns `None`.

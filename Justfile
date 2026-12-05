@@ -15,7 +15,7 @@ import 'just/bangs.just'
 import 'just/doctor.just'
 import 'just/maintenance.just'
 import 'just/tools.just'
-import 'just/rewrite.just'
+import 'just/workspace.just'
 
 import 'just/bundle.just'
 import 'just/sign.just'

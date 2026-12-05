@@ -258,7 +258,7 @@ class OpenTest(WithLockCase):
 
 class RecipeTest(unittest.TestCase):
     def body(self):
-        source = (REPO / "just/rewrite.just").read_text()
+        source = (REPO / "just/workspace.just").read_text()
         return source[source.index("\ntest-control:"):]
 
     def test_test_control_runs_the_tests_under_the_lock_tool(self):
@@ -271,7 +271,7 @@ class RecipeTest(unittest.TestCase):
         self.assertNotIn("/tmp/", self.body().split("\n\n")[0])
 
     def test_test_control_is_a_macos_recipe(self):
-        source = (REPO / "just/rewrite.just").read_text()
+        source = (REPO / "just/workspace.just").read_text()
         self.assertRegex(source, r"\[macos\]\ntest-control:")
 
     def test_test_control_no_longer_decides_by_itself_that_an_owner_is_dead(self):

@@ -28,32 +28,6 @@ class GadgetRecipesTest(unittest.TestCase):
         if shutil.which("just") is None:
             self.skipTest("just is not installed")
 
-    def test_build_gadget_runs_the_author_tool_on_the_gadget_directory(self):
-        result = just("--dry-run", "build-gadget", "calculator")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('-p torchsnap-gadget-tool --bin cargo-torchsnap -- build "gadgets/calculator"',
-                      result.stderr)
-
-    def test_package_gadget_packs_without_building(self):
-        result = just("--dry-run", "package-gadget", "calculator")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('-p torchsnap-gadget-tool --bin cargo-torchsnap -- pack "gadgets/calculator"',
-                      result.stderr)
-        self.assertNotIn("build", result.stderr.split("cargo-torchsnap", 1)[1].split("\n", 1)[0])
-
-    def test_the_bangs_data_is_fetched_before_its_gadget_builds(self):
-        result = just("--dry-run", "build-gadget", "bangs")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertLess(result.stderr.index("just ensure-bang-data"), result.stderr.index("cargo-torchsnap"))
-
-    def test_no_recipe_uses_zip_or_the_retired_stamp_tool(self):
-        for recipe in sorted((REPO / "just").glob("*.just")):
-            text = recipe.read_text()
-            with self.subTest(recipe=recipe.name):
-                self.assertNotIn("zip -r", text)
-                self.assertNotIn("stamp-gadget-api", text)
-        self.assertFalse((REPO / "tools/stamp-gadget-api").exists())
-
     # The members the old recipe's `zip -r . -x 'target/*' 'Cargo.toml'
     # 'Cargo.lock' 'src/*' '.gitignore' '.git/*' '*.torchsnap'` made for
     # this tree, recorded with the real `zip`.

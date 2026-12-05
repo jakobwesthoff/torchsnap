@@ -438,22 +438,6 @@ fn open_in_calculator_opens_the_view_on_the_expression() {
     );
 }
 
-#[test]
-fn the_manifest_asks_for_the_inline_view() {
-    let manifest = include_str!("../manifest.toml");
-    let permissions = manifest
-        .split("[permissions]")
-        .nth(1)
-        .and_then(|rest| rest.split("\n[").next())
-        .expect("the manifest has a permissions table");
-    assert!(
-        permissions
-            .lines()
-            .any(|line| line.trim() == "inline-view = true"),
-        "{permissions}"
-    );
-}
-
 // ----- copying and the history ---------------------------
 
 #[test]

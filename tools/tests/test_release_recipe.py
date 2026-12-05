@@ -1149,17 +1149,6 @@ def recipe_body(name):
 
 
 class RecipeTextTest(unittest.TestCase):
-    def test_only_the_plain_recipe_names_exist(self):
-        text = RELEASE_JUST.read_text()
-        for name in (BUILD, PUBLISH, CHECK_VERSION):
-            self.assertRegex(text, rf"(?m)^{re.escape(name)} version:")
-        self.assertNotRegex(text, r"(?m)^release-[a-z-]*-gpui\b")
-        self.assertNotIn("RELEASE_DIST_GPUI", text)
-
-    def test_the_real_archive_recipe_exists_without_arguments(self):
-        self.assertRegex(RELEASE_JUST.read_text(), rf"(?m)^{re.escape(REAL_RECIPE)}:")
-        self.assertRegex(recipe_body(BUILD), rf"(?m)^just --set .*\\\n\s+{re.escape(REAL_RECIPE)}$")
-
     def test_the_pinned_archive_url_is_the_one_of_the_0_16_0_feed(self):
         feed = json.loads(REAL_ARCHIVE_FEED.read_text())
         self.assertEqual(feed["platforms"]["darwin-aarch64"]["url"], REAL_ARCHIVE_URL)
@@ -1174,40 +1163,12 @@ class RecipeTextTest(unittest.TestCase):
             found += re.findall(rf"#\[ignore[^\n]*\]\n\s*fn ({filter_name}\w*)\(", text)
         self.assertEqual(len(found), 2, found)
 
-    def test_the_cargo_output_goes_to_a_file_not_through_a_pipe(self):
-        # kache's engine daemon inherits a pipe and keeps it open.
-        body = recipe_body(REAL_RECIPE)
-        self.assertRegex(body, r"cargo test [^\n]*>\"\$log\" 2>&1")
-        self.assertNotRegex(body, r"cargo test [^\n]*\|")
-
-    def test_no_recipe_reads_the_removed_tauri_files(self):
-        # The password variable keeps its name: the release.env of the
-        # maintainer defines it.
-        text = RELEASE_JUST.read_text().replace("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "")
-        for forbidden in (
-            "src-tauri", "package.json", "tauri.conf", "tauri", "bun ", "just install", "just build ",
-            "bundle/dmg", "TAURI_SIGNING_PRIVATE_KEY=",
-        ):
-            self.assertNotIn(forbidden, text.lower() if forbidden.islower() else text, forbidden)
-
     def test_no_recipe_names_a_path_that_does_not_exist_in_the_tree(self):
         text = RELEASE_JUST.read_text()
         for path in sorted(set(re.findall(r"\b((?:tools|packaging|crates)/[A-Za-z0-9_./-]+)", text))):
             path = path.rstrip(".,")
             with self.subTest(path=path):
                 self.assertTrue((REPO / path).exists(), f"just/release.just names {path}, which does not exist")
-
-    def test_the_build_goes_through_just_bundle_so_the_path_check_always_runs(self):
-        body = recipe_body(BUILD)
-        self.assertRegex(body, r"(?m)^just bundle$")
-        self.assertNotIn("cargo build --release -p torchsnap-app", body)
-
-    def test_the_dmg_is_mounted_read_only_without_a_finder_volume(self):
-        body = recipe_body(BUILD)
-        self.assertIn("hdiutil attach -readonly -nobrowse", body)
-
-    def test_the_build_runs_the_archive_check_of_the_binary(self):
-        self.assertIn("--verify-update", recipe_body(BUILD))
 
     def test_the_credential_file_is_never_read_out_loud(self):
         for name in (BUILD, PUBLISH):
@@ -1225,17 +1186,6 @@ class RecipeTextTest(unittest.TestCase):
                     [shellcheck, "-s", "bash", "-"], input=recipe_body(name), capture_output=True, text=True
                 )
                 self.assertEqual(result.returncode, 0, result.stdout)
-
-    @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
-    def test_just_parses_the_file_with_the_new_recipes(self):
-        if not shutil.which("just"):
-            self.skipTest("needs just")
-        result = subprocess.run(
-            ["just", "--justfile", str(REPO / "Justfile"), "--summary"], cwd=REPO, capture_output=True, text=True
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        for name in (BUILD, PUBLISH, CHECK_VERSION, REAL_RECIPE):
-            self.assertIn(name, result.stdout.split())
 
 
 if __name__ == "__main__":

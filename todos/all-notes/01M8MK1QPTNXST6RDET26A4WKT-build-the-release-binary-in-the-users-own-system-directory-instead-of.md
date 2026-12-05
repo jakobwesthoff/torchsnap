@@ -16,7 +16,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, security
 - `tools/private-dir` (160 lines) creates the directory with mode 0700 or accepts an existing one only when it is a real directory owned by the user without group or other write bits, and checks "every ancestor as well, walking from `/`" for owner, write bits and the sticky bit, once over the given path and once over the resolved one. `tools/tests/test_private_dir.py` has 229 lines.
 - `just/maintenance.just:20` repeats the path formula to remove the directory.
 - The recipe comment notes a second cost of the location: "`/private/tmp` is emptied by the system from time to time, and the next release build then compiles everything again."
-- The repository already uses the per-user alternative elsewhere: `just/rewrite.just:218` puts a lock file into `$(getconf DARWIN_USER_TEMP_DIR)`, and `tools/test-instance-socket` reads the same value.
+- The repository already uses the per-user alternative elsewhere: `just/workspace.just:218` puts a lock file into `$(getconf DARWIN_USER_TEMP_DIR)`, and `tools/test-instance-socket` reads the same value.
 
 ## Why it is worth less than it costs
 

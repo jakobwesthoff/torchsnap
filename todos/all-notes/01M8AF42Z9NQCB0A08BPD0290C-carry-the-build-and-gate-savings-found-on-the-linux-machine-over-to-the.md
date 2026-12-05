@@ -11,7 +11,7 @@ Since 2026-11-25 the rewrite is worked on from a Linux machine (Fedora, 4 cores,
 
 ## In the repository: check on the Mac
 
-- One clippy pass over the workspace and the visual tests (`lint-workspace-clippy`, `check-workspace` in `just/rewrite.just`, `docs/development.md` "Lints"). On Linux the separate `--package` pass took 60 s. Check on the Mac that `just lint-workspace` stays green and measure it against the earlier 28 s warm.
+- One clippy pass over the workspace and the visual tests (`lint-workspace-clippy`, `check-workspace` in `just/workspace.just`, `docs/development.md` "Lints"). On Linux the separate `--package` pass took 60 s. Check on the Mac that `just lint-workspace` stays green and measure it against the earlier 28 s warm.
 - The release lint may be left out by a gate that picks steps by the diff, when no changed file names `debug_assertions`, if it runs once per round (`docs/development.md` "Lints"; Jakob, 2026-11-25). On Linux it costs 153 s cold.
 
 - The slowest tests were made cheaper in two rounds on 2026-11-26 (commits e97b88ad to 92aab32e and ea6d1c4e to 85876b3d on `gpui-rewrite`). On Linux the suite's summed test time fell from 257 s to 152 s and nextest's wall time from 67 s to about 40 s. Several bounds were tuned for both machines from Linux numbers only: the 80-term loop-free statements (`GIVEN_UP_TERMS` in `guest_sql/tests.rs`, about 800 ms on an M4 Pro by an earlier measurement), the 120-term statement in `a_statement_past_its_call_s_limit_ends_the_call_near_the_limit`, `LONG_TICK` in `epoch_tests.rs`, and the paused-clock drain tests in `command_tests.rs`. Run the suite on the Mac and look for those tests among the failures and the slowest.

@@ -13,7 +13,7 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-1, a
 ## Scope
 
 - `crates/torchsnap-app/tests/control.rs`: 15 tests (counted again 2026-11-20) with `#[ignore = "starts the app; run through just test-control"]` (single instance, show/hide, windows, status items). `tests/single_instance_processes.rs` is not ignored and runs normally.
-- `just test-control` (`just/rewrite.just`, around line 98) is called by no recipe and no CI step.
+- `just test-control` (`just/workspace.just`, around line 98) is called by no recipe and no CI step.
 - `.github/workflows/ci.yml` runs `just fullcycle`, which runs `cargo test --workspace` and skips ignored tests.
 - GitHub's macOS runners have a logged-in desktop session. Whether these tests (windows, global shortcuts) run there is unverified until the first run.
 

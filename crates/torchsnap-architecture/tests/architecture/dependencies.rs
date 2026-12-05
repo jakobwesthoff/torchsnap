@@ -111,7 +111,6 @@ struct CrateRule {
 /// toolkit and none of the crates that sit above core (ADR 33).
 const CORE_FAMILY_BANS: &[&str] = &[
     "gpui*",
-    "tauri*",
     "torchsnap-platform",
     "torchsnap-ui",
     "torchsnap-app",
@@ -133,13 +132,7 @@ const CRATE_RULES: &[CrateRule] = &[
     },
     CrateRule {
         name: "torchsnap-platform",
-        transitive_bans: &[
-            "gpui*",
-            "tauri*",
-            "torchsnap-core",
-            "torchsnap-ui",
-            "torchsnap-app",
-        ],
+        transitive_bans: &["gpui*", "torchsnap-core", "torchsnap-ui", "torchsnap-app"],
         direct_bans: &[],
     },
     // The other `torchsnap-*` crates by name, because the ui crate may use
@@ -148,7 +141,6 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-ui",
         transitive_bans: &[
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -180,7 +172,7 @@ const CRATE_RULES: &[CrateRule] = &[
     },
     CrateRule {
         name: "torchsnap-app",
-        transitive_bans: &["tauri*"],
+        transitive_bans: &[],
         direct_bans: &["objc2*"],
     },
     // The model crate is shared by the host and every gadget, which build
@@ -191,7 +183,6 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-gadget-ui",
         transitive_bans: &[
             "gpui*",
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -227,7 +218,7 @@ const CRATE_RULES: &[CrateRule] = &[
     // depends on no other `torchsnap-*` crate and on no GPUI crate.
     CrateRule {
         name: "torchsnap-ui-kit",
-        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        transitive_bans: &["gpui*", "torchsnap-*"],
         direct_bans: &[],
     },
     // The host's side of gadget UI reads what the model crate writes and
@@ -239,7 +230,6 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-gadget-ui-host",
         transitive_bans: &[
             "gpui*",
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -277,7 +267,6 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-gadget-sql",
         transitive_bans: &[
             "gpui*",
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -311,7 +300,7 @@ const CRATE_RULES: &[CrateRule] = &[
     // as well, so it depends on no other `torchsnap-*` crate.
     CrateRule {
         name: "torchsnap-gadget-manifest",
-        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        transitive_bans: &["gpui*", "torchsnap-*"],
         direct_bans: &[],
     },
     // The author tool checks a gadget's manifest with the host's own rules
@@ -322,7 +311,6 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-gadget-tool",
         transitive_bans: &[
             "gpui*",
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -361,7 +349,6 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-markdown",
         transitive_bans: &[
             "gpui*",
-            "tauri*",
             "torchsnap-test-support",
             "torchsnap-architecture",
             "torchsnap-updates",
@@ -398,21 +385,21 @@ const CRATE_RULES: &[CrateRule] = &[
     // `torchsnap-*` crate and on no GPUI crate.
     CrateRule {
         name: "torchsnap-link",
-        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        transitive_bans: &["gpui*", "torchsnap-*"],
         direct_bans: &[],
     },
     // The helpers of the tests depend on no other `torchsnap-*` crate, so
     // any crate can take them as a dev-dependency.
     CrateRule {
         name: "torchsnap-test-support",
-        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        transitive_bans: &["gpui*", "torchsnap-*"],
         direct_bans: &[],
     },
     // The architecture rules read the workspace as files and as `cargo
     // metadata` output, so they need no other crate of it.
     CrateRule {
         name: "torchsnap-architecture",
-        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        transitive_bans: &["gpui*", "torchsnap-*"],
         direct_bans: &[],
     },
     CrateRule {

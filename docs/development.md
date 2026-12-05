@@ -84,18 +84,18 @@ dependencies count, not dev-dependencies and build-dependencies.
 
 | Crate | Must not depend on, even transitively | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| `torchsnap-core` and every crate split out of it | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
-| `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-link` | |
-| `torchsnap-link` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
-| `torchsnap-app` | `tauri*` | `objc2*` |
-| `torchsnap-ui-kit` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
+| `torchsnap-core` and every crate split out of it | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
+| `torchsnap-platform` | `gpui*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-markdown` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` | |
+| `torchsnap-link` | `gpui*`, every `torchsnap-*` crate | |
+| `torchsnap-ui` | `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
+| `torchsnap-app` | | `objc2*` |
+| `torchsnap-ui-kit` | `gpui*`, every `torchsnap-*` crate | |
+| `torchsnap-gadget-ui` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-ui-host` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-sql` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-manifest` | `gpui*`, every `torchsnap-*` crate | |
+| `torchsnap-gadget-tool` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
 
 So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through
@@ -167,7 +167,6 @@ Other rules the test checks:
   handlers.
 - No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
   contains `orderOut`.
-- No type named `SelectableText` exists.
 - Every `.rs` file of the five crates starts with the MPL header, after
   a shebang line if there is one.
 - No file under `src/` of the five crates prints with `println!`,

@@ -14,7 +14,7 @@ The roughly two dozen tests that load the gadgets as built pass with a note on s
 
 - `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs`: `builds_required()` (line 131) reads the variable, `skip_unbuilt(id, required)` (137) asserts or prints "skipping", and the tests `a_gadget_without_a_build_fails_when_builds_are_required` and `a_gadget_without_a_build_skips_when_builds_are_not_required` (150 to 158) test that helper. The gadget tests of the file go through it.
 - `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`, `every_built_workspace_gadget_loads_on_the_hosts_track` (line 903): reads the variable again and `continue`s over a gadget without a build.
-- `just/rewrite.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`; the lead's gate script exports it.
+- `just/workspace.just` sets the variable on both lines of `test-workspace`, `just/quality.just` on `coverage-crates`; the lead's gate script exports it.
 - `tools/tests/test_cutover_recipes.py`, `GadgetBuildGateTest` (about 60 lines): a stub cargo records the variable to prove the recipes set it.
 - `docs/development.md`: a row of the environment table and the section "Gadget builds in the tests".
 

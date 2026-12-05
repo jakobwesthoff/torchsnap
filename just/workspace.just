@@ -2,12 +2,11 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Quality gates of the root Cargo workspace: the host crates split out of
-# `torchsnap-core`, `torchsnap-core` itself, `torchsnap-platform`,
-# `torchsnap-markdown`, `torchsnap-ui` and `torchsnap-app`, the GPUI build
-# of Torchsnap (ADR 0033). `quality.just`
-# hangs each recipe into its aggregate, so `just fullcycle` runs them
-# next to the gadget gates.
+# Quality gates and tests of the root Cargo workspace: `torchsnap-core`,
+# the host crates split out of it, `torchsnap-platform`,
+# `torchsnap-markdown`, `torchsnap-ui` and `torchsnap-app` (ADR 0033).
+# `quality.just` hangs each recipe into its aggregate, so `just fullcycle`
+# runs them next to the gadget gates.
 
 # The interface gate of `torchsnap-gadget-runtime` and its
 # `tests/bundled_gadget_wasm.rs` load
