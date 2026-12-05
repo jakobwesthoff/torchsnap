@@ -330,7 +330,10 @@ impl UpdateBackend for FeedBackend {
 
         // The swap.
         progress(Progress::Installing);
-        let error = match self.swap.install(&staged, &bundle, self.signature_policy) {
+        let error = match self
+            .swap
+            .install(&staged, &bundle, &version, self.signature_policy)
+        {
             Ok(()) => return Ok(()),
             Err(error) => error,
         };

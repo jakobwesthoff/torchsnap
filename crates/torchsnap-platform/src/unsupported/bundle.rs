@@ -28,6 +28,7 @@ impl BundleInstaller for Unsupported {
         &self,
         _staged: &Path,
         _bundle: &Path,
+        _version: &str,
         _policy: SignaturePolicy,
     ) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
