@@ -137,7 +137,7 @@ pub trait Gadget: ErasedSearch {
         &self,
         _method: &str,
         _payload: serde_json::Value,
-        _channel: tauri::ipc::Channel<serde_json::Value>,
+        _sink: std::sync::Arc<dyn crate::sinks::MessageSink>,
     ) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("gadget does not handle custom messages")
     }

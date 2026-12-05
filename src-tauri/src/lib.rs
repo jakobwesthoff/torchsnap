@@ -20,6 +20,7 @@ mod platform;
 mod runtime;
 mod settings;
 mod shortcuts;
+mod sinks;
 mod storage;
 mod unicode;
 mod updates;

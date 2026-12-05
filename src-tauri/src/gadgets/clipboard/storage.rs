@@ -28,11 +28,11 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
-use tauri::ipc::Channel;
 
+use crate::sinks::MessageSink;
 use crate::storage::{FileStorage, SqlStorage, SqlTransaction, SqlValue, StorageKey};
 
 use super::formats::CapturedFormat;
@@ -54,7 +54,7 @@ use super::search::build_fts_query;
 /// re-executed and filtered results are pushed through the
 /// channel.
 pub struct ActiveQuery {
-    pub channel: Channel<serde_json::Value>,
+    pub channel: Arc<dyn MessageSink>,
     pub query: Option<String>,
 }
 

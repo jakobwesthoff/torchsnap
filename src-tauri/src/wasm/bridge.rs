@@ -669,7 +669,7 @@ impl Gadget for WasmGadgetBridge {
         &self,
         method: &str,
         payload: serde_json::Value,
-        _channel: tauri::ipc::Channel<serde_json::Value>,
+        _sink: Arc<dyn crate::sinks::MessageSink>,
     ) -> anyhow::Result<serde_json::Value> {
         let Some(instance) = self.current_instance() else {
             self.log_dispatched_while_disabled(&format!("handle_message({method})"));

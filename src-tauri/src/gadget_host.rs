@@ -54,6 +54,7 @@ use crate::shortcuts::{
     LAUNCHER_SETTINGS_KEY, SHORTCUT_PROBLEMS_CHANGED, ShortcutPlan, ShortcutProblem,
     ShortcutProblems, ShortcutRequest, plan_shortcuts,
 };
+use crate::sinks::{MessageSink, ResultSink};
 use crate::unicode::Utf16Positions;
 use crate::wasm::source::GadgetSourceKind;
 
@@ -827,7 +828,7 @@ impl GadgetHost {
     /// are dispatched concurrently on the blocking thread pool and
     /// their results stream to the frontend as each gadget
     /// completes.
-    pub async fn search(&self, query: &str, on_results: &tauri::ipc::Channel<SearchMessage>) {
+    pub async fn search(&self, query: &str, on_results: &dyn ResultSink) {
         // Entries of an older, still-running search arrive tagged
         // with its generation and are dropped by the store.
         let generation = self.entry_store.begin_search();
@@ -1174,11 +1175,11 @@ impl GadgetHost {
         source: &str,
         method: &str,
         payload: serde_json::Value,
-        channel: tauri::ipc::Channel<serde_json::Value>,
+        sink: Arc<dyn MessageSink>,
     ) -> anyhow::Result<serde_json::Value> {
         find_dispatch_target(&self.slots, source)?
             .gadget
-            .handle_message(method, payload, channel)
+            .handle_message(method, payload, sink)
     }
 
     // =========================================================

@@ -35,11 +35,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::sinks::MessageSink;
 use anyhow::{Context, Result};
 use clipboard_rs::{
     Clipboard, ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown,
 };
-use tauri::ipc::Channel;
 
 use crate::caps::{CapRequest, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, PostAction};
@@ -399,7 +399,7 @@ impl Gadget for ClipboardGadget {
         &self,
         method: &str,
         payload: serde_json::Value,
-        channel: Channel<serde_json::Value>,
+        channel: Arc<dyn MessageSink>,
     ) -> Result<serde_json::Value> {
         let state = self.state()?;
 
@@ -631,8 +631,8 @@ mod tests {
         Arc::new(SharedState::open(data_dir).expect("a fresh temp dir holds a database"))
     }
 
-    fn discarding_channel() -> Channel<serde_json::Value> {
-        Channel::new(|_| Ok(()))
+    fn discarding_channel() -> Arc<dyn MessageSink> {
+        Arc::new(|_: serde_json::Value| Ok(()))
     }
 
     #[test]

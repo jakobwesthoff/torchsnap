@@ -18,8 +18,25 @@ use tauri::State;
 use tauri::ipc::Channel;
 
 use crate::gadget_host::GadgetHost;
+use crate::sinks::{MessageSink, ResultSink, SinkClosed};
 use serde_json::Value;
 use types::{PostAction, SearchMessage, Slot};
+
+/// A webview `Channel` as a core sink. A newtype, because the sink
+/// traits and `Channel` both belong to other crates.
+pub struct ChannelSink<T: serde::Serialize>(pub Channel<T>);
+
+impl ResultSink for ChannelSink<SearchMessage> {
+    fn send(&self, message: SearchMessage) -> Result<(), SinkClosed> {
+        self.0.send(message).map_err(|_| SinkClosed)
+    }
+}
+
+impl MessageSink for ChannelSink<Value> {
+    fn send(&self, value: Value) -> Result<(), SinkClosed> {
+        self.0.send(value).map_err(|_| SinkClosed)
+    }
+}
 
 /// Search all registered gadgets and stream results to the
 /// frontend as they become available.
@@ -29,7 +46,7 @@ pub async fn search(
     on_results: Channel<SearchMessage>,
     state: State<'_, Arc<GadgetHost>>,
 ) -> Result<(), String> {
-    state.search(&query, &on_results).await;
+    state.search(&query, &ChannelSink(on_results)).await;
     Ok(())
 }
 
@@ -86,9 +103,33 @@ pub async fn gadget_message(
         // gadget-level message instead of bridge-internal
         // context labels. The full chain still appears in host
         // logs for debugging.
-        host.handle_message(&source, &method, payload, channel)
+        host.handle_message(&source, &method, payload, Arc::new(ChannelSink(channel)))
             .map_err(|e| format!("{e}"))
     })
     .await
     .expect("gadget message task must not panic")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_channel_sink_forwards_to_an_open_channel() {
+        let sink = ChannelSink(Channel::<Value>::new(|_| Ok(())));
+
+        assert_eq!(MessageSink::send(&sink, Value::Null), Ok(()));
+    }
+
+    #[test]
+    fn a_channel_sink_reports_a_channel_whose_webview_is_gone() {
+        let sink = ChannelSink(Channel::<SearchMessage>::new(|_| {
+            Err(tauri::Error::WebviewNotFound)
+        }));
+
+        assert_eq!(
+            ResultSink::send(&sink, SearchMessage::Done),
+            Err(SinkClosed)
+        );
+    }
 }
