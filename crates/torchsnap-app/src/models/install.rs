@@ -636,6 +636,32 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_uninstall_of_a_failed_load_the_pool_lost_shows_its_sentence_and_can_be_tried_again(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_support::install::unloaded_archive;
+        let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+        let path = unloaded_archive("weather");
+
+        rig.model
+            .update(cx, |model, cx| model.uninstall_unloaded(&path, cx));
+        cx.run_until_parked();
+
+        let (shown, running) = rig.model.read_with(cx, |model, _| {
+            (
+                model.error().map(ToString::to_string),
+                model.is_uninstalling_unloaded(&path),
+            )
+        });
+        assert_eq!(
+            shown.as_deref(),
+            Some("Failed to uninstall the gadget: a background task failed")
+        );
+        assert!(!running, "the button comes back");
+        assert!(rig.fake.calls().is_empty(), "the lost job never ran");
+    }
+
+    #[gpui::test]
     fn a_restart_the_pool_lost_shows_its_sentence_and_the_background_task_text(
         cx: &mut TestAppContext,
     ) {
