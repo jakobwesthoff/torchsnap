@@ -2841,6 +2841,64 @@ mod tests {
         assert!(!bridge.instance_is_some());
     }
 
+    /// A settings page of one section that holds `item`.
+    fn page_of(item: crate::settings::page::Item) -> crate::settings::page::SettingsPage {
+        crate::settings::page::SettingsPage {
+            sections: vec![crate::settings::page::Section {
+                title: None,
+                items: vec![item],
+            }],
+        }
+    }
+
+    #[test]
+    fn enable_refuses_settings_stats_or_actions_the_component_cannot_answer() {
+        use crate::settings::page::{ActionStyle, Item};
+        let stats = Item::Stats {
+            label: None,
+            source: "counts".to_owned(),
+            refresh: false,
+        };
+        let action = Item::Action {
+            label: "Clear".to_owned(),
+            description: None,
+            action: "clear".to_owned(),
+            style: ActionStyle::Normal,
+            button: None,
+            confirm: None,
+            enabled_when: Vec::new(),
+        };
+        for item in [stats, action] {
+            let tmp = tempfile::tempdir().expect("tempdir");
+            let page = page_of(item.clone());
+            let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
+                manifest.settings_page = Some(page);
+            });
+            let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
+            let message = format!("{error:#}");
+            assert!(
+                message.contains("torchsnap:gadget/gadget-events@0.5.0")
+                    && message.contains("settings page stats or action items"),
+                "{item:?}: {message}"
+            );
+            assert!(!bridge.instance_is_some(), "{item:?}");
+        }
+    }
+
+    #[test]
+    fn enable_takes_a_settings_page_without_stats_or_actions_without_gadget_events() {
+        use crate::settings::page::Item;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
+            manifest.settings_page = Some(page_of(Item::Note {
+                text: "Nothing to set".to_owned(),
+                link: None,
+            }));
+        });
+        Gadget::enable(&bridge).expect("a note needs no export");
+        Gadget::disable(&bridge);
+    }
+
     #[test]
     fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
         let tmp = tempfile::tempdir().expect("tempdir");

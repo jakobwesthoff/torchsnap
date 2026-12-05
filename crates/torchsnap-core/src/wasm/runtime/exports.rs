@@ -20,6 +20,7 @@ use crate::wasm::bindings::exports::torchsnap::gadget::{
     gadget_events, lifecycle, messaging, search, setting_events, shortcuts, tasks,
 };
 
+use crate::settings::page::Item;
 use crate::wasm::manifest::{Manifest, api};
 
 use super::into_anyhow;
@@ -134,9 +135,11 @@ impl GadgetExports {
     /// Check that the component exports what its manifest declares.
     ///
     /// A `[[tasks]]` entry sends a `scheduled` event and a `[shortcuts]` entry
-    /// a `shortcut` event to `gadget-events`, and a prefix routes queries to
-    /// `search`. Without the export each of them fails on every use, quietly, so the enable
-    /// refuses and Settings shows which interface is missing.
+    /// a `shortcut` event to `gadget-events`, a settings page `stats` item
+    /// asks it for rows and an `action` item sends it a `settings-action`
+    /// event, and a prefix routes queries to `search`. Without the export
+    /// each of them fails on every use, so the enable refuses and Settings
+    /// shows which interface is missing.
     pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
         if !manifest.tasks.is_empty() && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events")).context("the manifest declares [[tasks]]");
@@ -144,6 +147,16 @@ impl GadgetExports {
         if !manifest.shortcuts.is_empty() && self.gadget_events.is_none() {
             return Err(missing_export("gadget-events"))
                 .context("the manifest declares [shortcuts]");
+        }
+        let page_calls_the_gadget = manifest.settings_page.as_ref().is_some_and(|page| {
+            page.sections
+                .iter()
+                .flat_map(|section| &section.items)
+                .any(|item| matches!(item, Item::Stats { .. } | Item::Action { .. }))
+        });
+        if page_calls_the_gadget && self.gadget_events.is_none() {
+            return Err(missing_export("gadget-events"))
+                .context("the manifest declares settings page stats or action items");
         }
         if !manifest.gadget.prefixes.is_empty() && self.search.is_none() {
             return Err(missing_export("search")).context("the manifest declares prefixes");
