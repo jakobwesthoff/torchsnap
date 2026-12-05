@@ -19,8 +19,9 @@ use std::time::Duration;
 use torchsnap_gadget_ui::Effect;
 
 use crate::console::{Level, Log};
-use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::{GadgetUpdate, StatRow};
+use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::outcome_of;
+use crate::wasm::bindings::torchsnap::gadget::tree::Tree;
 
 use super::judge::judge_background;
 use super::runtime::WasmGadgetInstance;
@@ -382,7 +383,7 @@ fn background_label(event: &Event) -> Option<String> {
 
 impl LaneTarget for GuestTarget {
     type Update = GadgetUpdate;
-    type Stats = Vec<StatRow>;
+    type Stats = Tree;
 
     fn update(&self, events: &[Queued]) -> Result<GadgetUpdate, String> {
         match self.instance.update(events) {
@@ -391,7 +392,7 @@ impl LaneTarget for GuestTarget {
         }
     }
 
-    fn stats(&self, item: &str) -> Result<Vec<StatRow>, String> {
+    fn stats(&self, item: &str) -> Result<Tree, String> {
         match self.instance.stats(item) {
             Ok(answer) => answer,
             Err(error) => Err(self.failure(error)),

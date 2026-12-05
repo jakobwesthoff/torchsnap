@@ -11,11 +11,10 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 
 struct UnderBundled;
 
@@ -29,9 +28,16 @@ impl LifecycleGuest for UnderBundled {
     fn disable() {}
 }
 
-impl SearchGuest for UnderBundled {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for UnderBundled {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: vec!["=x".to_owned()],
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -41,14 +47,7 @@ impl SearchGuest for UnderBundled {
 }
 
 impl GadgetEventsGuest for UnderBundled {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: vec!["=x".to_owned()],
-            props: Vec::new(),
-        }
-    }
-
-    fn update(_events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(_request: UpdateRequest) -> Result<GadgetUpdate, String> {
         Ok(GadgetUpdate {
             effects: Vec::new(),
             subscriptions: Vec::new(),
@@ -58,7 +57,7 @@ impl GadgetEventsGuest for UnderBundled {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("no stats".to_owned())
     }
 }
@@ -84,5 +83,5 @@ impl exports::torchsnap::gadget::ui::Guest for UnderBundled {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

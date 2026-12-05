@@ -2,24 +2,23 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A gadget's search answer on its way to the host.
+//! A gadget's query answer on its way to the host.
 //!
 //! Every action on a row carries a message of the gadget's own type. The
 //! WIT carries it as an opaque string: this module encodes it to JSON on
 //! the way out, and `gadget-events.update` decodes it when the user runs
 //! the action.
 //!
-//! Each field of [`Actions`] is a slot, and the slot alone decides
+//! Each field of `Actions` is a slot, and the slot alone decides
 //! how the user runs the action: `primary` is Enter and a click,
 //! `secondary` is Cmd+Enter, `copy` is Cmd+C, `reveal` is
 //! Cmd+Shift+R, `delete` is Cmd+Backspace, `open_settings` is Cmd+,.
 
 use serde::Serialize;
-use torchsnap_gadget_ui::SearchResponse;
-pub use torchsnap_gadget_ui::{Action, Actions, Slot};
+use torchsnap_gadget_ui::QueryResponse;
 
 use crate::data;
-use crate::exports::torchsnap::gadget::search as wit;
+use crate::exports::torchsnap::gadget::query as wit;
 
 pub(crate) fn log_dropped_entries(errors: &[String]) {
     for error in errors {
@@ -38,8 +37,8 @@ pub(crate) fn log_dropped_entries(errors: &[String]) {
 // =========================================================
 
 /// A search response that takes no part: no rows, no inline view, no wake.
-pub(crate) fn nothing() -> wit::SearchResponse {
-    wit::SearchResponse {
+pub(crate) fn nothing() -> wit::QueryResponse {
+    wit::QueryResponse {
         results: None,
         inline: None,
         wake_gadget: false,
@@ -61,8 +60,8 @@ pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::Inline<C>) ->
 /// not encode is dropped whole and named in the errors: kept without that
 /// action it could lose its primary action.
 pub(crate) fn encode_response<C: Serialize>(
-    response: SearchResponse<C>,
-) -> (wit::SearchResponse, Vec<String>) {
+    response: QueryResponse<C>,
+) -> (wit::QueryResponse, Vec<String>) {
     let mut errors = Vec::new();
 
     let results = response.results.map(|rows| {
@@ -90,7 +89,7 @@ pub(crate) fn encode_response<C: Serialize>(
     });
 
     (
-        wit::SearchResponse {
+        wit::QueryResponse {
             results,
             inline,
             wake_gadget: false,
@@ -105,7 +104,7 @@ mod tests {
     use super::*;
     use serde::{Deserialize, Serializer};
     use torchsnap_gadget_ui::model;
-    use torchsnap_gadget_ui::{Icon, Scored};
+    use torchsnap_gadget_ui::{Action, Icon, Scored};
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     enum Command {
@@ -138,7 +137,7 @@ mod tests {
         crate::tree::from_wit(tree)
     }
 
-    fn valid_items(response: &wit::SearchResponse) -> Vec<ValidItem<Icon>> {
+    fn valid_items(response: &wit::QueryResponse) -> Vec<ValidItem<Icon>> {
         let tree = response.results.as_ref().expect("the answer has rows");
         validate_results(&wire_of(tree), &Caps::HOST)
             .expect("the rows pass the host's validator")
@@ -148,7 +147,7 @@ mod tests {
 
     /// One row through the whole encoding, as the host receives it.
     fn encode_scored<C: Serialize>(scored: Scored<C>) -> Result<ValidItem<Icon>, String> {
-        let (response, errors) = encode_response(SearchResponse::results(vec![scored]));
+        let (response, errors) = encode_response(QueryResponse::results(vec![scored]));
         if let Some(error) = errors.into_iter().next() {
             return Err(error);
         }
@@ -199,7 +198,7 @@ mod tests {
 
     #[test]
     fn entry_with_an_unencodable_command_is_dropped_and_reported() {
-        let (response, errors) = encode_response(SearchResponse::results(vec![
+        let (response, errors) = encode_response(QueryResponse::results(vec![
             row("bad").copy(Action::new(Unencodable)).scored(1),
             row::<Unencodable>("good").scored(1),
         ]));
@@ -213,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_response_without_results_encodes_to_nothing() {
-        let (response, errors) = encode_response(SearchResponse::<Command>::nothing());
+        let (response, errors) = encode_response(QueryResponse::<Command>::nothing());
         assert!(response.results.is_none(), "no rows tree");
         assert!(response.inline.is_none(), "no inline tree");
         assert!(response.props.is_empty(), "no wake");
@@ -222,7 +221,7 @@ mod tests {
 
     #[test]
     fn a_response_with_an_empty_list_encodes_to_empty_results() {
-        let (response, errors) = encode_response(SearchResponse::<Command>::results(vec![]));
+        let (response, errors) = encode_response(QueryResponse::<Command>::results(vec![]));
         let tree = response.results.expect("an empty list is still a tree");
         assert_eq!(tree.nodes.len(), 1);
         assert_eq!(tree.nodes[0].kind, "ts.results");
@@ -242,12 +241,11 @@ mod tests {
 
     #[test]
     fn rows_travel_as_items_of_one_results_tree_in_order_with_their_scores() {
-        let (response, _) = encode_response(SearchResponse::results(vec![
+        let (response, _) = encode_response(QueryResponse::results(vec![
             row::<Command>("b").scored(5),
             row::<Command>("a").scored(9),
         ]));
         let tree = response.results.expect("rows");
-        assert_eq!(tree.root, 0);
         assert_eq!(tree.nodes[0].kind, "ts.results");
         assert_eq!(tree.nodes[0].children, vec![1, 2]);
         let items = valid_items_of(&tree);
@@ -262,7 +260,7 @@ mod tests {
             .primary("Copy to Clipboard", Command::Copy("4".into()))
             .scored(1000);
         let (response, errors) =
-            encode_response(SearchResponse::<Command>::nothing().with_inline(inline));
+            encode_response(QueryResponse::<Command>::nothing().with_inline(inline));
         assert!(errors.is_empty());
         assert!(response.results.is_none(), "no rows tree");
         let tree = response.inline.expect("an inline tree");
@@ -305,7 +303,7 @@ mod tests {
             .primary("Go", Unencodable)
             .scored(1);
         let response =
-            SearchResponse::results(vec![row::<Unencodable>("a").scored(1)]).with_inline(inline);
+            QueryResponse::results(vec![row::<Unencodable>("a").scored(1)]).with_inline(inline);
         let (encoded, errors) = encode_response(response);
         assert!(encoded.inline.is_none());
         assert_eq!(valid_items(&encoded).len(), 1);

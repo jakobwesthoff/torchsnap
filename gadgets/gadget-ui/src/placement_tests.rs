@@ -32,7 +32,6 @@ fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> 
 
 fn tree(nodes: Vec<WireNode>) -> WireTree {
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }

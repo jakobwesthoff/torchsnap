@@ -134,7 +134,7 @@ impl View for ListView {
                 self.listening = true;
                 Cmd::none()
             }
-            Event::Msg(ListMsg::Close) => Cmd::close(),
+            Event::Msg(ListMsg::Close) => Cmd::close_view(),
             Event::SettingChanged { .. } | Event::Selected { .. } => {
                 self.notes = notes.notes.clone();
                 Cmd::none()
@@ -400,7 +400,8 @@ fn to_gadget_tasks_are_not_polled_in_the_ui_call() {
     assert!(testing::pending().is_empty(), "the task has not run yet");
 
     // The gadget-scope call the host makes for `wake-gadget` polls it.
-    crate::adapter::gadget_events_update::<Notes>(Vec::new()).expect("runs");
+    crate::adapter::gadget_events_update::<Notes>(crate::adapter::wire_update(Vec::new()))
+        .expect("runs");
     assert_eq!(testing::pending().len(), 1);
 }
 
@@ -430,7 +431,7 @@ fn selection_and_setting_subscriptions_leave_the_view() {
         .subscriptions
         .iter()
         .map(|subscription| match subscription {
-            Subscription::Every(timer) => format!("every:{}:{}", timer.key, timer.milliseconds),
+            Subscription::Every(timer) => format!("every:{}:{}", timer.key, timer.interval_ms),
             Subscription::Selection => "selection".to_owned(),
             Subscription::Setting(key) => format!("setting:{key}"),
             Subscription::Extension(extension) => format!("extension:{}", extension.kind),
@@ -456,12 +457,12 @@ fn the_session_map_is_empty_after_close() {
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
     <NotesWiring as UiGuest>::open(2, request("other", "")).expect("opens");
     assert_eq!(open_sessions(), 2);
-    <NotesWiring as UiGuest>::close(2);
+    <NotesWiring as UiGuest>::close(2, crate::wit_ui_types::CloseInfo { props: Vec::new() });
     assert_eq!(log().last().map(String::as_str), Some("other:closed"));
-    <NotesWiring as UiGuest>::close(1);
+    <NotesWiring as UiGuest>::close(1, crate::wit_ui_types::CloseInfo { props: Vec::new() });
     assert_eq!(open_sessions(), 0);
     // The host closes a session whose open it never saw finish too.
-    <NotesWiring as UiGuest>::close(7);
+    <NotesWiring as UiGuest>::close(7, crate::wit_ui_types::CloseInfo { props: Vec::new() });
     assert_eq!(open_sessions(), 0);
     let gone = <NotesWiring as UiGuest>::update(1, Vec::new(), state());
     assert_eq!(gone.err().as_deref(), Some("no session 1 is open"));

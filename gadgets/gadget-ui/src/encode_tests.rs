@@ -27,7 +27,6 @@ fn text(value: &str) -> Value {
 #[test]
 fn a_lone_node_is_the_root_at_index_zero() {
     let wire = encode(ui::divider().key("rule"));
-    assert_eq!(wire.root, 0);
     assert_eq!(wire.nodes.len(), 1);
     assert_eq!(wire.nodes[0].kind, "ts.divider");
     assert_eq!(wire.nodes[0].key.as_deref(), Some("rule"));
@@ -216,7 +215,6 @@ fn an_inline_is_the_root_with_title_score_slots_and_one_content_child() {
         .expect("every message encodes");
 
     let root = &wire.nodes[0];
-    assert_eq!(wire.root, 0);
     assert_eq!(root.kind, "ts.inline");
     assert_eq!(root.key.as_deref(), Some("result"));
     assert_eq!(prop(root, "title"), Some(&text("4")));
@@ -291,7 +289,6 @@ ts.inline #result title=\"4\" score=1000 action.primary.label=\"Copy to Clipboar
 #[test]
 fn the_dump_writes_every_value_kind() {
     let wire = WireTree {
-        root: 0,
         nodes: vec![WireNode {
             kind: "ts.x".into(),
             key: None,
@@ -317,7 +314,6 @@ fn the_dump_writes_every_value_kind() {
 #[test]
 fn the_dump_survives_a_malformed_table() {
     let wire = WireTree {
-        root: 0,
         nodes: vec![WireNode {
             kind: "ts.stack".into(),
             key: None,
@@ -332,11 +328,10 @@ fn the_dump_survives_a_malformed_table() {
     assert!(dump.contains("<missing node 9>"), "{dump}");
 
     let no_root = WireTree {
-        root: 7,
         nodes: vec![],
         props: vec![],
     };
-    assert_eq!(model::dump(&no_root), "<missing node 7>\n");
+    assert_eq!(model::dump(&no_root), "<missing node 0>\n");
 }
 
 // ---- catalog ----------------------------------------------
@@ -356,7 +351,6 @@ fn a_catalog_is_a_results_table_of_items_without_a_score() {
 
     assert!(encoded.dropped.is_empty());
     let wire = &encoded.tree;
-    assert_eq!(wire.root, 0);
     assert_eq!(wire.nodes[0].kind, "ts.results");
     assert_eq!(wire.nodes[0].children, [1, 2]);
     let greet = &wire.nodes[1];
@@ -425,4 +419,19 @@ fn a_catalog_entry_encodes_like_its_row_but_for_the_score() {
     let mut rows = model::encode_results(&[entry().scored(7)], |m| Ok(m.to_string())).tree;
     rows.nodes[1].props.retain(|prop| prop.name != "score");
     assert_eq!(catalog, rows);
+}
+
+/// A tree names no root: the first node of the table is the root.
+#[test]
+fn a_tree_has_no_root_field() {
+    let wire = WireTree {
+        nodes: vec![WireNode {
+            kind: "ts.stack".into(),
+            key: None,
+            props: vec![],
+            children: vec![],
+        }],
+        props: vec![],
+    };
+    assert_eq!(model::dump(&wire), "ts.stack\n");
 }

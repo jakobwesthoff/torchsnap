@@ -271,7 +271,6 @@ fn the_author_s_check_warns_when_the_content_above_the_split_is_tall() {
 #[test]
 fn a_split_needs_two_children() {
     let wire = WireTree {
-        root: 0,
         nodes: vec![
             WireNode {
                 kind: "ts.split".into(),
@@ -679,7 +678,6 @@ fn split_wire(props: Vec<Prop>, second: WireNode, extra: Vec<WireNode>) -> WireT
     ];
     nodes.extend(extra);
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }

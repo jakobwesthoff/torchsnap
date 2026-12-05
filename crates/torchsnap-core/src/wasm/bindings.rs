@@ -68,10 +68,10 @@ impl torchsnap::host::command_types::Host for GadgetState {}
 // Type Conversions: WIT types → native types
 // =========================================================
 
-// `search` is a guest export from the host's perspective, so its
+// `query` is a guest export from the host's perspective, so its
 // generated module lives under `exports::`.
 use crate::commands::types as native;
-use exports::torchsnap::gadget::search as wit;
+use exports::torchsnap::gadget::query as wit;
 
 // =========================================================
 // Frecency: host → WIT
@@ -121,7 +121,7 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
         use torchsnap::gadget::ui_types::Effect as Wit;
         match effect {
             Wit::Dismiss => Self::Dismiss,
-            Wit::Close => Self::Close,
+            Wit::CloseView => Self::CloseView,
             Wit::OpenView(request) => {
                 let mut view = torchsnap_gadget_ui::ViewRequest::named(request.view);
                 if let Some(argument) = request.argument {
@@ -136,7 +136,7 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
             Wit::ShowMessage(text) => Self::ShowMessage(text),
             Wit::SetQuery(text) => Self::SetQuery(text),
             Wit::Select(key) => Self::Select(key),
-            Wit::RefreshSearch => Self::RefreshSearch,
+            Wit::RerunQuery => Self::RerunQuery,
             Wit::ReportProblem(text) => Self::ReportProblem(text),
             Wit::ClearProblem => Self::ClearProblem,
             Wit::Extension(extension) => Self::Extension {
@@ -190,7 +190,6 @@ impl From<torchsnap::gadget::tree::Node> for torchsnap_gadget_ui::wire::WireNode
 impl From<torchsnap::gadget::tree::Tree> for torchsnap_gadget_ui::wire::WireTree {
     fn from(tree: torchsnap::gadget::tree::Tree) -> Self {
         Self {
-            root: tree.root,
             nodes: tree.nodes.into_iter().map(Into::into).collect(),
             props: tree.props.into_iter().map(Into::into).collect(),
         }
@@ -201,7 +200,7 @@ impl From<torchsnap::gadget::tree::Tree> for torchsnap_gadget_ui::wire::WireTree
 /// call the gadget again: tasks the search started were still ready when
 /// the call had to stop.
 pub(crate) fn lift_search_response(
-    response: wit::SearchResponse,
+    response: wit::QueryResponse,
 ) -> (super::ui_tree::SearchAnswer, bool) {
     let wake = response.wake_gadget;
     let answer = super::ui_tree::SearchAnswer {
@@ -459,7 +458,6 @@ mod tests {
 
     fn wit_tree_of(nodes: Vec<wit_tree::Node>) -> wit_tree::Tree {
         wit_tree::Tree {
-            root: 0,
             nodes,
             props: Vec::new(),
         }
@@ -469,8 +467,8 @@ mod tests {
         results: Option<wit_tree::Tree>,
         inline: Option<wit_tree::Tree>,
         props: Vec<wit_tree::Prop>,
-    ) -> wit::SearchResponse {
-        wit::SearchResponse {
+    ) -> wit::QueryResponse {
+        wit::QueryResponse {
             results,
             inline,
             wake_gadget: false,
@@ -481,7 +479,6 @@ mod tests {
     #[test]
     fn a_response_lifts_into_the_two_tables_in_the_validators_shape() {
         let tree = wit_tree::Tree {
-            root: 0,
             nodes: vec![
                 wit_tree::Node {
                     kind: "ts.results".into(),
@@ -515,7 +512,6 @@ mod tests {
         assert_eq!(
             rows,
             WireTree {
-                root: 0,
                 nodes: vec![
                     WireNode {
                         kind: "ts.results".into(),
@@ -560,7 +556,7 @@ mod tests {
     #[test]
     fn only_the_wake_gadget_field_asks_for_a_call() {
         let asking = |wake_gadget: bool, props: Vec<wit_tree::Prop>| {
-            lift_search_response(wit::SearchResponse {
+            lift_search_response(wit::QueryResponse {
                 wake_gadget,
                 ..response(None, None, props)
             })
@@ -589,7 +585,7 @@ mod tests {
 
         let wit = vec![
             Wit::Dismiss,
-            Wit::Close,
+            Wit::CloseView,
             Wit::OpenView(ViewRequest {
                 view: "history".into(),
                 argument: Some("42".into()),
@@ -606,7 +602,7 @@ mod tests {
             Wit::ShowMessage("done".into()),
             Wit::SetQuery("q".into()),
             Wit::Select("k".into()),
-            Wit::RefreshSearch,
+            Wit::RerunQuery,
             Wit::ReportProblem("lost the daemon".into()),
             Wit::ClearProblem,
             Wit::Extension(Extension {
@@ -625,14 +621,14 @@ mod tests {
             outcome.effects,
             [
                 Effect::Dismiss,
-                Effect::Close,
+                Effect::CloseView,
                 Effect::OpenView(ModelRequest::named("history").argument("42").query("abc")),
                 Effect::OpenView(ModelRequest::named("plain")),
                 Effect::OpenSettings,
                 Effect::ShowMessage("done".into()),
                 Effect::SetQuery("q".into()),
                 Effect::Select("k".into()),
-                Effect::RefreshSearch,
+                Effect::RerunQuery,
                 Effect::ReportProblem("lost the daemon".into()),
                 Effect::ClearProblem,
                 Effect::Extension {

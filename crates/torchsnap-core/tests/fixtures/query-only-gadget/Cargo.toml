@@ -1,5 +1,5 @@
 [package]
-name = "torchsnap-test-search-only-gadget"
+name = "torchsnap-test-query-only-gadget"
 version = "0.0.0"
 edition = "2024"
 publish = false

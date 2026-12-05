@@ -159,7 +159,7 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// allow, off the caller's thread. Runs outside the lane's lock.
     fn open_link(&self, link: &ValidLink) -> Result<(), LinkRefused>;
 
-    /// Gadget-wide effects a view call asked for (`refresh-search`,
+    /// Gadget-wide effects a view call asked for (`rerun-query`,
     /// `report-problem`, `clear-problem`), carried out as a background
     /// call's are.
     fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>);
@@ -3810,7 +3810,7 @@ mod tests {
                 tree: TreeReply::Same,
                 effects: vec![
                     Effect::Dismiss,
-                    Effect::RefreshSearch,
+                    Effect::RerunQuery,
                     Effect::ShowMessage("hi".into()),
                 ],
                 subscriptions: Vec::new(),
@@ -3829,7 +3829,7 @@ mod tests {
         assert_eq!(message, ["update 1 v0 c0 Rebuild"]);
         assert_eq!(
             *rig.fake.honoured_view.lock().unwrap(),
-            [Effect::RefreshSearch]
+            [Effect::RerunQuery]
         );
         let warns = rig.fake.warns.lock().unwrap().clone();
         assert_eq!(

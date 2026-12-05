@@ -35,4 +35,4 @@ open and close in the gadget's one thread):
   gadget `Kick` opens gate A once to start it.
 - View `HoldClose` and gadget `WaitForClose`: closing the view drops the
   view's task, which opens the gate the gadget's task waits for, whose
-  message `Closed` answers `refresh-search`.
+  message `Closed` answers `rerun-query`.

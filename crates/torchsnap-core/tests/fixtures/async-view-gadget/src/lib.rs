@@ -141,7 +141,7 @@ impl Gadget for AsyncViews {
                 GadgetMsg::Closed
             }),
             GadgetMsg::Opened => Cmd::none(),
-            GadgetMsg::Closed => Cmd::refresh_search(),
+            GadgetMsg::Closed => Cmd::rerun_query(),
         }
     }
 }
@@ -159,7 +159,7 @@ async fn get(url: &str) -> String {
         max_body_size: None,
         insecure_tls: false,
     };
-    match http::fetch_async(request).await {
+    match http::fetch(request).await {
         Ok(response) => format!("http {}", response.status),
         Err(error) => format!("http error {error}"),
     }

@@ -27,11 +27,10 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::sql_storage::{SqlHandle, SqlValue, connection};
 
@@ -65,9 +64,16 @@ impl LifecycleGuest for SqlTransactionPlugin {
     fn disable() {}
 }
 
-impl SearchGuest for SqlTransactionPlugin {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for SqlTransactionPlugin {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -115,16 +121,10 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
 }
 
 impl GadgetEventsGuest for SqlTransactionPlugin {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
     // An action runs the same code as `execute`, so a test can reach the
     // fixture through the lane as well as through the direct call.
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             if let GadgetEvent::Action(command) = event {
@@ -146,7 +146,7 @@ impl GadgetEventsGuest for SqlTransactionPlugin {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("declares no stats".to_owned())
     }
 }
@@ -172,5 +172,5 @@ impl exports::torchsnap::gadget::ui::Guest for SqlTransactionPlugin {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

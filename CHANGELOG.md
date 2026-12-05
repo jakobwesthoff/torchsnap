@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   these limits lists the program as new.
 
 - For gadget authors: a view can run tasks. `Cmd::task` and `Cmd::run` in
-  a view's `open` and `update` await requests such as `http::fetch_async`
+  a view's `open` and `update` await requests such as `http::fetch`
   while the view keeps answering, and closing the view cancels them. The
   test harness answers them (`session.pending()`, `answer_http`,
   `answer_command`, `answer_metadata`, `elapse`). A native view's tasks
@@ -161,7 +161,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer a search with a view above the results without being named. The
   install review and the gadget's card list it under "Shows content in
   the launcher".
-- The SDK's `testing::search` fails a gadget's test when Torchsnap would
+- The SDK's `testing::query` fails a gadget's test when Torchsnap would
   refuse or repair the answer, naming the rule or each repair (a text or
   list cut at its limit, a highlight dropped), and when the answer has a
   view above the results that the manifest does not grant with
@@ -529,6 +529,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the UI model, `Slot`, `Action` and `Actions` can grow: match the enums
   with a wildcard arm and build an action with `Action::new` or
   `Action::labeled`.
+- For gadget authors: the gadget API is 0.11. The `search` export is now
+  `query`: `describe` reports the prefixes and `answer` takes a request
+  record. `gadget-events.update`, `gadget-events.stats` and `ui.close`
+  take request records, a settings `stats` item answers with a tree of
+  facts, timers carry properties and name their interval `interval-ms`,
+  and the effects `close` and `refresh-search` are `close-view` and
+  `rerun-query`. In the Rust SDK `Gadget::query` and `Gadget::stats` take
+  request structs (`QueryRequest`, `StatsRequest`), `testing::search` is
+  `testing::query`, `Cmd::close` is `Cmd::close_view`,
+  `Cmd::refresh_search` is `Cmd::rerun_query`, `SearchResponse` is
+  `QueryResponse`, and the async helpers drop `_async`
+  (`http::fetch`, `website_metadata::lookup`,
+  `command::run(..).output()`). Gadgets built for API 0.10 must be
+  rebuilt.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept
@@ -725,7 +739,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SDK has a `testing` feature that answers every host service from a
   fake on the host target. `testing::start` starts a gadget on fresh fakes
   with the manifest's settings, shortcut defaults, permissions and SQL
-  migrations, and `testing::search` and `update` drive it. `testing::stats`
+  migrations, and `testing::query` and `update` drive it. `testing::stats`
   calls `Gadget::stats` directly. A test fails when the gadget asks for an
   effect the host would drop at that point, when an action returns a
   message next to another effect, or when a message of the gadget does not
@@ -925,7 +939,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The text of a settings action that fails shows as a red error under the
   item and stays until the next run.
 - For gadget authors: a gadget's website lookup of a domain that is not
-  cached answers `pending` and starts no fetch; `lookup_async` fetches.
+  cached answers `pending` and starts no fetch; `lookup` fetches.
 - Open-url shows a row for a bare domain whose site the host does not know
   yet once the lookup has answered, without another key press. A URL typed
   with a scheme shows its row at once with the domain as title, and the
@@ -976,6 +990,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the `sql-storage`, `settings` and `frecency`
   permission keys. Every gadget may read its own settings and usage
   history.
+- For gadget authors: the `root` field of a tree, whose first node is the
+  root; `gadget-events.describe` and `gadget-info`, since the prefixes come
+  from `query.describe`; and the SDK's `command::run_async` with raw
+  options, which the command builder replaces.
 
 - For gadget authors: the gadget interfaces `types`, `setting-events`,
   `shortcuts`, `messaging` and `tasks` and the `execute` function of
@@ -1003,8 +1021,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `website_metadata::lookup_blocking` are gone, with the `http` and
   `command` host interfaces and the `lookup-mode` argument of
   `website-metadata.lookup`. A gadget starts a task and awaits
-  `http::fetch_async`, `command::run(..).invoke_async()` or
-  `website_metadata::lookup_async`. A gadget that imports one of the
+  `http::fetch`, `command::run(..).output()` or
+  `website_metadata::lookup`. A gadget that imports one of the
   removed interfaces does not load.
 - ZeroTier's settings-panel message `forget`; the Forget row action covers
   it.

@@ -63,7 +63,6 @@ mod tests {
                 .collect()
         };
         Tree {
-            root: tree.root,
             nodes: tree
                 .nodes
                 .into_iter()

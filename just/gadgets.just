@@ -273,8 +273,7 @@ fmt-wit:
     set -euo pipefail
     wit=gadgets/gadget-sdk/wit
     wasm-tools component wit "$wit/deps/host/host.wit" -o "$wit/deps/host/host.wit"
-    wasm-tools component wit "$wit/" \
-        | awk '/^package torchsnap:host@.* \{$/ { exit } { print }' \
+    just wit-gadget-package \
         | awk 'NF { blank_run = 0 } !NF { blank_run++ } blank_run < 2' \
         | awk '{ lines[NR] = $0 } END { n = NR; while (n > 0 && lines[n] == "") n--; for (i = 1; i <= n; i++) print lines[i] }' \
         > "$wit/torchsnap-gadget.wit.new"
@@ -290,12 +289,24 @@ fmt-check-wit:
         echo "Run 'just fmt-wit' to fix"
         exit 1
     fi
-    root=$(wasm-tools component wit "$wit/" | awk '/^package torchsnap:host@.* \{$/ { exit } { print }')
+    root=$(just wit-gadget-package)
     if ! diff -q <(printf '%s\n' "$root") "$wit/torchsnap-gadget.wit" > /dev/null 2>&1; then
         echo "WIT not formatted: $wit/torchsnap-gadget.wit"
         echo "Run 'just fmt-wit' to fix"
         exit 1
     fi
+
+# The gadget package as `wasm-tools` prints the whole WIT tree: everything
+# before the host package, without the doc comment that leads it. The
+# comment belongs to the host package's own file.
+[private]
+wit-gadget-package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    wasm-tools component wit gadgets/gadget-sdk/wit/ | awk '
+        /^\/\/\// { held = held $0 "\n"; next }
+        /^package torchsnap:host@.* \{$/ { exit }
+        { printf "%s", held; held = ""; print }'
 
 # The released copy of the gadget API, `gadgets/released-api/`, holds the
 # contract of the last release: the WIT tree, the vocabulary, the manifest

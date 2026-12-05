@@ -16,7 +16,7 @@ use anyhow::Context as _;
 use wasmtime::Store;
 use wasmtime::component::{Component, Instance, InstancePre};
 
-use crate::wasm::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, search, ui};
+use crate::wasm::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, query, ui};
 
 use crate::settings::page::Item;
 use crate::wasm::manifest::{Manifest, api};
@@ -27,13 +27,13 @@ use super::state::GadgetState;
 /// The version in the names of the gadget package's exports. It is the
 /// package version in `gadget-sdk/wit/torchsnap-gadget.wit`.
 const GADGET_PACKAGE: &str = "torchsnap:gadget";
-const WIT_VERSION: &str = "0.10.0";
+const WIT_VERSION: &str = "0.11.0";
 
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
     pub(crate) gadget_events: Option<gadget_events::Guest>,
-    pub(crate) search: Option<search::Guest>,
+    pub(crate) query: Option<query::Guest>,
     pub(crate) ui: Option<ui::Guest>,
 }
 
@@ -116,7 +116,7 @@ impl GadgetExports {
         Ok(Self {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
-            search: optional!(search, "search"),
+            query: optional!(query, "query"),
             ui: optional!(ui, "ui"),
         })
     }
@@ -158,15 +158,15 @@ mod tests {
     use super::*;
 
     /// The export interfaces of a gadget that are optional, by name.
-    const OPTIONAL_EXPORTS: [&str; 3] = ["gadget-events", "search", "ui"];
+    const OPTIONAL_EXPORTS: [&str; 3] = ["gadget-events", "query", "ui"];
 
     #[test]
     fn an_export_of_another_track_of_the_gadget_package_is_an_api_mismatch() {
         let newer = api::GADGET_PACKAGE_API.newer_track();
-        let newer_search = format!("torchsnap:gadget/search@{newer}.0");
+        let newer_query = format!("torchsnap:gadget/query@{newer}.0");
         for name in [
             "torchsnap:gadget/lifecycle@0.3.0",
-            newer_search.as_str(),
+            newer_query.as_str(),
             "torchsnap:gadget/tasks@0.1.0",
         ] {
             let mismatch = foreign_api_export(["wasi:cli/run@0.2.0", name]);
@@ -201,16 +201,16 @@ mod tests {
     #[test]
     fn the_export_names_carry_the_package_and_its_version() {
         assert_eq!(
-            export_name("search"),
-            format!("torchsnap:gadget/search@{WIT_VERSION}")
+            export_name("query"),
+            format!("torchsnap:gadget/query@{WIT_VERSION}")
         );
     }
 
     #[test]
     fn a_missing_export_error_names_the_interface() {
         assert_eq!(
-            missing_export("search").to_string(),
-            format!("the gadget does not export torchsnap:gadget/search@{WIT_VERSION}")
+            missing_export("query").to_string(),
+            format!("the gadget does not export torchsnap:gadget/query@{WIT_VERSION}")
         );
     }
 

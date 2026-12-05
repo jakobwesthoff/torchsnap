@@ -2,28 +2,27 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A component that exports `lifecycle` and `search` and answers a search
-// for `ping` with one row, so a test sees the export was called.
+// A component that exports `lifecycle` and `query` and answers a search
+// for `ping` with one row, so a test sees the export was called, and one
+// for `echo` with a row that shows the request it was given.
 
 wit_bindgen::generate!({
     path: ["../../../../../gadgets/gadget-sdk/wit", "wit/world.wit"],
-    world: "test:search-only/search-only",
+    world: "test:query-only/query-only",
     generate_all,
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::Effect;
 
-struct SearchOnly;
+struct QueryOnly;
 
-export!(SearchOnly);
+export!(QueryOnly);
 
-impl LifecycleGuest for SearchOnly {
+impl LifecycleGuest for QueryOnly {
     fn enable() -> Result<(), String> {
         Ok(())
     }
@@ -31,10 +30,28 @@ impl LifecycleGuest for SearchOnly {
     fn disable() {}
 }
 
-impl SearchGuest for SearchOnly {
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        if query != "ping" {
-            return SearchResponse {
+impl QueryGuest for QueryOnly {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        let query = request.query;
+        // `echo` answers with the whole request, so a test sees what the
+        // host put in it.
+        let (key, title) = match query.as_str() {
+            "ping" => ("pong".to_owned(), "Pong".to_owned()),
+            "echo" => (
+                "echo".to_owned(),
+                format!("echo|{}", request.matched_prefix.unwrap_or_default()),
+            ),
+            _ => (String::new(), String::new()),
+        };
+        if key.is_empty() {
+            return QueryResponse {
                 results: None,
                 inline: None,
                 wake_gadget: false,
@@ -47,9 +64,9 @@ impl SearchGuest for SearchOnly {
         };
         let item = Node {
             kind: "ts.item".to_owned(),
-            key: Some("pong".to_owned()),
+            key: Some(key),
             props: vec![
-                text("title", "Pong"),
+                text("title", &title),
                 Prop {
                     name: "score".to_owned(),
                     value: Value::Int(50),
@@ -63,9 +80,8 @@ impl SearchGuest for SearchOnly {
             props: Vec::new(),
             children: vec![1],
         };
-        SearchResponse {
+        QueryResponse {
             results: Some(Tree {
-                root: 0,
                 nodes: vec![results, item],
                 props: Vec::new(),
             }),
@@ -83,15 +99,9 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
     }
 }
 
-impl GadgetEventsGuest for SearchOnly {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+impl GadgetEventsGuest for QueryOnly {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             if let GadgetEvent::Action(argument) = event {
@@ -107,7 +117,7 @@ impl GadgetEventsGuest for SearchOnly {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("no stats".to_owned())
     }
 }

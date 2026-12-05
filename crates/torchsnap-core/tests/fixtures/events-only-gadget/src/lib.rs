@@ -11,9 +11,8 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use torchsnap::gadget::ui_types::Effect;
 
@@ -37,14 +36,8 @@ fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
 }
 
 impl GadgetEventsGuest for EventsOnly {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             if let GadgetEvent::Shortcut(id) = event {
@@ -60,7 +53,7 @@ impl GadgetEventsGuest for EventsOnly {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("no stats".to_owned())
     }
 }

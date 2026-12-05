@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Sub};
 
 use super::*;
-use crate::torchsnap::host::command_types::{CommandOptions, CommandResult};
+use crate::torchsnap::host::command_types::CommandResult;
 use crate::torchsnap::host::http_types::{HttpError, HttpMethod, HttpRequest};
 use crate::torchsnap::host::website_metadata::LookupResult;
 use crate::website_metadata::Metadata;
@@ -106,41 +106,36 @@ impl Gadget for Net {
         };
         match message {
             Msg::Get(url) => Cmd::task("get", async move {
-                let outcome = http::fetch_async(get(&url))
+                let outcome = http::fetch(get(&url))
                     .await
                     .map(|response| String::from_utf8_lossy(&response.body).into_owned());
                 Msg::Report(describe(outcome))
             }),
             Msg::GetTwice => Cmd::task("twice", async {
-                let first = http::fetch_async(get("https://a.test/1")).await;
-                let second = http::fetch_async(get("https://a.test/2")).await;
+                let first = http::fetch(get("https://a.test/1")).await;
+                let second = http::fetch(get("https://a.test/2")).await;
                 let text = |outcome: Result<crate::http::HttpResponse, _>| {
                     describe(outcome.map(|r| String::from_utf8_lossy(&r.body).into_owned()))
                 };
                 Msg::Report(format!("{} then {}", text(first), text(second)))
             }),
             Msg::Run(binary) => Cmd::task("run", async move {
-                let options = CommandOptions {
-                    args: vec!["-n".to_owned()],
-                    cwd: None,
-                    env: Vec::new(),
-                    stdin: None,
-                    timeout_ms: None,
-                    max_output_bytes: None,
-                };
-                let outcome = command::run_async(&binary, options)
+                let outcome = command::run(binary)
+                    .arg("-n")
+                    .output()
                     .await
                     .map(|result| String::from_utf8_lossy(&result.stdout).into_owned());
                 Msg::Report(describe(outcome))
             }),
             Msg::Lookup(domain) => Cmd::task("lookup", async move {
-                let outcome = website_metadata::lookup_async(&domain)
-                    .await
-                    .map(|metadata| match metadata {
-                        Metadata::Unreachable => "unreachable".to_owned(),
-                        Metadata::NoData => "no data".to_owned(),
-                        _ => "found or pending".to_owned(),
-                    });
+                let outcome =
+                    website_metadata::lookup(&domain)
+                        .await
+                        .map(|metadata| match metadata {
+                            Metadata::Unreachable => "unreachable".to_owned(),
+                            Metadata::NoData => "no data".to_owned(),
+                            _ => "found or pending".to_owned(),
+                        });
                 Msg::Report(describe(outcome))
             }),
             Msg::Nap(ms) => Cmd::task(format!("nap{ms}"), async move {
@@ -162,7 +157,7 @@ impl Gadget for Net {
                 self.ticking = true;
                 Cmd::none()
             }
-            Msg::Tock => Cmd::refresh_search(),
+            Msg::Tock => Cmd::rerun_query(),
             Msg::NapChain => Cmd::task("chain", async {
                 for _ in 0..3 {
                     let _ = time::sleep(Duration::from_secs(1)).await;
@@ -174,7 +169,7 @@ impl Gadget for Net {
                 Msg::Report("spun".to_owned())
             }),
             Msg::Slow => Cmd::task("get", async {
-                let _ = http::fetch_async(get("https://a.test/slow")).await;
+                let _ = http::fetch(get("https://a.test/slow")).await;
                 Msg::Report("slow done".to_owned())
             }),
         }
@@ -491,7 +486,7 @@ fn a_timer_fires_by_its_key_and_an_unknown_key_fails_the_test() {
     assert_eq!(subscriptions(&gadget).entries().len(), 1);
 
     let cmd = tick(&mut gadget, "tock");
-    assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+    assert_eq!(cmd.effects(), [Effect::RerunQuery]);
 
     let failure = catch_unwind(AssertUnwindSafe(|| {
         let _ = tick(&mut gadget, "nope");

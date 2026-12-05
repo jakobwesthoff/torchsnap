@@ -437,7 +437,6 @@ impl<M> Node<M> {
         let mut nodes = Vec::new();
         push(&mut nodes, self, &mut messages)?;
         Ok(WireTree {
-            root: 0,
             nodes,
             props: Vec::new(),
         })
@@ -518,7 +517,6 @@ fn encode_inline<M>(
     let mut nodes = Vec::new();
     push_inline(&mut nodes, inline, score, &mut messages)?;
     Ok(WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     })
@@ -606,7 +604,6 @@ fn encode_items<'a, M: 'a>(
     nodes[0].children = rows;
     EncodedResults {
         tree: WireTree {
-            root: 0,
             nodes,
             props: Vec::new(),
         },

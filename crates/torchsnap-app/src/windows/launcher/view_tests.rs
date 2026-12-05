@@ -2827,7 +2827,7 @@ fn a_close_at_a_typed_view_removes_the_prefix_only_with_the_latest_stamp(cx: &mu
 
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Origin::Gadget),
+        view_update(1, 1, None, vec![Effect::CloseView], Origin::Gadget),
     );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "=", "an unstamped close stays");
@@ -2835,7 +2835,7 @@ fn a_close_at_a_typed_view_removes_the_prefix_only_with_the_latest_stamp(cx: &mu
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Origin::User(stamp)),
+        view_update(1, 1, None, vec![Effect::CloseView], Origin::User(stamp)),
     );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "");
@@ -2852,7 +2852,7 @@ fn a_close_at_a_typed_view_removes_the_prefix_in(mode: EscapeMode, cx: &mut Test
     let stamp = stamp_of(&launcher, 0, cx);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Origin::User(stamp)),
+        view_update(1, 1, None, vec![Effect::CloseView], Origin::User(stamp)),
     );
     cx.run_until_parked();
 
@@ -2889,7 +2889,7 @@ fn a_close_in_the_middle_of_the_stack_goes_back_when_escape_closes(cx: &mut Test
 
     port.deliver(
         2,
-        view_update(2, 1, None, vec![Effect::Close], Origin::Gadget),
+        view_update(2, 1, None, vec![Effect::CloseView], Origin::Gadget),
     );
     cx.run_until_parked();
 
@@ -2911,7 +2911,7 @@ fn a_close_in_the_middle_of_the_stack_goes_back_without_or_with_a_stale_stamp(
 
     port.deliver(
         2,
-        view_update(2, 1, None, vec![Effect::Close], Origin::Gadget),
+        view_update(2, 1, None, vec![Effect::CloseView], Origin::Gadget),
     );
     cx.run_until_parked();
     let calls = port.calls();
@@ -2921,7 +2921,7 @@ fn a_close_in_the_middle_of_the_stack_goes_back_without_or_with_a_stale_stamp(
     let stale = stamp_of(&launcher, 1, cx);
     port.deliver(
         3,
-        view_update(3, 1, None, vec![Effect::Close], Origin::User(stale)),
+        view_update(3, 1, None, vec![Effect::CloseView], Origin::User(stale)),
     );
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "a", "back at the result list");
@@ -2942,7 +2942,7 @@ fn the_effects_after_one_that_replaced_the_view_are_dropped(cx: &mut TestAppCont
             1,
             1,
             None,
-            vec![Effect::Close, Effect::ShowMessage("late".into())],
+            vec![Effect::CloseView, Effect::ShowMessage("late".into())],
             Origin::Gadget,
         ),
     );
@@ -3205,7 +3205,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
     let stale = stamp_of(&launcher, 1, &mut window);
     port.deliver(
         1,
-        view_update(1, 1, None, vec![Effect::Close], Origin::User(stale)),
+        view_update(1, 1, None, vec![Effect::CloseView], Origin::User(stale)),
     );
     window.run_until_parked();
     assert!(
@@ -3220,7 +3220,7 @@ fn a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp(cx: &mut Test
             1,
             1,
             None,
-            vec![Effect::Close, Effect::Dismiss],
+            vec![Effect::CloseView, Effect::Dismiss],
             Origin::User(stamp),
         ),
     );

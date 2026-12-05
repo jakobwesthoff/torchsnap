@@ -7,7 +7,7 @@ a log that the `log` stats item answers, one row per line.
 Modes:
 
 - `sleep-dismiss`: sleeps 100 ms in a task, then answers `dismiss`.
-- `sleep-refresh`: sleeps 100 ms in a task, then answers `refresh_search`.
+- `sleep-refresh`: sleeps 100 ms in a task, then answers `rerun_query`.
 - `sleep-long`: a task under the key `long` sleeps an hour.
 - `cancel-long`: cancels the task under the key `long`.
 - `sleeps:<n>`: `n` tasks each start an hour-long sleep; a refused start is
@@ -22,15 +22,15 @@ Modes:
 - `metadata:<domain>`: looks the domain up, logs the answer or the error.
 - `refused-then-task`: a task starts a command that no rule accepts; its
   message starts a second task that sleeps an hour.
-- `problem`, `refresh`: answer `report_problem` and `refresh_search`.
+- `problem`, `refresh`: answer `report_problem` and `rerun_query`.
 - `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
   `t<n-1>` of one hour; each tick is logged.
-- At start the gadget runs a task `boot` whose message `booted` answers `refresh_search`. Its prefix is `as:`.
+- At start the gadget runs a task `boot` whose message `booted` answers `rerun_query`. Its prefix is `as:`.
 - A search for `spin` starts a task that needs 100 polls, which is more rounds
   than one call runs; the search asks to be called again and the task logs
   `spun` in a later call.
 - `fast-timer:<ms>`: subscribes to a timer `fast` of that period; each tick
-  answers `refresh_search`.
+  answers `rerun_query`.
 
 A setting change, a shortcut press, a scheduled task and a settings action
 are each logged as `setting <key>=<json>`, `shortcut <id>`,

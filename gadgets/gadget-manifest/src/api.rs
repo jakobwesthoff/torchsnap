@@ -40,14 +40,14 @@ impl PackageApi {
 pub const GADGET_PACKAGE_API: PackageApi = PackageApi {
     package: "torchsnap:gadget",
     major: 0,
-    minor: 10,
+    minor: 11,
 };
 
 /// The package of the host services a gadget imports.
 pub const HOST_PACKAGE_API: PackageApi = PackageApi {
     package: "torchsnap:host",
     major: 0,
-    minor: 10,
+    minor: 11,
 };
 
 /// The gadget API of this host: the version of each WIT package it
@@ -331,6 +331,22 @@ mod tests {
                 .unwrap_or_else(|| panic!("the table has a row for {package}"));
             assert_eq!(row.track(), format!("{major}.{minor}"), "{package}");
         }
+    }
+
+    /// `wasm-tools` prints the host package's leading doc comment before
+    /// its package line, and the formatting recipe cuts at that line. The
+    /// file ends with its world when the cut takes the comment along.
+    #[test]
+    fn the_gadget_wit_ends_with_its_world() {
+        let gadget = include_str!("../../gadget-sdk/wit/torchsnap-gadget.wit");
+        let world = gadget.find("world gadget").expect("the world exists");
+        let end = world + gadget[world..].find("\n}").expect("the world closes") + 2;
+        assert_eq!(
+            gadget[end..].trim(),
+            "",
+            "text after the world: {:?}",
+            &gadget[end..]
+        );
     }
 
     /// The registrations a test injects: the gadget package at `gadget`,

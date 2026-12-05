@@ -232,9 +232,10 @@ mod tests {
     }
 
     /// The two WIT files of the 0.9.0 release against the live contract:
-    /// the one change that was not an addition to an imported interface.
+    /// the change of 0.10 that was not an addition to an imported
+    /// interface, and the changes of the exports since.
     #[test]
-    fn the_live_contract_against_the_wit_of_0_9_0_has_one_finding() {
+    fn the_live_contract_against_the_wit_of_0_9_0_reports_the_changes_since() {
         let dir = scratch_copy_of_the_live_contract();
         copy_tree(
             &Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -242,7 +243,23 @@ mod tests {
             &dir.path().join("wit"),
         );
         let (_, found) = findings(dir.path(), &Contract::live()).expect("compares");
-        assert_eq!(ids(&found), ["R3 torchsnap:gadget/ui-types/view-info"]);
+        assert_eq!(
+            ids(&found),
+            [
+                "R1 torchsnap:gadget/search",
+                "R2 torchsnap:gadget/gadget-events/describe",
+                "R2 torchsnap:gadget/gadget-events/stats",
+                "R2 torchsnap:gadget/gadget-events/update",
+                "R2 torchsnap:gadget/ui/close",
+                "R3 torchsnap:gadget/gadget-events/gadget-info",
+                "R3 torchsnap:gadget/gadget-events/stat-row",
+                "R3 torchsnap:gadget/tree/tree",
+                "R3 torchsnap:gadget/ui-types/effect",
+                "R3 torchsnap:gadget/ui-types/timer",
+                "R3 torchsnap:gadget/ui-types/view-info",
+                "R5 torchsnap:gadget/world/gadget/export/search",
+            ]
+        );
     }
 
     #[test]

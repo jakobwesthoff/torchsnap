@@ -13,7 +13,7 @@
 //! let result = command::run("mdfind")
 //!     .arg("kMDItemContentType == 'com.apple.application-bundle'")
 //!     .timeout(Duration::from_secs(5))
-//!     .invoke_async()
+//!     .output()
 //!     .await?;
 //!
 //! let stdout = String::from_utf8_lossy(&result.stdout);
@@ -34,10 +34,10 @@ pub use crate::command_types::{CommandError, CommandResult};
 
 /// Start building a command invocation against `binary`. The returned
 /// [`CommandBuilder`] owns its argv/cwd/env/stdin/timeout state until
-/// [`invoke_async`] is called; the builder methods consume `self` and return
+/// [`output`] is called; the builder methods consume `self` and return
 /// `Self` so calls chain.
 ///
-/// [`invoke_async`]: CommandBuilder::invoke_async
+/// [`output`]: CommandBuilder::output
 pub fn run(binary: impl Into<String>) -> CommandBuilder {
     CommandBuilder {
         binary: binary.into(),
@@ -54,7 +54,7 @@ pub fn run(binary: impl Into<String>) -> CommandBuilder {
 /// The host checks the manifest's command rules when the command starts,
 /// so a refused call is a [`RequestError::Rejected`]. Dropping the future
 /// first stops the process.
-pub async fn run_async(
+async fn run_with(
     binary: &str,
     options: RawOptions,
 ) -> Result<CommandResult, RequestError<CommandError>> {
@@ -146,10 +146,13 @@ impl CommandBuilder {
         self
     }
 
-    /// Run the command inside a task, see [`run_async`].
-    pub async fn invoke_async(self) -> Result<CommandResult, RequestError<CommandError>> {
+    /// Run the command inside a task and wait for its result. The host
+    /// checks the manifest's command rules when the command starts, so a
+    /// refused call is a [`RequestError::Rejected`]. Dropping the future
+    /// first stops the process.
+    pub async fn output(self) -> Result<CommandResult, RequestError<CommandError>> {
         let (binary, options) = self.into_parts();
-        run_async(&binary, options).await
+        run_with(&binary, options).await
     }
 
     fn into_parts(self) -> (String, RawOptions) {

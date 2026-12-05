@@ -2471,7 +2471,7 @@ mod tests {
             effects: messages
                 .iter()
                 .map(|text| Effect::ShowMessage((*text).to_owned()))
-                .chain([Effect::Close])
+                .chain([Effect::CloseView])
                 .collect(),
             stamp: None,
             entry: UpdateEntry::Update,
@@ -2647,7 +2647,6 @@ mod tests {
             });
         }
         let wire = WireTree {
-            root: 0,
             nodes,
             props: Vec::new(),
         };

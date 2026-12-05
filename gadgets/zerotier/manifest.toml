@@ -7,7 +7,7 @@ wasm = "zerotier_gadget.wasm"
 # Bundled brand icon — see `assets/ATTRIBUTIONS.md` for the
 # CC0 source and modification notes.
 icon = "assets/icon.svg"
-api = "0.10"
+api = "0.11"
 level = 1
 
 [settings]

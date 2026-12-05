@@ -43,13 +43,13 @@ fn encode_view_request(request: ViewRequest) -> wit::ViewRequest {
 fn encode_effect(effect: Effect) -> wit::Effect {
     match effect {
         Effect::Dismiss => wit::Effect::Dismiss,
-        Effect::Close => wit::Effect::Close,
+        Effect::CloseView => wit::Effect::CloseView,
         Effect::OpenView(request) => wit::Effect::OpenView(encode_view_request(request)),
         Effect::OpenSettings => wit::Effect::OpenSettings,
         Effect::ShowMessage(text) => wit::Effect::ShowMessage(text),
         Effect::SetQuery(text) => wit::Effect::SetQuery(text),
         Effect::Select(key) => wit::Effect::Select(key),
-        Effect::RefreshSearch => wit::Effect::RefreshSearch,
+        Effect::RerunQuery => wit::Effect::RerunQuery,
         Effect::ReportProblem(text) => wit::Effect::ReportProblem(text),
         Effect::ClearProblem => wit::Effect::ClearProblem,
         Effect::Extension { kind, args } => wit::Effect::Extension(wit::Extension {
@@ -73,7 +73,8 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
         .map(|entry| match entry {
             SubEntry::Every(timer) => wit::Subscription::Every(wit::Timer {
                 key: timer.key().to_owned(),
-                milliseconds: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
+                interval_ms: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
+                props: Vec::new(),
             }),
             SubEntry::Selection => wit::Subscription::Selection,
             SubEntry::Setting(key) => wit::Subscription::Setting(key),
@@ -103,7 +104,7 @@ mod tests {
     fn every_effect_keeps_its_case_and_content() {
         let cmd = Cmd::<Never>::batch([
             Cmd::dismiss(),
-            Cmd::close(),
+            Cmd::close_view(),
             Cmd::open_view(ViewRequest::named("history").argument("7").query("q")),
             Cmd::open_settings(),
             Cmd::show_message("done"),
@@ -115,7 +116,7 @@ mod tests {
         let encoded = encode_effects(cmd.into_effects());
 
         assert!(matches!(encoded[0], wit::Effect::Dismiss));
-        assert!(matches!(encoded[1], wit::Effect::Close));
+        assert!(matches!(encoded[1], wit::Effect::CloseView));
         assert!(matches!(
             &encoded[2],
             wit::Effect::OpenView(r)
@@ -140,12 +141,12 @@ mod tests {
     #[test]
     fn the_gadget_scope_effects_keep_their_case_and_content() {
         let encoded = encode_effects(vec![
-            Effect::RefreshSearch,
+            Effect::RerunQuery,
             Effect::ReportProblem("lost the daemon".into()),
             Effect::ClearProblem,
         ]);
 
-        assert!(matches!(encoded[0], wit::Effect::RefreshSearch));
+        assert!(matches!(encoded[0], wit::Effect::RerunQuery));
         assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));
         assert!(
             matches!(encoded[2], wit::Effect::ClearProblem),
@@ -170,14 +171,37 @@ mod tests {
 
         assert!(matches!(
             &encoded[0],
-            wit::Subscription::Every(t) if t.key == "clock" && t.milliseconds == 1500
+            wit::Subscription::Every(t) if t.key == "clock" && t.interval_ms == 1500
         ));
         assert!(matches!(encoded[1], wit::Subscription::Selection));
         assert!(matches!(&encoded[2], wit::Subscription::Setting(k) if k == "units"));
         assert!(matches!(
             &encoded[3],
-            wit::Subscription::Every(t) if t.milliseconds == u32::MAX
+            wit::Subscription::Every(t) if t.interval_ms == u32::MAX
         ));
+    }
+
+    #[test]
+    fn a_timer_keeps_its_props() {
+        use std::time::Duration;
+
+        let encoded = encode_subscriptions(Sub::every("clock", Duration::from_secs(2), 1_u8));
+        let wit::Subscription::Every(timer) = &encoded[0] else {
+            panic!("an every subscription");
+        };
+        assert_eq!(timer.interval_ms, 2000);
+        assert!(timer.props.is_empty());
+    }
+
+    #[test]
+    fn the_timer_interval_is_in_milliseconds() {
+        use std::time::Duration;
+
+        let encoded = encode_subscriptions(Sub::every("t", Duration::from_micros(2_500), 1_u8));
+        let wit::Subscription::Every(timer) = &encoded[0] else {
+            panic!("an every subscription");
+        };
+        assert_eq!(timer.interval_ms, 2);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 use crate::model;
 use crate::model::Kind;
 use crate::ui::{self, Align, Axis, FactValue, Gap, IconSize, TextStyle, Tone};
-use crate::{Action, Icon, Never, SearchResponse, Slot};
+use crate::{Action, Icon, Never, QueryResponse, Slot};
 
 fn kind_of<M>(node: &ui::Node<M>) -> &Kind<M> {
     node.kind()
@@ -371,14 +371,14 @@ fn estimate_follows_the_layout_rules_per_kind() {
 #[test]
 fn a_response_holds_an_inline_next_to_its_rows() {
     let inline = ui::inline("k", "4", ui::content::value("4", "2+2")).scored(900);
-    let only_inline = SearchResponse::<u8>::nothing().with_inline(inline.clone());
+    let only_inline = QueryResponse::<u8>::nothing().with_inline(inline.clone());
     assert!(!only_inline.is_nothing(), "an inline is a contribution");
     assert!(only_inline.results.is_none());
     assert_eq!(only_inline.inline, Some(inline));
 
-    assert!(SearchResponse::<u8>::nothing().inline.is_none());
-    assert!(SearchResponse::<u8>::results(Vec::new()).inline.is_none());
-    let built = SearchResponse::<u8>::inline(ui::inline("k", "t", ui::text("x")).scored(1));
+    assert!(QueryResponse::<u8>::nothing().inline.is_none());
+    assert!(QueryResponse::<u8>::results(Vec::new()).inline.is_none());
+    let built = QueryResponse::<u8>::inline(ui::inline("k", "t", ui::text("x")).scored(1));
     assert!(built.results.is_none());
     assert_eq!(built.inline.map(|scored| scored.score), Some(1));
 }

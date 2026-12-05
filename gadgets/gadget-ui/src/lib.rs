@@ -6,7 +6,7 @@
 //! gadget SDK. It holds what both sides must agree on without a WIT
 //! boundary in between: what a gadget asks the host to do ([`Cmd`],
 //! [`Effect`]), the rows a search answers with ([`ui::Item`],
-//! [`Scored`], [`SearchResponse`]) and the cleaning every gadget string
+//! [`Scored`], [`QueryResponse`]) and the cleaning every gadget string
 //! passes ([`ui::clean_text`]).
 //!
 //! The crate has no WIT types. The SDK encodes these values into the
@@ -56,6 +56,8 @@ mod placement_table_tests;
 mod placement_tests;
 mod prop;
 mod report;
+#[cfg(test)]
+mod stats_tests;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
@@ -89,7 +91,7 @@ pub use cmd::{Cmd, Effect, MaybeSend, Never, TaskKind, TaskSpec, TaskWork, ViewR
 pub use dump::dump;
 pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
-pub use item::{Icon, ItemParts, Scored, SearchResponse};
+pub use item::{Icon, ItemParts, QueryResponse, Scored};
 pub use prop::{Prop, Value};
 pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
 pub use sub::{Sub, SubEntry, Timer};
@@ -151,5 +153,7 @@ pub mod model {
         Above, Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot,
         ValidSplit, ValidView,
     };
-    pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};
+    pub use crate::validate::{
+        validate_content, validate_inline, validate_results, validate_stats, validate_view,
+    };
 }

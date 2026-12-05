@@ -32,11 +32,12 @@ impl Gadget for RankGadget {
         Cmd::none()
     }
 
-    fn search(&self, query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
         let rows = FRUITS
             .iter()
             .map(|fruit| ui::item(*fruit, *fruit).copy(Msg::Copy((*fruit).to_owned())));
-        (SearchResponse::results(ui::rank(query, rows)), Cmd::none())
+        (QueryResponse::results(ui::rank(query, rows)), Cmd::none())
     }
 }
 

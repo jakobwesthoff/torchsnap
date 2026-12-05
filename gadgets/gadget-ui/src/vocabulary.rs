@@ -465,6 +465,10 @@ pub const RECORDS: &[RecordDef] = &[
         props: &[],
     },
     RecordDef {
+        record: "close-info",
+        props: &[],
+    },
+    RecordDef {
         record: "host-state",
         props: &[],
     },
@@ -473,7 +477,7 @@ pub const RECORDS: &[RecordDef] = &[
         props: &[],
     },
     RecordDef {
-        record: "gadget-info",
+        record: "update-request",
         props: &[],
     },
     RecordDef {
@@ -481,7 +485,23 @@ pub const RECORDS: &[RecordDef] = &[
         props: &[],
     },
     RecordDef {
-        record: "search-response",
+        record: "stats-request",
+        props: &[],
+    },
+    RecordDef {
+        record: "timer",
+        props: &[],
+    },
+    RecordDef {
+        record: "query-request",
+        props: &[],
+    },
+    RecordDef {
+        record: "query-info",
+        props: &[],
+    },
+    RecordDef {
+        record: "query-response",
         props: &[],
     },
 ];

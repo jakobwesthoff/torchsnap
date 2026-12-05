@@ -11,15 +11,22 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 
 struct NoLifecycle;
 
 export!(NoLifecycle);
 
-impl SearchGuest for NoLifecycle {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for NoLifecycle {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,

@@ -26,7 +26,6 @@ pub struct WireNode {
 /// reference must point to a higher index than its referrer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WireTree {
-    pub root: u32,
     pub nodes: Vec<WireNode>,
     /// Properties of the tree itself.
     pub props: Vec<Prop>,
@@ -56,7 +55,6 @@ impl WireTree {
             }
         }
         let mut hasher = DefaultHasher::new();
-        self.root.hash(&mut hasher);
         for prop in &self.props {
             prop.name.hash(&mut hasher);
             value(&mut hasher, &prop.value);

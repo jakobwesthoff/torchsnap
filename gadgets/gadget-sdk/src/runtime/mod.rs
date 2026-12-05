@@ -16,10 +16,10 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub, ui};
 
 use crate::executor::{self, Owner};
-use crate::{Gadget, GadgetEvent, StartContext, StatsReply, catalog};
+use crate::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, catalog};
 
 #[cfg(test)]
 mod tests;
@@ -60,7 +60,7 @@ impl Entry {
     pub fn name(self) -> &'static str {
         match self {
             Entry::Start => "start",
-            Entry::Search => "search",
+            Entry::Search => "query",
             Entry::Result => "result action",
             Entry::Shortcut => "shortcut",
             Entry::SettingsAction => "settings action",
@@ -84,7 +84,7 @@ impl Entry {
 pub fn honoured(entry: Entry, effect: &Effect) -> bool {
     let gadget_wide = matches!(
         effect,
-        Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem
+        Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
     );
     match entry {
         Entry::Result => {
@@ -444,14 +444,13 @@ pub fn subscriptions<G: Gadget>() -> Result<Sub<G::Msg>, Unavailable> {
     Ok(lease.gadget().subscriptions())
 }
 
-/// Ask `Gadget::search`. The host honours no effect from a search, so
+/// Ask `Gadget::query`. The host honours no effect from a query, so
 /// the answer's effects are dropped. Its tasks are spawned.
-pub fn search<G: Gadget>(
-    query: &str,
-    matched_prefix: Option<&str>,
-) -> Result<Done<SearchResponse<G::Msg>>, Unavailable> {
-    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("search", why))?;
-    let (response, mut cmd) = lease.gadget().search(query, matched_prefix);
+pub fn query<G: Gadget>(
+    request: &QueryRequest,
+) -> Result<Done<QueryResponse<G::Msg>>, Unavailable> {
+    let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("query", why))?;
+    let (response, mut cmd) = lease.gadget().query(request);
     drop(lease);
     executor::spawn_tasks::<G::Msg>(Owner::Gadget, cmd.take_tasks());
     let dropped = gate(Entry::Search, cmd).dropped;
@@ -461,12 +460,12 @@ pub fn search<G: Gadget>(
     })
 }
 
-pub fn stats<G: Gadget>(item: &str) -> Result<StatsReply, String> {
+pub fn stats<G: Gadget>(request: &StatsRequest) -> Result<StatsReply, String> {
     let mut lease = lease::<G>().map_err(|why| {
         warn_unavailable("stats", &why);
         why.to_string()
     })?;
-    lease.gadget().stats(item)
+    lease.gadget().stats(request)
 }
 
 pub fn catalog<G: Gadget>() -> Result<Vec<ui::Item<G::Msg>>, Unavailable> {

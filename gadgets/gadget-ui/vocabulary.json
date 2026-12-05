@@ -430,7 +430,8 @@
         "contexts": [
           "content",
           "view",
-          "inline"
+          "inline",
+          "stats"
         ],
         "max-per-tree": null,
         "needs-key": false,
@@ -1637,6 +1638,10 @@
       "props": []
     },
     {
+      "record": "close-info",
+      "props": []
+    },
+    {
       "record": "host-state",
       "props": []
     },
@@ -1645,7 +1650,7 @@
       "props": []
     },
     {
-      "record": "gadget-info",
+      "record": "update-request",
       "props": []
     },
     {
@@ -1653,7 +1658,23 @@
       "props": []
     },
     {
-      "record": "search-response",
+      "record": "stats-request",
+      "props": []
+    },
+    {
+      "record": "timer",
+      "props": []
+    },
+    {
+      "record": "query-request",
+      "props": []
+    },
+    {
+      "record": "query-info",
+      "props": []
+    },
+    {
+      "record": "query-response",
       "props": []
     }
   ],
@@ -1661,10 +1682,6 @@
   "rules": [
     {
       "id": "refusal/empty-table",
-      "outcome": "refuse"
-    },
-    {
-      "id": "refusal/root-not-zero",
       "outcome": "refuse"
     },
     {

@@ -67,15 +67,13 @@ impl Gadget for HelloWorld {
         }
     }
 
-    fn search(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
+        let matched_prefix = request.matched_prefix.as_deref();
         // `!` belongs to the echo view, so a search only ever runs
         // without a prefix.
         if query.is_empty() || matched_prefix.is_some() {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         }
 
         // Without a prefix, fuzzy-search the petname corpus.
@@ -83,9 +81,9 @@ impl Gadget for HelloWorld {
         trace!(query = query, count = results.len(); "fuzzy search over the petnames");
 
         let response = if results.is_empty() {
-            SearchResponse::nothing()
+            QueryResponse::nothing()
         } else {
-            SearchResponse::results(results)
+            QueryResponse::results(results)
         };
         (response, Cmd::none())
     }
@@ -133,7 +131,7 @@ async fn fetch_example() -> String {
         max_body_size: None,
         insecure_tls: false,
     };
-    match http::fetch_async(request).await {
+    match http::fetch(request).await {
         Ok(response) => format!("{}, {} bytes", response.status, response.body.len()),
         Err(error) => format!("Could not fetch: {error}"),
     }
@@ -218,7 +216,7 @@ mod tests {
     fn start_generates_the_petnames_the_search_finds() {
         let mut gadget = started();
         let name = testing::with_gadget(&mut gadget, |hello| hello.petnames[0].clone());
-        let (response, _) = testing::search(&gadget, &name);
+        let (response, _) = testing::query(&gadget, &name);
         assert!(
             response.rows().iter().any(|row| row.item.key() == name),
             "the first petname is among the rows for itself"
@@ -228,7 +226,7 @@ mod tests {
     #[test]
     fn an_empty_query_takes_no_part_in_the_search() {
         let gadget = started();
-        assert!(testing::search(&gadget, "").0.is_nothing());
+        assert!(testing::query(&gadget, "").0.is_nothing());
     }
 
     #[test]
@@ -241,11 +239,7 @@ mod tests {
             ("echo", Some("!"))
         );
         let gadget = started();
-        assert!(
-            testing::search_with_prefix(&gadget, "!", "x")
-                .0
-                .is_nothing()
-        );
+        assert!(testing::query_with_prefix(&gadget, "!", "x").0.is_nothing());
     }
 
     #[test]

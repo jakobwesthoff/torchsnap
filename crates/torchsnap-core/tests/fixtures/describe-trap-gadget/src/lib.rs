@@ -5,7 +5,7 @@
 // =========================================================
 // Describe-Trap Test Gadget
 //
-// Variant of `minimal-gadget` whose guest `gadget-events.describe`
+// Variant of `minimal-gadget` whose guest `query.describe`
 // panics. Used by the bridge tests to drive the failure of the first
 // step of the enable flow after the guest's `enable` has run.
 // =========================================================
@@ -16,11 +16,10 @@ wit_bindgen::generate!({
     generate_all,
 });
 
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
 struct DescribeTrapPlugin;
@@ -35,9 +34,13 @@ impl LifecycleGuest for DescribeTrapPlugin {
     fn disable() {}
 }
 
-impl SearchGuest for DescribeTrapPlugin {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for DescribeTrapPlugin {
+    fn describe() -> QueryInfo {
+        panic!("describe-trap-gadget: describe() intentionally traps");
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -61,12 +64,9 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
 }
 
 impl GadgetEventsGuest for DescribeTrapPlugin {
-    fn describe() -> GadgetInfo {
-        panic!("describe-trap-gadget: describe() intentionally traps");
-    }
-
     // Each case runs the fixture's function for it.
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             match event {
@@ -92,7 +92,7 @@ impl GadgetEventsGuest for DescribeTrapPlugin {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("gadget events are not wired yet".to_owned())
     }
 }
@@ -118,5 +118,5 @@ impl exports::torchsnap::gadget::ui::Guest for DescribeTrapPlugin {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

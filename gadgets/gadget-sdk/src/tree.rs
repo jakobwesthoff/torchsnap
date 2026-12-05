@@ -14,7 +14,6 @@ use crate::torchsnap::gadget::tree as wit_tree;
 /// The table as the record the host lifts.
 pub(crate) fn to_wit(tree: WireTree) -> wit_tree::Tree {
     wit_tree::Tree {
-        root: tree.root,
         nodes: tree
             .nodes
             .into_iter()
@@ -58,7 +57,6 @@ pub(crate) fn from_wit(tree: &wit_tree::Tree) -> WireTree {
             .collect()
     };
     WireTree {
-        root: tree.root,
         nodes: tree
             .nodes
             .iter()
@@ -82,7 +80,6 @@ mod tests {
     #[test]
     fn a_table_survives_the_trip_through_the_wit_record() {
         let table = WireTree {
-            root: 0,
             nodes: vec![
                 WireNode {
                     kind: "ts.stack".into(),

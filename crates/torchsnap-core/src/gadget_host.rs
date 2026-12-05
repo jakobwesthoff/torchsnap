@@ -224,7 +224,7 @@ impl GadgetEffectSink for ServicesSink {
             match effect {
                 Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
                 Effect::ClearProblem => self.problems.clear(gadget_id),
-                Effect::RefreshSearch => self.refresh.ask(gadget_id),
+                Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     crate::record!(
                         self.console.for_gadget(gadget_id),
@@ -312,7 +312,7 @@ fn apply_effects(
             (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
             (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
             (_, Effect::ClearProblem) => problems.clear(gadget_id),
-            (_, Effect::RefreshSearch) => refresh.ask(gadget_id),
+            (_, Effect::RerunQuery) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
             (EntryPoint::Result, Effect::OpenSettings) => {
@@ -8614,7 +8614,7 @@ mod host_services_tests {
     }
 
     #[test]
-    fn a_refresh_search_effect_of_a_background_call_refreshes_and_goes_no_further() {
+    fn a_rerun_query_effect_of_a_background_call_refreshes_and_goes_no_further() {
         let (_host, _gadget, sink_slot, _sink, received, arrived, services) =
             refreshing_host("r:weather");
         arrived.try_iter().for_each(drop);
@@ -8624,7 +8624,7 @@ mod host_services_tests {
             .clone()
             .expect("the host gave the gadget a sink");
 
-        effect_sink.apply("refresher", None, vec![Effect::RefreshSearch]);
+        effect_sink.apply("refresher", None, vec![Effect::RerunQuery]);
 
         arrived
             .recv_timeout(std::time::Duration::from_secs(10))
@@ -8669,7 +8669,7 @@ mod host_services_tests {
             .clone()
             .expect("the host gave the gadget a sink");
 
-        effect_sink.apply("refresher", None, vec![Effect::RefreshSearch]);
+        effect_sink.apply("refresher", None, vec![Effect::RerunQuery]);
         release.send(()).expect("the search waits");
         searching.join().expect("the search ends");
         while titles(&received).len() < 3 {
@@ -8703,7 +8703,7 @@ mod host_services_tests {
             &Collector::new(false).log(),
             "refresher",
             EntryPoint::Result,
-            vec![Effect::RefreshSearch],
+            vec![Effect::RerunQuery],
         );
 
         assert!(leftover.is_empty(), "the launcher has nothing to do");
@@ -8729,7 +8729,7 @@ mod host_services_tests {
             &Collector::new(false).log(),
             "refresher",
             EntryPoint::Shortcut,
-            vec![Effect::RefreshSearch],
+            vec![Effect::RerunQuery],
         );
 
         assert!(leftover.is_empty(), "no launcher is open for a shortcut");
@@ -8935,7 +8935,7 @@ mod host_services_tests {
     #[test]
     fn a_result_action_drops_each_effect_it_cannot_honour_with_one_warn() {
         for effect in [
-            Effect::Close,
+            Effect::CloseView,
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
             Effect::Extension {
@@ -8956,7 +8956,7 @@ mod host_services_tests {
     fn a_result_action_keeps_the_order_of_what_it_keeps() {
         let (_, effects, records) = execute_with(outcome_of(vec![
             open_view("v"),
-            Effect::Close,
+            Effect::CloseView,
             Effect::Dismiss,
         ]));
 
@@ -9170,7 +9170,7 @@ mod host_services_tests {
     fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each() {
         for effect in [
             Effect::Dismiss,
-            Effect::Close,
+            Effect::CloseView,
             Effect::ShowMessage("m".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
@@ -9196,7 +9196,7 @@ mod host_services_tests {
 
     #[test]
     fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
-        let (calls, records) = press_shortcut_answering(outcome_of(vec![Effect::Close; 1_000]));
+        let (calls, records) = press_shortcut_answering(outcome_of(vec![Effect::CloseView; 1_000]));
 
         assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
         assert_eq!(records.len(), 1, "{} records", records.len());
@@ -9211,11 +9211,11 @@ mod host_services_tests {
     #[test]
     fn different_dropped_effects_write_one_warn_each_in_the_order_they_came() {
         let (_, records) = press_shortcut_answering(outcome_of(vec![
-            Effect::Close,
+            Effect::CloseView,
             Effect::ShowMessage("a".into()),
-            Effect::Close,
+            Effect::CloseView,
             Effect::ShowMessage("b".into()),
-            Effect::Close,
+            Effect::CloseView,
         ]));
 
         assert_eq!(records.len(), 2, "{records:#?}");

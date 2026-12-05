@@ -23,7 +23,7 @@ Level 1.
 | `ts.text` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
 | `ts.icon` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
 | `ts.badge` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
-| `ts.facts` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
+| `ts.facts` | 1 | content, view, inline, stats | any | no | 0 to 0 | contexts: repair |
 | `ts.progress` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
 | `ts.time` | 1 | content, view, inline | any | no | 0 to 0 | contexts: repair |
 | `ts.inline` | 1 | view, inline | 1 | yes | 1 to 1 | children: refuse, contexts: refuse, max-per-tree: refuse, needs-key: refuse |
@@ -247,11 +247,16 @@ Each record ends in `props`. The host reads the properties listed here and ignor
 | `view-info` | none |
 | `collection-state` | none |
 | `open-request` | none |
+| `close-info` | none |
 | `host-state` | none |
 | `view-update` | none |
-| `gadget-info` | none |
+| `update-request` | none |
 | `gadget-update` | none |
-| `search-response` | none |
+| `stats-request` | none |
+| `timer` | none |
+| `query-request` | none |
+| `query-info` | none |
+| `query-response` | none |
 
 ## Extensions
 
@@ -262,7 +267,6 @@ This level knows no extension.
 | Rule | Outcome |
 |---|---|
 | `refusal/empty-table` | refuse |
-| `refusal/root-not-zero` | refuse |
 | `refusal/too-many-nodes` | refuse |
 | `refusal/too-much-text` | refuse |
 | `refusal/key-too-long` | refuse |

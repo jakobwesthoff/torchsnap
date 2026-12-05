@@ -317,7 +317,7 @@ pub struct Scored<M> {
 /// What a gadget's search answers.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
-pub struct SearchResponse<M> {
+pub struct QueryResponse<M> {
     /// `None`: the gadget does not take part in this query. `Some`
     /// replaces the rows it sent before for this query.
     pub results: Option<Vec<Scored<M>>>,
@@ -326,7 +326,7 @@ pub struct SearchResponse<M> {
     pub inline: Option<ScoredInline<M>>,
 }
 
-impl<M> SearchResponse<M> {
+impl<M> QueryResponse<M> {
     pub fn nothing() -> Self {
         Self {
             results: None,
@@ -436,15 +436,15 @@ mod tests {
 
     #[test]
     fn a_response_tells_nothing_from_no_rows_and_lends_its_rows() {
-        let nothing = SearchResponse::<u8>::nothing();
+        let nothing = QueryResponse::<u8>::nothing();
         assert!(nothing.is_nothing());
         assert!(nothing.rows().is_empty());
 
-        let empty = SearchResponse::<u8>::results(Vec::new());
+        let empty = QueryResponse::<u8>::results(Vec::new());
         assert!(!empty.is_nothing(), "an empty list removes earlier rows");
         assert!(empty.rows().is_empty());
 
-        let full = SearchResponse::results(vec![
+        let full = QueryResponse::results(vec![
             item::<u8>("a", "A").scored(2),
             item::<u8>("b", "B").scored(1),
         ]);
@@ -455,11 +455,11 @@ mod tests {
 
     #[test]
     fn a_response_can_say_nothing_or_hold_rows() {
-        assert_eq!(SearchResponse::<u8>::nothing().results, None);
+        assert_eq!(QueryResponse::<u8>::nothing().results, None);
         let rows = vec![item::<u8>("a", "A").scored(1)];
-        assert_eq!(SearchResponse::results(rows.clone()).results, Some(rows));
+        assert_eq!(QueryResponse::results(rows.clone()).results, Some(rows));
         assert_eq!(
-            SearchResponse::<u8>::results(Vec::new()).results,
+            QueryResponse::<u8>::results(Vec::new()).results,
             Some(Vec::new())
         );
     }

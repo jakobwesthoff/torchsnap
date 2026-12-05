@@ -222,7 +222,6 @@ fn assert_refused_keeps_the_list(refused: WireTree, rule: &str) {
 fn a_tree_with_the_wrong_root_kind_is_refused_and_the_list_stays() {
     assert_refused_keeps_the_list(
         WireTree {
-            root: 0,
             nodes: vec![node("ts.inline", Some("x"), vec![title("x")], vec![])],
             props: vec![],
         },
@@ -234,7 +233,6 @@ fn a_tree_with_the_wrong_root_kind_is_refused_and_the_list_stays() {
 fn a_tree_with_an_orphan_node_is_refused_and_the_list_stays() {
     assert_refused_keeps_the_list(
         WireTree {
-            root: 0,
             nodes: vec![
                 node("ts.results", None, vec![], vec![]),
                 node("ts.item", Some("x"), vec![title("x")], vec![]),
@@ -249,7 +247,6 @@ fn a_tree_with_an_orphan_node_is_refused_and_the_list_stays() {
 fn a_tree_with_a_backward_reference_is_refused_and_the_list_stays() {
     assert_refused_keeps_the_list(
         WireTree {
-            root: 0,
             nodes: vec![
                 node("ts.results", None, vec![], vec![2]),
                 node("ts.item", Some("x"), vec![title("x")], vec![]),
@@ -269,7 +266,6 @@ fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
     );
     assert_refused_keeps_the_list(
         WireTree {
-            root: 0,
             nodes,
             props: vec![],
         },
@@ -281,7 +277,6 @@ fn a_tree_over_the_node_cap_is_refused_and_the_list_stays() {
 fn refusal_records_are_limited_to_one_per_second() {
     let rig = Rig::new();
     let refused = WireTree {
-        root: 0,
         nodes: vec![],
         props: vec![],
     };

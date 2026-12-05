@@ -30,11 +30,11 @@
 //!         Ok((Pomodoro { minutes }, Cmd::none()))
 //!     }
 //!
-//!     fn search(&self, query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+//!     fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
 //!         let row = ui::item("start", format!("Focus for {} minutes", self.minutes))
 //!             .primary("Start", Msg::Start)
 //!             .scored(500);
-//!         (SearchResponse::results(vec![row]), Cmd::none())
+//!         (QueryResponse::results(vec![row]), Cmd::none())
 //!     }
 //! }
 //!
@@ -45,7 +45,7 @@
 //! `start` has a default.
 
 use serde::{Serialize, de::DeserializeOwned};
-use torchsnap_gadget_ui::{Cmd, SearchResponse, Sub, ui};
+use torchsnap_gadget_ui::{Cmd, QueryResponse, Sub, ui};
 
 use crate::settings_page::StatsReply;
 
@@ -56,8 +56,9 @@ pub trait Gadget: Sized + 'static {
     /// the action.
     type Msg: Serialize + DeserializeOwned + 'static;
 
-    /// Prefixes behind which `search` answers; the matching prefix is
-    /// passed to `search`. `describe` reports them to the host. A bundled
+    /// Prefixes behind which `query` answers; the matching prefix is
+    /// passed in the request. The SDK reports them to the host through
+    /// `query.describe`. A bundled
     /// gadget's prefixes also stand in `gadgets/bundled.toml`, which the
     /// host reads before the gadget runs, and the gadget's tests fail when
     /// the two differ.
@@ -67,7 +68,7 @@ pub trait Gadget: Sized + 'static {
     /// gadget off and shows the text in Settings.
     ///
     /// The tasks of the returned [`Cmd`] start at once. Of its effects
-    /// only `refresh_search`, `report_problem` and `clear_problem` reach
+    /// only `rerun_query`, `report_problem` and `clear_problem` reach
     /// the host, with the first call after the start; no launcher is open
     /// when a gadget starts, so the others are dropped with a warn record.
     fn start(ctx: StartContext) -> Result<(Self, Cmd<Self::Msg>), String>;
@@ -75,12 +76,12 @@ pub trait Gadget: Sized + 'static {
     /// The host disables the gadget.
     fn stop(self) {}
 
-    /// Everything gadget-wide that is not a search, see [`GadgetEvent`].
+    /// Everything gadget-wide that is not a query, see [`GadgetEvent`].
     ///
     /// The effects of the answer are honoured for an action on a result
     /// (`GadgetEvent::Msg`) and for a shortcut. A setting change, a
     /// scheduled task and the message of a timer can ask for
-    /// `refresh_search`, `report_problem` and `clear_problem` only. The message of a task
+    /// `rerun_query`, `report_problem` and `clear_problem` only. The message of a task
     /// can also `dismiss` and `show_message` while the user action that
     /// started the task is recent.
     ///
@@ -88,7 +89,7 @@ pub trait Gadget: Sized + 'static {
     /// five effects. `Cmd::show_message(text)` is the action's failure: the
     /// page shows the text as the item's error. A blank text gives the
     /// error "The settings action failed", and when the answer holds
-    /// several messages the first counts. `Cmd::refresh_search()`,
+    /// several messages the first counts. `Cmd::rerun_query()`,
     /// `Cmd::report_problem(text)` and `Cmd::clear_problem()` reach the
     /// host as they do from any call. `Cmd::open_settings()` does nothing,
     /// since the user is in Settings already. Every other effect is dropped
@@ -108,20 +109,16 @@ pub trait Gadget: Sized + 'static {
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.
     /// Answers from the state at once. The host honours no effect from
     /// here.
-    fn search(
-        &self,
-        _query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Self::Msg>, Cmd<Self::Msg>) {
-        (SearchResponse::nothing(), Cmd::none())
+    fn query(&self, _request: &QueryRequest) -> (QueryResponse<Self::Msg>, Cmd<Self::Msg>) {
+        (QueryResponse::nothing(), Cmd::none())
     }
 
     /// Rows for a settings page `stats` item, by the item's `id`
     /// in the manifest. `Err` shows as the item's error. The
     /// default answers every item with an error; a gadget answers the
     /// items it declares and returns an error for the rest.
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
-        StatsReply::unknown_item(item)
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        StatsReply::unknown_item(&request.item)
     }
 
     /// The gadget's always-on entries: the host matches them against
@@ -140,10 +137,63 @@ pub trait Gadget: Sized + 'static {
     /// and highlights set on an entry are ignored. It keeps at most 512
     /// entries and refuses a list over 2 000 nodes or 2 MiB of text, in
     /// which case the entries it had stay. A new list shows from the next
-    /// keystroke: `Cmd::refresh_search` asks `search` again and does not
+    /// keystroke: `Cmd::rerun_query` asks `query` again and does not
     /// match the catalog again.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
+    }
+}
+
+/// What the host asks of [`Gadget::query`]: the query as typed and, when
+/// it came behind one of the gadget's prefixes, that prefix.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryRequest {
+    pub query: String,
+    pub matched_prefix: Option<String>,
+}
+
+impl QueryRequest {
+    /// A query without a prefix, for tests.
+    pub fn new(query: impl Into<String>) -> Self {
+        Self {
+            query: query.into(),
+            matched_prefix: None,
+        }
+    }
+
+    /// The same query behind `prefix`.
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.matched_prefix = Some(prefix.into());
+        self
+    }
+
+    /// The request as the host sent it. Its `props` are room for what
+    /// later versions add, and this SDK reads none.
+    pub(crate) fn from_wit(request: crate::wit_query::QueryRequest) -> Self {
+        Self {
+            query: request.query,
+            matched_prefix: request.matched_prefix,
+        }
+    }
+}
+
+/// What the host asks of [`Gadget::stats`]: the `id` of the settings page
+/// `stats` item.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatsRequest {
+    pub item: String,
+}
+
+impl StatsRequest {
+    /// A request for the item `item`, for tests.
+    pub fn new(item: impl Into<String>) -> Self {
+        Self { item: item.into() }
+    }
+
+    pub(crate) fn from_wit(request: crate::wit_gadget_events::StatsRequest) -> Self {
+        Self { item: request.item }
     }
 }
 

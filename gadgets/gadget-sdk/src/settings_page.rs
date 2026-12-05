@@ -6,11 +6,12 @@
 //!
 //! A `stats` item asks for rows of label and value (ADR 77). The gadget
 //! answers in [`Gadget::stats`](crate::Gadget::stats), by the item's
-//! `id` from the manifest:
+//! `id` from the manifest, and the SDK sends the rows as one `ts.facts`
+//! tree:
 //!
 //! ```ignore
-//! fn stats(&self, item: &str) -> Result<StatsReply, String> {
-//!     match item {
+//! fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+//!     match request.item.as_str() {
 //!         "stats" => Ok(StatsReply::new()
 //!             .row("History entries", history_entry_count()?.to_string())),
 //!         other => StatsReply::unknown_item(other),
@@ -57,6 +58,18 @@ impl StatsReply {
         self.rows
     }
 
+    /// The reply as the tree the host reads: one `ts.facts` node whose
+    /// facts are the rows.
+    pub fn into_tree(self) -> torchsnap_gadget_ui::wire::WireTree {
+        let facts = torchsnap_gadget_ui::ui::facts(self.rows.into_iter().map(|row| {
+            (
+                row.label,
+                torchsnap_gadget_ui::ui::FactValue::Text(row.value),
+            )
+        }));
+        torchsnap_gadget_ui::ui::Node::<torchsnap_gadget_ui::Never>::from(facts).encode()
+    }
+
     /// Append a row.
     pub fn row(mut self, label: impl Into<String>, value: impl Into<String>) -> Self {
         self.rows.push(StatRow {
@@ -85,6 +98,26 @@ mod tests {
             StatsReply::unknown_item("settings_nope"),
             Err("gadget has no statistics: settings_nope".to_string())
         );
+    }
+
+    #[test]
+    fn stats_encode_as_one_facts_node() {
+        let tree = StatsReply::new()
+            .row("Total bangs", "1,234")
+            .row("Source", "Built-in fallback")
+            .into_tree();
+        assert_eq!(tree.nodes.len(), 1);
+        let node = &tree.nodes[0];
+        assert_eq!(node.kind, "ts.facts");
+        let texts = |name: &str| match &node.props.iter().find(|prop| prop.name == name) {
+            Some(prop) => match &prop.value {
+                torchsnap_gadget_ui::Value::Texts(texts) => texts.clone(),
+                other => panic!("{name} is {other:?}"),
+            },
+            None => panic!("no {name}"),
+        };
+        assert_eq!(texts("labels"), ["Total bangs", "Source"]);
+        assert_eq!(texts("values"), ["1,234", "Built-in fallback"]);
     }
 
     #[test]

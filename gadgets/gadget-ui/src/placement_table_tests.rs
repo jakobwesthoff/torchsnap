@@ -86,7 +86,6 @@ fn wire(root: &Spec) -> WireTree {
     let mut nodes = Vec::new();
     emit(&mut nodes, root);
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }
@@ -203,6 +202,12 @@ fn outcome(
     }
 }
 
+/// Whether a tree of this kind alone is a valid answer to a `stats` item.
+fn stats_accepts(kind: &'static str) -> bool {
+    let wire = wire(&spec(kind, key_of(kind), natural(kind)));
+    model::validate_stats(&wire, &Caps::HOST).is_ok()
+}
+
 fn accepted(
     context: &str,
     kind: &'static str,
@@ -296,6 +301,14 @@ fn observed(kind: &'static str) -> Json {
         .map(|context| outcome(context, kind, key, natural(kind), 1))
         .collect();
 
+    // A stats answer is one root and nothing beside it, so it only says
+    // whether the kind may be that root. It takes no part in the limits
+    // below, which read trees that hold more than one node.
+    let mut listed = contexts.clone();
+    if stats_accepts(kind) {
+        listed.push("stats");
+    }
+
     let mut needs_key = false;
     let mut key_outcomes = Vec::new();
     let mut max_per_tree: Option<usize> = None;
@@ -341,7 +354,7 @@ fn observed(kind: &'static str) -> Json {
         json!(0)
     };
     json!({
-        "contexts": contexts,
+        "contexts": listed,
         "max-per-tree": max_per_tree.map_or(Json::Null, |max| json!(max)),
         "needs-key": needs_key,
         "children": { "min": min_children, "max": max_children },
@@ -461,7 +474,6 @@ fn an_item_keeps_at_most_max_accessories_accessories() {
         }
         nodes[1].props.push(prop("accessories", Value::Nodes(ids)));
         WireTree {
-            root: 0,
             nodes,
             props: Vec::new(),
         }
@@ -493,4 +505,16 @@ fn a_second_copy_with_its_own_key_is_counted_and_an_empty_group_does_not_count()
     ));
     assert!(!accepted("view", "ts.group", None, Vec::new(), 1));
     assert!(accepted("view", "ts.group", None, natural("ts.group"), 1));
+}
+
+/// Only the facts node stands alone as the answer to a `stats` item, so it
+/// is the only kind whose contexts name `stats`.
+#[test]
+fn only_a_facts_node_is_a_stats_answer() {
+    let file = file();
+    for def in KINDS {
+        let listed = contexts_of(&file, def.kind).contains(&"stats");
+        assert_eq!(listed, def.kind == "ts.facts", "{}", def.kind);
+        assert_eq!(stats_accepts(def.kind), listed, "{}", def.kind);
+    }
 }

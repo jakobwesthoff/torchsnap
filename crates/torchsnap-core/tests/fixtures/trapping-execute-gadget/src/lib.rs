@@ -18,11 +18,10 @@ wit_bindgen::generate!({
     generate_all,
 });
 
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::ui_types::Effect;
 
 struct TrappingExecutePlugin;
@@ -37,9 +36,16 @@ impl LifecycleGuest for TrappingExecutePlugin {
     fn disable() {}
 }
 
-impl SearchGuest for TrappingExecutePlugin {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for TrappingExecutePlugin {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -63,15 +69,9 @@ fn execute(_command: String) -> Result<Vec<Effect>, String> {
 }
 
 impl GadgetEventsGuest for TrappingExecutePlugin {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
     // Each case runs the fixture's function for it.
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             match event {
@@ -97,7 +97,7 @@ impl GadgetEventsGuest for TrappingExecutePlugin {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("gadget events are not wired yet".to_owned())
     }
 }
@@ -123,5 +123,5 @@ impl exports::torchsnap::gadget::ui::Guest for TrappingExecutePlugin {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

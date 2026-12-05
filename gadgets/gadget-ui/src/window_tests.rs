@@ -492,7 +492,6 @@ fn by_hand(props: Vec<Prop>, keys: &[&str]) -> WireTree {
         });
     }
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }

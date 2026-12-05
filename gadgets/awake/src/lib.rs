@@ -287,7 +287,7 @@ fn start_spec(status: &SessionStatus, req: &StartRequest) -> EntrySpec {
 
 /// Build the single entry for a matched query. `parsed` is never
 /// `Query::NoMatch`: `search()` short-circuits that to
-/// `SearchResponse::nothing()` before reaching here.
+/// `QueryResponse::nothing()` before reaching here.
 ///
 /// A backend error overrides every parsed case with a
 /// non-actionable error entry so the failure is visible but
@@ -411,10 +411,11 @@ impl Gadget for AwakeGadget {
         Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])
     }
 
-    fn search(&self, query: &str, _matched_prefix: Option<&str>) -> (SearchResponse<Op>, Cmd<Op>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Op>, Cmd<Op>) {
+        let query = request.query.as_str();
         let parsed = query::parse(query);
         if matches!(parsed, Query::NoMatch) {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         }
 
         // No backend means the gadget stays silent even for a
@@ -422,7 +423,7 @@ impl Gadget for AwakeGadget {
         // hides the surface rather than advertising a control
         // it cannot honour.
         let Some(backend) = self.backend.as_ref() else {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         };
 
         let mut probe = self.probe.borrow_mut();
@@ -440,11 +441,11 @@ impl Gadget for AwakeGadget {
         // Without an answer yet the gadget shows nothing rather than a
         // guess; `Op::Probed` asks for a new search when the answer is in.
         let Some((_, status)) = probe.status.as_ref() else {
-            return (SearchResponse::nothing(), cmd);
+            return (QueryResponse::nothing(), cmd);
         };
         let icon = resolve_icon(status, backend.entry_icon());
         let entry = spec_to_entry(build_spec(status, &parsed), icon);
-        (SearchResponse::results(vec![entry]), cmd)
+        (QueryResponse::results(vec![entry]), cmd)
     }
 }
 
@@ -457,7 +458,7 @@ impl AwakeGadget {
         let changed = probe.status.as_ref().map(|(_, known)| known) != Some(&status);
         probe.status = Some((Instant::now(), status));
         if changed {
-            Cmd::refresh_search()
+            Cmd::rerun_query()
         } else {
             Cmd::none()
         }
@@ -527,13 +528,13 @@ mod tests {
     #[test]
     fn without_a_backend_the_gadget_stays_silent_for_its_keywords() {
         let gadget = start_on(Os::Macos, false);
-        assert!(testing::search(&gadget, "awake").0.is_nothing());
+        assert!(testing::query(&gadget, "awake").0.is_nothing());
     }
 
     #[test]
     fn a_query_that_is_no_keyword_takes_no_part() {
         let gadget = start_on(Os::Macos, true);
-        assert!(testing::search(&gadget, "weather").0.is_nothing());
+        assert!(testing::query(&gadget, "weather").0.is_nothing());
     }
 
     // ----- the status probe as a task ------------------------
@@ -583,7 +584,7 @@ mod tests {
     }
 
     fn row_keys(gadget: &testing::TestGadget<AwakeGadget>, query: &str) -> Vec<String> {
-        testing::search(gadget, query)
+        testing::query(gadget, query)
             .0
             .rows()
             .iter()
@@ -596,7 +597,7 @@ mod tests {
         let mut gadget = start_on(Os::Macos, true);
         let _ = row_keys(&gadget, "awake");
         let cmd = testing::answer_command(&mut gadget, 0, osascript_output(stdout));
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         gadget
     }
 
@@ -660,8 +661,8 @@ mod tests {
             Err(CommandError::SpawnFailed("no osascript".into())),
         );
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
-        let (response, _) = testing::search(&gadget, "awake");
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
+        let (response, _) = testing::query(&gadget, "awake");
         assert_eq!(response.rows().len(), 1);
         assert_eq!(response.rows()[0].item.key(), ID_ERROR);
         assert!(response.rows()[0].item.actions().primary.is_none());
@@ -700,7 +701,7 @@ mod tests {
         let _ = row_keys(&gadget, "awake");
         let changed = testing::answer_command(&mut gadget, 0, osascript_output("true|0|false"));
 
-        assert_eq!(changed.effects(), [Effect::RefreshSearch]);
+        assert_eq!(changed.effects(), [Effect::RerunQuery]);
         assert_eq!(row_keys(&gadget, "awake"), [ID_STOP]);
     }
 

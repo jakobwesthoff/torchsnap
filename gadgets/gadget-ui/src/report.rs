@@ -78,7 +78,6 @@ impl Caps {
 #[non_exhaustive]
 pub enum RefusalKind {
     EmptyTable,
-    RootNotZero,
     TooManyNodes,
     TooMuchText,
     KeyTooLong,
@@ -126,7 +125,6 @@ impl RefusalKind {
     /// until the new variant is listed here too.
     pub(crate) const ALL: &[RefusalKind] = &[
         Self::EmptyTable,
-        Self::RootNotZero,
         Self::TooManyNodes,
         Self::TooMuchText,
         Self::KeyTooLong,
@@ -162,7 +160,6 @@ impl RefusalKind {
     pub(crate) fn id(self) -> &'static str {
         match self {
             Self::EmptyTable => "refusal/empty-table",
-            Self::RootNotZero => "refusal/root-not-zero",
             Self::TooManyNodes => "refusal/too-many-nodes",
             Self::TooMuchText => "refusal/too-much-text",
             Self::KeyTooLong => "refusal/key-too-long",
@@ -200,7 +197,6 @@ impl RefusalKind {
     pub(crate) fn outcome(self) -> &'static str {
         match self {
             Self::EmptyTable => "refuse",
-            Self::RootNotZero => "refuse",
             Self::TooManyNodes => "refuse",
             Self::TooMuchText => "refuse",
             Self::KeyTooLong => "refuse",

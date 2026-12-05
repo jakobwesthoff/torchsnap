@@ -193,7 +193,7 @@ impl Site {
 /// is a bug of the manifest or the input, so it is logged like one and
 /// then counts as unreachable.
 async fn look_up(domain: String) -> Command {
-    let site = match website_metadata::lookup_async(&domain).await {
+    let site = match website_metadata::lookup(&domain).await {
         Ok(metadata) => Site::of(metadata),
         Err(RequestError::Failed(WebsiteMetadataError::InvalidDomain(reason))) => {
             warn!(domain = domain, reason = reason; "website-metadata rejected domain as invalid");
@@ -297,19 +297,16 @@ impl Gadget for OpenUrlPlugin {
                     }
                     self.looked_up.insert(domain, site);
                 }
-                Cmd::refresh_search()
+                Cmd::rerun_query()
             }
             _ => Cmd::none(),
         }
     }
 
-    fn search(
-        &self,
-        query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
         let Some(detected) = detect_url(query) else {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         };
 
         // The host's cache first: it is the freshest answer. A cold
@@ -330,12 +327,12 @@ impl Gadget for OpenUrlPlugin {
                     &detected.full_url,
                     site_icon(None),
                 );
-                return (SearchResponse::results(vec![row.scored(URL_SCORE)]), lookup);
+                return (QueryResponse::results(vec![row.scored(URL_SCORE)]), lookup);
             }
             // A bare domain's row depends on whether the host can
             // reach it. Showing nothing until the lookup answers keeps
             // typo-words ending in `.com` from flickering in and out.
-            return (SearchResponse::nothing(), lookup);
+            return (QueryResponse::nothing(), lookup);
         };
 
         let (title, icon) = match site {
@@ -351,13 +348,13 @@ impl Gadget for OpenUrlPlugin {
             // A bare domain that is unreachable is suppressed, so
             // typo-words ending in `.com` don't litter results with
             // entries that go nowhere.
-            Site::Unreachable => return (SearchResponse::nothing(), Cmd::none()),
+            Site::Unreachable => return (QueryResponse::nothing(), Cmd::none()),
         };
 
         let entry =
             url_row(row_key(&detected.domain), title, &detected.full_url, icon).scored(URL_SCORE);
 
-        (SearchResponse::results(vec![entry]), Cmd::none())
+        (QueryResponse::results(vec![entry]), Cmd::none())
     }
 }
 
@@ -388,8 +385,8 @@ mod tests {
         testing::start::<OpenUrlPlugin>().expect("open-url starts")
     }
 
-    fn answer(gadget: &testing::TestGadget<OpenUrlPlugin>, query: &str) -> SearchResponse<Command> {
-        testing::search(gadget, query).0
+    fn answer(gadget: &testing::TestGadget<OpenUrlPlugin>, query: &str) -> QueryResponse<Command> {
+        testing::query(gadget, query).0
     }
 
     fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
@@ -464,7 +461,7 @@ mod tests {
     fn an_unreachable_bare_domain_is_suppressed() {
         let gadget = started();
         Fakes::current().set_website("typo.example.com", LookupResult::Unreachable);
-        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+        assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
     }
 
     #[test]
@@ -568,7 +565,7 @@ mod tests {
     #[test]
     fn a_lookup_the_test_did_not_set_up_counts_as_unreachable_and_is_reported() {
         let gadget = started();
-        assert!(testing::search(&gadget, "unset.example.com").0.is_nothing());
+        assert!(testing::query(&gadget, "unset.example.com").0.is_nothing());
         assert_eq!(answer(&gadget, "https://unset.example.com").rows().len(), 1);
         assert!(error_records() >= 1, "the SDK reports the denied lookup");
     }
@@ -596,7 +593,7 @@ mod tests {
     fn a_bare_domain_nobody_looked_up_shows_nothing_and_asks_for_the_lookup() {
         let gadget = started();
         cold("example.com");
-        assert!(testing::search(&gadget, "example.com").0.is_nothing());
+        assert!(testing::query(&gadget, "example.com").0.is_nothing());
         assert_eq!(waiting_for(), ["example.com"]);
     }
 
@@ -604,7 +601,7 @@ mod tests {
     fn the_answer_to_a_lookup_refreshes_the_search_and_the_row_appears() {
         let mut gadget = started();
         cold("example.com");
-        assert!(testing::search(&gadget, "example.com").0.is_nothing());
+        assert!(testing::query(&gadget, "example.com").0.is_nothing());
         let cmd = answer_metadata(
             &mut gadget,
             "example.com",
@@ -613,7 +610,7 @@ mod tests {
                 Some("torchsnap-favicon://localhost/e.png"),
             )),
         );
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         let response = answer(&gadget, "example.com");
         let rows = response.rows();
         assert_eq!(rows.len(), 1);
@@ -634,14 +631,14 @@ mod tests {
     fn a_bare_domain_the_lookup_found_unreachable_stays_hidden() {
         let mut gadget = started();
         cold("typo.example.com");
-        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+        assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
         let cmd = answer_metadata(
             &mut gadget,
             "typo.example.com",
             Ok(LookupResult::Unreachable),
         );
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
-        assert!(testing::search(&gadget, "typo.example.com").0.is_nothing());
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
+        assert!(testing::query(&gadget, "typo.example.com").0.is_nothing());
         assert!(
             waiting_for().is_empty(),
             "an unreachable answer is remembered"
@@ -657,7 +654,7 @@ mod tests {
         assert_eq!(first.rows()[0].item.key(), "example.com");
         assert_eq!(waiting_for(), ["example.com"]);
         let cmd = answer_metadata(&mut gadget, "example.com", Ok(hit(Some("Example"), None)));
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         let second = answer(&gadget, "https://example.com");
         assert_eq!(second.rows()[0].item.title_text(), "Example");
     }
@@ -666,9 +663,9 @@ mod tests {
     fn the_same_domain_searched_again_while_it_is_pending_starts_no_second_lookup() {
         let gadget = started();
         cold("example.com");
-        let _ = testing::search(&gadget, "example.com");
-        let _ = testing::search(&gadget, "example.com/page");
-        let _ = testing::search(&gadget, "example.com/page/two");
+        let _ = testing::query(&gadget, "example.com");
+        let _ = testing::query(&gadget, "example.com/page");
+        let _ = testing::query(&gadget, "example.com/page/two");
         assert_eq!(waiting_for(), ["example.com"]);
     }
 
@@ -677,9 +674,9 @@ mod tests {
         let gadget = started();
         cold("github.co");
         cold("github.com");
-        let _ = testing::search(&gadget, "github.co");
+        let _ = testing::query(&gadget, "github.co");
         let first = pending()[0].id;
-        let _ = testing::search(&gadget, "github.com");
+        let _ = testing::query(&gadget, "github.com");
         assert_eq!(waiting_for(), ["github.com"]);
         assert_eq!(Fakes::current().cancelled_requests(), [first]);
     }
@@ -689,23 +686,23 @@ mod tests {
         let mut gadget = started();
         cold("example.com");
         cold("localhost");
-        let _ = testing::search(&gadget, "example.com");
+        let _ = testing::query(&gadget, "example.com");
         let _ = error_records();
         let cmd = answer_metadata(
             &mut gadget,
             "example.com",
             Err(WebsiteMetadataError::PermissionDenied("no grant".into())),
         );
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(error_records(), 1);
-        assert!(testing::search(&gadget, "example.com").0.is_nothing());
-        let _ = testing::search(&gadget, "http://localhost");
+        assert!(testing::query(&gadget, "example.com").0.is_nothing());
+        let _ = testing::query(&gadget, "http://localhost");
         let cmd = answer_metadata(
             &mut gadget,
             "localhost",
             Err(WebsiteMetadataError::InvalidDomain("bad".into())),
         );
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(answer(&gadget, "http://localhost").rows().len(), 1);
     }
 
@@ -715,7 +712,7 @@ mod tests {
         for index in 0..=MAX_REMEMBERED_SITES {
             let domain = format!("site{index}.example.com");
             cold(&domain);
-            let _ = testing::search(&gadget, &domain);
+            let _ = testing::query(&gadget, &domain);
             let _ = answer_metadata(&mut gadget, domain.as_str(), Ok(hit(Some("T"), None)));
         }
         let newest = format!("site{MAX_REMEMBERED_SITES}.example.com");
@@ -728,7 +725,7 @@ mod tests {
         assert!(waiting_for().is_empty());
 
         let oldest = "site0.example.com";
-        assert!(testing::search(&gadget, oldest).0.is_nothing());
+        assert!(testing::query(&gadget, oldest).0.is_nothing());
         assert_eq!(
             waiting_for(),
             [oldest],
@@ -739,7 +736,7 @@ mod tests {
     #[test]
     fn text_that_is_no_url_takes_no_part() {
         let gadget = started();
-        assert!(testing::search(&gadget, "hello world").0.is_nothing());
+        assert!(testing::query(&gadget, "hello world").0.is_nothing());
     }
 
     #[test]

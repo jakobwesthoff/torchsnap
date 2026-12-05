@@ -1365,7 +1365,7 @@ end if";
             applied
                 .recv_timeout(WAIT)
                 .expect("the probe's answer arrives"),
-            ("awake".to_owned(), vec![Effect::RefreshSearch])
+            ("awake".to_owned(), vec![Effect::RerunQuery])
         );
 
         // The icon is `None` because the bridge dropped the app icon it

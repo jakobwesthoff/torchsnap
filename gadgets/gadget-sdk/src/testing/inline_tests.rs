@@ -11,10 +11,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::model::{DiagnosticKind, RefusalKind};
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::{Cmd, SearchResponse};
+use torchsnap_gadget_ui::{Cmd, QueryResponse};
 
 use super::*;
-use crate::{Gadget, GadgetEvent, StartContext};
+use crate::{Gadget, GadgetEvent, QueryRequest, StartContext};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Msg {
@@ -54,11 +54,12 @@ impl Gadget for Answers {
         Cmd::none()
     }
 
-    fn search(&self, query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
         let response = match query {
-            "2+2" => SearchResponse::inline(answer("4", "2+2")),
-            "blank" => SearchResponse::inline(answer("   ", "2+2")),
-            "far" => SearchResponse::inline(
+            "2+2" => QueryResponse::inline(answer("4", "2+2")),
+            "blank" => QueryResponse::inline(answer("   ", "2+2")),
+            "far" => QueryResponse::inline(
                 ui::inline(
                     "result",
                     "4",
@@ -68,11 +69,11 @@ impl Gadget for Answers {
                 )
                 .scored(1_000),
             ),
-            "badrow" => SearchResponse::results(vec![far_row("row".into())]),
+            "badrow" => QueryResponse::results(vec![far_row("row".into())]),
             "many" => {
-                SearchResponse::results((0..20).map(|n| far_row(format!("row-{n}"))).collect())
+                QueryResponse::results((0..20).map(|n| far_row(format!("row-{n}"))).collect())
             }
-            _ => SearchResponse::results(vec![
+            _ => QueryResponse::results(vec![
                 ui::item("row", "A row")
                     .primary("Open", Msg::Copy("row".into()))
                     .scored(10),
@@ -97,7 +98,7 @@ fn started_with_manifest(name: &str) -> TestGadget<Answers> {
 #[test]
 fn validate_gives_the_inline_view_the_host_would_show() {
     let gadget = started();
-    let (response, _) = search(&gadget, "2+2");
+    let (response, _) = query(&gadget, "2+2");
 
     let checked = validate(&response).expect("the host takes the answer");
 
@@ -113,7 +114,7 @@ fn validate_gives_the_inline_view_the_host_would_show() {
 #[test]
 fn validate_gives_the_rows_the_host_would_list() {
     let gadget = started();
-    let (response, _) = search(&gadget, "anything");
+    let (response, _) = query(&gadget, "anything");
 
     let checked = validate(&response).expect("the host takes the answer");
 
@@ -127,7 +128,7 @@ fn validate_gives_the_rows_the_host_would_list() {
 fn validate_reports_the_repairs_the_host_makes() {
     let gadget = started();
     Fakes::current().allow_repairs(true);
-    let (response, _) = search(&gadget, "far");
+    let (response, _) = query(&gadget, "far");
 
     let checked = validate(&response).expect("a repair is no refusal");
 
@@ -145,7 +146,7 @@ fn validate_reports_the_repairs_the_host_makes() {
 
 #[test]
 fn validate_names_the_rule_the_host_refuses_a_view_by() {
-    let blank: SearchResponse<Msg> = SearchResponse::inline(answer("   ", "2+2"));
+    let blank: QueryResponse<Msg> = QueryResponse::inline(answer("   ", "2+2"));
     let refusal = validate(&blank).expect_err("a blank title is refused");
     assert_eq!(refusal.kind, RefusalKind::BlankTitle);
 }
@@ -154,7 +155,7 @@ fn validate_names_the_rule_the_host_refuses_a_view_by() {
 fn a_search_the_host_would_refuse_fails_the_test_with_the_rule() {
     let gadget = started();
 
-    let failure = catch_unwind(AssertUnwindSafe(|| search(&gadget, "blank")))
+    let failure = catch_unwind(AssertUnwindSafe(|| query(&gadget, "blank")))
         .expect_err("the search fails the test");
 
     let message = failure
@@ -181,7 +182,7 @@ fn failure_of<R>(call: impl FnOnce() -> R) -> String {
 fn a_search_the_host_repairs_fails_the_test_and_names_the_repair() {
     let gadget = started();
 
-    let message = failure_of(|| search(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "far"));
 
     assert!(
         message.contains("the host repairs the inline view of the answer to \"far\""),
@@ -198,7 +199,7 @@ fn a_search_the_host_repairs_fails_the_test_and_names_the_repair() {
 fn search_with_prefix_fails_on_a_repair_too() {
     let gadget = started();
 
-    let message = failure_of(|| search_with_prefix(&gadget, "=", "far"));
+    let message = failure_of(|| query_with_prefix(&gadget, "=", "far"));
 
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
@@ -207,7 +208,7 @@ fn search_with_prefix_fails_on_a_repair_too() {
 fn a_repaired_row_names_the_rows_of_the_answer() {
     let gadget = started();
 
-    let message = failure_of(|| search(&gadget, "badrow"));
+    let message = failure_of(|| query(&gadget, "badrow"));
 
     assert!(
         message.contains("the host repairs the rows of the answer to \"badrow\""),
@@ -219,13 +220,13 @@ fn a_repaired_row_names_the_rows_of_the_answer() {
 fn more_repairs_than_the_validator_keeps_end_with_the_count() {
     let gadget = started();
 
-    let message = failure_of(|| search(&gadget, "many"));
+    let message = failure_of(|| query(&gadget, "many"));
 
     // 20 rows with one repair each; the validator keeps 16.
     assert!(message.contains("; and 4 more."), "{message}");
 
     Fakes::current().allow_repairs(true);
-    let (response, _) = search(&gadget, "many");
+    let (response, _) = query(&gadget, "many");
     let checked = validate(&response).expect("a repair is no refusal");
     assert_eq!((checked.diagnostics.len(), checked.omitted), (16, 4));
 }
@@ -235,7 +236,7 @@ fn a_test_that_allows_repairs_passes_and_reads_them() {
     let gadget = started();
     Fakes::current().allow_repairs(true);
 
-    let _ = search(&gadget, "far");
+    let _ = query(&gadget, "far");
 
     let repairs = repairs();
     assert_eq!(repairs.len(), 1, "{repairs:?}");
@@ -254,7 +255,7 @@ fn a_fresh_start_forbids_repairs_again() {
 
     let gadget = started();
 
-    let message = failure_of(|| search(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "far"));
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
 
@@ -262,10 +263,10 @@ fn a_fresh_start_forbids_repairs_again() {
 fn a_restart_keeps_the_allowance_and_the_repairs() {
     let mut gadget = started();
     Fakes::current().allow_repairs(true);
-    let _ = search(&gadget, "far");
+    let _ = query(&gadget, "far");
 
     restart(&mut gadget).expect("the gadget restarts");
-    let _ = search(&gadget, "far");
+    let _ = query(&gadget, "far");
 
     assert_eq!(repairs().len(), 2);
 }
@@ -276,14 +277,14 @@ fn allow_repairs_false_forbids_them_again() {
     Fakes::current().allow_repairs(true);
     Fakes::current().allow_repairs(false);
 
-    let message = failure_of(|| search(&gadget, "far"));
+    let message = failure_of(|| query(&gadget, "far"));
     assert!(message.contains("HighlightsDropped"), "{message}");
 }
 
 #[test]
 fn a_search_without_repairs_records_none() {
     let gadget = started();
-    let _ = search(&gadget, "2+2");
+    let _ = query(&gadget, "2+2");
     assert!(repairs().is_empty());
 }
 
@@ -305,7 +306,7 @@ action.primary.command=\"{\\\"Copy\\\":\\\"4\\\"}\" action.copy.command=\"{\\\"C
 fn an_inline_answer_without_the_permission_fails_with_the_hosts_reason() {
     let gadget = started_with_manifest("grants-none");
 
-    let message = failure_of(|| search(&gadget, "2+2"));
+    let message = failure_of(|| query(&gadget, "2+2"));
 
     assert!(
         message.contains("the gadget has no `inline-view` permission"),
@@ -317,14 +318,14 @@ fn an_inline_answer_without_the_permission_fails_with_the_hosts_reason() {
 #[test]
 fn an_inline_answer_with_the_permission_passes() {
     let gadget = started_with_manifest("grants-inline-view");
-    let (response, _) = search(&gadget, "2+2");
+    let (response, _) = query(&gadget, "2+2");
     assert!(response.inline.is_some());
 }
 
 #[test]
 fn rows_without_the_permission_pass() {
     let gadget = started_with_manifest("grants-none");
-    let (response, _) = search(&gadget, "anything");
+    let (response, _) = query(&gadget, "anything");
     assert_eq!(response.rows().len(), 1);
 }
 
@@ -334,7 +335,7 @@ fn the_permission_check_comes_before_validation() {
     // also refuse fails on the permission.
     let gadget = started_with_manifest("grants-none");
 
-    let message = failure_of(|| search(&gadget, "blank"));
+    let message = failure_of(|| query(&gadget, "blank"));
 
     assert!(message.contains("`inline-view` permission"), "{message}");
 }

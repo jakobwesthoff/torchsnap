@@ -45,8 +45,8 @@ impl Gadget for ViewsGadget {
         Cmd::none()
     }
 
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
-        (SearchResponse::results(Vec::new()), Cmd::none())
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        (QueryResponse::results(Vec::new()), Cmd::none())
     }
 }
 

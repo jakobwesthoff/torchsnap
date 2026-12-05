@@ -13,7 +13,7 @@
 //! use torchsnap_gadget_sdk::prelude::*;
 //!
 //! struct MyGadget;
-//! impl Gadget for MyGadget { /* start, search, update */ }
+//! impl Gadget for MyGadget { /* start, query, update */ }
 //!
 //! torchsnap_gadget_sdk::define_gadget!(MyGadget);
 //! ```
@@ -72,8 +72,8 @@ mod executor;
 mod gadget;
 pub mod http;
 pub mod logging;
+mod query;
 pub mod runtime;
-pub mod search;
 pub mod settings;
 pub mod settings_page;
 pub mod sql_storage;
@@ -98,7 +98,7 @@ pub mod testing;
 pub use exports::torchsnap::gadget::gadget_events as wit_gadget_events;
 pub use exports::torchsnap::gadget::gadget_events::Guest as GadgetEventsGuest;
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-pub use exports::torchsnap::gadget::search::Guest as SearchGuest;
+pub use exports::torchsnap::gadget::query::Guest as QueryGuest;
 pub use exports::torchsnap::gadget::ui as wit_ui;
 pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 
@@ -110,12 +110,13 @@ pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 // shares.
 // =========================================================
 pub use executor::RequestError;
-pub use exports::torchsnap::gadget::search as wit_search;
-pub use gadget::{Gadget, GadgetEvent, StartContext};
+pub use exports::torchsnap::gadget::query as wit_query;
+pub use gadget::{Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
 pub use settings_page::StatsReply;
+pub use torchsnap::gadget::tree as wit_tree;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
-    Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, Scored, SearchResponse, Slot,
+    Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, Scored, Slot,
     Sub, View, ViewInfo, ViewRequest, limits, model, ui,
 };
 pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
@@ -163,18 +164,19 @@ pub mod prelude {
     //! `use torchsnap_gadget_sdk::prelude::*;` pulls in the
     //! [`Gadget`] trait with [`GadgetEvent`], [`StartContext`],
     //! [`Cmd`] and the result and action types of the model crate
-    //! (`ui`, [`SearchResponse`], [`Scored`], [`Slot`]), the
+    //! (`ui`, [`QueryResponse`], [`Scored`], [`Slot`]), the
     //! `define_gadget!` macro that wires a gadget up, the SDK's
     //! helper modules (`cache`, `command`, `http`, `settings`,
     //! `sql_storage`, `time`, `website_metadata`, ...), the host
     //! import modules (`assets`, `clipboard`, `frecency`, `opener`,
     //! ...) and the logging macros.
     pub use super::{
-        Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, RequestError, Scored,
-        SearchResponse, Slot, Sub, View, ViewRequest, ui,
+        Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, RequestError,
+        Scored, Slot, Sub, View, ViewRequest, ui,
     };
     pub use super::{
-        Gadget, GadgetEvent, StartContext, StatsReply, ThenReply, ViewExt, notify, to_gadget,
+        Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest, ThenReply,
+        ViewExt, notify, to_gadget,
     };
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
@@ -289,7 +291,7 @@ macro_rules! wire_gadget {
                 Err("the gadget has no views".to_owned())
             }
 
-            fn close(_session: u64) {}
+            fn close(_session: u64, _info: $crate::wit_ui_types::CloseInfo) {}
         }
 
         impl $crate::GadgetViews for $gadget {
@@ -335,7 +337,7 @@ macro_rules! wire_gadget {
                 Err(format!("the gadget has no view {view:?}"))
             }
 
-            fn close(session: u64) {
+            fn close(session: u64, _info: $crate::wit_ui_types::CloseInfo) {
                 let Some(view) = $crate::views::session_view(session) else {
                     return;
                 };
@@ -367,27 +369,26 @@ macro_rules! wire_gadget {
         }
 
         impl $crate::GadgetEventsGuest for $wiring {
-            fn describe() -> $crate::wit_gadget_events::GadgetInfo {
-                $crate::adapter::describe::<$gadget>()
-            }
-
             fn update(
-                events: Vec<$crate::wit_gadget_events::GadgetEvent>,
+                request: $crate::wit_gadget_events::UpdateRequest,
             ) -> Result<$crate::wit_gadget_events::GadgetUpdate, String> {
-                $crate::adapter::gadget_events_update::<$gadget>(events)
+                $crate::adapter::gadget_events_update::<$gadget>(request)
             }
 
-            fn stats(item: String) -> Result<Vec<$crate::wit_gadget_events::StatRow>, String> {
-                $crate::adapter::gadget_events_stats::<$gadget>(item)
+            fn stats(
+                request: $crate::wit_gadget_events::StatsRequest,
+            ) -> Result<$crate::wit_tree::Tree, String> {
+                $crate::adapter::gadget_events_stats::<$gadget>(request)
             }
         }
 
-        impl $crate::SearchGuest for $wiring {
-            fn search(
-                query: String,
-                matched_prefix: Option<String>,
-            ) -> $crate::wit_search::SearchResponse {
-                $crate::adapter::search::<$gadget>(query, matched_prefix)
+        impl $crate::QueryGuest for $wiring {
+            fn describe() -> $crate::wit_query::QueryInfo {
+                $crate::adapter::describe::<$gadget>()
+            }
+
+            fn answer(request: $crate::wit_query::QueryRequest) -> $crate::wit_query::QueryResponse {
+                $crate::adapter::query::<$gadget>(request)
             }
         }
     };

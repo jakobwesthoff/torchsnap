@@ -65,7 +65,7 @@ async fn get(url: &str) -> String {
         max_body_size: None,
         insecure_tls: false,
     };
-    match http::fetch_async(request).await {
+    match http::fetch(request).await {
         Ok(response) => format!("http {}", response.status),
         Err(error) => format!("http error {error}"),
     }
@@ -127,7 +127,7 @@ impl AsyncGadget {
             "command" => {
                 let binary = argument.to_owned();
                 Cmd::task("command", async move {
-                    let result = command::run(binary.clone()).arg("hi").invoke_async().await;
+                    let result = command::run(binary.clone()).arg("hi").output().await;
                     Msg::Done(match result {
                         Ok(done) => format!("command {:?}", done.exit_code),
                         Err(error) => format!("command error {error}"),
@@ -137,21 +137,21 @@ impl AsyncGadget {
             "metadata" => {
                 let domain = argument.to_owned();
                 Cmd::task("metadata", async move {
-                    Msg::Done(match website_metadata::lookup_async(&domain).await {
+                    Msg::Done(match website_metadata::lookup(&domain).await {
                         Ok(_) => "metadata answered".to_owned(),
                         Err(error) => format!("metadata error {error}"),
                     })
                 })
             }
             "refused-then-task" => Cmd::task("first", async {
-                let result = command::run("/bin/not-allowed").invoke_async().await;
+                let result = command::run("/bin/not-allowed").output().await;
                 Msg::Done(match result {
                     Err(RequestError::Rejected(_)) => "first rejected".to_owned(),
                     _ => "first ran".to_owned(),
                 })
             }),
             "problem" => Cmd::report_problem("it broke"),
-            "refresh" => Cmd::refresh_search(),
+            "refresh" => Cmd::rerun_query(),
             "timers" => {
                 self.timers = argument.parse().unwrap_or(0);
                 Cmd::none()
@@ -207,13 +207,13 @@ impl Gadget for AsyncGadget {
                 }
             }
             // The boot task is not part of what the tests read from the log.
-            GadgetEvent::Msg(Msg::Done(text)) if text == "booted" => Cmd::refresh_search(),
+            GadgetEvent::Msg(Msg::Done(text)) if text == "booted" => Cmd::rerun_query(),
             GadgetEvent::Msg(Msg::Done(text)) => {
                 self.log.push(text.clone());
                 match text.as_str() {
                     "slept" => Cmd::dismiss(),
                     fetched if fetched.starts_with("fetched ") => Cmd::dismiss(),
-                    "slept refresh" => Cmd::refresh_search(),
+                    "slept refresh" => Cmd::rerun_query(),
                     "first rejected" => Cmd::task("second", async {
                         let _ = time::sleep(HOUR).await;
                         Msg::Done("second slept".into())
@@ -221,7 +221,7 @@ impl Gadget for AsyncGadget {
                     _ => Cmd::none(),
                 }
             }
-            GadgetEvent::Msg(Msg::FastTick) => Cmd::refresh_search(),
+            GadgetEvent::Msg(Msg::FastTick) => Cmd::rerun_query(),
             _ => Cmd::none(),
         }
     }
@@ -249,16 +249,13 @@ impl Gadget for AsyncGadget {
 
     /// The query `spin` starts a task that needs more rounds than one call
     /// runs, so the search answers with a wish to be called again.
-    fn search(
-        &self,
-        query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Msg>, Cmd<Msg>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
         if query != "spin" {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         }
         (
-            SearchResponse::nothing(),
+            QueryResponse::nothing(),
             Cmd::task("spin", async {
                 Spin { polls: 100 }.await;
                 Msg::Done("spun".into())
@@ -266,7 +263,8 @@ impl Gadget for AsyncGadget {
         )
     }
 
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        let item = request.item.as_str();
         if item != "log" {
             return StatsReply::unknown_item(item);
         }

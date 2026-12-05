@@ -51,7 +51,7 @@ pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
             Effect::ShowMessage(text) if judged.message.is_none() => {
                 judged.message = Some(text);
             }
-            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem => {
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem => {
                 judged.honoured.push(effect)
             }
             Effect::OpenSettings => {}
@@ -79,7 +79,7 @@ pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
     let mut judged = Judged::default();
     for effect in effects {
         let honoured = match &effect {
-            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem => true,
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem => true,
             Effect::Dismiss | Effect::ShowMessage(_) => stamped,
             // `Effect` is non-exhaustive: a case added later is dropped until
             // this table names it.
@@ -102,13 +102,13 @@ mod tests {
     fn every_effect() -> Vec<Effect> {
         vec![
             Effect::Dismiss,
-            Effect::Close,
+            Effect::CloseView,
             Effect::OpenView(ViewRequest::named("calendar")),
             Effect::OpenSettings,
             Effect::ShowMessage("done".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("row".into()),
-            Effect::RefreshSearch,
+            Effect::RerunQuery,
             Effect::ReportProblem("lost".into()),
             Effect::ClearProblem,
             Effect::Extension {
@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(
             judged.honoured,
             vec![
-                Effect::RefreshSearch,
+                Effect::RerunQuery,
                 Effect::ReportProblem("lost".into()),
                 Effect::ClearProblem
             ]
@@ -134,7 +134,7 @@ mod tests {
             names,
             [
                 "dismiss",
-                "close",
+                "close-view",
                 "open-view",
                 "open-settings",
                 "show-message",
@@ -153,7 +153,7 @@ mod tests {
             vec![
                 Effect::Dismiss,
                 Effect::ShowMessage("done".into()),
-                Effect::RefreshSearch,
+                Effect::RerunQuery,
                 Effect::ReportProblem("lost".into()),
                 Effect::ClearProblem,
             ]
@@ -162,7 +162,7 @@ mod tests {
         assert_eq!(
             names,
             [
-                "close",
+                "close-view",
                 "open-view",
                 "open-settings",
                 "set-query",
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(
             judged.honoured,
             vec![
-                Effect::RefreshSearch,
+                Effect::RerunQuery,
                 Effect::ReportProblem("lost".into()),
                 Effect::ClearProblem
             ]
@@ -190,7 +190,7 @@ mod tests {
             names,
             [
                 "dismiss",
-                "close",
+                "close-view",
                 "open-view",
                 "set-query",
                 "select",
@@ -222,9 +222,9 @@ mod tests {
     fn dropped_effects_of_one_kind_are_counted_once_each() {
         let judged = judge_background(
             false,
-            vec![Effect::Dismiss, Effect::RefreshSearch, Effect::Dismiss],
+            vec![Effect::Dismiss, Effect::RerunQuery, Effect::Dismiss],
         );
-        assert_eq!(judged.honoured, vec![Effect::RefreshSearch]);
+        assert_eq!(judged.honoured, vec![Effect::RerunQuery]);
         assert_eq!(judged.dropped, vec![("dismiss", 2)]);
     }
 

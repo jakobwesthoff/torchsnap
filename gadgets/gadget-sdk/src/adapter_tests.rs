@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Cmd, SearchResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, QueryResponse, Sub};
 
 use super::*;
 use crate::exports::torchsnap::gadget::gadget_events::{
@@ -104,12 +104,12 @@ impl Gadget for Probe {
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
         match event {
             GadgetEvent::Msg(Msg::Fetch(url)) => Cmd::task("fetch", async move {
-                let response = http::fetch_async(get(&url)).await;
+                let response = http::fetch(get(&url)).await;
                 Msg::Fetched(response.map_or(0, |r| r.status))
             }),
             GadgetEvent::Msg(Msg::FetchTwice) => Cmd::task("twice", async {
-                let first = http::fetch_async(get("https://a.test/1")).await;
-                let second = http::fetch_async(get("https://a.test/2")).await;
+                let first = http::fetch(get("https://a.test/1")).await;
+                let second = http::fetch(get("https://a.test/2")).await;
                 Msg::Both(
                     first.map_or(0, |r| r.status),
                     second.map_or(0, |r| r.status),
@@ -131,7 +131,7 @@ impl Gadget for Probe {
             GadgetEvent::Msg(Msg::Cancel(key)) => Cmd::cancel(key),
             GadgetEvent::Msg(Msg::Dismiss) => Cmd::dismiss(),
             GadgetEvent::Msg(Msg::Show(text)) => Cmd::show_message(text),
-            GadgetEvent::Msg(Msg::Refresh) => Cmd::refresh_search(),
+            GadgetEvent::Msg(Msg::Refresh) => Cmd::rerun_query(),
             GadgetEvent::Msg(Msg::Problem(text)) => Cmd::report_problem(text),
             GadgetEvent::Msg(Msg::Ticking(on)) => {
                 self.ticking = on;
@@ -147,7 +147,7 @@ impl Gadget for Probe {
             }),
             GadgetEvent::Msg(Msg::Woke) => {
                 note("woke");
-                Cmd::refresh_search()
+                Cmd::rerun_query()
             }
             GadgetEvent::Msg(Msg::Replace) => Cmd::task("again", async {
                 // The task replaces itself while it runs.
@@ -169,7 +169,7 @@ impl Gadget for Probe {
             }
             GadgetEvent::SettingChanged { key, .. } => {
                 note(format!("setting {key}"));
-                Cmd::batch([Cmd::refresh_search(), Cmd::show_message("not here")])
+                Cmd::batch([Cmd::rerun_query(), Cmd::show_message("not here")])
             }
             _ => Cmd::none(),
         }
@@ -183,27 +183,28 @@ impl Gadget for Probe {
         }
     }
 
-    fn search(&self, query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
         match query {
             "chain" => (
-                SearchResponse::nothing(),
+                QueryResponse::nothing(),
                 Cmd::task("chain", async { Msg::Chain(200) }),
             ),
             "fetch" => (
-                SearchResponse::nothing(),
+                QueryResponse::nothing(),
                 Cmd::task("fetch", async {
                     Msg::Fetched(
-                        http::fetch_async(get("https://a.test/s"))
+                        http::fetch(get("https://a.test/s"))
                             .await
                             .map_or(0, |r| r.status),
                     )
                 }),
             ),
             "refresh" => (
-                SearchResponse::nothing(),
+                QueryResponse::nothing(),
                 Cmd::task("refresh", async { Msg::Refresh }),
             ),
-            _ => (SearchResponse::nothing(), Cmd::none()),
+            _ => (QueryResponse::nothing(), Cmd::none()),
         }
     }
 }
@@ -219,7 +220,7 @@ fn action(msg: &Msg) -> Wit {
 }
 
 fn update(events: Vec<Wit>) -> GadgetUpdate {
-    gadget_events_update::<Probe>(events).expect("the update succeeds")
+    gadget_events_update::<Probe>(crate::adapter::wire_update(events)).expect("the update succeeds")
 }
 
 fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
@@ -229,7 +230,7 @@ fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
         .map(|effect| match effect {
             WitEffect::Dismiss => "dismiss",
             WitEffect::ShowMessage(_) => "show-message",
-            WitEffect::RefreshSearch => "refresh-search",
+            WitEffect::RerunQuery => "rerun-query",
             WitEffect::ReportProblem(_) => "report-problem",
             WitEffect::ClearProblem => "clear-problem",
             _ => "other",
@@ -312,7 +313,7 @@ fn a_chain_longer_than_the_round_bound_asks_for_another_call_until_it_ends() {
 fn a_task_started_in_a_search_that_outlasts_the_round_bound_gets_a_later_call() {
     let _gadget = fresh();
 
-    let response = super::search::<Probe>("chain".to_owned(), None);
+    let response = super::query::<Probe>(crate::adapter::wire_request("chain", None));
 
     assert!(wakes(&response), "the answer asks the host to call update");
     assert!(response.results.is_none(), "and takes no part in the list");
@@ -335,7 +336,7 @@ fn a_task_started_in_a_search_that_outlasts_the_round_bound_gets_a_later_call() 
 fn a_search_whose_tasks_wait_on_the_host_needs_no_wake() {
     let _gadget = fresh();
 
-    let response = super::search::<Probe>("fetch".to_owned(), None);
+    let response = super::query::<Probe>(crate::adapter::wire_request("fetch", None));
 
     assert!(!wakes(&response));
     assert!(response.results.is_none() && response.inline.is_none());
@@ -404,7 +405,7 @@ fn a_sleep_is_a_request_the_host_finishes() {
     let result = update(vec![Wit::Completed(*id)]);
 
     assert_eq!(log(), ["woke"]);
-    assert_eq!(effect_names(&result), ["refresh-search"]);
+    assert_eq!(effect_names(&result), ["rerun-query"]);
 }
 
 #[test]
@@ -420,11 +421,11 @@ fn effects_of_all_events_come_back_in_order_and_only_the_honoured_ones() {
         action(&Msg::Problem("daemon gone".into())),
     ]);
 
-    // The setting handler asked for refresh-search (kept) and
+    // The setting handler asked for rerun-query (kept) and
     // show-message (dropped: a setting change has no one to show it to).
     assert_eq!(
         effect_names(&result),
-        ["refresh-search", "refresh-search", "report-problem"]
+        ["rerun-query", "rerun-query", "report-problem"]
     );
     assert_eq!(log(), ["setting units"]);
 }
@@ -454,8 +455,10 @@ fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failu
 fn a_message_that_cannot_be_decoded_fails_a_call_with_one_event() {
     let _gadget = fresh();
 
-    let error = gadget_events_update::<Probe>(vec![Wit::Action("{not json".into())])
-        .expect_err("a lone undecodable action is the caller's failure");
+    let error = gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::Action(
+        "{not json".into(),
+    )]))
+    .expect_err("a lone undecodable action is the caller's failure");
 
     assert!(error.starts_with("command decode"), "{error}");
 }
@@ -473,11 +476,14 @@ fn a_message_that_cannot_be_decoded_costs_only_its_own_event_in_a_batch() {
 fn a_setting_value_that_is_not_json_is_dropped() {
     let _gadget = fresh();
 
-    let error = gadget_events_update::<Probe>(vec![Wit::SettingChanged(SettingChange {
-        key: "units".into(),
-        value: "{".into(),
-    })])
-    .expect_err("a lone bad setting is reported");
+    let error =
+        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::SettingChanged(
+            SettingChange {
+                key: "units".into(),
+                value: "{".into(),
+            },
+        )]))
+        .expect_err("a lone bad setting is reported");
 
     assert!(error.contains("units"), "{error}");
     assert!(log().is_empty());
@@ -493,7 +499,7 @@ fn the_subscriptions_of_the_gadget_come_back_with_every_update() {
     assert!(matches!(
         result.subscriptions.as_slice(),
         [crate::wit_ui_types::Subscription::Every(timer)]
-            if timer.key == "tock" && timer.milliseconds == 1000
+            if timer.key == "tock" && timer.interval_ms == 1000
     ));
 }
 
@@ -531,7 +537,7 @@ fn the_effects_of_start_and_of_its_tasks_wait_for_the_first_update() {
 
     let first = update(Vec::new());
 
-    assert_eq!(effect_names(&first), ["refresh-search"]);
+    assert_eq!(effect_names(&first), ["rerun-query"]);
     let second = update(Vec::new());
     assert!(
         second.effects.is_empty(),
@@ -566,8 +572,9 @@ fn describe_reports_the_prefixes_of_the_gadget() {
 fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
     runtime::stop();
 
-    let error = gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)])
-        .expect_err("a lone event nobody can run is the caller's failure");
+    let error =
+        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![action(&Msg::Dismiss)]))
+            .expect_err("a lone event nobody can run is the caller's failure");
 
     assert_eq!(error, "gadget is not started");
 }
@@ -576,8 +583,11 @@ fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
 fn an_event_of_a_batch_for_a_gadget_that_is_not_started_costs_only_itself() {
     runtime::stop();
 
-    let result = gadget_events_update::<Probe>(vec![action(&Msg::Dismiss), action(&Msg::Dismiss)])
-        .expect("a batch is not failed by its events");
+    let result = gadget_events_update::<Probe>(crate::adapter::wire_update(vec![
+        action(&Msg::Dismiss),
+        action(&Msg::Dismiss),
+    ]))
+    .expect("a batch is not failed by its events");
 
     assert!(result.effects.is_empty());
 }
@@ -585,22 +595,27 @@ fn an_event_of_a_batch_for_a_gadget_that_is_not_started_costs_only_itself() {
 #[test]
 fn a_lone_event_that_cannot_be_decoded_leaves_the_held_effects_for_the_next_update() {
     let _gadget = fresh();
-    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
 
-    gadget_events_update::<Probe>(vec![Wit::Action("{not json".into())])
-        .expect_err("a lone undecodable action fails");
+    gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::Action(
+        "{not json".into(),
+    )]))
+    .expect_err("a lone undecodable action fails");
 
-    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+    assert_eq!(effect_names(&update(Vec::new())), ["rerun-query"]);
 }
 
 #[test]
 fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update() {
     let _gadget = fresh();
     runtime::stop();
-    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
-    assert!(gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)]).is_err());
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
+    assert!(
+        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![action(&Msg::Dismiss)]))
+            .is_err()
+    );
 
-    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+    assert_eq!(effect_names(&update(Vec::new())), ["rerun-query"]);
 }
 
 #[test]
@@ -634,29 +649,29 @@ fn held_effects_do_not_become_the_effects_of_a_lone_action_or_shortcut() {
 #[test]
 fn held_effects_stay_with_the_events_of_a_batch() {
     let _gadget = fresh();
-    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
 
     let answer = update(vec![action(&Msg::Settings), action(&Msg::Settings)]);
 
-    assert_eq!(effect_names(&answer), ["refresh-search"]);
+    assert_eq!(effect_names(&answer), ["rerun-query"]);
 }
 
 #[test]
 fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
     let _gadget = fresh();
 
-    let response = super::search::<Probe>("refresh".into(), None);
+    let response = super::query::<Probe>(crate::adapter::wire_request("refresh", None));
 
     assert!(
         wakes(&response),
-        "the held refresh-search needs an update to leave"
+        "the held rerun-query needs an update to leave"
     );
-    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+    assert_eq!(effect_names(&update(Vec::new())), ["rerun-query"]);
 }
 
 /// Whether the answer asks the host to call the gadget again, by its
 /// typed field alone: no property carries the request.
-fn wakes(response: &wit_search::SearchResponse) -> bool {
+fn wakes(response: &wit_query::QueryResponse) -> bool {
     assert!(
         response.props.is_empty(),
         "the wake travels in its field: {:?}",

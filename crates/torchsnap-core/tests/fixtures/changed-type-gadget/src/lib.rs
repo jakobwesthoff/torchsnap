@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// A component whose `search` export has the host's interface name and
+// A component whose `query` export has the host's interface name and
 // another type: the host must refuse it and name the interface.
 
 wit_bindgen::generate!({
@@ -11,7 +11,7 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, ScoredEntry};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, ScoredEntry};
 
 struct ChangedType;
 
@@ -25,8 +25,8 @@ impl LifecycleGuest for ChangedType {
     fn disable() {}
 }
 
-impl SearchGuest for ChangedType {
-    fn search(_query: String, _matched_prefix: Option<String>) -> Vec<ScoredEntry> {
+impl QueryGuest for ChangedType {
+    fn answer(_query: String, _matched_prefix: Option<String>) -> Vec<ScoredEntry> {
         Vec::new()
     }
 }

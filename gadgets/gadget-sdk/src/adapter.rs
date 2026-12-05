@@ -9,15 +9,15 @@
 //! call the typed core in [`crate::runtime`] and turn the answer back.
 //!
 //! The entry points that can change the gadget's value (`enable`,
-//! `search` and `gadget-events.update`) end with `runtime::end_of_call`,
+//! `query.answer` and `gadget-events.update`) end with `runtime::end_of_call`,
 //! which publishes the catalog when the call changed it.
 
 use torchsnap_gadget_ui::Effect;
 
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;
-use crate::exports::torchsnap::gadget::search as wit_search;
+use crate::exports::torchsnap::gadget::query as wit_query;
 use crate::runtime::{self, Entry};
-use crate::{Gadget, GadgetEvent, data, effects, executor, search};
+use crate::{Gadget, GadgetEvent, QueryRequest, StatsRequest, data, effects, executor, query};
 
 pub fn enable<G: Gadget>() -> Result<(), String> {
     runtime::start::<G>()?;
@@ -29,16 +29,42 @@ pub fn enable<G: Gadget>() -> Result<(), String> {
     Ok(())
 }
 
+/// A host request as the tests of the SDK build it.
+#[cfg(test)]
+pub(crate) fn wire_request(query: &str, prefix: Option<&str>) -> wit_query::QueryRequest {
+    wit_query::QueryRequest {
+        query: query.to_owned(),
+        matched_prefix: prefix.map(str::to_owned),
+        props: Vec::new(),
+    }
+}
+
+/// An update request as the tests of the SDK build it.
+#[cfg(test)]
+pub(crate) fn wire_update(events: Vec<wit_events::GadgetEvent>) -> wit_events::UpdateRequest {
+    wit_events::UpdateRequest {
+        events,
+        props: Vec::new(),
+    }
+}
+
+/// A stats request as the tests of the SDK build it.
+#[cfg(test)]
+pub(crate) fn wire_stats(item: impl Into<String>) -> wit_events::StatsRequest {
+    wit_events::StatsRequest {
+        item: item.into(),
+        props: Vec::new(),
+    }
+}
+
 pub fn disable<G: Gadget>() {
     runtime::stop();
 }
 
-pub fn search<G: Gadget>(
-    query: String,
-    matched_prefix: Option<String>,
-) -> wit_search::SearchResponse {
-    let Ok(done) = runtime::search::<G>(&query, matched_prefix.as_deref()) else {
-        return search::nothing();
+pub fn query<G: Gadget>(request: wit_query::QueryRequest) -> wit_query::QueryResponse {
+    let request = QueryRequest::from_wit(request);
+    let Ok(done) = runtime::query::<G>(&request) else {
+        return query::nothing();
     };
     // Tasks the search started run to their first wait before the answer
     // leaves. What they ask of the host waits for the next `update`, and
@@ -53,8 +79,8 @@ pub fn search<G: Gadget>(
     runtime::hold(driven.effects);
     // A task the search started may have changed the gadget's value.
     runtime::end_of_call::<G>();
-    let (mut response, errors) = search::encode_response(done.value);
-    search::log_dropped_entries(&errors);
+    let (mut response, errors) = query::encode_response(done.value);
+    query::log_dropped_entries(&errors);
     response.wake_gadget = calls_again;
     response
 }
@@ -70,8 +96,8 @@ pub fn search<G: Gadget>(
 // was left ready by an earlier call or woken from outside gets its turn.
 // =========================================================
 
-pub fn describe<G: Gadget>() -> wit_events::GadgetInfo {
-    wit_events::GadgetInfo {
+pub fn describe<G: Gadget>() -> wit_query::QueryInfo {
+    wit_query::QueryInfo {
         prefixes: G::PREFIXES
             .iter()
             .map(|prefix| (*prefix).to_owned())
@@ -80,21 +106,18 @@ pub fn describe<G: Gadget>() -> wit_events::GadgetInfo {
     }
 }
 
-pub fn gadget_events_stats<G: Gadget>(item: String) -> Result<Vec<wit_events::StatRow>, String> {
-    let rows = runtime::stats::<G>(&item)?;
-    Ok(rows
-        .into_rows()
-        .into_iter()
-        .map(|row| wit_events::StatRow {
-            label: row.label,
-            value: row.value,
-        })
-        .collect())
+pub fn gadget_events_stats<G: Gadget>(
+    request: wit_events::StatsRequest,
+) -> Result<crate::wit_tree::Tree, String> {
+    let reply = runtime::stats::<G>(&StatsRequest::from_wit(request))?;
+    Ok(crate::tree::to_wit(reply.into_tree()))
 }
 
 pub fn gadget_events_update<G: Gadget>(
-    events: Vec<wit_events::GadgetEvent>,
+    request: wit_events::UpdateRequest,
 ) -> Result<wit_events::GadgetUpdate, String> {
+    // The request's props are room for what later versions add.
+    let events = request.events;
     let alone = events.len() == 1;
     let mut effects = runtime::take_held_effects();
     let mut more = false;

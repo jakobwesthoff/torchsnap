@@ -17,11 +17,10 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
+use torchsnap::gadget::tree::Tree;
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::requests;
 
@@ -49,12 +48,36 @@ fn settings_action_effects(item: &str) -> Vec<Effect> {
         "clear-problem" => vec![Effect::ClearProblem],
         "dismiss" => vec![Effect::Dismiss],
         "problem" => vec![Effect::ReportProblem("it broke".to_owned())],
-        "refresh" => vec![Effect::RefreshSearch],
+        "refresh" => vec![Effect::RerunQuery],
         "two-messages" => vec![
             Effect::ShowMessage("first failure".to_owned()),
             Effect::ShowMessage("second failure".to_owned()),
         ],
         _ => Vec::new(),
+    }
+}
+
+/// The rows of a stats answer: one `ts.facts` node.
+fn facts(rows: Vec<(String, String)>) -> Tree {
+    use torchsnap::gadget::tree::{Node, Prop, Value};
+    let (labels, values): (Vec<String>, Vec<String>) = rows.into_iter().unzip();
+    Tree {
+        nodes: vec![Node {
+            kind: "ts.facts".to_owned(),
+            key: None,
+            props: vec![
+                Prop {
+                    name: "labels".to_owned(),
+                    value: Value::Texts(labels),
+                },
+                Prop {
+                    name: "values".to_owned(),
+                    value: Value::Texts(values),
+                },
+            ],
+            children: Vec::new(),
+        }],
+        props: Vec::new(),
     }
 }
 
@@ -66,12 +89,24 @@ impl LifecycleGuest for RequestsGadget {
     fn disable() {}
 }
 
-impl SearchGuest for RequestsGadget {
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
+impl QueryGuest for RequestsGadget {
+    fn describe() -> QueryInfo {
+        let answer = try_sleep();
+        LOG.lock()
+            .expect("the guest is single threaded")
+            .push(format!("describe: {answer}"));
+        QueryInfo {
+            prefixes: vec!["rq:".to_owned()],
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        let query = request.query;
         if query == "go" {
             try_sleep();
         }
-        SearchResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -81,18 +116,8 @@ impl SearchGuest for RequestsGadget {
 }
 
 impl GadgetEventsGuest for RequestsGadget {
-    fn describe() -> GadgetInfo {
-        let answer = try_sleep();
-        LOG.lock()
-            .expect("the guest is single threaded")
-            .push(format!("describe: {answer}"));
-        GadgetInfo {
-            prefixes: vec!["rq:".to_owned()],
-            props: Vec::new(),
-        }
-    }
-
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         // A settings action answers the effects its name says, unfiltered:
         // the SDK would have judged some of them before the host sees them.
         let effects = events
@@ -111,22 +136,18 @@ impl GadgetEventsGuest for RequestsGadget {
         })
     }
 
-    fn stats(item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(request: StatsRequest) -> Result<Tree, String> {
+        let item = request.item;
         match item.as_str() {
-            "start" => Ok(vec![StatRow {
-                label: "start".to_owned(),
-                value: try_sleep(),
-            }]),
-            "log" => Ok(LOG
-                .lock()
-                .expect("the guest is single threaded")
-                .iter()
-                .enumerate()
-                .map(|(index, line)| StatRow {
-                    label: index.to_string(),
-                    value: line.clone(),
-                })
-                .collect()),
+            "start" => Ok(facts(vec![("start".to_owned(), try_sleep())])),
+            "log" => Ok(facts(
+                LOG.lock()
+                    .expect("the guest is single threaded")
+                    .iter()
+                    .enumerate()
+                    .map(|(index, line)| (index.to_string(), line.clone()))
+                    .collect(),
+            )),
             other => Err(format!("unknown item {other}")),
         }
     }
@@ -153,5 +174,5 @@ impl exports::torchsnap::gadget::ui::Guest for RequestsGadget {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

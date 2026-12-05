@@ -12,7 +12,7 @@ use torchsnap_gadget_ui::model::{
     ValidResults,
 };
 use torchsnap_gadget_ui::ui::{self, FactValue};
-use torchsnap_gadget_ui::{Icon, SearchResponse};
+use torchsnap_gadget_ui::{Icon, QueryResponse};
 
 use crate::data;
 
@@ -36,7 +36,7 @@ pub struct Validated {
 /// rows tree and the inline view, each with [`Caps::HOST`]. A refused
 /// tree is the host's refusal, with the rule it broke; the host then shows
 /// none of that tree.
-pub fn validate<M: Serialize>(response: &SearchResponse<M>) -> Result<Validated, Refusal> {
+pub fn validate<M: Serialize>(response: &QueryResponse<M>) -> Result<Validated, Refusal> {
     let trees = checked_trees(response)?;
     let mut diagnostics = Vec::new();
     let mut omitted = 0;
@@ -67,7 +67,7 @@ pub(super) struct CheckedTrees {
 
 /// Encode and check both trees of `response` with [`Caps::HOST`].
 pub(super) fn checked_trees<M: Serialize>(
-    response: &SearchResponse<M>,
+    response: &QueryResponse<M>,
 ) -> Result<CheckedTrees, Refusal> {
     let rows = match &response.results {
         None => None,

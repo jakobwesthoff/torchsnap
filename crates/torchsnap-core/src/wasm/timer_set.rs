@@ -27,7 +27,7 @@ impl From<&Subscription> for ViewSubscription {
         match subscription {
             Subscription::Every(timer) => Self::Every {
                 key: timer.key.clone(),
-                milliseconds: timer.milliseconds,
+                milliseconds: timer.interval_ms,
             },
             Subscription::Selection => Self::Selection,
             Subscription::Setting(key) => Self::Setting(key.clone()),
@@ -459,7 +459,8 @@ mod tests {
     fn every(key: &str, milliseconds: u32) -> Subscription {
         Subscription::Every(Timer {
             key: key.to_owned(),
-            milliseconds,
+            interval_ms: milliseconds,
+            props: Vec::new(),
         })
     }
 

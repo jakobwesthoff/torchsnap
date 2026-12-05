@@ -174,7 +174,8 @@ impl Gadget for CalculatorPlugin {
         }
     }
 
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        let item = request.item.as_str();
         match item {
             "stats" => history_entry_count().map(settings_stats_reply),
             other => StatsReply::unknown_item(other),
@@ -184,14 +185,12 @@ impl Gadget for CalculatorPlugin {
     // The calculator keeps no catalog entries and has no search prefix:
     // `=` belongs to its view, so `search` only ever sees queries
     // without a prefix.
-    fn search(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
+        let matched_prefix = request.matched_prefix.as_deref();
         let response = match matched_prefix {
             None => heuristic_mode_search(self.heuristic_enabled, query),
-            Some(_) => SearchResponse::nothing(),
+            Some(_) => QueryResponse::nothing(),
         };
         (response, Cmd::none())
     }
@@ -225,12 +224,12 @@ impl CalculatorPlugin {
 /// Heuristic-mode search (no prefix). A math-looking query that
 /// evaluates is answered with its value above the results; anything
 /// else, a failed evaluation included, takes no part in the query.
-fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> {
+fn heuristic_mode_search(enabled: bool, query: &str) -> QueryResponse<Command> {
     if !enabled {
-        return SearchResponse::nothing();
+        return QueryResponse::nothing();
     }
     match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
-        Some((expr, Ok(result))) => SearchResponse::inline(
+        Some((expr, Ok(result))) => QueryResponse::inline(
             result_inline(expr, &result, |copy| Command::Copy {
                 expression: copy.expression,
                 result: copy.result,
@@ -242,7 +241,7 @@ fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> 
             )
             .scored(INLINE_SCORE),
         ),
-        _ => SearchResponse::nothing(),
+        _ => QueryResponse::nothing(),
     }
 }
 
@@ -503,7 +502,7 @@ impl View for EntryView {
             // again, so removing it asks for no confirmation.
             Event::Msg(CalcMsg::Remove(id)) => {
                 match delete_history_row(&sql_storage::connection(), &id) {
-                    Ok(()) => Cmd::close(),
+                    Ok(()) => Cmd::close_view(),
                     Err(failure) => Cmd::show_message(failure),
                 }
             }
@@ -1116,7 +1115,7 @@ mod tests {
         let gadget = started();
         for prefix in ["?", "="] {
             assert!(
-                testing::search_with_prefix(&gadget, prefix, "6*7")
+                testing::query_with_prefix(&gadget, prefix, "6*7")
                     .0
                     .is_nothing(),
                 "{prefix}"
@@ -1129,7 +1128,7 @@ mod tests {
         gadget: &testing::TestGadget<CalculatorPlugin>,
         query: &str,
     ) -> model::ValidInline<Icon> {
-        let (response, _) = testing::search(gadget, query);
+        let (response, _) = testing::query(gadget, query);
         assert!(response.rows().is_empty(), "the answer has no rows");
         testing::validate(&response)
             .expect("the host takes the answer")
@@ -1194,7 +1193,7 @@ mod tests {
         // The second looks like math to the heuristic but does not
         // evaluate; the calculator shows nothing rather than an error.
         for query in ["hello", "2+2+"] {
-            assert!(testing::search(&gadget, query).0.is_nothing(), "{query}");
+            assert!(testing::query(&gadget, query).0.is_nothing(), "{query}");
         }
     }
 
@@ -1204,13 +1203,13 @@ mod tests {
             fakes.set_setting("heuristicEnabled", "false");
         })
         .expect("starts");
-        assert!(testing::search(&gadget, "2+2").0.is_nothing());
+        assert!(testing::query(&gadget, "2+2").0.is_nothing());
     }
 
     #[test]
     fn enter_on_a_comparison_copies_it_and_records_it_as_a_boolean() {
         let mut gadget = started();
-        let (response, _) = testing::search(&gadget, "2<3");
+        let (response, _) = testing::query(&gadget, "2<3");
         let enter = response
             .inline
             .as_ref()
@@ -1253,7 +1252,7 @@ mod tests {
             r#"    ts.text text="2+2" style="caption" tone="muted""#.to_owned(),
         ];
         let gadget = started();
-        let (response, _) = testing::search(&gadget, "2+2");
+        let (response, _) = testing::query(&gadget, "2+2");
         let inline = response.inline.as_ref().expect("an inline view");
         assert_eq!(testing::dump(inline), expected.join("\n") + "\n");
     }
@@ -1753,7 +1752,7 @@ mod tests {
     #[test]
     fn the_inline_from_search_offers_open_in_calculator() {
         let mut gadget = started();
-        let (response, _) = testing::search(&gadget, "2+2");
+        let (response, _) = testing::query(&gadget, "2+2");
         let open = response
             .inline
             .as_ref()
@@ -1782,7 +1781,7 @@ mod tests {
 
         let cmd = entry.run_slot("result", Slot::Delete);
 
-        assert_eq!(cmd.effects(), [Effect::Close]);
+        assert_eq!(cmd.effects(), [Effect::CloseView]);
         assert!(history_titles(&gadget).is_empty());
     }
 

@@ -14,11 +14,9 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use exports::torchsnap::gadget::ui::Guest as UiGuest;
 use torchsnap::gadget::tree::{ImageBytes, Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::{Event, HostState, OpenRequest, ViewInfo, ViewUpdate};
@@ -39,14 +37,7 @@ impl LifecycleGuest for Images {
 }
 
 impl GadgetEventsGuest for Images {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
-    fn update(_events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(_request: UpdateRequest) -> Result<GadgetUpdate, String> {
         Ok(GadgetUpdate {
             effects: Vec::new(),
             subscriptions: Vec::new(),
@@ -56,7 +47,7 @@ impl GadgetEventsGuest for Images {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("no stats".to_owned())
     }
 }
@@ -88,7 +79,6 @@ fn image(key: &str) -> Node {
 /// A stack of the two images.
 fn pictures() -> Tree {
     Tree {
-        root: 0,
         nodes: vec![
             Node {
                 kind: "ts.stack".to_owned(),
@@ -112,7 +102,6 @@ const NOTES: &str = "[docs](https://example.com/docs) \
 /// A stack holding the markdown under the key `md`.
 fn notes() -> Tree {
     Tree {
-        root: 0,
         nodes: vec![
             Node {
                 kind: "ts.stack".to_owned(),
@@ -138,7 +127,6 @@ const INLINE_NOTE: &str = "See [docs](https://example.com/docs) for more";
 /// An inline view of the package's `pic.png` above a note with a link.
 fn inline_view() -> Tree {
     Tree {
-        root: 0,
         nodes: vec![
             Node {
                 kind: "ts.inline".to_owned(),
@@ -179,9 +167,16 @@ fn inline_view() -> Tree {
     }
 }
 
-impl SearchGuest for Images {
-    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse {
+impl QueryGuest for Images {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        QueryResponse {
             results: None,
             inline: Some(inline_view()),
             wake_gadget: false,
@@ -239,5 +234,5 @@ impl UiGuest for Images {
         Ok(answer(None, Vec::new()))
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

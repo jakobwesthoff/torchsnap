@@ -58,7 +58,7 @@ fn accessories_of(accessory: Accessory) -> Vec<ValidAccessory<Icon>> {
 fn an_icon_node_carries_its_label_and_is_decorative_without_one() {
     let wire = encode(ui::icon(pin()).label("Pinned"));
     assert_eq!(
-        label_of(&wire.nodes[wire.root as usize]),
+        label_of(&wire.nodes[0]),
         Some(&Value::Text("Pinned".into()))
     );
     assert_eq!(
@@ -67,7 +67,7 @@ fn an_icon_node_carries_its_label_and_is_decorative_without_one() {
     );
 
     let wire = encode(ui::icon(pin()));
-    assert_eq!(label_of(&wire.nodes[wire.root as usize]), None);
+    assert_eq!(label_of(&wire.nodes[0]), None);
     assert_eq!(valid_label(ui::icon(pin())), None);
 }
 
@@ -143,7 +143,7 @@ fn the_author_s_check_warns_for_an_unlabelled_accessory_icon_and_the_host_does_n
 #[test]
 fn a_raw_label_prop_of_the_wrong_type_is_ignored() {
     let mut wire = encode(ui::icon(pin()));
-    let root = wire.root as usize;
+    let root = 0usize;
     wire.nodes[root].props.push(Prop {
         name: "label".into(),
         value: Value::Int(3),

@@ -5,7 +5,7 @@
 /// Torchsnap host services: what the host provides to gadgets, each one
 /// gated by the gadget's manifest except the type-only interfaces and
 /// `logging`, `platform` and `assets`.
-package torchsnap:host@0.10.0;
+package torchsnap:host@0.11.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -120,7 +120,7 @@ interface sql-storage {
     /// rows left, so the file shrinks. The host runs SQLite's
     /// `VACUUM` under the call's time limit, the same as a
     /// statement; call it from `update` or a task, not from
-    /// `search`. Fails inside an open transaction. Takes time and
+    /// `query.answer`. Fails inside an open transaction. Takes time and
     /// temporary disk space in proportion to the database, and the
     /// copy back into the file is a step no time limit stops.
     vacuum: func() -> result<_, string>;
@@ -140,7 +140,7 @@ interface sql-storage {
 ///
 /// The host already records selections automatically before
 /// it hands an action to the gadget and applies frecency score bonuses
-/// to every query gadget's results after `search()` returns
+/// to every query gadget's results after `query.answer` returns
 /// — neither path requires the gadget to do anything. This
 /// interface exists for the narrower case of gadgets that
 /// need to *read* frecency state to drive their own UI, e.g.

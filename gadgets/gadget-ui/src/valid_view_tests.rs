@@ -56,7 +56,6 @@ fn node(kind: &str, key: Option<&str>, props: Vec<Prop>, children: Vec<u32>) -> 
 
 fn tree(nodes: Vec<WireNode>) -> WireTree {
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }
@@ -448,7 +447,6 @@ fn the_cut_row_of_a_views_header_stack_has_its_own_path() {
         children: Vec::new(),
     }));
     let view = ok(&WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     });
@@ -1121,7 +1119,6 @@ fn a_view_nested_too_deep_names_the_path_where_it_goes_too_deep() {
         .collect();
     nodes[24].children = Vec::new();
     let detail = view_of(&WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     })

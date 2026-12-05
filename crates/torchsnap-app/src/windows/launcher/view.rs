@@ -1550,7 +1550,7 @@ impl Launcher {
                 }
                 // The host judged `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.
-                Effect::Close => self.close_asked(current, window, cx),
+                Effect::CloseView => self.close_asked(current, window, cx),
                 Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
                 Effect::Select(key) if current => {
                     self.select_asked(&key, gadget_initiated, cx);

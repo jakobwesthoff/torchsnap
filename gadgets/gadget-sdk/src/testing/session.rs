@@ -77,14 +77,14 @@ impl Cause {
 fn honoured(cause: Cause, effect: &Effect) -> bool {
     if matches!(
         effect,
-        Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem
+        Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
     ) {
         return true;
     }
     match cause {
         Cause::Open | Cause::Query | Cause::Action => true,
         Cause::Select | Cause::Inherited => !matches!(effect, Effect::OpenSettings),
-        Cause::Background => matches!(effect, Effect::ShowMessage(_) | Effect::Close),
+        Cause::Background => matches!(effect, Effect::ShowMessage(_) | Effect::CloseView),
     }
 }
 

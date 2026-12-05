@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use torchsnap_gadget_ui::model::{Caps, Diagnostic};
 use torchsnap_gadget_ui::ui;
-use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
 
 use super::state::{self, Repair, StartedRequest};
 use super::{Fakes, answer, manifest};
@@ -47,7 +47,7 @@ pub struct TestGadget<G: Gadget> {
 impl<G: Gadget> TestGadget<G> {
     /// The effects the start and the tasks it began asked for, which the
     /// host reads with the first `update` after `start`: only
-    /// `refresh_search`, `report_problem` and `clear_problem` survive
+    /// `rerun_query`, `report_problem` and `clear_problem` survive
     /// there.
     pub fn start_effects(&self) -> &[Effect] {
         &self.start_effects
@@ -194,30 +194,32 @@ fn check_prefixes<G: Gadget + GadgetViews>(
 // Calling
 // =========================================================
 
-/// `Gadget::search` for a query without a prefix.
-pub fn search<G: Gadget>(
+/// `Gadget::query` for a query without a prefix.
+pub fn query<G: Gadget>(
     gadget: &TestGadget<G>,
     query: &str,
-) -> (SearchResponse<G::Msg>, Cmd<G::Msg>) {
-    search_for::<G>(gadget, None, query)
+) -> (QueryResponse<G::Msg>, Cmd<G::Msg>) {
+    query_for::<G>(gadget, None, query)
 }
 
-/// `Gadget::search` for a query behind `prefix`.
-pub fn search_with_prefix<G: Gadget>(
+/// `Gadget::query` for a query behind `prefix`.
+pub fn query_with_prefix<G: Gadget>(
     gadget: &TestGadget<G>,
     prefix: &str,
     query: &str,
-) -> (SearchResponse<G::Msg>, Cmd<G::Msg>) {
-    search_for::<G>(gadget, Some(prefix), query)
+) -> (QueryResponse<G::Msg>, Cmd<G::Msg>) {
+    query_for::<G>(gadget, Some(prefix), query)
 }
 
-fn search_for<G: Gadget>(
+fn query_for<G: Gadget>(
     _gadget: &TestGadget<G>,
     prefix: Option<&str>,
     query: &str,
-) -> (SearchResponse<G::Msg>, Cmd<G::Msg>) {
-    let done = runtime::search::<G>(query, prefix)
-        .unwrap_or_else(|why| panic!("the search did not reach the gadget: {why}"));
+) -> (QueryResponse<G::Msg>, Cmd<G::Msg>) {
+    let mut request = crate::QueryRequest::new(query);
+    request.matched_prefix = prefix.map(str::to_owned);
+    let done = runtime::query::<G>(&request)
+        .unwrap_or_else(|why| panic!("the query did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
     for row in done.value.rows() {
         for (slot, action) in row.item.actions().iter() {
@@ -603,7 +605,7 @@ pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
 }
 
 pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsReply, String> {
-    runtime::stats::<G>(item)
+    runtime::stats::<G>(&crate::StatsRequest::new(item))
 }
 
 /// Look at, or change, the gadget's value. A changed catalog is published

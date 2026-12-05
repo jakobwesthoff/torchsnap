@@ -7,14 +7,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Action, Cmd, Effect, SearchResponse, ui};
+use torchsnap_gadget_ui::{Action, Cmd, Effect, QueryResponse, ui};
 
 use super::*;
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::testing::{self, Fakes};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{
-    Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, SearchGuest, StartContext, StatsReply,
+    Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, QueryGuest, StartContext, StatsReply,
     UiGuest, adapter,
 };
 
@@ -97,7 +97,7 @@ impl Gadget for Counter {
             GadgetEvent::Msg(Msg::Show(text)) => Cmd::show_message(text),
             GadgetEvent::Msg(Msg::Both) => Cmd::batch([Cmd::dismiss(), Cmd::show_message("both")]),
             GadgetEvent::Msg(Msg::Reenter) => {
-                let inner = search::<Counter>("x", None);
+                let inner = query::<Counter>(&QueryRequest::new("x"));
                 self.seen.push(format!("reenter:{:?}", inner.err()));
                 Cmd::none()
             }
@@ -144,7 +144,7 @@ impl Gadget for Counter {
                         Cmd::batch([Cmd::show_message("first"), Cmd::show_message("second")])
                     }
                     "settings_dismiss" => Cmd::dismiss(),
-                    "settings_close" => Cmd::close(),
+                    "settings_close" => Cmd::close_view(),
                     "settings_open_view" => {
                         Cmd::open_view(torchsnap_gadget_ui::ViewRequest::named("v"))
                     }
@@ -157,8 +157,9 @@ impl Gadget for Counter {
                         Cmd::batch([Cmd::show_message("both"), Cmd::open_settings()])
                     }
                     "settings_reenter" => {
-                        let inner =
-                            adapter::gadget_events_stats::<Counter>("settings_counts".into());
+                        let inner = adapter::gadget_events_stats::<Counter>(
+                            crate::adapter::wire_stats("settings_counts"),
+                        );
                         self.seen.push(format!("reenter:{inner:?}"));
                         Cmd::none()
                     }
@@ -168,17 +169,19 @@ impl Gadget for Counter {
         }
     }
 
-    fn search(&self, query: &str, prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
+        let prefix = request.matched_prefix.as_deref();
         match query {
             "panic" => panic!("the gadget panics in search"),
-            "dismiss" => (SearchResponse::nothing(), Cmd::dismiss()),
-            "nothing" => (SearchResponse::nothing(), Cmd::none()),
+            "dismiss" => (QueryResponse::nothing(), Cmd::dismiss()),
+            "nothing" => (QueryResponse::nothing(), Cmd::none()),
             _ => {
                 let title = format!("count {} prefix {prefix:?}", self.count);
                 let row = ui::item("counter", title)
                     .primary("Bump", Msg::Bump)
                     .scored(10);
-                (SearchResponse::results(vec![row]), Cmd::none())
+                (QueryResponse::results(vec![row]), Cmd::none())
             }
         }
     }
@@ -191,7 +194,8 @@ impl Gadget for Counter {
         ]
     }
 
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        let item = request.item.as_str();
         match item {
             "counts" | "settings_counts" => {
                 Ok(StatsReply::new().row("Count", self.count.to_string()))
@@ -282,12 +286,12 @@ impl Gadget for LossyGadget {
         Ok((LossyGadget, Cmd::none()))
     }
 
-    fn search(&self, _query: &str, _prefix: Option<&str>) -> (SearchResponse<Lossy>, Cmd<Lossy>) {
+    fn query(&self, _request: &QueryRequest) -> (QueryResponse<Lossy>, Cmd<Lossy>) {
         let rows = vec![
             ui::item("a", "A").primary("Go", Lossy::Fine).scored(1),
             ui::item("b", "B").copy(Action::new(Lossy::Lost)).scored(1),
         ];
-        (SearchResponse::results(rows), Cmd::none())
+        (QueryResponse::results(rows), Cmd::none())
     }
 }
 
@@ -327,7 +331,7 @@ fn fakes_fresh() {
     STARTS.with(|starts| starts.set(0));
 }
 
-fn titles(response: &SearchResponse<Msg>) -> Vec<String> {
+fn titles(response: &QueryResponse<Msg>) -> Vec<String> {
     response
         .rows()
         .iter()
@@ -345,7 +349,7 @@ fn the_value_is_held_between_calls() {
     for _ in 0..2 {
         dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
     }
-    let answer = search::<Counter>("q", None).expect("started");
+    let answer = query::<Counter>(&QueryRequest::new("q")).expect("started");
     assert_eq!(titles(&answer.value), ["count 2 prefix None"]);
 }
 
@@ -354,7 +358,7 @@ fn a_call_from_inside_a_call_finds_the_gadget_busy_and_leaves_it_intact() {
     start_counter();
     dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Reenter)).expect("started");
     assert_eq!(seen(), ["reenter:Some(Busy)"]);
-    let answer = search::<Counter>("q", None).expect("the value is back");
+    let answer = query::<Counter>(&QueryRequest::new("q")).expect("the value is back");
     assert_eq!(titles(&answer.value).len(), 1);
 }
 
@@ -398,9 +402,11 @@ fn a_stop_from_inside_a_call_warns_and_leaves_the_gadget_started() {
 fn a_panic_in_the_gadget_leaves_its_value_in_place() {
     start_counter();
     dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
-    let outcome = catch_unwind(AssertUnwindSafe(|| search::<Counter>("panic", None)));
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        query::<Counter>(&QueryRequest::new("panic"))
+    }));
     assert!(outcome.is_err(), "the panic reaches the caller");
-    let answer = search::<Counter>("q", None).expect("the value is back");
+    let answer = query::<Counter>(&QueryRequest::new("q")).expect("the value is back");
     assert_eq!(titles(&answer.value), ["count 1 prefix None"]);
 }
 
@@ -408,7 +414,7 @@ fn a_panic_in_the_gadget_leaves_its_value_in_place() {
 fn a_call_before_start_says_the_gadget_is_not_started() {
     fakes_fresh();
     assert_eq!(
-        search::<Counter>("q", None).err(),
+        query::<Counter>(&QueryRequest::new("q")).err(),
         Some(Unavailable::NotStarted)
     );
     assert_eq!(Unavailable::NotStarted.to_string(), "gadget is not started");
@@ -418,10 +424,10 @@ fn a_call_before_start_says_the_gadget_is_not_started() {
 fn a_call_for_another_gadget_type_does_not_reach_the_started_one() {
     start_counter();
     assert!(matches!(
-        search::<Quiet>("q", None),
+        query::<Quiet>(&QueryRequest::new("q")),
         Err(Unavailable::OtherGadget(name)) if name.ends_with("Counter")
     ));
-    assert!(search::<Counter>("q", None).is_ok());
+    assert!(query::<Counter>(&QueryRequest::new("q")).is_ok());
 }
 
 #[test]
@@ -429,7 +435,7 @@ fn a_failed_start_keeps_the_cell_empty_and_carries_the_text() {
     fakes_fresh();
     assert_eq!(start::<FailsToStart>().err().as_deref(), Some("no token"));
     assert_eq!(
-        search::<FailsToStart>("q", None).err(),
+        query::<FailsToStart>(&QueryRequest::new("q")).err(),
         Some(Unavailable::NotStarted)
     );
     stop();
@@ -442,7 +448,7 @@ fn stop_runs_the_gadgets_stop_once_and_empties_the_cell() {
     stop();
     assert_eq!(stops(), 1);
     assert_eq!(
-        search::<Counter>("q", None).err(),
+        query::<Counter>(&QueryRequest::new("q")).err(),
         Some(Unavailable::NotStarted)
     );
     stop();
@@ -577,7 +583,7 @@ fn a_scheduled_task_cannot_ask_the_host_for_anything() {
 #[test]
 fn a_search_drops_every_effect_it_asks_for() {
     start_counter();
-    let done = search::<Counter>("dismiss", None).expect("started");
+    let done = query::<Counter>(&QueryRequest::new("dismiss")).expect("started");
     assert!(done.value.is_nothing());
     assert_eq!(
         done.dropped,
@@ -607,7 +613,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
     use torchsnap_gadget_ui::ViewRequest;
     let effects = [
         Effect::Dismiss,
-        Effect::Close,
+        Effect::CloseView,
         Effect::OpenView(ViewRequest::named("v")),
         Effect::OpenSettings,
         Effect::ShowMessage("m".into()),
@@ -645,7 +651,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
 #[test]
 fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
     start_counter();
-    adapter::gadget_events_update::<Counter>(vec![
+    adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
         wit_events::GadgetEvent::Action("\"Bump\"".into()),
         wit_events::GadgetEvent::Shortcut("open-history".into()),
         wit_events::GadgetEvent::SettingChanged(crate::wit_ui_types::SettingChange {
@@ -653,7 +659,7 @@ fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
             value: "5".into(),
         }),
         wit_events::GadgetEvent::Scheduled("cleanup".into()),
-    ])
+    ]))
     .expect("handled");
     assert_eq!(
         seen(),
@@ -669,9 +675,9 @@ fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
 #[test]
 fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
     start_counter();
-    let update = adapter::gadget_events_update::<Counter>(vec![wit_events::GadgetEvent::Action(
-        "\"Dismiss\"".into(),
-    )])
+    let update = adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
+        wit_events::GadgetEvent::Action("\"Dismiss\"".into()),
+    ]))
     .expect("handled");
     assert!(matches!(update.effects.as_slice(), [WitEffect::Dismiss]));
 }
@@ -679,7 +685,7 @@ fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
 #[test]
 fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     fakes_fresh();
-    let answer = adapter::search::<Counter>("q".into(), None);
+    let answer = adapter::query::<Counter>(crate::adapter::wire_request("q", None));
     assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
     assert!(
         Fakes::current().published_catalogs().is_empty(),
@@ -692,7 +698,7 @@ fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
 #[test]
 fn a_search_answers_rows_with_their_actions_encoded() {
     start_counter();
-    let answer = adapter::search::<Counter>("q".into(), Some("=".into()));
+    let answer = adapter::query::<Counter>(crate::adapter::wire_request("q", Some("=")));
     let tree = answer.results.expect("a rows tree");
     let rows = torchsnap_gadget_ui::model::validate_results(
         &crate::tree::from_wit(&tree),
@@ -711,7 +717,7 @@ fn a_search_answers_rows_with_their_actions_encoded() {
 fn enable_and_disable_start_and_stop_the_gadget() {
     fakes_fresh();
     adapter::enable::<Counter>().expect("starts");
-    assert!(search::<Counter>("q", None).is_ok());
+    assert!(query::<Counter>(&QueryRequest::new("q")).is_ok());
     adapter::disable::<Counter>();
     assert_eq!(stops(), 1);
     assert_eq!(
@@ -734,12 +740,12 @@ fn a_gadget_that_implements_only_start_answers_with_the_defaults() {
     fakes_fresh();
     start::<Quiet>().expect("starts");
     assert!(
-        search::<Quiet>("q", None)
+        query::<Quiet>(&QueryRequest::new("q"))
             .expect("started")
             .value
             .is_nothing()
     );
-    assert!(stats::<Quiet>("x").is_err());
+    assert!(stats::<Quiet>(&StatsRequest::new("x")).is_err());
     let done = dispatch::<Quiet>(
         Entry::Setting,
         GadgetEvent::SettingChanged {
@@ -759,12 +765,12 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
     <CounterWiring as LifecycleGuest>::disable();
     assert_eq!(stops(), 1);
     <CounterWiring as LifecycleGuest>::enable().expect("starts");
-    <CounterWiring as GadgetEventsGuest>::update(vec![wit_events::GadgetEvent::Action(
-        "\"Bump\"".into(),
-    )])
+    <CounterWiring as GadgetEventsGuest>::update(crate::adapter::wire_update(vec![
+        wit_events::GadgetEvent::Action("\"Bump\"".into()),
+    ]))
     .expect("handled");
     assert!(
-        <CounterWiring as SearchGuest>::search("q".into(), None)
+        <CounterWiring as QueryGuest>::answer(crate::adapter::wire_request("q", None))
             .results
             .is_some()
     );
@@ -793,7 +799,7 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
     };
     let updated = <CounterWiring as UiGuest>::update(1, Vec::new(), state);
     assert_eq!(updated.err().as_deref(), Some("the gadget has no views"));
-    <CounterWiring as UiGuest>::close(1);
+    <CounterWiring as UiGuest>::close(1, crate::wit_ui_types::CloseInfo { props: Vec::new() });
     assert!(
         seen().is_empty(),
         "no call reached the gadget: {:?}",
@@ -808,14 +814,30 @@ fn define_gadget_without_views_describes_none_and_refuses_open() {
 // action item as a `SettingsAction` event of `update`.
 // =========================================================
 
-fn settings_stats(item: &str) -> Result<Vec<wit_events::StatRow>, String> {
-    adapter::gadget_events_stats::<Counter>(item.into())
+/// The label and value of each fact of a stats tree.
+fn rows_of(tree: &crate::wit_tree::Tree) -> Vec<(String, String)> {
+    let texts = |name: &str| match &tree.nodes[0]
+        .props
+        .iter()
+        .find(|prop| prop.name == name)
+        .expect("the facts node names its labels and values")
+        .value
+    {
+        crate::wit_tree::Value::Texts(texts) => texts.clone(),
+        other => panic!("{name} is {other:?}"),
+    };
+    texts("labels").into_iter().zip(texts("values")).collect()
+}
+
+fn settings_stats(item: &str) -> Result<Vec<(String, String)>, String> {
+    adapter::gadget_events_stats::<Counter>(crate::adapter::wire_stats(item))
+        .map(|tree| rows_of(&tree))
 }
 
 fn settings_action(item: &str) -> wit_events::GadgetUpdate {
-    adapter::gadget_events_update::<Counter>(vec![wit_events::GadgetEvent::SettingsAction(
-        item.into(),
-    )])
+    adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
+        wit_events::GadgetEvent::SettingsAction(item.into()),
+    ]))
     .expect("the update succeeds")
 }
 
@@ -836,7 +858,7 @@ fn a_stats_call_answers_the_rows_of_the_gadget() {
     let rows = settings_stats("settings_counts").expect("known item");
     assert_eq!(
         rows.iter()
-            .map(|row| (row.label.as_str(), row.value.as_str()))
+            .map(|(label, value)| (label.as_str(), value.as_str()))
             .collect::<Vec<_>>(),
         [("Count", "0")]
     );
@@ -853,7 +875,8 @@ fn a_stats_call_for_an_item_the_gadget_does_not_know_is_its_error() {
     fakes_fresh();
     start::<Quiet>().expect("starts");
     assert_eq!(
-        adapter::gadget_events_stats::<Quiet>("settings_nope".into()).expect_err("no statistics"),
+        adapter::gadget_events_stats::<Quiet>(crate::adapter::wire_stats("settings_nope"))
+            .expect_err("no statistics"),
         "gadget has no statistics: settings_nope"
     );
 }
@@ -945,7 +968,7 @@ fn a_message_beside_another_effect_is_the_error_and_the_effect_is_dropped_with_a
 fn the_host_honours_a_message_and_open_settings_from_a_settings_action() {
     let effects = [
         Effect::Dismiss,
-        Effect::Close,
+        Effect::CloseView,
         Effect::OpenView(torchsnap_gadget_ui::ViewRequest::named("v")),
         Effect::OpenSettings,
         Effect::ShowMessage("m".into()),
@@ -989,11 +1012,12 @@ fn a_stats_call_before_start_says_the_gadget_is_not_started() {
 fn the_wiring_forwards_a_stats_call_and_a_settings_action() {
     start_counter();
     let rows =
-        <CounterWiring as GadgetEventsGuest>::stats("settings_counts".into()).expect("known item");
-    assert_eq!(rows.len(), 1);
-    let update = <CounterWiring as GadgetEventsGuest>::update(vec![
+        <CounterWiring as GadgetEventsGuest>::stats(crate::adapter::wire_stats("settings_counts"))
+            .expect("known item");
+    assert_eq!(rows_of(&rows).len(), 1);
+    let update = <CounterWiring as GadgetEventsGuest>::update(crate::adapter::wire_update(vec![
         wit_events::GadgetEvent::SettingsAction("settings_fail".into()),
-    ])
+    ]))
     .expect("the update succeeds");
     assert_eq!(shown_messages(&update), ["clear failed"]);
 }
@@ -1008,9 +1032,9 @@ fn the_harness_starts_and_drives_a_gadget() {
     let mut counter = testing::start::<Counter>().expect("starts");
     let cmd = testing::update(&mut counter, GadgetEvent::Msg(Msg::Bump));
     assert!(cmd.effects().is_empty());
-    let (response, _) = testing::search(&counter, "q");
+    let (response, _) = testing::query(&counter, "q");
     assert_eq!(titles(&response), ["count 1 prefix None"]);
-    let (response, _) = testing::search_with_prefix(&counter, "=", "q");
+    let (response, _) = testing::query_with_prefix(&counter, "=", "q");
     assert_eq!(titles(&response), ["count 1 prefix Some(\"=\")"]);
     let stats = testing::stats(&counter, "counts").expect("known item");
     assert_eq!(
@@ -1097,7 +1121,7 @@ fn the_harness_fails_a_test_when_a_setting_change_asks_for_an_effect() {
 fn the_harness_fails_a_test_when_a_search_asks_for_an_effect() {
     fakes_fresh();
     let counter = testing::start::<Counter>().expect("starts");
-    let _ = testing::search(&counter, "dismiss");
+    let _ = testing::query(&counter, "dismiss");
 }
 
 #[test]
@@ -1136,7 +1160,7 @@ fn the_harness_fails_a_test_when_a_message_cannot_be_decoded_again() {
 fn the_harness_fails_a_test_when_a_row_carries_a_message_that_cannot_be_decoded_again() {
     fakes_fresh();
     let gadget = testing::start::<LossyGadget>().expect("starts");
-    let _ = testing::search(&gadget, "q");
+    let _ = testing::query(&gadget, "q");
 }
 
 #[test]
@@ -1311,13 +1335,13 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
 
     let effects = [
         Effect::Dismiss,
-        Effect::Close,
+        Effect::CloseView,
         Effect::OpenView(ViewRequest::named("v")),
         Effect::OpenSettings,
         Effect::ShowMessage("m".into()),
         Effect::SetQuery("q".into()),
         Effect::Select("k".into()),
-        Effect::RefreshSearch,
+        Effect::RerunQuery,
         Effect::ReportProblem("p".into()),
         Effect::ClearProblem,
     ];
@@ -1328,7 +1352,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             .map(Effect::name)
             .collect()
     };
-    let wide = ["refresh-search", "report-problem", "clear-problem"];
+    let wide = ["rerun-query", "report-problem", "clear-problem"];
 
     assert_eq!(
         honoured_by(Entry::Result),
@@ -1337,7 +1361,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "open-view",
             "open-settings",
             "show-message",
-            "refresh-search",
+            "rerun-query",
             "report-problem",
             "clear-problem"
         ]
@@ -1347,7 +1371,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         [
             "open-view",
             "open-settings",
-            "refresh-search",
+            "rerun-query",
             "report-problem",
             "clear-problem"
         ]
@@ -1357,7 +1381,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         [
             "open-settings",
             "show-message",
-            "refresh-search",
+            "rerun-query",
             "report-problem",
             "clear-problem"
         ]
@@ -1367,7 +1391,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         [
             "dismiss",
             "show-message",
-            "refresh-search",
+            "rerun-query",
             "report-problem",
             "clear-problem"
         ]

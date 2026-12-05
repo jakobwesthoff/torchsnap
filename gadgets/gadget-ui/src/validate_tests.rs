@@ -27,7 +27,6 @@ fn keyed(key: &str, mut node: WireNode) -> WireNode {
 
 fn tree(nodes: Vec<WireNode>) -> WireTree {
     WireTree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }
@@ -87,13 +86,6 @@ fn content_of(node: &ValidNode<Icon>) -> &str {
 #[test]
 fn an_empty_table_is_refused() {
     assert_eq!(refusal(&tree(vec![])), RefusalKind::EmptyTable);
-}
-
-#[test]
-fn the_root_must_be_index_zero() {
-    let mut wire = tree(vec![text_node("a"), text_node("b")]);
-    wire.root = 1;
-    assert_eq!(refusal(&wire), RefusalKind::RootNotZero);
 }
 
 #[test]
@@ -1077,14 +1069,13 @@ fn random_table(rng: &mut Rng) -> WireTree {
             .push(p("fallback", Value::Nodes(vec![target])));
     }
     WireTree {
-        root: u32::from(rng.below(10) == 0),
         nodes,
         props: Vec::new(),
     }
 }
 
 fn breaks_a_wire_rule(wire: &WireTree) -> bool {
-    if wire.nodes.is_empty() || wire.root != 0 {
+    if wire.nodes.is_empty() {
         return true;
     }
     let mut referenced = vec![0usize; wire.nodes.len()];

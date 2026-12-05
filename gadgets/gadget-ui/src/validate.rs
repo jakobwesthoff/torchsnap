@@ -110,13 +110,6 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
         };
         return Err(refuse(RefusalKind::TooManyNodes, detail));
     }
-    if wire.root != 0 {
-        return Err(refuse(
-            RefusalKind::RootNotZero,
-            format!("the root is node {}, it must be node 0", wire.root),
-        ));
-    }
-
     let mut text_bytes = 0usize;
     let mut list_elements = 0usize;
     for prop in &wire.props {
@@ -1237,6 +1230,40 @@ pub fn validate_content(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidNod
         None => Err(refuse(
             RefusalKind::RootUnusable,
             "the root node cannot be used",
+        )),
+    }
+}
+
+/// Check and decode the tree a `stats` item of a settings page is
+/// answered with: a single `ts.facts` node at the root, whose facts are
+/// the rows.
+pub fn validate_stats(
+    wire: &WireTree,
+    caps: &Caps,
+) -> Result<Checked<Vec<(String, FactValue)>>, Refusal> {
+    check_counts(wire, caps)?;
+    check_wire_rules(wire)?;
+
+    let root = &wire.nodes[0];
+    if root.kind != "ts.facts" {
+        return Err(refuse(
+            RefusalKind::WrongRoot,
+            format!(
+                "a stats tree is a ts.facts node, this root is {:?}",
+                root.kind
+            ),
+        ));
+    }
+    let mut walker = walker(wire, caps, Mode::Content);
+    let root = walker.node(0, None, 0, 1, &mut HashSet::new());
+    if let Some(refusal) = walker.refused.take() {
+        return Err(refusal);
+    }
+    match root?.map(|root| root.kind) {
+        Some(ValidKind::Facts { facts }) => Ok(walker.diagnostics.finish(facts)),
+        _ => Err(refuse(
+            RefusalKind::RootUnusable,
+            "the facts node cannot be used",
         )),
     }
 }

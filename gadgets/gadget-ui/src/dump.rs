@@ -67,6 +67,6 @@ pub fn dump(tree: &WireTree) -> String {
         out.push('\n');
     }
     let mut seen = vec![false; tree.nodes.len()];
-    walk(tree, tree.root, 0, &mut seen, &mut out);
+    walk(tree, 0, 0, &mut seen, &mut out);
     out
 }

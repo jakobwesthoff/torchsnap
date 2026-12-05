@@ -5,5 +5,5 @@ package test:no-lifecycle;
 
 /// A gadget that lacks the required `lifecycle` export.
 world no-lifecycle {
-  export torchsnap:gadget/search@0.10.0;
+  export torchsnap:gadget/query@0.11.0;
 }

@@ -70,14 +70,14 @@ impl ViewRequest {
 #[non_exhaustive]
 pub enum Effect {
     Dismiss,
-    Close,
+    CloseView,
     OpenView(ViewRequest),
     OpenSettings,
     ShowMessage(String),
     SetQuery(String),
     Select(Key),
-    /// Gadget scope: ask the gadget's `search` again for the query on screen.
-    RefreshSearch,
+    /// Gadget scope: ask the gadget's `query` again for the query on screen.
+    RerunQuery,
     /// Gadget scope: a failure after `enable`, shown on the gadget's card
     /// in Settings until the gadget clears it.
     ReportProblem(String),
@@ -97,13 +97,13 @@ impl Effect {
     pub fn name(&self) -> &'static str {
         match self {
             Effect::Dismiss => "dismiss",
-            Effect::Close => "close",
+            Effect::CloseView => "close-view",
             Effect::OpenView(_) => "open-view",
             Effect::OpenSettings => "open-settings",
             Effect::ShowMessage(_) => "show-message",
             Effect::SetQuery(_) => "set-query",
             Effect::Select(_) => "select",
-            Effect::RefreshSearch => "refresh-search",
+            Effect::RerunQuery => "rerun-query",
             Effect::ReportProblem(_) => "report-problem",
             Effect::ClearProblem => "clear-problem",
             Effect::Extension { .. } => "extension",
@@ -236,8 +236,8 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::Dismiss])
     }
 
-    pub fn close() -> Self {
-        Self::of(vec![Effect::Close])
+    pub fn close_view() -> Self {
+        Self::of(vec![Effect::CloseView])
     }
 
     pub fn open_view(request: ViewRequest) -> Self {
@@ -260,11 +260,11 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::Select(key.into())])
     }
 
-    /// Gadget scope: ask the gadget's `search` again for the query on
+    /// Gadget scope: ask the gadget's `query` again for the query on
     /// screen. The host does not match the gadget's catalog again: a new
     /// catalog shows from the next keystroke.
-    pub fn refresh_search() -> Self {
-        Self::of(vec![Effect::RefreshSearch])
+    pub fn rerun_query() -> Self {
+        Self::of(vec![Effect::RerunQuery])
     }
 
     /// Gadget scope: a failure after `start`, shown on the gadget's card
@@ -394,13 +394,13 @@ mod tests {
     fn every_effect_has_a_kebab_case_name_for_logs() {
         let cases = [
             (Effect::Dismiss, "dismiss"),
-            (Effect::Close, "close"),
+            (Effect::CloseView, "close-view"),
             (Effect::OpenView(ViewRequest::named("v")), "open-view"),
             (Effect::OpenSettings, "open-settings"),
             (Effect::ShowMessage("m".into()), "show-message"),
             (Effect::SetQuery("q".into()), "set-query"),
             (Effect::Select("k".into()), "select"),
-            (Effect::RefreshSearch, "refresh-search"),
+            (Effect::RerunQuery, "rerun-query"),
             (Effect::ReportProblem("p".into()), "report-problem"),
             (Effect::ClearProblem, "clear-problem"),
             (
@@ -427,13 +427,13 @@ mod tests {
         let request = ViewRequest::named("history").argument("7").query("abc");
         let cases: Vec<(Cmd<Never>, Effect)> = vec![
             (Cmd::dismiss(), Effect::Dismiss),
-            (Cmd::close(), Effect::Close),
+            (Cmd::close_view(), Effect::CloseView),
             (Cmd::open_view(request.clone()), Effect::OpenView(request)),
             (Cmd::open_settings(), Effect::OpenSettings),
             (Cmd::show_message("hi"), Effect::ShowMessage("hi".into())),
             (Cmd::set_query("q"), Effect::SetQuery("q".into())),
             (Cmd::select("row-1"), Effect::Select("row-1".into())),
-            (Cmd::refresh_search(), Effect::RefreshSearch),
+            (Cmd::rerun_query(), Effect::RerunQuery),
             (
                 Cmd::report_problem("daemon gone"),
                 Effect::ReportProblem("daemon gone".into()),
@@ -620,20 +620,20 @@ mod tests {
     fn retain_effects_filters_the_effects_and_keeps_the_tasks() {
         let cmd = Cmd::batch([
             Cmd::dismiss(),
-            Cmd::refresh_search(),
+            Cmd::rerun_query(),
             Cmd::task("k", async { 1_u8 }),
         ])
-        .retain_effects(|effect| matches!(effect, Effect::RefreshSearch));
+        .retain_effects(|effect| matches!(effect, Effect::RerunQuery));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["k"]);
     }
 
     #[test]
     fn from_effects_keeps_the_effects_in_order_and_has_no_task() {
-        let cmd = Cmd::<Never>::from_effects(vec![Effect::RefreshSearch, Effect::Dismiss]);
+        let cmd = Cmd::<Never>::from_effects(vec![Effect::RerunQuery, Effect::Dismiss]);
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch, Effect::Dismiss]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery, Effect::Dismiss]);
         assert_eq!(cmd.task_keys().count(), 0);
     }
 

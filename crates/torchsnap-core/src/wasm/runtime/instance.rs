@@ -35,6 +35,7 @@ use super::state::GadgetState;
 use crate::gadget_status::HostNoteKind;
 use crate::views::{HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
+use crate::wasm::bindings::exports::torchsnap::gadget::query as wit_query;
 use crate::wasm::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::wasm::bindings::torchsnap::gadget::ui_types;
 use std::sync::PoisonError;
@@ -678,11 +679,15 @@ impl WasmGadgetInstance {
         self.timing.limits().long_slow
     }
 
-    /// Call the guest's `gadget-events.describe` export.
-    pub(crate) fn describe(&self) -> anyhow::Result<wit_events::GadgetInfo> {
-        let guest = self.gadget_events()?;
+    /// Call the guest's `query.describe` export.
+    pub(crate) fn describe(&self) -> anyhow::Result<wit_query::QueryInfo> {
+        let guest = self
+            .exports
+            .query
+            .as_ref()
+            .ok_or_else(|| missing_export("query"))?;
         let op = self.console.op("gadget.describe");
-        let mut call = self.begin_call(&op, GuestExport::GadgetEventsDescribe);
+        let mut call = self.begin_call(&op, GuestExport::QueryDescribe);
         let result = guest
             .call_describe(&mut *call)
             .map_err(|trap| call.trapped(&op, "call the gadget's describe()", trap));
@@ -731,8 +736,12 @@ impl WasmGadgetInstance {
         call.data_mut().call_stamp = call_stamp(&told);
         let wit: Vec<wit_events::GadgetEvent> =
             told.iter().map(|queued| wit_event(&queued.event)).collect();
+        let request = wit_events::UpdateRequest {
+            events: wit,
+            props: Vec::new(),
+        };
         let result = guest
-            .call_update(&mut *call, &wit)
+            .call_update(&mut *call, &request)
             .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
         drop(call);
         match &result {
@@ -782,13 +791,19 @@ impl WasmGadgetInstance {
     pub(crate) fn stats(
         &self,
         item: &str,
-    ) -> anyhow::Result<Result<Vec<wit_events::StatRow>, String>> {
+    ) -> anyhow::Result<Result<crate::wasm::bindings::torchsnap::gadget::tree::Tree, String>> {
         let guest = self.gadget_events()?;
         let op = self.console.op("gadget.stats");
         op.field("item", item);
         let mut call = self.begin_call(&op, GuestExport::GadgetEventsStats);
         let result = guest
-            .call_stats(&mut *call, item)
+            .call_stats(
+                &mut *call,
+                &wit_events::StatsRequest {
+                    item: item.to_owned(),
+                    props: Vec::new(),
+                },
+            )
             .map_err(|trap| call.trapped(&op, "call the gadget's stats()", trap));
         drop(call);
         match &result {
@@ -963,7 +978,13 @@ impl WasmGadgetInstance {
         let op = self.console.op("gadget.ui.close");
         let mut call = self.begin_call_as(&op, GuestExport::UiClose, class);
         let result = guest
-            .call_close(&mut *call, id.0)
+            .call_close(
+                &mut *call,
+                id.0,
+                &crate::wasm::bindings::torchsnap::gadget::ui_types::CloseInfo {
+                    props: Vec::new(),
+                },
+            )
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.close()", trap));
         drop(call);
         let name = self.gadget_name();
@@ -1073,7 +1094,7 @@ impl WasmGadgetInstance {
 
         // A component without the export offers nothing, so an empty answer
         // takes nothing back.
-        let Some(guest) = &self.exports.search else {
+        let Some(guest) = &self.exports.query else {
             return Ok(Some((SearchAnswer::default(), false)));
         };
 
@@ -1119,7 +1140,14 @@ impl WasmGadgetInstance {
         }
 
         let response = guest
-            .call_search(&mut *call, query, matched_prefix)
+            .call_answer(
+                &mut *call,
+                &wit_query::QueryRequest {
+                    query: query.to_owned(),
+                    matched_prefix: matched_prefix.map(str::to_owned),
+                    props: Vec::new(),
+                },
+            )
             .map_err(|trap| call.trapped(&op, "call the gadget's search()", trap));
         drop(call);
         match response {

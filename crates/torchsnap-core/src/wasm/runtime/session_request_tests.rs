@@ -655,7 +655,7 @@ fn a_gadget_task_woken_by_a_closing_session_runs_in_the_next_gadget_call() {
     assert!(rig.lane.wait_idle(WAIT));
     assert_eq!(
         *rig.links.honoured.lock().expect("never poisoned"),
-        [Effect::RefreshSearch],
+        [Effect::RerunQuery],
         "the gadget's task ran after the close dropped what it waited for"
     );
 }

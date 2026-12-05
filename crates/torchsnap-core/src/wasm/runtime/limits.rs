@@ -218,7 +218,7 @@ pub enum GuestExport {
     Enable,
     Disable,
     Search,
-    GadgetEventsDescribe,
+    QueryDescribe,
     GadgetEventsUpdate,
     GadgetEventsStats,
     UiDescribe,
@@ -238,7 +238,7 @@ impl GuestExport {
             GuestExport::Enable
             | GuestExport::Disable
             | GuestExport::Search
-            | GuestExport::GadgetEventsDescribe
+            | GuestExport::QueryDescribe
             | GuestExport::GadgetEventsUpdate
             | GuestExport::GadgetEventsStats => false,
         }
@@ -250,7 +250,7 @@ impl GuestExport {
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::Search,
-        GuestExport::GadgetEventsDescribe,
+        GuestExport::QueryDescribe,
         GuestExport::GadgetEventsUpdate,
         GuestExport::GadgetEventsStats,
         GuestExport::UiDescribe,
@@ -271,7 +271,7 @@ impl GuestExport {
             | GuestExport::UiUpdate
             | GuestExport::UiClose => CallClass::Quick,
             GuestExport::Enable
-            | GuestExport::GadgetEventsDescribe
+            | GuestExport::QueryDescribe
             | GuestExport::GadgetEventsUpdate
             | GuestExport::GadgetEventsStats => CallClass::Long,
             GuestExport::Disable => CallClass::Teardown,
@@ -285,7 +285,7 @@ impl GuestExport {
             GuestExport::Enable => "start",
             GuestExport::Disable => "stop",
             GuestExport::Search => "search",
-            GuestExport::GadgetEventsDescribe => "description",
+            GuestExport::QueryDescribe => "description",
             GuestExport::GadgetEventsUpdate => "update",
             GuestExport::GadgetEventsStats => "stats",
             GuestExport::UiDescribe => "view list",
@@ -384,7 +384,7 @@ mod tests {
             (GuestExport::Enable, Long),
             (GuestExport::Disable, Teardown),
             (GuestExport::Search, Quick),
-            (GuestExport::GadgetEventsDescribe, Long),
+            (GuestExport::QueryDescribe, Long),
             (GuestExport::GadgetEventsUpdate, Long),
             (GuestExport::GadgetEventsStats, Long),
             (GuestExport::UiDescribe, Quick),

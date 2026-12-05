@@ -144,7 +144,7 @@ impl RequestAccess {
             },
             // A view's `describe` and `close` run no task, but a `close` drops
             // the session's, which cancels what they wait on.
-            GuestExport::GadgetEventsDescribe
+            GuestExport::QueryDescribe
             | GuestExport::Disable
             | GuestExport::UiDescribe
             | GuestExport::UiClose => Self {
@@ -1666,7 +1666,7 @@ mod tests {
             GuestExport::Enable,
             GuestExport::Disable,
             GuestExport::Search,
-            GuestExport::GadgetEventsDescribe,
+            GuestExport::QueryDescribe,
             GuestExport::GadgetEventsUpdate,
             GuestExport::GadgetEventsStats,
             GuestExport::UiDescribe,
@@ -1701,7 +1701,7 @@ mod tests {
             }
         );
         for export in [
-            GuestExport::GadgetEventsDescribe,
+            GuestExport::QueryDescribe,
             GuestExport::Disable,
             GuestExport::UiDescribe,
             GuestExport::UiClose,

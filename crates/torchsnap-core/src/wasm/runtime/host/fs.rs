@@ -224,7 +224,7 @@ mod tests {
             GuestExport::Enable,
             GuestExport::Disable,
             GuestExport::Search,
-            GuestExport::GadgetEventsDescribe,
+            GuestExport::QueryDescribe,
             GuestExport::GadgetEventsUpdate,
             GuestExport::GadgetEventsStats,
         ] {

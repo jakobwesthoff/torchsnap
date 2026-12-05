@@ -184,7 +184,7 @@ fn validate_imports<'a>(
 /// interface name. Returns `None` for a name that has no `package/interface`
 /// shape.
 ///
-/// Handles both versioned (`torchsnap:host/sql-storage@0.10.0`) and
+/// Handles both versioned (`torchsnap:host/sql-storage@0.11.0`) and
 /// unversioned (`torchsnap:host/sql-storage`) forms.
 fn split_import(import: &str) -> Option<(&str, &str)> {
     let (package, rest) = import.split_once('/')?;
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn split_a_versioned_name() {
         assert_eq!(
-            split_import("torchsnap:host/sql-storage@0.10.0"),
+            split_import("torchsnap:host/sql-storage@0.11.0"),
             Some(("torchsnap:host", "sql-storage")),
         );
     }
@@ -669,10 +669,17 @@ mod tests {
 
     // ----- the interfaces the API no longer has --------------
 
-    /// The interfaces of the gadget package up to 0.8 that the API no
-    /// longer has. Their cases reach a gadget through `gadget-events`.
-    const REMOVED_INTERFACES: [&str; 5] =
-        ["types", "setting-events", "shortcuts", "messaging", "tasks"];
+    /// The interfaces of the gadget package that the API no longer has.
+    /// Their cases reach a gadget through `gadget-events`, except `search`,
+    /// which is `query` from 0.11.
+    const REMOVED_INTERFACES: [&str; 6] = [
+        "types",
+        "setting-events",
+        "shortcuts",
+        "messaging",
+        "tasks",
+        "search",
+    ];
 
     #[test]
     fn the_gate_refuses_an_import_of_the_removed_types_interface() {
@@ -689,14 +696,10 @@ mod tests {
         for removed in REMOVED_INTERFACES {
             assert!(!interfaces.contains_key(removed), "{removed} is declared");
         }
-        let search = interfaces
-            .get("search")
-            .expect("the search interface exists");
+        let query = interfaces.get("query").expect("the query interface exists");
         assert!(
-            !resolve.interfaces[*search]
-                .functions
-                .contains_key("execute"),
-            "search declares execute"
+            !resolve.interfaces[*query].functions.contains_key("execute"),
+            "query declares execute"
         );
     }
 
@@ -717,8 +720,9 @@ mod tests {
     #[test]
     fn no_gadget_or_fixture_source_names_a_removed_interface() {
         // The generated module paths and guest traits of the removed
-        // interfaces, and the SDK module that served `messaging`.
-        const NAMES: [&str; 11] = [
+        // interfaces, the SDK module that served `messaging`, and the
+        // names `search` and the `_async` calls had before 0.11.
+        const NAMES: [&str; 21] = [
             "gadget::types",
             "gadget::setting_events",
             "gadget::shortcuts",
@@ -730,6 +734,16 @@ mod tests {
             "TasksGuest",
             "sdk::messaging",
             "mod messaging",
+            "gadget::search",
+            "SearchGuest",
+            "wit_search",
+            "refresh_search",
+            "RefreshSearch",
+            "fetch_async",
+            "run_async",
+            "invoke_async",
+            "lookup_async",
+            "Cmd::close()",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut sources = Vec::new();
@@ -849,17 +863,21 @@ mod tests {
         format!("@{}.", api::HOST_PACKAGE_API.track())
     }
 
+    /// The fixtures that are made for an API other than the host's and are
+    /// never rebuilt: the refusals they stand for need that.
+    const FROZEN_FIXTURES: [&str; 2] = ["old-api-gadget", "previous-api-gadget"];
+
     /// A fixture built before the last WIT change would load as a
     /// refusal and hide behind a test that expects one.
     #[test]
-    fn every_committed_fixture_but_the_old_api_one_imports_only_the_hosts_track() {
+    fn every_committed_fixture_but_the_frozen_ones_imports_only_the_hosts_track() {
         let runtime = test_runtime();
         let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
         let mut checked = 0;
         for entry in std::fs::read_dir(&fixtures).expect("the fixtures directory exists") {
             let dir = entry.expect("a directory entry").path();
             let Some(wasm) = wasm_of(&dir) else { continue };
-            if dir.ends_with("old-api-gadget") {
+            if FROZEN_FIXTURES.iter().any(|frozen| dir.ends_with(frozen)) {
                 continue;
             }
             for import in api_imports(&runtime, &wasm) {

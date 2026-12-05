@@ -20,10 +20,8 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::Effect;
@@ -53,7 +51,7 @@ impl LifecycleGuest for BoundsGadget {
 
 /// An answer with these rows: a `ts.results` tree with one `ts.item` per
 /// title.
-fn rows(titles: Vec<String>) -> SearchResponse {
+fn rows(titles: Vec<String>) -> QueryResponse {
     let mut nodes = vec![Node {
         kind: "ts.results".to_owned(),
         key: None,
@@ -69,9 +67,8 @@ fn rows(titles: Vec<String>) -> SearchResponse {
         }],
         children: Vec::new(),
     }));
-    SearchResponse {
+    QueryResponse {
         results: Some(Tree {
-            root: 0,
             nodes,
             props: Vec::new(),
         }),
@@ -82,8 +79,8 @@ fn rows(titles: Vec<String>) -> SearchResponse {
 }
 
 /// An answer that takes no part in the list.
-fn nothing() -> SearchResponse {
-    SearchResponse {
+fn nothing() -> QueryResponse {
+    QueryResponse {
         results: None,
         inline: None,
         wake_gadget: false,
@@ -117,8 +114,16 @@ fn aliased_titles(count: usize, title_bytes: usize) -> Vec<String> {
         .collect()
 }
 
-impl SearchGuest for BoundsGadget {
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
+impl QueryGuest for BoundsGadget {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        let query = request.query;
         match query.as_str() {
             "loop" => loop {
                 black_box(0u64);
@@ -210,7 +215,7 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
         std::thread::sleep(std::time::Duration::from_secs(3));
         return Ok(vec![
             Effect::ShowMessage("done".to_owned()),
-            Effect::RefreshSearch,
+            Effect::RerunQuery,
             Effect::OpenSettings,
         ]);
     }
@@ -218,15 +223,9 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
 }
 
 impl GadgetEventsGuest for BoundsGadget {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
     // Each case runs the fixture's function for it.
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         let mut effects = Vec::new();
         for event in events {
             match event {
@@ -256,7 +255,7 @@ impl GadgetEventsGuest for BoundsGadget {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("gadget events are not wired yet".to_owned())
     }
 }
@@ -282,5 +281,5 @@ impl exports::torchsnap::gadget::ui::Guest for BoundsGadget {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

@@ -5,7 +5,7 @@
 //! Amphetamine.app keep-awake backend.
 //!
 //! Drives Amphetamine through `osascript`. Every piece of the
-//! backend except the single `command::run_async` call is a pure
+//! backend except the single `command::run` call is a pure
 //! function: the AppleScript is a set of constants and one
 //! builder ([`start_script`]), and interpreting the status
 //! output is [`parse_status_output`]. The trait impl composes
@@ -22,7 +22,6 @@
 use std::time::Duration;
 
 use torchsnap_gadget_sdk::command::{self, CommandError, CommandResult};
-use torchsnap_gadget_sdk::command_types::CommandOptions;
 use torchsnap_gadget_sdk::{Icon, RequestError};
 
 use super::{
@@ -207,15 +206,11 @@ impl KeepAwakeBackend for AmphetamineBackend {
 /// only on a clean exit. Failures are turned into
 /// launcher-subtitle-friendly messages.
 async fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult, String> {
-    let options = CommandOptions {
-        args: vec!["-e".to_string(), script.to_string()],
-        cwd: None,
-        env: Vec::new(),
-        stdin: None,
-        timeout_ms: Some(u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)),
-        max_output_bytes: None,
-    };
-    let result = command::run_async("osascript", options)
+    let result = command::run("osascript")
+        .arg("-e")
+        .arg(script)
+        .timeout(timeout)
+        .output()
         .await
         .map_err(describe_request_error)?;
 

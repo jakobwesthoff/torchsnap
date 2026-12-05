@@ -6,8 +6,8 @@ package test:images;
 /// A gadget whose views and search answer through the WIT directly,
 /// without the SDK that would hold its image bytes to the host's limits.
 world images {
-  export torchsnap:gadget/lifecycle@0.10.0;
-  export torchsnap:gadget/gadget-events@0.10.0;
-  export torchsnap:gadget/search@0.10.0;
-  export torchsnap:gadget/ui@0.10.0;
+  export torchsnap:gadget/lifecycle@0.11.0;
+  export torchsnap:gadget/gadget-events@0.11.0;
+  export torchsnap:gadget/query@0.11.0;
+  export torchsnap:gadget/ui@0.11.0;
 }

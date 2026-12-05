@@ -182,7 +182,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "torchsnap-test-search-only-gadget"
+name = "torchsnap-test-query-only-gadget"
 version = "0.0.0"
 dependencies = [
  "wit-bindgen",

@@ -110,7 +110,7 @@ fn get(url: &str) -> HttpRequest {
 }
 
 async fn body_of(url: &str) -> String {
-    match http::fetch_async(get(url)).await {
+    match http::fetch(get(url)).await {
         Ok(response) => String::from_utf8_lossy(&response.body).into_owned(),
         Err(error) => format!("error: {error}"),
     }
@@ -170,21 +170,21 @@ impl Gadget for Shop {
         }
     }
 
-    fn search(
+    fn query(
         &self,
-        query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (torchsnap_gadget_ui::SearchResponse<ShopMsg>, Cmd<ShopMsg>) {
+        request: &crate::QueryRequest,
+    ) -> (torchsnap_gadget_ui::QueryResponse<ShopMsg>, Cmd<ShopMsg>) {
+        let query = request.query.as_str();
         if query == "gate" {
             return (
-                torchsnap_gadget_ui::SearchResponse::nothing(),
+                torchsnap_gadget_ui::QueryResponse::nothing(),
                 Cmd::task("search-opens-gate", async {
                     gate().open();
                     ShopMsg::Done("search opened the gate".into())
                 }),
             );
         }
-        (torchsnap_gadget_ui::SearchResponse::nothing(), Cmd::none())
+        (torchsnap_gadget_ui::QueryResponse::nothing(), Cmd::none())
     }
 }
 
@@ -347,11 +347,11 @@ impl View for Page {
                 PageMsg::Dismiss
             }),
             PageMsg::Command(binary) => Cmd::task("command", async move {
-                let outcome = crate::command::run(binary).invoke_async().await;
+                let outcome = crate::command::run(binary).output().await;
                 PageMsg::Answered(format!("{:?}", outcome.map(|done| done.exit_code)))
             }),
             PageMsg::Lookup(domain) => Cmd::task("lookup", async move {
-                let outcome = crate::website_metadata::lookup_async(&domain).await;
+                let outcome = crate::website_metadata::lookup(&domain).await;
                 PageMsg::Answered(format!("{}", outcome.is_ok()))
             }),
             PageMsg::Answered(text) => {
@@ -745,9 +745,9 @@ fn gadget_events_update_names_the_sessions_a_gadget_task_woke() {
     let session = page.id();
     let command = crate::data::encode(&ShopMsg::OpenGate).expect("encodes");
 
-    let update = crate::adapter::gadget_events_update::<Shop>(vec![
+    let update = crate::adapter::gadget_events_update::<Shop>(crate::adapter::wire_update(vec![
         crate::exports::torchsnap::gadget::gadget_events::GadgetEvent::Action(command),
-    ])
+    ]))
     .expect("the gadget answers");
 
     assert_eq!(update.wake, [session]);
@@ -759,7 +759,7 @@ fn a_search_whose_gadget_task_wakes_a_session_asks_for_a_gadget_call() {
     let mut page = open_page(&gadget, None);
     let _ = page.send(PageMsg::WaitForGate);
 
-    let response = crate::adapter::search::<Shop>("gate".into(), None);
+    let response = crate::adapter::query::<Shop>(crate::adapter::wire_request("gate", None));
 
     assert!(
         response.wake_gadget,

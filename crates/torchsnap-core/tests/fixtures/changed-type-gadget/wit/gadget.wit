@@ -3,27 +3,27 @@
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
 /// A fixture-local copy of the gadget package, cut down to what the
-/// fixture exports. `search.search` answers with a list of records where
-/// the host's interface has a `search-response`, so the export has the
+/// fixture exports. `query.answer` answers with a list of records where
+/// the host's interface has a `query-response`, so the export has the
 /// host's name and a different type.
-package torchsnap:gadget@0.10.0;
+package torchsnap:gadget@0.11.0;
 
 interface lifecycle {
   enable: func() -> result<_, string>;
   disable: func();
 }
 
-interface search {
+interface query {
   record scored-entry {
     id: string,
     title: string,
     score: u64,
   }
 
-  search: func(query: string, matched-prefix: option<string>) -> list<scored-entry>;
+  answer: func(query: string, matched-prefix: option<string>) -> list<scored-entry>;
 }
 
 world changed {
   export lifecycle;
-  export search;
+  export query;
 }

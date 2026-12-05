@@ -408,7 +408,7 @@ impl CallKind {
 /// own UI, opening Settings only when the call answers what the user typed
 /// or ran. A rebuild and an open without the user's stamp may only show a
 /// message, and a call without a user
-/// event may only show a message or go back. `refresh-search`,
+/// event may only show a message or go back. `rerun-query`,
 /// `report-problem` and `clear-problem`, which a view asks for through
 /// `to_gadget`, pass from every call, as they do at gadget scope. A refused
 /// tree's `set-query` and `select` point into a tree the launcher never
@@ -418,7 +418,7 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
     for effect in effects {
         if matches!(
             effect,
-            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem
+            Effect::RerunQuery | Effect::ReportProblem(_) | Effect::ClearProblem
         ) {
             judged.gadget.push(effect);
             continue;
@@ -432,7 +432,7 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
                     !matches!(effect, Effect::OpenSettings) || kind.answers_input
                 }
                 (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => false,
-                (UpdateEntry::Update, false) => matches!(effect, Effect::Close),
+                (UpdateEntry::Update, false) => matches!(effect, Effect::CloseView),
             },
         };
         if honoured {
@@ -468,13 +468,13 @@ mod tests {
     fn every_effect() -> Vec<Effect> {
         vec![
             Effect::Dismiss,
-            Effect::Close,
+            Effect::CloseView,
             Effect::OpenView(ViewRequest::named("entry")),
             Effect::OpenSettings,
             Effect::ShowMessage("m".into()),
             Effect::SetQuery("q".into()),
             Effect::Select("k".into()),
-            Effect::RefreshSearch,
+            Effect::RerunQuery,
             Effect::ReportProblem("p".into()),
             Effect::ClearProblem,
         ]
@@ -489,7 +489,7 @@ mod tests {
         let ui = |kind: CallKind| names(&judge_view_effects(kind, every_effect()).ui);
         let all_ui = [
             "dismiss",
-            "close",
+            "close-view",
             "open-view",
             "open-settings",
             "show-message",
@@ -511,7 +511,7 @@ mod tests {
             ui(kind(UpdateEntry::Update, true, false)),
             [
                 "dismiss",
-                "close",
+                "close-view",
                 "open-view",
                 "show-message",
                 "set-query",
@@ -521,7 +521,7 @@ mod tests {
         );
         assert_eq!(
             ui(kind(UpdateEntry::Update, false, false)),
-            ["close", "show-message"]
+            ["close-view", "show-message"]
         );
     }
 
@@ -536,7 +536,7 @@ mod tests {
                 let judged = judge_view_effects(kind(entry, stamped, false), every_effect());
                 assert_eq!(
                     names(&judged.gadget),
-                    ["refresh-search", "report-problem", "clear-problem"],
+                    ["rerun-query", "report-problem", "clear-problem"],
                     "{entry:?} {stamped}"
                 );
             }
@@ -550,7 +550,7 @@ mod tests {
             judged.dropped,
             [
                 "dismiss",
-                "close",
+                "close-view",
                 "open-view",
                 "open-settings",
                 "set-query",

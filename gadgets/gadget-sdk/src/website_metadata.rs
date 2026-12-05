@@ -70,7 +70,7 @@ pub enum Metadata {
     /// programmer bugs that won't resolve by retrying.
     Unreachable,
     /// Cold cache, no fetch started. Only ever returned from
-    /// [`lookup_cached`]; [`lookup_async`] fetches and never returns
+    /// [`lookup_cached`]; [`lookup`] fetches and never returns
     /// this.
     Pending,
 }
@@ -82,7 +82,7 @@ pub enum Metadata {
 /// Cache-only lookup that never blocks the calling thread.
 ///
 /// On a cold cache the host answers [`Metadata::Pending`] and starts no
-/// fetch; [`lookup_async`] fetches. Use this on hot paths like
+/// fetch; [`lookup`] fetches. Use this on hot paths like
 /// per-keystroke `search()`, where a network round-trip is unacceptable.
 pub fn lookup_cached(domain: &str) -> Metadata {
     dispatch(domain)
@@ -94,7 +94,7 @@ pub fn lookup_cached(domain: &str) -> Metadata {
 /// otherwise, so unlike [`lookup_cached`] this never answers
 /// [`Metadata::Pending`]. A refused grant or a malformed domain is an
 /// error the caller sees, not a folded `Unreachable`.
-pub async fn lookup_async(domain: &str) -> Result<Metadata, RequestError<WebsiteMetadataError>> {
+pub async fn lookup(domain: &str) -> Result<Metadata, RequestError<WebsiteMetadataError>> {
     let started = requests::start_metadata(domain);
     let result = settled(awaited::<Result<LookupResult, WebsiteMetadataError>>(started).await)?;
     Ok(metadata_of(result))

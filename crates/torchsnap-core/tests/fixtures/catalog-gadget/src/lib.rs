@@ -27,11 +27,9 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::gadget_events::{
-    GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
-};
+use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest as GadgetEventsGuest, StatsRequest, UpdateRequest};
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::query::{Guest as QueryGuest, QueryInfo, QueryRequest, QueryResponse};
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 
@@ -69,7 +67,6 @@ fn results(items: Vec<Node>) -> Tree {
     }];
     nodes.extend(items);
     Tree {
-        root: 0,
         nodes,
         props: Vec::new(),
     }
@@ -100,7 +97,6 @@ fn one(key: &str) -> Tree {
 
 fn wrong_root() -> Tree {
     Tree {
-        root: 0,
         nodes: vec![Node {
             kind: "ts.inline".to_owned(),
             key: Some("x".to_owned()),
@@ -122,8 +118,16 @@ impl LifecycleGuest for CatalogGadget {
     fn disable() {}
 }
 
-impl SearchGuest for CatalogGadget {
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
+impl QueryGuest for CatalogGadget {
+    fn describe() -> QueryInfo {
+        QueryInfo {
+            prefixes: Vec::new(),
+            props: Vec::new(),
+        }
+    }
+
+    fn answer(request: QueryRequest) -> QueryResponse {
+        let query = request.query;
         match query.as_str() {
             "replace" => publish(&one("replaced")),
             "clear" => publish(&results(Vec::new())),
@@ -136,7 +140,7 @@ impl SearchGuest for CatalogGadget {
             "trap" => panic!("the catalog gadget traps on request"),
             _ => {}
         }
-        SearchResponse {
+        QueryResponse {
             results: None,
             inline: None,
             wake_gadget: false,
@@ -146,14 +150,8 @@ impl SearchGuest for CatalogGadget {
 }
 
 impl GadgetEventsGuest for CatalogGadget {
-    fn describe() -> GadgetInfo {
-        GadgetInfo {
-            prefixes: Vec::new(),
-            props: Vec::new(),
-        }
-    }
-
-    fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
+    fn update(request: UpdateRequest) -> Result<GadgetUpdate, String> {
+        let events = request.events;
         for event in events {
             if let GadgetEvent::SettingChanged(change) = event
                 && change.key == "publish_key"
@@ -171,7 +169,7 @@ impl GadgetEventsGuest for CatalogGadget {
         })
     }
 
-    fn stats(_item: String) -> Result<Vec<StatRow>, String> {
+    fn stats(_request: StatsRequest) -> Result<Tree, String> {
         Err("the catalog gadget has no stats".to_owned())
     }
 }
@@ -197,5 +195,5 @@ impl exports::torchsnap::gadget::ui::Guest for CatalogGadget {
         Err("the fixture has no views".to_owned())
     }
 
-    fn close(_session: u64) {}
+    fn close(_session: u64, _info: torchsnap::gadget::ui_types::CloseInfo) {}
 }

@@ -59,16 +59,16 @@ impl Gadget for Shelf {
         Cmd::none()
     }
 
-    fn search(
+    fn query(
         &self,
-        query: &str,
-        _prefix: Option<&str>,
-    ) -> (torchsnap_gadget_ui::SearchResponse<Msg>, Cmd<Msg>) {
+        request: &crate::QueryRequest,
+    ) -> (torchsnap_gadget_ui::QueryResponse<Msg>, Cmd<Msg>) {
+        let query = request.query.as_str();
         let cmd = match query {
             "later" => Cmd::task("add", async { Msg::Add("later".into()) }),
             _ => Cmd::none(),
         };
-        (torchsnap_gadget_ui::SearchResponse::nothing(), cmd)
+        (torchsnap_gadget_ui::QueryResponse::nothing(), cmd)
     }
 
     fn catalog(&self) -> Vec<ui::Item<Msg>> {
@@ -97,13 +97,12 @@ impl Gadget for Peeky {
         Ok((Peeky, Cmd::none()))
     }
 
-    fn search(
+    fn query(
         &self,
-        _query: &str,
-        _prefix: Option<&str>,
-    ) -> (torchsnap_gadget_ui::SearchResponse<Msg>, Cmd<Msg>) {
+        _request: &crate::QueryRequest,
+    ) -> (torchsnap_gadget_ui::QueryResponse<Msg>, Cmd<Msg>) {
         OUTSIDE.with(|outside| outside.set(outside.get() + 1));
-        (torchsnap_gadget_ui::SearchResponse::nothing(), Cmd::none())
+        (torchsnap_gadget_ui::QueryResponse::nothing(), Cmd::none())
     }
 
     fn catalog(&self) -> Vec<ui::Item<Msg>> {
@@ -250,7 +249,7 @@ fn enabled<G: Gadget>() {
 fn a_gadget_without_a_catalog_publishes_nothing() {
     let mut gadget = testing::start::<Bare>().expect("starts");
     let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Keep));
-    let _ = testing::search(&gadget, "q");
+    let _ = testing::query(&gadget, "q");
     assert_eq!(testing::published(&gadget), 0);
 }
 
@@ -293,15 +292,15 @@ fn a_catalog_that_becomes_empty_publishes_the_empty_tree() {
 fn a_search_that_runs_no_update_does_not_ask_the_catalog() {
     let gadget = shelf();
     let after_start = asked();
-    let _ = testing::search(&gadget, "q");
-    let _ = testing::search(&gadget, "qu");
+    let _ = testing::query(&gadget, "q");
+    let _ = testing::query(&gadget, "qu");
     assert_eq!(asked(), after_start);
 }
 
 #[test]
 fn a_search_whose_task_changes_the_catalog_publishes_after_the_drive() {
     let gadget = shelf();
-    let _ = testing::search(&gadget, "later");
+    let _ = testing::query(&gadget, "later");
     assert_eq!(testing::published(&gadget), 2);
     assert_eq!(last_keys(), ["a", "later"]);
 }
@@ -360,11 +359,11 @@ fn enable_publishes_the_catalog() {
 #[test]
 fn a_batch_of_three_changing_events_publishes_once() {
     enabled::<Shelf>();
-    adapter::gadget_events_update::<Shelf>(vec![
+    adapter::gadget_events_update::<Shelf>(crate::adapter::wire_update(vec![
         action(&Msg::Add("b".into())),
         action(&Msg::Add("c".into())),
         action(&Msg::Add("d".into())),
-    ])
+    ]))
     .expect("the update succeeds");
     assert_eq!(published().len(), 2);
     assert_eq!(last_keys(), ["a", "b", "c", "d"]);
@@ -373,7 +372,7 @@ fn a_batch_of_three_changing_events_publishes_once() {
 #[test]
 fn a_search_export_whose_task_changes_the_catalog_publishes() {
     enabled::<Shelf>();
-    let _ = adapter::search::<Shelf>("later".into(), None);
+    let _ = adapter::query::<Shelf>(crate::adapter::wire_request("later", None));
     assert_eq!(published().len(), 2);
     assert_eq!(last_keys(), ["a", "later"]);
 }
@@ -381,7 +380,7 @@ fn a_search_export_whose_task_changes_the_catalog_publishes() {
 #[test]
 fn a_search_export_without_an_update_publishes_nothing() {
     enabled::<Shelf>();
-    let _ = adapter::search::<Shelf>("q".into(), None);
+    let _ = adapter::query::<Shelf>(crate::adapter::wire_request("q", None));
     assert_eq!(published().len(), 1);
 }
 
@@ -442,7 +441,7 @@ fn an_entry_whose_message_does_not_encode_is_dropped_with_a_warning() {
 #[should_panic(expected = "the catalog changed since it was last published")]
 fn the_harness_fails_a_catalog_that_reads_state_outside_the_value() {
     let gadget = testing::start::<Peeky>().expect("starts");
-    let _ = testing::search(&gadget, "q");
+    let _ = testing::query(&gadget, "q");
     let _ = testing::catalog(&gadget);
 }
 

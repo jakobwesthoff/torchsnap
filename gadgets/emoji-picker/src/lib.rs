@@ -689,11 +689,11 @@ mod tests {
         );
         let gadget = started();
         assert!(
-            testing::search_with_prefix(&gadget, ":", "crab")
+            testing::query_with_prefix(&gadget, ":", "crab")
                 .0
                 .is_nothing()
         );
-        assert!(testing::search(&gadget, "crab").0.is_nothing());
+        assert!(testing::query(&gadget, "crab").0.is_nothing());
     }
 
     #[test]

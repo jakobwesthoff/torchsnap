@@ -106,9 +106,7 @@ impl Client {
             max_body_size: None,
             insecure_tls: false,
         };
-        let response = http::fetch_async(request)
-            .await
-            .map_err(ApiError::from_request)?;
+        let response = http::fetch(request).await.map_err(ApiError::from_request)?;
 
         match response.status {
             200..=299 => Ok(response.body),

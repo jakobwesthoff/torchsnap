@@ -7,7 +7,7 @@
 //! Wraps the local `zerotier-one` HTTP API surface
 //! (<http://localhost:9993>) the gadget actually exercises:
 //! list networks, get a single network, join, leave, node
-//! status. Every call goes through the gadget's `http::fetch_async`
+//! status. Every call goes through the gadget's `http::fetch`
 //! and carries the `X-ZT1-Auth` header.
 
 mod client;

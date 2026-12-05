@@ -85,7 +85,7 @@ fn a_group_encodes_its_title_and_its_children() {
             .child(ui::text("one"))
             .children([ui::text("two"), ui::text("three")]),
     );
-    let root = &wire.nodes[wire.root as usize];
+    let root = &wire.nodes[0];
     assert_eq!(root.kind, "ts.group");
     assert_eq!(root.key.as_deref(), Some("totals"));
     assert_eq!(root.props, [text_prop("title", "Totals")]);
@@ -132,7 +132,6 @@ fn a_blank_title_refuses_the_tree() {
 #[test]
 fn a_group_without_a_title_on_the_wire_is_dropped() {
     let wire = WireTree {
-        root: 0,
         nodes: vec![
             wire_node("ts.stack", vec![], vec![1, 3]),
             wire_node("ts.group", vec![], vec![2]),
@@ -161,7 +160,6 @@ fn an_empty_group_is_dropped_as_a_repair() {
 
     // A group whose only child the validator drops is empty as well.
     let wire = WireTree {
-        root: 0,
         nodes: vec![
             wire_node("ts.stack", vec![], vec![1, 3]),
             wire_node("ts.group", vec![text_prop("title", "T")], vec![2]),
@@ -239,7 +237,7 @@ fn a_stack_may_stretch_its_children_across_its_cross_axis() {
             .child(ui::text("x"))
             .child(list()),
     );
-    let root = &wire.nodes[wire.root as usize];
+    let root = &wire.nodes[0];
     assert!(root.props.contains(&text_prop("align", "stretch")));
 
     let content: ui::Node<Never> = ui::hstack()

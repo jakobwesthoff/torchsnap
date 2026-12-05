@@ -333,14 +333,11 @@ impl Gadget for ZeroTierPlugin {
         }
     }
 
-    fn search(
-        &self,
-        query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
         let intent = query::intent_for(query);
         if matches!(intent, Intent::None) {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         }
 
         // Remembered networks come from the local history table,
@@ -361,9 +358,9 @@ impl Gadget for ZeroTierPlugin {
         let runtime = self.runtime.borrow();
         let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
         let response = if entries.is_empty() {
-            SearchResponse::nothing()
+            QueryResponse::nothing()
         } else {
-            SearchResponse::results(entries)
+            QueryResponse::results(entries)
         };
         (response, Cmd::batch(tasks))
     }
@@ -409,7 +406,7 @@ impl ZeroTierPlugin {
 
             Command::AuthChecked(state) => {
                 self.runtime.get_mut().auth_state = state;
-                Cmd::refresh_search()
+                Cmd::rerun_query()
             }
             Command::Polled(listed) => self.store_poll(listed),
             Command::Changed(outcome) => {
@@ -446,7 +443,7 @@ impl ZeroTierPlugin {
         let changed = list.latest.as_ref().map(|(_, known)| known) != Some(&listed);
         list.latest = Some((Instant::now(), listed));
         if changed {
-            Cmd::refresh_search()
+            Cmd::rerun_query()
         } else {
             Cmd::none()
         }
@@ -816,7 +813,7 @@ mod tests {
     }
 
     fn titles(gadget: &Started, query: &str) -> Vec<String> {
-        let (response, _) = testing::search(gadget, query);
+        let (response, _) = testing::query(gadget, query);
         response
             .rows()
             .iter()
@@ -879,7 +876,7 @@ mod tests {
 
         let cmd = answer_status(&mut gadget, answer(200, STATUS_BODY));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
         let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
         assert_eq!(
@@ -894,7 +891,7 @@ mod tests {
 
         let cmd = answer_status(&mut gadget, answer(401, ""));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Rejected);
         assert_eq!(
             titles(&gadget, "zerotier"),
@@ -943,7 +940,7 @@ mod tests {
         assert!(cmd.effects().is_empty());
         assert_eq!(auth_state_of(&mut gadget), AuthState::Checking);
         let checked = answer_status(&mut gadget, answer(200, STATUS_BODY));
-        assert_eq!(checked.effects(), [Effect::RefreshSearch]);
+        assert_eq!(checked.effects(), [Effect::RerunQuery]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
     }
 
@@ -986,7 +983,7 @@ mod tests {
         assert_eq!(status_requests, 1);
 
         let cmd = answer_status(&mut gadget, answer(200, STATUS_BODY));
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
         assert!(titles(&gadget, "zerotier").is_empty());
         let _ = answer_networks(&mut gadget, answer(200, &joined_networks()));
@@ -1005,8 +1002,8 @@ mod tests {
 
         let cmd = answer_networks(&mut gadget, answer(200, &joined_networks()));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
-        let (response, _) = testing::search(&gadget, "home");
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
+        let (response, _) = testing::query(&gadget, "home");
         assert_eq!(response.rows().len(), 1);
         assert_eq!(
             response.rows()[0].item.title_text(),
@@ -1066,7 +1063,7 @@ mod tests {
         let _ = titles(&gadget, "home");
         let left = answer_networks(&mut gadget, answer(200, "[]"));
 
-        assert_eq!(left.effects(), [Effect::RefreshSearch]);
+        assert_eq!(left.effects(), [Effect::RerunQuery]);
         assert_eq!(
             titles(&gadget, "home"),
             ["home · Connect to ZeroTier Network"],
@@ -1081,7 +1078,7 @@ mod tests {
         let _ = titles(&gadget, "home");
 
         let failed = answer_networks(&mut gadget, Err(HttpError::Timeout));
-        assert_eq!(failed.effects(), [Effect::RefreshSearch]);
+        assert_eq!(failed.effects(), [Effect::RerunQuery]);
         age_networks(&mut gadget, DEFAULT_TTL);
         let _ = titles(&gadget, "home");
         let again = answer_networks(&mut gadget, Err(HttpError::Timeout));
@@ -1105,7 +1102,7 @@ mod tests {
 
     /// The command behind the Forget action of the first row `query` finds.
     fn forget_command_of(gadget: &Started, query: &str) -> Command {
-        let (response, _) = testing::search(gadget, query);
+        let (response, _) = testing::query(gadget, query);
         response
             .rows()
             .iter()

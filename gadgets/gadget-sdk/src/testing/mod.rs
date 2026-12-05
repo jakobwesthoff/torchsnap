@@ -27,8 +27,8 @@
 //! result for, returns its service's error that says the call is not
 //! faked, never a panic.
 //!
-//! A task that awaits `http::fetch_async`, `command::run_async`,
-//! `website_metadata::lookup_async` or `time::sleep` leaves a request
+//! A task that awaits `http::fetch`, `command::run(..).output()`,
+//! `website_metadata::lookup` or `time::sleep` leaves a request
 //! pending. [`pending`] lists them, and [`answer_http`],
 //! [`answer_command`], [`answer_metadata`] and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the

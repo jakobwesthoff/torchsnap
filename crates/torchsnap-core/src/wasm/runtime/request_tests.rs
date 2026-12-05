@@ -81,7 +81,7 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
         .update(&[])
         .expect("the first call does not trap")
         .expect("the gadget answers its first update");
-    assert!(matches!(first.effects.as_slice(), [Effect::RefreshSearch]));
+    assert!(matches!(first.effects.as_slice(), [Effect::RerunQuery]));
     while completions.try_recv().is_ok() {}
     Rig {
         _runtime: runtime,
@@ -130,10 +130,14 @@ impl Rig {
 
     /// The lines the fixture logged, oldest first.
     fn log(&self) -> Vec<String> {
-        self.instance
+        let tree = self
+            .instance
             .stats("log")
             .expect("the call does not trap")
-            .expect("the gadget answers")
+            .expect("the gadget answers");
+        crate::wasm::ui_tree::convert_stats(tree.into())
+            .expect("the log is a facts tree")
+            .0
             .into_iter()
             .map(|row| row.value)
             .collect()
@@ -227,7 +231,7 @@ fn a_cancelled_completion_does_not_hide_the_ones_told_with_it() {
         queued(Event::Completed(alive.id), None),
     ]);
 
-    assert!(matches!(update.effects.as_slice(), [Effect::RefreshSearch]));
+    assert!(matches!(update.effects.as_slice(), [Effect::RerunQuery]));
     assert_eq!(rig.log(), vec!["slept refresh".to_owned()]);
 }
 

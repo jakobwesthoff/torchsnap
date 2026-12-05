@@ -20,8 +20,9 @@
 use std::time::{Duration, Instant};
 
 use torchsnap_gadget_ui::model::{
-    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_view,
+    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_stats, validate_view,
 };
+use torchsnap_gadget_ui::ui::FactValue;
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Actions, Icon};
 
@@ -142,6 +143,39 @@ pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<Strin
         line.push_str(&format!("; and {} more", checked.omitted));
     }
     Some(line)
+}
+
+/// The rows of a `stats` answer: the facts of its one `ts.facts` root, a
+/// time fact written as UTC. The second part is the record for what the
+/// validator repaired, when it repaired something. A tree it refuses is
+/// the error the settings page shows.
+pub(crate) fn convert_stats(
+    tree: WireTree,
+) -> Result<(Vec<crate::gadgets::StatLine>, Option<String>), String> {
+    let checked = validate_stats(&tree, &Caps::HOST).map_err(|refusal| {
+        format!("the gadget answered stats with a tree the host refused: {refusal}")
+    })?;
+    let repaired = repair_record("stats", &checked);
+    let rows = checked
+        .value
+        .into_iter()
+        .map(|(label, value)| crate::gadgets::StatLine {
+            label,
+            value: match value {
+                FactValue::Text(text) => text,
+                FactValue::Time { unix_seconds, .. } => {
+                    chrono::DateTime::from_timestamp(unix_seconds, 0).map_or_else(
+                        || unix_seconds.to_string(),
+                        |time| time.format("%Y-%m-%d %H:%M:%S UTC").to_string(),
+                    )
+                }
+                _ => unreachable!(
+                    "the host knows every fact value of the model crate it is built with"
+                ),
+            },
+        })
+        .collect();
+    Ok((rows, repaired))
 }
 
 /// Convert the tables of `gadget_id`'s answer.
@@ -484,7 +518,6 @@ mod tests {
         }];
         nodes.extend(items);
         let tree = WireTree {
-            root: 0,
             nodes,
             props: vec![],
         };

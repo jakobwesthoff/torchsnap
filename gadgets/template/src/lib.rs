@@ -46,7 +46,7 @@
 // - Work that takes time as a task: `Cmd::task` runs a future,
 //   delivers its output to `update()` as a message and the
 //   message asks the launcher to search again with
-//   `Cmd::refresh_search()`. `search()` itself never waits. The
+//   `Cmd::rerun_query()`. `search()` itself never waits. The
 //   settle task below shows the pattern with `time::sleep`
 // =========================================================
 
@@ -124,7 +124,7 @@ impl Gadget for TemplatePlugin {
             // the row appears without another keystroke.
             GadgetEvent::Msg(Command::Settled(query)) => {
                 self.settled = Some(query);
-                Cmd::refresh_search()
+                Cmd::rerun_query()
             }
 
             // The host coalesces rapid same-key writes (e.g. a
@@ -181,20 +181,19 @@ impl Gadget for TemplatePlugin {
 
     // Answers the `stats` item of the settings page by its `message`
     // value from `manifest.toml`; any other item is the default's error.
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        let item = request.item.as_str();
         match item {
             "stats" => Ok(StatsReply::new().row("Rows in enable_log", logged_rows()?.to_string())),
             other => StatsReply::unknown_item(other),
         }
     }
 
-    fn search(
-        &self,
-        query: &str,
-        matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
+        let matched_prefix = request.matched_prefix.as_deref();
         if query.is_empty() {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         }
 
         // Behind the "tpl:" prefix the gadget has the launcher to
@@ -203,15 +202,15 @@ impl Gadget for TemplatePlugin {
             let mut rows = vec![echo_entry(query)];
             if self.settled.as_deref() == Some(query) {
                 rows.push(settled_entry(query));
-                return (SearchResponse::results(rows), Cmd::none());
+                return (QueryResponse::results(rows), Cmd::none());
             }
             // Every search under the same task key replaces the timer
             // that still runs, so only the query the user stopped at
             // reaches `update`.
-            return (SearchResponse::results(rows), settle(query));
+            return (QueryResponse::results(rows), settle(query));
         }
 
-        (SearchResponse::nothing(), Cmd::none())
+        (QueryResponse::nothing(), Cmd::none())
     }
 
     fn catalog(&self) -> Vec<ui::Item<Command>> {
@@ -284,7 +283,7 @@ fn echo_entry(query: &str) -> Scored<Command> {
 // task that sleeps and then reports the query it slept for. Starting
 // a task under the key of a running one drops the running one, which
 // cancels its timer, so each keystroke restarts the wait. A request
-// to the network (`http::fetch_async`, `website_metadata::lookup_async`)
+// to the network (`http::fetch`, `website_metadata::lookup`)
 // is awaited the same way, and needs its permission in
 // `manifest.toml`; `time::sleep` needs none.
 // =========================================================
@@ -488,7 +487,7 @@ mod tests {
     #[test]
     fn behind_the_prefix_the_query_comes_back_as_one_row() {
         let gadget = started();
-        let (response, _) = testing::search_with_prefix(&gadget, "tpl:", "hello");
+        let (response, _) = testing::query_with_prefix(&gadget, "tpl:", "hello");
         assert_eq!(response.rows().len(), 1);
         assert_eq!(response.rows()[0].item.title_text(), "hello");
     }
@@ -496,9 +495,9 @@ mod tests {
     #[test]
     fn without_the_prefix_or_without_a_query_the_gadget_takes_no_part() {
         let gadget = started();
-        assert!(testing::search(&gadget, "hello").0.is_nothing());
+        assert!(testing::query(&gadget, "hello").0.is_nothing());
         assert!(
-            testing::search_with_prefix(&gadget, "tpl:", "")
+            testing::query_with_prefix(&gadget, "tpl:", "")
                 .0
                 .is_nothing()
         );
@@ -522,7 +521,7 @@ mod tests {
     use torchsnap_gadget_sdk::testing::RequestKind;
 
     fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<String> {
-        testing::search_with_prefix(gadget, "tpl:", query)
+        testing::query_with_prefix(gadget, "tpl:", query)
             .0
             .rows()
             .iter()
@@ -550,7 +549,7 @@ mod tests {
         assert!(early.effects().is_empty());
         let settled = testing::elapse(&mut gadget, Duration::from_millis(1));
 
-        assert_eq!(settled.effects(), [Effect::RefreshSearch]);
+        assert_eq!(settled.effects(), [Effect::RerunQuery]);
         assert_eq!(
             row_titles(&gadget, "hello"),
             ["hello", "Settled on \"hello\""]
@@ -594,7 +593,7 @@ mod tests {
     #[test]
     fn a_search_without_the_prefix_or_without_a_query_starts_no_timer() {
         let gadget = started();
-        let _ = testing::search(&gadget, "hello");
+        let _ = testing::query(&gadget, "hello");
         let _ = row_titles(&gadget, "");
         assert!(testing::pending().is_empty());
     }

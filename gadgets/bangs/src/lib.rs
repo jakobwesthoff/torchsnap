@@ -128,7 +128,7 @@ impl Gadget for BangsPlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
-            GadgetEvent::Msg(Command::FaviconReady) => Cmd::refresh_search(),
+            GadgetEvent::Msg(Command::FaviconReady) => Cmd::rerun_query(),
             GadgetEvent::Msg(Command::Refreshed(Ok(()))) => Cmd::clear_problem(),
             GadgetEvent::Msg(Command::Refreshed(Err(e))) => {
                 // The note shows only the latest failure; the record keeps
@@ -153,7 +153,8 @@ impl Gadget for BangsPlugin {
         }
     }
 
-    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+    fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+        let item = request.item.as_str();
         match item {
             "stats" => {
                 query_stats(&sql_storage::connection()).map(|stats| settings_stats_reply(&stats))
@@ -162,18 +163,15 @@ impl Gadget for BangsPlugin {
         }
     }
 
-    fn search(
-        &self,
-        query: &str,
-        _matched_prefix: Option<&str>,
-    ) -> (SearchResponse<Command>, Cmd<Command>) {
+    fn query(&self, request: &QueryRequest) -> (QueryResponse<Command>, Cmd<Command>) {
+        let query = request.query.as_str();
         let Some((bang_trigger, bang_token_idx)) = find_bang_token(query) else {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         };
 
         let db = sql_storage::connection();
         let Ok(Some(bang)) = lookup_bang(&db, bang_trigger) else {
-            return (SearchResponse::nothing(), Cmd::none());
+            return (QueryResponse::nothing(), Cmd::none());
         };
 
         let clean_query = remove_bang_token(query, bang_token_idx);
@@ -214,7 +212,7 @@ impl Gadget for BangsPlugin {
                 lookup = Cmd::task(FAVICON_TASK, async move {
                     // A refused or failed lookup leaves the generic icon,
                     // which is all the row would show without a favicon.
-                    let _ = website_metadata::lookup_async(&domain).await;
+                    let _ = website_metadata::lookup(&domain).await;
                     Command::FaviconReady
                 });
                 None
@@ -228,7 +226,7 @@ impl Gadget for BangsPlugin {
             .title_highlights(title_highlight_positions)
             .scored(BANG_SCORE);
 
-        (SearchResponse::results(vec![entry]), lookup)
+        (QueryResponse::results(vec![entry]), lookup)
     }
 }
 
@@ -477,7 +475,7 @@ async fn refresh_from_network() -> Result<(), String> {
         insecure_tls: false,
     };
 
-    let response = http::fetch_async(request)
+    let response = http::fetch(request)
         .await
         .map_err(|e| format!("fetch bang.js: {e:?}"))?;
     if response.status < 200 || response.status >= 300 {
@@ -698,7 +696,7 @@ mod tests {
     fn a_first_start_answers_from_the_bundled_bangs_before_the_network_does() {
         let gadget = started_offline();
         assert_eq!(waiting_for(), [NETWORK_URL]);
-        let (response, _) = testing::search(&gadget, "!g rust");
+        let (response, _) = testing::query(&gadget, "!g rust");
         assert_eq!(response.rows().len(), 1);
         assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
     }
@@ -713,8 +711,8 @@ mod tests {
             row_value(&stats_rows(&gadget), "Source").as_deref(),
             Some("Downloaded from DuckDuckGo")
         );
-        assert!(testing::search(&gadget, "!g rust").0.is_nothing());
-        assert_eq!(testing::search(&gadget, "!x rust").0.rows().len(), 1);
+        assert!(testing::query(&gadget, "!g rust").0.is_nothing());
+        assert_eq!(testing::query(&gadget, "!x rust").0.rows().len(), 1);
     }
 
     #[test]
@@ -795,10 +793,10 @@ mod tests {
             errors.iter().any(|m| m.contains("bundled import failed")),
             "{errors:?}"
         );
-        assert!(testing::search(&gadget, "!x rust").0.is_nothing());
+        assert!(testing::query(&gadget, "!x rust").0.is_nothing());
         assert_eq!(waiting_for(), [NETWORK_URL]);
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
-        assert_eq!(testing::search(&gadget, "!x rust").0.rows().len(), 1);
+        assert_eq!(testing::query(&gadget, "!x rust").0.rows().len(), 1);
     }
 
     #[test]
@@ -819,13 +817,13 @@ mod tests {
             errors.iter().any(|m| m.contains("bundled import failed")),
             "{errors:?}"
         );
-        assert!(testing::search(&gadget, "!g rust").0.is_nothing());
+        assert!(testing::query(&gadget, "!g rust").0.is_nothing());
     }
 
     #[test]
     fn a_bang_query_answers_the_resolved_url_as_a_row() {
         let gadget = started_offline();
-        let (response, _) = testing::search(&gadget, "!g rust lang");
+        let (response, _) = testing::query(&gadget, "!g rust lang");
         assert_eq!(response.rows().len(), 1);
         let scored = &response.rows()[0];
         assert_eq!(scored.score, BANG_SCORE);
@@ -841,7 +839,7 @@ mod tests {
     fn the_service_name_is_highlighted_in_utf16_units_of_the_title() {
         let gadget = started_offline();
         // "Open '" is 6 units, the party popper 2, "' in " 5.
-        let (response, _) = testing::search(&gadget, "!g 🎉");
+        let (response, _) = testing::query(&gadget, "!g 🎉");
         let item = &response.rows()[0].item;
         assert_eq!(item.title_text(), "Open '🎉' in Google");
         assert_eq!(item.title_highlight_offsets(), [13, 14, 15, 16, 17, 18]);
@@ -850,7 +848,7 @@ mod tests {
     #[test]
     fn a_query_that_names_the_service_leaves_its_own_text_unhighlighted() {
         let gadget = started_offline();
-        let (response, _) = testing::search(&gadget, "!g Google");
+        let (response, _) = testing::query(&gadget, "!g Google");
         let item = &response.rows()[0].item;
         assert_eq!(item.title_text(), "Open 'Google' in Google");
         // "Open 'Google' in " is 17 units; the service name follows it.
@@ -860,7 +858,7 @@ mod tests {
     #[test]
     fn a_bang_without_a_query_opens_the_service_domain() {
         let gadget = started_offline();
-        let (response, _) = testing::search(&gadget, "!yt");
+        let (response, _) = testing::query(&gadget, "!yt");
         let scored = &response.rows()[0];
         assert_eq!(scored.item.title_text(), "Open YouTube");
         assert_eq!(
@@ -880,7 +878,7 @@ mod tests {
                 favicon: Some("torchsnap-favicon://localhost/g.png".into()),
             }),
         );
-        let (response, _) = testing::search(&gadget, "!g x");
+        let (response, _) = testing::query(&gadget, "!g x");
         assert_eq!(
             response.rows()[0].item.icon_ref(),
             Some(&Icon::AssetIcon(
@@ -896,7 +894,7 @@ mod tests {
         let mut gadget = started_offline();
         Fakes::current().set_website("www.google.com", LookupResult::Pending);
 
-        let (response, _) = testing::search(&gadget, "!g x");
+        let (response, _) = testing::query(&gadget, "!g x");
 
         assert_eq!(
             response.rows()[0].item.icon_ref(),
@@ -922,8 +920,8 @@ mod tests {
         Fakes::current().set_website("www.google.com", hit());
         let cmd = answer_metadata(&mut gadget, "www.google.com", Ok(hit()));
 
-        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
-        let (response, _) = testing::search(&gadget, "!g x");
+        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
+        let (response, _) = testing::query(&gadget, "!g x");
         assert_eq!(
             response.rows()[0].item.icon_ref(),
             Some(&Icon::AssetIcon(
@@ -937,7 +935,7 @@ mod tests {
         let gadget = started_offline();
         Fakes::current().set_website("www.google.com", LookupResult::Unreachable);
 
-        let (response, _) = testing::search(&gadget, "!g x");
+        let (response, _) = testing::query(&gadget, "!g x");
 
         assert_eq!(
             response.rows()[0].item.icon_ref(),
@@ -954,8 +952,8 @@ mod tests {
     #[test]
     fn an_unknown_bang_and_a_query_without_one_take_no_part() {
         let gadget = started_offline();
-        assert!(testing::search(&gadget, "!zzz rust").0.is_nothing());
-        assert!(testing::search(&gadget, "rust").0.is_nothing());
+        assert!(testing::query(&gadget, "!zzz rust").0.is_nothing());
+        assert!(testing::query(&gadget, "rust").0.is_nothing());
     }
 
     fn settings_action(

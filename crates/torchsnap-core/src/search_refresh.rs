@@ -5,7 +5,7 @@
 // =========================================================
 // When a gadget may refresh its search results
 //
-// A gadget asks for a refresh (the `refresh-search` effect) when what its
+// A gadget asks for a refresh (the `rerun-query` effect) when what its
 // last search answered is out of date: a lookup finished, a status
 // changed. The host then runs that one gadget's search again for the
 // query on screen. Two rules keep a chatty gadget from flooding the

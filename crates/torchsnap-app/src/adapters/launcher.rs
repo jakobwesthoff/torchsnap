@@ -1052,7 +1052,7 @@ mod tests {
             // A dismiss closes the launcher, so no footer is left to show it.
             (vec![Effect::Dismiss, message("x")], Ok(PostAction::Dismiss)),
             (vec![message("x"), Effect::Dismiss], Ok(PostAction::Dismiss)),
-            (vec![message("x"), Effect::RefreshSearch], Err("x".into())),
+            (vec![message("x"), Effect::RerunQuery], Err("x".into())),
             (
                 vec![Effect::Extension {
                     kind: "x".into(),

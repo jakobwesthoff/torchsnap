@@ -691,7 +691,7 @@ impl InstanceSlot {
     /// owed, once per skip run.
     fn pay_owed_search(&self) {
         if self.search_owed.swap(false, Ordering::SeqCst) {
-            self.honour(None, vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+            self.honour(None, vec![torchsnap_gadget_ui::Effect::RerunQuery]);
         }
     }
 
@@ -1482,7 +1482,7 @@ impl WasmGadgetBridge {
     /// A component without `gadget-events` cannot describe itself, so it
     /// claims no prefix.
     fn finish_start(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<bool> {
-        let described = if instance.exports.gadget_events.is_some() {
+        let described = if instance.exports.query.is_some() {
             instance
                 .describe()
                 .context("ask the gadget to describe itself")?
@@ -1492,12 +1492,6 @@ impl WasmGadgetBridge {
         };
         check_described_prefixes(&described, self.prefix_context.as_ref())
             .context("check the prefixes the gadget describes")?;
-        // A query behind a prefix goes to `search` alone, so without the
-        // export every such query would fail.
-        if !described.is_empty() && instance.exports.search.is_none() {
-            return Err(super::runtime::exports::missing_export("search"))
-                .context("the gadget describes prefixes");
-        }
         // A component without `ui` has no views.
         let views: Vec<ViewInfo> = if instance.exports.ui.is_some() {
             instance
@@ -1779,16 +1773,21 @@ impl Gadget for WasmGadgetBridge {
             self.log_dispatched_while_disabled("stats()");
             anyhow::bail!("stats() called on disabled gadget");
         };
-        let rows = lane
+        let tree = lane
             .run_stats(item, instance.answer_wait())
             .map_err(|error| self.lane_failure("stats", error))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| crate::gadgets::StatLine {
-                label: row.label,
-                value: row.value,
-            })
-            .collect())
+        let (rows, repaired) = crate::wasm::ui_tree::convert_stats(tree.into())
+            .map_err(|message| anyhow::anyhow!("{message}"))?;
+        if let Some(repaired) = repaired {
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.stats",
+                item = item;
+                "{repaired}"
+            );
+        }
+        Ok(rows)
     }
 
     /// The text of the first `show-message` is the failure the action
@@ -2546,7 +2545,7 @@ mod tests {
             .expect("the refresh of the finished task arrives");
         assert_eq!(gadget, "async-gadget");
         assert_eq!(stamp, None);
-        assert_eq!(effects, vec![Effect::RefreshSearch]);
+        assert_eq!(effects, vec![Effect::RerunQuery]);
     }
 
     /// The rows of the fixture's log once its lane has run everything queued.
@@ -2556,8 +2555,12 @@ mod tests {
             lane.wait_idle(std::time::Duration::from_secs(10)),
             "the lane runs what was queued"
         );
-        lane.run_stats("log", std::time::Duration::from_secs(10))
-            .expect("the log answers")
+        let tree = lane
+            .run_stats("log", std::time::Duration::from_secs(10))
+            .expect("the log answers");
+        crate::wasm::ui_tree::convert_stats(tree.into())
+            .expect("the log is a facts tree")
+            .0
             .into_iter()
             .map(|row| row.value)
             .collect()
@@ -2817,7 +2820,7 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the refresh reaches the host");
         assert_eq!(applied, None);
-        assert_eq!(effects, vec![Effect::RefreshSearch]);
+        assert_eq!(effects, vec![Effect::RerunQuery]);
     }
 
     #[test]
@@ -2897,7 +2900,7 @@ mod tests {
 
         assert_eq!(gadget, "async-gadget");
         assert_eq!(stamp, None);
-        assert_eq!(effects, vec![Effect::RefreshSearch]);
+        assert_eq!(effects, vec![Effect::RerunQuery]);
     }
 
     #[test]
@@ -3094,7 +3097,7 @@ mod tests {
         let (_, _, effects) = receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the call that the wake asked for answers its effect");
-        assert_eq!(effects, vec![Effect::RefreshSearch]);
+        assert_eq!(effects, vec![Effect::RerunQuery]);
     }
 
     #[test]
@@ -3942,7 +3945,7 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a tick arrives");
         assert_eq!(gadget, "async-gadget");
-        assert_eq!(effects, vec![Effect::RefreshSearch]);
+        assert_eq!(effects, vec![Effect::RerunQuery]);
     }
 
     #[test]
@@ -4120,22 +4123,6 @@ mod tests {
         assert!(!bridge.instance_is_some());
     }
 
-    #[test]
-    fn a_gadget_that_describes_a_prefix_without_a_search_export_fails_the_enable() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge =
-            test_bridge("prefix-without-search-gadget", tmp.path()).expect("bridge construction");
-
-        let error = Gadget::enable(&bridge).expect_err("no search answers `ps:`");
-
-        assert!(
-            format!("{error:#}").contains(&wit_name("search")),
-            "{error:#}"
-        );
-        assert!(!bridge.instance_is_some());
-        assert!(Gadget::search_prefixes(&bridge).is_empty());
-    }
-
     /// A settings page of one section that holds `item`.
     fn page_of(item: crate::settings::page::Item) -> crate::settings::page::SettingsPage {
         crate::settings::page::SettingsPage {
@@ -4290,9 +4277,9 @@ mod tests {
     }
 
     #[test]
-    fn a_component_with_only_lifecycle_and_search_answers_searches_and_actions() {
+    fn a_component_with_only_lifecycle_and_query_answers_searches_and_actions() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = enabled_bridge("search-only-gadget", tmp.path());
+        let bridge = enabled_bridge("query-only-gadget", tmp.path());
 
         let response = ErasedSearch::search(&bridge, "ping", None).expect("a response");
         let GadgetResponse::Results(rows) = response else {
@@ -4310,6 +4297,21 @@ mod tests {
             Gadget::handle_shortcut(&bridge, "id").expect("the press is taken"),
             NativeOutcome::none()
         );
+    }
+
+    /// The query and the prefix of the host's request reach the guest's
+    /// `query.answer` as one request record.
+    #[test]
+    fn a_query_receives_its_request_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("query-only-gadget", tmp.path());
+
+        let response = ErasedSearch::search(&bridge, "echo", Some("zz:")).expect("a response");
+        let GadgetResponse::Results(rows) = response else {
+            panic!("rows expected");
+        };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "echo|zz:");
     }
 
     #[test]
@@ -4496,7 +4498,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains(&format!("type-checking export {}", wit_name("search"))),
+            chain.contains(&format!("type-checking export {}", wit_name("query"))),
             "{chain}"
         );
     }
@@ -5869,7 +5871,7 @@ migrations = []
         assert_eq!(late_stamp, Some(stamp));
         assert_eq!(
             effects,
-            [Effect::ShowMessage("done".into()), Effect::RefreshSearch]
+            [Effect::ShowMessage("done".into()), Effect::RerunQuery]
         );
         let lane_warnings: Vec<String> = collector
             .records()
@@ -5881,9 +5883,8 @@ migrations = []
             lane_warnings
                 .iter()
                 .any(|message| message.starts_with("An action answered after")
-                    && message.ends_with(
-                        "applied: show-message, refresh-search; dropped: open-settings"
-                    )),
+                    && message
+                        .ends_with("applied: show-message, rerun-query; dropped: open-settings")),
             "{lane_warnings:?}"
         );
         bridge.disable();
@@ -6006,7 +6007,7 @@ migrations = []
         applied
     }
 
-    /// The gadget asks the host to search `gadget` again, as `refresh-search`
+    /// The gadget asks the host to search `gadget` again, as `rerun-query`
     /// does.
     fn assert_refresh_asked(applied: &std::sync::mpsc::Receiver<Applied>, gadget: &str) {
         let (asking, stamp, effects) = applied
@@ -6014,7 +6015,7 @@ migrations = []
             .expect("the gadget is searched again");
         assert_eq!(asking, gadget);
         assert_eq!(stamp, None);
-        assert_eq!(effects, [Effect::RefreshSearch]);
+        assert_eq!(effects, [Effect::RerunQuery]);
     }
 
     #[test]

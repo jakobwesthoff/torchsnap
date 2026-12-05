@@ -41,7 +41,7 @@ fn fetch(key: &str, url: String) -> Cmd<Msg> {
             max_body_size: None,
             insecure_tls: false,
         };
-        Msg::Done(match http::fetch_async(request).await {
+        Msg::Done(match http::fetch(request).await {
             Ok(response) => format!("fetched http {}", response.status),
             Err(error) => format!("fetched http error {error}"),
         })
