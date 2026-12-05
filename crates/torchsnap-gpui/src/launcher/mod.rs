@@ -411,30 +411,7 @@ impl Render for Launcher {
             .id("launcher-window")
             .key_context(self.key_context())
             .track_focus(&self.focus_handle)
-            .on_action(cx.listener(Self::select_next))
-            .on_action(cx.listener(Self::select_previous))
-            .on_action(cx.listener(Self::page_down))
-            .on_action(cx.listener(Self::page_up))
-            .on_action(cx.listener(Self::cancel))
-            .on_action(cx.listener(Self::trap_tab))
-            .on_action(
-                cx.listener(|this, _: &RunPrimary, _, cx| this.run_slot(ActionSlot::Primary, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &RunSecondary, _, cx| {
-                    this.run_slot(ActionSlot::Secondary, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &RunCopy, _, cx| this.run_slot(ActionSlot::Copy, cx)))
-            .on_action(
-                cx.listener(|this, _: &RunReveal, _, cx| this.run_slot(ActionSlot::Reveal, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &RunDelete, _, cx| this.run_slot(ActionSlot::Delete, cx)),
-            )
-            .on_action(cx.listener(|this, _: &RunOpenSettings, _, cx| {
-                this.run_slot(ActionSlot::OpenSettings, cx)
-            }))
+            .map(|root| Self::on_actions(root, cx))
             // A click on the transparent area around the card dismisses.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.defer(shell::dismiss))
             .size_full()
@@ -849,6 +826,7 @@ mod tests {
     use crate::backend::{Action, Backend, IconBytes, SearchSink};
     use crate::icons::HeroIconAssets;
     use crate::shell::{HideMode, Shell};
+    use crate::slots::ALL_SLOTS;
 
     /// Answers every search at once with the entries whose title contains
     /// the query, and records what `execute` was asked to run.
@@ -898,15 +876,6 @@ mod tests {
             None
         }
     }
-
-    const ALL_SLOTS: [ActionSlot; 6] = [
-        ActionSlot::Primary,
-        ActionSlot::Secondary,
-        ActionSlot::Copy,
-        ActionSlot::Reveal,
-        ActionSlot::Delete,
-        ActionSlot::OpenSettings,
-    ];
 
     /// An entry titled `title` (also its id) that fills `slots`. Scores
     /// fall with the index, so the list keeps the given order.

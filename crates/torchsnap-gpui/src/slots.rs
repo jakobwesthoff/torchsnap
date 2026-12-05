@@ -24,6 +24,14 @@ impl Modifier {
             Modifier::Command => "⌘",
         }
     }
+
+    /// The modifier's name in a GPUI keystroke.
+    fn keystroke_name(self) -> &'static str {
+        match self {
+            Modifier::Shift => "shift",
+            Modifier::Command => "cmd",
+        }
+    }
 }
 
 /// A key combination as the footer draws it.
@@ -44,6 +52,19 @@ impl KeyCombo {
         caps.push(key_glyph(self.key));
         caps
     }
+
+    /// The combination as a GPUI keystroke (`cmd-shift-r`), for key
+    /// bindings. GPUI's key names are the React names in lower case
+    /// (`enter`, `backspace`, `escape`).
+    pub fn keystroke(&self) -> String {
+        let mut parts: Vec<String> = self
+            .modifiers
+            .iter()
+            .map(|modifier| modifier.keystroke_name().to_owned())
+            .collect();
+        parts.push(self.key.to_ascii_lowercase());
+        parts.join("-")
+    }
 }
 
 fn key_glyph(key: &'static str) -> &'static str {
@@ -56,6 +77,16 @@ fn key_glyph(key: &'static str) -> &'static str {
         other => other,
     }
 }
+
+/// Every slot, in the order the host defines them.
+pub const ALL_SLOTS: [ActionSlot; 6] = [
+    ActionSlot::Primary,
+    ActionSlot::Secondary,
+    ActionSlot::Copy,
+    ActionSlot::Reveal,
+    ActionSlot::Delete,
+    ActionSlot::OpenSettings,
+];
 
 /// The key that runs each slot's action.
 pub fn slot_key(slot: ActionSlot) -> KeyCombo {
@@ -229,17 +260,36 @@ mod tests {
 
     #[test]
     fn every_slot_has_its_own_context_key() {
-        let slots = [
-            ActionSlot::Primary,
-            ActionSlot::Secondary,
-            ActionSlot::Copy,
-            ActionSlot::Reveal,
-            ActionSlot::Delete,
-            ActionSlot::OpenSettings,
-        ];
-        let mut keys: Vec<_> = slots.iter().map(|slot| slot_context_key(*slot)).collect();
+        let mut keys: Vec<_> = ALL_SLOTS
+            .iter()
+            .map(|slot| slot_context_key(*slot))
+            .collect();
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), slots.len());
+        assert_eq!(keys.len(), ALL_SLOTS.len());
+    }
+
+    #[test]
+    fn keystrokes_use_gpui_names_in_declared_order() {
+        let keystrokes: Vec<String> = ALL_SLOTS
+            .iter()
+            .map(|slot| slot_key(*slot).keystroke())
+            .collect();
+        assert_eq!(
+            keystrokes,
+            [
+                "enter",
+                "cmd-enter",
+                "cmd-c",
+                "cmd-shift-r",
+                "cmd-backspace",
+                "cmd-,"
+            ]
+        );
+        let escape = KeyCombo {
+            modifiers: Vec::new(),
+            key: "Escape",
+        };
+        assert_eq!(escape.keystroke(), "escape");
     }
 }
