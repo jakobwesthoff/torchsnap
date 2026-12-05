@@ -21,7 +21,6 @@
 //! unless the swap reports a kept backup inside it.
 
 use std::fmt;
-use std::path::Path;
 use std::sync::Arc;
 
 use url::Url;
@@ -364,7 +363,7 @@ impl UpdateBackend for FeedBackend {
             .locate()
             .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
         self.swap
-            .relaunch(Path::new(&bundle))
+            .relaunch(&bundle)
             .map_err(|error| InstallError::Relaunch {
                 detail: error.to_string(),
             })
