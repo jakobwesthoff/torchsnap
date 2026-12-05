@@ -68,73 +68,91 @@ pub(crate) fn read_capped(
 /// own open, so the type is checked before the open. The open itself is
 /// non-blocking, and the handle's type is checked again, which covers a
 /// file swapped for a FIFO in between. `canonical` holds no symlink, so one
-/// at its last component is a swap after resolution and is not followed.
+/// anywhere in the path is a swap after resolution and is not followed.
 pub(crate) fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64), FileReadError> {
     let kind = std::fs::metadata(canonical)?;
     if !kind.is_file() {
         return Err(FileReadError::NotRegular);
     }
 
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-    }
-    let file = options.open(canonical)?;
-    refuse_if_moved(&file, canonical)?;
+    let file = open_without_symlinks(canonical)?;
     let length = regular_length(&file)?;
     Ok((file, length))
 }
 
-/// `O_NOFOLLOW` covers the last component only. A directory on the way
-/// that was swapped for a symlink after `canonical` was resolved is
-/// followed by the open, so the handle's own path is compared with the one
-/// the caller checked. Platforms without a way to ask for it keep the
-/// last-component check alone.
-fn refuse_if_moved(file: &std::fs::File, canonical: &Path) -> std::io::Result<()> {
-    match handle_path(file)? {
-        Some(opened) if opened != canonical => Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "the path leads somewhere else than where it was resolved",
-        )),
-        _ => Ok(()),
-    }
-}
-
-/// The path the kernel has for the open `file`, `None` where it cannot say.
+/// Open `path` for reading without blocking and without following a
+/// symlink in any component. Plain `O_NOFOLLOW` covers the last component
+/// only, so a directory swapped for a symlink after the caller resolved
+/// the path would be followed.
 #[cfg(target_os = "macos")]
-fn handle_path(file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
-    use std::os::fd::AsRawFd as _;
-    use std::os::unix::ffi::OsStringExt as _;
+fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
 
-    let mut buffer = [0u8; libc::PATH_MAX as usize];
-    // SAFETY: `F_GETPATH` writes a NUL-terminated path of at most
-    // `PATH_MAX` bytes into the buffer, which is that long.
-    let status = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, buffer.as_mut_ptr()) };
-    if status == -1 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let length = buffer
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(buffer.len());
-    Ok(Some(
-        std::ffi::OsString::from_vec(buffer[..length].to_vec()).into(),
-    ))
+    // `O_NOFOLLOW_ANY` exists from macOS 11, the app's minimum.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW_ANY)
+        .open(path)
 }
 
+/// As on macOS, with `openat2` and `RESOLVE_NO_SYMLINKS` (Linux 5.6). A
+/// kernel without it, or a sandbox that filters it, gets the last-component
+/// check of `O_NOFOLLOW` alone.
 #[cfg(target_os = "linux")]
-fn handle_path(file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
-    use std::os::fd::AsRawFd as _;
+fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::fd::FromRawFd as _;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
 
-    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).map(Some)
+    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    // SAFETY: `open_how` is plain integers, for which all zeros is valid.
+    // The struct is non-exhaustive, so it cannot be built field by field.
+    let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+    how.flags = (libc::O_RDONLY | libc::O_NONBLOCK | libc::O_CLOEXEC) as u64;
+    how.resolve = libc::RESOLVE_NO_SYMLINKS;
+    // SAFETY: `openat2` reads the NUL-terminated path and the `open_how`
+    // of the size given, both of which outlive the call.
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            libc::AT_FDCWD,
+            c_path.as_ptr(),
+            &how,
+            std::mem::size_of::<libc::open_how>(),
+        )
+    };
+    if fd >= 0 {
+        // SAFETY: the kernel returned this descriptor and nothing else owns it.
+        return Ok(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    }
+    let error = std::io::Error::last_os_error();
+    if !matches!(
+        error.raw_os_error(),
+        Some(libc::ENOSYS | libc::EPERM | libc::EINVAL)
+    ) {
+        return Err(error);
+    }
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn handle_path(_file: &std::fs::File) -> std::io::Result<Option<std::path::PathBuf>> {
-    Ok(None)
+/// Other Unix systems keep the last-component check of `O_NOFOLLOW`.
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+}
+
+#[cfg(not(unix))]
+fn open_without_symlinks(path: &Path) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new().read(true).open(path)
 }
 
 /// The length of the file behind `file`, which must be a regular file.
@@ -198,10 +216,27 @@ mod tests {
         let result = open_regular_file(&resolved);
 
         let error = result.expect_err("the link leads to another directory");
-        assert!(
-            matches!(&error, FileReadError::Io(e) if e.kind() == std::io::ErrorKind::PermissionDenied),
-            "{error:?}"
-        );
+        assert!(matches!(&error, FileReadError::Io(_)), "{error:?}");
+    }
+
+    /// A path that spells a file's name in another case opens the same file
+    /// on a case-insensitive volume. The kernel reports the spelling it
+    /// has cached, so a comparison of paths would refuse the read.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_in_another_case_opens_on_a_case_insensitive_volume() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical root");
+        std::fs::write(root.join("Note.txt"), "fine").expect("file");
+        if !root.join("NOTE.TXT").exists() {
+            eprintln!("skipped: the temporary volume is case-sensitive");
+            return;
+        }
+
+        let (_, length) = open_regular_file(&root.join("NOTE.TXT"))
+            .expect("the same file under another spelling");
+
+        assert_eq!(length, 4);
     }
 
     #[cfg(unix)]
