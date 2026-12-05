@@ -31,6 +31,10 @@ enum Msg {
     Report(String),
     /// What a gadget says without a user event behind it.
     Problem(String),
+    /// The problem is solved.
+    Solved,
+    /// A task that sleeps a second and then clears the problem.
+    NapThenSolve,
     /// A task that sleeps a second and then shows a message.
     NapThenSay,
     Ticking,
@@ -149,6 +153,11 @@ impl Gadget for Net {
             }),
             Msg::Report(text) => Cmd::show_message(text),
             Msg::Problem(text) => Cmd::report_problem(text),
+            Msg::Solved => Cmd::clear_problem(),
+            Msg::NapThenSolve => Cmd::task("solve", async {
+                let _ = time::sleep(Duration::from_secs(1)).await;
+                Msg::Solved
+            }),
             Msg::Ticking => {
                 self.ticking = true;
                 Cmd::none()
@@ -447,6 +456,18 @@ fn a_message_a_sleep_ends_cannot_show_a_message_because_the_host_drops_it() {
     send(&mut gadget, Msg::NapThenSay);
 
     let _ = elapse(&mut gadget, Duration::from_secs(1));
+}
+
+#[test]
+fn a_gadget_clears_its_problem_from_an_action_and_from_a_message_without_a_stamp() {
+    let mut gadget = started();
+
+    let cleared = update(&mut gadget, GadgetEvent::Msg(Msg::Solved));
+    assert_eq!(cleared.effects(), [Effect::ClearProblem]);
+
+    send(&mut gadget, Msg::NapThenSolve);
+    let cleared = elapse(&mut gadget, Duration::from_secs(1));
+    assert_eq!(cleared.effects(), [Effect::ClearProblem]);
 }
 
 #[test]

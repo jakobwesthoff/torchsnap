@@ -65,9 +65,9 @@ pub trait Gadget: Sized + 'static {
     /// gadget off and shows the text in Settings.
     ///
     /// The tasks of the returned [`Cmd`] start at once. Of its effects
-    /// only `refresh_search` and `report_problem` reach the host, with
-    /// the first call after the start; no launcher is open when a gadget
-    /// starts, so the others are dropped with a warn record.
+    /// only `refresh_search`, `report_problem` and `clear_problem` reach
+    /// the host, with the first call after the start; no launcher is open
+    /// when a gadget starts, so the others are dropped with a warn record.
     fn start(ctx: StartContext) -> Result<(Self, Cmd<Self::Msg>), String>;
 
     /// The host disables the gadget.
@@ -78,19 +78,19 @@ pub trait Gadget: Sized + 'static {
     /// The effects of the answer are honoured for an action on a result
     /// (`GadgetEvent::Msg`) and for a shortcut. A setting change, a
     /// scheduled task and the message of a timer can ask for
-    /// `refresh_search` and `report_problem` only. The message of a task
+    /// `refresh_search`, `report_problem` and `clear_problem` only. The message of a task
     /// can also `dismiss` and `show_message` while the user action that
     /// started the task is recent.
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
-    /// four effects. `Cmd::show_message(text)` is the action's failure: the
+    /// five effects. `Cmd::show_message(text)` is the action's failure: the
     /// page shows the text as the item's error. A blank text gives the
     /// error "The settings action failed", and when the answer holds
-    /// several messages the first counts. `Cmd::refresh_search()` and
-    /// `Cmd::report_problem(text)` reach the host as they do from any call.
-    /// `Cmd::open_settings()` does nothing, since the user is in Settings
-    /// already. Every other effect is dropped with a warn record. An action
-    /// that succeeds returns `Cmd::none()`.
+    /// several messages the first counts. `Cmd::refresh_search()`,
+    /// `Cmd::report_problem(text)` and `Cmd::clear_problem()` reach the
+    /// host as they do from any call. `Cmd::open_settings()` does nothing,
+    /// since the user is in Settings already. Every other effect is dropped
+    /// with a warn record. An action that succeeds returns `Cmd::none()`.
     fn update(&mut self, _event: GadgetEvent<Self::Msg>) -> Cmd<Self::Msg> {
         Cmd::none()
     }

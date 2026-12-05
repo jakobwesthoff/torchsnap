@@ -153,7 +153,8 @@ impl StatusAnnouncer {
 /// A gadget reports a problem with `report-problem` while it keeps
 /// running (a token that stopped working, a service that does not
 /// answer). Settings show the text under the gadget's switch until the
-/// gadget is turned off, crashes or starts again.
+/// gadget clears it with `clear-problem`, is turned off, crashes or
+/// starts again.
 #[derive(Default)]
 pub struct ProblemNotes {
     notes: Mutex<BTreeMap<String, String>>,

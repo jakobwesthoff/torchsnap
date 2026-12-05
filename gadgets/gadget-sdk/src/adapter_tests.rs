@@ -230,6 +230,7 @@ fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
             WitEffect::ShowMessage(_) => "show-message",
             WitEffect::RefreshSearch => "refresh-search",
             WitEffect::ReportProblem(_) => "report-problem",
+            WitEffect::ClearProblem => "clear-problem",
             _ => "other",
         })
         .collect()

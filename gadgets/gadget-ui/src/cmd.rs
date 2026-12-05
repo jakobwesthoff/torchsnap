@@ -61,8 +61,11 @@ pub enum Effect {
     /// Gadget scope: ask the gadget's `search` again for the query on screen.
     RefreshSearch,
     /// Gadget scope: a failure after `enable`, shown on the gadget's card
-    /// in Settings.
+    /// in Settings until the gadget clears it.
     ReportProblem(String),
+    /// Gadget scope: remove the problem the gadget reported, once it is
+    /// solved.
+    ClearProblem,
     /// A kind the typed cases do not cover.
     Extension {
         kind: String,
@@ -84,6 +87,7 @@ impl Effect {
             Effect::Select(_) => "select",
             Effect::RefreshSearch => "refresh-search",
             Effect::ReportProblem(_) => "report-problem",
+            Effect::ClearProblem => "clear-problem",
             Effect::Extension { .. } => "extension",
         }
     }
@@ -211,9 +215,16 @@ impl<M> Cmd<M> {
     }
 
     /// Gadget scope: a failure after `start`, shown on the gadget's card
-    /// in Settings.
+    /// in Settings until [`Cmd::clear_problem`], a turn-off, a crash or
+    /// a restart removes it.
     pub fn report_problem(text: impl Into<String>) -> Self {
         Self::of(vec![Effect::ReportProblem(text.into())])
+    }
+
+    /// Gadget scope: remove the problem [`Cmd::report_problem`] reported,
+    /// once it is solved. Nothing happens when none is shown.
+    pub fn clear_problem() -> Self {
+        Self::of(vec![Effect::ClearProblem])
     }
 
     pub fn extension(kind: impl Into<String>, args: Vec<Prop>) -> Self {
@@ -335,6 +346,7 @@ mod tests {
             (Effect::Select("k".into()), "select"),
             (Effect::RefreshSearch, "refresh-search"),
             (Effect::ReportProblem("p".into()), "report-problem"),
+            (Effect::ClearProblem, "clear-problem"),
             (
                 Effect::Extension {
                     kind: "k".into(),
@@ -370,6 +382,7 @@ mod tests {
                 Cmd::report_problem("daemon gone"),
                 Effect::ReportProblem("daemon gone".into()),
             ),
+            (Cmd::clear_problem(), Effect::ClearProblem),
             (
                 Cmd::extension("later", vec![Prop::new("n", Value::Int(3))]),
                 Effect::Extension {

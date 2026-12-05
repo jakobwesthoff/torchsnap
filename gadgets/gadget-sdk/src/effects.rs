@@ -50,6 +50,7 @@ fn encode_effect(effect: Effect) -> wit::Effect {
         Effect::Select(key) => wit::Effect::Select(key),
         Effect::RefreshSearch => wit::Effect::RefreshSearch,
         Effect::ReportProblem(text) => wit::Effect::ReportProblem(text),
+        Effect::ClearProblem => wit::Effect::ClearProblem,
         Effect::Extension { kind, args } => wit::Effect::Extension(wit::Extension {
             kind,
             args: args.into_iter().map(encode_prop).collect(),
@@ -160,11 +161,17 @@ mod tests {
         let encoded = encode_effects(vec![
             Effect::RefreshSearch,
             Effect::ReportProblem("lost the daemon".into()),
+            Effect::ClearProblem,
         ]);
 
         assert!(matches!(encoded[0], wit::Effect::RefreshSearch));
         assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));
-        assert_eq!(encoded.len(), 2);
+        assert!(
+            matches!(encoded[2], wit::Effect::ClearProblem),
+            "{:?}",
+            encoded[2]
+        );
+        assert_eq!(encoded.len(), 3);
     }
 
     #[test]

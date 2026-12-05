@@ -260,7 +260,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selected row, an Enter within 400 ms is ignored and the footer says
   "Changed, press again".
 - A gadget can report a problem. Settings show it under the gadget's
-  switch until the gadget is turned off, crashes or starts again.
+  switch until the gadget clears it, is turned off, crashes or starts
+  again.
+- For gadget authors: `Cmd::clear_problem()` (the `clear-problem` effect)
+  removes the problem the gadget reported with `Cmd::report_problem`.
 - A gadget's page in Settings lists the search prefixes the gadget answers
   to. A prefix that another gadget owns is listed with that gadget's name:
   a gadget that ships with Torchsnap owns it, else the one that started

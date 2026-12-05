@@ -189,8 +189,8 @@ older host refuses a gadget that uses a newer item type.
 
 A press of a shortcut declared in `[shortcuts]` delivers the
 `shortcut(id)` event to `gadget-events.update`, with the shortcut's id.
-The host honours the `open-view`, `open-settings`, `refresh-search` and
-`report-problem` effects of the answer; `open-settings` opens the
+The host honours the `open-view`, `open-settings`, `refresh-search`,
+`report-problem` and `clear-problem` effects of the answer; `open-settings` opens the
 gadget's section in Settings, and the other effects, which need an open
 launcher, are dropped with a warn record. A gadget error is logged. A
 gadget without shortcuts handles no `shortcut` event.

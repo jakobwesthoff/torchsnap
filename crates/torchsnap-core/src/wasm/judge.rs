@@ -40,8 +40,9 @@ pub(crate) struct JudgedAction {
 
 /// Judges the effects of a settings page action. The user is in Settings,
 /// so a `show-message` is the action's failure and `open-settings` has
-/// nothing left to open. A problem report and a request to search again
-/// concern the gadget and are honoured as in a background call. Everything
+/// nothing left to open. A problem report, its clearing and a request to
+/// search again concern the gadget and are honoured as in a background
+/// call. Everything
 /// else, a second message included, is dropped.
 pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
     let mut judged = JudgedAction::default();
@@ -50,7 +51,9 @@ pub(crate) fn judge_settings_action(effects: Vec<Effect>) -> JudgedAction {
             Effect::ShowMessage(text) if judged.message.is_none() => {
                 judged.message = Some(text);
             }
-            Effect::RefreshSearch | Effect::ReportProblem(_) => judged.honoured.push(effect),
+            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem => {
+                judged.honoured.push(effect)
+            }
             Effect::OpenSettings => {}
             other => note_dropped(&mut judged.dropped, other.name()),
         }
@@ -76,7 +79,7 @@ pub(crate) fn judge_background(stamped: bool, effects: Vec<Effect>) -> Judged {
     let mut judged = Judged::default();
     for effect in effects {
         let honoured = match &effect {
-            Effect::RefreshSearch | Effect::ReportProblem(_) => true,
+            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem => true,
             Effect::Dismiss | Effect::ShowMessage(_) => stamped,
             // `Effect` is non-exhaustive: a case added later is dropped until
             // this table names it.
@@ -107,6 +110,7 @@ mod tests {
             Effect::Select("row".into()),
             Effect::RefreshSearch,
             Effect::ReportProblem("lost".into()),
+            Effect::ClearProblem,
             Effect::Extension {
                 kind: "x".into(),
                 args: vec![],
@@ -119,7 +123,11 @@ mod tests {
         let judged = judge_background(false, every_effect());
         assert_eq!(
             judged.honoured,
-            vec![Effect::RefreshSearch, Effect::ReportProblem("lost".into())]
+            vec![
+                Effect::RefreshSearch,
+                Effect::ReportProblem("lost".into()),
+                Effect::ClearProblem
+            ]
         );
         let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
         assert_eq!(
@@ -147,6 +155,7 @@ mod tests {
                 Effect::ShowMessage("done".into()),
                 Effect::RefreshSearch,
                 Effect::ReportProblem("lost".into()),
+                Effect::ClearProblem,
             ]
         );
         let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
@@ -170,7 +179,11 @@ mod tests {
         assert_eq!(judged.message.as_deref(), Some("done"));
         assert_eq!(
             judged.honoured,
-            vec![Effect::RefreshSearch, Effect::ReportProblem("lost".into())]
+            vec![
+                Effect::RefreshSearch,
+                Effect::ReportProblem("lost".into()),
+                Effect::ClearProblem
+            ]
         );
         let names: Vec<_> = judged.dropped.iter().map(|(name, _)| *name).collect();
         assert_eq!(

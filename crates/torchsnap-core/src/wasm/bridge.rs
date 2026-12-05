@@ -2297,6 +2297,23 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) =
+            requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+
+        let reply = Gadget::settings_action(&bridge, "clear-problem").expect("the action runs");
+
+        assert_eq!(reply.message, None);
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the clearing reaches the host");
+        assert_eq!(gadget, "requests-gadget");
+        assert_eq!(applied, None);
+        assert_eq!(effects, vec![Effect::ClearProblem]);
+    }
+
+    #[test]
     fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, receiver) =

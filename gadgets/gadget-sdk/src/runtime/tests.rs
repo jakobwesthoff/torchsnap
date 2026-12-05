@@ -1271,6 +1271,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
         Effect::Select("k".into()),
         Effect::RefreshSearch,
         Effect::ReportProblem("p".into()),
+        Effect::ClearProblem,
     ];
     let honoured_by = |entry: Entry| -> Vec<&'static str> {
         effects
@@ -1279,7 +1280,7 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             .map(Effect::name)
             .collect()
     };
-    let wide = ["refresh-search", "report-problem"];
+    let wide = ["refresh-search", "report-problem", "clear-problem"];
 
     assert_eq!(
         honoured_by(Entry::Result),
@@ -1289,7 +1290,8 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "open-settings",
             "show-message",
             "refresh-search",
-            "report-problem"
+            "report-problem",
+            "clear-problem"
         ]
     );
     assert_eq!(
@@ -1298,7 +1300,8 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "open-view",
             "open-settings",
             "refresh-search",
-            "report-problem"
+            "report-problem",
+            "clear-problem"
         ]
     );
     assert_eq!(
@@ -1307,7 +1310,8 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "open-settings",
             "show-message",
             "refresh-search",
-            "report-problem"
+            "report-problem",
+            "clear-problem"
         ]
     );
     assert_eq!(
@@ -1316,7 +1320,8 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "dismiss",
             "show-message",
             "refresh-search",
-            "report-problem"
+            "report-problem",
+            "clear-problem"
         ]
     );
     for entry in [
