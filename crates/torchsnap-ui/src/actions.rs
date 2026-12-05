@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `ui` actions every window shares and the focus ring.
+//! The `ui` actions every window shares.
 //!
 //! GPUI binds neither Tab nor Shift+Tab, so each window root installs
 //! [`focus_bindings`] in its key context and handles [`FocusNext`] and
@@ -11,12 +11,7 @@
 //! `Cancel` are bound by the components that take them (a modal, a
 //! select).
 
-use gpui::{
-    App, BoxShadow, Context, FocusHandle, KeyBinding, StyleRefinement, Subscription, Window,
-    actions,
-};
-
-use crate::theme;
+use gpui::{App, Context, FocusHandle, KeyBinding, Subscription, Window, actions};
 
 actions!(
     ui,
@@ -76,22 +71,6 @@ pub fn keep_focus<T: 'static>(
     })
 }
 
-/// The style of a control focused from the keyboard, for
-/// `focus_visible`: a 2 px ring in the accent colour.
-///
-/// The ring is an inset box shadow with a spread and no blur. A border of
-/// the same width would be part of the box and make a hugging control
-/// 4 px wider while it has focus. The shadow is painted below the
-/// control's children, so a child that fills the control's edge covers it.
-pub fn focus_ring(style: StyleRefinement, cx: &App) -> StyleRefinement {
-    let ring = BoxShadow::new(gpui::px(0.), gpui::px(0.), theme::palette(cx).focus_ring)
-        .spread_radius(gpui::px(2.))
-        .inset();
-    let mut style = style;
-    style.box_shadow = Some(vec![ring]);
-    style
-}
-
 #[cfg(test)]
 mod tests {
     use gpui::{
@@ -136,21 +115,6 @@ mod tests {
         assert!(cx.update(|window, _| second.is_focused(window)));
         cx.simulate_keystrokes("shift-tab");
         assert!(cx.update(|window, _| first.is_focused(window)));
-    }
-
-    #[gpui::test]
-    fn the_focus_ring_is_a_2px_inset_spread_shadow_that_leaves_the_border_alone(
-        cx: &mut TestAppContext,
-    ) {
-        cx.update(|cx| {
-            let style = focus_ring(StyleRefinement::default(), cx);
-            let ring = theme::palette(cx).focus_ring;
-            let shadow = BoxShadow::new(gpui::px(0.), gpui::px(0.), ring)
-                .spread_radius(gpui::px(2.))
-                .inset();
-            assert_eq!(style.box_shadow, Some(vec![shadow]));
-            assert_eq!(style.border_widths.top, None);
-        });
     }
 
     // =========================================================

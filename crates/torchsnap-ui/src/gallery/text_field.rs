@@ -7,18 +7,25 @@
 
 use gpui::{
     AnyElement, App, EntityInputHandler, Focusable, IntoElement, ParentElement, SharedString,
-    Styled, Window, div,
+    Styled, Window, div, px,
 };
 
 use super::Story;
+use crate::focus_ring::{Placement, focus_ring};
 use crate::text::text_field::TextField;
 use crate::theme;
+
+/// The frame a text field sits in, as on a settings page.
+const FRAME_WIDTH: f32 = 220.0;
+const FRAME_HEIGHT: f32 = 28.0;
+const FRAME_RADIUS: f32 = 6.0;
 
 pub const STORIES: &[Story] = &[
     Story::new("Text field", "empty with placeholder", empty),
     Story::new("Text field", "with text", with_text),
     Story::new("Text field", "disabled", disabled),
     Story::new("Text field", "focused", focused),
+    Story::new("Text field", "keyboard focus", keyboard_focused).focus_tab(1),
     Story::new("Text field", "masked with text", masked),
     Story::new("Text field", "with selection", selected),
     Story::new("Text field", "masked with selection", masked_selected),
@@ -77,11 +84,29 @@ fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
         }
         field
     });
-    // The field paints in the text colour it inherits, as it does inside a
-    // component that owns the field's look.
+    // The field has no look of its own: its owner draws the frame and the
+    // focus ring round it, as a settings page does.
+    let palette = theme::palette(cx);
+    let handle = field.focus_handle(cx);
     div()
-        .text_color(theme::palette(cx).text_primary)
+        .w(px(FRAME_WIDTH))
+        .h(px(FRAME_HEIGHT))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .rounded(px(FRAME_RADIUS))
+        .border_1()
+        .border_color(palette.border_input)
+        .bg(palette.surface)
+        .text_size(px(13.))
+        .text_color(palette.text_primary)
         .child(field)
+        .child(focus_ring(
+            &handle,
+            FRAME_RADIUS,
+            Placement::bordered(1.),
+            cx,
+        ))
         .into_any_element()
 }
 
@@ -110,6 +135,14 @@ fn disabled(window: &mut Window, cx: &mut App) -> AnyElement {
 
 /// The cursor blinks while a field has focus, so this story's reference
 /// shows the cursor only if the blink timer has not fired yet.
+fn keyboard_focused(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup::plain("story-text-field-keyboard", "calculator"),
+        window,
+        cx,
+    )
+}
+
 fn focused(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
         Setup {

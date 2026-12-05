@@ -16,13 +16,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AppContext as _, BoxShadow, Context, FocusHandle, Hsla, ImageFormat, ImageSource,
-    InteractiveElement as _, ParentElement as _, Render, RenderImage, Rgba,
-    StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
+    AppContext as _, Context, FocusHandle, Hsla, ImageFormat, ImageSource, InteractiveElement as _,
+    ParentElement as _, Render, RenderImage, Rgba, StatefulInteractiveElement as _, Styled as _,
+    Window, div, img, px,
 };
 use image::RgbaImage;
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::focus_ring;
+use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::image::{
     ImageCache, ImageKey, ImageState, decode_trusted_square, render_image_from_rgba,
     rgba_from_render_image,
@@ -349,7 +349,6 @@ impl Render for EmblemLink {
                 .child(ADDRESS)
         });
 
-        let ring: Option<Vec<BoxShadow>> = focus_ring(Default::default(), cx).box_shadow;
         let link = div()
             .id("general-emblem")
             .debug_selector(|| "general-emblem".to_owned())
@@ -358,14 +357,20 @@ impl Render for EmblemLink {
             .gap(px(ADDRESS_GAP))
             .p(px(FOCUS_PADDING))
             .rounded(px(FOCUS_RADIUS))
-            .cursor_pointer();
+            .cursor_pointer()
+            // The padding is empty room between the link's bounds and the
+            // picture, which the ring counts as part of its gap.
+            .child(focus_ring(
+                &self.focus,
+                FOCUS_RADIUS,
+                Placement::Outside {
+                    inset: FOCUS_PADDING,
+                },
+                cx,
+            ));
         link_accessible()
             .apply(link)
             .track_focus(&self.focus)
-            .focus_visible(move |mut style| {
-                style.box_shadow = ring;
-                style
-            })
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
                 cx.notify();

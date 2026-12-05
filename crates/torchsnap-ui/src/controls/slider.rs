@@ -21,7 +21,7 @@ use crate::a11y::{Accessible, Role};
 use crate::theme;
 use crate::traits::Disableable;
 
-use super::interaction::interactive;
+use super::interaction::{Ring, interactive};
 
 // =========================================================
 // Value maths
@@ -190,6 +190,8 @@ impl Slider {
 }
 
 /// The fixed size of the track's rail, as `h-1.5` of the web build.
+/// The corner radius of the slider's track, which its focus ring follows.
+const TRACK_RADIUS: f32 = 4.0;
 const RAIL_HEIGHT: f32 = 6.0;
 
 /// The least width of the value text, so the track does not jump while
@@ -293,13 +295,14 @@ impl RenderOnce for Slider {
         let paint_state = state.clone();
         let prepaint_state = state.clone();
         let paint_on_change = on_change.clone();
+        let ring = Ring::kept((id.clone(), "focus"), TRACK_RADIUS, window, cx);
         let track = div()
             .id(id)
             .debug_selector(|| "slider-track".into())
             .relative()
             .flex_1()
             .h(px(Self::HEIGHT))
-            .rounded(px(4.))
+            .rounded(px(TRACK_RADIUS))
             .aria_numeric_value(value)
             .aria_min_numeric_value(min)
             .aria_max_numeric_value(max)
@@ -373,7 +376,7 @@ impl RenderOnce for Slider {
                     .child(thumb),
             );
 
-        let track = interactive(track, accessible, None, cx).when(!disabled, |track| {
+        let track = interactive(track, accessible, None, ring, cx).when(!disabled, |track| {
             let down_state = state.clone();
             let key_on_change = on_change.clone();
             track

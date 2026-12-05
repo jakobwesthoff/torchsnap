@@ -25,11 +25,12 @@ pub use selectable::selectable;
 use std::rc::Rc;
 
 use gpui::{
-    App, Div, ElementId, InteractiveElement, KeyDownEvent, Stateful, StatefulInteractiveElement,
-    Styled, Window, div,
+    App, Div, ElementId, InteractiveElement, KeyDownEvent, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, Window, div,
 };
 
-use crate::actions::focus_ring;
+use crate::controls::Ring;
+use crate::focus_ring::focus_ring;
 
 /// A callback a component runs on activation. It sits in an `Rc` so a
 /// component can hand it to several event listeners.
@@ -42,20 +43,21 @@ pub(crate) fn is_activation(event: &KeyDownEvent) -> bool {
     !keystroke.modifiers.modified() && matches!(keystroke.key.as_str(), "enter" | "space")
 }
 
-/// A clickable element that is a tab stop, shows the focus ring when
-/// focused from the keyboard and runs `handler` on a click, Enter or
-/// Space.
+/// A clickable element that is a tab stop, shows the focus ring `ring`
+/// describes when focused from the keyboard and runs `handler` on a click,
+/// Enter or Space.
 pub(crate) fn tab_stop_button(
     id: impl Into<ElementId>,
     handler: Handler,
+    ring: Ring,
     cx: &App,
 ) -> Stateful<Div> {
     div()
         .id(id)
-        .tab_stop(true)
+        .track_focus(&ring.handle)
         .focusable()
         .cursor_pointer()
-        .focus_visible(|style| focus_ring(style, cx))
+        .child(focus_ring(&ring.handle, ring.radius, ring.placement, cx))
         // GPUI turns Enter or Space into a click on the key up, so the
         // key down only has to keep ancestors from reacting to the same
         // press. Running the handler here too would run it twice.
@@ -108,9 +110,26 @@ mod tests {
     struct Stop(Handler);
 
     impl RenderOnce for Stop {
-        fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-            tab_stop_button("stop", self.0, cx).child("Stop")
+        fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+            let ring = Ring::kept("stop-focus", 6., window, cx);
+            tab_stop_button("stop", self.0, ring, cx).child("Stop")
         }
+    }
+
+    #[gpui::test]
+    fn the_ring_of_a_tab_stop_button_stands_off_it_with_grown_corners(cx: &mut TestAppContext) {
+        use crate::controls::testing::ring_quad;
+        use crate::focus_ring::REACH;
+
+        let (_, cx) = probe(cx, || target(Stop(Rc::new(|_, _| {}))));
+        let button = cx.debug_bounds("target").expect("laid out");
+        assert!(ring_quad(cx).is_none(), "no ring before the focus");
+        focus_first_tab_stop(cx);
+        let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+        let reach = gpui::px(REACH);
+        assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
+        assert_eq!(radius, 6. + REACH);
     }
 
     #[gpui::test]

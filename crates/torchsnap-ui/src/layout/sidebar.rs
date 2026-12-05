@@ -17,6 +17,7 @@ use gpui::{
 use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
+use crate::controls::Ring;
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
@@ -355,8 +356,11 @@ fn title_element(title: Text, palette: &Palette) -> AnyElement {
         .into_any_element()
 }
 
+/// The corner radius of a sidebar item, which its focus ring follows.
+const ITEM_RADIUS: f32 = 8.0;
+
 impl RenderOnce for SidebarItem {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let accessible = self.accessible();
         let selector = format!("sidebar-item-{}", self.id);
@@ -365,30 +369,39 @@ impl RenderOnce for SidebarItem {
         // so a sidebar built before its pages exist keeps its tab order.
         let handler = self.on_click.unwrap_or_else(|| Rc::new(|_, _| {}));
 
-        let button = tab_stop_button(self.id, handler, cx);
+        // A roving item is one stop of the group, and its handle belongs
+        // to the group. Its ring follows the item's own handle.
+        let ring = match &self.roving {
+            Some(roving) => Ring::new(
+                roving.handles[roving.index]
+                    .clone()
+                    .tab_stop(roving.is_stop),
+                ITEM_RADIUS,
+            ),
+            None => Ring::kept((self.id.clone(), "focus"), ITEM_RADIUS, window, cx),
+        };
+        let button = tab_stop_button(self.id, handler, ring, cx);
         let button = match self.roving {
             Some(Roving {
                 index,
-                is_stop,
                 handles,
                 scroll,
                 child_of_item,
-            }) => button
-                .track_focus(&handles[index].clone().tab_stop(is_stop))
-                .on_key_down(move |event, window, cx| {
-                    let Some(next) = roving::target(
-                        &event.keystroke.key,
-                        &event.keystroke.modifiers,
-                        index,
-                        handles.len(),
-                        Arrows::Vertical,
-                    ) else {
-                        return;
-                    };
-                    cx.stop_propagation();
-                    handles[next].focus(window, cx);
-                    scroll.scroll_to_item(child_of_item[next]);
-                }),
+                ..
+            }) => button.on_key_down(move |event, window, cx| {
+                let Some(next) = roving::target(
+                    &event.keystroke.key,
+                    &event.keystroke.modifiers,
+                    index,
+                    handles.len(),
+                    Arrows::Vertical,
+                ) else {
+                    return;
+                };
+                cx.stop_propagation();
+                handles[next].focus(window, cx);
+                scroll.scroll_to_item(child_of_item[next]);
+            }),
             None => button,
         };
 
@@ -400,7 +413,7 @@ impl RenderOnce for SidebarItem {
                 .gap(px(8.))
                 .h(px(Self::HEIGHT))
                 .px(px(8.))
-                .rounded(px(8.))
+                .rounded(px(ITEM_RADIUS))
                 .text_size(px(14.))
                 .line_height(px(20.))
                 .text_color(if self.selected {

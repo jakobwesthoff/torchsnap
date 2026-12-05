@@ -23,9 +23,10 @@ use gpui::{
 };
 use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, keep_focus, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, keep_focus, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
+use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::keys::Combo;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::columns::widest;
@@ -89,6 +90,11 @@ actions!(
 const ESTIMATED_ROW_HEIGHT: f32 = 40.0;
 
 const TOOLBAR_HEIGHT: f32 = 40.0;
+/// The filter's frame: its height, the room beside the text and its corner
+/// radius, which the focus ring follows.
+const FILTER_FRAME_HEIGHT: f32 = 28.0;
+const FILTER_FRAME_PADDING: f32 = 6.0;
+const FILTER_FRAME_RADIUS: f32 = 6.0;
 
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
@@ -707,7 +713,7 @@ impl Render for ConsoleWindow {
             .h(px(TOOLBAR_HEIGHT))
             .px(px(12.))
             .child(self.sources_select(cx))
-            .child(div().flex_1().min_w_0().child(self.filter.clone()))
+            .child(self.filter_frame(cx))
             .children(operation_chip)
             .children(copied_note)
             .child(
@@ -797,7 +803,6 @@ impl Render for ConsoleWindow {
                             .apply(div().id("console-records").size_full())
                             .key_context(LIST_CONTEXT)
                             .track_focus(&self.list_focus)
-                            .focus_visible(|style| focus_ring(style, cx))
                             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
                                 this.select(Step::Previous, cx);
                             }))
@@ -838,7 +843,10 @@ impl Render for ConsoleWindow {
                             .on_action(cx.listener(|this, _: &FitSourceColumn, _, cx| {
                                 this.fit_source_column(cx);
                             }))
-                            .child(self.list.clone()),
+                            .child(self.list.clone())
+                            // The list fills its bordered panel, so the ring
+                            // follows the list's own edge.
+                            .child(focus_ring(&self.list_focus, 0., Placement::Inside, cx)),
                     )
                     .children(empty)
                     .children(new_pill),
@@ -851,6 +859,26 @@ impl Render for ConsoleWindow {
 }
 
 impl ConsoleWindow {
+    /// The filter field with room around its text, so that its focus ring
+    /// stands off the text instead of touching it.
+    fn filter_frame(&self, cx: &App) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .h(px(FILTER_FRAME_HEIGHT))
+            .px(px(FILTER_FRAME_PADDING))
+            .rounded(px(FILTER_FRAME_RADIUS))
+            .child(self.filter.clone())
+            .child(focus_ring(
+                &self.filter.focus_handle(cx),
+                FILTER_FRAME_RADIUS,
+                Placement::OUTSIDE,
+                cx,
+            ))
+    }
+
     /// The keyboard counterpart of a double click on the Source column's
     /// header handle. The layout notifies only when a width changed, which
     /// is what makes the window lay the rows out again.

@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
-    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    Focusable as _, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use serde_json::{Value, json};
 use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
@@ -28,6 +28,7 @@ use torchsnap_ui::controls::{
     Button, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption,
     Slider, Switch,
 };
+use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
@@ -97,6 +98,8 @@ const MAX_SEGMENTS: usize = 4;
 const GREYED_OPACITY: f32 = 0.5;
 
 /// The width of the controls that have none of their own.
+/// The corner radius of a text field's frame, which its focus ring follows.
+const FRAME_RADIUS: f32 = 6.0;
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
 
@@ -868,12 +871,13 @@ impl PageView {
             palette.border_input
         };
         let mut frame = div()
+            .debug_selector(|| "settings-field-frame".into())
             .w(px(CONTROL_WIDTH))
             .h(px(28.))
             .px(px(8.))
             .flex()
             .items_center()
-            .rounded(px(6.))
+            .rounded(px(FRAME_RADIUS))
             .border_1()
             .border_color(border)
             .bg(palette.surface)
@@ -897,7 +901,16 @@ impl PageView {
                 }
             });
         }
-        frame.child(field.entity.clone()).into_any_element()
+        let handle = field.entity.focus_handle(cx);
+        frame
+            .child(field.entity.clone())
+            .child(focus_ring(
+                &handle,
+                FRAME_RADIUS,
+                Placement::bordered(1.),
+                cx,
+            ))
+            .into_any_element()
     }
 
     fn stats_elements(

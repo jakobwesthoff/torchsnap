@@ -14,7 +14,10 @@
 //! The field is one line, takes every string (placeholder, accessible
 //! label, text) from its owner and reads its colours from the theme. Font,
 //! size and line height come from the surrounding text style; the frame
-//! around the field (border, padding, background) is the owner's.
+//! around the field (border, padding, background) is the owner's, and so
+//! is the focus ring, which the owner draws round its frame with
+//! [`focus_ring`](crate::focus_ring::focus_ring) and the field's focus
+//! handle.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -31,7 +34,6 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::{Accessible, Role};
-use crate::actions::focus_ring;
 use crate::text::editor_state::EditorState;
 use crate::theme;
 use crate::traits::Disableable;
@@ -227,8 +229,6 @@ pub struct TextField {
     disabled: bool,
     /// Paints one bullet per grapheme instead of the text.
     masked: bool,
-    /// Whether keyboard focus draws the ring around the field.
-    focus_ring: bool,
     focus_handle: FocusHandle,
     state: EditorState,
     /// Layout and bounds of the last paint, for mouse hit testing and the
@@ -285,7 +285,6 @@ impl TextField {
             active_option: None,
             disabled: false,
             masked: false,
-            focus_ring: true,
             focus_handle,
             state: EditorState::new(),
             last_layout: None,
@@ -357,15 +356,6 @@ impl TextField {
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         self.focus_handle = self.focus_handle.clone().tab_stop(!disabled);
-        cx.notify();
-    }
-
-    /// Turns the focus ring around the field on or off. An owner whose own
-    /// frame already marks the field as the place keys go (a search row,
-    /// which always holds focus) turns it off, as the ring would
-    /// otherwise stay painted after the first key press.
-    pub fn set_focus_ring(&mut self, shown: bool, cx: &mut Context<Self>) {
-        self.focus_ring = shown;
         cx.notify();
     }
 
@@ -1145,9 +1135,6 @@ impl Render for TextField {
             .id(self.id.clone())
             .key_context(context)
             .track_focus(&self.focus_handle)
-            .when(self.focus_ring, |root| {
-                root.focus_visible(|style| focus_ring(style, cx))
-            })
             .w_full();
         // The text run, the caret and the active option are built only while assistive
         // technology is connected, which forces a redraw when it connects.
@@ -1196,37 +1183,6 @@ mod tests {
 
     use super::*;
     use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
-
-    #[test]
-    fn the_field_shows_the_focus_ring_after_tab() {
-        let (before, after) = crate::controls::testing::ring_pixels_of_view(
-            |window, cx| {
-                cx.new(|cx| TextField::new("query", "Search", window, cx))
-                    .into()
-            },
-            1,
-        );
-        assert!(
-            after > before,
-            "{before} ring pixels before Tab, {after} after"
-        );
-    }
-
-    #[test]
-    fn a_field_without_a_ring_shows_none_after_keyboard_input() {
-        let (before, after) = crate::controls::testing::ring_pixels_of_view(
-            |window, cx| {
-                cx.new(|cx| {
-                    let mut field = TextField::new("query", "Search", window, cx);
-                    field.set_focus_ring(false, cx);
-                    field
-                })
-                .into()
-            },
-            1,
-        );
-        assert_eq!(before, after, "the ring was painted");
-    }
 
     actions!(text_field_test, [HostCopy, HostConfirm, HostUp]);
 

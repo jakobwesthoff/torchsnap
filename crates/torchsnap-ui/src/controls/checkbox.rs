@@ -15,7 +15,7 @@ use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Colors};
 use crate::traits::Disableable;
 
-use super::interaction::{Handler, interactive};
+use super::interaction::{Handler, Ring, interactive};
 
 /// The Heroicon in the box of a checked checkbox.
 const CHECK_ICON_PATH: &str = "heroicons/check.svg";
@@ -91,8 +91,12 @@ pub(crate) fn check_box(checked: bool, palette: &Colors) -> Div {
     }
 }
 
+/// The corner radius of the focus ring round a checkbox row. The row has
+/// no shape of its own.
+const ROW_RADIUS: f32 = 6.0;
+
 impl RenderOnce for Checkbox {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let checked = self.checked;
         let handler: Option<Handler> = self.on_change.map(|on_change| -> Handler {
@@ -102,7 +106,7 @@ impl RenderOnce for Checkbox {
         let check_box = check_box(checked, &palette);
 
         let row = div()
-            .id(self.id)
+            .id(self.id.clone())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -113,7 +117,8 @@ impl RenderOnce for Checkbox {
             .child(check_box)
             .child(self.label)
             .aria_toggled(Toggled::from(checked));
-        interactive(row, self.accessible, handler, cx)
+        let ring = Ring::kept((self.id, "focus"), ROW_RADIUS, window, cx);
+        interactive(row, self.accessible, handler, ring, cx)
     }
 }
 

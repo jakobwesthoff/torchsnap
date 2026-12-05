@@ -375,6 +375,49 @@ fn focus_list(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContex
     visual.run_until_parked();
 }
 
+#[gpui::test]
+fn the_record_list_draws_its_focus_ring_along_its_own_edge(cx: &mut TestAppContext) {
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_quad};
+
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    let list = visual.debug_bounds("console-list").expect("laid out");
+    assert!(ring_quad(visual).is_none(), "no ring before the focus");
+    keyboard_input(visual);
+    focus_list(handle, visual);
+    let (ring, _) = ring_quad(visual).expect("a ring round the focused list");
+    // The list fills its bordered panel, so the ring would be cut off
+    // outside it: it sits on the list's edge, below the panel's top border.
+    assert_eq!(ring.left(), list.left());
+    assert_eq!(ring.right(), list.right());
+    assert_eq!(ring.bottom(), list.bottom());
+    assert!(ring.top() >= list.top() && ring.top() <= list.top() + gpui::px(2.));
+}
+
+#[gpui::test]
+fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut TestAppContext) {
+    use torchsnap_ui::focus_ring::REACH;
+    use torchsnap_ui::test_support::ring::ring_quad;
+
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    handle
+        .update(visual, |window, window_ctx, cx| {
+            window_ctx.focus(&window.focus, cx);
+        })
+        .expect("alive");
+    visual.simulate_keystrokes("cmd-f");
+    let (ring, _) = ring_quad(visual).expect("a ring round the focused filter");
+    assert_eq!(
+        f32::from(ring.size.height),
+        FILTER_FRAME_HEIGHT + 2. * REACH,
+        "{ring:?}"
+    );
+}
+
 fn selected(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> Option<u64> {
     handle
         .read_with(visual, |window, cx| window.model.read(cx).selected())

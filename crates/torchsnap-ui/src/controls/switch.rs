@@ -17,7 +17,7 @@ use crate::motion::{self, Tween};
 use crate::theme;
 use crate::traits::Disableable;
 
-use super::interaction::{Handler, interactive};
+use super::interaction::{Handler, Ring, interactive};
 
 /// How long the thumb takes to cross the track.
 const SLIDE: Duration = Duration::from_millis(150);
@@ -120,7 +120,7 @@ impl RenderOnce for Switch {
         // The off track needs a tone that shows on the surface of a
         // settings row and of a card.
         let track = div()
-            .id(self.id)
+            .id(self.id.clone())
             .flex()
             .items_center()
             .flex_none()
@@ -135,7 +135,8 @@ impl RenderOnce for Switch {
             })
             .child(thumb)
             .aria_toggled(Toggled::from(checked));
-        interactive(track, self.accessible, handler, cx)
+        let ring = Ring::kept((self.id, "focus"), Self::HEIGHT / 2., window, cx);
+        interactive(track, self.accessible, handler, ring, cx)
     }
 }
 

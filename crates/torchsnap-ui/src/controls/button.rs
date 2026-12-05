@@ -16,7 +16,10 @@ use crate::icon::Icon;
 use crate::theme;
 use crate::traits::{ControlSize, Disableable, Sizable};
 
-use super::interaction::{Handler, interactive};
+use super::interaction::{Handler, Ring, interactive};
+
+/// The corner radius of every button, which the focus ring follows.
+const CORNER_RADIUS: f32 = 6.;
 
 /// How loudly a button asks to be pressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -143,7 +146,7 @@ impl Button {
 }
 
 impl RenderOnce for Button {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let height = Button::height(self.size);
         let (text_size, line_height, padding) = match self.size {
@@ -181,13 +184,13 @@ impl RenderOnce for Button {
         };
 
         let mut button = div()
-            .id(self.id)
+            .id(self.id.clone())
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
             .h(px(height))
-            .rounded(px(6.))
+            .rounded(px(CORNER_RADIUS))
             .text_size(px(text_size))
             .line_height(px(line_height))
             .font_weight(FontWeight::MEDIUM)
@@ -209,12 +212,28 @@ impl RenderOnce for Button {
                 .hover(move |style| style.bg(hover))
                 .active(move |style| style.bg(pressed));
         }
-        // A disabled button takes no focus, so its handle stays unattached
-        // and focusing it from code does nothing.
-        if let (Some(handle), false) = (&self.focus_handle, disabled) {
-            button = button.track_focus(&handle.clone().tab_stop(true));
-        }
-        interactive(button, self.accessible, self.on_click, cx)
+        // A disabled button takes no focus, so `interactive` leaves its
+        // handle unattached and focusing it from code does nothing.
+        let handle = match &self.focus_handle {
+            Some(handle) => handle.clone().tab_stop(true),
+            None => window
+                .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
+                    cx.focus_handle().tab_stop(true)
+                })
+                .read(cx)
+                .clone(),
+        };
+        interactive(
+            button,
+            self.accessible,
+            self.on_click,
+            match self.variant {
+                // The outline is the button's own border.
+                ButtonVariant::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
+                _ => Ring::new(handle, CORNER_RADIUS),
+            },
+            cx,
+        )
     }
 }
 
@@ -240,7 +259,8 @@ mod tests {
     use super::*;
     use crate::assets::HeroIconAssets;
     use crate::controls::testing::{
-        Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, target,
+        Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, ring_quad,
+        target,
     };
     use crate::test_support::{laid_out_height, probe};
 
@@ -322,6 +342,44 @@ mod tests {
             after > before,
             "{before} ring pixels before Tab, {after} after"
         );
+    }
+
+    #[gpui::test]
+    fn the_focus_ring_stands_off_the_button_and_follows_its_corners(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+        let button = cx.debug_bounds("target").expect("laid out");
+        assert!(ring_quad(cx).is_none(), "no ring before the focus");
+        focus_first_tab_stop(cx);
+        let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+        let reach = px(4.);
+        assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
+        assert_eq!(radius, 6. + 4., "the button's corners grown by the reach");
+    }
+
+    #[gpui::test]
+    fn a_click_shows_no_ring_and_a_click_elsewhere_removes_it(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+        click(cx);
+        assert!(ring_quad(cx).is_none(), "a pointer focus shows no ring");
+        focus_first_tab_stop(cx);
+        assert!(ring_quad(cx).is_some());
+        cx.simulate_click(gpui::point(px(1.), px(1.)), gpui::Modifiers::default());
+        cx.run_until_parked();
+        assert!(ring_quad(cx).is_none(), "the pointer takes the ring away");
+    }
+
+    #[gpui::test]
+    fn the_ring_of_an_outline_button_stands_off_its_border(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            target(Button::new("b", "Save").variant(ButtonVariant::Outline))
+        });
+        let button = cx.debug_bounds("target").expect("laid out");
+        focus_first_tab_stop(cx);
+        let (ring, _) = ring_quad(cx).expect("a ring after Tab");
+        let reach = px(4.);
+        assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
     }
 
     #[gpui::test]

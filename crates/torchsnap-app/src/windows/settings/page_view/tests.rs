@@ -11,8 +11,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    Context, Entity, FocusHandle, Focusable as _, IntoElement, Modifiers, MouseButton, Render,
-    TestAppContext, VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
+    Context, Entity, FocusHandle, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
+    VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
 };
 use serde_json::{Value, json};
 use torchsnap_core::error::SharedError;
@@ -573,6 +573,30 @@ fn a_secret_item_masks_its_field_and_a_plain_one_does_not(cx: &mut TestAppContex
     rig.type_into((0, 0), "new");
     rig.press("enter");
     assert_eq!(rig.stored("token"), Some(json!("new")));
+}
+
+#[gpui::test]
+fn a_focused_text_field_draws_its_focus_ring_round_its_frame(cx: &mut TestAppContext) {
+    use torchsnap_ui::focus_ring::REACH;
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_quad};
+
+    let mut rig = rig(
+        vec![section(vec![text("name")])],
+        &[("name", json!("old"))],
+        cx,
+    );
+    rig.type_into((0, 0), "new");
+    keyboard_input(&mut rig.cx);
+    rig.redraw();
+    let (ring, radius) = ring_quad(&mut rig.cx).expect("a ring round the focused field");
+    let frame = rig
+        .cx
+        .debug_bounds("settings-field-frame")
+        .expect("laid out");
+    let reach = px(REACH);
+    assert_eq!(ring.origin, frame.origin - point(reach, reach));
+    assert_eq!(ring.size, frame.size + gpui::size(reach * 2., reach * 2.));
+    assert_eq!(radius, FRAME_RADIUS + REACH);
 }
 
 #[gpui::test]

@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::actions::focus_ring;
+use crate::focus_ring::{Placement, focus_ring};
 use crate::overlay::popover::Popover;
 use crate::scroll::{ScrollView, child_id};
 use crate::theme;
@@ -449,6 +449,10 @@ impl Shared {
 const CHEVRON_PATH: &str = "heroicons/chevron-up-down.svg";
 const CHECK_PATH: &str = "heroicons/check.svg";
 
+/// The corner radius of the visible box of the trigger, which the focus
+/// ring follows.
+const BOX_RADIUS: f32 = 6.0;
+
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -557,7 +561,7 @@ impl RenderOnce for Select {
             trigger
                 .track_focus(&focus)
                 .cursor_pointer()
-                .focus_visible(|style| focus_ring(style, cx))
+                .child(focus_ring(&focus, BOX_RADIUS, Placement::OUTSIDE, cx))
                 .on_click(move |event, window, cx| on_click.on_trigger_click(event, window, cx))
                 .on_key_down(move |event, _, cx| on_key.on_key_down(event, cx))
         };
@@ -569,7 +573,7 @@ impl RenderOnce for Select {
                 .justify_between()
                 .gap(px(8.))
                 .px(px(8.))
-                .rounded(px(6.))
+                .rounded(px(BOX_RADIUS))
                 .border_1()
                 .border_color(palette.border_input)
                 .bg(palette.surface)
@@ -1338,6 +1342,23 @@ mod tests {
             after > before,
             "{before} ring pixels before Tab, {after} after"
         );
+    }
+
+    #[gpui::test]
+    fn the_ring_stands_off_the_visible_box_not_off_the_transparent_slot(cx: &mut TestAppContext) {
+        use crate::controls::testing::ring_quad;
+        use crate::focus_ring::REACH;
+
+        let (_, cx) = probe(cx, || {
+            target(Select::new("level", "Level", options(3), None))
+        });
+        let trigger = cx.debug_bounds("select-trigger").expect("laid out");
+        focus_first_tab_stop(cx);
+        let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+        let reach = px(REACH - Select::RING);
+        assert_eq!(ring.origin, trigger.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, trigger.size + gpui::size(reach * 2., reach * 2.));
+        assert_eq!(radius, BOX_RADIUS + REACH);
     }
 
     #[test]

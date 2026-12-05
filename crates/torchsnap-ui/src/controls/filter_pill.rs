@@ -16,7 +16,7 @@ use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Palette};
 use crate::traits::Disableable;
 
-use super::interaction::{Handler, interactive};
+use super::interaction::{Handler, Ring, interactive};
 
 type ChangeHandler = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
 
@@ -129,7 +129,7 @@ impl FilterPill {
 }
 
 impl RenderOnce for FilterPill {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let active = self.active;
         let handler: Option<Handler> = self.on_change.map(|on_change| -> Handler {
@@ -137,7 +137,7 @@ impl RenderOnce for FilterPill {
         });
 
         let mut pill = div()
-            .id(self.id)
+            .id(self.id.clone())
             .flex()
             .flex_none()
             .items_center()
@@ -177,7 +177,8 @@ impl RenderOnce for FilterPill {
         if let Some(count) = self.count {
             pill = pill.child(div().opacity(0.7).child(count.to_string()));
         }
-        interactive(pill, self.accessible, handler, cx)
+        let ring = Ring::kept((self.id, "focus"), Self::HEIGHT / 2., window, cx).bordered(1.);
+        interactive(pill, self.accessible, handler, ring, cx)
     }
 }
 

@@ -16,6 +16,7 @@ pub mod drop_zone;
 pub mod error_details;
 pub mod filter_pill;
 mod interaction;
+pub(crate) use interaction::Ring;
 pub mod key_cap;
 pub mod progress_bar;
 pub mod segmented_control;

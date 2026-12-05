@@ -20,6 +20,8 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::layout::{Handler, tab_stop_button};
+
+use super::interaction::Ring;
 use crate::theme;
 
 /// Receives the new open state after each toggle.
@@ -106,8 +108,9 @@ impl RenderOnce for Disclosure {
             }
         });
 
+        let ring = Ring::kept((self.id.clone(), "header-focus"), 6., window, cx);
         let header = accessible(&self.label).apply(
-            tab_stop_button((self.id.clone(), "header"), toggle, cx)
+            tab_stop_button((self.id.clone(), "header"), toggle, ring, cx)
                 .debug_selector(|| "disclosure-header".into())
                 .aria_expanded(open)
                 .flex()

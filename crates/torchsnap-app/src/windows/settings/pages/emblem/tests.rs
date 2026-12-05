@@ -623,3 +623,28 @@ fn the_focus_ring_shows_round_the_picture_and_not_under_it() {
         "{before} ring pixels before Tab, {after} after"
     );
 }
+
+#[gpui::test]
+fn the_focus_ring_stands_the_reach_off_the_picture(cx: &mut TestAppContext) {
+    use torchsnap_ui::focus_ring::REACH;
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_quad};
+
+    let (rig, cx) = rig(cx);
+    let picture = bounds(cx, "general-emblem-box");
+    assert!(ring_quad(cx).is_none(), "no ring before the focus");
+    keyboard_input(cx);
+    cx.update(|window, cx| {
+        let focus = rig.emblem.read(cx).focus.clone();
+        window.focus(&focus, cx);
+    });
+    draw(cx);
+    let (ring, _) = ring_quad(cx).expect("a ring after the keyboard focus");
+    // The link's bounds hold the picture and the room for its address,
+    // with 2 pt of padding round them, so the ring reaches 2 pt beyond them
+    // and stands the full reach off the picture.
+    let link = bounds(cx, "general-emblem");
+    let beyond = px(REACH - 2.);
+    assert_eq!(ring.origin, link.origin - gpui::point(beyond, beyond));
+    assert_eq!(ring.size, link.size + gpui::size(beyond * 2., beyond * 2.));
+    assert_eq!(ring.origin.y, picture.origin.y - px(REACH));
+}

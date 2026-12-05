@@ -9,10 +9,13 @@
 
 use std::rc::Rc;
 
-use gpui::{App, Div, InteractiveElement, Stateful, StatefulInteractiveElement, Styled, Window};
+use gpui::{
+    App, Div, ElementId, FocusHandle, InteractiveElement, ParentElement, Stateful,
+    StatefulInteractiveElement, Styled, Window,
+};
 
 use crate::a11y::Accessible;
-use crate::actions::focus_ring;
+use crate::focus_ring::{Placement, focus_ring};
 
 /// The callback of a control that reports an activation without a value.
 pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -20,14 +23,60 @@ pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// How much of a disabled control shows (`opacity-40` of the web build).
 pub(crate) const DISABLED_OPACITY: f32 = 0.4;
 
+/// The focus handle and corner radius a control gives [`interactive`] for
+/// its focus ring.
+pub(crate) struct Ring {
+    /// The handle the control's element tracks. It carries the control's
+    /// tab-stop setting.
+    pub handle: FocusHandle,
+    /// The corner radius of the control, which the ring follows.
+    pub radius: f32,
+    /// Where the ring sits relative to the element that carries it.
+    pub placement: Placement,
+}
+
+impl Ring {
+    pub(crate) fn new(handle: FocusHandle, radius: f32) -> Self {
+        Self {
+            handle,
+            radius,
+            placement: Placement::OUTSIDE,
+        }
+    }
+
+    /// The ring of a control whose own border, `width` wide, is part of
+    /// the element that carries the ring.
+    pub(crate) fn bordered(mut self, width: f32) -> Self {
+        self.placement = Placement::bordered(width);
+        self
+    }
+
+    /// The ring of a control that keeps its own tab-stop handle in window
+    /// state under `key`.
+    pub(crate) fn kept(
+        key: impl Into<ElementId>,
+        radius: f32,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self {
+        let handle = window
+            .use_keyed_state(key, cx, |_, cx| cx.focus_handle().tab_stop(true))
+            .read(cx)
+            .clone();
+        Self::new(handle, radius)
+    }
+}
+
 /// Describes `element` to assistive technology as `accessible` and makes
-/// it a tab stop that runs `on_activate` on a click, Enter or Space. A
-/// disabled element (`accessible.disabled`) is neither focusable nor
-/// clickable, so no handler can fire.
+/// it a tab stop that runs `on_activate` on a click, Enter or Space, and
+/// that shows the focus ring `ring` describes. A disabled element
+/// (`accessible.disabled`) is neither focusable nor clickable, so no
+/// handler can fire.
 pub(crate) fn interactive(
     element: Stateful<Div>,
     accessible: Accessible,
     on_activate: Option<Handler>,
+    ring: Ring,
     cx: &App,
 ) -> Stateful<Div> {
     let element = accessible.apply(element);
@@ -35,10 +84,10 @@ pub(crate) fn interactive(
         return element.opacity(DISABLED_OPACITY).cursor_not_allowed();
     }
     let element = element
+        .track_focus(&ring.handle)
         .focusable()
-        .tab_stop(true)
         .cursor_pointer()
-        .focus_visible(|style| focus_ring(style, cx));
+        .child(focus_ring(&ring.handle, ring.radius, ring.placement, cx));
     match on_activate {
         Some(handler) => element.on_click(move |_, window, cx| handler(window, cx)),
         None => element,

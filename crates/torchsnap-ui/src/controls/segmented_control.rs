@@ -16,7 +16,7 @@ use crate::roving::{self, Arrows};
 use crate::theme;
 use crate::traits::Disableable;
 
-use super::interaction::{Handler, interactive};
+use super::interaction::{Handler, Ring, interactive};
 
 type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 
@@ -94,6 +94,9 @@ fn segment_accessible(label: &SharedString, chosen: bool, disabled: bool) -> Acc
         .disabled(disabled)
 }
 
+/// The corner radius of a segment, which its focus ring follows.
+const SEGMENT_RADIUS: f32 = 6.0;
+
 impl RenderOnce for SegmentedControl {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -141,7 +144,7 @@ impl RenderOnce for SegmentedControl {
                     .justify_center()
                     .h(px(Self::SEGMENT_HEIGHT))
                     .px(px(10.))
-                    .rounded(px(6.))
+                    .rounded(px(SEGMENT_RADIUS))
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .whitespace_nowrap();
@@ -158,12 +161,15 @@ impl RenderOnce for SegmentedControl {
                         .text_color(palette.text_secondary)
                         .hover(move |style| style.text_color(hover))
                 };
+                let ring = Ring::new(
+                    handles[index].clone().tab_stop(index == shown),
+                    SEGMENT_RADIUS,
+                );
                 if disabled {
-                    return interactive(segment, segment_accessible, None, cx);
+                    return interactive(segment, segment_accessible, None, ring, cx);
                 }
-                let segment = segment.track_focus(&handles[index].clone().tab_stop(index == shown));
                 let keys = (handles.clone(), values.clone(), on_change.clone());
-                interactive(segment, segment_accessible, handler, cx).on_key_down(
+                interactive(segment, segment_accessible, handler, ring, cx).on_key_down(
                     move |event: &KeyDownEvent, window, cx| {
                         let (handles, values, on_change) = &keys;
                         let Some(next) = roving::target(

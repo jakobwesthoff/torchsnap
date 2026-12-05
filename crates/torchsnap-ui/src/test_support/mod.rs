@@ -6,6 +6,7 @@
 //! layout probe that measures an element, and the screenshot harness.
 
 pub mod contrast;
+pub mod ring;
 pub mod screenshot;
 pub mod visual;
 

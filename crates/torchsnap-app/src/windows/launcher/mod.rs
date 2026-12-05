@@ -215,9 +215,6 @@ impl Launcher {
         let input = cx.new(|cx| {
             let mut field = TextField::new("launcher-query", "Search", window, cx);
             field.set_placeholder("Type to search", cx);
-            // The field always holds focus here, so a ring would stay
-            // painted from the first key press on.
-            field.set_focus_ring(false, cx);
             field
         });
 
