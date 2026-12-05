@@ -10,7 +10,9 @@ impact: low
 
 ## Problem
 `WasmGadgetBridge::new` re-parses each task schedule with its own
-inline normalization (`crates/torchsnap-core/src/wasm/bridge.rs:237-253`):
+inline normalization (`WasmGadgetBridge::new` in
+`crates/torchsnap-core/src/wasm/bridge.rs`; still so on R3's branch
+`rw-r3async`, 2026-11-20):
 
 ```rust
 let normalized = format!("0 {} *", task.schedule);
@@ -18,8 +20,9 @@ let schedule = Schedule::from_str(&normalized)...
 ```
 
 This duplicates `manifest::tasks::parse_cron_schedule`
-(`manifest/tasks.rs:71-99`), which performs the identical
-wrapping plus the friendly field-count pre-check. The two copies
+(`wasm/manifest/tasks.rs`), which performs the identical
+wrapping plus the friendly field-count pre-check
+(`ScheduleError::FieldCount`). The two copies
 must stay in sync. Any fix to the normalization, such as the
 POSIX/Quartz weekday remap (see the Relations section), has to
 land in both, and missing one produces schedules that validate

@@ -10,11 +10,12 @@ tags: [capabilities]
 `FilesystemCap::metadata` makes a syscall on the raw request path before validating it, and it maps any failure of that syscall to "not a symlink". The result is a robustness and consistency gap at a permission-sensitive boundary, not a permission bypass.
 
 ## Problem
-Read in the code, not reproduced.
+Read in the code, not reproduced; still so on R3's branch `rw-r3async`
+(2026-11-20).
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
-(`crates/torchsnap-core/src/caps/filesystem.rs:134-140`):
+(`FilesystemCap::metadata` in `crates/torchsnap-core/src/caps/filesystem.rs`):
 
 ```rust
 pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {
@@ -42,7 +43,8 @@ Three issues in that ordering:
    `is_symlink: false` for a path that actually is a symlink.
 3. **Split-read inconsistency.** `is_symlink` describes the path
    at time T1 while `size`/`modified_unix_ms` come from the
-   canonical target at time T2 (`filesystem.rs:141-151`). A
+   canonical target at time T2 (the `std::fs::metadata(&canonical)` call
+   right after). A
    concurrent change between the two syscalls produces a
    `FileMetadata` that never existed. This is harmless for current
    consumers, but undocumented.
@@ -58,4 +60,6 @@ Run `resolve_request` first, then compute `is_symlink`. A path
 that fails validation or the allowlist then never reaches any
 syscall. Propagate `symlink_metadata` errors as
 `FilesystemError::Io` instead of defaulting to `false`, or
-document why "unknown" collapses to `false`.
+document why "unknown" collapses to `false`. Tests after the reorder: a
+relative or `..` path returns `InvalidPath`, and an allowed symlink still
+reports `is_symlink: true`.
