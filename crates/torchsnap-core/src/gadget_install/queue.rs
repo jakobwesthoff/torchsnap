@@ -70,6 +70,11 @@ fn decide(
         pending.get(gadget_id),
         manifest,
     );
+    // The review says what the user can do. The versions are for the
+    // gadget's developer.
+    if let Err(mismatch) = manifest.check_gadget_api() {
+        log::warn!("{gadget_id}: {mismatch}");
+    }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
     }
@@ -691,6 +696,25 @@ mod tests {
         assert!(!detail.contains("does not allow"), "{detail}");
         // The review shows the error as it is; it carries no Markdown.
         assert!(!detail.contains('`'), "{detail}");
+    }
+
+    #[test]
+    fn a_gadget_built_for_another_api_is_rejected_in_the_review_with_the_mismatch() {
+        let fixture = Fixture::started(RegisteredGadgets::default());
+        let (_src, archive) = archive_with_manifest("weather", "1.0.0", "api = \"0.2\"\n");
+
+        let id = fixture.submit_and_process(&archive);
+
+        let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+            panic!("expected a ready request");
+        };
+        let ReviewAction::Reject { reason, .. } = &review.action else {
+            panic!("expected a rejection, got {:?}", review.action);
+        };
+        assert_eq!(
+            reason,
+            "Gadget weather was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
     }
 
     #[test]

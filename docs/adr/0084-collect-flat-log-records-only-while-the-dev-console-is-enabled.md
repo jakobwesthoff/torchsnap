@@ -111,7 +111,7 @@ interface logging {
   enum level { trace, debug, info, warn, error }
   variant value { text(string), int(s64), float(f64), flag(bool), duration(u64) }
   record field { key: string, value: value }
-  enabled: func() -> bool;
+  enabled: func(level: level) -> bool;
   log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
 }
 ```
@@ -125,7 +125,10 @@ The Rust SDK offers `trace!`, `debug!`, `info!`, `warn!` and `error!`
 with the `log` crate's syntax (`key = value` pairs, a semicolon, a
 format string with arguments) and `logging::op(message)` with `finish`,
 `fail` and `run`, which writes one record with the duration. The macros
-ask `enabled()` first and format nothing when it is false. `log_info!`
+ask `enabled(level)` with their own level first and format nothing when
+it is false. The host answers per level: yes for every level while the
+console collects, and otherwise for the levels a mirror of guest
+records takes. `log_info!`
 and its siblings and the span functions are removed.
 
 ### Opt-in and bound

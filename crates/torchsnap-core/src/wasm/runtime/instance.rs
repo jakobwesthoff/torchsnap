@@ -253,6 +253,39 @@ impl WasmGadgetInstance {
         result
     }
 
+    /// Call the guest's `shortcut-pressed` export for the shortcut `id`
+    /// declared in the manifest. A gadget error comes back as `Err`
+    /// with the gadget's text.
+    pub fn shortcut_pressed(&self, id: &str) -> anyhow::Result<crate::commands::types::PostAction> {
+        let op = self.console.op("gadget.shortcut");
+        op.field("shortcut", id);
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
+            .torchsnap_gadget_lifecycle()
+            .call_shortcut_pressed(&mut *call, id)
+            .map_err(|e| anyhow::anyhow!("calling gadget shortcut_pressed(): {e}"));
+        drop(call);
+
+        let outcome = match result {
+            Ok(Ok(post_action)) => Ok(post_action.into()),
+            Ok(Err(msg)) => Err(anyhow::anyhow!(
+                "gadget shortcut_pressed() returned error: {msg}"
+            )),
+            Err(error) => Err(error),
+        };
+        match &outcome {
+            Ok(_) => op.finish_at(
+                Level::Debug,
+                format!("{} took the press of \"{id}\"", self.gadget_name()),
+            ),
+            // The host's shortcut dispatch writes the Error record for
+            // a failed press, whoever owns the gadget.
+            Err(_) => op.discard(),
+        }
+        outcome
+    }
+
     /// Call the guest's `tasks::run-task` export.
     ///
     /// Used by the per-gadget scheduler loop to fire a

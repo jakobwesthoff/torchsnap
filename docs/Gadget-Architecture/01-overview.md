@@ -293,7 +293,7 @@ response. See [03-search-pipeline.md](03-search-pipeline.md).
 Custom gadget views are out of scope until their UI is designed
 (ADR 0078). A gadget is Rust plus `manifest.toml`, with no `frontend/`
 folder. The `messaging::handle-message` export answers the messages of
-the gadget's settings page and its pressed shortcuts. These calls are
+the gadget's settings page. These calls are
 request/response only, with no streaming, using JSON-encoded payloads on
 both sides. See [05-gadget-messaging.md](05-gadget-messaging.md) for the
 messaging contract.

@@ -79,6 +79,7 @@ title = "History"
   type = "action"
   label = "Clear history"
   message = "settings_clear_history"
+  button = "Clear"
   style = "destructive"
   confirm = "Clear the whole history?"
 ```
@@ -97,7 +98,7 @@ type:
 | `choice` | `key`, `label`, `options` | `description`, `enabled-when` | the chosen option's `value` |
 | `shortcut` | `shortcut` | `label`, `description` | accelerator string |
 | `stats` | `message` | `label`, `refresh` (default false) | none |
-| `action` | `label`, `message` | `description`, `style` (`"normal"` or `"destructive"`, default `"normal"`), `confirm`, `enabled-when` | none |
+| `action` | `label`, `message` | `description`, `button` (default `"Run"`), `style` (`"normal"` or `"destructive"`, default `"normal"`), `confirm`, `enabled-when` | none |
 | `note` | `text` | `link = { label, url }` | none |
 
 - `options` is an array of `{ value, label }` tables with string
@@ -148,10 +149,10 @@ rejected, and the message names the section, the item and its type:
   boolean, number or string, or with a value whose type differs from
   the key's default; an empty `enabled-when` array;
 - a string field that is set but empty or only whitespace, which
-  covers every label, description, title, text, placeholder, confirm
-  question, message, option value, unit and format label; a `message`
-  that does not start with `settings_` followed by at least one more
-  character; a link whose `url` is not `http` or `https` with a host.
+  covers every label, description, title, text, placeholder, button
+  caption, confirm question, message, option value, unit and format
+  label; a `message` that does not start with `settings_` followed by at
+  least one more character; a link whose `url` is not `http` or `https` with a host.
 
 An unknown item type rejects the manifest instead of being skipped. An
 older host refuses a gadget that uses a newer item type.
@@ -170,23 +171,30 @@ older host refuses a gadget that uses a newer item type.
   restores the stored value.
 - Stats and actions go through the gadget's messaging channel, with
   the item's `message` as method name and `{}` as payload. Method
-  names that start with `settings_` are reserved for these calls. The
-  WIT interface does not change.
+  names that start with `settings_` are reserved for these calls. No
+  WIT export exists for them. The Rust SDK offers `StatsReply` and
+  `ActionReply`, which write the reply shapes below.
 - A stats reply is `{"rows": [{"label": "..", "value": ".."}]}`, with
   values the gadget has formatted as strings. Stats load when the page
   appears, after every action and on refresh.
 - An action reply is `null`, `{}` or `{"message": ".."}`. The message
   shows under the row, and so does a gadget error. A call without an
   answer after 10 seconds counts as failed.
+- The button of an action item says its `button` text, or "Run" when
+  the item sets none. The same text is the button's accessible name.
 
 ### Shortcut presses
 
-A press of a shortcut declared in `[shortcuts]` reaches a WASM gadget
-as `handle-message` with the method `shortcut_pressed` and the payload
-`{"id": "<shortcut id>"}`. Method names that start with `shortcut_`
-are reserved for the host, like `settings_`. The reply is a JSON
-value the host ignores: a press does not return a `PostAction`. A
-gadget error is logged. The WIT interface does not change.
+A press of a shortcut declared in `[shortcuts]` calls the guest export
+`lifecycle.shortcut-pressed(id) -> result<post-action, string>` with
+the shortcut's id. The host carries out the returned `post-action`
+like the one of a search entry's `execute`; `open-settings` opens the
+gadget's section in Settings, and `nothing`, `dismiss` and `keep-open`
+do nothing, since a press has no open launcher to change. A gadget
+error is logged. The `post-action` enum is defined in the `types`
+interface, which `lifecycle` and `search` both use. The Rust SDK's
+`Lifecycle` trait gives `shortcut_pressed` a default that answers with
+an error, so a gadget without shortcuts implements nothing.
 
 ### Out of the schema
 

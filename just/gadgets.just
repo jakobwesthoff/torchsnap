@@ -56,6 +56,11 @@ build-gadget name:
         exit 1
     fi
 
+    # The manifest names the gadget API of the WIT package the build
+    # used, so the host can say "rebuild the gadget" instead of showing
+    # a linker error when it meets a component for another API.
+    tools/stamp-gadget-api "$dir/manifest.toml"
+
     just package-gadget "{{ name }}"
 
 # Package a gadget directory into a .torchsnap zip archive.

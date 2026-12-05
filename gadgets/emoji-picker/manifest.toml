@@ -6,6 +6,7 @@ version = "0.1.0"
 wasm = "emoji_picker_gadget.wasm"
 icon = "heroicons:face-smile"
 prefixes = [":"]
+api = "0.3"
 
 [permissions]
 clipboard = true

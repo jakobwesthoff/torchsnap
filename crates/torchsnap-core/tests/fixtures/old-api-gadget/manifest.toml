@@ -1,0 +1,7 @@
+[gadget]
+id = "old-api-gadget"
+name = "Old API Test Gadget"
+description = "Test-only fixture built for gadget API 0.1 that declares no api"
+version = "0.0.0"
+wasm = "old_api_gadget.wasm"
+icon = "heroicons:beaker"

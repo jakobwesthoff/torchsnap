@@ -15,7 +15,7 @@
 //! struct MyGadget;
 //! torchsnap_gadget_sdk::define_gadget!(MyGadget);
 //!
-//! impl LifecycleGuest for MyGadget { /* ... */ }
+//! impl Lifecycle for MyGadget { /* ... */ }
 //! impl Search for MyGadget { /* ... */ }
 //! impl Messaging for MyGadget { /* ... */ }
 //! // `impl_noop_messaging!` / `impl_noop_tasks!` when the
@@ -51,10 +51,12 @@ wit_bindgen::generate!({
 pub mod cache;
 pub mod command;
 mod data;
+pub mod lifecycle;
 pub mod logging;
 pub mod messaging;
 pub mod search;
 pub mod settings;
+pub mod settings_page;
 pub mod sql_storage;
 pub mod website_metadata;
 
@@ -84,6 +86,7 @@ pub use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 // =========================================================
 pub use exports::torchsnap::gadget::search as wit_search;
 pub use exports::torchsnap::gadget::search::{EntryIcon, PostAction};
+pub use lifecycle::Lifecycle;
 pub use search::{
     Action, Actions, CatalogEntry, ScoredEntry, Search, SearchResponse, Slot, ViewResponse,
 };
@@ -112,25 +115,26 @@ pub mod prelude {
     //! Common glob import for gadget authors.
     //!
     //! `use torchsnap_gadget_sdk::prelude::*;` pulls in the
-    //! typed [`Search`] and [`Messaging`] traits with the entry
-    //! and action types gadgets work with every file, the
-    //! lifecycle and task guest traits, the SDK's helper
+    //! typed [`Search`], [`Messaging`] and [`Lifecycle`] traits with
+    //! the entry and action types gadgets work with every file, the
+    //! task guest trait, the SDK's helper
     //! modules, and the `define_gadget!` / `impl_noop_*!`
     //! macros gadgets use to wire themselves up. Host import
     //! modules (`assets`, `clipboard`, `frecency`, `http`,
     //! `opener`) are also surfaced so gadget code can call them
     //! without an extra `use`.
     //!
-    //! The generated `SearchGuest` and `MessagingGuest`, and
-    //! the `messaging` module's JSON helpers, are meant for
-    //! hand-written impls and are imported from the crate root
-    //! directly.
+    //! The generated `SearchGuest`, `MessagingGuest` and
+    //! `LifecycleGuest`, and the `messaging` module's JSON helpers,
+    //! are meant for hand-written impls and are imported from the
+    //! crate root directly.
     pub use super::messaging::Messaging;
+    pub use super::settings_page::{ActionReply, StatsReply};
     pub use super::{
         Action, Actions, CatalogEntry, EntryIcon, PostAction, ScoredEntry, Search, SearchResponse,
         Slot, ViewResponse,
     };
-    pub use super::{LifecycleGuest, TasksGuest};
+    pub use super::{Lifecycle, TasksGuest};
     pub use super::{
         assets, clipboard, filesystem, frecency, http, opener, path_resolver, platform,
         website_metadata_host,

@@ -197,7 +197,9 @@ The `wasm32-wasip2` target is inherited from
 debug-build loader picks it up directly from your source
 directory (see [Discovery](#discovery-bundling-and-distribution));
 for shipping, the `just build-gadget` / `just package-gadget`
-recipes assemble the `.torchsnap` archive.
+recipes assemble the `.torchsnap` archive. `just build-gadget` first
+writes the gadget API of the WIT package into `manifest.toml` as `api`
+(see [`[gadget]`](#gadget-required)).
 
 ---
 
@@ -209,26 +211,29 @@ ever needs `use torchsnap_gadget_sdk::prelude::*;`:
 
 | Trait              | WIT export      | Methods                                           |
 |--------------------|-----------------|---------------------------------------------------|
-| `LifecycleGuest`   | `lifecycle`     | `enable`, `disable`, `on_setting_changed`         |
+| `Lifecycle`        | `lifecycle`     | `enable`, `disable`, `on_setting_changed`, `shortcut_pressed` (optional) |
 | `Search`           | `search`        | `entries` (optional), `search`, `execute`; associated type `Command` |
 | `Messaging`        | `messaging`     | `handle`; associated type `Request`               |
 | `TasksGuest`       | `tasks`         | `run_task`                                        |
 
-`LifecycleGuest` and `TasksGuest` are the `wit_bindgen`-generated
-guest traits. `Search` and `Messaging` are typed layers the SDK puts
-in front of the generated `SearchGuest` and `MessagingGuest`: a
+`TasksGuest` is the `wit_bindgen`-generated guest trait. `Lifecycle`,
+`Search` and `Messaging` are typed layers the SDK puts in front of the
+generated `LifecycleGuest`, `SearchGuest` and `MessagingGuest`. A
+gadget without shortcuts leaves `shortcut_pressed` out, since the trait
+has a default that answers with an error. A
 blanket impl provides the generated trait for every type that
 implements the typed one, and converts between the gadget's own types
 and the JSON strings the WIT carries (see
 [Actions and `execute()`](#actions-and-execute) and
 [Messaging](#messaging)).
 
-`SearchGuest` and `MessagingGuest` are exported from the crate root,
-not from the prelude. A gadget may implement one of them by hand
+`LifecycleGuest`, `SearchGuest` and `MessagingGuest` are exported from
+the crate root, not from the prelude. A gadget may implement one of them by hand
 instead of the typed trait, using the generated entry and response
 types from `torchsnap_gadget_sdk::wit_search`. A type cannot
 implement both `Search` and `SearchGuest`: the two impls conflict and
-the gadget does not compile (E0119). `impl_noop_messaging!` is such
+the gadget does not compile (E0119). The same holds for `Lifecycle`
+and `LifecycleGuest`. `impl_noop_messaging!` is such
 a hand-written `MessagingGuest`.
 
 All methods are **free associated functions on the implementing
@@ -324,11 +329,18 @@ Returns a `SearchResponse<Self::Command>` variant (the WIT's
 |-------------------------|----------------------------------------------------------------|
 | `Nothing`               | Gadget contributes nothing this keystroke.                     |
 | `Results(Vec<ScoredEntry<C>>)` | Pre-scored entries merged into the host's list.         |
-| `CustomUi(ViewResponse<C>)`| Reserved for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
-| `InlineUi(ViewResponse<C>)`| Reserved for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
+| `CustomUi(ViewResponse<C>)`| Placeholder for a gadget view that replaces the result list. The launcher shows the `results` as rows and draws no view. |
+| `InlineUi(ViewResponse<C>)`| Placeholder for a gadget view above the result list. The launcher shows the `results` as rows and draws no view. |
 
-Custom gadget views are out of scope until their UI is designed
-(ADR 0078), so return `Results`. `ViewResponse { view, data, results }`:
+#### Placeholders the host ignores
+
+`custom-ui`, `inline-ui`, `view` and `data` (`CustomUi`, `InlineUi` and
+the `view` and `data` fields of `ViewResponse` in the SDK) are
+placeholders. The host has no gadget views and ignores `view` and
+`data` (ADR 0078). They may change when the gadget UI system is
+designed, so a gadget should not depend on them. Return `Results`.
+
+`ViewResponse { view, data, results }`:
 
 - `view` and `data` are unused by the launcher. `data` is
   `Option<String>` carrying a JSON-encoded payload (the WIT has no
@@ -536,11 +548,10 @@ calling the gadget.
 ## Messaging
 
 The WIT `messaging::handle-message` export is the single entry
-point the host calls when it needs backend work from a gadget. Two
-kinds of call arrive: the messages a settings page sends (names
-starting with `settings_`) and the press of a `[shortcuts]` entry,
-which arrives as `shortcut_pressed` with the payload
-`{"id": "<shortcut id>"}`.
+point the host calls when it needs backend work from a gadget. The
+messages a settings page sends arrive here, with names starting with
+`settings_`. The press of a `[shortcuts]` entry has an export of its
+own (see [`[shortcuts]`](#shortcuts)).
 
 Implement the SDK's `Messaging` trait with one `Request` enum that
 lists every method the host may call. The SDK decodes each call
@@ -565,8 +576,12 @@ impl Messaging for CalculatorPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
             Request::Copy(payload) => copy_method(payload),
-            Request::SettingsStats => history_entry_count().map(settings_stats_reply),
-            Request::SettingsClearHistory => clear_history().map(|()| json!({})),
+            Request::SettingsStats => {
+                history_entry_count().map(|count| settings_stats_reply(count).into())
+            }
+            Request::SettingsClearHistory => {
+                clear_history().map(|()| ActionReply::done().into())
+            }
         }
     }
 }
@@ -647,7 +662,7 @@ and `action` also take `enabled-when`:
 | `choice` | `key`, `label`, `description`, `options = [{ value, label }]` |
 | `shortcut` | `shortcut` (the id of a `[shortcuts]` entry), `label`, `description` |
 | `stats` | `label`, `message`, `refresh` (shows a button that loads the rows again) |
-| `action` | `label`, `description`, `message`, `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
+| `action` | `label`, `description`, `message`, `button` (the caption of the button, "Run" when omitted), `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
 | `note` | `text`, `link = { label, url }` (`http` or `https`) |
 
 `enabled-when` is one table or an array of tables. Each table has a
@@ -671,7 +686,7 @@ section and the item, for example `section 2 "History", item 1 (slider
 - Every table is strict. A field the item type does not have is an error,
   and so is an unknown item `type`, which rejects the whole manifest
   instead of dropping the item.
-- `label`, `description`, `placeholder`, `confirm` and the other texts of
+- `label`, `description`, `placeholder`, `confirm`, `button` and the other texts of
   an item are not empty (blank counts as empty) when given.
 - Each key belongs to one item. Two items on the same key fail.
 - `toggle`: the key's default is a boolean. `text`: the default is a
@@ -703,7 +718,10 @@ section and the item, for example `section 2 "History", item 1 (slider
 starts with `settings_` and the gadget answers it through
 [Messaging](#messaging). A `stats` message answers
 `{"rows": [{"label": "...", "value": "..."}]}`, an `action` message
-`{}` or `{"message": "..."}`. `Err(string)` shows as the item's error.
+`{}` or `{"message": "..."}`. The SDK writes these shapes: `StatsReply::new().row(label, value)`
+collects the rows and `ActionReply::done()` or `ActionReply::message(text)`
+answers an action. Both convert into the `serde_json::Value` that `handle`
+returns, and the prelude exports them. `Err(string)` shows as the item's error.
 A gadget has 10 seconds to answer a settings page message. After that the
 call fails with "The gadget did not answer in time".
 
@@ -794,7 +812,25 @@ version     = "0.1.0"
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
 prefixes    = ["="]                  # optional — exclusive query routing
+api         = "0.3"                  # optional — written by `just build-gadget`
 ```
+
+`api` is the gadget API the component was built for: `major.minor` of
+the WIT package `torchsnap:gadget`. The host compares it with its own
+when the gadget is enabled and when an install is reviewed. A gadget
+built for another API does not start. Settings show the gadget as failed
+to start with "<Gadget> was made for an older version of Torchsnap.
+Install an updated version of the gadget.", and the install review
+refuses it with the same sentence. A gadget built for a newer API than
+the host's reads "<Gadget> needs a newer version of Torchsnap. Update
+Torchsnap." The log gets a warn record for the gadget's developer with
+the versions: "built for gadget API 0.2, this Torchsnap needs 0.3,
+rebuild the gadget against the current SDK". Without `api` the host
+reads the version from the linker error of a component that imports
+`torchsnap:gadget/...@0.1.0`, for example, and shows the same message.
+`just build-gadget` writes the value of the WIT package into
+`manifest.toml` before it packs the archive. A value that is not
+`major.minor` fails the manifest load.
 
 An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
 (the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
@@ -917,10 +953,12 @@ and `[[permissions.command]]` `path-under` roots / per-rule
 A table of shortcut ids to `{ label, default }`. The combo lives under
 the settings key `shortcut.<id>`, which a `shortcut` item of the
 settings page edits. When the user presses the combo, the host calls
-the gadget's `messaging::handle-message` with the method
-`shortcut_pressed` and the payload `{"id": "<shortcut id>"}`. The reply
-ends in `PostAction::Nothing`: a press cannot dismiss the launcher or
-open a view.
+the gadget's `lifecycle::shortcut-pressed` with the shortcut id. In the
+SDK, implement `Lifecycle::shortcut_pressed(id) -> Result<PostAction, String>`.
+`PostAction::OpenSettings` opens the gadget's section in Settings, as
+it does after `execute()`. `Nothing`, `Dismiss` and `KeepOpen` do
+nothing, since a press has no open launcher to change. An `Err` is
+logged as an error record.
 
 `default` is an accelerator, such as `CmdOrCtrl+Shift+V`. The host parses
 it with the `global-hotkey` crate's `HotKey` parser:
@@ -990,9 +1028,11 @@ gadget-facing module of its own. Its `entry-icon` and
 
 ### `logging`
 
-The host collects log records only while the user has the developer
-console on. `logging::enabled()` says which. The SDK's macros ask it
-first and format nothing when it is false, so a gadget can log freely.
+The host takes records by level: every level while the user has the
+developer console on, and in a release build warn and error for its log
+file. `logging::enabled(level)` says whether a record of that level is
+taken. The SDK's macros ask it with their own level first and format
+nothing when it is false, so a gadget can log freely.
 
 `trace!`, `debug!`, `info!`, `warn!` and `error!` take typed
 `key = value` pairs, a semicolon and a format string, and the prelude

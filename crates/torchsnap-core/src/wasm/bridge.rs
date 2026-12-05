@@ -30,7 +30,7 @@ use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::logging::channel::LogContext;
-use super::manifest::Manifest;
+use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
 
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
@@ -502,6 +502,13 @@ impl WasmGadgetBridge {
         self.console.write(level, target, message, Vec::new(), None);
     }
 
+    /// The error that tells the user about a gadget API mismatch. The
+    /// developer's wording goes to the log.
+    fn api_mismatch_error(&self, mismatch: &api::ApiMismatch) -> anyhow::Error {
+        self.log(Level::Warn, "gadget.enable", mismatch.to_string());
+        anyhow::anyhow!(mismatch.user_message(&self.manifest.gadget.name))
+    }
+
     /// Clone the live instance out of the slot for a guest
     /// call. Returns `None` only when the host dispatches
     /// into a disabled bridge (shouldn't happen under the
@@ -532,10 +539,6 @@ impl WasmGadgetBridge {
         );
     }
 }
-
-/// The message a shortcut press arrives as. Names starting with
-/// `shortcut_` belong to the host, like `settings_`.
-const SHORTCUT_PRESSED_MESSAGE: &str = "shortcut_pressed";
 
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &str {
@@ -574,8 +577,22 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        // Settings show the error under the gadget's switch (ADR 63). The
+        // user gets what they can do about it, and the versions go to the
+        // log for the gadget's developer.
+        self.manifest
+            .check_gadget_api()
+            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
+
         // `gadget.compile` writes the error when preparing fails.
-        let instance = self.ensure_instance()?;
+        let instance = self.ensure_instance().map_err(|error| {
+            // A component without `api` that was built for another WIT
+            // version fails to link. The error names the version.
+            match api::from_linker_error(&format!("{error:#}")) {
+                Some(mismatch) => self.api_mismatch_error(&mismatch),
+                None => error,
+            }
+        })?;
 
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
 
@@ -633,30 +650,21 @@ impl Gadget for WasmGadgetBridge {
         let _ = instance.on_setting_changed(key, &json);
     }
 
-    /// Delivers the press as the host-reserved message
-    /// `shortcut_pressed` with payload `{"id": "<shortcut id>"}`
-    /// (ADR 77). The guest's reply is a JSON value, which carries no
-    /// `PostAction`, so a delivered press always ends in
-    /// `PostAction::Nothing`.
+    /// Calls the guest's `shortcut-pressed` export (ADR 77) and returns
+    /// the post action it answers with.
     fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
         let Some(instance) = self.current_instance() else {
             self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
             anyhow::bail!("handle_shortcut() called on disabled gadget");
         };
-        let payload = serde_json::json!({ "id": shortcut_id }).to_string();
-        instance
-            .handle_message(SHORTCUT_PRESSED_MESSAGE, &payload)
-            .context("invoke guest handle-message")?
-            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
-        Ok(PostAction::Nothing)
+        instance.shortcut_pressed(shortcut_id)
     }
 
     fn search_prefixes(&self) -> &[String] {
         &self.manifest.gadget.prefixes
     }
 
-    /// Forward messages from the settings page and pressed
-    /// shortcuts to the WASM guest's
+    /// Forward messages from the settings page to the WASM guest's
     /// `messaging::handle-message` export.
     ///
     /// The streaming `_channel` parameter is intentionally
@@ -986,6 +994,142 @@ mod tests {
         .expect("bridge construction")
     }
 
+    /// A bridge over the minimal fixture's component whose manifest
+    /// declares `api`, and the collector that holds its records.
+    fn bridge_declaring_api(
+        api: &str,
+        app_data_dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest = crate::wasm::manifest::Manifest::parse(&fixture_manifest.replacen(
+            "[gadget]\n",
+            &format!("[gadget]\napi = \"{api}\"\n"),
+            1,
+        ))
+        .expect("manifest with an api parses");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction");
+        (bridge, collector)
+    }
+
+    /// The messages of the records of `collector` at warn level.
+    fn warnings(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.level == Level::Warn)
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn enabling_a_gadget_built_for_an_older_api_tells_the_user_to_update_the_gadget() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_declaring_api("0.2", tmp.path());
+
+        let error = Gadget::enable(&bridge).expect_err("0.2 is not the host's API");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "Minimal Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
+        assert!(
+            bridge.current_instance().is_none(),
+            "the component is not instantiated"
+        );
+        assert_eq!(
+            warnings(&collector),
+            [
+                "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+            ],
+            "developers find the versions in the log"
+        );
+    }
+
+    #[test]
+    fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_declaring_api("0.4", tmp.path());
+
+        let error = Gadget::enable(&bridge).expect_err("0.4 is not the host's API");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "Minimal Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
+        );
+        assert_eq!(
+            warnings(&collector),
+            ["built for gadget API 0.4, this Torchsnap supports up to 0.3, update Torchsnap"]
+        );
+    }
+
+    #[test]
+    fn a_gadget_built_for_the_hosts_api_enables() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_declaring_api("0.3", tmp.path());
+
+        Gadget::enable(&bridge).expect("the API matches");
+
+        assert!(bridge.current_instance().is_some());
+        assert_eq!(warnings(&collector), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_component_for_an_older_api_without_an_api_field_gets_the_same_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("old-api-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            source.manifest().clone(),
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge construction");
+
+        let error = Gadget::enable(&bridge).expect_err("the linker lacks the 0.1.0 import");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "Old API Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
+        assert_eq!(
+            warnings(&collector),
+            [
+                "built for gadget API 0.1, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failure_to_instantiate_that_names_no_gadget_api_keeps_its_own_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the guest enable fails");
+
+        assert!(
+            !format!("{error:#}").contains("version of Torchsnap"),
+            "{error:#}"
+        );
+    }
+
     const TWO_SHORTCUTS: &str = "[shortcuts]\n\
         open-history = { label = \"Open History\", default = \"CmdOrCtrl+Shift+H\" }\n\
         quick-add = { label = \"Quick Add\", default = \"Alt+Q\" }\n";
@@ -1045,8 +1189,7 @@ mod tests {
         );
     }
 
-    /// What the shortcut fixture's guest last received as a
-    /// `shortcut_pressed` message, as `method:payload`.
+    /// The id of the press the shortcut fixture's guest saw last.
     fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
         let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
         Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
@@ -1054,7 +1197,7 @@ mod tests {
     }
 
     #[test]
-    fn a_shortcut_press_reaches_the_gadget_as_a_shortcut_pressed_message() {
+    fn a_shortcut_press_reaches_the_gadget_and_returns_its_post_action() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
         bridge.ensure_instance().expect("instantiate");
@@ -1063,11 +1206,21 @@ mod tests {
         let post_action =
             Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
 
+        assert!(matches!(post_action, PostAction::OpenSettings));
+        assert_eq!(last_press_seen_by_guest(&bridge), "open-history");
+    }
+
+    #[test]
+    fn a_press_the_gadget_answers_with_nothing_returns_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+
+        let post_action =
+            Gadget::handle_shortcut(&bridge, "quick-add").expect("the press is delivered");
+
         assert!(matches!(post_action, PostAction::Nothing));
-        assert_eq!(
-            last_press_seen_by_guest(&bridge),
-            r#"shortcut_pressed:{"id":"open-history"}"#
-        );
+        assert_eq!(last_press_seen_by_guest(&bridge), "quick-add");
     }
 
     #[test]

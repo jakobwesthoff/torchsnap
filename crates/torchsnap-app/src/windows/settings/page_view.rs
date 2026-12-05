@@ -97,9 +97,17 @@ const GREYED_OPACITY: f32 = 0.5;
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
 
-/// The caption of an action's button. The row carries the action's own
-/// label, so the button names what pressing it does.
+/// The caption of an action's button when its item sets none. The row
+/// carries the action's own label, so the button names what pressing it
+/// does.
 const ACTION_CAPTION: &str = "Run";
+
+/// What the button of an action says. The caption is also the name
+/// assistive technology reads, since `Button` and `ConfirmButton` name
+/// themselves by their label.
+fn action_caption(button: Option<&str>) -> &str {
+    button.unwrap_or(ACTION_CAPTION)
+}
 
 /// Opens a note's link.
 pub type LinkOpener = Rc<dyn Fn(&str, &mut App)>;
@@ -781,13 +789,20 @@ impl PageView {
                 label,
                 description,
                 style,
+                button,
                 confirm,
                 ..
             } => {
                 let state = self.actions.get(&pos);
                 let running = state.is_some_and(|state| state.running);
-                let button =
-                    self.action_button(pos, *style, confirm.as_deref(), off || running, weak);
+                let button = self.action_button(
+                    pos,
+                    *style,
+                    button.as_deref(),
+                    confirm.as_deref(),
+                    off || running,
+                    weak,
+                );
                 let mut elements = vec![
                     row(row_id, label, description, control(pos, button), off).into_any_element(),
                 ];
@@ -947,10 +962,12 @@ impl PageView {
         &self,
         pos: Pos,
         style: ActionStyle,
+        button: Option<&str>,
         confirm: Option<&str>,
         off: bool,
         weak: WeakEntity<Self>,
     ) -> AnyElement {
+        let caption = action_caption(button).to_owned();
         let id = self.element_id(pos, "action");
         let run = move |_: &mut Window, cx: &mut App| {
             weak.update(cx, |this, cx| this.run_action(pos, cx)).ok();
@@ -958,12 +975,12 @@ impl PageView {
         match confirm {
             // The question the item asks is the label of the button that
             // confirms, since the control has no line of text of its own.
-            Some(question) => ConfirmButton::new(id, ACTION_CAPTION, question.to_owned(), "Cancel")
+            Some(question) => ConfirmButton::new(id, caption, question.to_owned(), "Cancel")
                 .size(ButtonSize::Small)
                 .disabled(off)
                 .on_confirm(run)
                 .into_any_element(),
-            None => Button::new(id, ACTION_CAPTION)
+            None => Button::new(id, caption)
                 .variant(match style {
                     ActionStyle::Normal => ButtonVariant::Outline,
                     ActionStyle::Destructive => ButtonVariant::Destructive,

@@ -7,6 +7,7 @@ wasm = "zerotier_gadget.wasm"
 # Bundled brand icon — see `assets/ATTRIBUTIONS.md` for the
 # CC0 source and modification notes.
 icon = "assets/icon.svg"
+api = "0.3"
 
 [settings]
 # Manual auth-token override. Used when auto-detection across

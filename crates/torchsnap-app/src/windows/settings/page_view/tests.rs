@@ -325,6 +325,7 @@ fn action(name: &str, confirm: Option<&str>) -> Item {
         description: None,
         action: name.to_owned(),
         style: ActionStyle::Normal,
+        button: None,
         confirm: confirm.map(str::to_owned),
         enabled_when: Vec::new(),
     }
@@ -422,12 +423,30 @@ fn an_action_with_a_failing_condition_does_not_run(cx: &mut TestAppContext) {
         description: None,
         action: "settings_clear".to_owned(),
         style: ActionStyle::Normal,
+        button: None,
         confirm: None,
         enabled_when: vec![is("on", json!(true))],
     };
     let mut rig = rig(vec![section(vec![item])], &[("on", json!(false))], cx);
     rig.click("control-0-0");
     assert_eq!(rig.calls.calls(), Vec::<String>::new());
+}
+
+#[test]
+fn an_action_button_says_run_unless_the_item_names_a_caption() {
+    assert_eq!(action_caption(None), "Run");
+    assert_eq!(action_caption(Some("Clear")), "Clear");
+}
+
+#[gpui::test]
+fn an_action_with_its_own_caption_still_runs_on_a_click(cx: &mut TestAppContext) {
+    let mut item = action("settings_clear", None);
+    if let Item::Action { button, .. } = &mut item {
+        *button = Some("Clear".to_owned());
+    }
+    let mut rig = rig(vec![section(vec![item])], &[], cx);
+    rig.click("control-0-0");
+    assert_eq!(rig.calls.calls(), ["run settings_clear"]);
 }
 
 // =========================================================

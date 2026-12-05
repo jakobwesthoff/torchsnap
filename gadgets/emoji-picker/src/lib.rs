@@ -487,7 +487,7 @@ fn emoji_actions(emoji: &str) -> Actions<Command> {
 // Lifecycle
 // =========================================================
 
-impl LifecycleGuest for EmojiPickerPlugin {
+impl Lifecycle for EmojiPickerPlugin {
     fn enable() -> Result<(), String> {
         // Parse the emojibase catalogue lazily — the data
         // never changes within a process lifetime, so a

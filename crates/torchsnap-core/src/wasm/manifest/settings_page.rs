@@ -158,6 +158,7 @@ struct RawAction {
     message: String,
     #[serde(default)]
     style: RawStyle,
+    button: Option<String>,
     confirm: Option<String>,
     #[serde(rename = "enabled-when")]
     enabled_when: Option<toml::Value>,
@@ -383,6 +384,7 @@ fn build_item(
                     RawStyle::Normal => ActionStyle::Normal,
                     RawStyle::Destructive => ActionStyle::Destructive,
                 },
+                button: raw.button,
                 confirm: raw.confirm,
             }
         }
@@ -743,6 +745,46 @@ mod tests {
         };
         assert_eq!(style, ActionStyle::Normal);
         assert_eq!(confirm, None);
+    }
+
+    #[test]
+    fn an_action_button_caption_is_read_from_the_manifest() {
+        let Item::Action { button, .. } = only_item(
+            "",
+            "type = \"action\"\nlabel = \"Clear history\"\nmessage = \"settings_clear\"\nbutton = \"Clear\"",
+        ) else {
+            panic!("action");
+        };
+        assert_eq!(button.as_deref(), Some("Clear"));
+    }
+
+    #[test]
+    fn an_action_without_a_button_caption_has_none() {
+        let Item::Action { button, .. } = only_item(
+            "",
+            "type = \"action\"\nlabel = \"Refresh\"\nmessage = \"settings_refresh\"",
+        ) else {
+            panic!("action");
+        };
+        assert_eq!(button, None);
+    }
+
+    #[test]
+    fn a_blank_action_button_caption_is_rejected() {
+        let error = item_rejection(
+            "",
+            "type = \"action\"\nlabel = \"Go\"\nmessage = \"settings_go\"\nbutton = \" \"",
+        );
+        assert!(error.ends_with("button must not be empty"), "{error}");
+    }
+
+    #[test]
+    fn a_button_caption_is_no_field_of_other_item_types() {
+        let error = item_rejection(
+            "",
+            "type = \"stats\"\nmessage = \"settings_stats\"\nbutton = \"Show\"",
+        );
+        assert!(error.contains("button"), "{error}");
     }
 
     #[test]

@@ -272,6 +272,7 @@ mod tests {
                 description: None,
                 action: "settings_refresh".to_owned(),
                 style: ActionStyle::Normal,
+                button: None,
                 confirm: None,
                 enabled_when: Vec::new(),
             },

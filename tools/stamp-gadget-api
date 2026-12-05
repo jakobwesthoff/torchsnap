@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Write the gadget API the WIT package declares into a gadget manifest as
+# `api = "<major>.<minor>"` in the `[gadget]` table. The host compares the
+# value with its own when it enables the gadget and when it reviews an
+# install. `just build-gadget` runs this before it packs the archive, so
+# a built gadget always names the API it was built against.
+#
+# The key is replaced where it stands, or appended after the last line of
+# the `[gadget]` table. Running the tool twice changes nothing.
+#
+# Exit codes:
+#   0  the manifest carries the API (written or already there)
+#   1  the manifest or the WIT file cannot be read, the WIT file has no
+#      package line, or the manifest has no `[gadget]` table
+#
+# Usage:
+#   tools/stamp-gadget-api <manifest.toml> [wit file]
+#
+# The WIT file defaults to gadgets/gadget-sdk/wit/torchsnap-gadget.wit
+# next to this script's repository root.
+#
+
+import pathlib
+import re
+import sys
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Error: stamp-gadget-api needs Python 3.11 or newer for tomllib")
+
+DEFAULT_WIT = (pathlib.Path(__file__).resolve().parent.parent
+               / "gadgets" / "gadget-sdk" / "wit" / "torchsnap-gadget.wit")
+
+PACKAGE = re.compile(r"^package\s+torchsnap:gadget@(\d+)\.(\d+)\.\d+[^;]*;", re.MULTILINE)
+TABLE = re.compile(r"^\s*\[+\s*([^\]\s]+)\s*\]+")
+API_KEY = re.compile(r"^api\s*=")
+
+
+def wit_api(path):
+    match = PACKAGE.search(path.read_text())
+    if not match:
+        raise ValueError(f"{path} has no `package torchsnap:gadget@x.y.z;` line")
+    return f"{match.group(1)}.{match.group(2)}"
+
+
+def stamp(text, api):
+    """Return `text` with `api` set in its `[gadget]` table."""
+    lines = text.split("\n")
+    line = f'api = "{api}"'
+    in_gadget = False
+    last_gadget_line = None
+    for index, current in enumerate(lines):
+        table = TABLE.match(current)
+        if table:
+            in_gadget = table.group(1) == "gadget" and not current.lstrip().startswith("[[")
+            if in_gadget:
+                last_gadget_line = index
+            continue
+        if not in_gadget:
+            continue
+        if API_KEY.match(current):
+            lines[index] = line
+            return "\n".join(lines)
+        if current.strip() and not current.lstrip().startswith("#"):
+            last_gadget_line = index
+    if last_gadget_line is None:
+        raise ValueError("the manifest has no [gadget] table")
+    lines.insert(last_gadget_line + 1, line)
+    return "\n".join(lines)
+
+
+def main(argv):
+    if len(argv) not in (1, 2):
+        print("Usage: stamp-gadget-api <manifest.toml> [wit file]", file=sys.stderr)
+        return 1
+    manifest = pathlib.Path(argv[0])
+    wit = pathlib.Path(argv[1]) if len(argv) == 2 else DEFAULT_WIT
+    try:
+        api = wit_api(wit)
+        stamped = stamp(manifest.read_text(), api)
+        tomllib.loads(stamped)
+    except OSError as err:
+        print(f"Error: {err}", file=sys.stderr)
+        return 1
+    except (ValueError, tomllib.TOMLDecodeError) as err:
+        print(f"Error: {manifest}: {err}", file=sys.stderr)
+        return 1
+    if stamped != manifest.read_text():
+        manifest.write_text(stamped)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
