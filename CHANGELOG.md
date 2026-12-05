@@ -688,6 +688,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Opening a link or a file from a Torchsnap window gives up after 30
+  seconds when macOS does not finish it, and logs a warning.
 - A gadget icon or website icon whose file declares a huge picture is no
   longer decoded: a raster picture wider or taller than 4096 pixels, or one
   whose decoding would take more than 64 MiB, is refused from its header

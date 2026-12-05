@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::error::{Cause, Chain, SharedError};
 use crate::gadgets::UserStamp;
@@ -106,6 +106,12 @@ pub struct OpenLimit {
     pub deadline: Option<Instant>,
     pub cancel: Option<Arc<AtomicBool>>,
 }
+
+/// How long an open that Torchsnap makes for itself, from a window or a
+/// built-in gadget, waits for the system, so that an open that does not
+/// return holds its thread no longer than this. The cut ends only the
+/// wait: what the system already started may still open.
+pub const OPEN_WAIT: Duration = Duration::from_secs(30);
 
 impl OpenLimit {
     /// No limit: the open waits as long as the system takes.
