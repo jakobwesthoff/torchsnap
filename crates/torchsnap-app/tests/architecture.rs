@@ -373,16 +373,6 @@ fn prints_to_a_terminal(text: &str) -> bool {
         })
 }
 
-/// Core's gadget runtime moves to the console's collector handle, not to
-/// `log` (LG1 design 4.3). Its `eprintln!` calls are replaced by the
-/// console package; drop an entry here when that lands.
-const HANDLE_LOGGING_PATHS: &[&str] = &[
-    "src/wasm/",
-    "src/gadget_loader.rs",
-    "src/gadget_host.rs",
-    "src/caps/",
-];
-
 /// The single-instance guard runs before the logger is installed, so
 /// its one `report` helper writes to stderr directly.
 const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
@@ -445,7 +435,6 @@ fn every_rust_file_starts_with_the_mpl_header() {
 
 #[test]
 fn no_source_prints_to_a_terminal() {
-    let core = crate_dir("torchsnap-core");
     let app = crate_dir("torchsnap-app");
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
@@ -458,11 +447,8 @@ fn no_source_prints_to_a_terminal() {
             ]
             .iter()
             .any(|name| file.starts_with(crate_dir(name).join("src")));
-            let handle_logging = HANDLE_LOGGING_PATHS
-                .iter()
-                .any(|path| file.starts_with(core.join(path)));
             let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
-            in_src && !handle_logging && !pre_logger
+            in_src && !pre_logger
         })
         .filter(|file| prints_to_a_terminal(&read(file)))
         .collect();
