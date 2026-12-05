@@ -52,13 +52,18 @@ images. The fallbacks planned for a refused TIFF (a PNG pair joined by
 
 `just dmg` runs the tool on `target/bundle/Torchsnap.app`. The tool does
 not sign or notarize. The release recipe signs and notarizes the image
-afterwards.
+afterwards. Then `release-build` mounts the finished image read-only and runs the
+same checks on the app inside it as on the bundle (Gatekeeper, stapled
+ticket, `tools/verify-bundle`, version), because that copy is the one users
+run. It detaches the image on every exit.
 
 `tools/tests/test_build_dmg.py` builds an image from a stub app, mounts
 it and reads its `.DS_Store` with `ds-store` and `mac-alias`. It asserts
 the window size, icon positions, background alias, icon view settings
-and the `Applications` symlink. It needs macOS, `uv` and `hdiutil` (to mount the
-image) and is skipped elsewhere. A second test keeps the versions the
+and the `Applications` symlink. It needs macOS, `uv`, `hdiutil` (to mount the
+image) and `codesign`, and is skipped elsewhere. Another test builds an image from an ad-hoc
+signed stub app and runs `codesign --verify --deep --strict` on the mounted
+copy; it exercises dmgbuild's copy, not the recipe. A further test keeps the versions the
 reader installs equal to the pins of `tools/build-dmg`. No Finder or screen is involved.
 
 ## Consequences

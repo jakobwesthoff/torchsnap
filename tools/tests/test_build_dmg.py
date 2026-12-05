@@ -11,6 +11,7 @@
 # `uv` or `hdiutil` is missing (any CI runner that is not macOS), the
 # image tests are skipped. The settings tests need neither.
 
+import contextlib
 import hashlib
 import json
 import os
@@ -82,12 +83,47 @@ def load_settings(defines):
     return namespace
 
 
-def make_stub_app(parent):
+# What `codesign` needs of a bundle: the plist names the executable and
+# the identifier the signature is made for.
+STUB_PLIST = """\
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>torchsnap</string>
+<key>CFBundleIdentifier</key><string>app.torchsnap.stub</string>
+<key>CFBundleShortVersionString</key><string>0.0.0</string>
+</dict></plist>
+"""
+
+
+def make_stub_app(parent, sign=False):
+    """A bundle with a script as its executable; `sign` seals it ad hoc,
+    which needs neither a keychain nor the network."""
     app = pathlib.Path(parent) / "Torchsnap.app"
     (app / "Contents" / "MacOS").mkdir(parents=True)
-    (app / "Contents" / "Info.plist").write_text("<plist></plist>")
-    (app / "Contents" / "MacOS" / "torchsnap").write_text("#!/bin/sh\n")
+    (app / "Contents" / "Info.plist").write_text(STUB_PLIST)
+    executable = app / "Contents" / "MacOS" / "torchsnap"
+    executable.write_text("#!/bin/sh\n")
+    executable.chmod(0o755)
+    if sign:
+        subprocess.run(["codesign", "--force", "--sign", "-", str(app)], check=True, capture_output=True)
     return app
+
+
+@contextlib.contextmanager
+def mounted(image):
+    """The image attached read-only at a mount point of its own."""
+    mountpoint = pathlib.Path(tempfile.mkdtemp(prefix="build-dmg-mount-"))
+    try:
+        subprocess.run(
+            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify",
+             "-mountpoint", str(mountpoint), str(image)],
+            check=True, capture_output=True,
+        )  # fmt: skip
+        yield mountpoint
+    finally:
+        subprocess.run(["hdiutil", "detach", "-force", str(mountpoint)], capture_output=True)
+        with contextlib.suppress(OSError):
+            mountpoint.rmdir()
 
 
 class SettingsTest(unittest.TestCase):
@@ -151,6 +187,7 @@ def image_tests_possible():
         sys.platform == "darwin"
         and shutil.which("uv") is not None
         and shutil.which("hdiutil") is not None
+        and shutil.which("codesign") is not None
     )
 
 
@@ -163,7 +200,7 @@ def run_tool(*args):
     )
 
 
-@unittest.skipUnless(image_tests_possible(), "needs macOS, uv and hdiutil")
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
 class BuiltImageTest(unittest.TestCase):
     """One image is built for all tests: it takes seconds."""
 
@@ -180,24 +217,13 @@ class BuiltImageTest(unittest.TestCase):
 
     @classmethod
     def read_layout(cls):
-        mount = pathlib.Path(cls.work) / "mnt"
-        mount.mkdir()
-        subprocess.run(
-            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify",
-             "-mountpoint", str(mount), str(cls.dmg)],
-            check=True, capture_output=True,
-        )  # fmt: skip
-        try:
+        with mounted(cls.dmg) as mount:
             reader = subprocess.run(
                 ["uv", "run", "--quiet"]
                 + [arg for dep in READER_DEPENDENCIES for arg in ("--with", dep)]
                 + ["python", "-I", "-c", READER, str(mount)],
                 check=True, capture_output=True, text=True,
             )  # fmt: skip
-        finally:
-            subprocess.run(
-                ["hdiutil", "detach", "-force", str(mount)], capture_output=True
-            )
         return json.loads(reader.stdout)
 
     def test_output_is_a_compressed_image(self):
@@ -244,7 +270,71 @@ class BuiltImageTest(unittest.TestCase):
         self.assertEqual(self.layout["app_files"], ["Info.plist", "MacOS"])
 
 
-@unittest.skipUnless(image_tests_possible(), "needs macOS, uv and hdiutil")
+def codesign_verify(app):
+    return subprocess.run(
+        ["codesign", "--verify", "--deep", "--strict", str(app)], capture_output=True, text=True
+    )
+
+
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
+class SealedImageTest(unittest.TestCase):
+    """The app inside the image keeps its code signature.
+
+    `release-build` mounts the finished image and checks the app inside
+    it. These tests pin what that check relies on: dmgbuild's copy of an
+    ad-hoc signed app passes `codesign --verify --strict`, keeps the mode
+    of the executable and brings no `._*` files. They exercise dmgbuild,
+    not the recipe, so they pass against any recipe; the recipe's own
+    tests are in `test_release_recipe.py`.
+    """
+
+    @classmethod
+    def build_image(cls, name, tamper=False):
+        work = pathlib.Path(tempfile.mkdtemp(prefix="build-dmg-test-"))
+        cls.addClassCleanup(shutil.rmtree, work, ignore_errors=True)
+        app = make_stub_app(work, sign=True)
+        if tamper:
+            # A change after signing breaks the seal, so the control image
+            # shows that the verification below can fail.
+            with open(app / "Contents" / "Info.plist", "a") as plist:
+                plist.write("<!-- changed after signing -->\n")
+        image = work / name
+        result = run_tool("--app", app, "--out", image)
+        if result.returncode != 0:
+            raise AssertionError(result.stderr)
+        return image
+
+    @classmethod
+    def setUpClass(cls):
+        cls.sealed = cls.build_image("Sealed.dmg")
+        cls.tampered = cls.build_image("Tampered.dmg", tamper=True)
+
+    def test_the_mounted_app_passes_a_strict_signature_check(self):
+        with mounted(self.sealed) as mount:
+            verify = codesign_verify(mount / "Torchsnap.app")
+        self.assertEqual(verify.returncode, 0, verify.stderr)
+
+    def test_the_signature_check_fails_for_an_app_changed_after_signing(self):
+        with mounted(self.tampered) as mount:
+            verify = codesign_verify(mount / "Torchsnap.app")
+        self.assertNotEqual(verify.returncode, 0)
+        self.assertIn("Info.plist", verify.stderr)
+
+    def test_the_executable_keeps_its_mode_and_the_signature_folder_is_there(self):
+        with mounted(self.sealed) as mount:
+            app = mount / "Torchsnap.app"
+            mode = (app / "Contents" / "MacOS" / "torchsnap").stat().st_mode & 0o777
+            sealed = (app / "Contents" / "_CodeSignature").is_dir()
+        self.assertEqual(mode, 0o755)
+        self.assertTrue(sealed)
+
+    def test_the_mounted_app_has_no_appledouble_files(self):
+        with mounted(self.sealed) as mount:
+            strays = sorted(str(p) for p in (mount / "Torchsnap.app").rglob("._*"))
+        self.assertEqual(strays, [])
+
+
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
 class ToolArgumentsTest(unittest.TestCase):
     def setUp(self):
         self.work = tempfile.mkdtemp(prefix="build-dmg-test-")
