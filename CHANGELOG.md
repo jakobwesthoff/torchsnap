@@ -60,6 +60,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text fields of the GPUI build (launcher search, console filter,
   settings fields) give screen readers their text, the caret or
   selection and the placeholder. A password field exposes none of it.
+- Control API in the GPUI build: `window.open`, `window.close`,
+  `window.snapshot` and `window.screenshot` open, close, read and
+  write a PNG of a window by its label (`main`, `settings`, `devtools`,
+  `update`, `welcome`) or its lower-case name. `window.open` takes a
+  `section` for the settings window. `window.screenshot` works only in a
+  build made with the `window-screenshot` feature, so a release answers
+  it with an error.
+- Control API in the GPUI build: `status` reports `shownCount`, how often
+  the launcher was shown since the app started.
+- A crash writes `crash.log` into the app data directory: the version,
+  the time, the thread, the source location, the panic message and a
+  backtrace. It is written whether or not the developer console is on,
+  only the last crash is kept, and the file never leaves the Mac. With
+  the console on, its next window shows a note with the time of the crash
+  and the path of the file.
 
 ### Changed
 
@@ -111,9 +126,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   because evalexpr 12.0.0 and later are AGPL-3.0-only. Binary (`0b101`)
   and octal (`0o17`) literals, which evalexpr 13 added, are not
   supported. Hexadecimal literals (`0xff`) work as before.
+- Torchsnap needs macOS 11.0 or newer. The bundle's `LSMinimumSystemVersion`
+  says so, where the Tauri build said 10.13. The update feed carries the
+  minimum of the newest release as `min_macos`, and a Mac below it gets
+  no download. The update window says which macOS the update needs.
+- The GPUI windows follow the system's light or dark appearance and switch
+  when it changes. The Theme choice of Settings, Appearance is gone.
+- Settings, Appearance in the GPUI build has one choice, Show Snappy,
+  with Off, Full and Sidekick, in place of the switches "Show Snappy
+  mascot" and "Snappy is only a Sidekick". The stored `mascotMode` keeps
+  its values: `off`, `center` for Full and `sidekick`.
+- Torchsnap fetches and installs updates with its own client instead of
+  the Tauri updater. It reads the same feed at
+  `https://torchsnap.app/updates/latest.json`, checks the signature of
+  the archive and the version it names, and then replaces the app.
 
 ### Removed
 
+- The developer console has no tree view and no span rows any more. It
+  lists one flat row per record.
 - The Tauri build and its React windows are gone; `just start` runs the
   GPUI app, and building Torchsnap or a gadget needs no bun.
 - Gadgets have no views of their own (ADR 78). A gadget that asks for
