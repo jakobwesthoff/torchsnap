@@ -440,6 +440,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning in the log. Before, a short key crashed the app each time the
   row showed, and a key with `..` made the launcher draw any image file.
   A stray file in a cache folder no longer crashes the cache cleanup.
+- A gadget's open and reveal calls can no longer pass options to
+  `open(1)`. A URL or path that started with `-`, such as `-a`, was read
+  as an option. Torchsnap now runs `/usr/bin/open` instead of the first
+  `open` on the `PATH`, puts `--` before the value and gives it no
+  standard input.
 
 ## [0.16.0] - 2026-11-06
 
