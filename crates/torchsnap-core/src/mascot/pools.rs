@@ -136,11 +136,11 @@ mod tests {
 
     const MASCOTS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/derived/mascots.json"
+        "/../../assets/mascot/mascots.json"
     ));
     const GROUPS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/derived/mascot-groups.json"
+        "/../../assets/mascot/mascot-groups.json"
     ));
     const OCCASIONS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),

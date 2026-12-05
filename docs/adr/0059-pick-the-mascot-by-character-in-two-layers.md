@@ -10,6 +10,8 @@ Amends [57. Deliver the mascot set from the torchsnap-mascot repository](0057-de
 
 Amends [58. Describe mascot groups and occasions in the mascot data](0058-describe-mascot-groups-and-occasions-in-the-mascot-data.md)
 
+Amended by [81. Keep the mascot set in assets/mascot](0081-keep-the-mascot-set-in-assets-mascot.md)
+
 ## Context
 
 The launcher shows one of 663 mascot variants per launch. The selection

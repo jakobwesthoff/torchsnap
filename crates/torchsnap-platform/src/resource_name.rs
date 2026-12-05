@@ -29,13 +29,12 @@ impl ResourceName {
         }
     }
 
-    /// The place below the repository root in a checkout. The mascot pair
-    /// stays where the React build reads it until the mascot move (X4)
-    /// changes it to `assets/mascot/`.
+    /// The place below the repository root in a checkout. The mascot images
+    /// and their data files share `assets/mascot/`.
     pub const fn checkout_path(self) -> &'static str {
         match self {
-            Self::MascotImages => "public/images/mascot",
-            Self::MascotDerived => "src/derived",
+            Self::MascotImages => "assets/mascot",
+            Self::MascotDerived => "assets/mascot",
             Self::Gadgets => "target/bundled-gadgets",
         }
     }
@@ -96,7 +95,13 @@ mod tests {
             let has_line = manifest
                 .lines()
                 .filter(|line| !line.starts_with('#'))
-                .any(|line| line.split_whitespace().nth(1) == Some(name.bundle_path()));
+                .filter_map(|line| line.split_whitespace().nth(1))
+                .any(|destination| {
+                    // A directory is the destination itself, a single file lands
+                    // below it.
+                    destination == name.bundle_path()
+                        || destination.starts_with(&format!("{}/", name.bundle_path()))
+                });
             assert!(
                 has_line,
                 "{name:?} has no destination in resources.manifest"

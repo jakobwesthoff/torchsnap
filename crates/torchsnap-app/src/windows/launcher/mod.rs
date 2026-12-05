@@ -2372,7 +2372,7 @@ mod tests {
 
     fn show_a_mascot_with_alt(alt: &str, cx: &mut VisualTestContext) {
         let path = mascot::image_path(
-            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
             "original",
             192,
         );

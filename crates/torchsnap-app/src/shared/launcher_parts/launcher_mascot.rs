@@ -79,7 +79,7 @@ mod tests {
         &mut gpui::VisualTestContext,
     ) {
         let path = mascot::image_path(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot"),
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot"),
             "original",
             96,
         );

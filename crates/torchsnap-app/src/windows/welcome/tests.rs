@@ -601,8 +601,7 @@ fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppConte
     let images = resources.path().join("mascot/images");
     std::fs::create_dir_all(&images).expect("mkdir");
     std::fs::create_dir_all(resources.path().join("mascot/derived")).expect("mkdir");
-    let export =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../public/images/mascot");
+    let export = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/mascot");
     for size in [96, 192, 384] {
         let file = format!("snappy-original-{size}.webp");
         std::fs::copy(export.join(&file), images.join(&file)).expect("the export has the file");

@@ -86,7 +86,7 @@ mod tests {
 
     const GROUPS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/derived/mascot-groups.json"
+        "/../../assets/mascot/mascot-groups.json"
     ));
     const OCCASIONS_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -94,7 +94,7 @@ mod tests {
     ));
     const TABLE_JSON: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../src/derived/timezone-coordinates.json"
+        "/../../assets/mascot/timezone-coordinates.json"
     ));
 
     fn at(
