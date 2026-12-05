@@ -419,6 +419,19 @@ fn a_window_screenshot_writes_a_png() {
         let bytes = std::fs::read(&path).expect("the screenshot exists");
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
         assert!(bytes.len() > 200, "{} bytes", bytes.len());
+        // The launcher's card is opaque, so a picture that shows it has
+        // painted pixels; an empty frame is fully transparent.
+        let picture = image::load_from_memory(&bytes)
+            .expect("the file decodes")
+            .to_rgba8();
+        assert!(
+            picture.width() > 100 && picture.height() > 20,
+            "{picture:?}"
+        );
+        assert!(
+            picture.pixels().any(|pixel| pixel.0[3] == 255),
+            "the screenshot has no opaque pixel"
+        );
     } else {
         assert_eq!(reply["error"]["code"], -1, "{reply}");
         assert!(
