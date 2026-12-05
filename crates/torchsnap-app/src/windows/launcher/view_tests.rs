@@ -4781,3 +4781,82 @@ fn a_link_waits_out_the_dwell_of_a_change_the_user_did_not_make(cx: &mut TestApp
         [(2, "/notes#link1".to_owned())]
     );
 }
+
+// =========================================================
+// Ctrl+D and Ctrl+U scroll a long detail from the field (C3)
+// =========================================================
+
+fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.detail_scroll.borrow().clone())
+            .map_or(0.0, |handle| {
+                torchsnap_ui::layout::detail_pane::scrolled(&handle)
+            })
+    })
+}
+
+fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view_footer(false)
+            .hints
+            .iter()
+            .any(|hint| hint.label == "Scroll" && hint.also.is_some())
+    })
+}
+
+#[gpui::test]
+fn ctrl_d_and_ctrl_u_scroll_an_overflowing_detail_from_the_field(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 60, cx);
+    assert!(field_focused(&launcher, cx));
+    let text = field_text(&launcher, cx);
+
+    press(cx, "ctrl-d");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    let down = detail_scrolled(&launcher, cx);
+    assert!(down > 0.0, "Ctrl+D scrolled the detail");
+
+    press(cx, "ctrl-u");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(
+        detail_scrolled(&launcher, cx) < down,
+        "Ctrl+U scrolled it back"
+    );
+    assert_eq!(
+        field_text(&launcher, cx),
+        text,
+        "Ctrl+U deleted in the field"
+    );
+}
+
+#[gpui::test]
+fn ctrl_u_deletes_in_the_field_when_the_detail_fits(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 1, cx);
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.set_query("=ab", window, cx)
+    });
+    cx.run_until_parked();
+
+    press(cx, "ctrl-u");
+
+    assert_eq!(
+        field_text(&launcher, cx),
+        "",
+        "the field deleted to its start"
+    );
+}
+
+#[gpui::test]
+fn the_footer_names_ctrl_d_and_ctrl_u_while_the_detail_overflows(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 60, cx);
+    assert!(has_scroll_hint(&launcher, cx));
+}
+
+#[gpui::test]
+fn the_footer_leaves_ctrl_d_and_ctrl_u_out_while_the_detail_fits(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_split(false, 1, cx);
+    assert!(!has_scroll_hint(&launcher, cx));
+}

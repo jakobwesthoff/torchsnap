@@ -53,6 +53,17 @@ impl Step {
     }
 }
 
+/// Scrolls the shown detail half its height from the field: down for
+/// `true` (Ctrl+D), up for `false` (Ctrl+U).
+#[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
+#[action(namespace = launcher, no_json)]
+pub struct ScrollDetail(pub bool);
+
+/// The launcher's context key while the shown detail is taller than its
+/// pane; Ctrl+D and Ctrl+U scroll it then, and the field's Ctrl+U does not
+/// delete.
+pub(crate) const DETAIL_OVERFLOW: &str = "detail_overflow";
+
 /// Moves the selection by one step.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
@@ -94,10 +105,13 @@ pub fn bindings() -> Vec<KeyBinding> {
         .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), Some(&selection)))
         .into();
     let grid = format!("{LAUNCHER_CONTEXT} && {GRID_COLUMNS} && !{CONTENT_FOCUS}");
+    let detail = format!("{LAUNCHER_CONTEXT} && {DETAIL_OVERFLOW}");
     bindings.extend([
         KeyBinding::new("left", MoveSelection(Step::Left), Some(&grid)),
         KeyBinding::new("right", MoveSelection(Step::Right), Some(&grid)),
         KeyBinding::new("escape", Cancel, ctx),
+        KeyBinding::new("ctrl-d", ScrollDetail(true), Some(&detail)),
+        KeyBinding::new("ctrl-u", ScrollDetail(false), Some(&detail)),
     ]);
     // Tab and Shift+Tab walk the card's controls; its focus trap keeps
     // them inside.
@@ -121,6 +135,7 @@ impl Launcher {
         element
             .on_action(cx.listener(Self::move_selection_action))
             .on_action(cx.listener(Self::cancel))
+            .on_action(cx.listener(Self::scroll_detail_action))
             .on_action(cx.listener(Self::run_slot_action))
     }
 
@@ -172,6 +187,18 @@ impl Launcher {
 
     fn cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         self.escape(window, cx);
+    }
+
+    fn scroll_detail_action(
+        &mut self,
+        action: &ScrollDetail,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(open) = &self.view {
+            open.scroll_detail(action.0);
+            cx.notify();
+        }
     }
 
     fn run_slot_action(&mut self, action: &RunSlot, window: &mut Window, cx: &mut Context<Self>) {

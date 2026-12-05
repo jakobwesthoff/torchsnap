@@ -27,6 +27,9 @@ const LINE_GAP: f32 = 4.0;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HintItem {
     pub combo: Combo,
+    /// A second key that runs the action's counterpart, drawn after the
+    /// first: "⌃D ⌃U Scroll".
+    pub also: Option<Combo>,
     pub label: SharedString,
 }
 
@@ -34,17 +37,25 @@ impl HintItem {
     pub fn new(combo: Combo, label: impl Into<SharedString>) -> Self {
         Self {
             combo,
+            also: None,
             label: label.into(),
         }
+    }
+
+    #[must_use]
+    pub fn also(mut self, combo: Combo) -> Self {
+        self.also = Some(combo);
+        self
     }
 
     /// The keys and the label are drawn text no reader sees, so the group
     /// spells out both: "Return, Open".
     fn accessible(&self) -> Accessible {
-        Accessible::labelled(
-            Role::Group,
-            format!("{}, {}", self.combo.spoken(), self.label),
-        )
+        let keys = match &self.also {
+            Some(also) => format!("{}, {}", self.combo.spoken(), also.spoken()),
+            None => self.combo.spoken(),
+        };
+        Accessible::labelled(Role::Group, format!("{keys}, {}", self.label))
     }
 }
 
@@ -195,6 +206,10 @@ fn hint(id: SharedString, item: HintItem, palette: &Palette) -> impl IntoElement
             div()
                 .flex_none()
                 .child(ShortcutKeys::new(item.combo.caps())),
+        )
+        .children(
+            item.also
+                .map(|also| div().flex_none().child(ShortcutKeys::new(also.caps()))),
         )
         // A label wider than the whole bar is the one case that is cut.
         .child(div().min_w_0().truncate().child(item.label))

@@ -54,14 +54,29 @@ pub fn text_field_bindings() -> Vec<KeyBinding> {
         text_field::CONTEXT,
         slots::slot_context_key(ActionSlot::Delete)
     );
+    // While a launcher view's detail overflows, Ctrl+U scrolls it.
+    let without_detail_scroll = format!(
+        "{} && !{}",
+        text_field::CONTEXT,
+        crate::windows::launcher::DETAIL_OVERFLOW
+    );
     text_field::bindings()
         .into_iter()
-        .filter(|binding| binding.keystrokes()[0].inner().unparse() != "cmd-backspace")
-        .chain([KeyBinding::new(
-            "cmd-backspace",
-            text_field::DeleteToStart,
-            Some(&without_delete_slot),
-        )])
+        .map(
+            |binding| match binding.keystrokes()[0].inner().unparse().as_str() {
+                "cmd-backspace" => KeyBinding::new(
+                    "cmd-backspace",
+                    text_field::DeleteToStart,
+                    Some(&without_delete_slot),
+                ),
+                "ctrl-u" => KeyBinding::new(
+                    "ctrl-u",
+                    text_field::DeleteToStart,
+                    Some(&without_detail_scroll),
+                ),
+                _ => binding,
+            },
+        )
         .collect()
 }
 
@@ -168,11 +183,11 @@ mod tests {
         let table: Vec<(String, String)> = all_bindings().iter().map(key_of).collect();
         for binding in text_field::bindings() {
             let (keystroke, context) = key_of(&binding);
-            // Cmd+Backspace is the one key bound under another context.
-            let expected = if keystroke == "cmd-backspace" {
-                (keystroke, "TextField && !slot_delete".to_owned())
-            } else {
-                (keystroke, context)
+            // Cmd+Backspace and Ctrl+U are bound under another context.
+            let expected = match keystroke.as_str() {
+                "cmd-backspace" => (keystroke, "TextField && !slot_delete".to_owned()),
+                "ctrl-u" => (keystroke, "TextField && !detail_overflow".to_owned()),
+                _ => (keystroke, context),
             };
             let count = table.iter().filter(|key| **key == expected).count();
             assert_eq!(count, 1, "{expected:?} is bound {count} times");

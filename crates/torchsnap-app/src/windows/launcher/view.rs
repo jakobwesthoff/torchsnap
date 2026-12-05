@@ -241,6 +241,8 @@ pub(super) struct OpenedView {
     pub(super) missing_since: Option<Instant>,
     /// The scrollbar beside the view's room.
     pub(super) scrollbar: ViewScrollbar,
+    /// The scroll of the detail the surface shows, for Ctrl+D and Ctrl+U.
+    pub(super) detail_scroll: gadget_view::DetailScroll,
     /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
     stand_in_timer: Option<Task<()>>,
     /// How far the view is scrolled, in points.
@@ -391,6 +393,22 @@ impl OpenedView {
             _ => stops,
         };
         (stops, layout)
+    }
+
+    /// Whether the shown detail is taller than its pane.
+    pub(super) fn detail_overflows(&self) -> bool {
+        self.detail_scroll
+            .borrow()
+            .as_ref()
+            .is_some_and(torchsnap_ui::layout::detail_pane::overflows)
+    }
+
+    /// Scrolls the shown detail half its height, down for `down`.
+    pub(super) fn scroll_detail(&self, down: bool) {
+        if let Some(handle) = self.detail_scroll.borrow().as_ref() {
+            let step = torchsnap_ui::layout::detail_pane::half_page(handle);
+            torchsnap_ui::layout::detail_pane::scroll_by(handle, if down { step } else { -step });
+        }
     }
 
     /// Whether the shown list is a grid, which has a caption under the room.
@@ -632,6 +650,7 @@ impl OpenedView {
             return FooterState {
                 primary: Some(slots::Hint {
                     combo: slots::slot_key(ActionSlot::Primary),
+                    also: None,
                     label: confirm.label.clone(),
                 }),
                 hints: Vec::new(),
@@ -987,6 +1006,7 @@ impl Launcher {
             short_window: false,
             missing_since: None,
             scrollbar: ViewScrollbar::default(),
+            detail_scroll: gadget_view::DetailScroll::default(),
             stand_in_timer: None,
             scroll: 0.0,
             measure: SurfaceMeasure {

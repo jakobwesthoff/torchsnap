@@ -87,6 +87,7 @@ mod view_stack;
 mod view_stops;
 mod window;
 
+pub(crate) use actions::DETAIL_OVERFLOW;
 pub use actions::bindings;
 use actions::{CONTENT_FOCUS, GRID_COLUMNS, LAUNCHER_CONTEXT};
 pub use gadget_effects::apply as apply_gadget_effects;
@@ -1425,6 +1426,9 @@ impl Launcher {
             if open.confirm.is_some() {
                 return context;
             }
+            if open.detail_overflows() {
+                context.add(DETAIL_OVERFLOW);
+            }
             if open.columns() > 1 {
                 context.add(GRID_COLUMNS);
             }
@@ -1770,6 +1774,7 @@ impl Launcher {
             let click = cx.weak_entity();
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .session(open.session.id)
+                .detail_scroll(open.detail_scroll.clone())
                 .markdown(Arc::clone(&open.markdown))
                 .on_link({
                     let launcher = cx.weak_entity();
@@ -1867,19 +1872,7 @@ impl Launcher {
             ) => Some(LauncherFooter::warning(text.clone())),
             (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => {
-                let mut state = open.footer_state();
-                // Return belongs to a focused control of the card then.
-                if in_content {
-                    state.primary = None;
-                }
-                // Escape's hint says what the key does in this view.
-                state.hints.push(slots::Hint {
-                    combo: torchsnap_ui::keys::Combo::key("Escape"),
-                    label: self.escape_hint(in_content).to_owned(),
-                });
-                Some(LauncherFooter::hints(state))
-            }
+            (None, None) => Some(LauncherFooter::hints(self.view_footer(in_content))),
         };
         div()
             .flex()
@@ -1916,6 +1909,37 @@ impl Launcher {
             )
             .children(caption)
             .children(footer)
+    }
+
+    /// The hints of the open view's footer: the selected stop's slots,
+    /// Ctrl+D and Ctrl+U while the detail overflows, and Escape's.
+    pub(super) fn view_footer(&self, in_content: bool) -> slots::FooterState {
+        let Some(open) = &self.view else {
+            return slots::FooterState::default();
+        };
+        let mut state = open.footer_state();
+        // Return belongs to a focused control of the card then.
+        if in_content {
+            state.primary = None;
+        }
+        if open.detail_overflows() {
+            let ctrl = torchsnap_ui::keys::Modifiers {
+                control: true,
+                ..Default::default()
+            };
+            state.hints.push(slots::Hint {
+                combo: torchsnap_ui::keys::Combo::new(ctrl, "D"),
+                also: Some(torchsnap_ui::keys::Combo::new(ctrl, "U")),
+                label: "Scroll".to_owned(),
+            });
+        }
+        // Escape's hint says what the key does in this view.
+        state.hints.push(slots::Hint {
+            combo: torchsnap_ui::keys::Combo::key("Escape"),
+            also: None,
+            label: self.escape_hint(in_content).to_owned(),
+        });
+        state
     }
 
     /// An icon of the open view as the icon cache has it, at `points`.

@@ -58,7 +58,11 @@ impl LauncherFooter {
 }
 
 fn item(hint: Hint) -> HintItem {
-    HintItem::new(hint.combo, hint.label)
+    let item = HintItem::new(hint.combo, hint.label);
+    match hint.also {
+        Some(also) => item.also(also),
+        None => item,
+    }
 }
 
 impl RenderOnce for LauncherFooter {

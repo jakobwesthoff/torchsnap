@@ -80,6 +80,9 @@ pub fn action_label(action: &Action, entry_title: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hint {
     pub combo: Combo,
+    /// A second key drawn after `combo`, for a pair such as Ctrl+D and
+    /// Ctrl+U.
+    pub also: Option<Combo>,
     pub label: String,
 }
 
@@ -95,6 +98,7 @@ impl FooterState {
     pub fn for_entry(actions: &[Action], entry_title: &str) -> Self {
         let hint = |action: &Action| Hint {
             combo: slot_key(action.slot),
+            also: None,
             label: action_label(action, entry_title),
         };
         Self {

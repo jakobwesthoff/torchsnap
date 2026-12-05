@@ -115,7 +115,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                     self.state
                 ))),
                 cx,
-                |_, cx| cx.focus_handle(),
+                |_, cx| cx.focus_handle().tab_stop(true),
             )
             .read(cx)
             .clone();
@@ -141,6 +141,11 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             &focus,
             &scroll,
         );
+        if content.is_some()
+            && let Some(detail_scroll) = &self.detail_scroll
+        {
+            *detail_scroll.borrow_mut() = Some(scroll.clone());
+        }
         match content {
             Some(node) => {
                 let keyed =
