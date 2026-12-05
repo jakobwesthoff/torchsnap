@@ -15,6 +15,8 @@ Seen on 2026-11-20 on branch `rw-r3async` (step R3 of the gadget rebuild): `carg
 - Both passing and aborting runs print `memory allocation of 536870912 bytes failed` (three times) and once `memory allocation of 208000000 bytes failed`. The 512 MiB lines come from the `bounds-gadget` test fixture's guest, whose 512 MiB grow is refused on purpose (`crates/torchsnap-core/src/wasm/runtime/bounds_tests.rs`). The 208 MB line is not traced yet. These lines alone do not abort the binary.
 - Suspects, unverified: a host-side allocation failing under memory pressure while several memory-heavy tests run in parallel (Rust aborts the process on a failed host allocation), or a thread of the new lane or epoch ticker panicking during teardown.
 - Evidence logs (copied from the agent's scratchpad): `plans/evidence/rw-r3async-wasm-run-s1.log` and `plans/evidence/rw-r3async-wasm-run-s2-sigabrt.log` in the GPUI rewrite logbook.
+- It kept happening for the rest of R3 and was not fixed there: the first full `wasm::` run of the checks for `df8daf24`, `b3cd019d`, `c3218371` and `eae75da9` died this way and a rerun passed. Kept in the logbook as `plans/rw-r3async-check-<hash>-sigabrt-1.log` (`-sigabrt-first-run.log` for `df8daf24`). R3's log blames memory pressure from the bounds tests; that is still a guess.
+- A search of R3's sources (`crates/`, `gadgets/`) finds no constant that explains the 208 MB allocation.
 
 ## Impact
 
