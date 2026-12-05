@@ -135,3 +135,13 @@ fn out_of_range_grapheme_index_is_dropped() {
     let result = positions.into_utf16(text);
     assert_eq!(result.0, vec![0]);
 }
+
+#[test]
+fn utf16_offsets_become_char_indices() {
+    assert_eq!(utf16_to_char_indices("Safari", &[0, 2, 4]), [0, 2, 4]);
+    // The emoji takes two UTF-16 units but one char.
+    assert_eq!(utf16_to_char_indices("🙂ab", &[2, 3]), [1, 2]);
+    // Unsorted input, and an offset inside a surrogate pair is dropped.
+    assert_eq!(utf16_to_char_indices("a🙂b", &[3, 2, 0]), [0, 2]);
+    assert_eq!(utf16_to_char_indices("ab", &[7]), Vec::<usize>::new());
+}

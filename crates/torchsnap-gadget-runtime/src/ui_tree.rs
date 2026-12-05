@@ -110,6 +110,15 @@ fn gate_icon(
     slot
 }
 
+/// The highlights of a text in the unit the launcher marks by, a char
+/// index. The validator counts UTF-16 units, as a row's positions do.
+fn char_index_highlights(text: &str, utf16_offsets: Vec<u32>) -> Vec<u32> {
+    torchsnap_base::unicode::utf16_to_char_indices(text, &utf16_offsets)
+        .into_iter()
+        .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+        .collect()
+}
+
 pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
     let convert = |action: Option<torchsnap_gadget_ui::Action<String>>| {
         action.map(|action| Action {
@@ -262,7 +271,8 @@ pub(crate) fn convert_answer(
                 let inline = checked.value.into_parts();
                 let content = inline
                     .content
-                    .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings));
+                    .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings))
+                    .map_highlights(&mut char_index_highlights);
                 InlineAnswer::Offer(Box::new(InlineOffer {
                     owner: gadget_id.to_owned(),
                     key: inline.key,
@@ -343,7 +353,8 @@ pub(crate) fn convert_view(
             ui_records.extend(repair_record("view", &checked));
             let view = checked
                 .value
-                .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings));
+                .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings))
+                .map_highlights(&mut char_index_highlights);
             TreeReply::Valid(std::sync::Arc::new(view))
         }
         Err(refusal) => {

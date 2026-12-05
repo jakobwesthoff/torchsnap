@@ -24,6 +24,7 @@ use torchsnap_core::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
+use torchsnap_core::unicode::utf16_to_char_indices;
 use torchsnap_core::{image_pool, runtime};
 
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
@@ -31,7 +32,7 @@ use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent}
 use crate::ports::launcher::{
     Action, ActionSlot, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route,
     SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewInput, ViewMessage,
-    ViewSession, ViewSink, ViewTree, ViewWindow,
+    ViewSession, ViewSink, ViewWindow,
 };
 use crate::shared::gadget_icon;
 
@@ -438,12 +439,6 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     let offer = Arc::unwrap_or_clone(view.offer);
     // The validator counts highlight offsets in UTF-16 units; the
     // launcher highlights by char index, as it does for rows.
-    let content = offer.content.map_highlights(&mut |text, offsets| {
-        utf16_to_char_indices(text, &offsets)
-            .into_iter()
-            .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-            .collect()
-    });
     InlineView {
         owner: offer.owner,
         key: offer.key,
@@ -451,7 +446,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
         title: offer.title,
         score: offer.score,
         actions: convert_actions(&offer.actions),
-        content,
+        content: offer.content,
         refreshed: view.refreshed,
         markdown: Arc::new(offer.markdown),
         images: Arc::new(
@@ -538,16 +533,6 @@ fn forward_view_messages(
     });
 }
 
-/// A view's tree with its highlights as char indices, as a row's are.
-fn convert_tree(tree: &torchsnap_gadget_ui::model::ValidView<EntryIcon>) -> ViewTree {
-    tree.clone().map_highlights(&mut |text, offsets| {
-        utf16_to_char_indices(text, &offsets)
-            .into_iter()
-            .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-            .collect()
-    })
-}
-
 fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
     match message {
         core_views::ViewMessage::Update {
@@ -567,7 +552,7 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
         } => ViewMessage::Update {
             session: session.0,
             version,
-            tree: tree.map(|tree| Arc::new(convert_tree(&tree))),
+            tree,
             refused,
             failed,
             covered,
@@ -588,27 +573,6 @@ fn convert_view_message(message: core_views::ViewMessage) -> ViewMessage {
             reason,
         },
     }
-}
-
-/// The host reports matched characters as UTF-16 offsets (what the
-/// WebView's strings index by). The UI highlights by char index.
-fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
-    let mut offsets = utf16_offsets.to_vec();
-    offsets.sort_unstable();
-    let mut wanted = offsets.into_iter().peekable();
-    let mut indices = Vec::new();
-    let mut utf16 = 0u32;
-    for (index, ch) in text.chars().enumerate() {
-        while wanted.peek().is_some_and(|offset| *offset < utf16) {
-            wanted.next();
-        }
-        if wanted.peek() == Some(&utf16) {
-            indices.push(index);
-            wanted.next();
-        }
-        utf16 += ch.len_utf16() as u32;
-    }
-    indices
 }
 
 #[cfg(test)]

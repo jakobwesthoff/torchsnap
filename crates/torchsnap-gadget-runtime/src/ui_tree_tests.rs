@@ -222,6 +222,61 @@ fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
     assert_eq!(offer.actions.copy.expect("copy").command, "copy");
 }
 
+#[test]
+fn the_highlights_of_an_inline_text_leave_the_gate_as_char_indices() {
+    // The wire counts UTF-16 units; the emoji takes two of them but one char.
+    let content =
+        ui::vstack::<torchsnap_gadget_ui::Never>().child(ui::text("🙂ab").highlights(vec![2, 3]));
+    let tree = ui::inline("answer", "4", content)
+        .primary("Copy to Clipboard", "copy")
+        .encode_with(|command| Ok((*command).to_owned()))
+        .expect("encodes");
+
+    let converted = convert(answer(None, Some(tree)), true);
+
+    let Some(GadgetResponse::WithInline {
+        inline: InlineAnswer::Offer(offer),
+        ..
+    }) = converted.response
+    else {
+        panic!("expected an offer, got {:?}", converted.response);
+    };
+    let model::ValidKind::Stack { children, .. } = offer.content.kind() else {
+        panic!("the root stays a stack");
+    };
+    let model::ValidKind::Text { highlights, .. } = children[0].kind() else {
+        panic!("the child stays a text");
+    };
+    assert_eq!(highlights, &[1, 2]);
+}
+
+fn first_highlights(node: &model::ValidNode<EntryIcon>) -> Option<&[u32]> {
+    match node.kind() {
+        model::ValidKind::Text { highlights, .. } => Some(highlights),
+        model::ValidKind::Stack { children, .. } => children.iter().find_map(first_highlights),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_highlights_of_a_view_text_leave_the_gate_as_char_indices() {
+    let node: ui::Node<torchsnap_gadget_ui::Never> = ui::vstack::<torchsnap_gadget_ui::Never>()
+        .child(ui::text("🙂ab").highlights(vec![2, 3]))
+        .into();
+
+    let converted = convert_view(&node.encode(), "calc", None);
+
+    let torchsnap_host_api::views::TreeReply::Valid(view) = converted.tree else {
+        panic!("the view is valid: {:?}", converted.ui_records);
+    };
+    let highlights = view
+        .header()
+        .iter()
+        .find_map(first_highlights)
+        .expect("the view holds a text");
+    assert_eq!(highlights, &[1, 2]);
+}
+
 /// An inline of a package picture above a note with a link.
 fn picture_inline_tree() -> WireTree {
     let content = ui::vstack::<torchsnap_gadget_ui::Never>()

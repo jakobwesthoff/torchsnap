@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::ports::launcher::ViewTree;
 use torchsnap_core::commands::types::ViewRequest;
 
 #[test]
@@ -116,7 +117,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
 // ---- inline views ----
 
 use torchsnap_gadget_ui::Icon as GadgetIcon;
-use torchsnap_gadget_ui::model::{ValidKind, ValidNode};
+use torchsnap_gadget_ui::model::ValidNode;
 use torchsnap_gadget_ui::ui::{self as gadget_ui};
 
 /// `content` as the host's validator passes it, with its icons
@@ -134,10 +135,12 @@ fn valid(
         .map_icons(&mut |_| icons.next())
 }
 
-/// A valid stack with one text, its UTF-16 offsets `highlights`.
-fn stacked_text(content: &str, highlights: Vec<u32>) -> ValidNode<core_types::EntryIcon> {
-    let text = gadget_ui::text(content).highlights(highlights);
-    valid(gadget_ui::vstack().child(text), Vec::new())
+/// A valid stack with one text.
+fn stacked_text(content: &str) -> ValidNode<core_types::EntryIcon> {
+    valid(
+        gadget_ui::vstack().child(gadget_ui::text(content)),
+        Vec::new(),
+    )
 }
 
 fn core_inline(
@@ -166,7 +169,7 @@ fn core_inline(
 #[test]
 fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
     let Some(SearchMessage::Inline(Some(view))) =
-        convert_message(core_inline(7, stacked_text("2+2", vec![])))
+        convert_message(core_inline(7, stacked_text("2+2")))
     else {
         panic!("an inline stays an inline");
     };
@@ -190,7 +193,7 @@ fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
 fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
     let document = Arc::new(torchsnap_markdown::parse("See docs"));
     let picture: Arc<[u8]> = Arc::from(&[1u8, 2, 3][..]);
-    let mut message = core_inline(1, stacked_text("4", vec![]));
+    let mut message = core_inline(1, stacked_text("4"));
     if let core_types::SearchMessage::Inline(Some(view)) = &mut message {
         let offer = Arc::make_mut(&mut view.offer);
         offer
@@ -215,23 +218,6 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
 }
 
 #[test]
-fn the_highlights_of_an_inline_text_become_char_indices() {
-    let message = core_inline(1, stacked_text("🙂ab", vec![2, 3]));
-
-    let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
-        panic!("an inline stays an inline");
-    };
-
-    let ValidKind::Stack { children, .. } = view.content.kind() else {
-        panic!("the root stays a stack");
-    };
-    let ValidKind::Text { highlights, .. } = children[0].kind() else {
-        panic!("the child stays a text");
-    };
-    assert_eq!(highlights, &[1, 2]);
-}
-
-#[test]
 fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
     let message = core_types::SearchMessage::Note {
         gadget: "calculator".into(),
@@ -252,16 +238,6 @@ fn no_inline_reaches_the_launcher_as_none() {
         convert_message(core_types::SearchMessage::Inline(None)),
         Some(SearchMessage::Inline(None))
     );
-}
-
-#[test]
-fn utf16_offsets_become_char_indices() {
-    assert_eq!(utf16_to_char_indices("Safari", &[0, 2, 4]), [0, 2, 4]);
-    // The emoji takes two UTF-16 units but one char.
-    assert_eq!(utf16_to_char_indices("🙂ab", &[2, 3]), [1, 2]);
-    // Unsorted input, and an offset inside a surrogate pair is dropped.
-    assert_eq!(utf16_to_char_indices("a🙂b", &[3, 2, 0]), [0, 2]);
-    assert_eq!(utf16_to_char_indices("ab", &[7]), Vec::<usize>::new());
 }
 
 fn history() -> ViewAsk {
@@ -890,7 +866,7 @@ impl ErasedSearch for InlineGadget {
             actions: EntryActions::new()
                 .primary("Run", "pass".to_owned())
                 .secondary("Break", "fail".to_owned()),
-            content: stacked_text("42", vec![]),
+            content: stacked_text("42"),
             markdown: Default::default(),
             images: Default::default(),
         };
@@ -1210,7 +1186,7 @@ fn update(session: u64, tree: bool) -> core_views::ViewMessage {
 }
 
 #[test]
-fn an_update_reaches_the_launcher_with_its_tree_in_the_launchers_terms() {
+fn an_update_reaches_the_launcher_with_its_tree_and_its_fields() {
     let ViewMessage::Update {
         session,
         version,
@@ -1238,8 +1214,8 @@ fn an_update_reaches_the_launcher_with_its_tree_in_the_launchers_terms() {
     assert_eq!(item.icon(), Some(&EntryIcon::HeroIcon("star".into())));
     assert_eq!(
         item.title_highlights(),
-        [2],
-        "é is UTF-16 unit 3 and char 2"
+        [3],
+        "the tree arrives as core sent it"
     );
 }
 
