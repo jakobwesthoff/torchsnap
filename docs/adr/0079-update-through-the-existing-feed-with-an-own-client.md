@@ -56,9 +56,9 @@ Replacing the running `.app` and starting it again sit behind the
   update never does. `SignaturePolicy::AnyValid` accepts any valid
   signature, ad hoc included, and only builds with `test-update-trust`
   (ADR 0089) pass it.
-- `install(staged, bundle, policy)` and `relaunch(bundle)` take the path
-  that `locate()` returned, so the location rules and the swap act on
-  the same path.
+- `install(staged, bundle, version, policy)` and `relaunch(bundle)`
+  take the path that `locate()` returned, so the location rules and the
+  swap act on the same path.
 
 The app implements `BundleSwap` over the platform crate and hands it to
 the engine as `Arc<dyn BundleSwap>`.
@@ -108,17 +108,23 @@ the app's folder, a command runs as root after the administrator prompt.
 It never moves or deletes anything in the user's staging directory,
 which any process of the user can change while the prompt is open:
 
-- it copies the staged bundle with `ditto`, without ACLs, extended
-  attributes and resource forks, into a new directory next to the app
-  that root owns with mode `0700`;
-- it gives the copy the owner and group of the installed app and drops
-  group and world write and the setuid and setgid bits;
+- it removes work directories that killed runs left next to the app,
+  if root owns them with mode `0700` and they are no symlinks;
+- it requires the staged bundle to be a directory and no symlink, and
+  copies it with `ditto`, without ACLs, extended attributes and resource
+  forks, into a new directory next to the app that root owns with mode
+  `0700`;
+- it clears the copy's BSD file flags, gives it the owner and group of
+  the installed app and drops group and world write and the setuid and
+  setgid bits;
 - it verifies the copy with `codesign --verify --deep --strict`, against
   the running app's designated requirement unless the policy is
-  `AnyValid`;
+  `AnyValid`, and requires the copy's `CFBundleShortVersionString` to be
+  the signed version, which `install` receives from the engine;
 - it swaps the copy in, and removes the previous app and the work
   directory as a best effort that does not fail an install already in
-  place.
+  place. The moves of the fallback use `mv -h`, so a symlink at the
+  target is never followed.
 
 If the moves can neither finish nor be undone, the previous app goes to
 `<Name> (previous version).app` next to the app, or stays in the work
