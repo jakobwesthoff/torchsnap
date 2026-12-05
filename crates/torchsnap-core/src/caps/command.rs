@@ -1081,7 +1081,8 @@ async fn run_child_with_caps(
     let mut child = command
         .spawn()
         .map_err(|e| CommandCapError::spawn_failed_by(format!("spawn `{binary}`"), e))?;
-    #[cfg(unix)]
+    // Saved now: the id is gone once the child is reaped, and the group
+    // outlives it.
     let group = child.id();
 
     let stdout = child
@@ -1115,9 +1116,16 @@ async fn run_child_with_caps(
         let status = loop {
             tokio::select! {
                 status = child.wait() => break status,
-                Some(written) = async { stdin_task.as_mut()?.await.ok() }, if stdin_task.is_some() => {
+                Some(joined) = async {
+                    match stdin_task.as_mut() {
+                        Some(writing) => Some(writing.await),
+                        None => None,
+                    }
+                }, if stdin_task.is_some() => {
+                    // A finished handle must not be polled again, whatever
+                    // the task's outcome was.
                     stdin_task = None;
-                    if let Err(e) = written {
+                    if let Ok(Err(e)) = joined {
                         return Err(CommandCapError::spawn_failed_by("writing stdin", e));
                     }
                 }
@@ -1154,61 +1162,21 @@ async fn run_child_with_caps(
         }
     };
 
-    match finished {
+    let outcome = match finished {
         Ok(Ok((status, Some((stdout_join, stderr_join))))) => {
             abort_pipes(&stdin_task);
-            let stdout_join = stdout_join.unwrap_or_else(|e| {
-                Ok((Vec::new(), false, format!("stdout reader panicked: {e}")))
-            });
-            let stderr_join = stderr_join.unwrap_or_else(|e| {
-                Ok((Vec::new(), false, format!("stderr reader panicked: {e}")))
-            });
-
-            let (stdout_bytes, stdout_over, _) = stdout_join
-                .unwrap_or_else(|e| (Vec::new(), false, format!("stdout read error: {e}")));
-            let (stderr_bytes, stderr_over, _) = stderr_join
-                .unwrap_or_else(|e| (Vec::new(), false, format!("stderr read error: {e}")));
-
-            if stdout_over || stderr_over {
-                return Err(CommandCapError::OutputTooLarge(stdout_bytes, stderr_bytes));
-            }
-
-            #[cfg(unix)]
-            let signal = {
-                use std::os::unix::process::ExitStatusExt;
-                status.signal().map(signal_name)
-            };
-            #[cfg(not(unix))]
-            let signal = None;
-
-            Ok(CommandResult {
-                exit_code: status.code(),
-                signal,
-                timed_out: false,
-                stdout: stdout_bytes,
-                stderr: stderr_bytes,
-            })
+            finished_call(status, stdout_join, stderr_join)
         }
         Ok(Ok((_, None))) => {
             // The child exited but something it started still holds
-            // its pipes, so the output is not complete. The group is
-            // killed to end that holder.
+            // its pipes, so the output is not complete.
             abort_pipes(&stdin_task);
-            #[cfg(unix)]
-            if let Some(pid) = group {
-                // SAFETY: `kill` takes plain integers and has no
-                // memory effects; a group that is already gone
-                // answers with an error that is ignored.
-                unsafe {
-                    libc::kill(-(pid as i32), libc::SIGKILL);
-                }
-            }
             Err(CommandCapError::Timeout)
         }
         Ok(Err(e)) => {
             abort_pipes(&stdin_task);
             crate::best_effort::discard(
-                kill_child_with_grace(&mut child).await,
+                kill_child_with_grace(&mut child, group).await,
                 "the spawn error is the one reported; the kill is cleanup",
             );
             Err(e)
@@ -1216,12 +1184,54 @@ async fn run_child_with_caps(
         Err(_elapsed) => {
             abort_pipes(&stdin_task);
             crate::best_effort::discard(
-                kill_child_with_grace(&mut child).await,
+                kill_child_with_grace(&mut child, group).await,
                 "the timeout is the one reported; the kill is cleanup",
             );
             Err(CommandCapError::Timeout)
         }
+    };
+
+    // A command does not outlive its call: whatever it started in its
+    // group, a detached daemon included, ends with it.
+    signal_group(group, GroupSignal::Kill);
+    outcome
+}
+
+/// The result of a command that exited and let go of its pipes.
+fn finished_call(
+    status: std::process::ExitStatus,
+    stdout_join: Result<std::io::Result<(Vec<u8>, bool, String)>, tokio::task::JoinError>,
+    stderr_join: Result<std::io::Result<(Vec<u8>, bool, String)>, tokio::task::JoinError>,
+) -> Result<CommandResult, CommandCapError> {
+    let stdout_join = stdout_join
+        .unwrap_or_else(|e| Ok((Vec::new(), false, format!("stdout reader panicked: {e}"))));
+    let stderr_join = stderr_join
+        .unwrap_or_else(|e| Ok((Vec::new(), false, format!("stderr reader panicked: {e}"))));
+
+    let (stdout_bytes, stdout_over, _) =
+        stdout_join.unwrap_or_else(|e| (Vec::new(), false, format!("stdout read error: {e}")));
+    let (stderr_bytes, stderr_over, _) =
+        stderr_join.unwrap_or_else(|e| (Vec::new(), false, format!("stderr read error: {e}")));
+
+    if stdout_over || stderr_over {
+        return Err(CommandCapError::OutputTooLarge(stdout_bytes, stderr_bytes));
     }
+
+    #[cfg(unix)]
+    let signal = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map(signal_name)
+    };
+    #[cfg(not(unix))]
+    let signal = None;
+
+    Ok(CommandResult {
+        exit_code: status.code(),
+        signal,
+        timed_out: false,
+        stdout: stdout_bytes,
+        stderr: stderr_bytes,
+    })
 }
 
 /// How long the pipes of a child that has exited may stay open for
@@ -1249,40 +1259,56 @@ where
     Ok((buf, overflowed, String::new()))
 }
 
-async fn kill_child_with_grace(child: &mut tokio::process::Child) -> std::io::Result<()> {
+/// What to send to a command's process group.
+#[derive(Clone, Copy)]
+enum GroupSignal {
+    Terminate,
+    Kill,
+}
+
+/// Signal every process of the group `group`, the id of the child that led
+/// it. It works after the child was reaped, when the child no longer knows
+/// its id. A group that is gone answers with an error that is ignored.
+fn signal_group(group: Option<u32>, signal: GroupSignal) {
     #[cfg(unix)]
-    {
-        if let Some(pid) = child.id() {
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGTERM);
-            }
+    if let Some(group) = group {
+        let signal = match signal {
+            GroupSignal::Terminate => libc::SIGTERM,
+            GroupSignal::Kill => libc::SIGKILL,
+        };
+        // SAFETY: `kill` takes plain integers and has no memory effects.
+        unsafe {
+            libc::kill(-(group as i32), signal);
         }
     }
     #[cfg(not(unix))]
-    {
-        let _ = child.start_kill();
-    }
+    let _ = (group, signal);
+}
 
-    let grace = tokio::time::Duration::from_millis(250);
-    if tokio::time::timeout(grace, child.wait()).await.is_ok() {
-        return Ok(());
-    }
+/// How long the child gets to end after a terminate signal, and how long
+/// the wait after the kill signal may take.
+const KILL_GRACE: tokio::time::Duration = tokio::time::Duration::from_millis(250);
 
-    #[cfg(unix)]
-    {
-        if let Some(pid) = child.id() {
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
-        }
-    }
+/// End the child and its group: terminate, a grace for the child to go,
+/// then kill. The last wait is bounded as well, so a child that cannot be
+/// reaped does not hold the call.
+async fn kill_child_with_grace(
+    child: &mut tokio::process::Child,
+    group: Option<u32>,
+) -> std::io::Result<()> {
+    signal_group(group, GroupSignal::Terminate);
     #[cfg(not(unix))]
-    {
-        let _ = child.start_kill();
-    }
+    crate::best_effort::discard(child.start_kill(), "the child may be gone already");
 
     crate::best_effort::discard(
-        child.wait().await,
+        tokio::time::timeout(KILL_GRACE, child.wait()).await,
+        "a child that outlasts the grace is killed next",
+    );
+
+    signal_group(group, GroupSignal::Kill);
+    crate::best_effort::discard(child.start_kill(), "the child may be gone already");
+    crate::best_effort::discard(
+        tokio::time::timeout(KILL_GRACE, child.wait()).await,
         "the child is torn down, so its status no longer matters",
     );
     Ok(())
@@ -3166,5 +3192,79 @@ end if";
             matches!(result, Err(CommandCapError::SpawnFailed { .. })),
             "{result:?}"
         );
+    }
+
+    // ─── no process outlives the call ─────────────────────
+
+    /// Whether no process of the group `group` is left. A killed process
+    /// takes a moment to go, so the group gets a few seconds.
+    #[cfg(unix)]
+    fn group_ends_soon(group: i32) -> bool {
+        for _ in 0..300 {
+            // SAFETY: signal 0 only asks whether the group exists.
+            let alive = unsafe { libc::kill(-group, 0) } == 0;
+            if !alive {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// Runs `script` with `sh` and returns the group id the script wrote
+    /// to `$1`, with the call's result.
+    #[cfg(unix)]
+    async fn run_script_noting_its_group(
+        script: &str,
+        timeout_ms: u64,
+    ) -> (Result<CommandResult, CommandCapError>, i32) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let note = dir.path().join("group");
+        let note_arg = note.to_string_lossy().into_owned();
+        let result = run_raw(
+            "/bin/sh",
+            &[
+                "-c",
+                &format!("echo $$ > \"$1\"; {script}"),
+                "sh",
+                &note_arg,
+            ],
+            None,
+            timeout_ms,
+            1024,
+        )
+        .await;
+        let group = std::fs::read_to_string(&note)
+            .expect("the script noted its group")
+            .trim()
+            .parse()
+            .expect("a process id");
+        (result, group)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_timeout_after_the_child_was_reaped_still_ends_its_group() {
+        let (result, group) = run_script_noting_its_group("sleep 1000 & echo x", 300).await;
+
+        assert!(
+            matches!(result, Err(CommandCapError::Timeout)),
+            "{result:?}"
+        );
+        assert!(group_ends_soon(group), "the group {group} is still running");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_detached_process_does_not_outlive_a_normal_exit() {
+        let (result, group) = run_script_noting_its_group(
+            "(sleep 1000 </dev/null >/dev/null 2>&1 &); exit 0",
+            10_000,
+        )
+        .await;
+
+        let result = result.expect("the shell exits normally");
+        assert_eq!(result.exit_code, Some(0));
+        assert!(group_ends_soon(group), "the group {group} is still running");
     }
 }
