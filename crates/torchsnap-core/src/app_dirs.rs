@@ -35,6 +35,9 @@ pub struct AppDirs {
     pub app_data_dir: PathBuf,
     /// `<cache dir>/<identifier>`.
     pub app_cache_dir: PathBuf,
+    /// Where the log file lives: `~/Library/Logs/Torchsnap`, which
+    /// Console.app lists. Inside the profile for a throw-away profile.
+    pub log_dir: PathBuf,
 }
 
 impl AppDirs {
@@ -68,11 +71,13 @@ impl AppDirs {
                 data_dir: profile.join("data"),
                 app_data_dir: profile.join("data").join(identifier),
                 app_cache_dir: profile.join("cache").join(identifier),
+                log_dir: profile.join("logs"),
             });
         }
         let cache_dir = dirs::cache_dir().context("resolve the cache directory")?;
         let data_dir = dirs::data_dir().context("resolve the data directory")?;
         Ok(Self {
+            log_dir: home_dir.join("Library/Logs/Torchsnap"),
             home_dir,
             config_dir: dirs::config_dir().context("resolve the config directory")?,
             app_data_dir: data_dir.join(identifier),
@@ -123,6 +128,7 @@ mod tests {
             &dirs.data_dir,
             &dirs.app_data_dir,
             &dirs.app_cache_dir,
+            &dirs.log_dir,
         ] {
             assert!(
                 dir.starts_with(profile),
@@ -131,6 +137,13 @@ mod tests {
             );
         }
         assert_ne!(dirs.app_data_dir, dirs.app_cache_dir);
+    }
+
+    #[test]
+    fn the_log_directory_is_the_macos_one_without_an_override() {
+        let dirs = AppDirs::resolve_in("app.torchsnap", None).expect("a test machine has a home");
+
+        assert_eq!(dirs.log_dir, dirs.home_dir.join("Library/Logs/Torchsnap"));
     }
 
     #[test]
