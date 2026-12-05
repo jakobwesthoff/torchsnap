@@ -1071,6 +1071,76 @@ fn escape_on_a_search_prefix_list_clears_the_query_then_the_prefix_then_dismisse
 }
 
 #[gpui::test]
+fn a_refused_shortcut_view_after_a_search_prefix_leaves_escape_to_dismiss(cx: &mut TestAppContext) {
+    let port = Arc::new(ViewPort {
+        missing: vec!["entry".into()],
+        ..Arc::into_inner(stack_port()).expect("the only handle")
+    });
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, ":", cx);
+
+    open_from(&launcher, request("entry", ""), OpenOrigin::Shortcut, cx);
+
+    assert_eq!(field(&launcher, cx), "");
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[gpui::test]
+fn going_back_to_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, ":smile", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), ":smile");
+    escape(cx);
+    assert_eq!(field(&launcher, cx), ":");
+}
+
+#[gpui::test]
+fn a_view_that_ends_over_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, ":smile", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+
+    port.deliver(
+        1,
+        ViewMessage::Ended {
+            session: 1,
+            reason: ViewEnd::Crashed,
+        },
+    );
+    cx.run_until_parked();
+    assert_eq!(field(&launcher, cx), ":smile");
+    escape(cx);
+    assert_eq!(field(&launcher, cx), ":");
+}
+
+#[gpui::test]
+fn a_view_that_ends_over_a_prefix_view_shows_the_list_for_that_views_text(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=2", cx);
+    open_from(&launcher, request("entry", "h1"), OpenOrigin::View, cx);
+    port.searches();
+
+    port.deliver(
+        2,
+        ViewMessage::Ended {
+            session: 2,
+            reason: ViewEnd::Crashed,
+        },
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "=2");
+    assert_eq!(port.searches(), ["=2"]);
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
 fn escape_on_a_prefix_view_clears_the_text_after_the_prefix_then_the_prefix(
     cx: &mut TestAppContext,
 ) {

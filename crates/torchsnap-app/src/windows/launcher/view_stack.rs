@@ -30,11 +30,12 @@ pub(super) const MAX_STACK: usize = 4;
 /// What a Back returns to.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum StackLevel {
-    /// The result list an action opened a view from: its query and the
-    /// row that was selected, by source and id.
+    /// The result list an action opened a view from: its query, the row
+    /// that was selected, by source and id, and how the list came about.
     Results {
         query: String,
         row: Option<(String, String)>,
+        activation: Activation,
     },
     /// A view that opened another view.
     View {
@@ -102,8 +103,11 @@ impl Launcher {
     /// Writes `text` into the field without routing it or starting a
     /// search: the launcher takes it as its query first, so the field's
     /// change handler finds nothing new.
+    /// The list such text shows counts as plain; a caller that restores a
+    /// search prefix's list sets its activation after.
     pub(super) fn write_field(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.query = text.to_owned();
+        self.search_activation = Activation::Plain;
         self.input
             .update(cx, |input, cx| input.set_text(text, window, cx));
     }
@@ -121,6 +125,10 @@ impl Launcher {
         match &self.view {
             Some(open) => (open.query.clone(), open.activation.clone()),
             None => match &self.search_activation {
+                // A field without the prefix is no longer the prefix's list.
+                Activation::Prefix { prefix } if !self.query.starts_with(prefix.as_str()) => {
+                    (self.query.clone(), Activation::Plain)
+                }
                 Activation::Prefix { prefix } => (
                     self.query
                         .strip_prefix(prefix.as_str())
@@ -178,9 +186,13 @@ impl Launcher {
     pub(super) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_view(cx);
         match self.stack.pop() {
-            Some(StackLevel::Results { query, row }) => {
+            Some(StackLevel::Results {
+                query,
+                row,
+                activation,
+            }) => {
                 self.write_field(&query, window, cx);
-                self.search_activation = Activation::Plain;
+                self.search_activation = activation;
                 self.start_search(query, cx);
                 self.remembered_row = row;
             }
@@ -212,7 +224,6 @@ impl Launcher {
             // Nothing below: the plain launcher.
             None => {
                 self.write_field("", window, cx);
-                self.search_activation = Activation::Plain;
                 self.start_search(String::new(), cx);
             }
         }
@@ -235,9 +246,16 @@ impl Launcher {
             None => ended,
         };
         match (bottom, bottom_activation) {
-            (Some(StackLevel::Results { query, row }), _) => {
+            (
+                Some(StackLevel::Results {
+                    query,
+                    row,
+                    activation,
+                }),
+                _,
+            ) => {
                 self.write_field(&query, window, cx);
-                self.search_activation = Activation::Plain;
+                self.search_activation = activation;
                 self.start_search(query, cx);
                 self.remembered_row = row;
             }
@@ -246,12 +264,16 @@ impl Launcher {
                 self.search_activation = Activation::Plain;
                 self.start_search(String::new(), cx);
             }
-            // A typed prefix keeps the field's text and shows the plain list
-            // for it without routing it again: a view that failed may still
-            // route, and opening it again would loop without the user.
-            _ => {
-                let text = self.query.clone();
-                self.search_activation = Activation::Plain;
+            // A typed prefix keeps the text of the bottom level's field and
+            // shows the plain list for it without routing it again: a view
+            // that failed may still route, and opening it again would loop
+            // without the user.
+            (bottom, _) => {
+                let text = match bottom {
+                    Some(StackLevel::View { text, .. }) => text,
+                    _ => self.query.clone(),
+                };
+                self.write_field(&text, window, cx);
                 self.start_search(text, cx);
             }
         }
@@ -300,6 +322,7 @@ impl Launcher {
                 self.stack.clear();
                 self.stack.push(StackLevel::Results {
                     query: self.query.clone(),
+                    activation: self.search_activation.clone(),
                     row: self
                         .selected_entry()
                         .map(|entry| (entry.source.clone(), entry.id.clone())),

@@ -663,6 +663,7 @@ impl Launcher {
         // A dismiss closes a view and forgets every way back.
         self.close_view(cx);
         self.stack.clear();
+        self.search_activation = escape::Activation::Plain;
         self.remembered_row = None;
         self.input
             .update(cx, |input, cx| input.set_text("", window, cx));
