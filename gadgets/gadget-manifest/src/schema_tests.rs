@@ -387,28 +387,152 @@ fn find_tables<'a>(root: &'a toml::Value, path: &str) -> Option<Vec<&'a toml::Ta
     (!tables.is_empty()).then_some(tables)
 }
 
-/// A required key of `[gadget]` that is missing is refused. Each one on its
-/// own.
-#[test]
-fn a_required_gadget_key_is_required() {
-    let schema = schema();
-    let required: Vec<&str> = schema["tables"]["gadget"]["keys"]
-        .as_object()
-        .expect("keys")
-        .iter()
-        .filter(|(_, key)| key["required"] == true)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    assert!(required.len() >= 5, "{required:?}");
-    for name in required {
-        let source: String = all_keys()
-            .lines()
-            .filter(|line| !line.starts_with(&format!("{name} = ")))
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(
-            Manifest::parse(&source).is_err(),
-            "the manifest without `{name}` still parses"
-        );
+/// `all-keys.toml` as a JSON tree, for the tests that delete one key.
+fn all_keys_json() -> Value {
+    let table: toml::Value = toml::from_str(&all_keys()).expect("the file is TOML");
+    serde_json::to_value(table).expect("TOML is JSON")
+}
+
+/// The JSON pointers of the tables at the schema path `path`: `gadget`,
+/// `schedules.<id>`, `permissions.command[]` and the tables of the
+/// settings page items, `settings-items.<type>` and what is inside them.
+fn pointers(root: &Value, path: &str) -> Vec<String> {
+    let mut segments: Vec<&str> = if path.is_empty() {
+        Vec::new()
+    } else {
+        path.split('.').collect()
+    };
+    let mut found = vec![String::new()];
+    if segments.first() == Some(&"settings-items") {
+        // The items of one `type`, wherever the sections put them.
+        segments.remove(0);
+        // A condition hangs off any kind of item.
+        let kind = if segments[0] == "condition" {
+            None
+        } else {
+            Some(segments.remove(0))
+        };
+        found.clear();
+        let sections = root["settings-page"]["section"]
+            .as_array()
+            .expect("sections");
+        for (section, entry) in sections.iter().enumerate() {
+            for (item, value) in entry["item"].as_array().expect("items").iter().enumerate() {
+                if kind.is_none_or(|kind| value["type"] == kind) {
+                    found.push(format!("/settings-page/section/{section}/item/{item}"));
+                }
+            }
+        }
     }
+    for segment in segments {
+        // The table of a condition is the item's `enabled-when`.
+        let segment = if segment == "condition" {
+            "enabled-when"
+        } else {
+            segment
+        };
+        let (name, many) = match segment.strip_suffix("[]") {
+            Some(name) => (name, true),
+            None => (segment, false),
+        };
+        let mut next = Vec::new();
+        for pointer in &found {
+            let at = if name == "<id>" {
+                let table = root.pointer(pointer).and_then(Value::as_object);
+                next.extend(
+                    table
+                        .into_iter()
+                        .flat_map(|table| table.keys())
+                        .map(|key| format!("{pointer}/{key}")),
+                );
+                continue;
+            } else {
+                format!("{pointer}/{name}")
+            };
+            match (many, root.pointer(&at)) {
+                (true, Some(Value::Array(items))) => {
+                    next.extend((0..items.len()).map(|index| format!("{at}/{index}")));
+                }
+                (false, Some(_)) => next.push(at),
+                _ => {}
+            }
+        }
+        found = next;
+    }
+    found
+}
+
+/// Keys whose removal fails for a reason beside the key: a section needs
+/// an item, and a condition needs one of its two tests.
+const NEEDED_BY_ANOTHER_RULE: [(&str, &str); 3] = [
+    ("settings-page.section[]", "item"),
+    ("settings-items.condition", "is"),
+    ("settings-items.condition", "is-not"),
+];
+
+/// Each key the schema lists, deleted from its table in `all-keys.toml` on
+/// its own: the manifest is refused when the schema calls the key required
+/// and parses when it does not. A table-valued key that is optional is left
+/// alone, since other tables refer to it.
+#[test]
+fn a_required_key_is_required_and_an_optional_one_is_not() {
+    let schema = schema();
+    let root = all_keys_json();
+    let mut tables: Vec<(String, &Value)> = Vec::new();
+    for (path, table) in schema["tables"].as_object().expect("tables") {
+        tables.push((path.clone(), &table["keys"]));
+    }
+    for (kind, keys) in schema["settings-items"]["keys"]
+        .as_object()
+        .expect("item keys")
+    {
+        tables.push((format!("settings-items.{kind}"), keys));
+    }
+    for (path, keys) in schema["settings-items"]["tables"]
+        .as_object()
+        .expect("item tables")
+    {
+        tables.push((path.clone(), keys));
+    }
+
+    let mut wrong = Vec::new();
+    let mut checked = 0;
+    for (path, keys) in tables {
+        for (key, info) in keys.as_object().expect("keys") {
+            let required = info["required"] == true;
+            let is_table = ["table", "map", "array of table"]
+                .contains(&info["type"].as_str().unwrap_or_default());
+            if (is_table && !required)
+                || NEEDED_BY_ANOTHER_RULE.contains(&(path.as_str(), key.as_str()))
+            {
+                continue;
+            }
+            let at = pointers(&root, &path);
+            assert!(!at.is_empty(), "all-keys.toml has no table at `{path}`");
+            for pointer in at {
+                let mut changed = root.clone();
+                let removed = changed
+                    .pointer_mut(&pointer)
+                    .and_then(Value::as_object_mut)
+                    .and_then(|table| table.remove(key));
+                assert!(
+                    removed.is_some(),
+                    "`{path}` at {pointer} has no key `{key}`"
+                );
+                let toml_value = toml::Value::try_from(&changed).expect("JSON is TOML");
+                let source = toml::to_string(&toml_value).expect("TOML text");
+                let parsed = Manifest::parse(&source).is_ok();
+                checked += 1;
+                if parsed == required {
+                    wrong.push(format!(
+                        "`{path}` key `{key}` is {} in the schema, and the manifest without it {}",
+                        if required { "required" } else { "optional" },
+                        if parsed { "parses" } else { "is refused" },
+                    ));
+                }
+            }
+        }
+    }
+    assert!(checked > 60, "only {checked} keys were tried");
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -389,6 +389,24 @@ impl FrecencyStore {
         })
     }
 
+    /// Deletes every usage event of `gadget_id` from the frecency database
+    /// under `app_data_dir`, if there is one. It runs when an uninstall
+    /// finishes, before the store opens, so a gadget installed later under
+    /// the same id starts without the old usage.
+    pub fn forget_gadget(app_data_dir: &Path, gadget_id: &str) -> Result<()> {
+        let db_path = app_data_dir.join("frecency.sqlite3");
+        if !db_path.exists() {
+            return Ok(());
+        }
+        let db = SqlStorage::open(db_path, schema::MIGRATIONS).context("open frecency database")?;
+        db.execute(
+            "DELETE FROM frecency_events WHERE gadget_id = ?",
+            &[SqlValue::from(gadget_id)],
+        )
+        .context("delete the frecency events of the gadget")?;
+        Ok(())
+    }
+
     /// Delete all frecency data.
     pub fn clear_all(&self) -> Result<()> {
         self.db
@@ -497,6 +515,32 @@ mod tests {
 
     fn test_store() -> (FrecencyStore, tempfile::TempDir) {
         FrecencyStore::for_tests()
+    }
+
+    #[test]
+    fn forgetting_a_gadget_deletes_its_events_and_only_those() {
+        let (store, dir) = test_store();
+        store.record("weather", "item-1");
+        store.record("calc", "item-2");
+        drop(store);
+
+        FrecencyStore::forget_gadget(dir.path(), "weather").expect("forgets");
+
+        let reopened = SqlStorage::open(dir.path().join("frecency.sqlite3"), schema::MIGRATIONS)
+            .expect("reopens");
+        let gadgets = reopened
+            .query_map("SELECT gadget_id FROM frecency_events", &[], |row| {
+                row.get::<String>(0)
+            })
+            .expect("reads");
+        assert_eq!(gadgets, ["calc"]);
+    }
+
+    #[test]
+    fn forgetting_a_gadget_without_a_database_does_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        FrecencyStore::forget_gadget(dir.path(), "weather").expect("nothing to forget");
+        assert!(!dir.path().join("frecency.sqlite3").exists());
     }
 
     #[test]

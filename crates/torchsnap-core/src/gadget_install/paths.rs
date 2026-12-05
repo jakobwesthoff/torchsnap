@@ -17,6 +17,8 @@ pub const BACKUP_SUFFIX: &str = ".torchsnap.prev";
 
 #[derive(Debug, Clone)]
 pub struct InstallPaths {
+    /// The app data directory every other path sits in.
+    pub app_data_dir: PathBuf,
     /// `<app_data_dir>/gadgets/`, the user gadget root that startup
     /// discovery scans.
     pub gadgets_dir: PathBuf,
@@ -30,6 +32,7 @@ pub struct InstallPaths {
 impl InstallPaths {
     pub fn new(app_data_dir: &Path) -> Self {
         Self {
+            app_data_dir: app_data_dir.to_path_buf(),
             gadgets_dir: app_data_dir.join("gadgets"),
             gadget_home_dir: app_data_dir.join("gadget-home"),
             reopen_settings_marker: app_data_dir.join(".reopen-gadget-settings"),

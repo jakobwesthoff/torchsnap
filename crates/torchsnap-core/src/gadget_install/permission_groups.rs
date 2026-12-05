@@ -372,7 +372,7 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             plain(item, database_text(*max_bytes)),
             None,
         ),
-        Permission::IconCache => (GroupId::OwnData, plain(item, "the app icon cache"), None),
+        Permission::AppIcons => (GroupId::OwnData, plain(item, "the app icon cache"), None),
         Permission::PathResolver => (
             GroupId::OwnData,
             plain(item, "standard folder locations"),
@@ -691,7 +691,7 @@ mod tests {
                     scheme: "mailto".to_string(),
                 }),
                 notice(Permission::Clipboard),
-                info(Permission::IconCache),
+                info(Permission::AppIcons),
             ],
             &[],
             Platform::MacOs,
@@ -778,7 +778,7 @@ mod tests {
         let groups = group_permissions(
             &[
                 notice(Permission::WebsiteMetadata),
-                info(Permission::IconCache),
+                info(Permission::AppIcons),
                 info(Permission::PathResolver),
                 info(Permission::SqlStorage {
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,

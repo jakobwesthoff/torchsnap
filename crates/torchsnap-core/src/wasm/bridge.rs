@@ -2308,7 +2308,6 @@ mod tests {
         (bridge, collector)
     }
 
-    /// The messages of the records of `collector` at warn level.
     /// The versioned name of an interface of the gadget package, as the
     /// host's exports and error texts spell it.
     fn wit_name(interface: &str) -> String {
@@ -2318,6 +2317,7 @@ mod tests {
         )
     }
 
+    /// The messages of the records of `collector` at warn level.
     fn warnings(collector: &crate::console::Collector) -> Vec<String> {
         collector
             .records()

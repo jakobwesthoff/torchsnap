@@ -14,6 +14,7 @@ use anyhow::Context;
 
 use super::paths::{BACKUP_SUFFIX, InstallPaths, UNINSTALL_MARKER_SUFFIX};
 use super::store::strip_gadget_settings;
+use crate::frecency::FrecencyStore;
 use crate::settings::store::SettingsStore;
 use crate::wasm::manifest::validate_gadget_id;
 
@@ -190,8 +191,8 @@ pub fn remove_stale_backups(paths: &InstallPaths) -> anyhow::Result<()> {
 }
 
 /// Finish every uninstall from the previous session: delete the
-/// gadget's state tree and settings, then its marker. Returns the ids
-/// that were cleaned up.
+/// gadget's state tree, settings and usage history, then its marker.
+/// Returns the ids that were cleaned up.
 ///
 /// Runs in `setup` before settings are initialized and before gadgets
 /// load, so nothing is running for these ids yet. A marker is removed
@@ -232,6 +233,10 @@ pub fn process_uninstall_markers(
                 .with_context(|| format!("remove the gadget-home directory of `{gadget_id}`"))?;
         }
         strip_gadget_settings(settings, gadget_id)?;
+        // A gadget of the same id installed later reads its own usage
+        // history, so the old one goes with the gadget.
+        FrecencyStore::forget_gadget(&paths.app_data_dir, gadget_id)
+            .with_context(|| format!("delete the usage history of `{gadget_id}`"))?;
         std::fs::remove_file(paths.uninstall_marker(gadget_id))
             .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
     }
@@ -374,6 +379,31 @@ mod tests {
         assert!(!paths.home("weather").exists());
         assert!(!paths.uninstall_marker("weather").exists());
         assert_eq!(settings.keys(), vec!["appearance.theme"]);
+    }
+
+    /// A gadget installed later under the same id must not read the usage
+    /// history of the one that went.
+    #[test]
+    fn startup_processing_deletes_the_usage_history_of_the_gadget() {
+        use crate::frecency::FrecencyStore;
+        use crate::settings::notifier::SettingsNotifier;
+
+        let (root, paths) = temp_paths();
+        std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+        let settings = MemorySettings::with_keys(&[]);
+        let frecency = FrecencyStore::open(root.path(), &SettingsNotifier::new(), &settings)
+            .expect("opens the store");
+        frecency.record("weather", "item-1");
+        frecency.record("calc", "item-2");
+        drop(frecency);
+        std::fs::write(paths.uninstall_marker("weather"), b"").expect("write marker");
+
+        process_uninstall_markers(&paths, &settings).expect("processing should succeed");
+
+        let reopened = FrecencyStore::open(root.path(), &SettingsNotifier::new(), &settings)
+            .expect("reopens the store");
+        assert_eq!(reopened.score("weather", "item-1"), 0);
+        assert!(reopened.score("calc", "item-2") > 0);
     }
 
     /// Uninstall followed by reinstall before restart: the new archive

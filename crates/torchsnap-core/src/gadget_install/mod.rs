@@ -48,8 +48,8 @@
 //!    as the backup for undo, remove any archive installed since
 //!    and the directory form, and leave an uninstall marker
 //!    (`archive_ops::remove_user_gadget`).
-//!    The gadget keeps running until restart, so its state tree
-//!    and settings are deleted by the next startup
+//!    The gadget keeps running until restart, so its state tree,
+//!    settings and usage history are deleted by the next startup
 //!    (`process_uninstall_markers`), before any gadget loads.
 //! 3. Record the uninstall in `PendingChanges`.
 //!

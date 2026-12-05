@@ -65,7 +65,7 @@ pub enum Permission {
     SqlStorage {
         max_bytes: u64,
     },
-    IconCache,
+    AppIcons,
     PathResolver,
     InlineView,
 }
@@ -223,7 +223,7 @@ fn declared_permissions(
                     .unwrap_or(torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES),
             },
         ),
-        (flag(|d| d.app_icons), Permission::IconCache),
+        (flag(|d| d.app_icons), Permission::AppIcons),
         (flag(|d| d.path_resolver), Permission::PathResolver),
         (flag(|d| d.inline_view), Permission::InlineView),
     ];
@@ -347,7 +347,7 @@ pub fn severity(permission: &Permission) -> Severity {
         // It draws above the results without the user naming the gadget.
         | Permission::InlineView => Severity::Notice,
         Permission::SqlStorage { .. }
-        | Permission::IconCache
+        | Permission::AppIcons
         | Permission::PathResolver => Severity::Info,
     }
 }
@@ -802,7 +802,7 @@ mod tests {
                 &Permission::SqlStorage {
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES
                 },
-                &Permission::IconCache,
+                &Permission::AppIcons,
                 &Permission::PathResolver,
                 &Permission::InlineView,
             ]
@@ -1004,7 +1004,7 @@ mod tests {
                 },
                 Severity::Info,
             ),
-            (Permission::IconCache, Severity::Info),
+            (Permission::AppIcons, Severity::Info),
             (Permission::PathResolver, Severity::Info),
             (Permission::InlineView, Severity::Notice),
         ];
@@ -1552,7 +1552,7 @@ mod tests {
                         "change": "added"
                     },
                     {
-                        "permission": { "kind": "iconCache" },
+                        "permission": { "kind": "appIcons" },
                         "severity": "info",
                         "change": "added"
                     }

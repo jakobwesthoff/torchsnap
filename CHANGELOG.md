@@ -518,6 +518,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   by itself, and the `icon-cache` permission is now `app-icons`.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
+- Uninstalling a gadget also deletes the usage history Torchsnap kept
+  for it, so a gadget installed later under the same id starts without
+  it.
 
 - The detail pane of a view with a split gives its content all the height
   the facts do not need and keeps the facts at the bottom, at their own

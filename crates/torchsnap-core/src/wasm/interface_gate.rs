@@ -843,9 +843,10 @@ mod tests {
             .collect()
     }
 
-    /// The version part every import of the host's own track holds.
+    /// The version part every import of the host's own track holds: the
+    /// imports are of the host package, so its row says which.
     fn hosts_track() -> String {
-        format!("@{}.", api::GADGET_PACKAGE_API.track())
+        format!("@{}.", api::HOST_PACKAGE_API.track())
     }
 
     /// A fixture built before the last WIT change would load as a
