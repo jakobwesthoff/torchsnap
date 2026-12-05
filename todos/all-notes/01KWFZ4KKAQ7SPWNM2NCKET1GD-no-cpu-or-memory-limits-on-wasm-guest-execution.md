@@ -27,3 +27,7 @@ Enable `epoch_interruption`. Set a per-call epoch deadline around every guest in
 ## Update 2026-11-17
 
 The gadget UI research (rewrite logbook `plans/gadget-ui-research.md`, section 10 item 3) confirms that guests still run with no epoch interruption, fuel or memory limit at gpui-rewrite, and notes that the Winch compiler of wasmtime 49, which the host uses, supports epoch interruption, so a CPU limit does not need a compiler switch. Whether to add epoch interruption and a memory limit now or with the gadget UI work is one of the research document's open questions (section 12).
+
+## Update 2026-11-19
+
+The gadget UI design round 2 (rewrite logbook `plans/gadget-ui2/trust-draft.md`) adds a third bound: hostcall fuel, which caps how much data one lift of a guest value may copy into the host. wasmtime 49 defaults it to 128 MiB per call (`DEFAULT_HOSTCALL_FUEL` in `wasmtime-49.0.5/src/runtime/component/store.rs:27`), and the repository never sets it. A guest's linear memory does not bound a lift, because many entries can point at one string. The round names an epoch deadline, a memory limit, a set hostcall fuel and no blocking imports during UI calls as preconditions before third-party gadgets get their own UI.
