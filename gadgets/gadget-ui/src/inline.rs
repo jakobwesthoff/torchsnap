@@ -142,22 +142,24 @@ pub mod content {
     /// that names what was asked, such as a calculator's "Cannot divide by
     /// zero" over `1/0`. The message is a sentence in body text, which
     /// wraps at the frame's width; an icon in the danger tone marks it,
-    /// since red text would be hard to read in the dark theme.
+    /// since red text would be hard to read in the dark theme. The caption
+    /// starts under the message, so the two read as one block beside the
+    /// icon.
     pub fn error(message: impl Into<String>, caption: impl Into<String>) -> Content {
-        vstack()
-            .gap(Gap::Small)
+        hstack()
+            .gap(Gap::Medium)
+            .align(Align::Start)
             .child(
-                hstack()
-                    .gap(Gap::Medium)
-                    .align(Align::Center)
-                    .child(
-                        icon(Icon::HeroIcon("exclamation-circle".into()))
-                            .small()
-                            .danger(),
-                    )
-                    .child(text(message)),
+                icon(Icon::HeroIcon("exclamation-circle".into()))
+                    .small()
+                    .danger(),
             )
-            .child(text(caption).caption().muted())
+            .child(
+                vstack()
+                    .gap(Gap::Small)
+                    .child(text(message))
+                    .child(text(caption).caption().muted()),
+            )
             .into()
     }
 }

@@ -272,21 +272,17 @@ fn value_content_is_a_medium_gap_stack_of_display_and_caption() {
 }
 
 #[test]
-fn error_content_reads_as_a_sentence_behind_a_danger_icon_over_its_caption() {
+fn error_content_reads_as_a_sentence_behind_a_danger_icon_with_its_caption_below_the_text() {
     let node = ui::content::error("Cannot divide by zero", "1/0");
-    let Kind::Stack(stack) = kind_of(&node) else {
+    let Kind::Stack(row) = kind_of(&node) else {
         panic!("expected a stack");
     };
-    assert_eq!(stack.axis, Axis::Vertical);
-    let [line, caption] = stack.children.as_slice() else {
-        panic!("expected the message line and the caption");
-    };
-    let Kind::Stack(line) = kind_of(line) else {
-        panic!("expected the message line as a stack");
-    };
-    assert_eq!(line.axis, Axis::Horizontal);
-    let [icon, message] = line.children.as_slice() else {
-        panic!("expected an icon and the message");
+    assert_eq!(row.axis, Axis::Horizontal);
+    // The icon stands at the message's first line, not between the
+    // message and the caption.
+    assert_eq!(row.align, Align::Start);
+    let [icon, text] = row.children.as_slice() else {
+        panic!("expected the icon and the text beside it");
     };
     let Kind::Icon(icon) = kind_of(icon) else {
         panic!("expected an icon");
@@ -294,6 +290,13 @@ fn error_content_reads_as_a_sentence_behind_a_danger_icon_over_its_caption() {
     assert_eq!(icon.icon, Icon::HeroIcon("exclamation-circle".into()));
     assert_eq!(icon.tone, Tone::Danger);
     assert_eq!(icon.size, IconSize::Small);
+    let Kind::Stack(text) = kind_of(text) else {
+        panic!("expected the message and the caption in one column");
+    };
+    assert_eq!(text.axis, Axis::Vertical);
+    let [message, caption] = text.children.as_slice() else {
+        panic!("expected the message and the caption");
+    };
     let Kind::Text(message) = kind_of(message) else {
         panic!("expected text");
     };
