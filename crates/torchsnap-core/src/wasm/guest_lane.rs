@@ -66,6 +66,34 @@ impl GuestTarget {
         }
     }
 
+    /// Nobody waits for a background call, so a failed one would vanish
+    /// without a record. A direct event has a caller who reads the error,
+    /// and a scheduled task has its own record.
+    fn warn_background_failure(&self, events: &[Queued], message: &str) {
+        let described: Vec<String> = events
+            .iter()
+            .filter_map(|queued| match &queued.event {
+                Event::Action(_) | Event::SettingsAction(_) | Event::Shortcut(_) => None,
+                Event::Scheduled(_) => None,
+                Event::Setting { key, .. } => Some(format!("setting \"{key}\"")),
+                Event::Completed(id) => Some(format!("request {id:?}")),
+                Event::Tick(key) => Some(format!("timer \"{key}\"")),
+            })
+            .collect();
+        if described.is_empty() {
+            return;
+        }
+        let name = self.instance.gadget_name();
+        let described = described.join(", ");
+        crate::record!(
+            self.console,
+            Warn,
+            "gadget.lane",
+            error = message;
+            "{name} could not take its event ({described}): {message}"
+        );
+    }
+
     /// Reports a failed call to the slot when it poisoned the store, and
     /// turns it into the text a waiting caller gets. A failure of the guest
     /// keeps its one line: the chain below it holds the backtrace, which
@@ -133,8 +161,12 @@ impl LaneTarget for GuestTarget {
                 ),
             }
         }
-        let Ok(update) = result else {
-            return;
+        let update = match result {
+            Ok(update) => update,
+            Err(message) => {
+                self.warn_background_failure(events, message);
+                return;
+            }
         };
         // An action, a shortcut or a settings action runs alone and its
         // effects go back to the caller that waits for it, who judges them

@@ -1745,6 +1745,44 @@ mod tests {
         );
     }
 
+    /// An enabled bridge over `fixture` and the collector that holds its
+    /// records.
+    fn collecting_bridge(
+        fixture: &str,
+        dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge =
+            WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, test_caps())
+                .expect("bridge construction");
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, collector)
+    }
+
+    #[test]
+    fn a_background_event_for_a_component_without_gadget_events_warns_by_gadget_and_event() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = collecting_bridge("lifecycle-only-gadget", tmp.path());
+
+        Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        let warned = warnings(&collector);
+        let name = &bridge.gadget_id;
+        assert!(
+            warned.iter().any(|message| message.contains(name.as_str())
+                && message.contains("setting")
+                && message.contains("theme")
+                && message.contains("gadget-events")),
+            "a warning names the gadget, the event and the missing export: {warned:?}"
+        );
+    }
+
     #[test]
     fn a_component_with_only_lifecycle_and_search_answers_searches_and_actions() {
         let tmp = tempfile::tempdir().expect("tempdir");
