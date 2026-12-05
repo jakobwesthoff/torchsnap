@@ -301,8 +301,11 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
     assert!(lines[0].contains(" stack="), "{}", lines[0]);
     let (_, stack) = lines[0].rsplit_once(" stack=").expect("a stack");
     let first = stack.split(" | ").next().expect("a frame");
+    // ThinLTO promotes the panicking closure to a symbol with a `.llvm.<hash>`
+    // suffix, which the object-file lookup misses without a dSYM, so the
+    // frame is identified by its symbol. With a dSYM it shows the file.
     assert!(
-        first.contains("tests/crash_hook.rs"),
+        first.contains("crash_hook::in_scope") || first.contains("tests/crash_hook.rs"),
         "the stack starts at the panicking code, not in the hook: {stack}"
     );
     assert!(

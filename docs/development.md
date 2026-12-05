@@ -574,6 +574,18 @@ references that no story produces any more. It skips the app crate's
 tests that plant a changed pixel, since an update would store the planted
 pixel as the reference.
 
+## Test executables and kache
+
+`.kache.toml` sets `cache.cache_executables = false`, so kache, the rustc
+wrapper, does not store linked test executables or run `dsymutil` on
+them. A test executable of a crate that just changed never gets a cache
+hit, so storing it is a pure write: after a one-file change,
+`cargo test --workspace --no-run` wrote 3.04 GB in 58 s with executables
+cached and 0.62 GB in 33 s without. Tests therefore cannot rely on a
+dSYM next to the executable. A frame of a test crate's own code can show
+its symbol without file and line, so a test that checks such a frame
+accepts the symbol form too (`tests/crash_hook.rs`).
+
 ## Gadget builds in the tests
 
 `torchsnap-core`'s interface gate
