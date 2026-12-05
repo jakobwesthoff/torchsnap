@@ -14,13 +14,14 @@ The set of valid `${...}` variable names is spelled out
 independently three times in `crates/torchsnap-core/src/paths.rs`:
 
 - `PlatformPaths::is_recognized`: `home | xdg-config |
-  xdg-data` (`paths.rs:117-119`), plus the matching `resolve`
-  arms (`paths.rs:121-128`);
+  xdg-data`, plus the matching `resolve` arms;
 - `GadgetPaths::is_recognized`: `gadget-data | gadget-archive`
-  plus platform delegation (`paths.rs:146-148`), plus `resolve`
-  (`paths.rs:150-156`);
+  plus platform delegation, plus `resolve`;
 - `ParseTimeResolver::is_recognized`: the full five-name union
-  repeated literally (`paths.rs:170-175`).
+  repeated literally.
+
+All three are `impl PathResolver for ...` blocks; still the same on
+R3's branch `rw-r3async` (2026-11-20).
 
 `ParseTimeResolver` is the parse-time gate for manifests
 (validators run before a `GadgetPaths` exists). Adding a new
@@ -29,7 +30,7 @@ makes every manifest using it fail validation at parse time,
 even though the runtime could resolve it. The reverse drift
 (a name in `ParseTimeResolver` only) admits manifests that then
 fail at provisioning. The unit tests hardcode the same
-five-name list a fourth time (`paths.rs:334`, `:452`), so they
+five-name list a fourth time (in the tests module of `paths.rs`), so they
 verify consistency only as long as someone also updates the
 test list.
 

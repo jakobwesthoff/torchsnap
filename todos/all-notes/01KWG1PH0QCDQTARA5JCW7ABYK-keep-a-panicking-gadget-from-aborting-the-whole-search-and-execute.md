@@ -6,15 +6,16 @@ component: gadget-host
 
 # Keep a panicking gadget from aborting the whole search and execute pipeline
 
-The search path of the host unwraps the `JoinHandle` result of gadget code on the blocking pool with an `expect` that panics. A panic in any single gadget's `search()` or `entries()` therefore aborts the host task that handles the request, which stops the search result stream and drops other gadgets' results. Read in the code, not reproduced. The execute path and the settings delivery are fixed since the rewrite; the three search sites remain.
+The search path of the host unwraps the `JoinHandle` result of gadget code on the blocking pool with an `expect` that panics. A panic in any single gadget's `search()` or `entries()` therefore aborts the host task that handles the request, which stops the search result stream and drops other gadgets' results. Read in the code, not reproduced. The execute path and the settings delivery are fixed since the rewrite; the three search sites remain, and step R3 of the gadget rebuild added a fourth.
 
 ## Problem
 
-Three places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`GadgetHost::search` in `crates/torchsnap-core/src/gadget_host.rs`):
+Four places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`crates/torchsnap-core/src/gadget_host.rs`, checked on R3's branch `rw-r3async`, 2026-11-20):
 
-- prefix search: `.expect("prefix search task not panicked")`
-- catalog search: `.expect("catalog search task not panicked")`
-- query fan-out: `result.expect("query search task not panicked")`
+- prefix search in `GadgetHost::search`: `.expect("prefix search task not panicked")`
+- catalog search in `GadgetHost::search`: `.expect("catalog search task not panicked")`
+- query fan-out in `GadgetHost::search`: `result.expect("query search task not panicked")`
+- R3's search refresh for one gadget, `GadgetHost::refresh_run`: `.expect("refresh search task not panicked")`
 
 A panic inside any single gadget's `search()` / `entries()` (a native gadget bug, or a WASM-bridge panic such as the poisoned-mutex cascade described in the related todo) therefore re-panics the *host* task handling the whole request:
 
@@ -25,7 +26,7 @@ The comment on the test `MockGadget` in `gadget_host.rs` shows the trait contrac
 
 ## Already fixed
 
-- Execute: `search_execute` is a plain synchronous call now, with no `JoinHandle` to unwrap.
+- Execute: `GadgetHost::execute` is a plain synchronous call now, with no `JoinHandle` to unwrap.
 - Settings delivery: `catch_unwind` guards each reaction in `crates/torchsnap-core/src/settings/dispatch.rs` and each gadget callback in `gadget_host.rs`. Tests `a_panic_in_setting_changed_leaves_the_slot_delivering` and `a_panic_keeps_the_rest_of_its_batch` cover it.
 
 ## Impact
@@ -34,7 +35,7 @@ One faulty gadget degrades the entire launcher search for every keystroke that r
 
 ## Suggested fix
 
-Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `gadget_host.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered.
+Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `crates/torchsnap-core/src/gadget_status.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered. A second test for `refresh_run`: a panicking gadget's refresh leaves the shown results and the host task alive.
 
 ## Relations
 

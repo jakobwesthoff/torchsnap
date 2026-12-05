@@ -1,16 +1,20 @@
 ---
-title: "Filesystem requests leak path existence, canonical paths and OS errors outside the allowlist"
+title: "Filesystem requests leak path existence and OS errors outside the allowlist"
 kind: bug
 component: gadget-host
 impact: low
 tags: [security, capabilities]
 ---
-# Filesystem requests leak path existence, canonical paths and OS errors outside the allowlist
+# Filesystem requests leak path existence and OS errors outside the allowlist
 
-`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones, read back real home and symlink paths from the denial message, and read OS error text. The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
+`resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. (Reading back real home and symlink paths from the denial message, the third leak of the original review, is gone: since `4dce650c` the denial carries a fixed text.) The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
 
 ## Problem
-`resolve_request` (`crates/torchsnap-core/src/caps/filesystem.rs:331-349`) does the
+Read in the code, not reproduced; rechecked on R3's branch `rw-r3async`
+(2026-11-20), where `resolve_request` is unchanged but for the denial
+text.
+
+`resolve_request` (`crates/torchsnap-core/src/caps/filesystem.rs`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
 the allowlist, and returns a **different `FilesystemError` variant
 depending on what canonicalize hit**, even for paths the gadget has no
@@ -21,40 +25,40 @@ validate_request_path(path)?;                        // invalid-path (uniform)
 let canonical = match std::fs::canonicalize(path) {
     Ok(c) => c,
     Err(e) if e.kind() == NotFound => return Err(NotFound),
-    Err(e) => return Err(Io(e.to_string())),
+    Err(e) => return Err(Io(e)),
 };
-if !allowlist.globset.is_match(&canonical) { return Err(PermissionDenied(canonical...)); }
+if !allowlist.globset.is_match(&canonical) {
+    return Err(PermissionDenied("the path is outside the paths the gadget may use".into()));
+}
 Ok(canonical)
 ```
 
-The variant survives the WIT bridge (`crates/torchsnap-core/src/wasm/runtime/host/fs.rs:23-33`)
-as a distinct `fs-error` case, so the guest observes it through
-`read_file` and `metadata`. (`file_exists`, `:128-130`, collapses to
+The variant survives the WIT bridge (`From<FilesystemError> for FsError` in
+`crates/torchsnap-core/src/wasm/runtime/host/fs.rs`, where `Io` becomes
+`io(source.to_string())`) as a distinct `fs-error` case, so the guest observes it through
+`read_file` and `metadata`. (`file_exists` collapses to
 `bool` and is not an oracle, but a gadget just uses
 `read_file` or `metadata` instead.)
 
 ## Impact
 
 ### Exact leak enumeration (path *outside* the allowlist)
-The WIT doc (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit:374-391`) itself spells out three
-distinguishable outcomes, and their messages carry payload back to the
-guest. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
+The WIT doc (`fs-error` in the `filesystem` interface of
+`gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host` package)
+itself spells out three distinguishable outcomes. Its text for
+`permission-denied` still says the message is the post-canonicalization
+path, which has not been true since `4dce650c`. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
 uniformly as `invalid-path` before any I/O, and they leak nothing. For a
 syntactically clean absolute path:
 
 1. **`not-found`**: some component of the path is absent (the classic
    existence bit).
 2. **`permission-denied(msg)`**: the *fully resolved* path exists
-   (canonicalize succeeded) but is not allowlisted. There are two sub-leaks. The first is
-   the existence bit, since every component exists and is searchable. The second is that
-   **`msg` is the post-canonicalization path** (`:344`, documented at
-   WIT `:377`), which leaks the user's real home directory and any
-   symlink resolution along the way (`/var` to `/private/var`, or a `~/foo`
-   symlink's real target). It confirms existence and discloses canonical
-   layout.
+   (canonicalize succeeded) but is not allowlisted: the existence bit,
+   since every component exists and is searchable. The message no longer
+   leaks the canonical path; it is a fixed text since `4dce650c`.
 3. **`io(msg)`**: canonicalize failed with something other than
-   `NotFound` (`:339`), and **`msg` is the raw OS error string** (WIT
-   `:386-390`). This is the most overlooked leak. `EACCES` on a directory
+   `NotFound`, and **`msg` is the raw OS error string** (WIT `io` case). This is the most overlooked leak. `EACCES` on a directory
    component means the path exists but an ancestor is not world-searchable.
    Probing under `/root/...` or another user's `0700` home confirms
    those dirs exist and that the app runs unprivileged. `ENOTDIR` means an
@@ -62,18 +66,17 @@ syntactically clean absolute path:
    exists.
 
 So the realized oracle is richer than binary: **absent** vs
-**present-but-denied with canonical path disclosed** vs
+**present-but-denied** vs
 **present-but-unresolvable with OS errno text**. A gadget can enumerate
 installed apps (`/Applications/1Password.app`), security tooling,
 credential and dotfile presence (`~/.aws/credentials`, `~/.ssh/id_*`,
-browser profiles, wallet DBs), other gadgets' data dirs, and read back
-real home and symlink paths from the denial message.
+browser profiles, wallet DBs) and other gadgets' data dirs.
 
-The `metadata` `symlink_metadata` pre-check (`:136-138`) leaks nothing
+The `metadata` `symlink_metadata` pre-check leaks nothing
 extra. Its `is_symlink` result is discarded on every error path. It is a
 correctness note only: it reports whether the path the gadget *spelled*
 is a symlink, not the canonical target, which matches the WIT contract
-at `:396-398`.
+of `is-symlink`.
 
 ### A symlink-escape existence leak the current code gets wrong
 Beyond enumeration of arbitrary paths, the current order leaks
@@ -92,9 +95,8 @@ state. Its value is realized only when chained. Enumeration is a
 targeting primitive for a *second* capability (network exfil, command
 execution), or a way to justify a broader grant to the user. That chaining
 requirement keeps it out of medium. What pushes it to the top of low
-is that the `io` and `permission-denied` message channels leak more than existence
-(errno state of arbitrary components, plus real resolved home and symlink
-paths), and credential-file and installed-software fingerprinting is
+is that the `io` message channel leaks more than existence
+(errno state of arbitrary components), and credential-file and installed-software fingerprinting is
 genuinely useful. It is formalized as **low**. Low-medium is defensible if
 the rubric weighs "meaningfully improves a realistic attack chain."
 
@@ -153,8 +155,8 @@ if !suffix.is_empty() {
 }
 Ok(effective)                                    // fully exists AND allowed
 
-// deny() => FilesystemError::PermissionDenied(request.to_string())
-//           — echo the RAW request string, never the resolved canonical.
+// deny() => FilesystemError::PermissionDenied with today's fixed text,
+//           never the resolved canonical path.
 ```
 
 Why each piece matters:
@@ -173,15 +175,16 @@ Why each piece matters:
   default is the only *safe* choice, since walking past an unresolvable
   component and appending it lexically would risk treating an
   unresolved symlink as a plain name (an escape).
-- The message payload is neutered. `deny()` echoes the **raw request string**
-  the gadget already supplied, not the resolved canonical path. A canonical
-  message would re-leak existence and disclose home and symlink layout.
+- The message payload stays neutral. `deny()` keeps the fixed text
+  `4dce650c` introduced (it names no path, since a requested path can come
+  from what a person typed and the text reaches the log file), never the
+  resolved canonical path, which would disclose home and symlink layout.
 - **Do NOT use `Path::exists()` for the ancestor walk.** `exists()`
   follows symlinks and returns `false` on any error including
   `EACCES` and `ELOOP`. That conflates "unresolvable" with "absent", and it lets
   an unresolved symlink component be appended lexically, which reintroduces
   the escape. The compile-time helper `canonicalize_pattern`
-  (`filesystem.rs:271`) uses an `.exists()` walk on *trusted* manifest patterns at
+  (`filesystem.rs`) uses an `.exists()` walk on *trusted* manifest patterns at
   load. That is lower risk, but it is the same latent pattern, so flag it as a
   follow-up hardening note.
 - Branch only on `NotFound` versus everything else. This avoids any dependency on the newer
@@ -189,17 +192,17 @@ Why each piece matters:
   or `parent()` returning `None` means the walk reached the filesystem root
   without an existing ancestor (pathological), so deny.
 
-Doc changes to accompany the fix (`torchsnap-gadget.wit`): update
-`permission-denied` (`:375-378`). The message is now the request path as
-supplied, and it no longer implies the path "exists", since it covers
-exists-but-denied and missing-outside-allowlist alike. Update `io`
-(`:386-390`): it no longer covers canonicalization failures, only
-post-gate read and metadata failures on *allowed* files. Correct the
-call-time contract (`:355-361`), which currently documents the
-vulnerable canonicalize-then-match order.
+Doc changes to accompany the fix (`gadgets/gadget-sdk/wit/deps/host/host.wit`,
+the `filesystem` interface): update `permission-denied`. Its message is a
+fixed text (already true, the doc is stale), and it no longer implies the
+path "exists", since it covers exists-but-denied and
+missing-outside-allowlist alike. Update `io`: it no longer covers
+canonicalization failures, only post-gate read and metadata failures on
+*allowed* files. Correct the call-time contract above the interface,
+which documents the vulnerable canonicalize-then-match order.
 
-Post-gate residual (minor, optional): `read_file` (`:117-120`) and
-`metadata` (`:141-144`) still map non-`NotFound` I/O to `io(e.to_string())`,
+Post-gate residual (minor, optional): `read_file` and
+`metadata` still map non-`NotFound` I/O to `io(e.to_string())`,
 echoing OS strings. That path runs only on *allowed* files, so it
 is not the oracle. Masking those too is cheap defense in depth for zero
 OS-string egress.
@@ -211,9 +214,9 @@ OS-string egress.
 2. `io` masking: an `ELOOP` (mutual symlinks `a -> b`, `b -> a`) and an
    `EACCES` (`0000` ancestor dir) outside the allowlist should assert
    `PermissionDenied`, not `Io`.
-3. Message neutrality: the `PermissionDenied` payload equals the raw
-   request string and does not contain the resolved canonical path (e.g. no
-   `/private/var` for a `/var/...` probe).
+3. Message neutrality: the `PermissionDenied` payload is the fixed text
+   for every case above and contains neither the request nor the resolved
+   canonical path (e.g. no `/private/var` for a `/var/...` probe).
 4. Nonexistent-but-allowed still gives `NotFound` (add a `**` or multi-segment
    variant beyond the existing simple case).
 5. Symlink escape with a nonexistent leaf: `/allowed/link -> /outside`,
@@ -225,7 +228,8 @@ OS-string egress.
    component limit if desired.
 
 ## Files
-`crates/torchsnap-core/src/caps/filesystem.rs` (`resolve_request` `:331-349` fix site; tests
-`:355-678`; `canonicalize_pattern` `.exists()` walk `:271`),
-`crates/torchsnap-core/src/wasm/runtime/host/fs.rs:23-33` (bridge), `gadgets/gadget-sdk/wit/torchsnap-gadget.wit:355-422`
+`crates/torchsnap-core/src/caps/filesystem.rs` (`resolve_request`, the fix
+site, and its tests; `canonicalize_pattern` and its `.exists()` walk),
+`crates/torchsnap-core/src/wasm/runtime/host/fs.rs` (bridge),
+`gadgets/gadget-sdk/wit/deps/host/host.wit`, `filesystem` interface
 (contract to update).

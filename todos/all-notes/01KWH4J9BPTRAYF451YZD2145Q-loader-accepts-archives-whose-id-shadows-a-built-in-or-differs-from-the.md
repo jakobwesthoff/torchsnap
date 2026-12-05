@@ -10,7 +10,10 @@ tags: [security]
 The install pipeline checks gadget ids, but the startup loader does not repeat that check across the roots. A hand-placed archive can therefore register under a built-in's id, and uninstalling it can wipe that built-in's storage. An archive whose manifest id differs from its file name also breaks the file-name-to-id mapping that uninstall relies on. Every precondition needs same-user write access to the app data directory, so the impact is low, and it is a correctness and robustness gap.
 
 ## Problem
-Read in the code, not reproduced.
+Read in the code, not reproduced. Rechecked on R3's branch `rw-r3async`
+(2026-11-20): `loaded_ids` still starts empty, `register_with_caps`
+still pushes the slot without a duplicate check, and `gadget_sources()`
+is still a `HashMap` built from the slots.
 
 The install pipeline (ADR 0051) rejects ids of built-in, bundled, and
 dev gadgets. It installs only from a staged copy, and the startup load
@@ -75,3 +78,8 @@ becomes inconsistent.
    mapping that uninstall relies on.
 3. Add the symlink-safety note to the `remove_dir_all` call in
    `archive_ops::remove_user_gadget` (`crates/torchsnap-core/src/gadget_install/archive_ops.rs`) as well.
+
+Tests in `gadget_loader.rs`: an archive in the user root whose
+manifest id is `clipboard-manager` is skipped with an error record and
+leaves one slot for that id; `old-id.torchsnap` holding id `new-id` is
+skipped.

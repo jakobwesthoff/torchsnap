@@ -16,13 +16,18 @@ Read in the code, not reproduced.
 passes the path verbatim to the backend. `open_url`'s `*` wildcard
 short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-core/src/caps/opener.rs`).
 
-Backend chain: `open_path` (around line 122) and `reveal_path` (around
-line 131) in `crates/torchsnap-core/src/caps/opener.rs` call the platform
+Backend chain: `OpenerCap::open_path` and `OpenerCap::reveal_path` in
+`crates/torchsnap-core/src/caps/opener.rs` check the boolean grant and
+that the path is absolute (`check_absolute`), then call the platform
 backend in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
-backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. The
-earlier claims about one argv token, the existence check on `open_path` and
-the missing one on `open_url` came from a different backend and have to be
-re-checked against the macOS backend before the fix relies on them.
+backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. Checked
+against the macOS backend on R3's branch `rw-r3async` (2026-11-20):
+`MacOpener` runs `/usr/bin/open -- <path>` (`open_path_via`),
+`/usr/bin/open -- <url>` (`open_url_via`) and `/usr/bin/open -R -- <path>`
+(`reveal_path_via`). The URL or path is one argv token after the
+end-of-options marker, so it cannot be read as an option such as `-a`.
+Neither the cap nor the backend checks that the path exists or
+canonicalizes it; `open(1)` itself fails for a missing file.
 
 ## Impact
 
@@ -69,18 +74,18 @@ Chains that raise it to code execution (then **high**):
   but `*` short-circuits, so `/usr/bin/open /Applications/Foo.app`
   launches the app.
 - Custom and deep-link schemes (`zoommtg:`, `slack:`, `tel:`, `ms-...:`) reach the OS handler and can trigger actions in other apps.
-- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `caps/opener.rs`), so the fix of this route can reuse that check.
+- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `caps/opener.rs`), so the fix of this route can reuse that check. A test in `caps/opener.rs` pins today's behaviour: `cap_with_schemes(&["*"]).open_url("not-a-url")` is `Ok`.
 
 Under `*`, `open_url` is a **strict superset of `open_path`** for local
-content. It does everything `open_path` does, skips the existence
+content. It does everything `open_path` does, skips the absolute-path
 check, and adds the `file://` and deep-link surface. A gadget with
 `schemes=["*"]` does not need `open-path=true` at all.
 
 ### `reveal_path` (low)
-The `reveal_path` backend (`crates/torchsnap-platform/src/macos/opener.rs`)
-selects the item in a file-manager window. Whether it canonicalizes its input
-and requires the path to exist has to be re-checked there, as the earlier
-reading came from a different backend. It only reveals. It does not launch or
+The `reveal_path` backend (`reveal_path_via` in
+`crates/torchsnap-platform/src/macos/opener.rs`, `open -R`) selects the
+item in a Finder window. It does not canonicalize its input; a path that
+does not exist makes `open` fail. It only reveals. It does not launch or
 open. The ceiling is confirming that a path exists and popping a Finder or Files window at
 it, which is information disclosure at most. Do not conflate it with `open_path`.
 
@@ -89,14 +94,14 @@ Both `open_path` and `open_url` are explicit install-time grants. The user can s
 "consent" here is manifest audit, not an interactive dialog (ADR 0037:
 "no runtime prompts... audit... from the manifest alone", `:100-102`). The
 mitigation therefore depends on the user actually reading the manifest. That is
-weaker than an interactive per-permission prompt, though stronger than
-the app-launcher proxy sibling, which needs no grant at all.
+weaker than an interactive per-permission prompt.
 
 **Consistency red flag (a strong argument for the fix):** the `command`
 subsystem *bans* opener-class binaries (`open`, `xdg-open`, `start`)
 at manifest parse, and redirects authors to `[permissions.opener]
-open-path = true` (`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs:23-26`;
-`docs/api/gadget-development.md:885-888`). The sanctioned replacement for a banned-as-dangerous primitive
+open-path = true` (the module doc of
+`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`, and the
+paragraph on opener-class binaries in `docs/api/gadget-development.md`). The sanctioned replacement for a banned-as-dangerous primitive
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
 declared root. The safe path is less constrained than the thing it
@@ -149,9 +154,9 @@ the opener-binary ban), and closes the `*` bypass of the ADR's own threat
 model.
 
 ## Caveats
-- `open_path` and `open_url` pass a single argv token. There is no arg injection
-  into the launched app, and `open_path`'s existence check blocks
-  `-flag` tokens. Do not overstate the severity as "run app with attacker
+- `open_path` and `open_url` pass a single argv token after `--`. There is
+  no arg injection into the launched app, and a `-flag` token is not read
+  as an option. Do not overstate the severity as "run app with attacker
   args."
 - Standalone `open_path` is not arbitrary code exec today, because no gadget-controlled file
   exists on disk. It becomes code exec only when
@@ -166,20 +171,18 @@ model.
 - `crates/torchsnap-core/src/caps/opener.rs`, `OpenerCap` (cap logic) and
   `check_scheme` (the `*` short-circuit)
 - `crates/torchsnap-platform/src/macos/opener.rs` (the macOS backend that
-  opens and reveals; check its existence handling for `open_path` and
-  `open_url`)
+  opens and reveals with `/usr/bin/open --`)
 - `crates/torchsnap-platform/src/unsupported/opener.rs` (the unsupported
   backend)
 - `crates/torchsnap-core/src/wasm/manifest/permissions/opener.rs` (bool grants, no roots)
 - `crates/torchsnap-core/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
   `path_in_allowlist`)
-- `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs:23-26,154-155,392-394`
-  (opener-binary ban and `path-under` primitive)
+- `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`
+  (opener-binary ban in the module doc and the parser, `path-under`
+  primitive)
 - `docs/adr/0037-wasm-plugin-opener-api.md:79-83,64-72,100-102`
   (rejected `file://` and deep-links; unmet reveal-path root-validation
   promise)
-- `docs/api/gadget-development.md:757-760,885-888` (doc framing to
-  correct)
-
-## Related
-The todo "Stop gadget frontends from launching apps through the app-launcher execute path" covers a path that reaches `open_path` without any opener grant, gated only by the entry store.
+- `docs/api/gadget-development.md` (the `[permissions.opener]` examples
+  with `open-path = true` and the opener-class binary paragraph; doc
+  framing to correct)
