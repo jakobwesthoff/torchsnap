@@ -331,6 +331,24 @@ impl SqlStorage {
     /// one forward migration step. They are applied in order and
     /// tracked by `rusqlite_migration` so each runs at most once.
     pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self> {
+        Self::open_with(db_path, migrations, None)
+    }
+
+    /// [`SqlStorage::open`] with the migrations under `bounds`, for a gadget
+    /// whose migrations come from its manifest.
+    pub fn open_bounded(
+        db_path: PathBuf,
+        migrations: &[&str],
+        bounds: &StatementBounds,
+    ) -> Result<Self> {
+        Self::open_with(db_path, migrations, Some(bounds))
+    }
+
+    fn open_with(
+        db_path: PathBuf,
+        migrations: &[&str],
+        bounds: Option<&StatementBounds>,
+    ) -> Result<Self> {
         if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).context("create database directory")?;
         }
@@ -350,9 +368,22 @@ impl SqlStorage {
         let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
         let migrations = Migrations::new(migration_set);
 
-        migrations
+        let installed = bounds
+            .map(|bounds| InstalledBounds::install(&conn, bounds))
+            .transpose()
+            .context("bound the database migrations")?;
+        let migrated: Result<()> = migrations
             .to_latest(&mut conn)
-            .context("run database migrations")?;
+            .context("run database migrations");
+        let migrated = match &installed {
+            Some(installed) => {
+                let migrated = installed.report(migrated);
+                installed.remove(&conn);
+                migrated
+            }
+            None => migrated,
+        };
+        migrated?;
 
         Ok(Self {
             conn: Mutex::new(conn),
@@ -559,17 +590,17 @@ const MAX_GUEST_COLUMNS: i32 = 256;
 /// one clock read per this many of them.
 const PROGRESS_INTERVAL: std::ffi::c_int = 1000;
 
-/// Holds the limits of one bounded statement on the connection and
-/// takes them off again when it drops.
-struct BoundsGuard<'conn> {
-    conn: &'conn Connection,
+/// The limits of a bounded statement as they sit on a connection, with
+/// what to put back. It borrows nothing, so a caller that needs `&mut` to
+/// the connection in between (the migrations) can still hold it.
+struct InstalledBounds {
     previous_length_limit: i32,
     previous_column_limit: i32,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
-impl<'conn> BoundsGuard<'conn> {
-    fn install(conn: &'conn Connection, bounds: &StatementBounds) -> Result<Self> {
+impl InstalledBounds {
+    fn install(conn: &Connection, bounds: &StatementBounds) -> Result<Self> {
         let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
         let previous_length_limit = conn
             .set_limit(Limit::SQLITE_LIMIT_LENGTH, max_length)
@@ -598,24 +629,32 @@ impl<'conn> BoundsGuard<'conn> {
                 past
             }),
         );
-        if let Err(e) = installed {
-            // Only the two limits are installed so far.
-            crate::best_effort::discard(
-                conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit),
-                "the progress handler error is the one reported",
-            );
-            crate::best_effort::discard(
-                conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, previous_column_limit),
-                "the progress handler error is the one reported",
-            );
-            return Err(e).context("install the statement deadline");
-        }
-        Ok(Self {
-            conn,
+        let this = Self {
             previous_length_limit,
             previous_column_limit,
             interrupted,
-        })
+        };
+        if let Err(e) = installed {
+            this.remove(conn);
+            return Err(e).context("install the statement deadline");
+        }
+        Ok(this)
+    }
+
+    /// Put the connection's limits back and take the deadline off.
+    fn remove(&self, conn: &Connection) {
+        crate::best_effort::discard(
+            conn.progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
+            "a connection that cannot clear its handler fails the next call anyway",
+        );
+        crate::best_effort::discard(
+            conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, self.previous_length_limit),
+            "restoring a limit to a value the connection had cannot fail",
+        );
+        crate::best_effort::discard(
+            conn.set_limit(Limit::SQLITE_LIMIT_COLUMN, self.previous_column_limit),
+            "restoring a limit to a value the connection had cannot fail",
+        );
     }
 
     /// Names the deadline as the cause when the statement failed
@@ -631,23 +670,29 @@ impl<'conn> BoundsGuard<'conn> {
     }
 }
 
+/// [`InstalledBounds`] for the length of one statement on a connection
+/// that stays borrowed meanwhile.
+struct BoundsGuard<'conn> {
+    conn: &'conn Connection,
+    installed: InstalledBounds,
+}
+
+impl<'conn> BoundsGuard<'conn> {
+    fn install(conn: &'conn Connection, bounds: &StatementBounds) -> Result<Self> {
+        Ok(Self {
+            conn,
+            installed: InstalledBounds::install(conn, bounds)?,
+        })
+    }
+
+    fn report<T>(&self, result: Result<T>) -> Result<T> {
+        self.installed.report(result)
+    }
+}
+
 impl Drop for BoundsGuard<'_> {
     fn drop(&mut self) {
-        crate::best_effort::discard(
-            self.conn
-                .progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
-            "a connection that cannot clear its handler fails the next call anyway",
-        );
-        crate::best_effort::discard(
-            self.conn
-                .set_limit(Limit::SQLITE_LIMIT_LENGTH, self.previous_length_limit),
-            "restoring a limit to a value the connection had cannot fail",
-        );
-        crate::best_effort::discard(
-            self.conn
-                .set_limit(Limit::SQLITE_LIMIT_COLUMN, self.previous_column_limit),
-            "restoring a limit to a value the connection had cannot fail",
-        );
+        self.installed.remove(self.conn);
     }
 }
 
@@ -1791,6 +1836,42 @@ mod tests {
             .query_map(&sql, &[], |_| Ok(()))
             .expect("the host's own statements keep the default limit");
         assert_eq!(rows.len(), 1);
+    }
+
+    #[test]
+    fn a_migration_that_never_ends_stops_at_the_deadline() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let path = dir.path().join("migrated.sqlite3");
+        let migration = "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                         (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;";
+
+        let result = within_ten_seconds(move || {
+            SqlStorage::open_bounded(path, &[migration], &bounds_in(200, 1 << 20)).map(|_| ())
+        });
+
+        let err = result.expect_err("the migration never finishes");
+        assert!(
+            error_chain(&err).contains("ran past the call's time limit"),
+            "unexpected error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn a_migration_within_the_deadline_runs_and_leaves_the_connection_unbounded() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let path = dir.path().join("migrated.sqlite3");
+
+        let storage = SqlStorage::open_bounded(
+            path,
+            &["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);"],
+            &bounds_in(8_000, 1 << 20),
+        )
+        .expect("a quick migration runs");
+
+        let sizes: Vec<i64> = storage
+            .query_map("SELECT length(zeroblob(2000000))", &[], |row| row.get(0))
+            .expect("the limits of the migration are lifted");
+        assert_eq!(sizes, vec![2_000_000]);
     }
 
     #[test]

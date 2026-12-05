@@ -690,6 +690,23 @@ async fn run_shortcut_reactor(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Replaces the migration time limit on this thread.
+    static MIGRATION_LIMIT: std::cell::Cell<Option<std::time::Duration>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// How long a gadget's database migrations may run: what a guest call that
+/// starts the gadget gets.
+fn migration_time_limit() -> std::time::Duration {
+    #[cfg(test)]
+    if let Some(limit) = MIGRATION_LIMIT.with(std::cell::Cell::get) {
+        return limit;
+    }
+    crate::wasm::runtime::limits::GuestLimits::default().long
+}
+
 impl GadgetHost {
     pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
         let (tx, rx) = mpsc::channel(1);
@@ -847,8 +864,15 @@ impl GadgetHost {
                         .join("storage.sqlite3");
                     let migration_strs: Vec<&str> =
                         config.migrations.iter().map(String::as_str).collect();
-                    let storage = crate::storage::SqlStorage::open(db_path, &migration_strs)
-                        .context("open SQL storage")?;
+                    // A gadget's migrations are gadget SQL, so they get the
+                    // time of the longest guest call.
+                    let bounds = crate::storage::StatementBounds {
+                        deadline: std::time::Instant::now() + migration_time_limit(),
+                        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+                    };
+                    let storage =
+                        crate::storage::SqlStorage::open_bounded(db_path, &migration_strs, &bounds)
+                            .context("open SQL storage")?;
                     caps.sql_storage = Some(Arc::new(SqlStorageCap::new(Arc::new(storage))));
                 }
                 CapRequest::Clipboard => {
@@ -4351,6 +4375,36 @@ mod host_services_tests {
             .expect("dir")
             .join("gadget-home/notes/sql/storage.sqlite3");
         assert!(database.exists(), "{}", database.display());
+    }
+
+    #[test]
+    fn a_migration_that_never_ends_fails_the_provisioning_with_the_time_limit() {
+        super::MIGRATION_LIMIT.with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
+        let fixture = fixture();
+
+        let error = GadgetHost::build_provisioned_caps(
+            "notes",
+            &[CapRequest::SqlStorage {
+                config: crate::caps::SqlStorageConfig {
+                    migrations: vec![
+                        "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                         (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                            .to_string(),
+                    ],
+                },
+            }],
+            &fixture.context(),
+            None,
+            &Collector::new(false).log(),
+        )
+        .map(|_| ())
+        .expect_err("the migration never finishes");
+
+        super::MIGRATION_LIMIT.with(|limit| limit.set(None));
+        assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        );
     }
 
     #[test]
