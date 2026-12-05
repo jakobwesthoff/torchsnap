@@ -26,6 +26,7 @@
 // runnable while one gadget is reading.
 // =========================================================
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -102,6 +103,21 @@ struct FsAllowlist {
     globset: GlobSet,
     #[allow(dead_code)]
     canonical_patterns: Vec<String>,
+    /// The canonical directory a cap built by [`FilesystemCap::below_root`]
+    /// reads every path below.
+    #[cfg(any(test, feature = "test-support"))]
+    root: Option<PathBuf>,
+}
+
+impl FsAllowlist {
+    /// The path on disk that a gadget's `path` names.
+    fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(root) = &self.root {
+            return Cow::Owned(root.join(path.trim_start_matches('/')));
+        }
+        Cow::Borrowed(Path::new(path))
+    }
 }
 
 // =========================================================
@@ -119,6 +135,39 @@ impl FilesystemCap {
     /// `GlobSet`.
     pub fn new(patterns: &[String], resolver: &impl PathResolver) -> anyhow::Result<Self> {
         let allowlist = compile_fs_patterns(patterns, resolver)?;
+        Ok(Self { allowlist })
+    }
+
+    /// Like [`FilesystemCap::new`], with the whole filesystem moved below
+    /// `root`: every pattern and every path a gadget asks for names the
+    /// file of that path below `root`. A test makes a fixed absolute path
+    /// such as an application's `Info.plist` exist this way, without the
+    /// test machine's disk deciding the answer.
+    ///
+    /// The allowlist checks run unchanged on the paths below the root.
+    /// Every compiled pattern starts with the canonical root, so a symlink
+    /// that leads out of it matches no pattern.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn below_root(
+        patterns: &[String],
+        resolver: &impl PathResolver,
+        root: &Path,
+    ) -> anyhow::Result<Self> {
+        let root = std::fs::canonicalize(root)
+            .with_context(|| format!("canonicalize the test root \"{}\"", root.display()))?;
+        let text = root.to_str().context("read the test root as UTF-8")?;
+        // The root's text goes in front of each pattern before the
+        // pattern is substituted and compiled, so it must not read as a
+        // variable or a glob there.
+        if text.contains(['$', '*', '?', '[', ']', '{', '}']) {
+            anyhow::bail!("the test root \"{text}\" holds a character the pattern syntax reads");
+        }
+        let rooted: Vec<String> = patterns
+            .iter()
+            .map(|pattern| format!("{text}{pattern}"))
+            .collect();
+        let mut allowlist = compile_fs_patterns(&rooted, resolver)?;
+        allowlist.root = Some(root);
         Ok(Self { allowlist })
     }
 
@@ -150,7 +199,7 @@ impl FilesystemCap {
     /// and the allowlist gate.
     pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {
         tokio::task::block_in_place(|| {
-            let is_symlink = std::fs::symlink_metadata(path)
+            let is_symlink = std::fs::symlink_metadata(self.allowlist.on_disk(path))
                 .map(|m| m.file_type().is_symlink())
                 .unwrap_or(false);
 
@@ -255,6 +304,8 @@ fn compile_fs_patterns(
     Ok(FsAllowlist {
         globset,
         canonical_patterns,
+        #[cfg(any(test, feature = "test-support"))]
+        root: None,
     })
 }
 
@@ -352,7 +403,7 @@ fn validate_request_path(path: &str) -> Result<(), FilesystemError> {
 fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, FilesystemError> {
     validate_request_path(path)?;
 
-    let canonical = match std::fs::canonicalize(path) {
+    let canonical = match std::fs::canonicalize(allowlist.on_disk(path)) {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(FilesystemError::NotFound);
@@ -882,6 +933,140 @@ mod tests {
         let cap = FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx)
             .expect("construction succeeds");
         assert!(!cap.allowlist.canonical_patterns.is_empty());
+    }
+
+    // ─── A cap below a test root ───────────────────────────
+
+    /// Writes `contents` to the file below `root` that a guest names
+    /// `guest_path`.
+    fn put_below(root: &Path, guest_path: &str, contents: &[u8]) {
+        let file = root.join(guest_path.trim_start_matches('/'));
+        std::fs::create_dir_all(file.parent().expect("a guest path has a parent")).expect("mkdir");
+        std::fs::write(file, contents).expect("write");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rooted_cap_finds_a_permitted_path_below_its_root() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        let plist = "/Applications/Example.app/Contents/Info.plist";
+        put_below(&root, plist, b"<plist/>");
+
+        let cap = FilesystemCap::below_root(&[plist.into()], &ctx, &root).expect("compile");
+
+        assert!(cap.file_exists(plist));
+        assert_eq!(cap.read_file(plist).expect("the file reads"), b"<plist/>");
+        let metadata = cap.metadata(plist).expect("the metadata reads");
+        assert_eq!(metadata.size, 8);
+        assert!(!metadata.is_symlink);
+    }
+
+    /// A pattern's variables name directories on the real disk; in a rooted
+    /// cap they name the same directories below the root.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rooted_cap_substitutes_variables_before_it_adds_the_root() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        let guest = ctx.platform.xdg_config.join("settings.json");
+        let guest = guest.to_str().expect("utf-8 path");
+        put_below(&root, guest, b"{}");
+
+        let cap = FilesystemCap::below_root(&["${xdg-config}/*.json".into()], &ctx, &root)
+            .expect("compile");
+
+        assert!(cap.file_exists(guest));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rooted_cap_does_not_see_the_real_disk() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        std::fs::create_dir(&root).expect("mkdir root");
+        let real = tmp.path().join("outside").join("real.txt");
+        std::fs::create_dir_all(real.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&real, b"real").expect("write");
+        let real = real.to_str().expect("utf-8 path");
+
+        let cap = FilesystemCap::below_root(&[real.into()], &ctx, &root).expect("compile");
+
+        assert!(!cap.file_exists(real));
+        assert!(matches!(
+            cap.read_file(real),
+            Err(FilesystemError::NotFound)
+        ));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_symlink_below_the_root_cannot_leave_it() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        let secret = tmp.path().join("outside").join("secret.txt");
+        std::fs::create_dir_all(secret.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&secret, b"secret").expect("write");
+        std::fs::create_dir_all(root.join("data")).expect("mkdir data");
+        symlink(&secret, root.join("data/link.txt")).expect("symlink");
+
+        let cap = FilesystemCap::below_root(&["/data/**".into()], &ctx, &root).expect("compile");
+
+        let result = cap.read_file("/data/link.txt");
+        assert!(
+            matches!(result, Err(FilesystemError::PermissionDenied(_))),
+            "{result:?}"
+        );
+        assert!(!cap.file_exists("/data/link.txt"));
+    }
+
+    /// The root's text is put in front of every pattern, so a root the
+    /// pattern syntax would read as a glob or a variable is refused.
+    #[test]
+    fn a_root_the_pattern_syntax_would_read_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        for name in ["glob*root", "brace{root", "var${home}root", "class[root"] {
+            let root = tmp.path().join(name);
+            std::fs::create_dir(&root).expect("mkdir root");
+
+            let error = FilesystemCap::below_root(&["/x".into()], &ctx, &root)
+                .err()
+                .unwrap_or_else(|| panic!("`{name}` is accepted as a root"));
+
+            assert!(
+                format!("{error:#}").contains("a character the pattern syntax reads"),
+                "{name}: {error:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_root_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+
+        let result = FilesystemCap::below_root(&["/x".into()], &ctx, &tmp.path().join("missing"));
+
+        assert!(result.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_rooted_cap_validates_the_guest_path_as_given() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        put_below(&root, "/data/file.txt", b"x");
+
+        let cap = FilesystemCap::below_root(&["/data/**".into()], &ctx, &root).expect("compile");
+
+        for bad in ["data/file.txt", "/data/../data/file.txt", "/data//file.txt"] {
+            assert!(
+                matches!(cap.read_file(bad), Err(FilesystemError::InvalidPath(_))),
+                "{bad}"
+            );
+        }
     }
 
     // ─── What a gadget sees, and what the host keeps ─────────

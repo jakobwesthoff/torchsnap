@@ -9,8 +9,10 @@ license = "MPL-2.0"
 # Torchsnap's version is `torchsnap-app`'s.
 
 [features]
-# Builders for manifests and `.torchsnap` archives, for the tests of
-# crates that depend on this one.
+# Builders for manifests and `.torchsnap` archives, and a filesystem cap
+# that reads below a test root (`FilesystemCap::below_root`), for the
+# tests of crates that depend on this one and for this crate's own
+# integration tests. Only dev-dependencies may enable it.
 test-support = []
 # Lets the updater trust `TORCHSNAP_UPDATE_PUBKEY` and an http feed on
 # 127.0.0.1, for the local update rehearsal. Never enabled in a release.
