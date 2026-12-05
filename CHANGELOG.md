@@ -259,6 +259,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget with a long name no longer runs out of its entry in the
+  Settings sidebar. The name is cut to one line with an ellipsis, and
+  hovering the entry shows the full name.
 - A gadget that opens SQL storage handles without end no longer crashes
   Torchsnap. Its call fails with "too many open SQL handles" and only
   that gadget is affected.

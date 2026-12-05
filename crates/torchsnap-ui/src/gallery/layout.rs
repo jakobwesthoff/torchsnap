@@ -33,6 +33,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
     Story::new("Sidebar", "short window", sidebar_short).sized(240.0, 240.0),
+    Story::new("Sidebar", "long names", sidebar_long_names).sized(240.0, 200.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
 ];
@@ -202,6 +203,34 @@ fn sidebar_short(_: &mut Window, _: &mut App) -> AnyElement {
                         group.item(SidebarItem::new(("story-short-gadget", index), *name))
                     },
                 ))
+                .into_any_element(),
+        )
+        .into_any_element()
+}
+
+/// Gadget names wider than an entry: cut to one line with an ellipsis,
+/// with and without an icon.
+fn sidebar_long_names(_: &mut Window, _: &mut App) -> AnyElement {
+    div()
+        .h(px(160.))
+        .child(
+            Sidebar::new("story-sidebar-long")
+                .group(
+                    SidebarGroup::new()
+                        .item(
+                            SidebarItem::new(
+                                "story-long-icon",
+                                "Quarterly Revenue Dashboard for the Whole Company",
+                            )
+                            .icon(Icon::fallback().size(16.))
+                            .selected(true),
+                        )
+                        .item(SidebarItem::new("story-long-plain", "Short"))
+                        .item(SidebarItem::new(
+                            "story-long-name",
+                            "A Gadget Whose Author Gave It a Name That Goes On and On",
+                        )),
+                )
                 .into_any_element(),
         )
         .into_any_element()

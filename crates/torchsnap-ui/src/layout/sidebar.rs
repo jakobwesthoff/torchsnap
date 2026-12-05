@@ -18,6 +18,7 @@ use super::{Handler, tab_stop_button};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::icon::Icon;
+use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
 use crate::theme::{self, Palette};
@@ -343,6 +344,7 @@ impl RenderOnce for SidebarItem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let selector = format!("sidebar-item-{}", self.id);
+        let label_selector = format!("sidebar-item-label-{}", self.id);
         // Without a handler the item still takes focus and shows the ring,
         // so a sidebar built before its pages exist keeps its tab order.
         let handler = self.on_click.unwrap_or_else(|| Rc::new(|_, _| {}));
@@ -396,7 +398,17 @@ impl RenderOnce for SidebarItem {
                     item.hover(|style| style.bg(palette.selection.opacity(0.5)))
                 })
                 .children(self.icon.map(|icon| icon.size(16.)))
-                .child(self.label),
+                // A name wider than the entry is cut to one line, and the
+                // tooltip carries the whole of it.
+                .tooltip(Tooltip::text(self.label.clone()))
+                .child(
+                    div()
+                        .debug_selector(move || label_selector)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(self.label),
+                ),
         )
     }
 }
@@ -455,6 +467,59 @@ mod tests {
                 + SidebarGroup::ITEM_GAP
         );
         assert_eq!(d - c, step);
+    }
+
+    /// Sixty characters in a 200 pt sidebar: wider than the 168 pt a
+    /// label has even without an icon.
+    const LONG_NAME: &str = "A gadget whose author gave it a name that goes on and on forever";
+
+    fn long_named() -> gpui::AnyElement {
+        div()
+            .h(px(400.))
+            .child(
+                Sidebar::new("nav").group(
+                    SidebarGroup::new()
+                        .item(SidebarItem::new("long", LONG_NAME).icon(Icon::fallback()))
+                        .item(SidebarItem::new("next", "Next")),
+                ),
+            )
+            .into_any_element()
+    }
+
+    #[gpui::test]
+    fn a_long_name_stays_on_one_line_inside_its_item(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_named);
+        let item = cx.debug_bounds("sidebar-item-long").expect("the item");
+        let label = cx
+            .debug_bounds("sidebar-item-label-long")
+            .expect("the label");
+        assert_eq!(f32::from(item.size.height), SidebarItem::HEIGHT);
+        assert!(
+            label.size.height <= px(20.),
+            "the label wrapped onto {:?} of height",
+            label.size.height
+        );
+        assert!(
+            label.right() <= item.right() - px(8.),
+            "the label ends at {:?}, past the item's padding at {:?}",
+            label.right(),
+            item.right() - px(8.)
+        );
+        let next = cx.debug_bounds("sidebar-item-next").expect("the next item");
+        assert!(item.bottom() <= next.top(), "the items overlap");
+    }
+
+    #[gpui::test]
+    fn a_long_name_shows_in_full_as_a_tooltip_on_hover(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, long_named);
+        let item = cx.debug_bounds("sidebar-item-long").expect("the item");
+        assert!(cx.debug_bounds("tooltip").is_none());
+
+        cx.simulate_mouse_move(item.center(), None, Modifiers::none());
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("tooltip").is_some(), "no tooltip on hover");
     }
 
     #[gpui::test]
