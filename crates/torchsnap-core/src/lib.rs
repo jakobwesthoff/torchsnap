@@ -33,5 +33,6 @@ pub mod shortcuts;
 pub mod sinks;
 pub mod storage;
 pub mod unicode;
+pub mod updates;
 pub mod wasm;
 pub mod welcome;
