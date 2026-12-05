@@ -40,27 +40,30 @@ pub(crate) fn tab_stop_button(
     handler: Handler,
     cx: &App,
 ) -> Stateful<Div> {
-    let on_key = handler.clone();
     div()
         .id(id)
         .tab_stop(true)
         .focusable()
         .cursor_pointer()
         .focus_visible(|style| focus_ring(style, cx))
+        // GPUI turns Enter or Space into a click on the key up, so the
+        // key down only has to keep ancestors from reacting to the same
+        // press. Running the handler here too would run it twice.
         .on_click(move |_, window, cx| handler(window, cx))
-        .on_key_down(move |event, window, cx| {
+        .on_key_down(|event, _, cx| {
             if is_activation(event) {
                 cx.stop_propagation();
-                on_key(window, cx);
             }
         })
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui::Keystroke;
+    use gpui::{IntoElement, Keystroke, ParentElement, RenderOnce, TestAppContext};
 
     use super::*;
+    use crate::controls::testing::{Count, focus_first_tab_stop, press, target};
+    use crate::test_support::probe;
 
     fn key_down(keystroke: &str) -> KeyDownEvent {
         KeyDownEvent {
@@ -88,5 +91,32 @@ mod tests {
         ] {
             assert!(!is_activation(&key_down(keystroke)), "{keystroke}");
         }
+    }
+
+    /// Gives a test the `App` that `tab_stop_button` reads the theme from.
+    #[derive(IntoElement)]
+    struct Stop(Handler);
+
+    impl RenderOnce for Stop {
+        fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+            tab_stop_button("stop", self.0, cx).child("Stop")
+        }
+    }
+
+    #[gpui::test]
+    fn a_real_press_runs_the_handler_once(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let (_, cx) = probe(cx, {
+            let count = count.clone();
+            move || {
+                let count = count.clone();
+                target(Stop(Rc::new(move |_, _| count.bump())))
+            }
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(count.get(), 1, "Enter");
+        press(cx, "space");
+        assert_eq!(count.get(), 2, "Space");
     }
 }

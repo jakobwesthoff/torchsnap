@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, Enter or Space on a focused settings sidebar item,
+  banner button or disclosure header ran its action twice, once on the
+  key down and once on the key up. It runs once now.
 - The control socket server no longer replaces a socket that another
   process bound at its path while the server was binding it again after
   the file went missing.

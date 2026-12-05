@@ -323,7 +323,7 @@ mod tests {
     use gpui::{IntoElement, Modifiers, ParentElement, Styled, TestAppContext, div, px};
 
     use super::*;
-    use crate::controls::testing::focus_tab_stop;
+    use crate::controls::testing::{focus_tab_stop, press};
     use crate::test_support::{laid_out_height, probe};
 
     fn group(items: usize) -> SidebarGroup {
@@ -434,10 +434,10 @@ mod tests {
         let log = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = probe(cx, navigation(&log));
         focus_tab_stop(cx, 1);
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         // A second Tab has no other stop to go to.
         cx.update(|window, cx| window.focus_next(cx));
-        cx.simulate_keystrokes("space");
+        press(cx, "space");
         assert_eq!(*log.borrow(), ["general", "general"]);
     }
 
@@ -448,11 +448,11 @@ mod tests {
         focus_tab_stop(cx, 1);
         cx.simulate_keystrokes("down");
         assert!(log.borrow().is_empty(), "an arrow only moves focus");
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         cx.simulate_keystrokes("down");
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         cx.simulate_keystrokes("up");
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert_eq!(*log.borrow(), ["advanced", "general", "advanced"]);
     }
 
@@ -464,7 +464,7 @@ mod tests {
         for key in ["right", "left", "cmd-down", "alt-up"] {
             cx.simulate_keystrokes(key);
         }
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert_eq!(*log.borrow(), ["general"]);
     }
 
@@ -497,7 +497,7 @@ mod tests {
         let log = Rc::new(RefCell::new(Vec::new()));
         let (_, cx) = probe(cx, two_groups(&log));
         focus_tab_stop(cx, 1);
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert_eq!(*log.borrow(), ["a"]);
     }
 
@@ -509,11 +509,11 @@ mod tests {
         for _ in 0..2 {
             cx.simulate_keystrokes("down");
         }
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         cx.simulate_keystrokes("end");
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         cx.simulate_keystrokes("home");
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert_eq!(*log.borrow(), ["c", "d", "a"]);
     }
 

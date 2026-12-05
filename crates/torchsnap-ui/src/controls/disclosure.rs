@@ -149,6 +149,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::controls::testing::press;
     use crate::test_support::{laid_out_height, probe};
 
     fn body() -> gpui::Stateful<gpui::Div> {
@@ -224,9 +225,9 @@ mod tests {
                 .into_any_element()
         });
         cx.update(|window, cx| window.focus_next(cx));
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert!(content_shows(cx));
-        cx.simulate_keystrokes("space");
+        press(cx, "space");
         assert!(!content_shows(cx));
         cx.simulate_keystrokes("a");
         assert!(!content_shows(cx));

@@ -173,6 +173,7 @@ mod tests {
     use gpui::{Bounds, IntoElement, Modifiers, Pixels, Point, TestAppContext};
 
     use super::*;
+    use crate::controls::testing::press;
     use crate::test_support::{laid_out_height, probe};
 
     fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
@@ -252,8 +253,8 @@ mod tests {
         let (_, cx) = probe(cx, counting(&action, &dismissed));
 
         cx.update(|window, cx| window.focus_next(cx));
-        cx.simulate_keystrokes("enter");
-        cx.simulate_keystrokes("space");
+        press(cx, "enter");
+        press(cx, "space");
         assert_eq!(
             (action.get(), dismissed.get()),
             (2, 0),
@@ -261,7 +262,7 @@ mod tests {
         );
 
         cx.update(|window, cx| window.focus_next(cx));
-        cx.simulate_keystrokes("enter");
+        press(cx, "enter");
         assert_eq!(
             (action.get(), dismissed.get()),
             (2, 1),
