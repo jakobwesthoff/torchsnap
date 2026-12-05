@@ -651,7 +651,7 @@ fn gadget_message() -> super::FooterLine {
 }
 
 fn changed_row_notice() -> super::FooterLine {
-    super::FooterLine::warning(super::ROW_CHANGED_NOTICE)
+    super::FooterLine::warning(super::CHANGED_NOTICE)
 }
 
 #[test]

@@ -189,7 +189,9 @@ fn send(port: &InlinePort, message: SearchMessage, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-/// A launcher whose search for "a" answered `entries` and then `view`.
+/// A launcher whose search for "a" answered `entries` and then `view`,
+/// 400 ms later: a view that took the selection from the first row has
+/// been there long enough to take keys.
 fn answered<'a>(
     port: &Arc<InlinePort>,
     entries: Vec<SourcedEntry>,
@@ -207,6 +209,7 @@ fn answered<'a>(
         cx,
     );
     send(port, SearchMessage::Inline(view), cx);
+    cx.executor().advance_clock(CHANGE_DWELL);
     (launcher, cx)
 }
 
@@ -842,4 +845,139 @@ fn a_view_below_the_smallest_frame_sits_in_its_middle(cx: &mut TestAppContext) {
     let below = f32::from(frame.bottom() - content.bottom());
     assert!((above - below).abs() < 1.0, "{above} above, {below} below");
     assert!(above > torchsnap_gadget_ui::ui::layout::HOST.frame_padding_y);
+}
+
+// =========================================================
+// A view that changes under the selection
+// =========================================================
+
+/// The calculator's view answered again by a refresh, with `title`.
+fn refreshed(serial: u64, title: &str) -> InlineView {
+    let mut view = calculator(serial);
+    view.title = title.into();
+    view.content = valid(ui::content::value(title, "2+2"));
+    view.refreshed = true;
+    view
+}
+
+fn footer_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<FooterLine> {
+    launcher.read_with(cx, |launcher, _| launcher.footer_line.clone())
+}
+
+fn advance(millis: u64, cx: &mut VisualTestContext) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(millis));
+}
+
+#[gpui::test]
+fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+
+    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(port.inlines_run().is_empty(), "at once");
+    assert_eq!(
+        footer_of(&launcher, cx),
+        Some(FooterLine::warning("Changed, press again"))
+    );
+
+    advance(399, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(port.inlines_run().is_empty(), "after 399 ms");
+
+    advance(1, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        port.inlines_run(),
+        [(
+            "calculator".to_owned(),
+            "result".to_owned(),
+            2,
+            ActionSlot::Primary
+        )]
+    );
+}
+
+#[gpui::test]
+fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+
+    cx.simulate_keystrokes("cmd-c");
+    let frame = cx
+        .debug_bounds(inline_view::FRAME_ID)
+        .expect("the view is drawn");
+    cx.simulate_click(frame.center(), Modifiers::none());
+    cx.run_until_parked();
+
+    assert!(port.inlines_run().is_empty());
+}
+
+#[gpui::test]
+fn a_refresh_that_sends_the_same_view_again_holds_nothing_back(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    let mut again = calculator(2);
+    again.refreshed = true;
+
+    send(&port, SearchMessage::Inline(Some(again)), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.inlines_run().len(), 1);
+}
+
+#[gpui::test]
+fn a_view_the_users_typing_changed_holds_nothing_back(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    type_query(&launcher, "ab", cx);
+
+    let mut next = refreshed(2, "5");
+    next.refreshed = false;
+    send(&port, SearchMessage::Inline(Some(next)), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.inlines_run().len(), 1);
+}
+
+#[gpui::test]
+fn a_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), None, cx);
+    assert_eq!(selection(&launcher, cx), Some(0));
+
+    send(&port, SearchMessage::Inline(Some(calculator(1))), cx);
+    advance(100, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert!(port.inlines_run().is_empty());
+    assert!(
+        port.rows_run().is_empty(),
+        "the row is not selected any more"
+    );
+    assert_eq!(
+        footer_of(&launcher, cx),
+        Some(FooterLine::warning("Changed, press again"))
+    );
+}
+
+#[gpui::test]
+fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    cx.simulate_keystrokes("down");
+
+    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.rows_run(), [("row00".to_owned(), ActionSlot::Primary)]);
 }

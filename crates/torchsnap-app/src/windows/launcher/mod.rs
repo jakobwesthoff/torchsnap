@@ -127,13 +127,24 @@ const ICON_CACHE_CAPACITY: usize = 4 * PAGE_SIZE;
 // State
 // =========================================================
 
-/// What the footer says when a key press meant for a row that a refresh
-/// changed was dropped.
-const ROW_CHANGED_NOTICE: &str = "Changed, press again";
+/// What the footer says when a key press meant for a row or an inline
+/// view that changed under the selection was dropped.
+const CHANGED_NOTICE: &str = "Changed, press again";
 
-/// How long a row that a refresh changed under the selection is not run.
-/// A key press that was meant for the old row lands within this time.
-const ROW_CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
+/// How long a row or inline view that changed under the selection is not
+/// run. A key press that was meant for what was there before lands
+/// within this time.
+const CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// Whether `a` and `b` show the user the same inline view: what they read
+/// and what they can do with it. The serial names a showing, not a view.
+fn same_view(a: &InlineView, b: &InlineView) -> bool {
+    a.owner == b.owner
+        && a.key == b.key
+        && a.title == b.title
+        && a.actions == b.actions
+        && a.content == b.content
+}
 
 /// Whether `a` and `b` show the user the same row: what they read and what
 /// they can do with it.
@@ -313,6 +324,10 @@ pub struct Launcher {
     /// When a refresh last changed the row that is selected, so an Enter
     /// meant for the old row does not run the new one.
     rows_changed_at: Option<std::time::Instant>,
+    /// When the inline view changed under the selection: a refresh gave it
+    /// other content, or it arrived late and took the selection from a
+    /// row. A key press meant for what was selected before runs nothing.
+    inline_changed_at: Option<std::time::Instant>,
     /// The line that names gadgets which failed to start, until the
     /// user dismisses it. `None` while no gadget has failed.
     notice: Option<String>,
@@ -471,6 +486,7 @@ impl Launcher {
             search: None,
             footer_line: None,
             rows_changed_at: None,
+            inline_changed_at: None,
             notice: None,
             recovery: None,
             save_failure: None,
@@ -645,6 +661,9 @@ impl Launcher {
         self.footer_line = None;
         self.searching = true;
         self.user_moved = false;
+        // The next view answers what the user typed, so it holds nothing
+        // back.
+        self.inline_changed_at = None;
         // An empty query clears at once. Otherwise the old rows and inline
         // view stay until the new search's first message replaces them, so
         // typing does not flash an empty card.
@@ -709,7 +728,22 @@ impl Launcher {
                     self.rows_changed_at = Some(cx.background_executor().now());
                 }
             }
-            SearchMessage::Inline(view) => self.show_inline(view),
+            SearchMessage::Inline(view) => {
+                // A first message replaced the rows, so nothing was
+                // selected that the view could take over.
+                let was_on_row = !fresh && self.selected_entry().is_some();
+                let refreshed_other = view.as_ref().is_some_and(|view| {
+                    view.refreshed
+                        && self
+                            .live_inline()
+                            .is_some_and(|shown| !same_view(shown, view))
+                });
+                self.show_inline(view);
+                self.settle_selection();
+                if refreshed_other || (was_on_row && self.stop == Stop::Inline) {
+                    self.inline_changed_at = Some(cx.background_executor().now());
+                }
+            }
             SearchMessage::Done => {
                 self.searching = false;
                 // The search named no view of its own.
@@ -810,14 +844,19 @@ impl Launcher {
         self.run(target, slot, cx);
     }
 
-    /// Whether a refresh changed the selected row less than
-    /// [`ROW_CHANGE_DWELL`] ago.
-    fn row_changed_just_now(&self, cx: &App) -> bool {
-        self.rows_changed_at.is_some_and(|changed| {
+    /// Whether `target` changed under the selection less than
+    /// [`CHANGE_DWELL`] ago: a row by a refresh, the inline view by a
+    /// refresh or by taking the selection late.
+    fn changed_just_now(&self, target: &Runnable, cx: &App) -> bool {
+        let changed_at = match target.address {
+            Address::Row { .. } => self.rows_changed_at,
+            Address::Inline { .. } => self.inline_changed_at,
+        };
+        changed_at.is_some_and(|changed| {
             cx.background_executor()
                 .now()
                 .saturating_duration_since(changed)
-                < ROW_CHANGE_DWELL
+                < CHANGE_DWELL
         })
     }
 
@@ -834,12 +873,12 @@ impl Launcher {
         if !target.actions.iter().any(|action| action.slot == slot) {
             return;
         }
-        if self.row_changed_just_now(cx) {
+        if self.changed_just_now(&target, cx) {
             // The footer clears itself on a key press, after the action of
             // the key ran, so the line is set once that is over.
             cx.spawn(async move |this, cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
-                    this.footer_line = Some(FooterLine::warning(ROW_CHANGED_NOTICE));
+                    this.footer_line = Some(FooterLine::warning(CHANGED_NOTICE));
                     cx.notify();
                 }));
             })
