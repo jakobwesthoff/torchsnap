@@ -758,3 +758,95 @@ fn another_session_of_the_same_view_starts_at_the_top(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(log_scrolled(cx), 0.0);
 }
+
+// ----- markdown -----------------------------------------------------------------
+
+/// A view of one markdown node keyed `notes` with `source`, drawn with
+/// `documents` as the host's parse; every link it opens lands in `opened`.
+fn markdown_view<'a>(
+    cx: &'a mut TestAppContext,
+    source: &str,
+    documents: &[(&str, &str)],
+    opened: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+) -> &'a mut gpui::VisualTestContext {
+    cx.update(torchsnap_ui::theme::init);
+    let node: ui::Node<String> = ui::vstack().child(ui::markdown(source).key("notes")).into();
+    let view = Arc::new(view_of(node, 50));
+    let documents: Documents = Arc::new(
+        documents
+            .iter()
+            .map(|(path, text)| {
+                (
+                    (*path).to_owned(),
+                    Arc::new(torchsnap_markdown::parse(text)),
+                )
+            })
+            .collect(),
+    );
+    let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+        let opened = std::rc::Rc::clone(&opened);
+        ViewSurface::new(
+            Arc::clone(&view),
+            HashMap::new(),
+            Arc::new(SystemClock),
+            6.0 * ROW_HEIGHT,
+        )
+        .session(1)
+        .markdown(Arc::clone(&documents))
+        .on_link(move |path, _, _| opened.borrow_mut().push(path))
+        .into_any_element()
+    });
+    cx
+}
+
+#[test]
+fn a_markdown_node_speaks_through_its_document() {
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::markdown("text").key("notes"))
+        .child(ui::text("after"))
+        .into();
+    let view = view_of(node, 50);
+    let ValidKind::Stack { children, .. } = view.header()[0].kind() else {
+        panic!("the root stack stands whole");
+    };
+    assert_eq!(speech(&children[0], NOW), Speech::Children);
+}
+
+#[gpui::test]
+fn a_markdown_node_draws_the_hosts_document_not_its_source(cx: &mut TestAppContext) {
+    // The source has no heading; only the host's document does.
+    let cx = markdown_view(
+        cx,
+        "plain text",
+        &[("/notes", "# From the host")],
+        std::rc::Rc::default(),
+    );
+    assert!(cx.debug_bounds("markdown-heading").is_some());
+}
+
+#[gpui::test]
+fn a_markdown_node_without_a_parsed_document_draws_nothing(cx: &mut TestAppContext) {
+    let cx = markdown_view(cx, "plain text", &[], std::rc::Rc::default());
+    assert!(cx.debug_bounds("markdown-paragraph").is_none());
+}
+
+#[gpui::test]
+fn a_click_on_a_link_names_it_by_its_node_and_place(cx: &mut TestAppContext) {
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    // The heading's link is #link0, the paragraph's, at its start, #link1.
+    let source = "# [Top](https://example.com/top)\n\n[next](https://example.com/n) after";
+    let cx = markdown_view(
+        cx,
+        source,
+        &[("/notes", source)],
+        std::rc::Rc::clone(&opened),
+    );
+    let paragraph = cx
+        .debug_bounds("markdown-paragraph")
+        .expect("the paragraph is drawn");
+    cx.simulate_click(
+        paragraph.origin + gpui::point(gpui::px(3.), gpui::px(4.)),
+        gpui::Modifiers::default(),
+    );
+    assert_eq!(*opened.borrow(), ["/notes#link1"]);
+}

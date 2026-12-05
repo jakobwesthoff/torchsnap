@@ -65,6 +65,10 @@ pub const LIST_WIDTH: f32 = 680.0;
 /// Room left and right of a view's display nodes.
 const DISPLAY_INSET_X: f32 = 16.0;
 
+/// The parsed documents of a view's markdown nodes, by node path, as the
+/// host parsed them.
+pub type Documents = Arc<HashMap<String, Arc<torchsnap_markdown::Document>>>;
+
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceStop {
@@ -111,6 +115,8 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     list_width: f32,
     /// What the nodes' state is keyed under; see [`ViewSurface::session`].
     state: SharedString,
+    markdown: Documents,
+    on_link: Option<content::LinkHandler>,
     on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
@@ -139,6 +145,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             stand_ins: false,
             list_width: LIST_WIDTH,
             state: SharedString::new_static("view"),
+            markdown: Documents::default(),
+            on_link: None,
             on_measure: None,
             icons,
             time_source,
@@ -204,6 +212,21 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn session(mut self, id: u64) -> Self {
         self.state = SharedString::from(format!("session-{id}"));
+        self
+    }
+
+    /// The parsed documents of the view's markdown nodes, by node path.
+    #[must_use]
+    pub fn markdown(mut self, documents: Documents) -> Self {
+        self.markdown = documents;
+        self
+    }
+
+    /// Runs for a click or a key press on a markdown link with the link's
+    /// address in the tree, `<node path>#link<n>`.
+    #[must_use]
+    pub fn on_link(mut self, handler: impl Fn(String, &mut Window, &mut App) + 'static) -> Self {
+        self.on_link = Some(Rc::new(handler));
         self
     }
 
@@ -394,6 +417,8 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             state: self.state.clone(),
             room: self.room,
             fill: false,
+            markdown: &self.markdown,
+            on_link: self.on_link.clone(),
         };
         // The display nodes stand inset from the window's edge, where the
         // inline frame's content and the status line start; the rows and

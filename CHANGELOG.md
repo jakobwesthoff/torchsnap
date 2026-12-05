@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as tall as its content up to the launcher's room and scrolls the rest.
   A scroll area keeps its position while the view's other nodes come and
   go, as long as its key stays.
+- Gadget views draw markdown (`ui::markdown`) as Torchsnap parsed it.
 - Clipboard History opens in the launcher again, from its entry and with
   Cmd+Shift+V: the history, newest first, beside a preview of the
   selected entry with its type and when it was copied. Enter copies an

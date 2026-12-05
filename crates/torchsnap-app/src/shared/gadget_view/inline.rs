@@ -119,6 +119,8 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             state: SharedString::new_static("inline"),
             room: INLINE_MAX_HEIGHT,
             fill: false,
+            markdown: &HashMap::new(),
+            on_link: None,
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let measure = self.on_measure;

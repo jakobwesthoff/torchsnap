@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -27,11 +28,13 @@ use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
     Align, Axis, FactValue, IconSize, TextStyle, TimeStyle, Tone, ValidKind, ValidNode,
 };
+use torchsnap_markdown::Document;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::badge::{Badge, Tone as BadgeTone};
 use torchsnap_ui::controls::time_label::{self, TimeLabel, TimeSource};
 use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::ScrollView;
 use torchsnap_ui::text::code_view::{CODE_LINE_HEIGHT, CodeView, code_list};
 use torchsnap_ui::text::highlight::highlight_ranges;
@@ -191,7 +194,8 @@ pub(super) fn speech<I>(node: &ValidNode<I>, now: time_label::Now) -> Speech {
         ValidKind::Stack { .. }
         | ValidKind::Group { .. }
         | ValidKind::Code { .. }
-        | ValidKind::Scroll { .. } => Speech::Children,
+        | ValidKind::Scroll { .. }
+        | ValidKind::Markdown { .. } => Speech::Children,
         ValidKind::Icon {
             label: Some(label), ..
         } => Speech::Image(label.clone()),
@@ -258,7 +262,15 @@ pub(super) struct Drawer<'a, I> {
     pub(super) room: f32,
     /// Code and scroll areas fill the pane they stand in.
     pub(super) fill: bool,
+    /// The host's parse of each markdown node, by node path.
+    pub(super) markdown: &'a HashMap<String, Arc<Document>>,
+    /// Opens a markdown link by its address, `<node path>#link<n>`; without
+    /// one the links draw and open nothing.
+    pub(super) on_link: Option<LinkHandler>,
 }
+
+/// What a markdown link's click or key press runs, with the link's address.
+pub(super) type LinkHandler = Rc<dyn Fn(String, &mut Window, &mut App)>;
 
 impl<I: Eq + Hash> Drawer<'_, I> {
     /// `node` as an element, inside a stack laid out along `parent_axis`.
@@ -400,6 +412,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             } => self.time(node, "time", *unix_seconds, *style, window, cx),
             ValidKind::Scroll { child, .. } => self.scroll(node, child, window, cx),
             ValidKind::Code { text, wrap, .. } => self.code(node, text, *wrap, window, cx),
+            ValidKind::Markdown { .. } => self.markdown(node),
             // TODO: draw the scroll, code, markdown and image nodes of a
             // view (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md).
             // A kind of a later vocabulary level, or one the validator
@@ -505,6 +518,33 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)))
         };
         area.child(CodeView::new(list, cx)).into_any_element()
+    }
+
+    /// A markdown node as the host parsed it. The host parses every one
+    /// it passes, so a node without a document has nothing to draw. A link
+    /// opens by its place in the document, the address the host's table
+    /// holds it under.
+    fn markdown(&self, node: &ValidNode<I>) -> AnyElement {
+        let Some(document) = self.markdown.get(node.path()) else {
+            return div().into_any_element();
+        };
+        let path = node.path().to_owned();
+        let on_link = self.on_link.clone();
+        let link_path = path.clone();
+        let view = MarkdownView::new(
+            ElementId::from(self.state_id("markdown", node)),
+            Arc::clone(document),
+            move |index, _url, window, cx| {
+                if let Some(on_link) = &on_link {
+                    on_link(format!("{link_path}#link{index}"), window, cx);
+                }
+            },
+        );
+        div()
+            .debug_selector(move || format!("view-markdown:{path}"))
+            .w_full()
+            .child(view)
+            .into_any_element()
     }
 
     pub(super) fn icon(&self, icon: Option<&I>, size: IconSize, tone: Tone) -> AnyElement {

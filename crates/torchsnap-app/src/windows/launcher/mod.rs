@@ -1750,6 +1750,7 @@ impl Launcher {
             let click = cx.weak_entity();
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
                 .session(open.session.id)
+                .markdown(Arc::clone(&open.markdown))
                 .filtered(filtered.clone())
                 .selected(open.surface_selection())
                 .scroll(open.scroll)
