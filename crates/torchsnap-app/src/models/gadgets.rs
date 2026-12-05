@@ -369,9 +369,10 @@ pub fn crash_notice_plural_text(count: usize) -> String {
 }
 
 /// What Settings say under a gadget's switch, and on its page, after
-/// it crashed: the notice and the cause.
-pub fn crash_banner_text(name: &str, cause: &str) -> String {
-    format!("{}: {cause}", crash_notice_text(name))
+/// it crashed. The cause is technical and stays in the log file and the
+/// developer console.
+pub fn crash_banner_text(name: &str) -> String {
+    format!("{name} crashed and was turned off. Details in the log file.")
 }
 
 fn enabled_key(id: &str) -> String {
@@ -520,7 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn the_crash_texts_name_the_gadget_and_the_cause() {
+    fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
         assert_eq!(
             crash_notice_text("Clipboard"),
             "Clipboard crashed and was turned off"
@@ -530,8 +531,8 @@ mod tests {
             "3 gadgets crashed and were turned off"
         );
         assert_eq!(
-            crash_banner_text("Clipboard", "wasm trap"),
-            "Clipboard crashed and was turned off: wasm trap"
+            crash_banner_text("Clipboard"),
+            "Clipboard crashed and was turned off. Details in the log file."
         );
     }
 

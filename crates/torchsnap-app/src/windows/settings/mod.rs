@@ -198,11 +198,11 @@ impl Settings {
             if model.is_enabled(id, cx) {
                 return None;
             }
-            let cause = model.crash(id)?;
+            model.crash(id)?;
             return Some(Banner::new(
                 "crash",
                 BannerKind::Error,
-                crash_banner_text(&name, cause),
+                crash_banner_text(&name),
             ));
         };
         if model.is_retrying(id) {

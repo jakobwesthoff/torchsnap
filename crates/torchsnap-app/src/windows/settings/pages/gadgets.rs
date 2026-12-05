@@ -685,11 +685,11 @@ fn crash_card(
     opacity: f32,
     cx: &App,
 ) -> Option<AnyElement> {
-    let cause = gadgets.read(cx).crash(&row.id)?;
+    gadgets.read(cx).crash(&row.id)?;
     let banner = Banner::new(
         SharedString::from(format!("crash-{}", row.id)),
         BannerKind::Error,
-        crash_banner_text(&row.name, cause),
+        crash_banner_text(&row.name),
     );
     let id = row.id.clone();
     Some(

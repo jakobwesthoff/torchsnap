@@ -203,10 +203,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget whose code crashes is turned off: its switch in Settings goes
   off and stays off after a restart, and the launcher shows
   "<gadget> crashed and was turned off" until it is dismissed. Settings
-  show the cause under the off switch and on the gadget's page until the
-  gadget is turned on again, which starts it with a fresh instance, or
-  Torchsnap restarts. The crash is written to the developer console with
-  its backtrace.
+  show "<gadget> crashed and was turned off. Details in the log file."
+  under the off switch and on the gadget's page until the gadget is turned
+  on again, which starts it with a fresh instance, or Torchsnap restarts.
+  The crash is written to the developer console with its backtrace.
 - The developer console shows the date on a divider line between two records
   that lie on different days, so a session across midnight no longer
   looks out of order. The line reads "Date changed: 2026-11-18" on a
