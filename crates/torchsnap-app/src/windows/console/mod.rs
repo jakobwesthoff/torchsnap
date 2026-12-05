@@ -866,4 +866,6 @@ impl ConsoleWindow {
 }
 
 #[cfg(test)]
+mod screenshots;
+#[cfg(test)]
 mod tests;
