@@ -474,6 +474,37 @@ A model runs a port call that returns `Result<_, PortError>` through
 `BlockingPool::run_port`, which turns a job that did not finish into a
 `PortError` with the sentence it is given.
 
+Production types carry no test-only variant, field, counter or hook. A
+test steers a production path through a seam that the app also uses, or
+reads a result the path already returns:
+
+- `BlockingPool` is `Core`, `ImageDecode` or `Runner(&dyn JobRunner)`.
+  Only tests implement `JobRunner`, in `test_support::pools`:
+  `BlockingPool::TEST_EXECUTOR` runs a job on GPUI's executor, `FAILING`
+  loses it, `DEFERRED` keeps it until `run_deferred_jobs`, and a
+  `PrivatePool` is an image pool of the test's own. `Counting` wraps a
+  runner and counts the jobs asked of it. A runner that returns
+  `Dispatch::Inline` lets the awaited task run the job itself, because
+  GPUI's `Task` cannot be mapped and a second task adds an executor turn
+  that a test stepping the executor by hand would see.
+- The platform start step installs what windows and models read:
+  `platform::install_app_services` sets `AppState`, the `AppPool` that
+  `OpenerJobs::new` and `LoginItemModel::new` run their calls on, and the
+  `Surface` through which `present::activate_app` and the menu code call
+  GPUI. The readers (`AppPool::of`, `Surface::of`) panic when nothing is
+  installed. A test installs `test_support::app::on_test_executor` or
+  `on_core`, or a `test_support::surface::Recorder` that counts
+  activations and keeps the Dock menus that GPUI's test platform drops.
+- `NativeWindow::handle_of` gives the AppKit handle of a window. The fake
+  platform returns a stand-in for the windows of GPUI's test platform,
+  which have none.
+- `LogFile::with_parts` takes a `Renamer` and a `CompressionWatcher`, so a
+  test can fail a rename or hold the writer inside a compression. The
+  static logger sets the `log` level only after `log::init` installed the
+  setter.
+- `VirtualList::count_built_rows` wraps the row builder and counts the
+  rows the list asks for.
+
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
 registry. `src/shell/testing.rs` holds the checks every window's tests

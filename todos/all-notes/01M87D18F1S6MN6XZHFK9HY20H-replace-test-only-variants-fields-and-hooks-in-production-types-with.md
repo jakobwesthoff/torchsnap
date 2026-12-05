@@ -10,35 +10,21 @@ tags: [gpui-rewrite, testing]
 After the tests moved into sibling files (2026-11-24), the audit of the
 test-only code left in production files found that most of it follows
 Rust practice: test constructors, setters and accessors of a type stay
-on the type, and helpers now sit in the test files or the test-support
-modules. What remains are test-only enum variants, struct fields,
+on the type, and helpers sit in the test files or the test-support
+modules. What remained were test-only enum variants, struct fields,
 counters and hooks inside production types and paths. They make the
 production type carry test machinery and let a test steer a production
 path through a back door. Jakob asked on 2026-11-24 that we follow the
 practice everywhere.
 
-## Sites (2026-11-24, by the audit agent; check each again before work)
+The app and ui sites are done (2026-11-25). What remains is the
+torchsnap-core family and two counters of gadget-ui.
 
-- `crates/torchsnap-app/src/bridge/call.rs`: `BlockingPool::{ImageDecodeOn,
-  TestExecutor, Failing, Deferred}`, `PrivatePool`, `ManualClock`,
-  `DEFERRED_JOBS`, `run_deferred_jobs`. Alternative: one variant that
-  holds a runner trait the test support implements.
-- `crates/torchsnap-app/src/file_log.rs`: the `compressed` channel field,
-  `fail_rename_to`, `step_hook`. Alternative: a file-system or step trait
-  the tests implement.
-- `crates/torchsnap-app/src/dock.rs`: test bodies of `note()` and
-  `set_dock_menu()` with `DockEvents` and `DockMenuRecorder`.
-  Alternative: a dock platform trait with a recording fake.
-- `crates/torchsnap-app/src/log.rs`: the test split of the default max
-  setter. Alternative: always inject the setter.
-- `crates/torchsnap-app/src/shell/present.rs`: the `ACTIVATIONS` counter
-  and the window handle stub. Alternative: a platform trait with a
-  recording fake.
-- Counters in production functions: `windows/console/rows.rs`
-  `ROWS_BUILT`, `windows/launcher/content_images.rs` `started`,
-  torchsnap-ui `loading/mod.rs` `LIVE_WAITS` with a test-only `Drop`,
-  gadget-ui `filter.rs` `MATCHER_RUNS` and `window.rs` `CLEANED`.
-  Alternative: observable return values or a probe trait.
+## Sites still open (2026-11-24, by the audit agent; check each again before work)
+
+- Counters in production functions of gadget-ui: `filter.rs`
+  `MATCHER_RUNS` and `window.rs` `CLEANED`. Alternative: observable
+  return values, a probe trait, or a test setter on the type.
 - torchsnap-core hooks, each a test-only field or thread-local read in a
   production path: `caps/filesystem.rs` `root`; `caps/sql_storage.rs`
   `before_migrations`, its Condvar pair and connection lookup;
@@ -61,6 +47,22 @@ and keep the tests as strong as they are (the gates and orderings they
 pin must stay pinned). Group by crate; core's hooks are the largest set.
 Follow the binding principle of the architecture review plan: clearer
 structure first, line count second.
+
+What the app and ui round settled, to follow here (`docs/development.md`,
+section on the bridge, has the list):
+
+- A seam is something production also uses: a trait with a production
+  implementation, or a global the app installs at start and that a
+  reader fails loudly on when missing. A global that production never
+  sets and that defaults when absent is a back door and does not count.
+- A test constructor or setter on the type may stay (`LogFile::with_parts`,
+  `VirtualList::count_built_rows`).
+- Every red goes on the production side of the seam too: mutate the code
+  the seam reaches and see a test fail. A mutation that survives means a
+  test is missing (the per-source share of `call_image_decode` was one).
+- Tests of threads and orderings use gates and channels, and run under
+  `ITERATIONS` and `SEED` (gpui's test macro) before and after a change
+  of scheduling: ten identical runs repeat one schedule.
 
 ## Relations
 
