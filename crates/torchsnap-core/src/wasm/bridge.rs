@@ -216,6 +216,20 @@ struct MigrationNoticeState {
     written: bool,
 }
 
+/// Ends a [`MigrationWatch`] when it drops: no more records, and the armed
+/// timer is cancelled.
+struct MigrationWatchEnd(Arc<MigrationWatch>);
+
+impl Drop for MigrationWatchEnd {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.done = true;
+        if let Some(armed) = state.armed.take() {
+            armed.cancel();
+        }
+    }
+}
+
 impl MigrationWatch {
     fn lock(&self) -> std::sync::MutexGuard<'_, MigrationNoticeState> {
         self.state
@@ -1459,6 +1473,9 @@ impl WasmGadgetBridge {
             state: Mutex::default(),
         });
         watch.arm(self.migration_notices.first);
+        // Ends the records however the open ends, an unwinding one included,
+        // so no timer goes on re-arming for an open that is gone.
+        let _ended = MigrationWatchEnd(Arc::clone(&watch));
         let opened = cap.open_cut_by(Some(&self.slot.abort_requested));
         watch.finish(&opened, self.slot.abort_requested.load(Ordering::SeqCst));
         opened
@@ -7695,6 +7712,35 @@ schedule = "*/5 * * * *"
         assert!(
             records[1].1.contains("Stopped the migrations"),
             "{records:?}"
+        );
+    }
+
+    /// An open that unwinds ends its records too: the armed timer may not
+    /// write "still running" records for an open that is gone.
+    #[test]
+    fn migrations_that_panic_leave_no_record_armed() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, timers) = migrating_bridge(
+            tmp.path(),
+            one_table(),
+            std::time::Duration::from_secs(10),
+            |timers, _cut| {
+                assert!(timers.fire(), "a record is armed");
+                panic!("the open fails in host code");
+            },
+        );
+
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::panics::recovering(|| Gadget::enable(&bridge))
+        }));
+        assert!(unwound.is_err(), "the open unwound");
+        let before = migration_records(&collector).len();
+        timers.fire();
+
+        assert_eq!(
+            migration_records(&collector).len(),
+            before,
+            "no record after the open is gone"
         );
     }
 
