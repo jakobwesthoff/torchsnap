@@ -45,5 +45,9 @@ pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 }
 
 #[cfg(test)]
+#[path = "tokens_tests.rs"]
+mod tokens_tests;
+
+#[cfg(test)]
 #[path = "wire_tests.rs"]
 mod wire_tests;

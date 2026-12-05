@@ -1668,3 +1668,45 @@ fn a_list_or_a_grid_marked_active_carries_the_mark() {
     assert!(mark(grid_of(true)));
     assert!(!mark(grid_of(false)));
 }
+
+// =========================================================
+// Boxes that stay put in every state
+// =========================================================
+
+/// A state that adds a border shifts the content of a row when the
+/// selection moves, so no `div` the kit builds may do it.
+#[test]
+fn no_div_of_a_kit_component_changes_its_box_in_a_state() {
+    let buttons = [
+        ButtonKind::Quiet,
+        ButtonKind::Outline,
+        ButtonKind::Filled(Scale::Accent),
+        ButtonKind::Filled(Scale::Danger),
+    ]
+    .map(|kind| {
+        button(Button {
+            kind,
+            ..Button::new("b", line("Label"), crate::Actions::new())
+        })
+    });
+    let trees: Vec<Tree> = [
+        card(text_node("2 + 2 = 4")),
+        group(Some(line("Title")), vec![text_node("a"), text_node("b")]),
+        list_entry(full_entry()),
+        badge(line("Beta"), Scale::Accent),
+    ]
+    .into_iter()
+    .chain(buttons)
+    .collect();
+    for tree in &trees {
+        for node in nodes(tree) {
+            if let Primitive::Div(div) = node {
+                assert!(
+                    crate::tokens_tests::keeps_its_box(&div.look),
+                    "{:?}",
+                    div.look
+                );
+            }
+        }
+    }
+}
