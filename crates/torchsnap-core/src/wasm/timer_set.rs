@@ -39,6 +39,9 @@ struct Running {
 
 pub(crate) struct TimerSet {
     timers: Arc<dyn Timers>,
+    /// Set by `stop_all`: a list that arrives afterwards (a call that ended
+    /// after the gadget was turned off) arms nothing.
+    closed: AtomicBool,
     running: Mutex<BTreeMap<String, Running>>,
     /// Keys and cases that were warned about while they stayed in the list.
     warned: Mutex<BTreeSet<String>>,
@@ -48,6 +51,7 @@ impl TimerSet {
     pub(crate) fn new(timers: Arc<dyn Timers>) -> Self {
         Self {
             timers,
+            closed: AtomicBool::new(false),
             running: Mutex::new(BTreeMap::new()),
             warned: Mutex::new(BTreeSet::new()),
         }
@@ -120,6 +124,9 @@ impl TimerSet {
             .running
             .lock()
             .expect("the timer lock is never poisoned");
+        if self.closed.load(Ordering::SeqCst) {
+            return warnings;
+        }
         running.retain(|key, timer| {
             let keep = wanted.get(key) == Some(&timer.interval);
             if !keep {
@@ -150,6 +157,7 @@ impl TimerSet {
             .running
             .lock()
             .expect("the timer lock is never poisoned");
+        self.closed.store(true, Ordering::SeqCst);
         for timer in running.values() {
             timer.stopped.store(true, Ordering::SeqCst);
         }
@@ -248,6 +256,20 @@ mod tests {
                 .expect("the test lock is never poisoned")
                 .len()
         }
+    }
+
+    #[test]
+    fn a_list_applied_after_stop_all_arms_nothing() {
+        let rig = rig();
+        rig.set.apply(&[every("tick", 1000)], &rig.fire);
+        rig.set.stop_all();
+        let armed_before = rig.timers.armed();
+
+        rig.set
+            .apply(&[every("tick", 1000), every("other", 500)], &rig.fire);
+
+        assert_eq!(rig.timers.armed(), armed_before, "nothing new is armed");
+        assert!(rig.set.keys().is_empty());
     }
 
     fn every(key: &str, milliseconds: u32) -> Subscription {

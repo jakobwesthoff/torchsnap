@@ -631,6 +631,16 @@ impl<T: LaneTarget> Shared<T> {
                 return;
             }
         };
+        // A gadget that was turned off while the call ran has nobody to
+        // carry out its effects, and settling would arm timers again. The
+        // lock is not held across `settle`: honouring an effect may call
+        // back into the host.
+        if self.lock().closed {
+            if let Some(awaiter) = awaiter {
+                awaiter.answer(Err(LaneError::Closed));
+            }
+            return;
+        }
         self.target.settle(&events, &result);
         self.after(result.as_ref().is_ok_and(T::wants_wake));
 
@@ -1205,6 +1215,38 @@ mod tests {
             rig.fake.calls_so_far(),
             vec![vec![Event::Shortcut("hold".into())]]
         );
+    }
+
+    #[test]
+    fn a_call_that_ends_after_the_lane_closed_is_not_settled_and_asks_for_no_wake() {
+        let rig = rig();
+        rig.fake.wakes_to_ask.store(1, Ordering::SeqCst);
+        let release = hold_lane(&rig);
+
+        rig.lane.close();
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            rig.fake.settled.lock().unwrap().is_empty(),
+            "a gadget that was turned off has no effects to carry out"
+        );
+        assert!(rig.timers.delays().is_empty(), "and no wake to arm");
+    }
+
+    #[test]
+    fn a_caller_waiting_for_a_call_that_ends_after_the_close_is_told_the_gadget_is_off() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let lane = Arc::clone(&rig.lane);
+        let waiter = thread::spawn(move || lane.run_awaited(queued(action("run")), WAIT));
+        entered.recv_timeout(WAIT).expect("the call is inside");
+
+        rig.lane.close();
+        release.send(()).unwrap();
+
+        assert_eq!(waiter.join().unwrap().unwrap_err(), LaneError::Closed);
+        assert!(rig.fake.settled.lock().unwrap().is_empty());
     }
 
     #[test]
