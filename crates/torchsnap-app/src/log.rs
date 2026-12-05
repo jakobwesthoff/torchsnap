@@ -38,7 +38,7 @@ use torchsnap_core::console::{
     file_fields, file_text, record_key_values,
 };
 
-use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
+use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, StackKind, stderr_report};
 
 /// Where records go while the console collects them. Implemented by the
 /// console adapter over core's collector; the collector decides what to
@@ -280,27 +280,39 @@ impl Logger {
         if let Some(file) = self.file.get() {
             let line = record_line(time, record);
             match &record.stack {
-                Some(stack) => file.write_with_stack(line, stack.clone()),
+                Some(stack) => file.write_with_stack(line, stack.clone(), stack_kind(record.level)),
                 None => file.write(line),
             }
         }
     }
 
-    /// The stack to capture for `record`, if somebody takes it: errors
-    /// when the console or the log file does, warnings when the console
-    /// does. Info and below never capture.
+    /// The stack to capture for `record`, if somebody takes it: the console
+    /// takes the stack of errors and warnings, the log file the ones that
+    /// [`Self::file_takes_stack`] names. Info and below never capture.
     fn capture_for(&self, record: &Record) -> Option<Stack> {
         let level = match record.level() {
             Level::Error => ConsoleLevel::Error,
             Level::Warn => ConsoleLevel::Warn,
             _ => return None,
         };
-        let taken = self.feeds_sink(record.metadata())
-            || (level == ConsoleLevel::Error && self.feeds_file(record.metadata()));
+        let taken = self.feeds_sink(record.metadata()) || self.file_takes_stack(record);
         if !taken {
             return None;
         }
         Stack::capture_for(level, &self.capture)
+    }
+
+    /// Whether the line of `record` in the log file ends with a stack: for
+    /// errors and for warnings of Torchsnap's own crates, since a warning
+    /// of a dependency is not ours to place. What is about a gadget carries
+    /// none, as it is what a gadget can provoke.
+    fn file_takes_stack(&self, record: &Record) -> bool {
+        let wanted = match record.level() {
+            Level::Error => true,
+            Level::Warn => record.target().starts_with("torchsnap"),
+            _ => false,
+        };
+        wanted && self.feeds_file(record.metadata()) && record_key_values(record).0.is_none()
     }
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
@@ -346,8 +358,16 @@ impl Logger {
             let time = crate::file_log::timestamp();
             let line = file_line(&time, record, None);
             match stack {
-                Some(stack) if record.level() == Level::Error => {
-                    file.write_with_stack(line, stack);
+                Some(stack) if self.file_takes_stack(record) => {
+                    file.write_with_stack(
+                        line,
+                        stack,
+                        if record.level() == Level::Error {
+                            StackKind::Error
+                        } else {
+                            StackKind::Warn
+                        },
+                    );
                 }
                 _ => file.write(line),
             }
@@ -366,6 +386,15 @@ impl Logger {
                 .build(),
             stack,
         );
+    }
+}
+
+/// The share of the stack budget a record of `level` counts against.
+fn stack_kind(level: ConsoleLevel) -> StackKind {
+    if level == ConsoleLevel::Error {
+        StackKind::Error
+    } else {
+        StackKind::Warn
     }
 }
 
@@ -1176,7 +1205,7 @@ mod tests {
     }
 
     #[test]
-    fn a_logger_with_only_a_file_captures_errors_for_the_line_and_not_warnings() {
+    fn a_logger_with_only_a_file_captures_errors_and_own_warnings_but_not_dependency_warnings() {
         let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
@@ -1184,29 +1213,24 @@ mod tests {
         logger.attach_file(file_sink(&path));
         let before = Stack::captured_by_this_thread();
 
-        write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+        write(&logger, Level::Warn, "wasmtime", "a dependency warning");
         assert_eq!(
             Stack::captured_by_this_thread(),
             before,
-            "a warning captures nothing"
+            "a dependency warning captures nothing"
         );
+        write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
         write(&logger, Level::Error, "torchsnap_app::tray", "an error");
 
         let text = flushed_file(&logger, &path);
         let lines: Vec<_> = text.lines().collect();
-        assert_eq!(lines.len(), 2, "{text}");
         assert!(!lines[0].contains(" stack="), "{}", lines[0]);
-        assert!(
-            lines[1].contains("ERROR torchsnap_app::tray: an error stack="),
-            "{}",
-            lines[1]
-        );
-        let (_, stack) = lines[1].rsplit_once(" stack=").expect("a stack");
-        assert!(!stack.is_empty(), "{}", lines[1]);
+        assert!(lines[1].contains(" stack="), "{}", lines[1]);
+        assert!(lines[2].contains(" stack="), "{}", lines[2]);
     }
 
     #[test]
-    fn with_the_console_on_the_file_still_gets_errors_only_with_a_stack() {
+    fn with_the_console_on_the_file_gets_the_stacks_of_warnings_and_errors() {
         let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
@@ -1219,8 +1243,72 @@ mod tests {
         assert_eq!(sink.stacks(), [true, true]);
         let text = flushed_file(&logger, &path);
         let lines: Vec<_> = text.lines().collect();
-        assert!(!lines[0].contains(" stack="), "{}", lines[0]);
+        assert!(lines[0].contains(" stack="), "{}", lines[0]);
         assert!(lines[1].contains(" stack="), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_warning_of_a_torchsnap_target_ends_with_a_stack_in_the_file_with_the_console_off() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+
+        let text = flushed_file(&logger, &path);
+        assert!(
+            text.contains("WARN torchsnap_app::tray: a warning stack="),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_warning_of_a_dependency_carries_no_stack() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+        let before = Stack::captured_by_this_thread();
+
+        write(
+            &logger,
+            Level::Warn,
+            "wgpu_core::device",
+            "a dependency warns",
+        );
+
+        let text = flushed_file(&logger, &path);
+        assert!(text.contains("a dependency warns"), "{text}");
+        assert!(!text.contains(" stack="), "{text}");
+        assert_eq!(Stack::captured_by_this_thread(), before);
+    }
+
+    #[test]
+    fn a_warning_about_a_gadget_carries_no_stack() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        logger.log(
+            &Record::builder()
+                .level(Level::Warn)
+                .target("torchsnap_core::icons")
+                .args(format_args!("icon extraction failed"))
+                .key_values(&[("gadget", "emoji")])
+                .build(),
+        );
+
+        let text = flushed_file(&logger, &path);
+        assert!(
+            text.contains("[gadget:emoji]: icon extraction failed"),
+            "{text}"
+        );
+        assert!(!text.contains(" stack="), "{text}");
     }
 
     #[test]

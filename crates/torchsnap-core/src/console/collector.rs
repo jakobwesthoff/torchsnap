@@ -119,10 +119,10 @@ pub struct FileRecord {
     pub fields: Vec<(String, String)>,
     /// How long the record's operation took, as `12.4ms`.
     pub duration: Option<String>,
-    /// Where an error of the host was written, for the line of the log
-    /// file to end with. Only errors that are not about a gadget carry
-    /// one: what a gadget can provoke stays out of the file's budget. The
-    /// stack is unresolved; the writer resolves it.
+    /// Where an error or warning of the host was written, for the line of
+    /// the log file to end with. Only records that are not about a gadget
+    /// carry one: what a gadget can provoke stays out of the file's budget.
+    /// The stack is unresolved; the writer resolves it.
     pub stack: Option<Stack>,
 }
 
@@ -479,26 +479,24 @@ impl Collector {
             message,
             fields,
             duration,
-            stack: stack
-                .filter(|_| level == Level::Error && gadget.is_none())
-                .cloned(),
+            stack: stack.filter(|_| gadget.is_none()).cloned(),
         });
     }
 
     /// The stack to attach to a host record of `level`, or `None`.
     ///
-    /// Errors capture while the console collects, and with the console off
-    /// when a log file mirror takes the record. Warnings capture only while
-    /// the console collects, since only the console shows a warning's
-    /// stack. A record about a gadget captures only for the console: the log
-    /// file takes no stack of what a gadget can provoke. A capture nobody
-    /// reads is wasted, so nothing is captured for a collector that has
-    /// neither the console nor a mirror.
+    /// Errors and warnings capture while the console collects, and with
+    /// the console off when a log file mirror takes the record. A record
+    /// about a gadget captures only for the console: the log file takes no
+    /// stack of what a gadget can provoke. A capture nobody reads is wasted,
+    /// so nothing is captured for a collector that has neither the console
+    /// nor a mirror.
     pub(super) fn capture_stack(&self, level: Level, about_gadget: bool) -> Option<Stack> {
         let console = self.is_enabled();
         let wanted = match level {
-            Level::Error => console || (!about_gadget && self.shared.file_mirror.get().is_some()),
-            Level::Warn => console,
+            Level::Error | Level::Warn => {
+                console || (!about_gadget && self.shared.file_mirror.get().is_some())
+            }
             _ => false,
         };
         if !wanted {
@@ -2278,28 +2276,49 @@ mod tests {
     }
 
     #[test]
-    fn a_warn_captures_only_while_the_console_collects_and_never_reaches_the_file() {
+    fn a_host_warn_with_a_file_mirror_hands_its_stack_to_the_file_with_the_console_off() {
         let _serial = serial();
         let (collector, seen) = host_mirrored(false);
-        let before = Stack::captured_by_this_thread();
+
         collector
             .log()
             .write(Level::Warn, "app.update", "slow", vec![], None);
-        assert_eq!(stacks_of(&seen), [false]);
-        assert_eq!(
-            Stack::captured_by_this_thread(),
-            before,
-            "console off: no capture"
-        );
+
+        assert_eq!(stacks_of(&seen), [true]);
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn a_warn_without_a_file_mirror_captures_only_for_the_console() {
+        let _serial = serial();
+        let collector = Collector::build(false, Limits::default(), None);
+        let before = Stack::captured_by_this_thread();
+        assert!(collector.capture_stack(Level::Warn, false).is_none());
+        assert_eq!(Stack::captured_by_this_thread(), before);
 
         collector.set_enabled(true);
         collector
             .log()
             .write(Level::Warn, "app.update", "slow again", vec![], None);
 
-        assert_eq!(stacks_of(&seen), [false, false]);
         let record = collector.records().pop().expect("the record");
         assert_eq!(record.details.len(), 1);
+    }
+
+    #[test]
+    fn a_warn_about_a_gadget_hands_no_stack_to_the_file_and_captures_nothing_with_the_console_off()
+    {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+        let before = Stack::captured_by_this_thread();
+
+        collector
+            .log()
+            .for_gadget("g")
+            .write(Level::Warn, "gadget.enable", "slow", vec![], None);
+
+        assert_eq!(stacks_of(&seen), [false]);
+        assert_eq!(Stack::captured_by_this_thread(), before);
     }
 
     #[test]
