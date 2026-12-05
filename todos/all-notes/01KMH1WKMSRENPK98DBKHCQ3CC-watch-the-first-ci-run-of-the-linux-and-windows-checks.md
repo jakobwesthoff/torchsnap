@@ -6,7 +6,7 @@ tags: [ci]
 ---
 # Watch the first CI run of the Linux and Windows checks
 
-`.github/workflows/ci.yml` has two jobs: `fullcycle` on `macos-latest` (ending in `just bundle-smoke`) and `portable`, which runs `cargo check --locked -p torchsnap-core -p torchsnap-platform` with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`. Both skip private-repository runs (`if: ${{ !github.event.repository.private }}`), so neither has run yet. Locally, `just check-portable` runs the same checks for `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (with zig as the C cross compiler) and passed on 2026-11-16 (commits 9daedef8, 4b4e6f4c). The app itself builds on macOS only; the app on Linux is its own todo, [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md).
+`.github/workflows/ci.yml` has two jobs: `fullcycle` on `macos-latest` (ending in `just bundle-smoke`) and `portable`, which runs `cargo check --locked --tests -p torchsnap-core -p torchsnap-platform` with `RUSTFLAGS=-D warnings` on `ubuntu-latest` and `windows-latest`. Both skip private-repository runs (`if: ${{ !github.event.repository.private }}`), so neither has run yet. Locally, `just check-portable` runs the same checks for `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (with zig as the C cross compiler) and passed on 2026-11-16 (commits 9daedef8, 4b4e6f4c). The app itself builds on macOS only; the app on Linux is its own todo, [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md).
 
 ## Remaining work
 

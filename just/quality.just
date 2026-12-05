@@ -67,7 +67,7 @@ check: check-workspace check-wit check-gadgets
 # macOS-only code outside `cfg(target_os = "macos")`, so they must
 # compile for Linux and Windows too. CI checks them on runners of both
 # (`.github/workflows/ci.yml`); this recipe does it from one machine with
-# `--target`. It needs both rustup targets and, because the crates'
+# `--target`. Both check the test code too (`--tests`). It needs both rustup targets and, because the crates'
 # dependencies compile C code in build scripts, a C compiler for each
 # target. Without `CC_<target>` set, the recipe lets `zig cc` stand in
 # when zig is installed. It skips with a message when a target or a
@@ -114,7 +114,7 @@ check-portable:
     done
     for target in $targets; do
         echo "check-portable: $target"
-        RUSTFLAGS="-D warnings" cargo check -p torchsnap-core -p torchsnap-platform --target "$target"
+        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-core -p torchsnap-platform --target "$target"
     done
 
 # Lint everything (Rust + WASM gadgets + shell scripts)

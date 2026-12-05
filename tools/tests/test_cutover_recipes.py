@@ -204,7 +204,7 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
         self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
-        self.assertIn("cargo check --locked -p torchsnap-core -p torchsnap-platform", self.source)
+        self.assertIn("cargo check --locked --tests -p torchsnap-core -p torchsnap-platform", self.source)
 
     def test_it_installs_what_the_recipes_call(self):
         self.assertRegex(self.source, r"brew install .*imagemagick")
