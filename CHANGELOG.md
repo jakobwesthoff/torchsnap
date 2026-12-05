@@ -827,9 +827,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stops the icons of every other gadget and website. Each gadget and each
   website decodes one picture at a time, a decode that has itself run for 15
   seconds makes way for the next picture of someone else, and a gadget
-  whose picture hung gets no more pictures decoded until Torchsnap
-  restarts. Time a picture spends waiting for its turn does not count
-  toward the 15 seconds. All icons of one website share its turn, however
+  whose picture hung gets no pictures decoded for a minute, twice as long
+  after each further hang, at most half an hour. Time a picture spends
+  waiting for its turn does not count toward the 15 seconds. All icons of one website share its turn, however
   many icon files the site serves.
 - The SDK's test fakes hold a gadget's tests to the host's size limits. A
   file read over 16 MiB fails with the host's `io` error, an HTTP body

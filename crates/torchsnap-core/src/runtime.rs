@@ -16,7 +16,7 @@
 // own get.
 // =========================================================
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -116,7 +116,9 @@ where
 // queued behind it from the same source wait for it instead of taking
 // the other threads. A job that runs far longer than any picture needs
 // counts as hung: it gives its turn back and the pool starts a thread
-// in its place, up to `MAX_HUNG` such threads.
+// in its place, up to `MAX_HUNG` such threads. A gadget whose job hung
+// loses its queue and gets no job for a cooldown; its hung job leaves its
+// share, so a job after the cooldown does not wait behind it.
 // =========================================================
 
 /// The thread name of the image pool.
@@ -145,9 +147,27 @@ pub const MAX_HUNG: usize = 6;
 /// app's deadline for a picture, after which nobody waits for the job.
 pub const HUNG_AFTER: Duration = Duration::from_secs(15);
 
+/// How long a gadget's jobs are refused after its first hung decode.
+const FIRST_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// The longest a gadget's jobs are refused after a hung decode.
+const MAX_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+
+/// How long a gadget's jobs are refused after its `hangs`th hung decode of
+/// the process: [`FIRST_COOLDOWN`], twice that for each further hang, at
+/// most [`MAX_COOLDOWN`]. The same picture tends to hang again, so the
+/// count never goes back down while the process runs.
+fn cooldown_after(hangs: u32) -> Duration {
+    let doublings = hangs.saturating_sub(1).min(16);
+    FIRST_COOLDOWN
+        .saturating_mul(1 << doublings)
+        .min(MAX_COOLDOWN)
+}
+
 /// The pool refused a job: it already holds [`MAX_PENDING`] of them, the
 /// job's source has [`MAX_WAITING_PER_SOURCE`] waiting, or the source is a
-/// gadget whose decode hung.
+/// gadget in the cooldown after a hung decode, or one whose hung job keeps
+/// its turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolRefused;
 
@@ -161,7 +181,7 @@ pub const START_GRACE: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DecodeSource {
     /// A gadget's icon or picture, by gadget id. A gadget whose decode hung
-    /// gets no more decodes until the process restarts.
+    /// gets no decodes for a cooldown that grows with each hang.
     Gadget(String),
     /// A website's favicon, by host. A website whose decode hung waits until
     /// that decode ends.
@@ -208,7 +228,8 @@ pub type PoolClock = Arc<dyn Fn() -> Instant + Send + Sync>;
 /// no other job running and one of the pool's turns is free; until then
 /// it waits in the pool's own queues, where cancelling it drops its
 /// closure and gives its place back at once. A job that never ends keeps
-/// its thread until the process restarts.
+/// its thread until the process restarts; its gadget gets no job for a
+/// cooldown that grows with each hang.
 pub struct ImagePool {
     /// Owns the threads; jobs reach them through the scheduler's handle.
     _runtime: Runtime,
@@ -423,6 +444,8 @@ struct Waiting {
 struct RunningJob {
     id: u64,
     control: Arc<dyn Control>,
+    /// The job counts as hung.
+    hung: bool,
     /// The job counts as hung and its turn went to another job.
     turn_returned: bool,
 }
@@ -431,14 +454,19 @@ struct RunningJob {
 struct Share {
     running: Option<RunningJob>,
     waiting: VecDeque<Waiting>,
-    /// A gadget whose decode hung: its jobs are refused for good.
-    refused: bool,
 }
 
 impl Share {
     fn idle(&self) -> bool {
-        self.running.is_none() && self.waiting.is_empty() && !self.refused
+        self.running.is_none() && self.waiting.is_empty()
     }
+}
+
+/// A gadget's hung decodes of the process and when its jobs are taken
+/// again.
+struct Cooldown {
+    hangs: u32,
+    until: Instant,
 }
 
 struct Shares {
@@ -452,6 +480,11 @@ struct Shares {
     /// became ready.
     ready: VecDeque<ShareKey>,
     shares: HashMap<ShareKey, Share>,
+    /// By gadget id, for every gadget whose decode hung.
+    cooldowns: HashMap<String, Cooldown>,
+    /// Hung gadget jobs that left their share and hold a thread of their
+    /// own, by id.
+    detached: HashSet<u64>,
 }
 
 /// The pool's queues and turns, shared with the runners so a finishing
@@ -508,7 +541,17 @@ impl Scheduler {
             .partition(|queued| !queued.control.cancelled());
         share.waiting = kept;
         after.dropped.extend(cancelled);
-        let outcome = if share.refused || share.waiting.len() >= MAX_WAITING_PER_SOURCE {
+        let now = (self.clock)();
+        let cooling = match &key {
+            ShareKey::Source(DecodeSource::Gadget(id)) => {
+                shares.cooldowns.get(id).is_some_and(|cooldown| now < cooldown.until)
+                    // A hung job past the bound keeps its share; nothing
+                    // waits behind it.
+                    || share.running.as_ref().is_some_and(|running| running.hung)
+            }
+            _ => false,
+        };
+        let outcome = if cooling || share.waiting.len() >= MAX_WAITING_PER_SOURCE {
             after.dropped.push(waiting);
             Err(PoolRefused)
         } else {
@@ -535,6 +578,7 @@ impl Scheduler {
             replaced,
             ready,
             shares: by_key,
+            detached,
             ..
         } = &mut *shares;
         if let Some(share) = by_key.get_mut(key)
@@ -549,14 +593,14 @@ impl Scheduler {
             } else {
                 *free_turns += 1;
             }
-            if share.refused {
-                after.dropped.extend(share.waiting.drain(..));
-            } else if !share.waiting.is_empty() {
+            if !share.waiting.is_empty() {
                 ready.push_back(key.clone());
             }
             if share.idle() {
                 by_key.remove(key);
             }
+        } else if detached.remove(&id) {
+            *replaced -= 1;
         }
         self.mark_overdue(&mut shares, &mut after);
         self.dispatch(&mut shares, &mut after);
@@ -584,7 +628,7 @@ impl Scheduler {
             .filter_map(|(key, share)| {
                 let running = share.running.as_ref()?;
                 let since = running.control.running_since()?;
-                (!running.turn_returned && now.saturating_duration_since(since) >= self.hung_after)
+                (!running.hung && now.saturating_duration_since(since) >= self.hung_after)
                     .then(|| (key.clone(), running.id))
             })
             .collect();
@@ -593,16 +637,20 @@ impl Scheduler {
         }
     }
 
-    /// Counts job `id` of `key` as hung: its turn goes to the next job
-    /// while fewer than [`MAX_HUNG`] hung jobs hold a thread, and a
-    /// gadget's queue is dropped and its later jobs refused. Nothing
-    /// happens when that job no longer runs, so a mark cannot fall on the
-    /// job that took its place.
+    /// Counts job `id` of `key` as hung, once: its turn goes to the next
+    /// job while fewer than [`MAX_HUNG`] hung jobs hold a thread. A
+    /// gadget's queue is dropped, its jobs are refused for its cooldown,
+    /// and a hung job that gave its turn back leaves the share, so the
+    /// gadget's job after the cooldown runs beside it. Nothing happens when
+    /// that job no longer runs, so a mark cannot fall on the job that took
+    /// its place.
     fn mark(&self, shares: &mut Shares, key: &ShareKey, id: u64, after: &mut AfterLock) {
         let Shares {
             free_turns,
             replaced,
             shares: by_key,
+            cooldowns,
+            detached,
             ..
         } = shares;
         let Some(share) = by_key.get_mut(key) else {
@@ -611,20 +659,34 @@ impl Scheduler {
         let Some(running) = share.running.as_mut().filter(|running| running.id == id) else {
             return;
         };
-        if !running.turn_returned {
-            if *replaced < MAX_HUNG {
-                running.turn_returned = true;
-                *replaced += 1;
-                *free_turns += 1;
-            } else if !self.replacement_limit_logged.swap(true, Ordering::SeqCst) {
-                log::warn!(
-                    "{MAX_HUNG} picture decodes hang; the next hung decode keeps its thread's turn"
-                );
-            }
+        if running.hung {
+            return;
         }
-        if matches!(key, ShareKey::Source(DecodeSource::Gadget(_))) && !share.refused {
-            share.refused = true;
-            after.dropped.extend(share.waiting.drain(..));
+        running.hung = true;
+        if *replaced < MAX_HUNG {
+            running.turn_returned = true;
+            *replaced += 1;
+            *free_turns += 1;
+        } else if !self.replacement_limit_logged.swap(true, Ordering::SeqCst) {
+            log::warn!(
+                "{MAX_HUNG} picture decodes hang; the next hung decode keeps its thread's turn"
+            );
+        }
+        let detach = running.turn_returned;
+        let ShareKey::Source(DecodeSource::Gadget(gadget)) = key else {
+            return;
+        };
+        let now = (self.clock)();
+        let cooldown = cooldowns.entry(gadget.clone()).or_insert(Cooldown {
+            hangs: 0,
+            until: now,
+        });
+        cooldown.hangs = cooldown.hangs.saturating_add(1);
+        cooldown.until = now + cooldown_after(cooldown.hangs);
+        after.dropped.extend(share.waiting.drain(..));
+        if detach {
+            detached.insert(id);
+            by_key.remove(key);
         }
     }
 
@@ -657,6 +719,7 @@ impl Scheduler {
             share.running = Some(RunningJob {
                 id: next.id,
                 control: Arc::clone(&next.control),
+                hung: false,
                 turn_returned: false,
             });
             shares.free_turns -= 1;
@@ -700,6 +763,8 @@ impl ImagePool {
                 next_id: 0,
                 ready: VecDeque::new(),
                 shares: HashMap::new(),
+                cooldowns: HashMap::new(),
+                detached: HashSet::new(),
             }),
             handle: runtime.handle().clone(),
             hung_after: HUNG_AFTER,
@@ -1675,8 +1740,113 @@ mod tests {
         );
     }
 
+    /// Make a job of `source` hang: it starts, the clock passes the mark
+    /// of a hung job and the pool judges it. The sender opens its gate.
+    fn hang(
+        pool: &ImagePool,
+        now: &Mutex<Instant>,
+        source: DecodeSource,
+    ) -> (PoolJob<()>, Sender<()>) {
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let job = pool.spawn_for(source, entering(entered, at)).expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        advance(now, HUNG_AFTER + Duration::from_secs(1));
+        pool.check_overdue();
+        (job, gate)
+    }
+
     #[test]
-    fn a_gadget_whose_decode_hung_loses_its_queue_and_gets_no_more_jobs() {
+    fn a_gadget_whose_decode_hung_gets_another_chance_after_a_minute() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (hung, gate) = hang(&pool, &now, gadget("g"));
+
+        advance(&now, Duration::from_secs(59));
+        assert!(matches!(
+            pool.spawn_for(gadget("g"), || 7),
+            Err(PoolRefused)
+        ));
+        advance(&now, Duration::from_secs(1));
+        let retry = pool
+            .spawn_for(gadget("g"), || 7)
+            .expect("taken after the cooldown");
+        assert_eq!(finished(retry), 7, "it runs beside the hung job");
+
+        drop(gate);
+        finished(hung);
+    }
+
+    #[test]
+    fn each_further_hang_of_a_gadget_doubles_its_wait() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (first, first_gate) = hang(&pool, &now, gadget("g"));
+        advance(&now, Duration::from_secs(60));
+        let (second, second_gate) = hang(&pool, &now, gadget("g"));
+
+        advance(&now, Duration::from_secs(119));
+        assert!(matches!(
+            pool.spawn_for(gadget("g"), || ()),
+            Err(PoolRefused)
+        ));
+        advance(&now, Duration::from_secs(1));
+        finished(
+            pool.spawn_for(gadget("g"), || ())
+                .expect("taken after two minutes"),
+        );
+
+        drop((first_gate, second_gate));
+        finished(first);
+        finished(second);
+    }
+
+    #[test]
+    fn the_wait_after_a_hang_doubles_up_to_half_an_hour() {
+        let minutes = |n: u64| Duration::from_secs(60 * n);
+        assert_eq!(cooldown_after(1), minutes(1));
+        assert_eq!(cooldown_after(2), minutes(2));
+        assert_eq!(cooldown_after(5), minutes(16));
+        assert_eq!(cooldown_after(6), minutes(30), "32 minutes are capped");
+        assert_eq!(cooldown_after(7), minutes(30));
+        assert_eq!(cooldown_after(u32::MAX), minutes(30));
+    }
+
+    #[test]
+    fn a_retry_that_hangs_at_the_bound_keeps_its_turn_and_the_gadget_is_refused_not_queued() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let mut hung = vec![hang(&pool, &now, gadget("g"))];
+        for other in 1..MAX_HUNG {
+            hung.push(hang(&pool, &now, gadget(&format!("h{other}"))));
+        }
+        assert_eq!(pool.replaced(), MAX_HUNG);
+
+        // The cooldown of g ran out while the others hung; its retry hangs
+        // too, past the bound, so it keeps the pool's only turn.
+        let (retry, retry_gate) = hang(&pool, &now, gadget("g"));
+        assert_eq!(pool.replaced(), MAX_HUNG);
+        assert_eq!(pool.free_turns(), 0);
+        advance(&now, Duration::from_secs(120));
+        assert!(
+            matches!(pool.spawn_for(gadget("g"), || ()), Err(PoolRefused)),
+            "nothing of g waits behind its hung job"
+        );
+
+        drop(retry_gate);
+        finished(retry);
+        finished(
+            pool.spawn_for(gadget("g"), || ())
+                .expect("taken once the hung job ended"),
+        );
+        for (job, gate) in hung {
+            drop(gate);
+            finished(job);
+        }
+    }
+
+    #[test]
+    fn a_gadget_whose_decode_hung_loses_its_queue_and_is_refused_during_its_cooldown() {
         let (clock, now) = manual_clock();
         let pool = ImagePool::new(1).with_clock(clock);
         let (entered, entered_at) = channel();
@@ -1700,7 +1870,7 @@ mod tests {
         finished(hung);
         assert!(
             matches!(pool.spawn_for(gadget("g"), || ()), Err(PoolRefused)),
-            "the gadget stays refused after its hung job ended"
+            "the gadget stays refused after its hung job ended, until its cooldown ends"
         );
     }
 
