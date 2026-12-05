@@ -905,35 +905,13 @@ fn a_gadget_connection_refuses_mmap_size() {
     assert_refused(&open_in(&dir), "PRAGMA mmap_size = 1000000000");
 }
 
-/// With case-sensitive LIKE, SQLite searches an index of the default
-/// collation for a pattern's prefix.
+/// SQLite re-registers its own `like` for it, and when that fails it sets
+/// the flags on the built-in `like` that every connection of the process
+/// shares.
 #[test]
-fn a_gadget_turns_case_sensitive_like_on_and_a_like_of_a_prefix_searches_an_index() {
+fn a_gadget_connection_refuses_case_sensitive_like() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_migrated(
-        &dir,
-        &[
-            "CREATE TABLE named (name TEXT); CREATE INDEX named_name ON named (name); \
-           INSERT INTO named VALUES ('abcd'), ('ABCD');",
-        ],
-    )
-    .expect("the table is created");
-
-    run(&database, "PRAGMA case_sensitive_like = 1").expect("allowed");
-    let plan = run(
-        &database,
-        "EXPLAIN QUERY PLAN SELECT name FROM named WHERE name LIKE 'abc%'",
-    )
-    .expect("the plan");
-    let found = run(&database, "SELECT name FROM named WHERE name LIKE 'abc%'").expect("query");
-
-    assert!(
-        plan.iter()
-            .any(|step| matches!(&step[3], SqlValue::Text(detail)
-            if detail.starts_with("SEARCH named") && detail.contains("named_name"))),
-        "{plan:?}"
-    );
-    assert_eq!(found, [[SqlValue::Text("abcd".into())]]);
+    assert_refused(&open_in(&dir), "PRAGMA case_sensitive_like = 1");
 }
 
 #[test]

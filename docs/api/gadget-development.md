@@ -1747,9 +1747,10 @@ own compute (see [Limits](#limits)). Its bounds:
   one call over long values ends with the statement's "the statement ran
   past the call's time limit".
 - `like` and `glob` are SQLite's own, so a pattern's prefix searches an
-  index: `name LIKE 'abc%'` with an index on a column in `COLLATE
-  NOCASE`, or in the default collation after `PRAGMA case_sensitive_like
-  = ON`, and `name GLOB 'abc*'` with an index in the default collation.
+  index: `name LIKE 'abc%'`, which ignores case, with an index on a
+  column in `COLLATE NOCASE`, and `name GLOB 'abc*'` with an index in the
+  default collation, case-sensitive like the range `name >= 'abc' AND
+  name < 'abd'`. `PRAGMA case_sensitive_like` is refused.
   Their time grows with the pattern's length times the value's, and no
   time limit stops one call: a pattern of 50 000 bytes against a value of
   16 MiB runs for about 14 minutes. One statement fits about 5 000 such
@@ -1784,8 +1785,7 @@ keeps working.
   the like) fail with `may not be modified`; write to the index
   table itself instead.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
-  `foreign_keys`, `defer_foreign_keys`, `query_only` and
-  `case_sensitive_like`; set
+  `foreign_keys`, `defer_foreign_keys` and `query_only`; set
   `journal_mode` to `wal`, the mode the host uses; run `quick_check` and
   `integrity_check` over the whole database or one table, which take
   time in proportion to the database and stop at the call's time limit;

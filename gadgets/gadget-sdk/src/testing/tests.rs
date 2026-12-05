@@ -690,34 +690,15 @@ fn a_like_or_glob_of_a_prefix_searches_an_index() {
     }
 }
 
-/// With case-sensitive LIKE, which a gadget may turn on, a prefix pattern
-/// searches an index of the default collation.
+/// The host refuses it: SQLite re-registers its own `like` for it, and
+/// when that fails it changes the `like` every connection shares.
 #[test]
-fn a_case_sensitive_like_of_a_prefix_searches_an_index() {
+fn case_sensitive_like_is_refused() {
     fakes();
-    let db = sql_storage::connection();
-    db.execute("CREATE TABLE named (name TEXT)", &[])
-        .expect("creates the table");
-    db.execute("CREATE INDEX named_name ON named (name)", &[])
-        .expect("creates the index");
-    db.execute("PRAGMA case_sensitive_like = 1", &[])
-        .expect("turns case-sensitive LIKE on");
-    let plan = sql_storage::query_all(
-        &db,
-        "EXPLAIN QUERY PLAN SELECT name FROM named WHERE name LIKE 'abc%'",
-        &[],
-    )
-    .expect("the plan");
-    assert!(
-        plan.iter()
-            .any(|step| step.text(3).is_some_and(
-                |detail| detail.starts_with("SEARCH named") && detail.contains("named_name")
-            )),
-        "{:?}",
-        plan.iter()
-            .map(|step| step.text(3).map(str::to_owned))
-            .collect::<Vec<_>>()
-    );
+    let error = sql_storage::connection()
+        .execute("PRAGMA case_sensitive_like = 1", &[])
+        .expect_err("refused");
+    assert!(error.contains("not authorized"), "{error}");
 }
 
 #[test]

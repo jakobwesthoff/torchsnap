@@ -94,9 +94,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement that needs more fails, and the gadget is turned off. Torchsnap's
   own databases are not counted against it. A gadget's SQL may use only
   the pragmas that keep to these bounds: it may set `user_version`,
-  `application_id`, `foreign_keys`, `defer_foreign_keys`, `query_only`
-  and `case_sensitive_like`, set `journal_mode` to `wal`, run
-  `quick_check` and `integrity_check`, and read the schema and the
+  `application_id`, `foreign_keys`, `defer_foreign_keys` and
+  `query_only`, set `journal_mode` to `wal`, run `quick_check` and
+  `integrity_check`, and read the schema and the
   settings Torchsnap chose; every other pragma fails with "not
   authorized". Of SQLite's functions, `json_patch`, `json_pretty`, `unhex`,
   `rtreedepth` and `rtreenode` fail with "not authorized" too, as does

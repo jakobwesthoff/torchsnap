@@ -9,7 +9,12 @@
 // process-wide pragma, defensive mode) and, on top, allowlists that fail
 // closed: a pragma or function that is not listed here is refused. A
 // pragma can change how much memory or time a connection takes from
-// statement to statement (`temp_store`, `cache_size`, `mmap_size`). A function
+// statement to statement (`temp_store`, `cache_size`, `mmap_size`).
+// `case_sensitive_like` registers SQLite's own `like` on the connection
+// again, and when that registration fails (a statement of the connection
+// still runs, or memory runs out) SQLite sets its flags on the built-in
+// `like` that every connection of the process shares, the host's stores
+// and other gadgets included. A function
 // call is one instruction of SQLite's virtual machine, which nothing
 // interrupts, so the functions listed take time that grows no faster than
 // their arguments, or run as replacements that stop at the statement's
@@ -29,9 +34,6 @@ const SETTABLE_PRAGMAS: &[&str] = &[
     "foreign_keys",
     "defer_foreign_keys",
     "query_only",
-    // Which LIKE the connection runs; with case-sensitive LIKE a prefix
-    // pattern searches an index of the default collation.
-    "case_sensitive_like",
 ];
 
 /// Pragmas that read the schema; their argument names the table or index

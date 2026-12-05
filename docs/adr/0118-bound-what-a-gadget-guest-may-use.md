@@ -116,11 +116,10 @@ gadget starts cuts them as it cuts a statement.
 
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
-set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
-`query_only` and `case_sensitive_like`, set `journal_mode` to `wal`, run
-`quick_check` and `integrity_check` with any value, read the schema
-pragmas and read the settings the host chose,
-`recursive_triggers` among them. It may
+set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
+and `query_only`, set `journal_mode` to `wal`, run `quick_check` and
+`integrity_check` with any value, read the schema pragmas and read the
+settings the host chose, `recursive_triggers` among them. It may
 call the functions whose time grows no faster than their arguments,
 FTS3's `optimize` and R*Tree's `rtreecheck`; `json_patch`, `jsonb_patch`,
 `json_pretty`, `unhex`, `rtreedepth`, `rtreenode`, and every function a
@@ -159,9 +158,13 @@ arguments' lengths, are replaced on a gadget's connection by versions that
 answer as SQLite's and stop at the statement's deadline or abort. `like`
 and `glob` take such time too but stay SQLite's own, because SQLite
 searches an index for a pattern's prefix only with its own functions: a
-LIKE with an index in `COLLATE NOCASE`, or in the default collation once
-the gadget turned `case_sensitive_like` on, and a GLOB with an index in the
-default collation. A function takes at most 127 arguments, and a statement at most
+LIKE with an index in `COLLATE NOCASE` and a GLOB with an index in the
+default collation. `case_sensitive_like`, which would let a LIKE use the
+latter, is refused: SQLite registers its own `like` on the connection
+again for it, and when that fails, while a statement of the connection
+runs or when memory runs out, it sets the flags on the built-in `like`
+that every connection of the process shares (`sqlite3RegisterLikeFunctions`
+in SQLite 3.53). A function takes at most 127 arguments, and a statement at most
 1 MiB of SQL that compiles to at most 16 384 instructions. A statement of
 a migration may compile to at most 32 768 instructions, so a seed of about
 16 000 rows in one `INSERT ... VALUES`, two instructions a row, still
