@@ -14,7 +14,7 @@ Replace `WasiCtxBuilder::inherit_stdout()` and `inherit_stderr()` with a custom 
 
 ## Location
 
-`src-tauri/src/wasm/runtime/engine.rs`: `WasmRuntime::instantiate`, the `WasiCtxBuilder` block.
+`crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::instantiate`, the `WasiCtxBuilder` block.
 
 ## Considerations
 

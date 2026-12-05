@@ -8,7 +8,7 @@ tags: [concurrency]
 ---
 # Switching a gadget off during its startup enable runs disable at the same time
 
-At startup, `initialize_and_start` in `src-tauri/src/gadget_host.rs` (Phase 2) calls each gadget's `enable()` directly, outside the slot's settings dispatcher. A switch-off arriving while a slow startup `enable()` runs goes through the dispatcher and runs `disable()` concurrently with it. Exit disable bypasses the dispatcher the same way. Found on 2026-10-21 in the review of the settings dispatcher fix, read in the code, not reproduced.
+At startup, `initialize_and_start` in `crates/torchsnap-core/src/gadget_host.rs` (Phase 2) calls each gadget's `enable()` directly, outside the slot's settings dispatcher. A switch-off arriving while a slow startup `enable()` runs goes through the dispatcher and runs `disable()` concurrently with it. Exit disable bypasses the dispatcher the same way. Found on 2026-10-21 in the review of the settings dispatcher fix, read in the code, not reproduced.
 
 ## Impact
 

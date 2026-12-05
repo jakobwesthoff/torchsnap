@@ -12,16 +12,16 @@ Three of the per-rule constraints on `[[permissions.command]]` rules are parsed 
 ## Problem
 `[[permissions.command]]` rules carry three per-rule limit
 fields, parsed and documented in
-`src-tauri/src/wasm/manifest/permissions/command.rs`:
+`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`:
 
 - `timeout-ms-max`: "Requests specifying a longer timeout are
   clamped down."
 - `max-output-bytes`, `max-stdin-bytes`: per-rule caps.
 
 None of them survive rule compilation. `CompiledCommandRule`
-(`src-tauri/src/wasm/argv_matcher.rs`) holds `binary`, `argv`,
+(`crates/torchsnap-core/src/wasm/argv_matcher.rs`) holds `binary`, `argv`,
 `cwd` and `env` only, and `compile_rule` drops the three limits. At
-run time `CommandCap::run` (`src-tauri/src/caps/command.rs`):
+run time `CommandCap::run` (`crates/torchsnap-core/src/caps/command.rs`):
 
 - clamps timeout and output only against the global constants
   (`DEFAULT_/MAX_COMMAND_TIMEOUT_MS`,
@@ -37,7 +37,7 @@ rule's `cwd`), so per-rule enforcement only has to read the fields.
 ## Impact
 The manifest's permission surface lies: manifest reviewers read
 constraints that have no runtime effect. The install review leaves
-them out until they are enforced (`src-tauri/src/gadget_install/review.rs`).
+them out until they are enforced (`crates/torchsnap-core/src/gadget_install/review.rs`).
 
 ## Suggested fix
 Thread the compiled per-rule limits into `run()`, and clamp or

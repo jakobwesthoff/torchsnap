@@ -14,7 +14,7 @@ Read in the code, not reproduced.
 
 `OpenerCap` gates `open_path` and `reveal_path` on a plain boolean and
 passes the path verbatim to the backend. `open_url`'s `*` wildcard
-short-circuits before URL parsing (`check_scheme` in `src-tauri/src/caps/opener.rs`).
+short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-core/src/caps/opener.rs`).
 
 Backend chain, traced end to end: the `OpenerCap` closure, then
 `tauri_plugin_opener` 2.5.3, then the `open` crate 5.3.3, then a spawned OS
@@ -98,7 +98,7 @@ the app-launcher proxy sibling, which needs no grant at all.
 **Consistency red flag (a strong argument for the fix):** the `command`
 subsystem *bans* opener-class binaries (`open`, `xdg-open`, `start`)
 at manifest parse, and redirects authors to `[permissions.opener]
-open-path = true` (`src-tauri/src/wasm/manifest/permissions/command.rs:23-26`;
+open-path = true` (`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs:23-26`;
 `docs/api/gadget-development.md:885-888`). The sanctioned replacement for a banned-as-dangerous primitive
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
@@ -115,7 +115,7 @@ boolean.** Mirror `[permissions.filesystem]`:
 [permissions.opener]
 open-path = ["${xdg-data}/myapp/exports/*", "/Applications/Calendar.app"]
 ```
-Reuse the existing canonicalizing matcher. `src-tauri/src/caps/filesystem.rs`
+Reuse the existing canonicalizing matcher. `crates/torchsnap-core/src/caps/filesystem.rs`
 already has `compile_fs_patterns` (glob `*` and `**`, `${...}` substitution,
 prefix canonicalization) and `path_in_allowlist`, which canonicalizes the
 request path, resolving symlinks, before matching (`resolve_request` in `filesystem.rs`).
@@ -166,7 +166,7 @@ model.
   is Linux. Both open documents.
 
 ## Files
-- `src-tauri/src/caps/opener.rs`, `OpenerCap` (cap logic) and
+- `crates/torchsnap-core/src/caps/opener.rs`, `OpenerCap` (cap logic) and
   `check_scheme` (the `*` short-circuit)
 - `tauri-plugin-opener-2.5.3/src/open.rs:33-61` (existence-check
   asymmetry: `open_path` checks, `open_url` doesn't)
@@ -174,10 +174,10 @@ model.
   binaries)
 - `tauri-plugin-opener-2.5.3/src/reveal_item_in_dir.rs:12`
   (`reveal_path` is reveal-only)
-- `src-tauri/src/wasm/manifest/permissions/opener.rs` (bool grants, no roots)
-- `src-tauri/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
+- `crates/torchsnap-core/src/wasm/manifest/permissions/opener.rs` (bool grants, no roots)
+- `crates/torchsnap-core/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
   `path_in_allowlist`)
-- `src-tauri/src/wasm/manifest/permissions/command.rs:23-26,154-155,392-394`
+- `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs:23-26,154-155,392-394`
   (opener-binary ban and `path-under` primitive)
 - `docs/adr/0037-wasm-plugin-opener-api.md:79-83,64-72,100-102`
   (rejected `file://` and deep-links; unmet reveal-path root-validation

@@ -48,7 +48,7 @@ after 5 rapid cycles, query `settings`, final idle.
 
 The host does not release compiled gadgets on a timer.
 `CachedComponent::release()` runs only when a gadget is disabled
-(`src-tauri/src/wasm/bridge.rs`, `disable()`), and the scenario is the
+(`crates/torchsnap-core/src/wasm/bridge.rs`, `disable()`), and the scenario is the
 same for both versions. The 0.9.1 drop is therefore memory the
 allocator or the OS reclaims on its own.
 

@@ -11,7 +11,7 @@ A gadget whose guest call fails stays enabled with a dead component. That covers
 
 ## Problem
 
-wasmtime 49.0.0 (`src-tauri/Cargo.lock`) poisons the store on any failed
+wasmtime 49.0.0 (`Cargo.lock`) poisons the store on any failed
 component call:
 
 - `src/runtime/component/func.rs:389-391`: `if result.is_err() {
@@ -25,7 +25,7 @@ The bridge treats every guest-call error as a one-off and keeps the
 instance:
 
 - `search()` logs `search() failed` and returns `None`
-  (`Gadget::search` in `src-tauri/src/wasm/bridge.rs`). The gadget silently drops out
+  (`Gadget::search` in `crates/torchsnap-core/src/wasm/bridge.rs`). The gadget silently drops out
   of the results and logs an error on every keystroke.
 - `entries()` logs and returns an empty list (`Gadget::entries` in `bridge.rs`).
 - `execute()` and `handle_message()` return the error to the caller
@@ -37,12 +37,12 @@ instance:
 Only a failed `enable()` tears the instance down (`Gadget::enable` in
 `bridge.rs`, ADR 0033), and `GadgetHost` then clears the slot's runtime
 flag and keeps the error for Settings (`enable_gadget` in
-`src-tauri/src/gadget_host.rs`, `EnableFailures` in
-`src-tauri/src/gadget_status.rs`, ADR 0063). Only the `enable()`
+`crates/torchsnap-core/src/gadget_host.rs`, `EnableFailures` in
+`crates/torchsnap-core/src/gadget_status.rs`, ADR 0063). Only the `enable()`
 call recognises a trap (`guest_trapped` in
-`src-tauri/src/wasm/runtime/instance.rs`, which words the error). Nothing
+`crates/torchsnap-core/src/wasm/runtime/instance.rs`, which words the error). Nothing
 looks for the trapped state after any other call (`may_enter` is not
-used anywhere in `src-tauri/src`).
+used anywhere in `crates/torchsnap-core/src`).
 
 `disable()` still works on a trapped instance. The guest `disable()`
 call fails and is logged, but `clear_caps()` runs and the store is
@@ -83,7 +83,7 @@ trap once, with the gadget id and the call that failed.
 
 ## Tests
 
-A fixture gadget under `src-tauri/tests/fixtures/` panics on
+A fixture gadget under `crates/torchsnap-core/tests/fixtures/` panics on
 demand in `search`, `execute`, `handle-message`, `run-task` and
 `on-setting-changed`. The test asserts that after the first failure the
 instance is gone, no further calls reach it, its resources are released,

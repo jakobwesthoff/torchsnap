@@ -9,7 +9,7 @@ tags: [migration]
 
 Three related capabilities (hot install, hot uninstall and hot reload) all depend on the same infrastructure: a runtime gadget-registration API on `GadgetHost` that does not rely on `&mut self` and on the gadget set being frozen after setup, which the current startup assumes.
 
-It replaces the restart-based flow of ADR 0051. Installs, updates and uninstalls are recorded as pending changes, shown in Settings → Gadgets with Undo and a "Restart now" bar, and take effect on the next start (`src-tauri/src/gadget_install/`). That is the known-good fallback this work replaces.
+It replaces the restart-based flow of ADR 0051. Installs, updates and uninstalls are recorded as pending changes, shown in Settings → Gadgets with Undo and a "Restart now" bar, and take effect on the next start (`crates/torchsnap-core/src/gadget_install/`). That is the known-good fallback this work replaces.
 
 ## The three capabilities
 

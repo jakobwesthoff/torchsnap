@@ -10,10 +10,10 @@ Any gadget with any HTTP grant can turn off TLS certificate validation per reque
 
 ## Problem
 `insecure-tls: bool` is a plain per-request WIT field (`wit:286`),
-passed through unchanged (`src-tauri/src/wasm/runtime/host/http.rs:46`). It selects a lazily built
-client with `danger_accept_invalid_certs(true)` (`src-tauri/src/caps/http.rs:158-171`
-and `src-tauri/src/network/http.rs:161-172`). No manifest field gates it, since
-`HttpPermissionsDef` (`src-tauri/src/wasm/manifest/permissions/http.rs:24-29`)
+passed through unchanged (`crates/torchsnap-core/src/wasm/runtime/host/http.rs:46`). It selects a lazily built
+client with `danger_accept_invalid_certs(true)` (`crates/torchsnap-core/src/caps/http.rs:158-171`
+and `crates/torchsnap-core/src/network/http.rs:161-172`). No manifest field gates it, since
+`HttpPermissionsDef` (`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs:24-29`)
 carries only `origins`. The WIT
 comment (`wit:275-278`) frames the legitimate use as local daemons
 with self-signed certs (Docker over TLS, k3s). That is a loopback or private

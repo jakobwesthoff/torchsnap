@@ -8,7 +8,7 @@ component: gadget-host
 Guest code runs without a CPU or memory limit. A guest that loops forever blocks the host thread that called it, and a guest that grows linear memory without bound can exhaust the process. Third-party gadget installation is a supported flow, so an accidental `loop {}` in a gadget is enough to cause either.
 
 ## Problem
-`WasmRuntime::new` configures the engine with only the component model and the Winch strategy (`src-tauri/src/wasm/runtime/engine.rs`, around lines 60 to 71). `instantiate` creates the `Store` with no limiter (around line 171).
+`WasmRuntime::new` configures the engine with only the component model and the Winch strategy (`crates/torchsnap-core/src/wasm/runtime/engine.rs`, around lines 60 to 71). `instantiate` creates the `Store` with no limiter (around line 171).
 
 On the CPU side, neither `Config::epoch_interruption` nor fuel is enabled. A guest that enters an infinite loop (through a bug or hostile code) blocks the calling host thread forever. A separate todo covers cancelling blocking *host imports*. Pure guest compute loops need a different mechanism (an epoch deadline plus a ticker thread), and that todo does not cover them.
 

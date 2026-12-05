@@ -14,7 +14,7 @@ Read in the code, not reproduced.
 
 `compile_fs_patterns` substitutes `${...}` variables into the
 pattern string and then compiles the *whole* result as a glob
-(`src-tauri/src/caps/filesystem.rs:185-224`). The values that
+(`crates/torchsnap-core/src/caps/filesystem.rs:185-224`). The values that
 substitution inserts (home directory, xdg dirs, gadget-data path
 all deriving from user-account/OS-level paths) are spliced in
 verbatim, so any glob metacharacter that happens to occur in a
@@ -69,17 +69,17 @@ variable to reference, never the value:
 
 - `${home}` / `${xdg-config}` / `${xdg-data}` resolve from Tauri's
   path resolver (`home_dir()`/`config_dir()`/`data_dir()`,
-  `src-tauri/src/gadget_host.rs:240-245`), which is pure OS/user state.
+  `crates/torchsnap-core/src/gadget_host.rs:240-245`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
-  (`src-tauri/src/gadget_host.rs:251`), where `gadget_id` is the validated manifest
+  (`crates/torchsnap-core/src/gadget_host.rs:251`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no
-  leading/trailing hyphen (`src-tauri/src/wasm/manifest/mod.rs:174-204`). No
+  leading/trailing hyphen (`crates/torchsnap-core/src/wasm/manifest/mod.rs:174-204`). No
   metacharacters are possible.
 - `${gadget-archive}` = `source.root_path()`, the on-disk archive path
-  (`src-tauri/src/wasm/source.rs:488-490`). The claim is stronger than "the id is
+  (`crates/torchsnap-core/src/wasm/source.rs:488-490`). The claim is stronger than "the id is
   clean": the install flow renames the archive to
   `<app_data_dir>/gadgets/<gadget_id>.torchsnap` using the validated id
-  (`src-tauri/src/gadget_install/archive_ops.rs:26-60`, `publish_fresh` and
+  (`crates/torchsnap-core/src/gadget_install/archive_ops.rs:26-60`, `publish_fresh` and
   `publish_replace`). A malicious author who ships
   `evil*.torchsnap` therefore gets normalized to `evil-gadget.torchsnap` on
   install, and the distributed filename never reaches the substitution.
@@ -88,9 +88,9 @@ variable to reference, never the value:
 
 A literal `*`/`**` in a manifest pattern is the gadget author's own
 declared allowlist entry, visible in the manifest text the user
-consents to at install (`src-tauri/src/wasm/manifest/permissions/filesystem.rs:20-22`). That is
+consents to at install (`crates/torchsnap-core/src/wasm/manifest/permissions/filesystem.rs:20-22`). That is
 the declared grant surface by design, not injection. Traversal in patterns
-is rejected at parse (`src-tauri/src/wasm/manifest/permissions/filesystem.rs:85-93`), and request
+is rejected at parse (`crates/torchsnap-core/src/wasm/manifest/permissions/filesystem.rs:85-93`), and request
 paths reject `..`/`.`/`//`/NUL/relative paths and are canonicalized before
 glob matching (`filesystem.rs:300-349`, which also closes symlink
 escape).

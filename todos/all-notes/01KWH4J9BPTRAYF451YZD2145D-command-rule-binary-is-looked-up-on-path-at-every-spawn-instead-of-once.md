@@ -12,10 +12,10 @@ A `[[permissions.command]]` rule can name its binary without a path, and every s
 ## Problem
 A rule binary may be a bare name (`argv_matcher.rs` stores it verbatim,
 matching is exact-string `rule.binary == binary`), and the spawn is
-`tokio::process::Command::new(binary)` in `src-tauri/src/caps/command.rs`.
+`tokio::process::Command::new(binary)` in `crates/torchsnap-core/src/caps/command.rs`.
 For a bare name std searches the `PATH` set on the command.
 
-That `PATH` is `COMMAND_PATH` in `src-tauri/src/caps/command.rs`:
+That `PATH` is `COMMAND_PATH` in `crates/torchsnap-core/src/caps/command.rs`:
 `/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`. A gadget
 cannot override it (`PATH` cannot be declared in `[permissions.command.env]`),
 and the host's own `PATH` is not inherited. The remaining vector: on

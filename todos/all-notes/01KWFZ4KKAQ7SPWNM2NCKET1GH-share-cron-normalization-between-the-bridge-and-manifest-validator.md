@@ -10,7 +10,7 @@ impact: low
 
 ## Problem
 `WasmGadgetBridge::new` re-parses each task schedule with its own
-inline normalization (`src-tauri/src/wasm/bridge.rs:237-253`):
+inline normalization (`crates/torchsnap-core/src/wasm/bridge.rs:237-253`):
 
 ```rust
 let normalized = format!("0 {} *", task.schedule);

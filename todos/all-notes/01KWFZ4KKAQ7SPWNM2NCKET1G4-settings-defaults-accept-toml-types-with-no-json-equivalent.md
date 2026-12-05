@@ -12,14 +12,14 @@ Manifest `[settings]` defaults accept TOML datetimes, which have no JSON equival
 ## Problem
 Read in the code. No test pins the datetime case.
 
-Manifest `[settings]` defaults are stored as raw `HashMap<String, toml::Value>` and documented as "arbitrary JSON-compatible types" (`src-tauri/src/wasm/manifest/mod.rs`, around lines 61 to 66). TOML has a first-class datetime type that JSON lacks, and nothing at parse time rejects it:
+Manifest `[settings]` defaults are stored as raw `HashMap<String, toml::Value>` and documented as "arbitrary JSON-compatible types" (`crates/torchsnap-core/src/wasm/manifest/mod.rs`, around lines 61 to 66). TOML has a first-class datetime type that JSON lacks, and nothing at parse time rejects it:
 
 ```toml
 [settings]
 last-reset = 2026-01-01T00:00:00Z
 ```
 
-That parses fine into `toml::Value::Datetime`. The consuming code is `WasmGadgetBridge::initialize_settings` (`src-tauri/src/wasm/bridge.rs`, around lines 563 to 570):
+That parses fine into `toml::Value::Datetime`. The consuming code is `WasmGadgetBridge::initialize_settings` (`crates/torchsnap-core/src/wasm/bridge.rs`, around lines 563 to 570):
 
 ```rust
 if let Ok(json_value) = serde_json::to_value(toml_value) {

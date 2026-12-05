@@ -25,8 +25,7 @@ stop or quit.
   `settings`, `opener`, `http`, `filesystem`, `assets`, `command`,
   `platform`, `path-resolver`, `types` and `website-metadata`, and no
   notification interface (`torchsnap-gadget.wit:936-949`).
-- `src-tauri/Cargo.toml` has no notification plugin.
-  `tauri-plugin-notification` exists on crates.io.
+- No `Cargo.toml` of the four host crates has a notification dependency.
 - Gadget code runs only when the host calls one of its exports:
   `lifecycle`, `search`, `messaging` or `tasks`
   (`torchsnap-gadget.wit:951-954`). WASM gadgets cannot stream to the

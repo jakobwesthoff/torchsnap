@@ -12,7 +12,7 @@ A `glob` argv constraint in a `[[permissions.command]]` rule accepts more than i
 Read in the code, not reproduced.
 
 `compile_constraint` compiles `glob` argv constraints with globset
-defaults (`src-tauri/src/wasm/argv_matcher.rs:167-174`):
+defaults (`crates/torchsnap-core/src/wasm/argv_matcher.rs:167-174`):
 
 ```rust
 ArgvConstraint::Glob { pattern } => {

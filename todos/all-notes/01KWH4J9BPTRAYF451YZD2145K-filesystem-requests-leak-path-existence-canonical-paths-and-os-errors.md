@@ -10,7 +10,7 @@ tags: [security, capabilities]
 `resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones, read back real home and symlink paths from the denial message, and read OS error text. The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
 
 ## Problem
-`resolve_request` (`src-tauri/src/caps/filesystem.rs:331-349`) does the
+`resolve_request` (`crates/torchsnap-core/src/caps/filesystem.rs:331-349`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
 the allowlist, and returns a **different `FilesystemError` variant
 depending on what canonicalize hit**, even for paths the gadget has no
@@ -27,7 +27,7 @@ if !allowlist.globset.is_match(&canonical) { return Err(PermissionDenied(canonic
 Ok(canonical)
 ```
 
-The variant survives the WIT bridge (`src-tauri/src/wasm/runtime/host/fs.rs:23-33`)
+The variant survives the WIT bridge (`crates/torchsnap-core/src/wasm/runtime/host/fs.rs:23-33`)
 as a distinct `fs-error` case, so the guest observes it through
 `read_file` and `metadata`. (`file_exists`, `:128-130`, collapses to
 `bool` and is not an oracle, but a gadget just uses
@@ -225,7 +225,7 @@ OS-string egress.
    component limit if desired.
 
 ## Files
-`src-tauri/src/caps/filesystem.rs` (`resolve_request` `:331-349` fix site; tests
+`crates/torchsnap-core/src/caps/filesystem.rs` (`resolve_request` `:331-349` fix site; tests
 `:355-678`; `canonicalize_pattern` `.exists()` walk `:271`),
-`src-tauri/src/wasm/runtime/host/fs.rs:23-33` (bridge), `gadgets/gadget-sdk/wit/torchsnap-gadget.wit:355-422`
+`crates/torchsnap-core/src/wasm/runtime/host/fs.rs:23-33` (bridge), `gadgets/gadget-sdk/wit/torchsnap-gadget.wit:355-422`
 (contract to update).

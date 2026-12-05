@@ -13,7 +13,7 @@ Read in the code, not reproduced.
 
 `run_child_with_caps` sequences the child I/O as: spawn, write
 all stdin, spawn stdout/stderr reader tasks, `timeout(child.wait())`
-(`run_child_with_caps` in `src-tauri/src/caps/command.rs`):
+(`run_child_with_caps` in `crates/torchsnap-core/src/caps/command.rs`):
 
 ```rust
 if let Some(bytes) = stdin_bytes {

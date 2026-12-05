@@ -10,7 +10,7 @@ Gadget-bundled executables need the executable bit of a file inside a `.torchsna
 ## Context
 
 - Archives are zip files built by the `package-gadget` recipe in `just/gadgets.just`.
-- Today the host does not extract archives: `ArchiveSource` serves archive contents through `assets::read`, not through filesystem paths (`src-tauri/src/wasm/source.rs`, `root_path`). Extraction on install arrives with bundled-binary support.
+- Today the host does not extract archives: `ArchiveSource` serves archive contents through `assets::read`, not through filesystem paths (`crates/torchsnap-core/src/wasm/source.rs`, `root_path`). Extraction on install arrives with bundled-binary support.
 
 ## Done when
 

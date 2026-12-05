@@ -17,7 +17,7 @@ Three related defects in the output path of
 1. **Overflow doesn't terminate the child, and `Timeout` masks
    `OutputTooLarge`.** `read_capped` reads at most `cap + 1`
    bytes and then simply returns
-   (`read_capped` in `src-tauri/src/caps/command.rs`). Nothing kills the
+   (`read_capped` in `crates/torchsnap-core/src/caps/command.rs`). Nothing kills the
    child when the cap is hit. A child producing far more output
    than the cap fills the now-undrained pipe, blocks, never
    exits, and `timeout(child.wait())` elapses

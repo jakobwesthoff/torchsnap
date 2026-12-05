@@ -15,19 +15,19 @@ The HTTP capability checks the origin allowlist only on the first URL. Redirects
 request field (`url`, `method`, `headers`, `body`, `timeout_ms`,
 `max_body_size`, `insecure_tls`), passed straight through WIT to
 `HttpRequest` and then `HttpCap::fetch` with no host mediation
-(`src-tauri/src/wasm/runtime/host/http.rs:37-49`). The manifest grants only
-`origins` (`src-tauri/src/wasm/manifest/permissions/http.rs:24-29`). The origin
+(`crates/torchsnap-core/src/wasm/runtime/host/http.rs:37-49`). The manifest grants only
+`origins` (`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs:24-29`). The origin
 allowlist is therefore the *entire* security control on the capability. The attacker controls both endpoints of any exchange: their gadget code,
 and the servers behind their declared origins. No third party or
 victim is required.
 
 ## Problem: two independent bypasses of the origin allowlist
 `check_origin` runs once, on `request.url`, before dispatch
-(`src-tauri/src/caps/http.rs:154`).
+(`crates/torchsnap-core/src/caps/http.rs:154`).
 
 **Redirect bypass.** Redirects are followed inside `builder.send()`
-(`src-tauri/src/caps/http.rs:189`). The client is built with no `.redirect(...)`
-call (`src-tauri/src/network/http.rs:169-173`), so reqwest's default applies.
+(`crates/torchsnap-core/src/caps/http.rs:189`). The client is built with no `.redirect(...)`
+call (`crates/torchsnap-core/src/network/http.rs:169-173`), so reqwest's default applies.
 Verified against pinned reqwest 0.13.2: the default is
 `Policy::limited(10)` (`redirect.rs:160-163`, `client.rs:306`), which allows up to
 10 hops. The redirect action (`redirect.rs:305-334`) follows any hop
@@ -43,7 +43,7 @@ follows it. The allowlist gated only hop 0.
 
 **DNS-rebinding bypass (independent of redirects).** `check_origin`
 compares the URL *host string* against the allowlist
-(`src-tauri/src/caps/http.rs:210-216`). reqwest resolves that host separately at
+(`crates/torchsnap-core/src/caps/http.rs:210-216`). reqwest resolves that host separately at
 connect time, and the allowlist says nothing about the destination
 IP. A gadget declares `origins = ["https://evil.example"]`, points
 `evil.example`'s A record at `127.0.0.1`, `169.254.169.254`, or an
@@ -133,7 +133,7 @@ for gating `insecure_tls` may reuse this grant.
   origins with a path, query, or fragment, so every stored origin is a
   scheme, host, and port.
 - The website-metadata fetch path
-  (`src-tauri/src/network/website_metadata/fetch.rs`) shares the same `Http` wrapper
+  (`crates/torchsnap-core/src/network/website_metadata/fetch.rs`) shares the same `Http` wrapper
   and fetches HTML-derived favicon URLs. It has its own SSRF todo, titled "Website-metadata lookups reach internal hosts, and the favicon protocol echoes Origin". It would
   benefit from the same control 2 resolver guard. **Resolved, per the
   website-metadata consult: put the guard in the shared `Http`,** so

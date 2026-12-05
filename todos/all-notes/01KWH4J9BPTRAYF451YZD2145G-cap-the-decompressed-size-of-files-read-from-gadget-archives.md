@@ -210,4 +210,4 @@ serving).
 
 ## Update (2026-11-06)
 
-Torchsnap is on `zip` 9.4.1. `read_file` in `src-tauri/src/wasm/source.rs` is still uncapped. No decompression limit option was found in `zip-9.4.1/src/read/config.rs`; check that again when working on this.
+Torchsnap is on `zip` 9.4.1. `read_file` in `crates/torchsnap-core/src/wasm/source.rs` is still uncapped. No decompression limit option was found in `zip-9.4.1/src/read/config.rs`; check that again when working on this.

@@ -17,7 +17,7 @@ explicit signal, leading to channel accumulation on the backend.
 
 This was originally identified via the clipboard gadget's channel
 accumulation problem, since fixed with the single-channel
-`ActiveQuery` architecture in `src-tauri/src/gadgets/clipboard/storage.rs`.
+`ActiveQuery` architecture in `crates/torchsnap-core/src/gadgets/clipboard/storage.rs`.
 This todo covers the general protocol.
 
 ## Proposal

@@ -11,7 +11,7 @@ The `sql::connection()` host import has two `expect` calls that panic inside the
 Read in the code, not reproduced.
 
 The `sql::connection()` host import has two panic paths
-(`src-tauri/src/wasm/runtime/host/sql.rs:43-60`):
+(`crates/torchsnap-core/src/wasm/runtime/host/sql.rs:43-60`):
 
 ```rust
 fn connection(&mut self) -> Resource<SqlHandleEntry> {

@@ -11,7 +11,7 @@ Scheduled gadget tasks that fall due while the host sleeps never run, and the sc
 
 ## Context
 The scheduler loop snapshots future fire times and sleeps until
-the earliest (`src-tauri/src/wasm/bridge.rs:408-492`). After the
+the earliest (`crates/torchsnap-core/src/wasm/bridge.rs:408-492`). After the
 machine wakes from sleep (or the process was suspended), the
 loop re-queries `sched.after(&now)`, which by construction
 returns only *future* fires. Every fire whose time passed while

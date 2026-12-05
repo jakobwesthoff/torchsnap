@@ -16,7 +16,7 @@ conversion:
 
 1. **Malformed `data` JSON is silently dropped.**
    `parse_optional_json`
-   (`src-tauri/src/wasm/bindings.rs`) maps a gadget's
+   (`crates/torchsnap-core/src/wasm/bindings.rs`) maps a gadget's
    unparseable `view-response.data` string to `None` with no
    diagnostic. Contrast the asset-icon resolver in the same
    file, which returns warnings that the bridge logs. A gadget

@@ -12,7 +12,7 @@ Permission rules with `${...}` variables in `glob` or `regex` argv constraints n
 
 Read in the code, not reproduced.
 
-`compile_constraint` in `src-tauri/src/wasm/argv_matcher.rs` (around lines 146 to 165 and 191 to 198) substitutes `${...}` path variables for `literal`, `enum` and `path-under` constraints via `resolver.substitute_variables(...)`. It does NOT substitute them for `glob` (around lines 167 to 174) or `regex` (around lines 176 to 189), which are compiled from the raw manifest string.
+`compile_constraint` in `crates/torchsnap-core/src/wasm/argv_matcher.rs` (around lines 146 to 165 and 191 to 198) substitutes `${...}` path variables for `literal`, `enum` and `path-under` constraints via `resolver.substitute_variables(...)`. It does NOT substitute them for `glob` (around lines 167 to 174) or `regex` (around lines 176 to 189), which are compiled from the raw manifest string.
 
 A gadget author who writes a pattern containing a variable, for example
 

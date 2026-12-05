@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Split the GadgetHost god object into its five responsibilities
 
-`GadgetHost` in `src-tauri/src/gadget_host.rs` holds five conceptually independent responsibilities in one struct. The capability refactor removed the AppHandle/GadgetContext FIXME from `enable()`, but the decomposition itself has not started.
+`GadgetHost` in `crates/torchsnap-core/src/gadget_host.rs` holds five conceptually independent responsibilities in one struct. The capability refactor removed the AppHandle/GadgetContext FIXME from `enable()`, but the decomposition itself has not started.
 
 ## Problem
 
@@ -35,7 +35,7 @@ removed. `AppHandle` no longer appears in the `Gadget` trait.
 The core decomposition has barely started. Some pieces of item 4 moved
 since: `GadgetSlot::submit` owns each gadget's change queue,
 `route_setting_key` and `deliver_setting_change` route a settings key to
-its slot, and `EnableFailures` lives in `src-tauri/src/gadget_status.rs`.
+its slot, and `EnableFailures` lives in `crates/torchsnap-core/src/gadget_status.rs`.
 These are free functions and a helper type, not the extraction below.
 - Extract `ShortcutManager`, `SearchRouter`, and
   `SettingsDispatcher` as distinct types.
@@ -49,5 +49,5 @@ These are free functions and a helper type, not the extraction below.
 
 ## Affected files
 
-- `src-tauri/src/gadget_host.rs`
-- `src-tauri/src/lib.rs` (settings-changed listener, initialization)
+- `crates/torchsnap-core/src/gadget_host.rs`
+- `crates/torchsnap-core/src/settings/dispatch.rs` (`spawn_settings_dispatch`, the settings-changed dispatch) and `crates/torchsnap-app/src/adapters/core.rs` (initialization)

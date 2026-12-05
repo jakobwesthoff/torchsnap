@@ -9,7 +9,7 @@ status: needs-discussion
 Scheduled task cron expressions are documented as POSIX cron, but the parser does not translate weekday numbers. If the `cron` crate uses Quartz numbering, a gadget author's `0 9 * * 1` ("every Monday 09:00") fires on Sunday. No test uses a numeric weekday, so the behavior is unpinned.
 
 ## Context
-`parse_cron_schedule` (`src-tauri/src/wasm/manifest/tasks.rs`, around lines 71 to 99) documents the gadget-facing syntax as "5-field POSIX cron". It converts that to the `cron` crate's Quartz-style syntax by wrapping the expression with seconds and a year:
+`parse_cron_schedule` (`crates/torchsnap-core/src/wasm/manifest/tasks.rs`, around lines 71 to 99) documents the gadget-facing syntax as "5-field POSIX cron". It converts that to the `cron` crate's Quartz-style syntax by wrapping the expression with seconds and a year:
 
 ```rust
 let normalized = format!("0 {schedule} *");

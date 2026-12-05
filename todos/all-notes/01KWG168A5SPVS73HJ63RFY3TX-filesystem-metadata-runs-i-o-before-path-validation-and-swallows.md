@@ -14,7 +14,7 @@ Read in the code, not reproduced.
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
-(`src-tauri/src/caps/filesystem.rs:134-140`):
+(`crates/torchsnap-core/src/caps/filesystem.rs:134-140`):
 
 ```rust
 pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {

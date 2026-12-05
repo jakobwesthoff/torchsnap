@@ -68,9 +68,9 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 
 ## Key files
 
-- `src-tauri/src/wasm/runtime/engine.rs`: `WasmRuntime::new()`. The only file
+- `crates/torchsnap-core/src/wasm/runtime/engine.rs`: `WasmRuntime::new()`. The only file
   that needs structural changes.
-- `src-tauri/Cargo.toml`: verify the `wasmtime` feature flags. The pooling
+- `crates/torchsnap-core/Cargo.toml`: verify the `wasmtime` feature flags. The pooling
   allocator may need the `pooling-allocator` feature (check wasmtime 43 docs).
 
 ## Tests

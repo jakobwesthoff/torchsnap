@@ -10,8 +10,8 @@ status: blocked
 
 ## Done
 
-- `Gadget::enable` returns `anyhow::Result<()>` (`WasmGadgetBridge::enable` in `src-tauri/src/wasm/bridge.rs`).
-- On `Err` the host clears the slot's runtime flag and keeps the error per gadget id (`EnableFailures` in `src-tauri/src/gadget_status.rs`). Settings show it, with a Retry button (ADR 0063, ADR 0064).
+- `Gadget::enable` returns `anyhow::Result<()>` (`WasmGadgetBridge::enable` in `crates/torchsnap-core/src/wasm/bridge.rs`).
+- On `Err` the host clears the slot's runtime flag and keeps the error per gadget id (`EnableFailures` in `crates/torchsnap-core/src/gadget_status.rs`). Settings show it, with a Retry button (ADR 0063, ADR 0064).
 - The stored `enabled.<id>` setting stays on after a failure. That is decided in ADR 0063, so the earlier idea of writing `false` back to the settings store is dropped. The toast question and the retry semantics are answered by the same two ADRs.
 
 ## Remaining: the bridge's disabled-dispatch handling

@@ -10,7 +10,7 @@ The interface gate keeps four hand-maintained copies of what it knows about the 
 
 ## Problem
 The gate's knowledge of interfaces lives in four copies that must stay in sync with `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`:
-1. `UNGATED` (`src-tauri/src/wasm/interface_gate.rs`, around line 37)
+1. `UNGATED` (`crates/torchsnap-core/src/wasm/interface_gate.rs`, around line 37)
 2. the `is_provisioned` match arms (around lines 110 to 124)
 3. the hardcoded gated-name lists repeated in three tests (around lines 263 to 277, 290 to 303 and 322 to 333)
 4. the WIT interface names themselves

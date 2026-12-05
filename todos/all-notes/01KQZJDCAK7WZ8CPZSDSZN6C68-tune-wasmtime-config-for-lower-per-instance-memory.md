@@ -16,7 +16,7 @@ each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults in `WasmRuntime::new()`
-(`src-tauri/src/.../engine.rs`).
+(`crates/torchsnap-core/src/wasm/runtime/engine.rs`).
 
 The separate todo Switch the wasmtime engine to the pooling allocator
 covers the biggest host-side change, `PoolingAllocationConfig`. This todo covers the *non-pooling* knobs
@@ -132,7 +132,7 @@ disable explicitly so the default doesn't drift.
 
 ### Not a knob here: wasm GC
 
-`src-tauri/Cargo.toml` builds wasmtime with `default-features =
+`crates/torchsnap-core/Cargo.toml` builds wasmtime with `default-features =
 false`, which drops wasmtime's `gc`, `gc-copying`, `gc-drc` and
 `gc-null` features. No collector is compiled in and
 `Config::collector` does not exist in this build, so wasmtime 46's
@@ -157,7 +157,7 @@ on `wasm32-wasip2`.
 ## Acceptance criteria
 
 - Profiling harness committed (can live under
-  `src-tauri/examples/` or behind a `#[cfg(test)]` bench).
+  `crates/torchsnap-core/examples/` or behind a `#[cfg(test)]` bench).
 - `Config` changes are documented inline with literate comments
   explaining *why* each non-default knob is set, not just *what*
   the value is.

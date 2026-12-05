@@ -83,10 +83,10 @@ regardless of launcher visibility, because the scheduler needs to call
 
 ## Key files
 
-- `src-tauri/src/wasm/bridge.rs`: add `evict_instance()`, factor `enable()`
+- `crates/torchsnap-core/src/wasm/bridge.rs`: add `evict_instance()`, factor `enable()`
   capability-stashing into a reusable path.
-- `src-tauri/src/gadget_host.rs`: add method to evict/warm all WASM instances.
-- `src-tauri/src/lib.rs`: hook eviction/warm-up into launcher lifecycle.
+- `crates/torchsnap-core/src/gadget_host.rs`: add method to evict/warm all WASM instances.
+- `crates/torchsnap-app/src/windows/launcher/mod.rs`: hook eviction/warm-up into launcher lifecycle.
 
 ## Tests
 

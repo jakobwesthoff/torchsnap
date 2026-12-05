@@ -7,11 +7,11 @@ tags: [capabilities]
 ---
 # Path variable name list is maintained in three places
 
-The valid `${...}` variable names are spelled out separately in three resolvers in `src-tauri/src/paths.rs`, and the tests repeat the list a fourth time. Adding or renaming a variable in one place without the others makes manifests fail with a confusing "unknown variable" error. The lists are in sync today, so this is a dual-maintenance hazard, not a live bug.
+The valid `${...}` variable names are spelled out separately in three resolvers in `crates/torchsnap-core/src/paths.rs`, and the tests repeat the list a fourth time. Adding or renaming a variable in one place without the others makes manifests fail with a confusing "unknown variable" error. The lists are in sync today, so this is a dual-maintenance hazard, not a live bug.
 
 ## Problem
 The set of valid `${...}` variable names is spelled out
-independently three times in `src-tauri/src/paths.rs`:
+independently three times in `crates/torchsnap-core/src/paths.rs`:
 
 - `PlatformPaths::is_recognized`: `home | xdg-config |
   xdg-data` (`paths.rs:117-119`), plus the matching `resolve`

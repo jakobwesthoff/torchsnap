@@ -9,7 +9,7 @@ The search entry store keeps the last search session's entries after the launche
 
 ## Context
 
-The search entry store (`src-tauri/src/entry_store.rs`) holds
+The search entry store (`crates/torchsnap-core/src/entry_store.rs`) holds
 the most recent search session's `ScoredEntry` values in a
 host-side map so `execute()` can pass the full entry back to
 the gadget. After ADR 0055 it serves the same purpose for the

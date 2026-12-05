@@ -24,7 +24,7 @@ This is a small but pedagogically valuable change. It shows gadget authors the r
 
 ## #31: Friendlier rejection of Quartz `@daily` and `@hourly` macros
 
-**Where:** `src-tauri/src/wasm/manifest.rs`, `parse_cron_schedule` (after the existing 5-field token-count check that landed in 3ecc17c). `manifest.rs` is now a module: `parse_cron_schedule` lives in `src-tauri/src/wasm/manifest/tasks.rs` (checked 2026-10-10).
+**Where:** `src-tauri/src/wasm/manifest.rs`, `parse_cron_schedule` (after the existing 5-field token-count check that landed in 3ecc17c). `manifest.rs` is now a module: `parse_cron_schedule` lives in `crates/torchsnap-core/src/wasm/manifest/tasks.rs` (checked 2026-10-10).
 
 **The thing:** gadget authors who write `@daily` or `@hourly` (Quartz aliases for common schedules) get a generic "expected 5-field POSIX cron, got 1 field(s)" error. The 1-field count is technically correct but not actionable: the author thinks `@daily` is a field, not an alias they should expand.
 

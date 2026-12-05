@@ -12,7 +12,7 @@ On Linux the `src-tauri` lib test binary dies with SIGBUS on every run, so the r
 
 ## Problem
 
-The cause is read in the code, not proven by a run. A cache hit deserializes the compiled component from its `.cwasm` file as a file-backed (mmap'd) component (`src-tauri/src/wasm/runtime/cached_component.rs`, module comment). In `corrupt_cache_file_triggers_recompile` (around line 553) the first `CachedComponent`, `cached`, still holds its component when the test overwrites the cache file in place:
+The cause is read in the code, not proven by a run. A cache hit deserializes the compiled component from its `.cwasm` file as a file-backed (mmap'd) component (`crates/torchsnap-core/src/wasm/runtime/cached_component.rs`, module comment). In `corrupt_cache_file_triggers_recompile` (around line 553) the first `CachedComponent`, `cached`, still holds its component when the test overwrites the cache file in place:
 
 ```rust
 cached.acquire().expect("first acquire");
