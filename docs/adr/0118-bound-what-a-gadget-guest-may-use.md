@@ -207,6 +207,11 @@ the FTS commands `'optimize'`, `'rebuild'` and `'integrity-check'`, which
 reach SQLite as an insert into the index table, take time in proportion to
 the size of the database, which has no bound of its own
 (`01M7XKDHSW3B2JXKJNRG2KQ8FH-a-gadgets-database-file-has-no-size-bound-and-can-fill-the-disk.md`).
+FTS5 parses a `MATCH` query in one step whose time grows with the square of
+its `AND` and `OR` terms, and no deadline reaches into that step. The
+memory its database may use ends it at about 200 000 terms, after about 16
+seconds measured on an Apple Silicon Mac. An FTS4 phrase of 80 000 words
+held SQLite about 2.6 seconds between two looks at the deadline.
 
 The allocator costs 6 to 7 ns per allocation and release: 14 to 16 ns
 against 8 to 9 ns for SQLite's own allocator alone, measured on an Apple
