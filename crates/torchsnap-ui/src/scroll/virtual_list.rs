@@ -113,6 +113,23 @@ pub struct VirtualList {
 
 impl EventEmitter<VirtualListEvent> for VirtualList {}
 
+#[cfg(any(test, feature = "test-support"))]
+impl VirtualList {
+    /// Counts the rows this list builds from now on, for a test that
+    /// bounds the work a change causes. The count includes every row the
+    /// list asks for, measured ones that stay off screen too.
+    pub fn count_built_rows(&mut self) -> Rc<std::cell::Cell<usize>> {
+        let built = Rc::new(std::cell::Cell::new(0));
+        let counter = Rc::clone(&built);
+        let inner = Rc::clone(&self.render_row);
+        self.render_row = Rc::new(move |ix, window, cx| {
+            counter.set(counter.get() + 1);
+            inner(ix, window, cx)
+        });
+        built
+    }
+}
+
 impl VirtualList {
     /// Rows of varying height. A row's height is known only once it was
     /// laid out, so `estimated_row_height` stands in for every other row:

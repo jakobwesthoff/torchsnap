@@ -2118,14 +2118,17 @@ fn dragging_the_handle_over_a_long_buffer_builds_only_rows_near_the_viewport(
 ) {
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);
-    let (_, visual) = window(cx);
+    let (handle, visual) = window(cx);
     let records = (1..=10_000).map(rich).collect();
     fake.send(records, 0);
     visual.run_until_parked();
     visual.update(|window, _| window.refresh());
     visual.run_until_parked();
 
-    let before = rows::ROWS_BUILT.with(std::cell::Cell::get);
+    let list = handle
+        .read_with(visual, |window, _| window.list.clone())
+        .expect("alive");
+    let built = list.update(visual, |list, _| list.count_built_rows());
     let start = visual
         .debug_bounds("column-handle-source")
         .expect("the handle")
@@ -2141,7 +2144,11 @@ fn dragging_the_handle_over_a_long_buffer_builds_only_rows_near_the_viewport(
         visual.update(|window, _| window.refresh());
         visual.run_until_parked();
     }
-    let built = rows::ROWS_BUILT.with(std::cell::Cell::get) - before;
+    let built = built.get();
+    assert!(
+        built >= 20,
+        "{built} rows were built for 20 drag steps: the count is not working"
+    );
     assert!(
         built < 20 * 200,
         "{built} rows were built for 20 drag steps over 10,000 records"

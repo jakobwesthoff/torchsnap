@@ -697,3 +697,28 @@ fn stress_a_reset_of_a_list_that_does_not_follow_goes_to_the_top(cx: &mut TestAp
     settle(cx);
     assert_eq!(stress.top_row(cx), 0);
 }
+
+// ---- counting the rows a list builds ----
+
+/// The rows built while the list settles after a wheel turn, in `mode`.
+fn rows_built_by_a_wheel_turn(mode: Mode, cx: &mut TestAppContext) -> usize {
+    let (list, _events, cx) = mount(cx, mode, 10_000, false);
+    let built = list.update(cx, |list, _| list.count_built_rows());
+    assert_eq!(built.get(), 0, "nothing was built since the count began");
+
+    wheel(cx, -40.0);
+    settle(cx);
+
+    built.get()
+}
+
+#[gpui::test]
+fn the_count_sees_the_rows_a_list_builds_near_its_viewport(cx: &mut TestAppContext) {
+    let variable = rows_built_by_a_wheel_turn(Mode::Variable, cx);
+    assert!(variable > 0, "the wheel turn built no row");
+    assert!(variable < 100, "{variable} rows for a 100 px viewport");
+
+    let uniform = rows_built_by_a_wheel_turn(Mode::Uniform, cx);
+    assert!(uniform > 0, "the wheel turn built no row");
+    assert!(uniform < 100, "{uniform} rows for a 100 px viewport");
+}

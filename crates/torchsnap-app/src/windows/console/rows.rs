@@ -414,13 +414,6 @@ fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How many record rows this thread built, for the tests that bound the
-    /// work a column drag causes.
-    pub(super) static ROWS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// What the pointer and the keyboard did to a row.
 #[derive(Clone, Copy)]
 struct RowState {
@@ -443,8 +436,6 @@ fn record_row(
     // container draws it. The selected row's button is the keyboard's, and
     // a hovered row's the pointer's.
     let copy_member = usize::from(!selected);
-    #[cfg(test)]
-    ROWS_BUILT.with(|built| built.set(built.get() + 1));
     let theme = theme::Theme::of(cx);
     let palette = theme.colors;
     let app_colors = AppColors::of(cx);
