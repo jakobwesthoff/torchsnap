@@ -53,16 +53,56 @@ pub trait GadgetViews {
 /// the host never sees it.
 const TO_GADGET: &str = "torchsnap.sdk.to-gadget";
 
+/// The kind of the effect that carries the reply a view asked for with
+/// [`ThenReply::then`]; the loop takes it out like a `to_gadget`.
+const TO_GADGET_REPLY: &str = "torchsnap.sdk.to-gadget-reply";
+
+/// How many replies one event of the host may lead to, so a view whose
+/// reply asks for a reply again does not hold the call forever.
+const MOST_REPLIES: usize = 16;
+
 /// Deliver `message` to `Gadget::update` as `GadgetEvent::Msg`, in the same
-/// call, after the view's own `update`. The gadget-scope `update` shares
-/// the view call's time limit, so long work belongs in a task it starts;
-/// the host polls such a task in the gadget-scope call that follows.
+/// call. In one view call the order is: the view's `update`, then the
+/// gadget's `update` for each `to_gadget` it asked for, then each reply
+/// asked for with [`ThenReply::then`] to the view's `update`, and last the
+/// view's `view`, so the tree the call sends shows what the gadget did.
+/// The gadget-scope `update` shares the view call's time limit, so long
+/// work belongs in a task it starts; the host polls such a task in the
+/// gadget-scope call that follows.
 pub fn to_gadget<G: Gadget, M>(message: G::Msg) -> Cmd<M> {
     match data::encode(&message) {
         Ok(json) => Cmd::extension(TO_GADGET, vec![Prop::new("message", Value::Text(json))]),
         Err(error) => {
             crate::warn!("Dropped a to_gadget message: it does not encode ({error})");
             Cmd::none()
+        }
+    }
+}
+
+/// A reply for the view once its `to_gadget` messages reached the gadget.
+pub trait ThenReply<M> {
+    /// After the gadget's `update` ran for the `to_gadget` messages of
+    /// this command, deliver `reply` to the same view's `update` as
+    /// `Event::Msg`, in the same call and before its `view`:
+    /// `Self::to_gadget(Delete(key)).then(Reload)` lets the view read
+    /// the gadget's value once the delete happened.
+    fn then(self, reply: M) -> Cmd<M>;
+}
+
+impl<M: Serialize> ThenReply<M> for Cmd<M> {
+    fn then(self, reply: M) -> Cmd<M> {
+        match data::encode(&reply) {
+            Ok(json) => Cmd::batch([
+                self,
+                Cmd::extension(
+                    TO_GADGET_REPLY,
+                    vec![Prop::new("message", Value::Text(json))],
+                ),
+            ]),
+            Err(error) => {
+                crate::warn!("Dropped the reply of a to_gadget: it does not encode ({error})");
+                self
+            }
         }
     }
 }
@@ -203,6 +243,8 @@ impl Answer {
 struct Split<M> {
     effects: Vec<Effect>,
     to_gadget: Vec<String>,
+    /// The view's own messages for after the `to_gadget` ones, as JSON.
+    replies: Vec<String>,
     tasks: Vec<String>,
     _message: std::marker::PhantomData<fn() -> M>,
 }
@@ -211,13 +253,20 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
     let (all, tasks) = cmd.into_parts();
     let mut effects = Vec::new();
     let mut to_gadget = Vec::new();
+    let mut replies = Vec::new();
+    let messages = |args: Vec<Prop>| {
+        args.into_iter().filter_map(|prop| match prop.value {
+            Value::Text(json) if prop.name == "message" => Some(json),
+            _ => None,
+        })
+    };
     for effect in all {
         match effect {
             Effect::Extension { kind, args } if kind == TO_GADGET => {
-                to_gadget.extend(args.into_iter().filter_map(|prop| match prop.value {
-                    Value::Text(json) if prop.name == "message" => Some(json),
-                    _ => None,
-                }));
+                to_gadget.extend(messages(args));
+            }
+            Effect::Extension { kind, args } if kind == TO_GADGET_REPLY => {
+                replies.extend(messages(args));
             }
             other => effects.push(other),
         }
@@ -225,6 +274,7 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
     Split {
         effects,
         to_gadget,
+        replies,
         tasks: tasks.into_iter().map(|task| task.key).collect(),
         _message: std::marker::PhantomData,
     }
@@ -234,8 +284,14 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
 /// gadget's `update` for a `to_gadget` runs here, after the view's call,
 /// and its effects follow the view's. Its tasks are gadget-scope tasks:
 /// they are started here and polled in the gadget-scope call the answer
-/// asks for.
-fn absorb<G: Gadget, M>(gadget: &mut G, view: &'static str, cmd: Cmd<M>, answer: &mut Answer) {
+/// asks for. Returns the replies the view asked for, as JSON, for its
+/// `update` once the gadget's ran.
+fn absorb<G: Gadget, M>(
+    gadget: &mut G,
+    view: &'static str,
+    cmd: Cmd<M>,
+    answer: &mut Answer,
+) -> Vec<String> {
     let split = split(cmd);
     answer.effects.extend(split.effects);
     if !split.tasks.is_empty() {
@@ -260,6 +316,40 @@ fn absorb<G: Gadget, M>(gadget: &mut G, view: &'static str, cmd: Cmd<M>, answer:
         executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
         answer.effects.extend(cmd.into_effects());
         answer.wake_gadget = true;
+    }
+    split.replies
+}
+
+/// Run `cmd` of the view `V` into `answer`, and deliver each reply it
+/// asked for to the view's `update` once the gadget's ran, with what that
+/// asks for in turn, up to [`MOST_REPLIES`].
+fn absorb_view<G, V>(gadget: &mut G, model: &mut V, cmd: Cmd<V::Msg>, answer: &mut Answer)
+where
+    G: Gadget,
+    V: View<Context = G>,
+{
+    let mut replies: std::collections::VecDeque<String> =
+        absorb(gadget, V::NAME, cmd, answer).into();
+    let mut delivered = 0;
+    while let Some(json) = replies.pop_front() {
+        if delivered == MOST_REPLIES {
+            crate::warn!(
+                view = V::NAME;
+                "Dropped the replies of the view {} after {MOST_REPLIES}: each asked for another",
+                V::NAME
+            );
+            break;
+        }
+        delivered += 1;
+        let reply = match data::decode::<V::Msg>(&json) {
+            Ok(reply) => reply,
+            Err(error) => {
+                crate::warn!(view = V::NAME; "Dropped a reply of the view {}: {error}", V::NAME);
+                continue;
+            }
+        };
+        let cmd = model.update(&*gadget, Event::Msg(reply));
+        replies.extend(absorb(gadget, V::NAME, cmd, answer));
     }
 }
 
@@ -493,9 +583,9 @@ where
     }
     let answer = runtime::with_gadget::<G, _>(|gadget| {
         let query = request.query.clone();
-        let (model, cmd) = V::open(&*gadget, request)?;
+        let (mut model, cmd) = V::open(&*gadget, request)?;
         let mut answer = Answer::default();
-        absorb(gadget, V::NAME, cmd, &mut answer);
+        absorb_view(gadget, &mut model, cmd, &mut answer);
         let mut session = Session {
             view: V::NAME,
             model: Box::new(()),
@@ -630,7 +720,7 @@ where
                 continue;
             };
             let cmd = model.update(&*gadget, event);
-            absorb(gadget, V::NAME, cmd, &mut answer);
+            absorb_view(gadget, model, cmd, &mut answer);
         }
         let select = selected_by(&answer.effects);
         let ask = update_ask(state, &session.query, query_changed, select);

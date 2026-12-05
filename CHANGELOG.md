@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trait (a model, `update` per event, `view` for the tree) and the gadget
   lists it in `define_gadget!(MyGadget, views: [MyView])`. `to_gadget`,
   in a view also `Self::to_gadget(message)`, hands a message to the
-  gadget's `update` in the same call, `notify` reaches every open session
+  gadget's `update` in the same call, and `.then(reply)` after it hands
+  the view `reply` once the gadget's `update` ran, so the tree of that
+  call already shows the change. `notify` reaches every open session
   of a view, and `testing::open` drives a view in a test, failing it when
   Torchsnap would refuse the tree or drop an effect, when the view is not
   in the gadget's list, or when the gadget or a view asks to open a view

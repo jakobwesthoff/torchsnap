@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Slot, Sub, View, ui};
 
 use crate::testing;
-use crate::{Gadget, GadgetEvent, StartContext, ViewExt, time};
+use crate::{Gadget, GadgetEvent, StartContext, ThenReply, ViewExt, time};
 
 struct Tasks {
     done: Vec<String>,
@@ -378,4 +378,119 @@ fn a_gadget_may_open_one_of_its_views() {
         GadgetEvent::Msg(TasksMsg::Show("checklist".into())),
     );
     assert_eq!(cmd.effects().len(), 1);
+}
+
+/// Books on a shelf the gadget holds; its view lists them.
+struct Shelf {
+    books: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum ShelfMsg {
+    Remove(String),
+}
+
+impl Gadget for Shelf {
+    type Msg = ShelfMsg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<ShelfMsg>), String> {
+        let books = ["dune", "emma", "ulysses"].map(str::to_owned).to_vec();
+        Ok((Shelf { books }, Cmd::none()))
+    }
+
+    fn update(&mut self, event: GadgetEvent<ShelfMsg>) -> Cmd<ShelfMsg> {
+        if let GadgetEvent::Msg(ShelfMsg::Remove(book)) = event {
+            self.books.retain(|kept| *kept != book);
+        }
+        Cmd::none()
+    }
+}
+
+/// The shelf's books as the view last read them from the gadget.
+struct Books {
+    books: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum BooksMsg {
+    Delete(String),
+    Reload,
+    /// A reply that asks for itself again.
+    Again,
+}
+
+impl View for Books {
+    const NAME: &'static str = "books";
+    type Context = Shelf;
+    type Msg = BooksMsg;
+
+    fn open(shelf: &Shelf, _request: OpenRequest) -> Result<(Self, Cmd<BooksMsg>), String> {
+        Ok((
+            Books {
+                books: shelf.books.clone(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, shelf: &Shelf, event: Event<BooksMsg>) -> Cmd<BooksMsg> {
+        match event {
+            Event::Msg(BooksMsg::Delete(book)) => {
+                Self::to_gadget(ShelfMsg::Remove(book)).then(BooksMsg::Reload)
+            }
+            Event::Msg(BooksMsg::Reload) => {
+                self.books = shelf.books.clone();
+                Cmd::none()
+            }
+            Event::Msg(BooksMsg::Again) => Cmd::none().then(BooksMsg::Again),
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<BooksMsg> {
+        ui::list("Books")
+            .items(
+                &self.books,
+                |book| book.as_str(),
+                |book| {
+                    ui::item(book.as_str(), book.as_str()).delete(BooksMsg::Delete(book.clone()))
+                },
+            )
+            .into()
+    }
+}
+
+crate::wire_gadget!(ShelfWiring for Shelf, views: [Books]);
+
+#[test]
+fn a_reply_after_to_gadget_shows_what_the_gadget_did_in_the_same_call() {
+    let shelf = testing::start::<Shelf>().expect("starts");
+    let mut books = testing::open::<Books>(&shelf, OpenRequest::new("")).expect("opens");
+
+    let _ = books.run_slot("dune", Slot::Delete);
+    assert_eq!(
+        books.item_keys(),
+        ["emma", "ulysses"],
+        "no wait for a notify"
+    );
+
+    // The next delete runs on the tree the first one sent.
+    let _ = books.run_slot("emma", Slot::Delete);
+    assert_eq!(books.item_keys(), ["ulysses"]);
+}
+
+#[test]
+fn replies_that_keep_asking_for_replies_end_with_a_warning() {
+    let shelf = testing::start::<Shelf>().expect("starts");
+    let mut books = testing::open::<Books>(&shelf, OpenRequest::new("")).expect("opens");
+    testing::Fakes::current().take_logs();
+
+    let _ = books.send(BooksMsg::Again);
+
+    let warned = testing::Fakes::current().take_logs().iter().any(|record| {
+        record
+            .message
+            .contains("Dropped the replies of the view books after 16")
+    });
+    assert!(warned);
 }

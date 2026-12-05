@@ -118,7 +118,7 @@ pub use torchsnap_gadget_ui::{
     Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, Scored, SearchResponse, Slot,
     Sub, View, ViewInfo, ViewRequest, ui,
 };
-pub use views::{GadgetViews, ViewExt, notify, to_gadget};
+pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 
 // =========================================================
 // Host import re-exports
@@ -173,7 +173,9 @@ pub mod prelude {
         Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, RequestError, Scored,
         SearchResponse, Slot, Sub, View, ViewRequest, ui,
     };
-    pub use super::{Gadget, GadgetEvent, StartContext, StatsReply, ViewExt, notify, to_gadget};
+    pub use super::{
+        Gadget, GadgetEvent, StartContext, StatsReply, ThenReply, ViewExt, notify, to_gadget,
+    };
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
         website_metadata_host,
