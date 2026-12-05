@@ -188,7 +188,6 @@ impl<N: Serialize + DeserializeOwned + Clone> Primitive for DivProps<N> {
         let layout = &self.layout;
         if let Display::Grid(grid) = layout.display {
             report.within_count("layout.display.grid.count", grid.count, &GRID_TRACKS);
-            report.size("layout.display.grid.min", grid.min);
         }
         report.space("layout.gap", layout.gap);
         for (side, space) in layout.padding.sides() {

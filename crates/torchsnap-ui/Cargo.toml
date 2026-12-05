@@ -30,6 +30,9 @@ required-features = ["visual-tests"]
 gpui.workspace = true
 log = "0.4"
 torchsnap-markdown = { path = "../torchsnap-markdown" }
+# The props of the layout primitives, whose `Ui` trait `primitive`
+# implements.
+torchsnap-ui-kit = { path = "../../gadgets/ui-kit" }
 # Grapheme clusters and words for cursor moves in text fields.
 unicode-segmentation = "1.13"
 # The screenshot harness: the headless renderer, the macOS text system for

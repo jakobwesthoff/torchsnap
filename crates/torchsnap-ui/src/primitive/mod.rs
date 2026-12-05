@@ -1,0 +1,517 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The GPUI backend of the layout primitives: [`GpuiUi`] builds each
+//! primitive of `torchsnap_ui_kit` as GPUI elements, with the look taken
+//! from the theme.
+//!
+//! A backend builds a tree from its leaves up, but a primitive's look
+//! depends on the state of the nearest actionable above it, which is known
+//! only once that actionable is built. So a node is deferred: [`Built`]
+//! holds a function that makes the element once its parent hands it the
+//! [`Scope`] it stands in.
+//!
+//! What only the owner of the tree knows comes from a [`PrimitiveHost`]:
+//! running a command, which entries are selected, the pixels of an image,
+//! the time.
+
+pub mod style;
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderImage,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, StyledImage, StyledText, Window,
+    div, img, px, svg,
+};
+use torchsnap_ui_kit::primitives::{
+    ActionableProps, AnimateProps, DivProps, IconProps, ImageProps, ImageSource, MarkdownProps,
+    OverlayProps, TabgroupProps, TextProps, TimeProps, VirtualGridProps, VirtualListProps,
+};
+use torchsnap_ui_kit::tokens::{Look, OverflowMode, States, Style, TimeStyle, Tone};
+use torchsnap_ui_kit::{Icon, Size, Ui};
+
+use crate::assets::{HeroIconAssets, hero_icon_path};
+use crate::controls::time_label::{self, Now};
+use crate::theme::Theme;
+
+// =========================================================
+// Deferred nodes and their scope
+// =========================================================
+
+/// What a primitive's look depends on: the state of the nearest
+/// actionable above it.
+#[derive(Debug, Clone, Default)]
+pub struct Scope {
+    /// The GPUI group of that actionable, which its hover and pressed
+    /// looks key on: GPUI tracks the pointer, so they are no flag here.
+    group: Option<SharedString>,
+    state: EntryState,
+}
+
+/// The state of an actionable that its owner decides.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct EntryState {
+    pub selected: bool,
+    pub focused: bool,
+    pub disabled: bool,
+}
+
+type Make = Box<dyn FnOnce(&Scope, &mut Window, &mut App) -> AnyElement>;
+
+/// A primitive built by [`GpuiUi`], made into its element by its parent.
+/// A tree's root is an element itself and stands in no actionable.
+#[derive(IntoElement)]
+pub struct Built(Make);
+
+impl RenderOnce for Built {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        self.element(&Scope::default(), window, cx)
+    }
+}
+
+impl Built {
+    fn new(make: impl FnOnce(&Scope, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        Self(Box::new(make))
+    }
+
+    fn element(self, scope: &Scope, window: &mut Window, cx: &mut App) -> AnyElement {
+        (self.0)(scope, window, cx)
+    }
+}
+
+fn elements(
+    nodes: Vec<Built>,
+    scope: &Scope,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<AnyElement> {
+    nodes
+        .into_iter()
+        .map(|node| node.element(scope, window, cx))
+        .collect()
+}
+
+// =========================================================
+// The owner's side
+// =========================================================
+
+/// What the owner of a tree provides to its primitives.
+pub trait PrimitiveHost<A> {
+    /// Runs the command of an actionable or of a closed overlay.
+    fn trigger(&self, command: &A, window: &mut Window, cx: &mut App);
+
+    /// The state of the actionable keyed `key`.
+    fn entry_state(&self, key: &str) -> EntryState;
+
+    /// The pixels of an image, once they are loaded.
+    fn image(&self, source: &ImageSource) -> Option<Arc<RenderImage>>;
+
+    /// The pixels of an icon that is a picture rather than a Heroicon or
+    /// an emoji, once they are loaded.
+    fn icon_image(&self, icon: &Icon) -> Option<Arc<RenderImage>>;
+
+    /// Opens the target of a link in a `markdown`.
+    fn open_link(&self, url: &str, window: &mut Window, cx: &mut App);
+
+    /// The present, for a `time`.
+    fn now(&self) -> Now;
+}
+
+/// The GPUI backend of [`Ui`].
+pub struct GpuiUi<A> {
+    host: Rc<dyn PrimitiveHost<A>>,
+    /// Names the elements of primitives without a key, in build order, so
+    /// each one is unique within the tree.
+    next_id: usize,
+}
+
+impl<A> GpuiUi<A> {
+    pub fn new(host: Rc<dyn PrimitiveHost<A>>) -> Self {
+        Self { host, next_id: 0 }
+    }
+
+    fn unique_id(&mut self, kind: &'static str) -> ElementId {
+        self.next_id += 1;
+        ElementId::NamedInteger(kind.into(), self.next_id as u64)
+    }
+}
+
+// =========================================================
+// State-dependent looks
+// =========================================================
+
+/// The base value and, for each state the scope is in, its replacement.
+/// Disabled goes before selected and focused, and pressed and hover come
+/// from GPUI's pointer tracking on top.
+fn in_state<T: Copy>(base: T, states: &States<T>, scope: &Scope) -> T {
+    let state = scope.state;
+    let pick = |on: bool, value: Option<T>| value.filter(|_| on);
+    pick(state.disabled, states.disabled)
+        .or(pick(state.focused, states.focused))
+        .or(pick(state.selected, states.selected))
+        .unwrap_or(base)
+}
+
+/// The style refinement of `deviation` on top of what an element has, for
+/// GPUI's hover and active styles.
+fn refinement(
+    deviation: Style,
+    theme: &Theme,
+) -> impl FnOnce(gpui::StyleRefinement) -> gpui::StyleRefinement + use<> {
+    let palette = theme.colors;
+    let metrics = theme.metrics;
+    move |refinement| {
+        let mut target = div();
+        *target.style() = refinement;
+        let mut target = style::apply_style(target, &deviation, &palette, &metrics);
+        target.style().clone()
+    }
+}
+
+/// A `div`'s look in the scope's state, with the hover look keyed to the
+/// scope's group. The pressed look needs a stateful element, see
+/// [`apply_pressed`].
+fn apply_look(element: Div, look: &Look, scope: &Scope, theme: &Theme) -> Div {
+    let flags = States {
+        hover: None,
+        selected: look.selected,
+        focused: look.focused,
+        pressed: None,
+        disabled: look.disabled,
+    };
+    let style = in_state(look.base, &flags, scope);
+    let element = style::apply_style(element, &style, &theme.colors, &theme.metrics);
+    match (&scope.group, look.hover) {
+        (Some(group), Some(hover)) => element.group_hover(group.clone(), refinement(hover, theme)),
+        _ => element,
+    }
+}
+
+/// The pressed look of a `div`, keyed to the scope's group.
+fn apply_pressed(
+    element: gpui::Stateful<Div>,
+    look: &Look,
+    scope: &Scope,
+    theme: &Theme,
+) -> gpui::Stateful<Div> {
+    match (&scope.group, look.pressed) {
+        (Some(group), Some(pressed)) => {
+            element.group_active(group.clone(), refinement(pressed, theme))
+        }
+        _ => element,
+    }
+}
+
+fn tone_in(tone: Tone, tones: &States<Tone>, scope: &Scope) -> Tone {
+    in_state(tone, tones, scope)
+}
+
+// =========================================================
+// The primitives
+// =========================================================
+
+impl<A: Clone + 'static> Ui for GpuiUi<A> {
+    type Node = Built;
+    type Action = A;
+
+    fn div(&mut self, props: DivProps<Built>) -> Built {
+        let id: ElementId = match &props.key {
+            Some(key) => ElementId::Name(key.clone().into()),
+            None => self.unique_id("div"),
+        };
+        Built::new(move |scope, window, cx| {
+            let theme = Theme::of(cx);
+            let element = style::apply_layout(div(), &props.layout);
+            let element = style::apply_sizing(element, &props.sizing);
+            let mut element = apply_look(element, &props.look, scope, &theme);
+            if let Some(key) = &props.key {
+                let key = key.clone();
+                element = element.debug_selector(move || key);
+            }
+            let overflow = props.overflow;
+            let clip_x = overflow.x == OverflowMode::Clip;
+            let clip_y = overflow.y == OverflowMode::Clip;
+            let element = match (clip_x, clip_y) {
+                (true, true) => element.overflow_hidden(),
+                (true, false) => element.overflow_x_hidden(),
+                (false, true) => element.overflow_y_hidden(),
+                (false, false) => element,
+            };
+            let stateful =
+                overflow.scrolls() || (scope.group.is_some() && props.look.pressed.is_some());
+            if !stateful {
+                let children = elements(props.children, scope, window, cx);
+                return element.children(children).into_any_element();
+            }
+            if !overflow.scrolls() {
+                let element = apply_pressed(element.id(id), &props.look, scope, &theme);
+                let children = elements(props.children, scope, window, cx);
+                return element.children(children).into_any_element();
+            }
+            // A scroll container may shrink below its content, which is
+            // what makes it scroll inside a parent of limited size, unless
+            // the author sets a minimum of their own.
+            // TODO: the scrollbar of `ScrollView`, and the offset kept by
+            // the node's key path (step 1.5 of the plan).
+            let mut element = element;
+            if props.sizing.min.width == Size::Auto {
+                element = element.min_w_0();
+            }
+            if props.sizing.min.height == Size::Auto {
+                element = element.min_h_0();
+            }
+            let element = apply_pressed(element.id(id), &props.look, scope, &theme);
+            let element = match (overflow.x, overflow.y) {
+                (OverflowMode::Scroll, OverflowMode::Scroll) => element.overflow_scroll(),
+                (OverflowMode::Scroll, _) => element.overflow_x_scroll(),
+                _ => element.overflow_y_scroll(),
+            };
+            let children = elements(props.children, scope, window, cx);
+            element.children(children).into_any_element()
+        })
+    }
+
+    fn text(&mut self, props: TextProps) -> Built {
+        Built::new(move |scope, _, cx| {
+            let theme = Theme::of(cx);
+            let tone = tone_in(props.tone, &props.tone_in, scope);
+            let colour = style::text_colour(tone, &theme.colors);
+            let element = style::text_style(
+                div(),
+                props.size,
+                props.weight,
+                props.family,
+                colour,
+                &theme,
+            );
+            let element = match props.max_lines {
+                Some(lines) => element.line_clamp(usize::from(lines)).text_ellipsis(),
+                None => element,
+            };
+            let text = SharedString::from(props.text);
+            if props.highlights.is_empty() {
+                return element.child(text).into_any_element();
+            }
+            // The look of a match in a list row's title.
+            let highlight = gpui::HighlightStyle {
+                color: Some(Theme::of(cx).colors.accent),
+                font_weight: Some(gpui::FontWeight::SEMIBOLD),
+                ..Default::default()
+            };
+            let ranges = highlight_ranges(&text, &props.highlights);
+            element
+                .child(
+                    StyledText::new(text)
+                        .with_highlights(ranges.into_iter().map(|range| (range, highlight))),
+                )
+                .into_any_element()
+        })
+    }
+
+    fn time(&mut self, props: TimeProps) -> Built {
+        let host = self.host.clone();
+        Built::new(move |scope, _, cx| {
+            let theme = Theme::of(cx);
+            let tone = tone_in(props.tone, &props.tone_in, scope);
+            let colour = style::text_colour(tone, &theme.colors);
+            let style = match props.style {
+                TimeStyle::Relative => time_label::TimeStyle::Relative,
+                TimeStyle::Date => time_label::TimeStyle::Date,
+                TimeStyle::DateTime => time_label::TimeStyle::DateTime,
+            };
+            // TODO: redraw a relative time as it ages, as `TimeLabel`
+            // does, once the primitive is drawn in a live view.
+            let written = time_label::format_time(style, props.unix_seconds, host.now());
+            style::text_style(
+                div(),
+                props.size,
+                props.weight,
+                props.family,
+                colour,
+                &theme,
+            )
+            .child(written)
+            .into_any_element()
+        })
+    }
+
+    fn icon(&mut self, props: IconProps) -> Built {
+        let host = self.host.clone();
+        Built::new(move |scope, _, cx| {
+            let theme = Theme::of(cx);
+            let side = px(style::icon_side(props.size));
+            let tone = tone_in(props.tone, &props.tone_in, scope);
+            let colour = style::tone_colour(tone, &theme.colors);
+            let frame = div()
+                .flex_none()
+                .size(side)
+                .flex()
+                .items_center()
+                .justify_center();
+            let picture: AnyElement = match &props.icon {
+                Icon::HeroIcon(name) => svg()
+                    .path(hero_icon_path(&HeroIconAssets, name))
+                    .size(side)
+                    .text_color(colour)
+                    .into_any_element(),
+                // An emoji takes 80 % of its box, as a list row's does.
+                Icon::Emoji(emoji) => div()
+                    .text_size(side * 0.8)
+                    .child(SharedString::from(emoji.clone()))
+                    .into_any_element(),
+                other => match host.icon_image(other) {
+                    Some(image) => img(image).size(side).into_any_element(),
+                    None => div().size(side).into_any_element(),
+                },
+            };
+            frame.child(picture).into_any_element()
+        })
+    }
+
+    fn image(&mut self, props: ImageProps) -> Built {
+        let host = self.host.clone();
+        Built::new(move |_, _, _| {
+            let fit = match props.fit {
+                torchsnap_ui_kit::tokens::ImageFit::Contain => gpui::ObjectFit::Contain,
+                torchsnap_ui_kit::tokens::ImageFit::Cover => gpui::ObjectFit::Cover,
+            };
+            match host.image(&props.source) {
+                Some(image) => img(image).size_full().object_fit(fit).into_any_element(),
+                None => div().size_full().into_any_element(),
+            }
+        })
+    }
+
+    fn markdown(&mut self, props: MarkdownProps) -> Built {
+        let host = self.host.clone();
+        let id = self.unique_id("markdown");
+        Built::new(move |_, _, _| {
+            let document = Arc::new(torchsnap_markdown::parse(&props.source));
+            crate::markdown::view::MarkdownView::new(id, document, move |_, url, window, cx| {
+                host.open_link(url, window, cx)
+            })
+            .into_any_element()
+        })
+    }
+
+    fn virtual_list(&mut self, props: VirtualListProps<Built>) -> Built {
+        // TODO: a `VirtualList` that draws only the rows in view and the
+        // placeholder for rows not sent yet; until then the sent rows
+        // stack at the row height.
+        let row_height = px(props.row_height);
+        Built::new(move |scope, window, cx| {
+            let rows = elements(props.rows, scope, window, cx);
+            div()
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .children(
+                    rows.into_iter()
+                        .map(|row| div().h(row_height).overflow_hidden().child(row)),
+                )
+                .into_any_element()
+        })
+    }
+
+    fn virtual_grid(&mut self, props: VirtualGridProps<Built>) -> Built {
+        // TODO: a `VirtualGrid` that fits its columns to the width; until
+        // then the sent cells wrap at their minimum width.
+        let cell_width = px(props.min_cell_width);
+        let cell_height = px(props.min_cell_width / props.aspect);
+        Built::new(move |scope, window, cx| {
+            let cells = elements(props.cells, scope, window, cx);
+            div()
+                .flex()
+                .flex_wrap()
+                .min_h_0()
+                .children(cells.into_iter().map(|cell| {
+                    div()
+                        .w(cell_width)
+                        .h(cell_height)
+                        .overflow_hidden()
+                        .child(cell)
+                }))
+                .into_any_element()
+        })
+    }
+
+    fn actionable(&mut self, props: ActionableProps<A, Built>) -> Built {
+        let host = self.host.clone();
+        Built::new(move |_, window, cx| {
+            let mut state = host.entry_state(&props.key);
+            state.disabled |= props.disabled;
+            let group: SharedString = format!("actionable:{}", props.key).into();
+            let inner = Scope {
+                group: Some(group.clone()),
+                state,
+            };
+            let child = props.child.element(&inner, window, cx);
+            let selector = props.key.clone();
+            let mut element = div()
+                .group(group)
+                .debug_selector(move || selector)
+                .id(ElementId::Name(props.key.clone().into()))
+                .child(child);
+            if let (false, Some(primary)) = (state.disabled, props.actions.primary.clone()) {
+                element = element.on_click(move |_, window, cx| {
+                    host.trigger(&primary.command, window, cx);
+                });
+            }
+            element.into_any_element()
+        })
+    }
+
+    fn tabgroup(&mut self, props: TabgroupProps<Built>) -> Built {
+        // The tab stops are collected from the tree while it is drawn
+        // (step 1.6 of the plan); the group draws as its child.
+        Built::new(move |scope, window, cx| props.child.element(scope, window, cx))
+    }
+
+    fn overlay(&mut self, props: OverlayProps<A, Built>) -> Built {
+        // TODO: focus kept inside and Escape sending `dismiss`, with the
+        // tab stops of step 1.6; the dialog frame is a shared component.
+        Built::new(move |scope, window, cx| {
+            let scrim = Theme::of(cx).colors.modal_scrim;
+            let child = props.child.element(scope, window, cx);
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(scrim)
+                .child(child)
+                .into_any_element()
+        })
+    }
+
+    fn animate(&mut self, props: AnimateProps<Built>) -> Built {
+        // TODO: `pulse`, `slide` and `spin`, still under Reduce Motion.
+        Built::new(move |scope, window, cx| props.child.element(scope, window, cx))
+    }
+}
+
+/// The byte ranges of `text` that the UTF-16 code unit offsets
+/// `highlights` fall in, one range per highlighted character.
+fn highlight_ranges(text: &str, highlights: &[u32]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut unit = 0u32;
+    for (start, character) in text.char_indices() {
+        let width = character.len_utf16() as u32;
+        if highlights
+            .iter()
+            .any(|offset| (unit..unit + width).contains(offset))
+        {
+            ranges.push(start..start + character.len_utf8());
+        }
+        unit += width;
+    }
+    ranges
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;

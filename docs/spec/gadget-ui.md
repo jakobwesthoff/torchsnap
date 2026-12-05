@@ -139,8 +139,9 @@ rules of the host's own.
   `Auto`; left out, they are no space.
 
 - A `div` lays out as flex or as grid. The grid has N equal columns or rows
-  (`repeat(N, minmax(min, 1fr))`), and a child can span cells and name its
-  start line. Free track sizes are not offered.
+  (`repeat(N, minmax(min, 1fr))`, where `min` is `zero` or `content`, the
+  two minimums GPUI's grid offers), and a child can span cells and name
+  its start line. Free track sizes are not offered.
 - `overflow` is set per axis: `visible`, `clip` or `scroll`. A `div` that
   scrolls is a scroll container, the host draws its scrollbar, and it is a
   tab stop.
@@ -172,6 +173,10 @@ The steps are all the text sizes of the theme. The text steps of
 | Fill | `none`, `subtle`, `raised`, `accent`, `selection`, a muted fill per tone |
 | Border, per side | `none`, `subtle`, `strong`, `accent` |
 | Radius | `none`, `small`, `medium`, `full` |
+
+GPUI draws one border colour per element, so sides with different border
+tokens all take the colour of the first side that has one, in the order
+top, right, bottom, left.
 
 ### States
 

@@ -22,9 +22,8 @@ pub enum Display {
     Grid(Grid),
 }
 
-/// A grid of `count` equal columns or rows, each at least `min` wide or
-/// high: `repeat(count, minmax(min, 1fr))`. Track sizes of their own are
-/// not offered.
+/// A grid of `count` equal columns or rows: `repeat(count, minmax(min,
+/// 1fr))`. Track sizes of their own are not offered.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grid {
@@ -32,7 +31,20 @@ pub struct Grid {
     pub tracks: Tracks,
     pub count: u16,
     #[serde(default, skip_serializing_if = "crate::is_default")]
-    pub min: crate::Size,
+    pub min: TrackMin,
+}
+
+/// How narrow a grid's track may get. GPUI's grid offers these two of
+/// CSS's minimums, not a length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackMin {
+    /// The tracks share the room evenly and may get narrower than their
+    /// content.
+    #[default]
+    Zero,
+    /// A track never gets narrower than its widest content.
+    Content,
 }
 
 /// Whether a grid's `count` counts columns or rows.

@@ -1,0 +1,315 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{TestAppContext, VisualTestContext, px};
+use torchsnap_ui_kit::primitives::{Layout, Sizing};
+use torchsnap_ui_kit::tokens::{Axis, Fill, Overflow, OverflowMode, TextSize};
+use torchsnap_ui_kit::{Actions, Dimensions, Node, Size, WireUi};
+
+use super::*;
+use crate::controls::testing::{click_selector, paints_background};
+use crate::test_support::probe;
+use crate::theme::{Colors, Metrics};
+
+/// A host that records the commands it runs and reports `selected` for
+/// the keys it is given.
+#[derive(Default)]
+struct TestHost {
+    ran: RefCell<Vec<String>>,
+    selected: Vec<String>,
+}
+
+impl PrimitiveHost<String> for TestHost {
+    fn trigger(&self, command: &String, _: &mut Window, _: &mut App) {
+        self.ran.borrow_mut().push(command.clone());
+    }
+
+    fn entry_state(&self, key: &str) -> EntryState {
+        EntryState {
+            selected: self.selected.iter().any(|selected| selected == key),
+            ..EntryState::default()
+        }
+    }
+
+    fn image(&self, _: &ImageSource) -> Option<Arc<RenderImage>> {
+        None
+    }
+
+    fn icon_image(&self, _: &Icon) -> Option<Arc<RenderImage>> {
+        None
+    }
+
+    fn open_link(&self, _: &str, _: &mut Window, _: &mut App) {}
+
+    fn now(&self) -> Now {
+        Now {
+            unix_seconds: 1_764_201_600,
+            utc_offset_seconds: 0,
+        }
+    }
+}
+
+/// Draws the wire tree `tree` through the GPUI backend in the probe.
+fn draw(cx: &mut TestAppContext, host: Rc<TestHost>, tree: Node<String>) -> &mut VisualTestContext {
+    let (_, cx) = probe(cx, move || {
+        let mut ui = GpuiUi::new(host.clone() as Rc<dyn PrimitiveHost<String>>);
+        tree.clone().build(&mut ui).into_any_element()
+    });
+    cx
+}
+
+/// A `div` keyed `key` holding `children`.
+fn keyed(
+    key: &str,
+    sizing: Sizing,
+    overflow: Overflow,
+    children: Vec<Node<String>>,
+) -> Node<String> {
+    WireUi::new().div(DivProps {
+        key: Some(key.into()),
+        sizing,
+        overflow,
+        children,
+        ..DivProps::default()
+    })
+}
+
+fn width(points: f32) -> Sizing {
+    Sizing {
+        size: Dimensions {
+            width: Size::Points(points),
+            height: Size::Points(20.0),
+        },
+        ..Sizing::default()
+    }
+}
+
+fn laid_out_width(cx: &mut VisualTestContext, key: &'static str) -> f32 {
+    let bounds = cx.debug_bounds(key).expect("the keyed div was laid out");
+    f32::from(bounds.size.width)
+}
+
+/// An item 80 points wide inside a parent of 50: `item` keeps its
+/// content's width unless `overflow` makes it a scroll container.
+fn item_in_narrow_parent(overflow: Overflow) -> Node<String> {
+    let content = keyed("content", width(80.0), Overflow::default(), Vec::new());
+    let item = keyed("item", Sizing::default(), overflow, vec![content]);
+    keyed("parent", width(50.0), Overflow::default(), vec![item])
+}
+
+#[gpui::test]
+fn an_item_does_not_shrink_below_its_content(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        item_in_narrow_parent(Overflow::default()),
+    );
+    assert_eq!(laid_out_width(cx, "item"), 80.0);
+}
+
+#[gpui::test]
+fn a_scroll_container_shrinks_to_its_parent(cx: &mut TestAppContext) {
+    let scrolls = Overflow {
+        x: OverflowMode::Scroll,
+        y: OverflowMode::Visible,
+    };
+    let cx = draw(cx, Rc::default(), item_in_narrow_parent(scrolls));
+    assert_eq!(laid_out_width(cx, "item"), 50.0);
+}
+
+#[gpui::test]
+fn a_growing_item_takes_the_free_room(cx: &mut TestAppContext) {
+    let grows = keyed(
+        "grows",
+        Sizing {
+            grow: 1.0,
+            ..Sizing::default()
+        },
+        Overflow::default(),
+        Vec::new(),
+    );
+    let fixed = keyed("fixed", width(50.0), Overflow::default(), Vec::new());
+    let row = keyed("row", width(200.0), Overflow::default(), vec![grows, fixed]);
+    let cx = draw(cx, Rc::default(), row);
+    assert_eq!(laid_out_width(cx, "grows"), 150.0);
+}
+
+#[gpui::test]
+fn a_vertical_div_stacks_its_children(cx: &mut TestAppContext) {
+    let first = keyed("first", width(30.0), Overflow::default(), Vec::new());
+    let second = keyed("second", width(30.0), Overflow::default(), Vec::new());
+    let column = WireUi::new().div(DivProps {
+        key: Some("column".into()),
+        layout: Layout {
+            axis: Axis::Vertical,
+            gap: torchsnap_ui_kit::Space::Points(4.0),
+            ..Layout::default()
+        },
+        children: vec![first, second],
+        ..DivProps::default()
+    });
+    let cx = draw(cx, Rc::default(), column);
+    let first = cx.debug_bounds("first").expect("laid out");
+    let second = cx.debug_bounds("second").expect("laid out");
+    assert_eq!(second.origin.y - first.origin.y, px(24.0));
+}
+
+/// A row keyed "entry" whose inner `div` takes the selection fill while the
+/// actionable is selected.
+fn selectable_entry() -> Node<String> {
+    let mut ui = WireUi::new();
+    let inner = ui.div(DivProps {
+        sizing: width(40.0),
+        look: Look {
+            selected: Some(Style {
+                fill: Some(Fill::Selection),
+                ..Style::default()
+            }),
+            ..Look::default()
+        },
+        ..DivProps::default()
+    });
+    ui.actionable(ActionableProps {
+        key: "entry".into(),
+        label: "Entry".into(),
+        actions: Actions::new().primary("Open", "open".to_owned()),
+        disabled: false,
+        child: inner,
+    })
+}
+
+#[gpui::test]
+fn a_div_takes_its_selected_look_from_the_actionable_above(cx: &mut TestAppContext) {
+    let selection = Colors::light().selection;
+    let host = Rc::new(TestHost {
+        selected: vec!["entry".into()],
+        ..TestHost::default()
+    });
+    let cx = draw(cx, host, selectable_entry());
+    assert!(paints_background(cx, selection));
+}
+
+#[gpui::test]
+fn an_unselected_actionable_leaves_the_base_look(cx: &mut TestAppContext) {
+    let selection = Colors::light().selection;
+    let cx = draw(cx, Rc::default(), selectable_entry());
+    assert!(!paints_background(cx, selection));
+}
+
+#[gpui::test]
+fn a_click_runs_the_primary_command(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let cx = draw(cx, host.clone(), selectable_entry());
+    click_selector(cx, "entry");
+    assert_eq!(*host.ran.borrow(), ["open"]);
+}
+
+#[test]
+fn disabled_wins_over_focused_and_selected() {
+    let states = States {
+        hover: None,
+        selected: Some(Tone::Accent),
+        focused: Some(Tone::Success),
+        pressed: None,
+        disabled: Some(Tone::Muted),
+    };
+    let scope = |selected, focused, disabled| Scope {
+        group: None,
+        state: EntryState {
+            selected,
+            focused,
+            disabled,
+        },
+    };
+    assert_eq!(
+        in_state(Tone::Normal, &states, &scope(false, false, false)),
+        Tone::Normal
+    );
+    assert_eq!(
+        in_state(Tone::Normal, &states, &scope(true, false, false)),
+        Tone::Accent
+    );
+    assert_eq!(
+        in_state(Tone::Normal, &states, &scope(true, true, false)),
+        Tone::Success
+    );
+    assert_eq!(
+        in_state(Tone::Normal, &states, &scope(true, true, true)),
+        Tone::Muted
+    );
+}
+
+#[test]
+fn every_text_size_is_its_step_of_the_scale() {
+    let metrics = Metrics::standard();
+    let sizes = [
+        (TextSize::TwoXs, 10.0),
+        (TextSize::Xs, 11.0),
+        (TextSize::Sm, 12.0),
+        (TextSize::Md, 13.0),
+        (TextSize::Base, 14.0),
+        (TextSize::Lg, 16.0),
+        (TextSize::Xl, 18.0),
+        (TextSize::TwoXl, 20.0),
+        (TextSize::ThreeXl, 28.0),
+    ];
+    for (size, points) in sizes {
+        assert_eq!(
+            style::text_step(size).of(&metrics).size,
+            px(points),
+            "{size:?}"
+        );
+    }
+}
+
+#[test]
+fn the_look_tokens_map_to_the_palette() {
+    let palette = Colors::light();
+    assert_eq!(
+        style::fill_colour(Fill::Selection, &palette),
+        palette.selection
+    );
+    assert_eq!(style::fill_colour(Fill::Accent, &palette), palette.accent);
+    assert_eq!(
+        style::fill_colour(Fill::Tint(Tone::Danger), &palette),
+        palette.error.opacity(0.15)
+    );
+    assert_eq!(
+        style::fill_colour(Fill::Tint(Tone::Muted), &palette),
+        palette.text_secondary.opacity(0.15)
+    );
+    assert_eq!(
+        style::border_colour(torchsnap_ui_kit::tokens::Border::Accent, &palette),
+        palette.accent
+    );
+    assert_eq!(style::tone_colour(Tone::Warning, &palette), palette.warning);
+    assert_eq!(
+        style::text_colour(Tone::Warning, &palette),
+        palette.text_primary,
+        "amber is too faint for text"
+    );
+    assert_eq!(
+        style::text_colour(Tone::Muted, &palette),
+        palette.text_secondary
+    );
+}
+
+#[test]
+fn a_highlight_offset_marks_the_whole_character() {
+    // "é" is one UTF-16 unit and two bytes; "🙂" two units (6 and 7) and
+    // four bytes.
+    let spans = |offsets: &[u32]| -> Vec<(usize, usize)> {
+        highlight_ranges("héllo 🙂", offsets)
+            .into_iter()
+            .map(|range| (range.start, range.end))
+            .collect()
+    };
+    assert_eq!(spans(&[1]), [(1, 3)]);
+    assert_eq!(spans(&[6]), [(7, 11)]);
+    assert_eq!(spans(&[7]), [(7, 11)]);
+    assert_eq!(spans(&[0, 2]), [(0, 1), (3, 4)]);
+}

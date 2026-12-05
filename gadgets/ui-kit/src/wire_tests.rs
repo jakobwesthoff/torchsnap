@@ -135,7 +135,7 @@ fn every_primitive() -> Wire {
             display: Display::Grid(Grid {
                 tracks: Tracks::Columns,
                 count: 2,
-                min: Size::Points(120.0),
+                min: TrackMin::Content,
             }),
             padding: Edges::all(Space::Points(12.0)),
             ..Layout::default()
@@ -408,7 +408,7 @@ fn check_reports_sizes_outside_their_bounds() {
             display: Display::Grid(Grid {
                 tracks: Tracks::Rows,
                 count: 0,
-                min: Size::Fraction(1.5),
+                min: TrackMin::Zero,
             }),
             gap: Space::Points(-1.0),
             padding: Edges {
@@ -434,7 +434,6 @@ fn check_reports_sizes_outside_their_bounds() {
         fields(&node),
         [
             "layout.display.grid.count",
-            "layout.display.grid.min",
             "layout.gap",
             "layout.padding.left",
             "sizing.grow",
