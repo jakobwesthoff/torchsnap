@@ -39,7 +39,8 @@ pub struct TestGadget<G: Gadget> {
 impl<G: Gadget> TestGadget<G> {
     /// The effects the start and the tasks it began asked for, which the
     /// host reads with the first `update` after `start`: only
-    /// `refresh_search` and `report_problem` survive there.
+    /// `refresh_search`, `report_problem` and `clear_problem` survive
+    /// there.
     pub fn start_effects(&self) -> &[Effect] {
         &self.start_effects
     }

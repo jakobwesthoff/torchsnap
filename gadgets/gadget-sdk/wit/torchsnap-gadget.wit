@@ -72,8 +72,11 @@ interface ui-types {
     select(string),
     /// Ask this gadget's `search` again for the query still on screen.
     refresh-search,
-    /// A failure after `enable` that Settings shows on the gadget's card.
+    /// A failure after `enable` that Settings shows on the gadget's card
+    /// until the gadget clears it.
     report-problem(string),
+    /// Remove the problem this gadget reported, once it is solved.
+    clear-problem,
     extension(extension),
   }
 

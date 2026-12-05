@@ -196,6 +196,7 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
             Wit::Select(key) => Self::Select(key),
             Wit::RefreshSearch => Self::RefreshSearch,
             Wit::ReportProblem(text) => Self::ReportProblem(text),
+            Wit::ClearProblem => Self::ClearProblem,
             Wit::Extension(extension) => Self::Extension {
                 kind: extension.kind,
                 args: extension.args.into_iter().map(Into::into).collect(),
@@ -705,6 +706,7 @@ mod tests {
             Wit::Select("k".into()),
             Wit::RefreshSearch,
             Wit::ReportProblem("lost the daemon".into()),
+            Wit::ClearProblem,
             Wit::Extension(Extension {
                 kind: "future".into(),
                 args: vec![Prop {
@@ -730,6 +732,7 @@ mod tests {
                 Effect::Select("k".into()),
                 Effect::RefreshSearch,
                 Effect::ReportProblem("lost the daemon".into()),
+                Effect::ClearProblem,
                 Effect::Extension {
                     kind: "future".into(),
                     args: vec![torchsnap_gadget_ui::Prop::new(

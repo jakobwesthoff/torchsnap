@@ -22,9 +22,7 @@ use exports::torchsnap::gadget::gadget_events::{
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
@@ -52,6 +50,7 @@ fn try_sleep() -> String {
 fn settings_action_effects(item: &str) -> Vec<Effect> {
     match item {
         "blank" => vec![Effect::ShowMessage("  ".to_owned())],
+        "clear-problem" => vec![Effect::ClearProblem],
         "dismiss" => vec![Effect::Dismiss],
         "problem" => vec![Effect::ReportProblem("it broke".to_owned())],
         "refresh" => vec![Effect::RefreshSearch],

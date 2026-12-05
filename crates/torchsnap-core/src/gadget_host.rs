@@ -212,6 +212,7 @@ impl GadgetEffectSink for ServicesSink {
         for effect in effects {
             match effect {
                 Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
+                Effect::ClearProblem => self.problems.clear(gadget_id),
                 Effect::RefreshSearch => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
                     crate::record!(
@@ -299,6 +300,7 @@ fn apply_effects(
             }
             (EntryPoint::Result, Effect::ShowMessage(_)) => unshown_messages += 1,
             (_, Effect::ReportProblem(text)) => report_problem(problems, gadget_id, text),
+            (_, Effect::ClearProblem) => problems.clear(gadget_id),
             (_, Effect::RefreshSearch) => refresh.ask(gadget_id),
             // Settings sections are keyed by gadget id. Opening Settings
             // hides the launcher.
@@ -5761,6 +5763,85 @@ mod host_services_tests {
         );
     }
 
+    /// How often the host told Settings that a gadget's status changed.
+    fn status_announcements(fixture: &Fixture) -> usize {
+        fixture
+            .services
+            .calls()
+            .iter()
+            .filter(|call| *call == "emit GadgetStatusChanged")
+            .count()
+    }
+
+    fn launcher_was_asked(fixture: &Fixture) -> bool {
+        fixture
+            .services
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("apply_gadget_effects"))
+    }
+
+    #[test]
+    fn a_cleared_problem_is_removed_and_announced_and_goes_no_further() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ReportProblem("token expired".into())],
+        );
+        let announced = status_announcements(&fixture);
+
+        sink.apply("stamper", None, vec![Effect::ClearProblem]);
+
+        assert_eq!(fixture.host.problems().get("stamper"), None);
+        assert_eq!(status_announcements(&fixture), announced + 1);
+        assert!(
+            !launcher_was_asked(&fixture),
+            "{:?}",
+            fixture.services.calls()
+        );
+    }
+
+    #[test]
+    fn clearing_without_a_problem_announces_nothing() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+        let announced = status_announcements(&fixture);
+
+        sink.apply("stamper", None, vec![Effect::ClearProblem]);
+
+        assert_eq!(status_announcements(&fixture), announced);
+        assert!(
+            !launcher_was_asked(&fixture),
+            "{:?}",
+            fixture.services.calls()
+        );
+    }
+
+    #[test]
+    fn a_report_and_a_clear_in_one_answer_apply_in_their_order() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ReportProblem("lost".into()), Effect::ClearProblem],
+        );
+        assert_eq!(fixture.host.problems().get("stamper"), None);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::ClearProblem, Effect::ReportProblem("lost".into())],
+        );
+        assert_eq!(
+            fixture.host.problems().get("stamper").map(String::as_str),
+            Some("lost")
+        );
+    }
+
     #[test]
     fn the_other_effects_of_a_background_call_still_reach_the_host_services() {
         let (mut fixture, _seen, sink) = stamp_fixture();
@@ -5799,6 +5880,12 @@ mod host_services_tests {
     /// A host over a gadget whose action answers `outcome`, after the
     /// action ran.
     fn executed_fixture(outcome: NativeOutcome) -> Fixture {
+        executed_fixture_after(outcome, |_| {})
+    }
+
+    /// [`executed_fixture`] with `prepare` run on the host before the
+    /// action.
+    fn executed_fixture_after(outcome: NativeOutcome, prepare: impl FnOnce(&Fixture)) -> Fixture {
         let mut fixture = fixture();
         fixture.add_gadget(Arc::new(
             MockGadget::new("gadget-a").with_execute_response(outcome),
@@ -5813,6 +5900,7 @@ mod host_services_tests {
             .host
             .entry_store
             .insert(generation, "gadget-a", &[entry]);
+        prepare(&fixture);
         fixture
             .host
             .execute("gadget-a", "e1", Slot::Primary, None, &*fixture.services)
@@ -5839,6 +5927,25 @@ mod host_services_tests {
             fixture.host.problems().get("things").map(String::as_str),
             Some("lost")
         );
+    }
+
+    #[test]
+    fn an_action_that_clears_its_problem_removes_the_note() {
+        let fixture = executed_fixture_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
+            fixture.host.problem_notes.record("gadget-a", "lost".into());
+        });
+
+        assert_eq!(fixture.host.problems().get("gadget-a"), None);
+    }
+
+    #[test]
+    fn a_shortcut_that_clears_its_problem_removes_the_note() {
+        let (_calls, _records, fixture) =
+            press_shortcut_answering_after(outcome_of(vec![Effect::ClearProblem]), |fixture| {
+                fixture.host.problem_notes.record("things", "lost".into());
+            });
+
+        assert_eq!(fixture.host.problems().get("things"), None);
     }
 
     // -------------------------------------------------------
@@ -6613,6 +6720,15 @@ mod host_services_tests {
     fn press_shortcut_answering_in(
         outcome: NativeOutcome,
     ) -> (Vec<String>, Vec<Arc<crate::console::Record>>, Fixture) {
+        press_shortcut_answering_after(outcome, |_| {})
+    }
+
+    /// [`press_shortcut_answering_in`] with `prepare` run on the host
+    /// before the press.
+    fn press_shortcut_answering_after(
+        outcome: NativeOutcome,
+        prepare: impl FnOnce(&Fixture),
+    ) -> (Vec<String>, Vec<Arc<crate::console::Record>>, Fixture) {
         let mut fixture = fixture();
         fixture
             .store
@@ -6624,6 +6740,7 @@ mod host_services_tests {
         let collector = Collector::new(true);
         fixture.host.set_console(collector.log());
         fixture.host.register_all_shortcuts(&fixture.services());
+        prepare(&fixture);
 
         press(&fixture.services, "gadgets.things.openShortcut");
 

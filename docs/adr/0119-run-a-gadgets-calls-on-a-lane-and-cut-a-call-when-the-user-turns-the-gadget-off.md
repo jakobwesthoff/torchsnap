@@ -57,11 +57,11 @@ are applied.
 
 A tick batched with a stamped completion runs under that stamp.
 
-**Effects.** The host honours the first `show-message`, `refresh-search`
-and `report-problem` from a settings action. `open-settings` is dropped
+**Effects.** The host honours the first `show-message`, `refresh-search`,
+`report-problem` and `clear-problem` from a settings action. `open-settings` is dropped
 silently, and every other effect, a second `show-message` included, with one
 `gadget.effect` warn per kind. A background call without a stamp honours
-`refresh-search` and `report-problem`. With a live stamp it also honours
+`refresh-search`, `report-problem` and `clear-problem`. With a live stamp it also honours
 `dismiss` and `show-message`. `close`, `set-query` and `select` are always
 dropped at gadget scope, and `open-view` and `open-settings` need a stamp of
 a direct call. The launcher acts on a `dismiss` or a `show-message` only while it is
@@ -106,7 +106,8 @@ A call that ends after the lane closed settles nothing and arms no timer.
 first `update` with no events, and the lane opens after it. Events and
 completions that arrive before it opens wait in the lane. The effects of
 `start` and of tasks that finish while it runs return with that first
-`update`, judged as `start`: only `refresh-search` and `report-problem` stay.
+`update`, judged as `start`: only `refresh-search`, `report-problem` and
+`clear-problem` stay.
 
 **Prefixes.** The prefixes the host routes by are the ones the gadget
 describes. A prefix list in the manifest that differs from the described one
@@ -129,8 +130,15 @@ or the search ended. The answer reaches the launcher as a `Refreshed`
 message that replaces that gadget's rows. When a refresh changes the selected
 row, an Enter within 400 ms is dropped and the footer says "Changed, press
 again". A reported problem shows under the gadget's switch in Settings, as
-text cleaned and cut at 500 characters, until the gadget is turned off,
-crashes or starts again.
+text cleaned and cut at 500 characters, until the gadget clears it with
+`clear-problem`, is turned off, crashes or starts again. `clear-problem`
+removes only that note, not a crash or a failed start, and is honoured
+wherever `report-problem` is, in the order of the effects. It is its own
+effect case because a blank `report-problem` already means a problem the
+gadget has no words for, which Settings show as "The gadget did not say
+what is wrong". The case was added to the 0.5.0 `effect` variant before 0.5.0
+shipped, so a component built against the earlier 0.5.0 WIT fails the
+host's type check of that variant and has to be rebuilt.
 
 **Website metadata.** `website-metadata.lookup` reads the cache only: it
 answers `pending` on a cold cache and starts no fetch; `start-metadata` is the

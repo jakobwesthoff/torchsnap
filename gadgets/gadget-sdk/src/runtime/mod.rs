@@ -82,7 +82,10 @@ impl Entry {
 /// descends from a user event that is still recent, and drops them
 /// otherwise, so the SDK lets them through.
 pub fn honoured(entry: Entry, effect: &Effect) -> bool {
-    let gadget_wide = matches!(effect, Effect::RefreshSearch | Effect::ReportProblem(_));
+    let gadget_wide = matches!(
+        effect,
+        Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem
+    );
     match entry {
         Entry::Result => {
             gadget_wide
