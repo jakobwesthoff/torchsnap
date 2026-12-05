@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The model crate's matcher costs a gadget its code only when the gadget
-//! asks for it with `filter_matcher()`. Two fixtures built with the
-//! shipped release profile tell: one asks, one does not. The shipped
-//! profile keeps the `name` section, so a function of the matcher shows
-//! up there by its name.
+//! asks for it, with a list's `filter_matcher()` or with `ui::rank` over
+//! its search rows. Fixtures built with the shipped release profile tell:
+//! one for each way in, one that asks for neither. The shipped profile
+//! keeps the `name` section, so a function of the matcher shows up there
+//! by its name.
 
 use std::path::{Path, PathBuf};
 
@@ -50,6 +51,12 @@ fn a_gadget_that_asks_for_the_matcher_carries_it() {
 }
 
 #[test]
+fn a_gadget_that_ranks_its_search_rows_carries_the_matcher() {
+    let built = wasm("rank-gadget", "rank_gadget.wasm");
+    assert!(holds_matcher(&built));
+}
+
+#[test]
 fn a_gadget_that_never_asks_for_the_matcher_links_none_of_it() {
     let built = wasm("collection-plain-gadget", "collection_plain_gadget.wasm");
     assert!(!holds_matcher(&built));
@@ -67,10 +74,14 @@ fn release_profile(manifest: &Path) -> toml::Value {
 }
 
 #[test]
-fn both_fixtures_build_with_the_profile_gadgets_ship_with() {
+fn the_fixtures_build_with_the_profile_gadgets_ship_with() {
     let shipped =
         release_profile(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/Cargo.toml"));
-    for fixture in ["collection-gadget", "collection-plain-gadget"] {
+    for fixture in [
+        "collection-gadget",
+        "collection-plain-gadget",
+        "rank-gadget",
+    ] {
         assert_eq!(
             release_profile(&fixtures().join(fixture).join("Cargo.toml")),
             shipped,

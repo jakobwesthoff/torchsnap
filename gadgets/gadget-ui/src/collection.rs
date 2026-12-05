@@ -357,11 +357,11 @@ impl<'a, M, L> Collection<'a, M, L> {
             for hit in section.items {
                 let item = slots[hit.index].take().expect("each item matches once");
                 let text = &texts[hit.index];
-                let title = utf16_offsets(&text.title, &hit.title_highlights);
+                let title = crate::highlight::chars(&text.title, &hit.title_highlights);
                 let subtitle = text
                     .subtitle
                     .as_deref()
-                    .map(|subtitle| utf16_offsets(subtitle, &hit.subtitle_highlights))
+                    .map(|subtitle| crate::highlight::chars(subtitle, &hit.subtitle_highlights))
                     .unwrap_or_default();
                 kept.push(item.title_highlights(title).subtitle_highlights(subtitle));
             }
@@ -439,22 +439,6 @@ impl<'a, M, L> Collection<'a, M, L> {
         node.sections.truncate(MAX_SECTIONS);
         node
     }
-}
-
-/// The UTF-16 offsets of the chars at `chars` in `text`: every unit of
-/// each char, as the wire counts highlights.
-fn utf16_offsets(text: &str, chars: &[u32]) -> Vec<u32> {
-    let mut offsets = Vec::new();
-    let mut wanted = chars.iter().copied().peekable();
-    let mut unit = 0u32;
-    for (index, c) in text.chars().enumerate() {
-        let width = c.len_utf16() as u32;
-        if wanted.next_if_eq(&(index as u32)).is_some() {
-            offsets.extend(unit..unit + width);
-        }
-        unit += width;
-    }
-    offsets
 }
 
 /// The nodes an item takes on the wire: its own, one per accessory and

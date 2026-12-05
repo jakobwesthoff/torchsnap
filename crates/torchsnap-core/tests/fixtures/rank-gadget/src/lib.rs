@@ -1,0 +1,43 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Rank gadget
+//
+// A search that ranks its rows with `ui::rank` and builds no view: the
+// name-section test reads its build for the matcher it links.
+// =========================================================
+
+use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::prelude::*;
+
+const FRUITS: [&str; 4] = ["Apple", "Banana", "Cherry", "Pineapple"];
+
+struct RankGadget;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum Msg {
+    Copy(String),
+}
+
+impl Gadget for RankGadget {
+    type Msg = Msg;
+
+    fn start(_context: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((RankGadget, Cmd::none()))
+    }
+
+    fn update(&mut self, _event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        Cmd::none()
+    }
+
+    fn search(&self, query: &str, _prefix: Option<&str>) -> (SearchResponse<Msg>, Cmd<Msg>) {
+        let rows = FRUITS
+            .iter()
+            .map(|fruit| ui::item(*fruit, *fruit).copy(Msg::Copy((*fruit).to_owned())));
+        (SearchResponse::results(ui::rank(query, rows)), Cmd::none())
+    }
+}
+
+torchsnap_gadget_sdk::define_gadget!(RankGadget);

@@ -18,6 +18,7 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::item::{Item, Scored};
 use crate::valid::ValidItem;
 
 /// The matcher as a collection holds it once the gadget asked for it.
@@ -216,6 +217,50 @@ pub fn filter_items<T: MatchFields>(
         no_matches: kept.is_empty() && !items.is_empty(),
         sections: kept,
     }
+}
+
+/// Rank a search's `rows` by `query` with the matcher the host's catalog
+/// and its list filter use: each row's title, subtitle and keywords as
+/// [`filter_items`] reads them, the best match first, scores on the scale
+/// of the catalog's, so the rows sort among the catalog's results as they
+/// would among its own. Rows that do not match are dropped; their title
+/// and subtitle highlights are set. A blank query keeps every row in the
+/// order given, with a score of 0 and no highlights.
+pub fn rank<M>(query: &str, rows: impl IntoIterator<Item = Item<M>>) -> Vec<Scored<M>> {
+    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+    if pattern.atoms.is_empty() {
+        return rows.into_iter().map(|row| row.scored(0)).collect();
+    }
+    let mut config = Config::DEFAULT;
+    config.prefer_prefix = true;
+    let mut matcher = Matcher::new(config);
+    let mut scratch = Scratch::default();
+
+    let mut ranked: Vec<Scored<M>> = rows
+        .into_iter()
+        .filter_map(|row| {
+            // The matcher reads the text the host shows, so its highlights
+            // point into the cleaned title and subtitle.
+            let text = MatchText::of(&row);
+            let fields = text.match_fields()?;
+            let (score, title_chars, subtitle_chars) =
+                scratch.score(&pattern, &mut matcher, fields)?;
+            let title = crate::highlight::chars(&text.title, &title_chars);
+            let subtitle = text
+                .subtitle
+                .as_deref()
+                .map(|subtitle| crate::highlight::chars(subtitle, &subtitle_chars))
+                .unwrap_or_default();
+            Some(
+                row.title_highlights(title)
+                    .subtitle_highlights(subtitle)
+                    .scored(score),
+            )
+        })
+        .collect();
+    // A stable sort, so rows of equal score keep the gadget's order.
+    ranked.sort_by_key(|row| std::cmp::Reverse(row.score));
+    ranked
 }
 
 fn unhighlighted(index: usize) -> FilteredItem {

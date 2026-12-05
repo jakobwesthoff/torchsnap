@@ -35,6 +35,7 @@ mod geometry_tests;
 mod grid_tests;
 #[cfg(test)]
 mod group_tests;
+pub mod highlight;
 #[cfg(test)]
 mod icon_tests;
 mod inline;
@@ -103,8 +104,10 @@ pub mod ui {
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
+    pub use crate::filter::rank;
     pub use crate::geometry;
     pub use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
+    pub use crate::highlight;
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Accessory, Cell, Item, item};
     pub use crate::layout;

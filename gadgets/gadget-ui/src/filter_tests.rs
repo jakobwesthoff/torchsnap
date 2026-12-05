@@ -210,3 +210,79 @@ fn an_empty_collection_never_reports_no_matches() {
         assert!(!filtered.no_matches(), "{query:?}");
     }
 }
+
+// --- ranking a search's rows ---------------------------------------------------------
+
+/// The keys of ranked rows, best first.
+fn ranked_keys(ranked: &[crate::Scored<Never>]) -> Vec<&str> {
+    ranked.iter().map(|row| row.item.key()).collect()
+}
+
+#[test]
+fn rank_orders_matching_rows_by_score_and_drops_the_rest() {
+    let rows = ["Banana", "Pineapple", "Apple"].map(|title| ui::item::<Never>(title, title));
+    let ranked = ui::rank("app", rows);
+    assert_eq!(ranked_keys(&ranked), ["Apple", "Pineapple"]);
+    assert!(ranked[0].score > ranked[1].score);
+    assert_eq!(ranked[0].item.title_highlight_offsets(), [0, 1, 2]);
+}
+
+#[test]
+fn rank_scores_on_the_scale_of_the_host_s_catalog() {
+    use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
+    use nucleo_matcher::{Config, Matcher, Utf32Str};
+
+    let ranked = ui::rank("app", [ui::item::<Never>("a", "Apple")]);
+    let mut config = Config::DEFAULT;
+    config.prefer_prefix = true;
+    let mut matcher = Matcher::new(config);
+    let pattern = Pattern::parse("app", CaseMatching::Smart, Normalization::Smart);
+    let expected = pattern
+        .score(Utf32Str::new("Apple", &mut Vec::new()), &mut matcher)
+        .expect("a match");
+    assert_eq!(ranked[0].score, expected);
+}
+
+#[test]
+fn rank_highlights_the_subtitle_and_keeps_a_keyword_match_without_highlights() {
+    let rows = [
+        ui::item::<Never>("sub", "Fruit").subtitle("A green apple"),
+        ui::item::<Never>("kw", "Fruit").keywords(["apple"]),
+    ];
+    let ranked = ui::rank("apple", rows);
+    let sub = ranked
+        .iter()
+        .find(|row| row.item.key() == "sub")
+        .expect("kept");
+    assert_eq!(sub.item.subtitle_highlight_offsets(), [8, 9, 10, 11, 12]);
+    let keyword = ranked
+        .iter()
+        .find(|row| row.item.key() == "kw")
+        .expect("kept");
+    assert!(keyword.item.title_highlight_offsets().is_empty());
+}
+
+#[test]
+fn rank_counts_highlights_in_utf16_units_of_the_cleaned_title() {
+    let ranked = ui::rank("app", [ui::item::<Never>("e", "😀 app")]);
+    assert_eq!(ranked[0].item.title_highlight_offsets(), [3, 4, 5]);
+}
+
+#[test]
+fn rank_of_a_blank_query_keeps_every_row_in_order_without_highlights() {
+    let rows = ["B", "A"].map(|title| ui::item::<Never>(title, title));
+    let ranked = ui::rank("  ", rows);
+    assert_eq!(ranked_keys(&ranked), ["B", "A"]);
+    assert!(ranked.iter().all(|row| row.score == 0));
+}
+
+#[test]
+fn highlight_turns_chars_and_byte_ranges_into_utf16_offsets() {
+    assert_eq!(ui::highlight::chars("😀ab", &[1, 2]), [2, 3]);
+    assert_eq!(ui::highlight::chars("😀ab", &[0]), [0, 1]);
+    assert_eq!(ui::highlight::range("😀ab", 4..6), [2, 3]);
+    assert_eq!(ui::highlight::range("😀ab", 0..4), [0, 1]);
+    // A range that starts inside a char takes the chars that start in it.
+    assert_eq!(ui::highlight::range("😀ab", 2..5), [2]);
+    assert_eq!(ui::highlight::range("ab", 5..9), Vec::<u32>::new());
+}

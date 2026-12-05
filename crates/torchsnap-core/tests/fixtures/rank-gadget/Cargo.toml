@@ -1,0 +1,30 @@
+[package]
+name = "torchsnap-test-rank-gadget"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Test-only fixture crate. Targets wasm32-wasip2 and is built via the
+# `just build-test-fixtures` recipe.
+
+[dependencies]
+torchsnap-gadget-sdk = { path = "../../../../../gadgets/gadget-sdk" }
+serde = { version = "1", features = ["derive"] }
+
+[lib]
+crate-type = ["cdylib"]
+
+# The release profile of `gadgets/Cargo.toml`, which the shipped gadgets
+# build with, so the fixture's name section shows what a shipped gadget
+# links. A core test keeps the two tables equal.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]
