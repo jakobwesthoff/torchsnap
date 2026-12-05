@@ -337,3 +337,91 @@ fn the_dump_survives_a_malformed_table() {
     };
     assert_eq!(ui::dump(&no_root), "<missing node 7>\n");
 }
+
+// ---- catalog ----------------------------------------------
+
+#[test]
+fn a_catalog_is_a_results_table_of_items_without_a_score() {
+    let entries = vec![
+        ui::item("greet", "Say Hello")
+            .subtitle("Hello World WASM gadget")
+            .icon(Icon::HeroIcon("hand-raised".into()))
+            .keywords(["hello", "greet"])
+            .primary("Run", 1u8)
+            .copy(2u8),
+        ui::item("quit", "Quit"),
+    ];
+    let encoded = ui::encode_catalog(&entries, |message| Ok(format!("msg-{message}")));
+
+    assert!(encoded.dropped.is_empty());
+    let wire = &encoded.tree;
+    assert_eq!(wire.root, 0);
+    assert_eq!(wire.nodes[0].kind, "ts.results");
+    assert_eq!(wire.nodes[0].children, [1, 2]);
+    let greet = &wire.nodes[1];
+    assert_eq!(greet.kind, "ts.item");
+    assert_eq!(greet.key.as_deref(), Some("greet"));
+    assert_eq!(prop(greet, "title"), Some(&text("Say Hello")));
+    assert_eq!(
+        prop(greet, "subtitle"),
+        Some(&text("Hello World WASM gadget"))
+    );
+    assert_eq!(prop(greet, "icon-kind"), Some(&text("hero-icon")));
+    assert_eq!(prop(greet, "icon"), Some(&text("hand-raised")));
+    assert_eq!(
+        prop(greet, "keywords"),
+        Some(&Value::Texts(vec!["hello".into(), "greet".into()]))
+    );
+    assert_eq!(prop(greet, "action.primary.label"), Some(&text("Run")));
+    assert_eq!(prop(greet, "action.primary.command"), Some(&text("msg-1")));
+    assert_eq!(prop(greet, "action.copy.command"), Some(&text("msg-2")));
+    for node in &wire.nodes[1..] {
+        assert_eq!(prop(node, "score"), None, "{:?} has a score", node.key);
+    }
+    assert_eq!(wire.nodes[2].key.as_deref(), Some("quit"));
+}
+
+#[test]
+fn a_catalog_entry_whose_message_fails_is_dropped_and_the_others_stay() {
+    let entries = vec![
+        ui::item("bad", "Bad").primary("Go", 1u8),
+        ui::item("good", "Good").primary("Go", 2u8),
+    ];
+    let encoded = ui::encode_catalog(&entries, |message| {
+        if *message == 1 {
+            Err("too large".to_owned())
+        } else {
+            Ok(message.to_string())
+        }
+    });
+
+    assert_eq!(encoded.dropped.len(), 1);
+    assert_eq!(encoded.dropped[0].key, "bad");
+    assert_eq!(encoded.dropped[0].error.slot, crate::Slot::Primary);
+    assert_eq!(encoded.tree.nodes[0].children, [1]);
+    assert_eq!(encoded.tree.nodes[1].key.as_deref(), Some("good"));
+}
+
+#[test]
+fn an_empty_catalog_is_a_results_root_alone() {
+    let encoded = ui::encode_catalog::<u8>(&[], |_| unreachable!("no entries"));
+    assert_eq!(encoded.tree.nodes.len(), 1);
+    assert_eq!(encoded.tree.nodes[0].kind, "ts.results");
+    assert!(encoded.tree.nodes[0].children.is_empty());
+}
+
+#[test]
+fn a_catalog_entry_encodes_like_its_row_but_for_the_score() {
+    let entry = || {
+        ui::item("k", "Title")
+            .subtitle("Sub")
+            .title_highlights(vec![0])
+            .icon(Icon::Emoji("x".into()))
+            .keywords(["a"])
+            .primary("Go", 1u8)
+    };
+    let catalog = ui::encode_catalog(&[entry()], |m| Ok(m.to_string())).tree;
+    let mut rows = ui::encode_results(&[entry().scored(7)], |m| Ok(m.to_string())).tree;
+    rows.nodes[1].props.retain(|prop| prop.name != "score");
+    assert_eq!(catalog, rows);
+}

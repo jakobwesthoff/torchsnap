@@ -27,6 +27,7 @@ pub(crate) mod judge;
 pub mod logging;
 pub mod manifest;
 pub mod path_safety;
+pub mod published_catalog;
 pub mod runtime;
 pub mod source;
 pub mod source_registry;

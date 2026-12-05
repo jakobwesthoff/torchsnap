@@ -77,7 +77,7 @@ impl UiRecordLimiter {
     }
 }
 
-fn entry_icon(icon: Icon) -> EntryIcon {
+pub(crate) fn entry_icon(icon: Icon) -> EntryIcon {
     match icon {
         Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
         Icon::DataUrl(data) => EntryIcon::DataUrl(data),
@@ -102,7 +102,7 @@ fn gate_icon(
     slot
 }
 
-fn entry_actions(actions: Actions<String>) -> EntryActions {
+pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
     let convert = |action: Option<torchsnap_gadget_ui::Action<String>>| {
         action.map(|action| Action {
             label: action.label,
@@ -122,7 +122,7 @@ fn entry_actions(actions: Actions<String>) -> EntryActions {
 /// One line for what the validator repaired in a tree it accepted. The
 /// validator keeps its first diagnostics and counts the rest, so a tree of
 /// thousands of bad rows is one line and not thousands.
-fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<String> {
+pub(crate) fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<String> {
     if checked.diagnostics.is_empty() {
         return None;
     }

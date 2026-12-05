@@ -48,7 +48,7 @@ pub mod wire;
 pub use actions::{Action, Actions, Slot};
 pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use dump::dump;
-pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_results};
+pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
@@ -64,7 +64,9 @@ pub mod ui {
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
     pub use crate::dump;
-    pub use crate::encode::{DroppedRow, EncodeError, EncodedResults, encode_results};
+    pub use crate::encode::{
+        DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
+    };
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Item, item};
     pub use crate::layout;

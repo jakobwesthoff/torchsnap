@@ -333,7 +333,7 @@ impl FrecencyTarget for ScoredEntry {
 /// A raw catalog entry before scoring. Internal to the Rust side —
 /// gadgets produce these, the catalog registry scores them, and
 /// `SourcedEntry` is what reaches the launcher.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CatalogEntry<C = String> {
     pub id: String,
     pub title: String,

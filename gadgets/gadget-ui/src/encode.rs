@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::inline::{Inline, ScoredInline};
-use crate::item::Scored;
+use crate::item::{Item, Scored};
 use crate::node::{FactValue, Kind, Node};
 use crate::wire::{WireNode, WireTree};
 use crate::{Icon, Prop, Slot, Value};
@@ -254,12 +254,33 @@ pub struct EncodedResults {
 /// encode is left out and named in `dropped`; the others stay.
 pub fn encode_results<M>(
     rows: &[Scored<M>],
+    messages: impl FnMut(&M) -> Result<String, String>,
+) -> EncodedResults {
+    encode_items(
+        rows.iter().map(|row| (&row.item, Some(row.score))),
+        messages,
+    )
+}
+
+/// Write a gadget's catalog into a `ts.results` table: one `ts.item` per
+/// entry, without a `score`, since the host scores catalog entries
+/// itself. An entry whose messages do not encode is left out and named in
+/// `dropped`; the others stay.
+pub fn encode_catalog<M>(
+    entries: &[Item<M>],
+    messages: impl FnMut(&M) -> Result<String, String>,
+) -> EncodedResults {
+    encode_items(entries.iter().map(|item| (item, None)), messages)
+}
+
+/// The `ts.results` table of `items`, each with its score if it has one.
+fn encode_items<'a, M: 'a>(
+    items: impl Iterator<Item = (&'a Item<M>, Option<u32>)>,
     mut messages: impl FnMut(&M) -> Result<String, String>,
 ) -> EncodedResults {
-    let mut items = Vec::new();
+    let mut nodes = Vec::new();
     let mut dropped = Vec::new();
-    for row in rows {
-        let item = &row.item;
+    for (item, score) in items {
         let actions = match action_props(item.actions(), &mut messages) {
             Ok(actions) => actions,
             Err(error) => {
@@ -270,10 +291,10 @@ pub fn encode_results<M>(
                 continue;
             }
         };
-        let mut props = vec![
-            text_prop("title", item.title_text()),
-            Prop::new("score", Value::Int(i64::from(row.score))),
-        ];
+        let mut props = vec![text_prop("title", item.title_text())];
+        if let Some(score) = score {
+            props.push(Prop::new("score", Value::Int(i64::from(score))));
+        }
         if let Some(subtitle) = item.subtitle_text() {
             props.push(text_prop("subtitle", subtitle));
         }
@@ -296,7 +317,7 @@ pub fn encode_results<M>(
             props.extend(icon_props(icon));
         }
         props.extend(actions);
-        items.push(WireNode {
+        nodes.push(WireNode {
             kind: "ts.item".to_owned(),
             key: Some(item.key().to_owned()),
             props,
@@ -304,17 +325,17 @@ pub fn encode_results<M>(
         });
     }
 
-    let mut nodes = vec![WireNode {
+    let mut table = vec![WireNode {
         kind: "ts.results".to_owned(),
         key: None,
         props: Vec::new(),
-        children: (1..=items.len() as u32).collect(),
+        children: (1..=nodes.len() as u32).collect(),
     }];
-    nodes.extend(items);
+    table.extend(nodes);
     EncodedResults {
         tree: WireTree {
             root: 0,
-            nodes,
+            nodes: table,
             props: Vec::new(),
         },
         dropped,
