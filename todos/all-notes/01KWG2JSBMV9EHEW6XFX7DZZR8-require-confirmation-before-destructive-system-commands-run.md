@@ -36,7 +36,7 @@ One mistyped Enter can empty the Trash (irreversible) or log the user out (losin
 
 ## The host confirmation
 
-The launcher confirms an action a view flags destructive (`Action::new(..).destructive()` in the model crate, ADR 0124): an overlay over the view names the action's label and the stop's title, Return confirms, Escape cancels, and the action reaches the gadget only after the confirmation (`crates/torchsnap-app/src/windows/launcher/confirm.rs`). It covers view stops only; a result row's destructive flag is not read. The system commands are native catalog entries (`CatalogEntry<RunCommand>` with `EntryActions`), not view items.
+The launcher confirms an action a view flags destructive (`Action::new(..).destructive()` in the model crate, ADR 0124): an overlay over the view names the action's label and the stop's title, Return confirms, Escape cancels, and the action reaches the gadget only after the confirmation (`crates/torchsnap-app/src/windows/launcher/confirm.rs`). It covers view stops only: the validator drops a result row's destructive flag and says so in the gadget's console, and the row runs the action at once. The system commands are native catalog entries (`CatalogEntry<RunCommand>` with `EntryActions`), not view items.
 
 ## Question for Jakob
 

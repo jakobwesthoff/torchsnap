@@ -401,6 +401,35 @@ mod tests {
     }
 
     #[test]
+    fn a_destructive_row_action_runs_without_asking_and_the_repair_record_says_so() {
+        let rows = vec![
+            ui::item("a", "A")
+                .delete(torchsnap_gadget_ui::Action::new("delete a").destructive())
+                .scored(1),
+            ui::item("c", "C").delete("delete c").scored(0),
+        ];
+        let converted = convert(answer(Some(rows_tree(rows)), None), false);
+
+        assert_eq!(
+            entries(&converted)[0]
+                .actions
+                .delete
+                .as_ref()
+                .map(|action| action.command.as_str()),
+            Some("delete a"),
+            "the row keeps its action"
+        );
+        assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
+        assert!(
+            converted.ui_records[0].contains(
+                "/a: accessories, cells and destructive flags take effect only in a view"
+            ),
+            "{}",
+            converted.ui_records[0]
+        );
+    }
+
+    #[test]
     fn repairs_are_summed_up_in_one_record_with_the_first_cases() {
         let items: Vec<WireNode> = (0..40)
             .map(|n| WireNode {
