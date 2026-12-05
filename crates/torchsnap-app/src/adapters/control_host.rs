@@ -14,19 +14,22 @@ use torchsnap_core::control::snapshot::LauncherSnapshot;
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
+use crate::tray::TrayId;
 
 pub struct GpuiControl {
     main_thread: MainThread,
     socket: PathBuf,
     data_dir: PathBuf,
+    tray_id: TrayId,
 }
 
 impl GpuiControl {
-    pub fn new(main_thread: MainThread, data_dir: PathBuf) -> Self {
+    pub fn new(main_thread: MainThread, data_dir: PathBuf, tray_id: TrayId) -> Self {
         Self {
             main_thread,
             socket: data_dir.join("control.sock"),
             data_dir,
+            tray_id,
         }
     }
 
@@ -102,8 +105,44 @@ impl ControlHost for GpuiControl {
                 git_hash: "gpui",
             },
             data_dir: self.data_dir.clone(),
-            tray_id: None,
+            tray_id: self.tray_id.get(),
             display: None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+
+    use super::*;
+    use crate::tray::tray_id;
+
+    fn control(cx: &mut TestAppContext) -> (GpuiControl, crate::tray::TrayId) {
+        cx.update(|cx| {
+            let tray_id = tray_id(cx);
+            let control = GpuiControl::new(
+                MainThread::start(cx),
+                PathBuf::from("/data"),
+                tray_id.clone(),
+            );
+            (control, tray_id)
+        })
+    }
+
+    #[gpui::test]
+    fn info_has_no_tray_id_before_the_tray_is_shown(cx: &mut TestAppContext) {
+        let (control, _) = control(cx);
+        assert_eq!(control.info().expect("info answers").tray_id, None);
+    }
+
+    #[gpui::test]
+    fn info_reports_the_id_of_the_shown_tray(cx: &mut TestAppContext) {
+        let (control, tray_id) = control(cx);
+        tray_id.set(Some("tray-7".into()));
+        assert_eq!(
+            control.info().expect("info answers").tray_id.as_deref(),
+            Some("tray-7")
+        );
     }
 }

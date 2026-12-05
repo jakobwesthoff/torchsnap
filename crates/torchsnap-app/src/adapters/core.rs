@@ -156,7 +156,11 @@ pub fn start(
     host.start_shortcut_reactor(Arc::clone(&services));
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     control::start_control_server_reactor(
-        Arc::new(GpuiControl::new(main_thread, app_data_dir)),
+        Arc::new(GpuiControl::new(
+            main_thread,
+            app_data_dir,
+            crate::tray::tray_id(cx),
+        )),
         &notifier,
         &settings,
     );

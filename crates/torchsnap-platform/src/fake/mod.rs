@@ -61,6 +61,8 @@ pub struct FakeState {
     pub hotkeys_paused: bool,
     pub tray_menu: Vec<TrayMenuItem>,
     pub hidden_tray_items: BTreeSet<String>,
+    /// Set by `Tray::show`.
+    pub tray_id: Option<String>,
     pub capturing: bool,
     pub captured_key: Option<KeyCode>,
 }
@@ -95,6 +97,7 @@ impl Default for FakeState {
             hotkeys_paused: false,
             tray_menu: Vec::new(),
             hidden_tray_items: BTreeSet::new(),
+            tray_id: None,
             capturing: false,
             captured_key: None,
         }
@@ -256,5 +259,14 @@ mod tests {
         assert!(fake.state().hidden_tray_items.contains("quit"));
         tray.set_visible("quit", true).expect("fake shows again");
         assert!(fake.state().hidden_tray_items.is_empty());
+    }
+
+    #[test]
+    fn tray_has_an_id_only_while_shown() {
+        let fake = Fake::new();
+        let tray = fake.main_thread().tray;
+        assert_eq!(tray.id(), None);
+        tray.show(b"png", Vec::new()).expect("fake shows");
+        assert!(tray.id().is_some());
     }
 }

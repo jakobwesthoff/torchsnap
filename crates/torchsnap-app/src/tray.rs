@@ -9,6 +9,7 @@
 //! reflects.
 
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use gpui::{App, Global};
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
@@ -95,6 +96,36 @@ pub fn action_for(id: &str) -> Option<TrayAction> {
     })
 }
 
+/// The id of the shown status item, readable from any thread because the
+/// control channel's `info` asks for it from a core thread. Empty until
+/// the tray is shown.
+#[derive(Clone, Default)]
+pub struct TrayId(Arc<Mutex<Option<String>>>);
+
+impl Global for TrayId {}
+
+impl TrayId {
+    pub fn get(&self) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn set(&self, id: Option<String>) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = id;
+    }
+}
+
+/// The shared handle. Core starts before the tray is shown, so both ask
+/// for the same default global and meet in it.
+pub fn tray_id(cx: &mut App) -> TrayId {
+    cx.default_global::<TrayId>().clone()
+}
+
 /// The shown tray and the view it was last synced to.
 struct Shown {
     tray: Rc<dyn Tray>,
@@ -125,6 +156,7 @@ fn install(tray: Rc<dyn Tray>, cx: &mut App) {
         log::error!("{error}");
         return;
     }
+    tray_id(cx).set(tray.id());
     let shown = Shown {
         tray,
         view: TrayView::default(),
@@ -286,6 +318,26 @@ mod tests {
                 "Quit Torchsnap [CmdOrCtrl+Q]",
             ]
         );
+    }
+
+    #[gpui::test]
+    fn the_shown_tray_publishes_its_id_for_the_control_channel(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let tray = fake.main_thread().tray;
+        let id = cx.update(tray_id);
+        assert_eq!(id.get(), None);
+        cx.update(|cx| install(tray.clone(), cx));
+        assert_eq!(id.get(), tray.id());
+        assert!(id.get().is_some());
+    }
+
+    #[gpui::test]
+    fn a_failing_show_publishes_no_id(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.fail("Tray::show");
+        let tray = fake.main_thread().tray;
+        cx.update(|cx| install(tray, cx));
+        assert_eq!(cx.update(tray_id).get(), None);
     }
 
     #[gpui::test]

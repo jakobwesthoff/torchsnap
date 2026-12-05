@@ -205,6 +205,13 @@ impl Tray for MacTray {
             Ok(())
         })
     }
+
+    fn id(&self) -> Option<String> {
+        self.shown
+            .borrow()
+            .as_ref()
+            .map(|shown| shown.icon.id().0.clone())
+    }
 }
 
 #[cfg(test)]

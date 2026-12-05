@@ -286,6 +286,9 @@ pub trait Tray {
     fn show(&self, icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()>;
     fn set_label(&self, id: &str, label: &str) -> PlatformResult<()>;
     fn set_visible(&self, id: &str, visible: bool) -> PlatformResult<()>;
+    /// The status item's id as the OS-side library names it, which the
+    /// control channel reports. `None` before `show` and when it failed.
+    fn id(&self) -> Option<String>;
 }
 
 /// The physical key of a key event, which GPUI's `Keystroke` lacks.
