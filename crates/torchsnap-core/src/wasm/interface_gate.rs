@@ -38,19 +38,13 @@ const GADGET_PACKAGE: &str = "torchsnap:gadget";
 
 /// Interfaces of the host package every gadget may import without a
 /// manifest permission: they either grant nothing (the type-only ones)
-/// or are open to every gadget by design. `requests` is open because each
+/// or are open to every gadget by design. `requests` is open because it only
+/// sleeps and cancels: the interfaces that start work on a capability are gated.
 /// `start-*` checks the grant of the capability it starts. `settings` and
 /// `frecency` are scoped to the gadget's own id, so every gadget may read
 /// its own. New host services are gated by default.
 const UNGATED_HOST: &[&str] = &[
-    "logging",
-    "platform",
-    "assets",
-    "http-types",
-    "command-types",
-    "requests",
-    "settings",
-    "frecency",
+    "logging", "platform", "assets", "requests", "settings", "frecency",
 ];
 
 /// Interfaces of the gadget package a gadget imports: the type-only ones,
@@ -62,7 +56,9 @@ const UNGATED_GADGET: &[&str] = &["tree", "ui-types", "catalog", "ui-host"];
 /// has an arm in `is_provisioned`.
 const GATED: &[&str] = &[
     "clipboard",
+    "command",
     "filesystem",
+    "http",
     "opener",
     "path-resolver",
     "sql-storage",
@@ -203,7 +199,9 @@ fn split_import(import: &str) -> Option<(&str, &str)> {
 fn is_provisioned(interface: &str, caps: &ProvisionedCaps) -> bool {
     match interface {
         "clipboard" => caps.clipboard.is_some(),
+        "command" => caps.command.is_some(),
         "filesystem" => caps.filesystem.is_some(),
+        "http" => caps.http.is_some(),
         "opener" => caps.opener.is_some(),
         "path-resolver" => caps.path_resolver.is_some(),
         "sql-storage" => caps.sql_storage.is_some(),
@@ -233,8 +231,11 @@ mod tests {
     const OPENER_HTTP_GADGET_WASM: &[u8] =
         include_bytes!("../../tests/fixtures/opener-http-gadget/opener_http_gadget.wasm");
 
-    const SDK_REQUESTS_GADGET_WASM: &[u8] =
-        include_bytes!("../../tests/fixtures/sdk-requests-gadget/sdk_requests_gadget.wasm");
+    const REQUESTS_GADGET_WASM: &[u8] =
+        include_bytes!("../../tests/fixtures/requests-gadget/requests_gadget.wasm");
+
+    const ASYNC_GADGET_WASM: &[u8] =
+        include_bytes!("../../tests/fixtures/async-gadget/async_gadget.wasm");
 
     fn test_runtime() -> Arc<WasmRuntime> {
         WasmRuntime::new().expect("WasmRuntime::new")
@@ -444,13 +445,12 @@ mod tests {
             .expect("minimal gadget should pass with no caps");
     }
 
-    /// A gadget built on the SDK that sleeps and fetches through the
-    /// `requests` import needs no website metadata grant: each `start-*`
-    /// checks the grant of the capability it starts.
+    /// A gadget that only sleeps imports `requests` and nothing gated, so it
+    /// needs no grant at all.
     #[test]
-    fn a_gadget_that_uses_requests_and_no_website_metadata_passes_without_that_grant() {
+    fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
         let runtime = test_runtime();
-        let component = runtime.compile(SDK_REQUESTS_GADGET_WASM).expect("compile");
+        let component = runtime.compile(REQUESTS_GADGET_WASM).expect("compile");
         let imports: Vec<String> = component
             .component_type()
             .imports(runtime.engine())
@@ -460,13 +460,79 @@ mod tests {
             imports.iter().any(|name| name.contains("host/requests@")),
             "{imports:?}"
         );
-        assert!(
-            !imports.iter().any(|name| name.contains("website-metadata")),
-            "{imports:?}"
-        );
+        for gated in GATED {
+            assert!(
+                !imports
+                    .iter()
+                    .any(|name| split_import(name) == Some((HOST_PACKAGE, gated))),
+                "{gated}: {imports:?}"
+            );
+        }
 
-        validate(&component, runtime.engine(), &empty_caps(), "sdk-requests")
+        validate(&component, runtime.engine(), &empty_caps(), "requests")
             .expect("the requests import is open to every gadget");
+    }
+
+    /// Caps with every capability the async fixture imports, a website
+    /// metadata cap included.
+    fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
+        let (mut caps, dir) = full_caps();
+        let notifier = crate::settings::notifier::SettingsNotifier::new();
+        let service = crate::network::website_metadata::WebsiteMetadataService::new(
+            dir.path().to_path_buf(),
+            &notifier,
+            30,
+        )
+        .expect("construct the metadata service");
+        caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::new(service))));
+        (caps, dir)
+    }
+
+    /// The async fixture imports `http`, `command` and `website-metadata`:
+    /// without the grant of one of them it does not load.
+    fn missing_for(edit: impl FnOnce(&mut ProvisionedCaps)) -> String {
+        let runtime = test_runtime();
+        let component = runtime.compile(ASYNC_GADGET_WASM).expect("compile");
+        let (mut caps, _dir) = async_caps();
+        edit(&mut caps);
+        validate(&component, runtime.engine(), &caps, "async")
+            .expect_err("a gated import without its grant")
+            .to_string()
+    }
+
+    #[test]
+    fn a_gadget_importing_http_command_and_website_metadata_loads_with_their_grants() {
+        let runtime = test_runtime();
+        let component = runtime.compile(ASYNC_GADGET_WASM).expect("compile");
+        let (caps, _dir) = async_caps();
+        validate(&component, runtime.engine(), &caps, "async")
+            .expect("every gated import has its grant");
+    }
+
+    #[test]
+    fn a_gadget_importing_http_without_its_grant_is_refused_at_load() {
+        let message = missing_for(|caps| caps.http = None);
+        assert!(
+            message.contains("without matching permissions"),
+            "{message}"
+        );
+        assert!(message.contains("[http]"), "{message}");
+    }
+
+    #[test]
+    fn a_gadget_importing_command_without_rules_is_refused_at_load() {
+        let message = missing_for(|caps| caps.command = None);
+        assert!(
+            message.contains("without matching permissions"),
+            "{message}"
+        );
+        assert!(message.contains("[command]"), "{message}");
+    }
+
+    #[test]
+    fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
+        let message = missing_for(|caps| caps.website_metadata = None);
+        assert!(message.contains("[website-metadata]"), "{message}");
     }
 
     /// The opener-http fixture imports `opener` and `path-resolver`.
@@ -546,8 +612,6 @@ mod tests {
         assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
         for ungated in [
             "torchsnap:host/logging@TRACK.0",
-            "torchsnap:host/http-types@TRACK.0",
-            "torchsnap:host/command-types@TRACK.0",
             "torchsnap:host/requests@TRACK.0",
             "torchsnap:gadget/ui-types@TRACK.0",
             "torchsnap:gadget/tree@TRACK.0",
@@ -739,7 +803,7 @@ mod tests {
         // The generated module paths and guest traits of the removed
         // interfaces, the SDK module that served `messaging`, and the
         // names `search` and the `_async` calls had before 0.11.
-        const NAMES: [&str; 21] = [
+        const NAMES: [&str; 29] = [
             "gadget::types",
             "gadget::setting_events",
             "gadget::shortcuts",
@@ -761,6 +825,14 @@ mod tests {
             "invoke_async",
             "lookup_async",
             "Cmd::close()",
+            "http_types",
+            "command_types",
+            "start_http",
+            "start_command",
+            "start_metadata",
+            "take_http",
+            "take_command",
+            "take_metadata",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut sources = Vec::new();
@@ -909,24 +981,44 @@ mod tests {
         assert!(checked >= 25, "only {checked} fixtures found");
     }
 
-    /// The blocking interfaces are gone from the host's package, so the
-    /// gate knows no name for them and refuses a component that imports one.
+    /// `http` and `command` start work on a capability, so a component that
+    /// imports one needs its grant.
     #[test]
-    fn the_blocking_interfaces_are_unknown_to_the_gate() {
+    fn http_and_command_are_gated() {
         for interface in ["http", "command"] {
+            let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
+            assert_eq!(classify(&import), Import::Gated(interface.to_owned()));
+        }
+    }
+
+    /// The type-only interfaces that held the records of the requests are
+    /// gone: their records are in `http` and `command`.
+    #[test]
+    fn the_type_only_interfaces_of_the_requests_are_unknown_to_the_gate() {
+        for interface in ["http-types", "command-types"] {
             let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
             assert_eq!(classify(&import), Import::Unknown(import.clone()));
         }
     }
 
     #[test]
-    fn the_wit_declares_no_blocking_call_and_no_lookup_mode() {
+    fn the_wit_declares_none_of_the_removed_request_calls_and_no_lookup_mode() {
         let wit = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../gadgets/gadget-sdk/wit/deps/host/host.wit"),
         )
         .expect("the host WIT exists");
-        for removed in ["interface http {", "interface command {", "lookup-mode"] {
+        for removed in [
+            "lookup-mode",
+            "start-http:",
+            "start-command:",
+            "start-metadata:",
+            "take-http:",
+            "take-command:",
+            "take-metadata:",
+            "interface http-types",
+            "interface command-types",
+        ] {
             assert!(!wit.contains(removed), "host.wit still has `{removed}`");
         }
         let world = std::fs::read_to_string(
@@ -934,57 +1026,14 @@ mod tests {
                 .join("../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"),
         )
         .expect("the gadget WIT exists");
-        for removed in ["torchsnap:host/http@", "torchsnap:host/command@"] {
+        for removed in [
+            "torchsnap:host/http-types@",
+            "torchsnap:host/command-types@",
+        ] {
             assert!(
                 !world.contains(removed),
                 "the world still imports `{removed}`"
             );
-        }
-    }
-
-    /// Every component of a fixture or a built gadget imports none of the
-    /// blocking interfaces.
-    #[test]
-    fn no_fixture_and_no_built_gadget_imports_a_blocking_interface() {
-        let runtime = test_runtime();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut wasms = Vec::new();
-        for (dir, built) in [
-            (root.join("tests/fixtures"), false),
-            (root.join("../../gadgets"), true),
-        ] {
-            for entry in std::fs::read_dir(&dir).expect("the directory exists") {
-                let gadget = entry.expect("a directory entry").path();
-                if gadget.ends_with("old-api-gadget") {
-                    continue;
-                }
-                let Some(wasm) = wasm_of(&gadget) else {
-                    continue;
-                };
-                let wasm = if built {
-                    let Some(name) = wasm.file_name() else {
-                        continue;
-                    };
-                    root.join("../../gadgets/target/wasm32-wasip2/release")
-                        .join(name)
-                } else {
-                    wasm
-                };
-                if wasm.exists() {
-                    wasms.push(wasm);
-                }
-            }
-        }
-        assert!(wasms.len() >= 14, "only {} components found", wasms.len());
-        for wasm in wasms {
-            for import in api_imports(&runtime, &wasm) {
-                assert!(
-                    !import.starts_with("torchsnap:host/http@")
-                        && !import.starts_with("torchsnap:host/command@"),
-                    "{}: {import}",
-                    wasm.display()
-                );
-            }
         }
     }
 

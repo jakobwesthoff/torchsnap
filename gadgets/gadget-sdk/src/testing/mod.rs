@@ -38,9 +38,9 @@ use std::path::Path;
 
 use torchsnap_gadget_ui::wire::WireTree;
 
-use crate::torchsnap::host::command_types::{CommandError, CommandResult};
+use crate::torchsnap::host::command::{CommandError, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
+use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
@@ -232,7 +232,7 @@ impl Fakes {
     /// A body longer than the request's limit reaches the gadget as the
     /// error the host gives for it.
     pub fn finish_http(&self, id: u64, outcome: Result<HttpResponse, HttpError>) {
-        let outcome = outcome.and_then(|response| host::requests::within_body_limit(id, response));
+        let outcome = outcome.and_then(|response| host::http::within_body_limit(id, response));
         self.hold(id, Held::Http(outcome));
     }
 

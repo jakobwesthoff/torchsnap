@@ -23,7 +23,7 @@
 
 use serde::de::DeserializeOwned;
 
-use crate::settings_host;
+use crate::imports::settings as settings_host;
 
 /// Fetch a setting and attempt to decode it as `T`.
 ///

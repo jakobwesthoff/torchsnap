@@ -34,8 +34,8 @@ use crate::Gadget;
 use crate::executor;
 use crate::runtime::{self, Entry};
 use crate::torchsnap::gadget::ui_types as wit;
-use crate::torchsnap::host::command_types::{CommandError, CommandResult};
-use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
+use crate::torchsnap::host::command::{CommandError, CommandResult};
+use crate::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 use crate::views::{self, Answer};
 

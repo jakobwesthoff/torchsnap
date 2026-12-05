@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Ergonomic builder for starting a command through the `requests` import.
+//! Ergonomic builder for starting a command through the `command` import.
 //!
 //! Gadget code typically looks like:
 //!
@@ -21,16 +21,17 @@
 //!
 //! Every command must match exactly one
 //! `[[permissions.command]]` rule in the gadget's
-//! `manifest.toml`. A refused start is a [`RequestError::Rejected`];
+//! `manifest.toml`. A refused start is a [`RequestError::Rejected`]
+//! holding a [`StartError`](crate::StartError);
 //! see ADR 0040 for the trust model and constraint vocabulary.
 
 use std::time::Duration;
 
-use crate::command_types::CommandOptions as RawOptions;
 use crate::executor::{RequestError, awaited, settled};
-use crate::imports::requests;
+use crate::imports::command;
+use crate::torchsnap::host::command::CommandOptions as RawOptions;
 
-pub use crate::command_types::{CommandError, CommandResult};
+pub use crate::torchsnap::host::command::{CommandError, CommandResult};
 
 /// Start building a command invocation against `binary`. The returned
 /// [`CommandBuilder`] owns its argv/cwd/env/stdin/timeout state until
@@ -58,7 +59,7 @@ async fn run_with(
     binary: &str,
     options: RawOptions,
 ) -> Result<CommandResult, RequestError<CommandError>> {
-    let started = requests::start_command(binary, &options);
+    let started = command::start(binary, &options);
     settled(awaited::<Result<CommandResult, CommandError>>(started).await)
 }
 
@@ -98,7 +99,7 @@ impl CommandBuilder {
     /// that neither lies in nor contains the host's data
     /// directory.
     /// A rule without `cwd` rejects every working directory with
-    /// [`CommandError::PermissionDenied`]. When omitted, the
+    /// [`StartError::PermissionDenied`](crate::StartError::PermissionDenied). When omitted, the
     /// program runs in the rule's `cwd` root, or without one in
     /// an empty directory the host creates for this one call.
     pub fn cwd(mut self, cwd: impl Into<String>) -> Self {
@@ -112,7 +113,7 @@ impl CommandBuilder {
     /// `TMPDIR` directories of this call). The matching rule must
     /// declare `key` in `[permissions.command.env]` and `value`
     /// must meet the declared constraint; otherwise the call fails
-    /// with [`CommandError::PermissionDenied`]. Repeated calls with
+    /// with [`StartError::PermissionDenied`](crate::StartError::PermissionDenied). Repeated calls with
     /// the same key keep all entries; the last one wins.
     pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
         self.env.push((key.into(), value.into()));

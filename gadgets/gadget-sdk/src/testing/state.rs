@@ -17,9 +17,9 @@ use torchsnap_gadget_ui::model::Diagnostic;
 use torchsnap_gadget_ui::wire::WireTree;
 
 use crate::logging::{Field, Level};
-use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
+use crate::torchsnap::host::command::{CommandError, CommandOptions, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
+use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 

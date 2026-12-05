@@ -18,7 +18,6 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::http_types::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
 
 // A gate is an event a task waits for until another task, of any owner,
@@ -150,16 +149,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 
 /// Fetches `url` and says what came back.
 async fn get(url: &str) -> String {
-    let request = HttpRequest {
-        url: url.to_owned(),
-        method: HttpMethod::Get,
-        headers: Vec::new(),
-        body: None,
-        timeout_ms: None,
-        max_body_size: None,
-        insecure_tls: false,
-    };
-    match http::fetch(request).await {
+    match http::fetch(http::Request::get(url)).await {
         Ok(response) => format!("http {}", response.status),
         Err(error) => format!("http error {error}"),
     }

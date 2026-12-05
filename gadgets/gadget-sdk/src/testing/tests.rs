@@ -5,18 +5,17 @@
 use std::path::{Path, PathBuf};
 
 use super::*;
-use crate::imports::requests;
 use crate::torchsnap::host::assets::AssetsError;
 use crate::torchsnap::host::clipboard::ClipboardError;
-use crate::torchsnap::host::command_types::CommandOptions;
+use crate::torchsnap::host::command::CommandOptions;
 use crate::torchsnap::host::filesystem::FsError;
-use crate::torchsnap::host::http_types::{HttpError, HttpMethod, HttpRequest, HttpResponse};
+use crate::torchsnap::host::http::{HttpError, HttpMethod, HttpRequest, HttpResponse};
 use crate::torchsnap::host::opener::OpenerError;
 use crate::torchsnap::host::path_resolver::ResolveError;
+use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{CacheEntry, WebsiteMetadataError};
 use crate::{
-    assets, clipboard, filesystem, frecency, opener, path_resolver, platform, settings,
-    sql_storage, website_metadata_host,
+    assets, clipboard, filesystem, frecency, opener, path_resolver, platform, settings, sql_storage,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -32,7 +31,7 @@ fn request(url: &str) -> HttpRequest {
         headers: Vec::new(),
         body: None,
         timeout_ms: None,
-        max_body_size: None,
+        max_body_bytes: None,
         insecure_tls: false,
     }
 }
@@ -253,23 +252,23 @@ fn a_started_http_request_is_recorded_whole() {
     sent.method = HttpMethod::Delete;
     sent.headers = vec![("X-ZT1-Auth".to_owned(), "secret".to_owned())];
     sent.body = Some(b"{}".to_vec());
-    requests::start_http(&sent).expect("started");
+    crate::imports::http::start(&sent).expect("started");
     let [seen] = fakes.http_requests().try_into().expect("one request");
     assert!(matches!(seen.method, HttpMethod::Delete));
     assert_eq!(seen.headers, sent.headers);
     assert_eq!(seen.body.as_deref(), Some(b"{}".as_slice()));
 }
 
-/// Start a request with `max_body_size`, finish it with a body of `len`
+/// Start a request with `max_body_bytes`, finish it with a body of `len`
 /// bytes and take what the gadget reads.
 fn body_through_the_fake(
-    max_body_size: Option<u64>,
+    max_body_bytes: Option<u64>,
     len: usize,
 ) -> Option<Result<HttpResponse, HttpError>> {
     let fakes = fakes();
     let mut sent = request("https://example.com/body");
-    sent.max_body_size = max_body_size;
-    let id = requests::start_http(&sent).expect("started");
+    sent.max_body_bytes = max_body_bytes;
+    let id = crate::imports::http::start(&sent).expect("started");
     fakes.finish_http(
         id,
         Ok(HttpResponse {
@@ -278,7 +277,7 @@ fn body_through_the_fake(
             body: vec![b'x'; len],
         }),
     );
-    requests::take_http(id)
+    crate::imports::http::take(id)
 }
 
 #[test]
@@ -286,14 +285,14 @@ fn a_body_over_the_hosts_cap_reaches_the_gadget_as_the_hosts_error() {
     let delivered = body_through_the_fake(None, HOST_CAP).expect("held");
     assert_eq!(delivered.expect("at the cap").body.len(), HOST_CAP);
 
-    for max_body_size in [None, Some(u64::MAX)] {
-        match body_through_the_fake(max_body_size, HOST_CAP + 1).expect("held") {
+    for max_body_bytes in [None, Some(u64::MAX)] {
+        match body_through_the_fake(max_body_bytes, HOST_CAP + 1).expect("held") {
             Err(HttpError::Other(text)) => assert_eq!(
                 text,
                 "response Content-Length (16777217 bytes) exceeds max size limit (16777216 bytes)",
-                "{max_body_size:?}"
+                "{max_body_bytes:?}"
             ),
-            other => panic!("{max_body_size:?}: expected the host's error, got {other:?}"),
+            other => panic!("{max_body_bytes:?}: expected the host's error, got {other:?}"),
         }
     }
 }
@@ -315,7 +314,7 @@ fn a_body_over_the_requests_own_limit_reaches_the_gadget_as_the_hosts_error() {
 #[test]
 fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
     let fakes = fakes();
-    match website_metadata_host::lookup("example.com") {
+    match crate::imports::website_metadata::lookup("example.com") {
         Err(WebsiteMetadataError::PermissionDenied(text)) => {
             assert!(text.starts_with("not faked in this test"), "{text}");
         }
@@ -330,9 +329,9 @@ fn a_website_lookup_answers_what_the_test_set_and_is_not_faked_otherwise() {
         }),
     );
     fakes.set_website("quiet.example", LookupResult::ReachableNoData);
-    let hit = website_metadata_host::lookup("example.com").expect("set by the test");
+    let hit = crate::imports::website_metadata::lookup("example.com").expect("set by the test");
     assert!(matches!(hit, LookupResult::Hit(e) if e.title.as_deref() == Some("Example")));
-    let none = website_metadata_host::lookup("quiet.example").expect("set by the test");
+    let none = crate::imports::website_metadata::lookup("quiet.example").expect("set by the test");
     assert!(matches!(none, LookupResult::ReachableNoData));
 }
 
@@ -1358,18 +1357,27 @@ fn the_opener_path_calls_need_their_own_grant_and_an_absolute_path() {
 #[test]
 fn http_reaches_only_the_origins_the_manifest_lists() {
     let fakes = narrow();
-    requests::start_http(&request("https://duckduckgo.com/bang.js"))
+    crate::imports::http::start(&request("https://duckduckgo.com/bang.js"))
         .expect("the origin is granted");
-    let refused = requests::start_http(&request("https://example.com/x"))
+    let refused = crate::imports::http::start(&request("https://example.com/x"))
         .expect_err("the origin is not listed");
     // The refusals carry the text of the host (`host/requests.rs` in
     // `torchsnap-core`), which a gadget shows or matches on.
-    assert_eq!(refused, "https://example.com");
-    let other_scheme = requests::start_http(&request("http://duckduckgo.com/"))
+    assert!(
+        matches!(&refused, StartError::PermissionDenied(origin) if origin == "https://example.com"),
+        "{refused:?}"
+    );
+    let other_scheme = crate::imports::http::start(&request("http://duckduckgo.com/"))
         .expect_err("another scheme is another origin");
-    assert_eq!(other_scheme, "http://duckduckgo.com");
-    let invalid = requests::start_http(&request("::")).expect_err("not a URL");
-    assert_eq!(invalid, "could not parse URL: relative URL without a base");
+    assert!(
+        matches!(&other_scheme, StartError::PermissionDenied(origin) if origin == "http://duckduckgo.com"),
+        "{other_scheme:?}"
+    );
+    let invalid = crate::imports::http::start(&request("::")).expect_err("not a URL");
+    assert!(
+        matches!(&invalid, StartError::InvalidArgument(text) if text == "could not parse URL: relative URL without a base"),
+        "{invalid:?}"
+    );
     assert_eq!(
         fakes.http_urls(),
         ["https://duckduckgo.com/bang.js"],
@@ -1457,21 +1465,21 @@ fn a_manifest_without_permissions_denies_every_service() {
         Err(OpenerError::PermissionDenied(_))
     ));
     // The texts of `host/requests.rs` in `torchsnap-core`.
-    assert_eq!(
-        requests::start_http(&request("https://example.com")).expect_err("no grant"),
-        "gadget manifest declares no permissions.http origins"
-    );
+    assert!(matches!(
+        crate::imports::http::start(&request("https://example.com")).expect_err("no grant"),
+        StartError::PermissionDenied(text) if text == "gadget manifest declares no permissions.http origins"
+    ));
     assert!(matches!(
         filesystem::read_file("/tree/a"),
         Err(FsError::PermissionDenied(_))
     ));
     assert!(!filesystem::file_exists("/tree/a"));
-    assert_eq!(
-        requests::start_command("osascript", &command_options()).expect_err("no rules"),
-        "no `[[permissions.command]]` rules declared"
-    );
     assert!(matches!(
-        website_metadata_host::lookup("example.com"),
+        crate::imports::command::start("osascript", &command_options()).expect_err("no rules"),
+        StartError::PermissionDenied(text) if text == "no `[[permissions.command]]` rules declared"
+    ));
+    assert!(matches!(
+        crate::imports::website_metadata::lookup("example.com"),
         Err(WebsiteMetadataError::PermissionDenied(text))
             if text == "gadget manifest does not declare permissions.website-metadata = true"
     ));

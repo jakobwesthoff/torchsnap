@@ -11,8 +11,7 @@ use std::path::PathBuf;
 use torchsnap_gadget_ui::Cmd;
 
 use super::*;
-use crate::imports::requests;
-use crate::torchsnap::host::http_types::{HttpMethod, HttpRequest};
+use crate::torchsnap::host::http::{HttpMethod, HttpRequest};
 use crate::{Gadget, GadgetEvent, StartContext};
 
 /// A gadget that does nothing; only its manifest matters here.
@@ -277,7 +276,7 @@ fn get(url: &str) -> HttpRequest {
         headers: Vec::new(),
         body: None,
         timeout_ms: None,
-        max_body_size: None,
+        max_body_bytes: None,
         insecure_tls: false,
     }
 }
@@ -297,7 +296,7 @@ fn an_origin_grants_its_normal_form() {
     std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
     loaded.expect("the manifest loads");
 
-    requests::start_http(&get("https://example.com/x")).expect("the origin is granted");
+    crate::imports::http::start(&get("https://example.com/x")).expect("the origin is granted");
 }
 
 /// The host compares schemes without regard to case.

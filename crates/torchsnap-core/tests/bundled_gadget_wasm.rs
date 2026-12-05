@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use torchsnap_core::caps::{
-    CapRequest, ClipboardCap, FilesystemCap, HttpCap, OpenerCap, OpenerPermissions,
+    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, OpenerPermissions,
     ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_core::frecency::{FrecencyStore, GadgetFrecency};
@@ -284,9 +284,26 @@ fn provision(
                         .expect("an empty allowlist compiles"),
                 ));
             }
-            // Command, icon cache and path resolver are not gated imports,
-            // so a gadget enables without them. Awake asks for the first
-            // two and, without a backend, never uses them.
+            // Awake imports `command`, which the gate refuses without a
+            // cap. A cap without a rule refuses every command, so the test
+            // never runs the real `osascript`.
+            CapRequest::Command { .. } => {
+                let paths = torchsnap_core::paths::GadgetPaths {
+                    platform: Arc::new(torchsnap_core::paths::PlatformPaths {
+                        home: data.join("home"),
+                        xdg_config: data.join("xdg-config"),
+                        xdg_data: data.join("xdg-data"),
+                    }),
+                    gadget_data: data.join("gadget-home").join(id),
+                    gadget_archive: PathBuf::new(),
+                };
+                caps.command = Some(Arc::new(
+                    CommandCap::new(&[], &paths, paths.gadget_data.clone())
+                        .expect("a cap without rules compiles"),
+                ));
+            }
+            // Icon cache and path resolver are not gated imports, so a
+            // gadget enables without them.
             _ => {}
         }
     }

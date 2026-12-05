@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Sub};
 
 use super::*;
-use crate::torchsnap::host::command_types::CommandResult;
-use crate::torchsnap::host::http_types::{HttpError, HttpMethod, HttpRequest};
+use crate::torchsnap::host::command::CommandResult;
+use crate::torchsnap::host::http::HttpError;
 use crate::torchsnap::host::website_metadata::LookupResult;
 use crate::website_metadata::Metadata;
 use crate::{
@@ -73,16 +73,8 @@ struct Net {
     ticking: bool,
 }
 
-fn get(url: &str) -> HttpRequest {
-    HttpRequest {
-        url: url.to_owned(),
-        method: HttpMethod::Get,
-        headers: Vec::new(),
-        body: None,
-        timeout_ms: None,
-        max_body_size: None,
-        insecure_tls: false,
-    }
+fn get(url: &str) -> crate::http::Request {
+    crate::http::Request::get(url)
 }
 
 fn describe<E: std::fmt::Debug>(outcome: Result<String, RequestError<E>>) -> String {
@@ -90,6 +82,7 @@ fn describe<E: std::fmt::Debug>(outcome: Result<String, RequestError<E>>) -> Str
         Ok(text) => text,
         Err(RequestError::Rejected(why)) => format!("rejected: {why}"),
         Err(RequestError::Failed(error)) => format!("failed: {error:?}"),
+        Err(other) => format!("unfinished: {other:?}"),
     }
 }
 

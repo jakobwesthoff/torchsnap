@@ -35,9 +35,16 @@ export!(RequestsGadget);
 
 /// Tries to start the sleep and says what the host answered.
 fn try_sleep() -> String {
+    use torchsnap::host::requests::StartError;
     match requests::start_sleep(HOUR_MS) {
         Ok(_) => "started".to_owned(),
-        Err(error) => error,
+        Err(StartError::NotInCall) => "not-in-call".to_owned(),
+        Err(
+            StartError::PermissionDenied(text)
+            | StartError::InvalidArgument(text)
+            | StartError::Busy(text)
+            | StartError::Other(text),
+        ) => text,
     }
 }
 

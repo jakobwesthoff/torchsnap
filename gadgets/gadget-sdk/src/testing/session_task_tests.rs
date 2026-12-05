@@ -19,7 +19,6 @@ use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, View, ui};
 use crate::executor::{self, Owner};
 use crate::testing::{self, Fakes, RequestKind};
 use crate::torchsnap::gadget::ui_types::{Event as WitEvent, HostState};
-use crate::torchsnap::host::http_types::{HttpMethod, HttpRequest};
 use crate::{Gadget, GadgetEvent, StartContext, http, time, views};
 
 // =========================================================
@@ -97,16 +96,8 @@ fn gate() -> Gate {
     GATE.with(|gate| gate.borrow().clone())
 }
 
-fn get(url: &str) -> HttpRequest {
-    HttpRequest {
-        url: url.to_owned(),
-        method: HttpMethod::Get,
-        headers: Vec::new(),
-        body: None,
-        timeout_ms: None,
-        max_body_size: None,
-        insecure_tls: false,
-    }
+fn get(url: &str) -> crate::http::Request {
+    crate::http::Request::get(url)
 }
 
 async fn body_of(url: &str) -> String {
@@ -499,7 +490,7 @@ fn a_failed_request_reaches_the_task_as_an_error_value() {
 
     let _ = page.answer_http(
         "https://a.test/",
-        Err(crate::torchsnap::host::http_types::HttpError::Timeout),
+        Err(crate::torchsnap::host::http::HttpError::Timeout),
     );
 
     assert!(status(&page).starts_with("error:"), "{}", status(&page));
@@ -514,7 +505,7 @@ fn a_session_answers_its_commands_and_its_lookups() {
 
     let _ = page.answer_command(
         "echo",
-        Ok(crate::torchsnap::host::command_types::CommandResult {
+        Ok(crate::torchsnap::host::command::CommandResult {
             exit_code: Some(0),
             signal: None,
             timed_out: false,

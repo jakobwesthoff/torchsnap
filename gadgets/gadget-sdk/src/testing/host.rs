@@ -27,12 +27,12 @@ use super::state::{self, Opened, Permissions};
 // is answered with its refusal instead. A thread that loaded no
 // manifest has no grants to hold the calls against: nothing is limited.
 
-/// What `start_command` refuses with when the manifest declares no command
-/// rule, as in `host/requests.rs` of `torchsnap-core`.
+/// What `command.start` refuses with when the manifest declares no command
+/// rule, as in `host/command.rs` of `torchsnap-core`.
 const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
 
-/// What `start_http` refuses with when the manifest declares no origin, as
-/// in `host/requests.rs` of `torchsnap-core`.
+/// What `http.start` refuses with when the manifest declares no origin, as
+/// in `host/http.rs` of `torchsnap-core`.
 const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
 
 /// What a service says when the manifest does not declare it.
@@ -320,45 +320,122 @@ pub mod opener {
 }
 
 pub mod http {
-    use super::NO_ORIGINS;
+    pub use crate::torchsnap::host::http::*;
+
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{NO_ORIGINS, requests, state};
 
     /// The host's origin check: a request goes out only to an origin of
     /// `[permissions.http] origins`, or to any with `*`. A refusal carries
-    /// the text of `start_http` in `host/requests.rs` of `torchsnap-core`.
-    pub(super) fn permitted(url: &str) -> Result<(), String> {
+    /// the text of `start` in `host/http.rs` of `torchsnap-core`.
+    pub(super) fn permitted(url: &str) -> Result<(), StartError> {
         let origins = match super::limited(|p| p.http.clone()) {
             None => return Ok(()),
-            Some(None) => return Err(NO_ORIGINS.to_owned()),
+            Some(None) => return Err(StartError::PermissionDenied(NO_ORIGINS.to_owned())),
             Some(Some(origins)) => origins,
         };
         if origins.iter().any(|origin| origin == "*") {
             return Ok(());
         }
-        let parsed =
-            url::Url::parse(url).map_err(|source| format!("could not parse URL: {source}"))?;
+        let parsed = url::Url::parse(url).map_err(|source| {
+            StartError::InvalidArgument(format!("could not parse URL: {source}"))
+        })?;
         let origin = parsed.origin().ascii_serialization();
         if origins.contains(&origin) {
             Ok(())
         } else {
-            Err(origin)
+            Err(StartError::PermissionDenied(origin))
         }
+    }
+
+    /// Start `request`, as the host does when the manifest allows it.
+    pub fn start(request: &HttpRequest) -> Result<RequestId, StartError> {
+        permitted(&request.url)?;
+        state::with(|s| s.http_requests.push(request.clone()));
+        Ok(requests::mint(StartedRequest::Http(request.clone())))
+    }
+
+    /// `response` when its body fits the limit of the request `id`
+    /// started with, else the error the host gives for a body over the
+    /// limit. The host takes the request's own `max_body_bytes` up to its
+    /// cap; a request the test never started gets the cap.
+    pub(in crate::testing) fn within_body_limit(
+        id: RequestId,
+        response: HttpResponse,
+    ) -> Result<HttpResponse, HttpError> {
+        let cap = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
+        let asked = state::with(|s| {
+            s.requests
+                .started
+                .iter()
+                .find_map(|(started, request)| match request {
+                    StartedRequest::Http(request) if *started == id => request.max_body_bytes,
+                    _ => None,
+                })
+        });
+        let limit = asked.map_or(cap, |asked| asked.min(cap));
+        let length = response.body.len() as u64;
+        if length > limit {
+            return Err(HttpError::Other(format!(
+                "response Content-Length ({length} bytes) exceeds max size limit ({limit} bytes)"
+            )));
+        }
+        Ok(response)
+    }
+
+    pub fn take(request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Http(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Http(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
+        })
     }
 }
 
-/// The `requests` import: a request starts when its grant allows it, and
-/// finishes when the test says so.
-pub mod requests {
-    pub use crate::torchsnap::host::requests::RequestId;
+pub mod command {
+    pub use crate::torchsnap::host::command::*;
 
-    use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
-    use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
-    use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+    use crate::torchsnap::host::requests::{RequestId, StartError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{NO_RULES, not_enabled, state};
+    use super::{NO_RULES, requests, state};
+
+    pub fn start(binary: &str, options: &CommandOptions) -> Result<RequestId, StartError> {
+        if super::limited(|p| p.command) == Some(false) {
+            return Err(StartError::PermissionDenied(NO_RULES.to_owned()));
+        }
+        Ok(requests::mint(StartedRequest::Command {
+            binary: binary.to_owned(),
+            options: options.clone(),
+        }))
+    }
+
+    pub fn take(request: RequestId) -> Option<Result<CommandResult, CommandError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Command(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Command(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+}
+
+/// The `requests` import: a sleep starts and finishes when the test says
+/// so. The interfaces that start work on a capability (`http`, `command`,
+/// `website-metadata`) mint their ids here.
+pub mod requests {
+    pub use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::StartedRequest;
+    use super::state;
 
     /// Mint an id for `request` and remember it.
-    fn start(request: StartedRequest) -> RequestId {
+    pub(super) fn mint(request: StartedRequest) -> RequestId {
         // The tasks of one owner start the requests it owns, in a call made
         // for that owner.
         let owner = crate::executor::current_owner().unwrap_or(crate::executor::Owner::Gadget);
@@ -374,60 +451,9 @@ pub mod requests {
         })
     }
 
-    pub fn start_http(request: &HttpRequest) -> Result<RequestId, String> {
-        super::http::permitted(&request.url)?;
-        state::with(|s| s.http_requests.push(request.clone()));
-        Ok(start(StartedRequest::Http(request.clone())))
-    }
-
-    /// `response` when its body fits the limit of the request `id`
-    /// started with, else the error the host gives for a body over the
-    /// limit. The host takes the request's own `max_body_size` up to its
-    /// cap; a request the test never started gets the cap.
-    pub(in crate::testing) fn within_body_limit(
-        id: RequestId,
-        response: HttpResponse,
-    ) -> Result<HttpResponse, HttpError> {
-        let cap = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
-        let asked = state::with(|s| {
-            s.requests
-                .started
-                .iter()
-                .find_map(|(started, request)| match request {
-                    StartedRequest::Http(request) if *started == id => request.max_body_size,
-                    _ => None,
-                })
-        });
-        let limit = asked.map_or(cap, |asked| asked.min(cap));
-        let length = response.body.len() as u64;
-        if length > limit {
-            return Err(HttpError::Other(format!(
-                "response Content-Length ({length} bytes) exceeds max size limit ({limit} bytes)"
-            )));
-        }
-        Ok(response)
-    }
-
-    pub fn start_command(binary: &str, options: &CommandOptions) -> Result<RequestId, String> {
-        if super::limited(|p| p.command) == Some(false) {
-            return Err(NO_RULES.to_owned());
-        }
-        Ok(start(StartedRequest::Command {
-            binary: binary.to_owned(),
-            options: options.clone(),
-        }))
-    }
-
-    pub fn start_metadata(domain: &str) -> Result<RequestId, String> {
-        if super::limited(|p| p.website_metadata) == Some(false) {
-            return Err(not_enabled("website-metadata"));
-        }
-        Ok(start(StartedRequest::Metadata(domain.to_owned())))
-    }
-
-    pub fn start_sleep(milliseconds: u32) -> Result<RequestId, String> {
-        let milliseconds = milliseconds.max(50);
-        let id = start(StartedRequest::Sleep(milliseconds));
+    pub fn start_sleep(duration_ms: u32) -> Result<RequestId, StartError> {
+        let milliseconds = duration_ms.max(50);
+        let id = mint(StartedRequest::Sleep(milliseconds));
         state::with(|s| {
             let due = s.requests.clock_ms + u64::from(milliseconds);
             s.requests.due.insert(id, due);
@@ -440,36 +466,6 @@ pub mod requests {
             s.requests.cancelled.push(request);
             s.requests.held.remove(&request);
         });
-    }
-
-    pub fn take_http(request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
-        state::with(|s| match s.requests.held.get(&request) {
-            Some(Held::Http(_)) => match s.requests.held.remove(&request) {
-                Some(Held::Http(outcome)) => Some(outcome),
-                _ => None,
-            },
-            _ => None,
-        })
-    }
-
-    pub fn take_command(request: RequestId) -> Option<Result<CommandResult, CommandError>> {
-        state::with(|s| match s.requests.held.get(&request) {
-            Some(Held::Command(_)) => match s.requests.held.remove(&request) {
-                Some(Held::Command(outcome)) => Some(outcome),
-                _ => None,
-            },
-            _ => None,
-        })
-    }
-
-    pub fn take_metadata(request: RequestId) -> Option<Result<LookupResult, WebsiteMetadataError>> {
-        state::with(|s| match s.requests.held.get(&request) {
-            Some(Held::Metadata(_)) => match s.requests.held.remove(&request) {
-                Some(Held::Metadata(outcome)) => Some(outcome),
-                _ => None,
-            },
-            _ => None,
-        })
     }
 }
 
@@ -614,7 +610,10 @@ pub mod path_resolver {
 pub mod website_metadata {
     pub use crate::torchsnap::host::website_metadata::*;
 
-    use super::{not_faked, state};
+    use crate::torchsnap::host::requests::{RequestId, StartError};
+
+    use super::super::state::{Held, StartedRequest};
+    use super::{not_faked, requests, state};
 
     /// The result the test set for the domain. The error type has no
     /// free-form case, so a domain nobody set is `permission-denied`
@@ -629,6 +628,25 @@ pub mod website_metadata {
             WebsiteMetadataError::PermissionDenied(not_faked(&format!(
                 "website-metadata.lookup {domain}"
             )))
+        })
+    }
+
+    pub fn start_fetch(domain: &str) -> Result<RequestId, StartError> {
+        if super::limited(|p| !p.website_metadata) == Some(true) {
+            return Err(StartError::PermissionDenied(super::not_enabled(
+                "website-metadata",
+            )));
+        }
+        Ok(requests::mint(StartedRequest::Metadata(domain.to_owned())))
+    }
+
+    pub fn take_fetch(request: RequestId) -> Option<Result<LookupResult, WebsiteMetadataError>> {
+        state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Metadata(_)) => match s.requests.held.remove(&request) {
+                Some(Held::Metadata(outcome)) => Some(outcome),
+                _ => None,
+            },
+            _ => None,
         })
     }
 }

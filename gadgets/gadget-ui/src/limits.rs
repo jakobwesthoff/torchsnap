@@ -9,7 +9,7 @@
 pub const FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The longest HTTP response body a gadget's request brings in. A
-/// request's `max-body-size` can lower it, never raise it.
+/// request's `max-body-bytes` can lower it, never raise it.
 pub const HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The most one SQL query of a gadget may collect, and the longest value

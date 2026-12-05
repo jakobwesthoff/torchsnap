@@ -41,7 +41,7 @@
 use std::fmt::Display;
 use std::time::{Duration, Instant};
 
-pub use crate::logging_host::{Field, Level, Value};
+pub use crate::imports::logging::{Field, Level, Value};
 
 // =========================================================
 // The host boundary
@@ -54,13 +54,13 @@ pub use crate::logging_host::{Field, Level, Value};
 /// depends on how Torchsnap runs, so ask for every record and do not
 /// keep the answer.
 pub fn enabled(level: Level) -> bool {
-    crate::logging_host::enabled(level)
+    crate::imports::logging::enabled(level)
 }
 
 /// Write one record. `duration` is in microseconds and is the time
 /// of the whole thing the record reports.
 pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
-    crate::logging_host::log(level, message, fields, duration);
+    crate::imports::logging::log(level, message, fields, duration);
 }
 
 // =========================================================

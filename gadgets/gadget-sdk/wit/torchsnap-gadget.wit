@@ -193,7 +193,8 @@ interface ui-types {
     /// Queued by `ui-host.notify`.
     message(string),
     /// A request a task of this session started is done; read it with
-    /// `requests.take-*`. A `torchsnap:host` request id.
+    /// `http.take`, `command.take` or `website-metadata.take-fetch`. A
+    /// `torchsnap:host` request id.
     completed(u64),
     extension(extension),
   }
@@ -251,7 +252,7 @@ interface gadget-events {
     /// A schedule id from `[schedules.<id>]` is due.
     scheduled(string),
     /// A request a gadget-scope task started is done; read it with
-    /// `requests.take-*`.
+    /// `http.take`, `command.take` or `website-metadata.take-fetch`.
     completed(u64),
     /// Key of a gadget-scope timer that fired.
     tick(string),
@@ -420,14 +421,14 @@ world gadget {
   import torchsnap:host/frecency@0.11.0;
   import torchsnap:host/settings@0.11.0;
   import torchsnap:host/opener@0.11.0;
-  import torchsnap:host/http-types@0.11.0;
+  import torchsnap:host/requests@0.11.0;
+  import torchsnap:host/http@0.11.0;
   import torchsnap:host/filesystem@0.11.0;
   import torchsnap:host/assets@0.11.0;
-  import torchsnap:host/command-types@0.11.0;
+  import torchsnap:host/command@0.11.0;
   import torchsnap:host/platform@0.11.0;
   import torchsnap:host/path-resolver@0.11.0;
   import torchsnap:host/website-metadata@0.11.0;
-  import torchsnap:host/requests@0.11.0;
   import tree;
   import ui-types;
   import catalog;

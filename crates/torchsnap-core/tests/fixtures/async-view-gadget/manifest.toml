@@ -5,3 +5,6 @@ description = "Test-only fixture whose view starts requests from tasks"
 version = "0.0.0"
 wasm = "async_view_gadget.wasm"
 icon = "heroicons:clock"
+
+[permissions.http]
+origins = ["http://127.0.0.1:1"]

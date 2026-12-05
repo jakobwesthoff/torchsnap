@@ -17,7 +17,6 @@
 // =========================================================
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::http_types::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
 
 mod petnames;
@@ -122,16 +121,7 @@ enum EchoMsg {
 
 /// What the status line says of the fetch's outcome.
 async fn fetch_example() -> String {
-    let request = HttpRequest {
-        url: FETCHED_URL.to_owned(),
-        method: HttpMethod::Get,
-        headers: Vec::new(),
-        body: None,
-        timeout_ms: None,
-        max_body_size: None,
-        insecure_tls: false,
-    };
-    match http::fetch(request).await {
+    match http::fetch(http::Request::get(FETCHED_URL)).await {
         Ok(response) => format!("{}, {} bytes", response.status, response.body.len()),
         Err(error) => format!("Could not fetch: {error}"),
     }

@@ -28,8 +28,8 @@ use std::time::Duration;
 
 use tokio::sync::{Semaphore, oneshot, watch};
 
-use crate::wasm::bindings::torchsnap::host::command_types::{CommandError, CommandResult};
-use crate::wasm::bindings::torchsnap::host::http_types::{HttpError, HttpResponse};
+use crate::wasm::bindings::torchsnap::host::command::{CommandError, CommandResult};
+use crate::wasm::bindings::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::wasm::bindings::torchsnap::host::website_metadata::{
     LookupResult, WebsiteMetadataError,
 };
@@ -200,6 +200,35 @@ enum Stage {
     Tombstone,
 }
 
+/// Why the table did not take another request. The text is what the gadget
+/// reads in `start-error.busy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StartRefusal {
+    /// The gadget is being turned off.
+    TurningOff,
+    /// The view that would own the request is closed.
+    ViewClosed,
+    /// The owner already has the most sleeps it may have.
+    TooManySleeps,
+    /// The gadget already has the most network requests it may have.
+    TooManyRequests,
+}
+
+impl std::fmt::Display for StartRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TurningOff => f.write_str("the gadget is being turned off"),
+            Self::ViewClosed => f.write_str("the view is closed"),
+            Self::TooManySleeps => write!(f, "too many sleeps: at most {SLEEPS} at once"),
+            Self::TooManyRequests => write!(
+                f,
+                "too many requests: at most {RUNNING_NETWORK_REQUESTS} run and \
+                 {WAITING_NETWORK_REQUESTS} wait"
+            ),
+        }
+    }
+}
+
 impl RequestTable {
     pub(crate) fn new(
         ids: Arc<AtomicU64>,
@@ -224,7 +253,7 @@ impl RequestTable {
         work: Work,
         stamp: Option<Stamp>,
         owner: RequestOwner,
-    ) -> Result<RequestId, String> {
+    ) -> Result<RequestId, StartRefusal> {
         let Work { kind, future, stop } = work;
         let ends_by_drop = matches!(stop, Stop::Drop);
         let (cancel, cancelled) = watch::channel(false);
@@ -232,12 +261,12 @@ impl RequestTable {
         let id = {
             let mut state = self.shared.lock();
             if state.closed {
-                return Err("the gadget is being turned off".to_owned());
+                return Err(StartRefusal::TurningOff);
             }
             if let RequestOwner::Session(session) = owner
                 && state.closed_owners.contains(&session)
             {
-                return Err("the view is closed".to_owned());
+                return Err(StartRefusal::ViewClosed);
             }
             state.check_room_for(kind, owner)?;
             let id = self.shared.ids.fetch_add(1, Ordering::SeqCst) + 1;
@@ -413,7 +442,7 @@ impl State {
     /// Sleeps are counted per owner, since each session and the gadget scope
     /// may have `SLEEPS`; the network requests of every owner share one
     /// count.
-    fn check_room_for(&self, kind: Kind, owner: RequestOwner) -> Result<(), String> {
+    fn check_room_for(&self, kind: Kind, owner: RequestOwner) -> Result<(), StartRefusal> {
         let sleeps = self
             .entries
             .values()
@@ -425,16 +454,11 @@ impl State {
             .filter(|entry| entry.kind != Kind::Sleep)
             .count();
         match kind {
-            Kind::Sleep if sleeps >= SLEEPS => {
-                Err(format!("too many sleeps: at most {SLEEPS} at once"))
-            }
+            Kind::Sleep if sleeps >= SLEEPS => Err(StartRefusal::TooManySleeps),
             Kind::Http | Kind::Command | Kind::Metadata
                 if network >= RUNNING_NETWORK_REQUESTS + WAITING_NETWORK_REQUESTS =>
             {
-                Err(format!(
-                    "too many requests: at most {RUNNING_NETWORK_REQUESTS} run and \
-                     {WAITING_NETWORK_REQUESTS} wait"
-                ))
+                Err(StartRefusal::TooManyRequests)
             }
             _ => Ok(()),
         }
@@ -969,8 +993,10 @@ mod tests {
         let (work, _probe) = gated(Kind::Command, Stop::Drop);
         let refused = h.table.start(work, None, RequestOwner::Gadget);
 
-        let message = refused.expect_err("4 running and 32 waiting are the limit");
-        assert!(message.contains("too many"), "{message}");
+        assert_eq!(
+            refused.expect_err("4 running and 32 waiting are the limit"),
+            StartRefusal::TooManyRequests
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -995,8 +1021,10 @@ mod tests {
         let (work, _probe) = gated(Kind::Sleep, Stop::Drop);
         let refused = h.table.start(work, None, RequestOwner::Gadget);
 
-        let message = refused.expect_err("16 sleeps are the limit");
-        assert!(message.contains("too many"), "{message}");
+        assert_eq!(
+            refused.expect_err("16 sleeps are the limit"),
+            StartRefusal::TooManySleeps
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1496,8 +1524,10 @@ mod tests {
 
         let (work, _probe) = gated(Kind::Sleep, Stop::Drop);
         let refused = h.table.start(work, None, SESSION_ONE);
-        let message = refused.expect_err("16 sleeps are the limit of one session");
-        assert!(message.contains("too many sleeps"), "{message}");
+        assert_eq!(
+            refused.expect_err("16 sleeps are the limit of one session"),
+            StartRefusal::TooManySleeps
+        );
 
         let _second = start_gated_sleeps(&h, SESSION_TWO, 1);
         let _gadget = start_gated_sleeps(&h, RequestOwner::Gadget, 1);
@@ -1522,14 +1552,11 @@ mod tests {
 
         for owner in [RequestOwner::Gadget, SESSION_ONE, SESSION_TWO] {
             let (work, _probe) = gated(Kind::Http, Stop::Drop);
-            let message = h
+            let refusal = h
                 .table
                 .start(work, None, owner)
                 .expect_err("4 running and 32 waiting are the limit of the gadget");
-            assert!(
-                message.contains("too many requests"),
-                "{owner:?}: {message}"
-            );
+            assert_eq!(refusal, StartRefusal::TooManyRequests, "{owner:?}");
         }
     }
 
@@ -1631,7 +1658,7 @@ mod tests {
         let refused = h
             .table
             .start(immediate(Kind::Sleep, Outcome::Slept), None, SESSION_ONE);
-        assert_eq!(refused, Err("the view is closed".to_owned()));
+        assert_eq!(refused, Err(StartRefusal::ViewClosed));
         assert_eq!(h.table.open_requests(), 0, "nothing was added");
         assert!(
             h.table
@@ -1752,5 +1779,30 @@ mod tests {
         assert!(h.table.is_done(id), "looking is no delivery");
         h.table.take(id, Kind::Metadata).expect("taken");
         assert!(!h.table.is_done(id));
+    }
+}
+
+#[cfg(test)]
+mod refusal_text_tests {
+    use super::*;
+
+    /// What the gadget reads in `start-error.busy` for each case.
+    #[test]
+    fn each_refusal_says_what_the_gadget_may_read() {
+        assert_eq!(
+            StartRefusal::TurningOff.to_string(),
+            "the gadget is being turned off"
+        );
+        assert_eq!(StartRefusal::ViewClosed.to_string(), "the view is closed");
+        assert!(
+            StartRefusal::TooManySleeps
+                .to_string()
+                .contains("too many sleeps")
+        );
+        assert!(
+            StartRefusal::TooManyRequests
+                .to_string()
+                .contains("too many requests")
+        );
     }
 }

@@ -14,7 +14,6 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::http_types::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::prelude::*;
 
 /// Refused at once on any machine, so a test needs no server for the
@@ -32,16 +31,7 @@ struct SdkRequests;
 /// A task that fetches `url` and answers `Done("fetched ...")`.
 fn fetch(key: &str, url: String) -> Cmd<Msg> {
     Cmd::task(key, async move {
-        let request = HttpRequest {
-            url,
-            method: HttpMethod::Get,
-            headers: Vec::new(),
-            body: None,
-            timeout_ms: None,
-            max_body_size: None,
-            insecure_tls: false,
-        };
-        Msg::Done(match http::fetch(request).await {
+        Msg::Done(match http::fetch(http::Request::get(url)).await {
             Ok(response) => format!("fetched http {}", response.status),
             Err(error) => format!("fetched http error {error}"),
         })

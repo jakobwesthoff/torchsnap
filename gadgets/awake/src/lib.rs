@@ -539,7 +539,7 @@ mod tests {
 
     // ----- the status probe as a task ------------------------
 
-    use torchsnap_gadget_sdk::command_types::{CommandError, CommandResult};
+    use torchsnap_gadget_sdk::command::{CommandError, CommandResult};
     use torchsnap_gadget_sdk::testing::RequestKind;
 
     fn osascript_output(stdout: &str) -> Result<CommandResult, CommandError> {
@@ -706,14 +706,14 @@ mod tests {
     }
 
     #[test]
-    fn a_probe_that_ends_in_the_hosts_refusal_shows_the_error_entry() {
+    fn a_probe_that_ends_in_a_failed_command_shows_the_error_entry() {
         let mut gadget = start_on(Os::Macos, true);
         let _ = row_keys(&gadget, "awake");
 
         let _ = testing::answer_command(
             &mut gadget,
             0,
-            Err(CommandError::PermissionDenied("no rule".into())),
+            Err(CommandError::SpawnFailed("no such program".into())),
         );
 
         assert_eq!(row_keys(&gadget, "awake"), [ID_ERROR]);

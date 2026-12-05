@@ -14,48 +14,33 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::caps::{
-    CommandCapError, CommandOptions as NativeCommandOptions, HttpRequest as NativeHttpRequest,
-};
-use crate::wasm::bindings::torchsnap::host::command_types::{
-    CommandError, CommandOptions, CommandResult,
-};
-use crate::wasm::bindings::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
-use crate::wasm::bindings::torchsnap::host::requests::{Host, RequestId};
-use crate::wasm::bindings::torchsnap::host::website_metadata::{
-    LookupResult, WebsiteMetadataError,
-};
+use crate::wasm::bindings::torchsnap::host::requests::{Host, RequestId, StartError};
 
 use super::super::GadgetState;
-use super::super::requests::{Kind, Outcome, RequestOwner, RequestTable, Stop, Work};
-use super::command::{NO_RULES, TARGET as COMMAND_TARGET, emit_command_audit};
-use super::website_metadata::{NOT_DECLARED, TARGET as METADATA_TARGET};
-
-const HTTP_TARGET: &str = "gadget.cap.http";
-
-/// What the gadget and the record say when the manifest declares no
-/// origins.
-const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
+use super::super::requests::{Kind, Outcome, RequestOwner, RequestTable, StartRefusal, Stop, Work};
 
 /// The shortest sleep: a timer below it would only add load.
 const SHORTEST_SLEEP_MS: u32 = 50;
 
+/// How the table's refusal to take another request reaches the gadget.
+pub(super) fn busy(refusal: StartRefusal) -> StartError {
+    StartError::Busy(refusal.to_string())
+}
+
 impl GadgetState {
     /// The table and the owner of the request, when the running call may
     /// start one.
-    fn table_for_start(&self) -> Result<(Arc<RequestTable>, RequestOwner), String> {
-        const REFUSED: &str = "a request can only start from a call made for the gadget";
+    pub(super) fn table_for_start(&self) -> Result<(Arc<RequestTable>, RequestOwner), StartError> {
         let (true, Some(owner)) = (self.request_access.start, self.current_owner) else {
-            return Err(REFUSED.to_owned());
+            return Err(StartError::NotInCall);
         };
-        let table = self
-            .requests
-            .clone()
-            .ok_or_else(|| "requests are not available for this gadget".to_owned())?;
+        let table = self.requests.clone().ok_or_else(|| {
+            StartError::Other("requests are not available for this gadget".to_owned())
+        })?;
         Ok((table, owner))
     }
 
-    fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
+    pub(super) fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
         self.request_access
             .take
             .then_some(self.requests.as_ref())
@@ -64,107 +49,9 @@ impl GadgetState {
 }
 
 impl Host for GadgetState {
-    fn start_http(&mut self, request: HttpRequest) -> Result<RequestId, String> {
+    fn start_sleep(&mut self, duration_ms: u32) -> Result<RequestId, StartError> {
         let (table, owner) = self.table_for_start()?;
-        let Some(http) = self.caps.http.clone() else {
-            self.log_cap_error(HTTP_TARGET, "start", &NO_ORIGINS);
-            return Err(NO_ORIGINS.to_owned());
-        };
-        let native: NativeHttpRequest = request.into();
-        let started = http.start(native);
-        let future = match self.logged(HTTP_TARGET, "start", started) {
-            Ok(future) => future,
-            Err(error) => return Err(error.guest_message()),
-        };
-        let work = Work {
-            kind: Kind::Http,
-            future: Box::pin(async move {
-                Outcome::Http(future.await.map(Into::into).map_err(HttpError::from))
-            }),
-            stop: Stop::Drop,
-        };
-        table.start(work, self.call_stamp, owner)
-    }
-
-    fn start_command(
-        &mut self,
-        binary: String,
-        options: CommandOptions,
-    ) -> Result<RequestId, String> {
-        let (table, owner) = self.table_for_start()?;
-        let Some(command) = self.caps.command.clone() else {
-            self.log_cap_error(COMMAND_TARGET, "start", &NO_RULES);
-            return Err(NO_RULES.to_owned());
-        };
-        let argv = options.args.clone();
-        let native: NativeCommandOptions = options.into();
-        let console = self.console.with_op(self.current_op);
-        let began = std::time::Instant::now();
-        // A refusal gets the audit record of a command that ran, so the log
-        // file shows it with the arguments hidden.
-        let (future, kill) = match command.start(&binary, native) {
-            Ok(started) => started,
-            Err(error) => {
-                let chain = error.log_text();
-                let message = error.guest_message();
-                let wit: Result<CommandResult, CommandError> = Err(error.into());
-                emit_command_audit(&console, &binary, &argv, &wit, Some(chain), false, began);
-                return Err(message);
-            }
-        };
-        let work = Work {
-            kind: Kind::Command,
-            future: Box::pin(async move {
-                let outcome = future.await;
-                let chain = outcome.as_ref().err().map(CommandCapError::log_text);
-                let output_incomplete = outcome.as_ref().is_ok_and(|done| done.output_incomplete);
-                let wit: Result<CommandResult, CommandError> =
-                    outcome.map(Into::into).map_err(Into::into);
-                emit_command_audit(
-                    &console,
-                    &binary,
-                    &argv,
-                    &wit,
-                    chain,
-                    output_incomplete,
-                    began,
-                );
-                Outcome::Command(wit)
-            }),
-            stop: Stop::Kill(kill),
-        };
-        table.start(work, self.call_stamp, owner)
-    }
-
-    fn start_metadata(&mut self, domain: String) -> Result<RequestId, String> {
-        let (table, owner) = self.table_for_start()?;
-        let Some(cap) = self.caps.website_metadata.clone() else {
-            self.log_cap_error(METADATA_TARGET, "start", &NOT_DECLARED);
-            return Err(NOT_DECLARED.to_owned());
-        };
-        let started = cap.fetch_async(&domain);
-        let future = match self.logged(METADATA_TARGET, "start", started) {
-            Ok(future) => future,
-            Err(error) => return Err(error.to_string()),
-        };
-        let work = Work {
-            kind: Kind::Metadata,
-            future: Box::pin(async move {
-                Outcome::Metadata(
-                    future
-                        .await
-                        .map(Into::into)
-                        .map_err(WebsiteMetadataError::from),
-                )
-            }),
-            stop: Stop::RunsOn,
-        };
-        table.start(work, self.call_stamp, owner)
-    }
-
-    fn start_sleep(&mut self, milliseconds: u32) -> Result<RequestId, String> {
-        let (table, owner) = self.table_for_start()?;
-        let wait = Duration::from_millis(u64::from(milliseconds.max(SHORTEST_SLEEP_MS)));
+        let wait = Duration::from_millis(u64::from(duration_ms.max(SHORTEST_SLEEP_MS)));
         let work = Work {
             kind: Kind::Sleep,
             future: Box::pin(async move {
@@ -173,7 +60,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp, owner)
+        table.start(work, self.call_stamp, owner).map_err(busy)
     }
 
     fn cancel(&mut self, request: RequestId) {
@@ -184,30 +71,6 @@ impl Host for GadgetState {
             table.cancel(request);
         }
     }
-
-    fn take_http(&mut self, request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
-        match self.table_for_take()?.take(request, Kind::Http)? {
-            Outcome::Http(result) => Some(result),
-            _ => None,
-        }
-    }
-
-    fn take_command(&mut self, request: RequestId) -> Option<Result<CommandResult, CommandError>> {
-        match self.table_for_take()?.take(request, Kind::Command)? {
-            Outcome::Command(result) => Some(result),
-            _ => None,
-        }
-    }
-
-    fn take_metadata(
-        &mut self,
-        request: RequestId,
-    ) -> Option<Result<LookupResult, WebsiteMetadataError>> {
-        match self.table_for_take()?.take(request, Kind::Metadata)? {
-            Outcome::Metadata(result) => Some(result),
-            _ => None,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -215,11 +78,16 @@ mod tests {
     use std::sync::atomic::AtomicU64;
     use std::sync::{Arc, Mutex};
 
+    use super::super::command::TARGET as COMMAND_TARGET;
+    use super::super::http::TARGET as HTTP_TARGET;
     use super::*;
     use crate::caps::{CommandCap, HttpCap};
     use crate::console::{Collector, FileRecord, Level};
     use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
-    use crate::wasm::bindings::torchsnap::host::http_types::HttpMethod as WitMethod;
+    use crate::wasm::bindings::torchsnap::host::command::{CommandOptions, Host as CommandHost};
+    use crate::wasm::bindings::torchsnap::host::http::{
+        Host as HttpHost, HttpMethod as WitMethod, HttpRequest,
+    };
     use crate::wasm::runtime::clock::FakeClock;
     use crate::wasm::runtime::requests::RequestAccess;
 
@@ -277,21 +145,24 @@ mod tests {
         let collector = Collector::new(false);
         let (mut state, seen) = state_with_file_mirror(&collector);
 
-        let error = state
-            .start_command(
-                "/bin/ls".into(),
-                CommandOptions {
-                    args: vec!["--secret-argument".into()],
-                    cwd: None,
-                    env: vec![],
-                    stdin: None,
-                    timeout_ms: None,
-                    max_output_bytes: None,
-                },
-            )
-            .expect_err("no rule accepts /bin/ls");
+        let error = CommandHost::start(
+            &mut state,
+            "/bin/ls".into(),
+            CommandOptions {
+                args: vec!["--secret-argument".into()],
+                cwd: None,
+                env: vec![],
+                stdin: None,
+                timeout_ms: None,
+                max_output_bytes: None,
+            },
+        )
+        .expect_err("no rule accepts /bin/ls");
 
-        assert!(error.contains("/bin/ls"), "{error}");
+        assert!(
+            matches!(&error, StartError::PermissionDenied(text) if text.contains("/bin/ls")),
+            "{error:?}"
+        );
         let records = seen.lock().expect("never poisoned").clone();
         assert_eq!(records.len(), 1, "{records:?}");
         assert_eq!(records[0].level, Level::Warn);
@@ -309,19 +180,24 @@ mod tests {
         let collector = Collector::new(false);
         let (mut state, seen) = state_with_file_mirror(&collector);
 
-        let error = state
-            .start_http(HttpRequest {
+        let error = HttpHost::start(
+            &mut state,
+            HttpRequest {
                 url: "https://other.test/page".into(),
                 method: WitMethod::Get,
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
-                max_body_size: None,
+                max_body_bytes: None,
                 insecure_tls: false,
-            })
-            .expect_err("the origin is not granted");
+            },
+        )
+        .expect_err("the origin is not granted");
 
-        assert!(error.contains("other.test"), "{error}");
+        assert!(
+            matches!(&error, StartError::PermissionDenied(text) if text.contains("other.test")),
+            "{error:?}"
+        );
         let records = seen.lock().expect("never poisoned").clone();
         assert_eq!(records.len(), 1, "{records:?}");
         assert_eq!(records[0].level, Level::Warn);
@@ -372,27 +248,258 @@ mod tests {
             caps.http = Some(Arc::new(HttpCap::new(vec![server.base_url()])));
         });
 
-        let id = state
-            .start_http(HttpRequest {
+        let id = HttpHost::start(
+            &mut state,
+            HttpRequest {
                 url: server.url("/submit"),
                 method: WitMethod::Post,
                 headers: vec![("x-torchsnap-test".into(), "yes".into())],
                 body: Some(b"payload".to_vec()),
                 timeout_ms: None,
-                max_body_size: None,
+                max_body_bytes: None,
                 insecure_tls: false,
-            })
-            .expect("the origin is granted");
+            },
+        )
+        .expect("the origin is granted");
         completions
             .recv_timeout(Duration::from_secs(10))
             .expect("the request completes");
 
         mock.assert();
-        let response = state
-            .take_http(id)
+        let response = HttpHost::take(&mut state, id)
             .expect("the outcome is ready")
             .expect("the server answers");
         assert_eq!(response.status, 202);
+    }
+
+    // ----- a start refusal arrives typed -----
+
+    fn http_get(url: &str, method: WitMethod) -> HttpRequest {
+        HttpRequest {
+            url: url.into(),
+            method,
+            headers: vec![],
+            body: None,
+            timeout_ms: None,
+            max_body_bytes: None,
+            insecure_tls: false,
+        }
+    }
+
+    fn echo_options(args: &[&str]) -> CommandOptions {
+        CommandOptions {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: None,
+            env: vec![],
+            stdin: None,
+            timeout_ms: None,
+            max_output_bytes: None,
+        }
+    }
+
+    #[test]
+    fn a_start_refusal_arrives_typed_for_an_origin_off_the_list() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        let error = HttpHost::start(&mut state, http_get("https://other.test/", WitMethod::Get))
+            .expect_err("not granted");
+        assert!(
+            matches!(error, StartError::PermissionDenied(_)),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_start_refusal_arrives_typed_for_a_url_that_does_not_parse() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        let error =
+            HttpHost::start(&mut state, http_get("::", WitMethod::Get)).expect_err("no URL");
+        assert!(matches!(error, StartError::InvalidArgument(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_start_refusal_arrives_typed_for_a_method_that_does_not_parse() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        let error = HttpHost::start(
+            &mut state,
+            http_get(
+                "https://granted.test/",
+                WitMethod::Other("NOT A METHOD".into()),
+            ),
+        )
+        .expect_err("no method");
+        assert!(matches!(error, StartError::InvalidArgument(_)), "{error:?}");
+    }
+
+    #[test]
+    fn a_start_refusal_arrives_typed_for_stdin_over_the_rules_bound() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+                vec![CompiledCommandRule {
+                    binary: "/bin/cat".into(),
+                    argv: vec![],
+                    cwd: None,
+                    env: vec![],
+                    bounds: crate::wasm::argv_matcher::RuleBounds {
+                        max_stdin_bytes: Some(4),
+                        ..Default::default()
+                    },
+                }],
+                std::env::temp_dir(),
+            )));
+        });
+        let mut options = echo_options(&[]);
+        options.stdin = Some(vec![0; 5]);
+        let error =
+            CommandHost::start(&mut state, "/bin/cat".into(), options).expect_err("too much");
+        assert!(
+            matches!(error, StartError::PermissionDenied(_)),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_refusal_arrives_typed_when_the_owner_has_the_most_sleeps() {
+        let (mut state, _table) = state_for(Some(RequestOwner::Gadget));
+        for _ in 0..16 {
+            state.start_sleep(60_000).expect("within the cap");
+        }
+        let error = state.start_sleep(60_000).expect_err("the seventeenth");
+        assert!(
+            matches!(&error, StartError::Busy(text) if text.contains("too many sleeps")),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_refusal_arrives_typed_when_the_gadget_is_turning_off() {
+        let (mut state, table) = state_for(Some(RequestOwner::Gadget));
+        table.cancel_all();
+        let error = state.start_sleep(100).expect_err("turning off");
+        assert!(
+            matches!(&error, StartError::Busy(text) if text == "the gadget is being turned off"),
+            "{error:?}"
+        );
+    }
+
+    // ----- taking what a start began -----
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_outcome_is_taken_once_by_its_own_interface() {
+        let (sender, completions) = std::sync::mpsc::channel();
+        let sender = Mutex::new(sender);
+        let table = Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            FakeClock::new(),
+            move |completion| {
+                sender
+                    .lock()
+                    .expect("never poisoned")
+                    .send(completion)
+                    .expect("listens");
+            },
+        ));
+        let mut state = GadgetState {
+            request_access: RequestAccess {
+                start: true,
+                take: true,
+                cancel: true,
+            },
+            current_owner: Some(RequestOwner::Gadget),
+            requests: Some(table),
+            ..GadgetState::default_for_test()
+        };
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+                vec![CompiledCommandRule {
+                    binary: "/bin/echo".into(),
+                    argv: vec![CompiledArgvConstraint::AnyString],
+                    cwd: None,
+                    env: vec![],
+                    bounds: Default::default(),
+                }],
+                std::env::temp_dir(),
+            )));
+        });
+
+        let id = CommandHost::start(&mut state, "/bin/echo".into(), echo_options(&["hi"]))
+            .expect("the rule accepts it");
+        completions
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the command completes");
+
+        assert!(
+            HttpHost::take(&mut state, id).is_none(),
+            "an http take does not read a command's outcome"
+        );
+        let result = CommandHost::take(&mut state, id)
+            .expect("the outcome is ready")
+            .expect("the command ran");
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout, b"hi\n");
+        assert!(CommandHost::take(&mut state, id).is_none(), "taken once");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fetch_outcome_is_taken_by_take_fetch_and_by_no_other_take() {
+        use crate::wasm::bindings::torchsnap::host::website_metadata::{
+            Host as MetadataHost, LookupResult as WitLookup,
+        };
+
+        let (sender, completions) = std::sync::mpsc::channel();
+        let sender = Mutex::new(sender);
+        let table = Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            FakeClock::new(),
+            move |completion| {
+                sender
+                    .lock()
+                    .expect("never poisoned")
+                    .send(completion)
+                    .expect("listens");
+            },
+        ));
+        let mut state = GadgetState {
+            request_access: RequestAccess {
+                start: true,
+                take: true,
+                cancel: true,
+            },
+            current_owner: Some(RequestOwner::Gadget),
+            requests: Some(Arc::clone(&table)),
+            ..GadgetState::default_for_test()
+        };
+        let id = table
+            .start(
+                Work {
+                    kind: Kind::Metadata,
+                    future: Box::pin(async { Outcome::Metadata(Ok(WitLookup::Unreachable)) }),
+                    stop: Stop::RunsOn,
+                },
+                None,
+                RequestOwner::Gadget,
+            )
+            .expect("the table takes it");
+        completions
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the fetch completes");
+
+        assert!(HttpHost::take(&mut state, id).is_none());
+        assert!(
+            matches!(
+                MetadataHost::take_fetch(&mut state, id),
+                Some(Ok(WitLookup::Unreachable))
+            ),
+            "the fetch outcome"
+        );
+        assert!(
+            MetadataHost::take_fetch(&mut state, id).is_none(),
+            "taken once"
+        );
     }
 
     // ----- whose request a start is -----
@@ -444,7 +551,7 @@ mod tests {
 
         let refused = state.start_sleep(100).expect_err("no owner, no start");
 
-        assert!(refused.contains("a call made for the gadget"), "{refused}");
+        assert!(matches!(refused, StartError::NotInCall), "{refused:?}");
         assert_eq!(table.open_requests(), 0);
     }
 
@@ -456,7 +563,10 @@ mod tests {
 
         let refused = state.start_sleep(100).expect_err("the view is closed");
 
-        assert_eq!(refused, "the view is closed");
+        assert!(
+            matches!(&refused, StartError::Busy(text) if text == "the view is closed"),
+            "{refused:?}"
+        );
         assert_eq!(table.open_requests(), 0);
     }
 
@@ -502,8 +612,8 @@ mod tests {
         let made_up = foreign + 1;
         state.cancel(foreign);
         state.cancel(made_up);
-        assert!(state.take_http(foreign).is_none());
-        assert!(state.take_http(made_up).is_none());
+        assert!(HttpHost::take(&mut state, foreign).is_none());
+        assert!(HttpHost::take(&mut state, made_up).is_none());
 
         assert_eq!(other.open_requests(), 1, "the other table's request stays");
         assert_eq!(table.open_requests(), 1, "so does the caller's own");

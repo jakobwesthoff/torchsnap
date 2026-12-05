@@ -22,7 +22,7 @@
 use std::time::Duration;
 
 use torchsnap_gadget_sdk::command::{self, CommandError, CommandResult};
-use torchsnap_gadget_sdk::{Icon, RequestError};
+use torchsnap_gadget_sdk::{Icon, RequestError, StartError};
 
 use super::{
     AMPHETAMINE_BUNDLE_ID, BackendFuture, KeepAwakeBackend, SessionKind, SessionRequest,
@@ -229,15 +229,18 @@ async fn run_osascript(script: &str, timeout: Duration) -> Result<CommandResult,
 /// which is a manifest problem.
 fn describe_request_error(error: RequestError<CommandError>) -> String {
     match error {
-        RequestError::Rejected(reason) => format!("osascript is not permitted: {reason}"),
+        RequestError::Rejected(StartError::PermissionDenied(reason)) => {
+            format!("osascript is not permitted: {reason}")
+        }
+        RequestError::Rejected(other) => format!("could not start osascript: {other}"),
         RequestError::Failed(error) => describe_command_error(error),
+        _ => "osascript gave no answer".to_string(),
     }
 }
 
 /// Map a host command error to a user-facing message.
 fn describe_command_error(error: CommandError) -> String {
     match error {
-        CommandError::PermissionDenied(detail) => format!("osascript is not permitted: {detail}"),
         CommandError::SpawnFailed(detail) => format!("could not launch osascript: {detail}"),
         CommandError::Timeout => "Amphetamine did not respond in time".to_string(),
         CommandError::OutputTooLarge(_) => {
@@ -525,8 +528,18 @@ mod tests {
 
     #[test]
     fn a_request_the_host_refused_is_reported_as_not_permitted() {
-        let msg = describe_request_error(RequestError::Rejected("no rule matches".into()));
+        let msg = describe_request_error(RequestError::Rejected(StartError::PermissionDenied(
+            "no rule matches".into(),
+        )));
         assert_eq!(msg, "osascript is not permitted: no rule matches");
+    }
+
+    #[test]
+    fn a_request_the_host_could_not_start_for_another_reason_says_so() {
+        let msg = describe_request_error(RequestError::Rejected(StartError::Busy(
+            "too many requests".into(),
+        )));
+        assert!(msg.starts_with("could not start osascript: "), "{msg}");
     }
 
     #[test]
@@ -538,7 +551,6 @@ mod tests {
     #[test]
     fn command_error_messages_are_nonempty() {
         assert!(!describe_command_error(CommandError::Timeout).is_empty());
-        assert!(!describe_command_error(CommandError::PermissionDenied("x".into())).is_empty());
         assert!(!describe_command_error(CommandError::SpawnFailed("x".into())).is_empty());
         assert!(
             !describe_command_error(CommandError::OutputTooLarge((Vec::new(), Vec::new())))

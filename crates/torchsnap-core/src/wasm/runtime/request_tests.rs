@@ -42,13 +42,21 @@ struct Rig {
 }
 
 /// The fixture enabled under capabilities `edit` changed from the test
-/// defaults (an http cap that permits no origin, no command, no lookup).
+/// defaults (an http cap that permits no origin, a command cap without a
+/// rule, no lookup). A start that needs a grant the gate would have refused
+/// at load, such as a lookup without the grant, is not reached here.
 fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
     let component = runtime
         .compile(ASYNC_GADGET_WASM)
         .expect("compile the async fixture");
     let mut state = GadgetState::default_for_test();
+    edit_caps(&mut state, |caps| {
+        caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+            Vec::new(),
+            std::env::temp_dir(),
+        )));
+    });
     edit_caps(&mut state, edit);
     let instance = runtime
         .instantiate(
@@ -347,34 +355,6 @@ fn a_request_redirected_off_the_grant_fails_with_permission_denied() {
     assert!(log[0].contains("PermissionDenied"), "{log:?}");
     assert!(log[0].contains(&other.base_url()), "{log:?}");
     assert_eq!(target.calls(), 0, "the refused hop reached its server");
-}
-
-#[test]
-fn a_command_start_without_rules_is_rejected() {
-    let rig = rig();
-
-    rig.act("command:/bin/echo");
-
-    let log = rig.log();
-    assert!(
-        log.iter()
-            .any(|line| line.contains("[[permissions.command]]")),
-        "{log:?}"
-    );
-}
-
-#[test]
-fn a_metadata_start_without_the_permission_is_rejected() {
-    let rig = rig();
-
-    rig.act("metadata:example.test");
-
-    let log = rig.log();
-    assert!(
-        log.iter()
-            .any(|line| line.contains("permissions.website-metadata")),
-        "{log:?}"
-    );
 }
 
 #[test]

@@ -27,9 +27,9 @@ use std::task::{Context, Poll, Wake, Waker};
 
 use torchsnap_gadget_ui::{TaskSpec, TaskWork};
 
-use crate::imports::requests;
-use crate::torchsnap::host::command_types::{CommandError, CommandResult};
-use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
+use crate::imports::{command, http, requests, website_metadata};
+use crate::torchsnap::host::command::{CommandError, CommandResult};
+use crate::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 type TaskId = u32;
@@ -482,19 +482,19 @@ impl<T> Drop for Request<T> {
 
 impl Outcome for Result<HttpResponse, HttpError> {
     fn take(request: RequestId) -> Option<Self> {
-        requests::take_http(request)
+        http::take(request)
     }
 }
 
 impl Outcome for Result<CommandResult, CommandError> {
     fn take(request: RequestId) -> Option<Self> {
-        requests::take_command(request)
+        command::take(request)
     }
 }
 
 impl Outcome for Result<LookupResult, WebsiteMetadataError> {
     fn take(request: RequestId) -> Option<Self> {
-        requests::take_metadata(request)
+        website_metadata::take_fetch(request)
     }
 }
 
@@ -507,14 +507,69 @@ impl Outcome for Slept {
     }
 }
 
+/// Why the host did not start a request.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartError {
+    /// The manifest does not grant what the request needs: an origin off
+    /// the allowed list, a command no rule accepts, an argument, a working
+    /// directory, a variable or an input the rule does not allow. The text
+    /// says what.
+    PermissionDenied(String),
+    /// The input is malformed whatever the manifest says: a URL or method
+    /// that does not parse, a domain that is not a bare host.
+    InvalidArgument(String),
+    /// The host cannot take another request now: too many are running or
+    /// waiting, the gadget is being turned off, or the view that owns the
+    /// request is closed.
+    Busy(String),
+    /// The call that tried to start the request is not one a request may
+    /// start from.
+    NotInCall,
+    /// Any other reason, such as a process that could not be spawned.
+    Other(String),
+}
+
+impl From<crate::torchsnap::host::requests::StartError> for StartError {
+    fn from(error: crate::torchsnap::host::requests::StartError) -> Self {
+        use crate::torchsnap::host::requests::StartError as Wit;
+        match error {
+            Wit::PermissionDenied(why) => Self::PermissionDenied(why),
+            Wit::InvalidArgument(why) => Self::InvalidArgument(why),
+            Wit::Busy(why) => Self::Busy(why),
+            Wit::NotInCall => Self::NotInCall,
+            Wit::Other(why) => Self::Other(why),
+        }
+    }
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PermissionDenied(why) => write!(f, "not permitted: {why}"),
+            Self::InvalidArgument(why) => write!(f, "invalid: {why}"),
+            Self::Busy(why) => write!(f, "the host is busy: {why}"),
+            Self::NotInCall => {
+                f.write_str("a request can only start from a call made for the gadget")
+            }
+            Self::Other(why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for StartError {}
+
 /// Why an awaited request did not produce the capability's answer.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestError<E> {
-    /// The host did not start it: a grant is missing, a cap is reached, or
-    /// the call was not made for the gadget. The text says why.
-    Rejected(String),
+    /// The host did not start the request. The error says why.
+    Rejected(StartError),
     /// The capability ran and answered with its own error.
     Failed(E),
+    /// The request started and its completion arrived, but the host held
+    /// no outcome for it.
+    Lost,
 }
 
 impl<E: std::fmt::Display> std::fmt::Display for RequestError<E> {
@@ -522,27 +577,37 @@ impl<E: std::fmt::Display> std::fmt::Display for RequestError<E> {
         match self {
             RequestError::Rejected(why) => write!(f, "request not started: {why}"),
             RequestError::Failed(error) => error.fmt(f),
+            RequestError::Lost => f.write_str("the host kept no outcome for this request"),
         }
     }
 }
 
 impl<E: std::fmt::Debug + std::fmt::Display> std::error::Error for RequestError<E> {}
 
+/// A request that did not come back with an outcome of its own.
+pub(crate) enum Unfinished {
+    Rejected(StartError),
+    Lost,
+}
+
 /// The wait on a started request, or why none started.
-pub(crate) async fn awaited<T: Outcome>(started: Result<RequestId, String>) -> Result<T, String> {
-    let id = started?;
-    Request::<T>::started(id)
-        .await
-        .ok_or_else(|| "the host kept no outcome for this request".to_owned())
+pub(crate) async fn awaited<T: Outcome>(
+    started: Result<RequestId, crate::torchsnap::host::requests::StartError>,
+) -> Result<T, Unfinished> {
+    let id = started.map_err(|error| Unfinished::Rejected(error.into()))?;
+    Request::<T>::started(id).await.ok_or(Unfinished::Lost)
 }
 
 /// The outcome of an awaited request as the author sees it: the
-/// capability's own error, or the reason the host did not start it.
-pub(crate) fn settled<T, E>(outcome: Result<Result<T, E>, String>) -> Result<T, RequestError<E>> {
+/// capability's own error, or the reason there is no outcome.
+pub(crate) fn settled<T, E>(
+    outcome: Result<Result<T, E>, Unfinished>,
+) -> Result<T, RequestError<E>> {
     match outcome {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(RequestError::Failed(error)),
-        Err(why) => Err(RequestError::Rejected(why)),
+        Err(Unfinished::Rejected(why)) => Err(RequestError::Rejected(why)),
+        Err(Unfinished::Lost) => Err(RequestError::Lost),
     }
 }
 
@@ -552,7 +617,7 @@ mod tests {
     use std::rc::Rc;
 
     use crate::testing::{self, Fakes};
-    use crate::torchsnap::host::http_types::{HttpMethod, HttpRequest};
+    use crate::torchsnap::host::http::{HttpMethod, HttpRequest};
 
     use super::*;
 
@@ -563,13 +628,13 @@ mod tests {
             headers: Vec::new(),
             body: None,
             timeout_ms: None,
-            max_body_size: None,
+            max_body_bytes: None,
             insecure_tls: false,
         }
     }
 
     fn start() -> RequestId {
-        requests::start_http(&get()).expect("the fake starts it")
+        http::start(&get()).expect("the fake starts it")
     }
 
     #[test]
@@ -829,13 +894,88 @@ mod tests {
     }
 
     #[test]
-    fn a_rejected_start_is_the_text_the_host_gave() {
-        let settled: Result<u8, RequestError<String>> = settled(Err("no grant".to_owned()));
+    fn a_rejected_start_keeps_the_error_the_host_gave() {
+        let cases = [
+            (
+                StartError::PermissionDenied("no grant".to_owned()),
+                "request not started: not permitted: no grant",
+            ),
+            (
+                StartError::InvalidArgument("bad url".to_owned()),
+                "request not started: invalid: bad url",
+            ),
+            (
+                StartError::Busy("too many".to_owned()),
+                "request not started: the host is busy: too many",
+            ),
+            (
+                StartError::NotInCall,
+                "request not started: a request can only start from a call made for the gadget",
+            ),
+            (
+                StartError::Other("spawn failed".to_owned()),
+                "request not started: spawn failed",
+            ),
+        ];
+        for (error, text) in cases {
+            let settled: Result<u8, RequestError<String>> =
+                settled(Err(Unfinished::Rejected(error.clone())));
 
-        assert_eq!(settled, Err(RequestError::Rejected("no grant".to_owned())));
+            assert_eq!(settled, Err(RequestError::Rejected(error)));
+            assert_eq!(settled.expect_err("rejected").to_string(), text);
+        }
+    }
+
+    #[test]
+    fn an_outcome_the_host_kept_none_of_is_lost() {
+        let lost: Result<u8, RequestError<String>> = settled(Err(Unfinished::Lost));
+
+        assert_eq!(lost, Err(RequestError::Lost));
         assert_eq!(
-            settled.expect_err("rejected").to_string(),
-            "request not started: no grant"
+            lost.expect_err("lost").to_string(),
+            "the host kept no outcome for this request"
+        );
+    }
+
+    #[test]
+    fn a_started_request_the_host_holds_no_outcome_for_is_lost() {
+        testing::fakes();
+        let id = start();
+        let mut future = Box::pin(awaited::<Result<HttpResponse, HttpError>>(Ok(id)));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(
+            future.as_mut().poll(&mut cx).is_pending(),
+            "waits for the host"
+        );
+        deliver(id);
+
+        let polled = future.as_mut().poll(&mut cx);
+
+        assert!(
+            matches!(polled, Poll::Ready(Err(Unfinished::Lost))),
+            "the completion arrived and the host held nothing"
+        );
+    }
+
+    #[test]
+    fn a_wire_start_error_becomes_the_sdk_error_of_the_same_case() {
+        use crate::torchsnap::host::requests::StartError as Wit;
+        assert_eq!(
+            StartError::from(Wit::PermissionDenied("a".into())),
+            StartError::PermissionDenied("a".into())
+        );
+        assert_eq!(
+            StartError::from(Wit::InvalidArgument("b".into())),
+            StartError::InvalidArgument("b".into())
+        );
+        assert_eq!(
+            StartError::from(Wit::Busy("c".into())),
+            StartError::Busy("c".into())
+        );
+        assert_eq!(StartError::from(Wit::NotInCall), StartError::NotInCall);
+        assert_eq!(
+            StartError::from(Wit::Other("d".into())),
+            StartError::Other("d".into())
         );
     }
 
@@ -851,14 +991,19 @@ mod tests {
     fn a_refused_start_never_reaches_the_executor() {
         testing::fakes();
         let mut future = Box::pin(async {
-            awaited::<Slept>(Err("too many".to_owned()))
-                .await
-                .map(|_| ())
+            awaited::<Slept>(Err(crate::torchsnap::host::requests::StartError::Busy(
+                "too many".to_owned(),
+            )))
+            .await
+            .map(|_| ())
         });
         let mut cx = Context::from_waker(Waker::noop());
 
         let polled = future.as_mut().poll(&mut cx);
 
-        assert!(matches!(polled, Poll::Ready(Err(ref why)) if why == "too many"));
+        assert!(matches!(
+            polled,
+            Poll::Ready(Err(Unfinished::Rejected(StartError::Busy(ref why)))) if why == "too many"
+        ));
     }
 }

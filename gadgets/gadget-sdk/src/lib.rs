@@ -109,7 +109,7 @@ pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 // a search or an action come from the model crate, which the host
 // shares.
 // =========================================================
-pub use executor::RequestError;
+pub use executor::{RequestError, StartError};
 pub use exports::torchsnap::gadget::query as wit_query;
 pub use gadget::{CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsRequest};
 pub use settings_page::StatsReply;
@@ -130,9 +130,10 @@ pub use views::{GadgetViews, ThenReply, ViewExt, notify, to_gadget};
 // call sites and keep the SDK as the single point of contact
 // between gadget code and the WIT boundary.
 //
-// `settings_host` is renamed to avoid shadowing the SDK's
-// higher-level `settings` helper module. The same applies to
-// `logging_host`.
+// Only the services without an SDK module of their own are public under
+// the name of their WIT interface; `logging`, `settings`, `http`,
+// `command`, `website_metadata` and `sql_storage` are SDK modules that
+// wrap theirs.
 // =========================================================
 // Host services come from the generated imports on a gadget's own
 // build and from the native fakes while the `testing` feature is on,
@@ -153,11 +154,7 @@ use crate::torchsnap::gadget::catalog as catalog_import;
 #[cfg(not(feature = "testing"))]
 use crate::torchsnap::gadget::ui_host as ui_host_import;
 
-pub use imports::logging as logging_host;
-pub use imports::settings as settings_host;
-pub use imports::website_metadata as website_metadata_host;
 pub use imports::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
-pub use torchsnap::host::{command_types, http_types};
 
 pub mod prelude {
     //! Common glob import for gadget authors.
@@ -173,16 +170,13 @@ pub mod prelude {
     //! ...) and the logging macros.
     pub use super::{
         Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, QueryResponse, RequestError,
-        Scored, Slot, Sub, View, ViewRequest, ui,
+        Scored, Slot, StartError, Sub, View, ViewRequest, ui,
     };
     pub use super::{
         CatalogOutcome, Gadget, GadgetEvent, QueryRequest, StartContext, StatsReply, StatsRequest,
         ThenReply, ViewExt, notify, to_gadget,
     };
-    pub use super::{
-        assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
-        website_metadata_host,
-    };
+    pub use super::{assets, clipboard, filesystem, frecency, opener, path_resolver, platform};
     pub use super::{cache, command, http, logging, settings, sql_storage, time, website_metadata};
     pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single
@@ -393,4 +387,40 @@ macro_rules! wire_gadget {
             }
         }
     };
+}
+
+#[cfg(test)]
+mod prelude_tests {
+    /// The prelude names the SDK's own modules and no generated or raw one,
+    /// so a gadget's imports do not move with the WIT.
+    #[test]
+    fn the_prelude_names_no_raw_module() {
+        let source = include_str!("lib.rs");
+        let start = source
+            .find("pub mod prelude {")
+            .expect("the prelude exists");
+        let prelude = &source[start
+            ..source[start..]
+                .find("\n}\n")
+                .map_or(source.len(), |end| start + end)];
+        for raw in [
+            "website_metadata_host",
+            "logging_host",
+            "settings_host",
+            concat!("http", "_types"),
+            concat!("command", "_types"),
+        ] {
+            assert!(!prelude.contains(raw), "the prelude names `{raw}`");
+        }
+        // And the crate root no longer re-exports them.
+        let root = &source[..start];
+        for raw in [
+            "pub use imports::logging as logging_host",
+            "pub use imports::settings as settings_host",
+            "pub use imports::website_metadata as website_metadata_host",
+            concat!("command", "_types, http", "_types"),
+        ] {
+            assert!(!root.contains(raw), "the root still has `{raw}`");
+        }
+    }
 }

@@ -90,3 +90,98 @@ reason = "effects are one list per command, so the host drops one command and ke
 released = "0.10.0"
 finding = "R2 torchsnap:gadget/catalog/publish"
 reason = "publish answers what the host did with the catalog: taken, cut, refused and why (OA7)"
+
+[[break]]
+released = "0.10.0"
+finding = "R1 torchsnap:host/http-types"
+reason = "the records of an HTTP request moved into the `http` interface, which holds the start and the take of the request (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R1 torchsnap:host/command-types"
+reason = "the records of a command moved into the `command` interface, which holds the start and the take of the command (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R5 torchsnap:gadget/world/gadget/import/torchsnap:host:http-types"
+reason = "the world imports `http` in place of `http-types` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R5 torchsnap:gadget/world/gadget/import/torchsnap:host:command-types"
+reason = "the world imports `command` in place of `command-types` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/start-http"
+reason = "starting an HTTP request is `http.start`, and a gadget without the grant is refused at load (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/start-command"
+reason = "starting a command is `command.start`, and a gadget without a rule is refused at load (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/start-metadata"
+reason = "starting a fetch is `website-metadata.start-fetch` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/start-sleep"
+reason = "start-sleep names its unit (duration-ms) and fails with a typed start-error (P2, P18)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/take-http"
+reason = "the outcome of an HTTP request is taken with `http.take` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/take-command"
+reason = "the outcome of a command is taken with `command.take` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R2 torchsnap:host/requests/take-metadata"
+reason = "the outcome of a fetch is taken with `website-metadata.take-fetch` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/http-request"
+reason = "http-request is in `http` and names max-body-bytes (P2, P18)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/http-response"
+reason = "http-response is in `http` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/http-error"
+reason = "http-error is in `http` and has no invalid-url: a URL that does not parse is refused at the start (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/command-options"
+reason = "command-options is in `command` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/command-result"
+reason = "command-result is in `command` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/command-error"
+reason = "command-error is in `command` and has no permission-denied: a command no rule accepts is refused at the start (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/lookup-result"
+reason = "lookup-result is read through `website-metadata.take-fetch` (P2)"
+
+[[break]]
+released = "0.10.0"
+finding = "R3 torchsnap:host/requests/website-metadata-error"
+reason = "website-metadata-error is read through `website-metadata.take-fetch` (P2)"

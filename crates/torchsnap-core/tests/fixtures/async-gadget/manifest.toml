@@ -8,3 +8,10 @@ icon = "heroicons:clock"
 
 [permissions]
 website-metadata = true
+
+[permissions.http]
+origins = ["http://127.0.0.1:1"]
+
+[[permissions.command]]
+binary = "/bin/echo"
+argv = [{ kind = "rest", constraint = { kind = "any-string" } }]

@@ -61,8 +61,6 @@ use crate::wasm::runtime::GadgetState;
 
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
-impl torchsnap::host::http_types::Host for GadgetState {}
-impl torchsnap::host::command_types::Host for GadgetState {}
 
 // =========================================================
 // Type Conversions: WIT types → native types

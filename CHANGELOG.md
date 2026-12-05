@@ -562,6 +562,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tells the gadget through `Gadget::catalog_published`. In the Rust SDK
   `Cmd::into_effects` and `Cmd::into_parts` return the effect groups, and
   `Cmd::effects` returns the effects of all of them.
+- For gadget authors: requests start per capability. `http.start`,
+  `command.start` and `website-metadata.start-fetch` start an HTTP
+  request, a command and a fetch, and `http.take`, `command.take` and
+  `website-metadata.take-fetch` read the outcome. A gadget that imports
+  `http` or `command` without `[permissions.http]` origins or a
+  `[[permissions.command]]` rule is refused at load, and a start the host
+  refuses says why with a `start-error` (`permission-denied`,
+  `invalid-argument`, `busy`, `not-in-call`, `other`).
+  `requests.start-sleep` takes `duration-ms`, and `http-request` names
+  `max-body-bytes`. The records of `http-types` and `command-types` are
+  in `http` and `command`. In the Rust SDK `http::fetch` takes a
+  `http::Request` built with `Request::get` or `Request::post` and its
+  builder methods, `RequestError` is non-exhaustive and holds a
+  `StartError` when the host did not start the request (`Lost` when it
+  kept no outcome), and the prelude no longer re-exports the raw
+  `logging_host`, `settings_host`, `website_metadata_host`, `http_types`
+  and `command_types`.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept
@@ -1013,6 +1030,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   root; `gadget-events.describe` and `gadget-info`, since the prefixes come
   from `query.describe`; and the SDK's `command::run_async` with raw
   options, which the command builder replaces.
+- For gadget authors: `command-error.permission-denied` and
+  `http-error.invalid-url`; both were only given when a start was refused,
+  which `start-error` now reports.
 
 - For gadget authors: the gadget interfaces `types`, `setting-events`,
   `shortcuts`, `messaging` and `tasks` and the `execute` function of

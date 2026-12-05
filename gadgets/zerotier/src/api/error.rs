@@ -12,7 +12,7 @@
 
 use thiserror::Error;
 use torchsnap_gadget_sdk::RequestError;
-use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpError;
+use torchsnap_gadget_sdk::torchsnap::host::http::HttpError;
 
 #[derive(Debug, Error)]
 pub enum ApiError {
@@ -52,6 +52,8 @@ impl ApiError {
         match err {
             RequestError::Rejected(why) => Self::Transport(format!("request refused: {why}")),
             RequestError::Failed(error) => Self::from_http(error),
+            RequestError::Lost => Self::Transport("the host kept no answer".into()),
+            _ => Self::Transport("the request did not finish".into()),
         }
     }
 
@@ -68,7 +70,6 @@ impl ApiError {
             }
             HttpError::DnsFailed(msg) => Self::Transport(format!("dns: {msg}")),
             HttpError::TlsFailed(msg) => Self::Transport(format!("tls: {msg}")),
-            HttpError::InvalidUrl(msg) => Self::Transport(format!("invalid url: {msg}")),
             HttpError::PermissionDenied(msg) => {
                 Self::Transport(format!("origin not in manifest allowlist: {msg}"))
             }
@@ -79,11 +80,15 @@ impl ApiError {
 
 #[cfg(test)]
 mod tests {
+    use torchsnap_gadget_sdk::StartError;
+
     use super::*;
 
     #[test]
     fn a_refused_request_is_a_transport_problem_naming_the_reason() {
-        let error = ApiError::from_request(RequestError::Rejected("no origin rule".into()));
+        let error = ApiError::from_request(RequestError::Rejected(StartError::PermissionDenied(
+            "no origin rule".into(),
+        )));
         assert!(
             matches!(&error, ApiError::Transport(text) if text.contains("no origin rule")),
             "{error:?}"

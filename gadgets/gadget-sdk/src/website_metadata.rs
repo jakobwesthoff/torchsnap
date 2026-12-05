@@ -25,9 +25,8 @@
 //!   "give me the cached favicon, or this fallback icon."
 //!
 //! The error string is discarded after logging. Gadgets that need
-//! to surface it should call [`website_metadata_host::lookup`]
-//! directly — the raw module stays accessible through the SDK
-//! prelude under that name.
+//! to surface it should call [`lookup`], which awaits a fetch and returns
+//! the error.
 //!
 //! # Example
 //!
@@ -42,10 +41,10 @@
 
 use crate::Icon;
 use crate::executor::{RequestError, awaited, settled};
-use crate::imports::requests;
-use crate::website_metadata_host::{self, LookupResult, WebsiteMetadataError};
+use crate::imports::website_metadata as host;
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
-pub use crate::website_metadata_host::CacheEntry;
+pub use crate::torchsnap::host::website_metadata::CacheEntry;
 
 // =========================================================
 // Metadata — flattened lookup result
@@ -95,7 +94,7 @@ pub fn lookup_cached(domain: &str) -> Metadata {
 /// [`Metadata::Pending`]. A refused grant or a malformed domain is an
 /// error the caller sees, not a folded `Unreachable`.
 pub async fn lookup(domain: &str) -> Result<Metadata, RequestError<WebsiteMetadataError>> {
-    let started = requests::start_metadata(domain);
+    let started = host::start_fetch(domain);
     let result = settled(awaited::<Result<LookupResult, WebsiteMetadataError>>(started).await)?;
     Ok(metadata_of(result))
 }
@@ -144,7 +143,7 @@ fn metadata_of(result: LookupResult) -> Metadata {
 }
 
 fn dispatch(domain: &str) -> Metadata {
-    match website_metadata_host::lookup(domain) {
+    match host::lookup(domain) {
         Ok(result) => metadata_of(result),
         Err(WebsiteMetadataError::PermissionDenied(reason)) => {
             crate::error!(

@@ -12,14 +12,82 @@
 
 use crate::caps::{HttpCapError, HttpMethod, HttpRequest, HttpResponse};
 use crate::wasm::bindings;
+use crate::wasm::bindings::torchsnap::host::http::{Host, HttpError};
+use crate::wasm::bindings::torchsnap::host::requests::{RequestId, StartError};
+
+use super::super::GadgetState;
+use super::super::requests::{Kind, Outcome, Stop, Work};
+use super::requests::busy;
+
+pub(super) const TARGET: &str = "gadget.cap.http";
+
+/// What the record says when the manifest declares no origins: the gate
+/// refuses the import without them, so a start without the capability does
+/// not happen.
+const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
+
+/// How a refusal at `start` reaches the gadget.
+fn start_error(error: &HttpCapError) -> StartError {
+    let message = error.guest_message();
+    match error {
+        HttpCapError::PermissionDenied(_) | HttpCapError::PrivateAddress(_) => {
+            StartError::PermissionDenied(message)
+        }
+        HttpCapError::InvalidUrl(_) | HttpCapError::InvalidMethod { .. } => {
+            StartError::InvalidArgument(message)
+        }
+        _ => StartError::Other(message),
+    }
+}
+
+impl Host for GadgetState {
+    fn start(
+        &mut self,
+        request: bindings::torchsnap::host::http::HttpRequest,
+    ) -> Result<RequestId, StartError> {
+        let (table, owner) = self.table_for_start()?;
+        let Some(http) = self.caps.http.clone() else {
+            debug_assert!(
+                false,
+                "the gate refuses an import of `http` without origins"
+            );
+            self.log_cap_error(TARGET, "start", &NO_ORIGINS);
+            return Err(StartError::Other(NO_ORIGINS.to_owned()));
+        };
+        let native: HttpRequest = request.into();
+        let started = http.start(native);
+        let future = match self.logged(TARGET, "start", started) {
+            Ok(future) => future,
+            Err(error) => return Err(start_error(&error)),
+        };
+        let work = Work {
+            kind: Kind::Http,
+            future: Box::pin(async move {
+                Outcome::Http(future.await.map(Into::into).map_err(HttpError::from))
+            }),
+            stop: Stop::Drop,
+        };
+        table.start(work, self.call_stamp, owner).map_err(busy)
+    }
+
+    fn take(
+        &mut self,
+        request: RequestId,
+    ) -> Option<Result<bindings::torchsnap::host::http::HttpResponse, HttpError>> {
+        match self.table_for_take()?.take(request, Kind::Http)? {
+            Outcome::Http(result) => Some(result),
+            _ => None,
+        }
+    }
+}
 
 // =========================================================
 // From impls: WIT → Cap (inputs)
 // =========================================================
 
-impl From<bindings::torchsnap::host::http_types::HttpMethod> for HttpMethod {
-    fn from(m: bindings::torchsnap::host::http_types::HttpMethod) -> Self {
-        use bindings::torchsnap::host::http_types::HttpMethod as WitMethod;
+impl From<bindings::torchsnap::host::http::HttpMethod> for HttpMethod {
+    fn from(m: bindings::torchsnap::host::http::HttpMethod) -> Self {
+        use bindings::torchsnap::host::http::HttpMethod as WitMethod;
         match m {
             WitMethod::Get => HttpMethod::Get,
             WitMethod::Post => HttpMethod::Post,
@@ -32,15 +100,15 @@ impl From<bindings::torchsnap::host::http_types::HttpMethod> for HttpMethod {
     }
 }
 
-impl From<bindings::torchsnap::host::http_types::HttpRequest> for HttpRequest {
-    fn from(r: bindings::torchsnap::host::http_types::HttpRequest) -> Self {
+impl From<bindings::torchsnap::host::http::HttpRequest> for HttpRequest {
+    fn from(r: bindings::torchsnap::host::http::HttpRequest) -> Self {
         HttpRequest {
             url: r.url,
             method: r.method.into(),
             headers: r.headers,
             body: r.body,
             timeout_ms: r.timeout_ms,
-            max_body_size: r.max_body_size,
+            max_body_bytes: r.max_body_bytes,
             insecure_tls: r.insecure_tls,
         }
     }
@@ -50,7 +118,7 @@ impl From<bindings::torchsnap::host::http_types::HttpRequest> for HttpRequest {
 // From impls: Cap → WIT (outputs + errors)
 // =========================================================
 
-impl From<HttpResponse> for bindings::torchsnap::host::http_types::HttpResponse {
+impl From<HttpResponse> for bindings::torchsnap::host::http::HttpResponse {
     fn from(r: HttpResponse) -> Self {
         Self {
             status: r.status,
@@ -60,7 +128,7 @@ impl From<HttpResponse> for bindings::torchsnap::host::http_types::HttpResponse 
     }
 }
 
-impl From<HttpCapError> for bindings::torchsnap::host::http_types::HttpError {
+impl From<HttpCapError> for bindings::torchsnap::host::http::HttpError {
     fn from(e: HttpCapError) -> Self {
         let message = e.guest_message();
         match e {
@@ -71,8 +139,11 @@ impl From<HttpCapError> for bindings::torchsnap::host::http_types::HttpError {
             HttpCapError::Timeout => Self::Timeout,
             HttpCapError::DnsFailed(_) => Self::DnsFailed(message),
             HttpCapError::TlsFailed(_) => Self::TlsFailed(message),
-            HttpCapError::InvalidUrl(_) => Self::InvalidUrl(message),
-            HttpCapError::InvalidMethod { .. } | HttpCapError::Other(_) => Self::Other(message),
+            // A URL or a method that does not parse is refused at the start,
+            // so no finished request has one.
+            HttpCapError::InvalidUrl(_)
+            | HttpCapError::InvalidMethod { .. }
+            | HttpCapError::Other(_) => Self::Other(message),
         }
     }
 }

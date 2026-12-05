@@ -3566,7 +3566,7 @@ end if";
 
     // ─── What a gadget sees, and what the host keeps ─────────
 
-    use crate::wasm::bindings::torchsnap::host::command_types::CommandError as WitCommandError;
+    use crate::wasm::bindings::torchsnap::host::command::CommandError as WitCommandError;
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reason() {
@@ -3646,13 +3646,14 @@ end if";
             crate::error::find_source::<crate::wasm::path_safety::PathError>(&error).is_some(),
             "{error:?} has no PathError among its sources"
         );
-        match WitCommandError::from(error) {
-            WitCommandError::PermissionDenied(message) => assert!(
-                message.starts_with("working directory is not inside the rule's cwd: "),
-                "{message}"
-            ),
-            other => panic!("expected PermissionDenied, got {other:?}"),
-        }
+        // The start refusal the gadget reads is `start-error.permission-denied`
+        // with this text.
+        assert!(matches!(error, CommandCapError::PermissionDenied { .. }));
+        let message = error.guest_message();
+        assert!(
+            message.starts_with("working directory is not inside the rule's cwd: "),
+            "{message}"
+        );
     }
 
     /// What a gadget chose must not reach the log file through the text of

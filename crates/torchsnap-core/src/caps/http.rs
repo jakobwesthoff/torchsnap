@@ -59,7 +59,7 @@ pub struct HttpRequest {
     pub headers: Vec<(String, String)>,
     pub body: Option<Vec<u8>>,
     pub timeout_ms: Option<u32>,
-    pub max_body_size: Option<u64>,
+    pub max_body_bytes: Option<u64>,
     pub insecure_tls: bool,
 }
 
@@ -370,7 +370,7 @@ impl Grant {
 // =========================================================
 
 /// The most response body a gadget request may bring in. A guest's
-/// `max_body_size` can lower it, never raise it.
+/// `max_body_bytes` can lower it, never raise it.
 const RESPONSE_CAP: u64 = torchsnap_gadget_ui::limits::HTTP_BODY_BYTES;
 
 /// The body limit of a request: the guest's own, clamped to the cap.
@@ -593,7 +593,7 @@ impl HttpCap {
         if let Some(timeout) = timeout_of(request.timeout_ms) {
             builder = builder.timeout(timeout);
         }
-        builder = builder.max_size(effective_max_body(request.max_body_size));
+        builder = builder.max_size(effective_max_body(request.max_body_bytes));
         Ok(builder)
     }
 }
@@ -810,7 +810,7 @@ mod tests {
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
-                max_body_size: None,
+                max_body_bytes: None,
                 insecure_tls: true,
             })
             .expect_err("the client cannot be built");
@@ -852,7 +852,7 @@ mod tests {
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
-                max_body_size: None,
+                max_body_bytes: None,
                 insecure_tls: true,
             }),
             "the test looks at the side effect, not at the result",
@@ -882,7 +882,7 @@ mod tests {
                 headers: vec![],
                 body: None,
                 timeout_ms: None,
-                max_body_size: None,
+                max_body_bytes: None,
                 insecure_tls: false,
             }),
             "the test looks at the side effect, not at the result",
@@ -915,7 +915,7 @@ mod tests {
             headers: vec![],
             body: None,
             timeout_ms: Some(50),
-            max_body_size: None,
+            max_body_bytes: None,
             insecure_tls: false,
         });
 
@@ -928,7 +928,7 @@ mod tests {
     // ─── Max body size forwarding ────────────────────────────
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn max_body_size_limits_response() {
+    async fn max_body_bytes_limits_response() {
         use httpmock::prelude::*;
         let server = MockServer::start();
         let large_body = "x".repeat(10_000);
@@ -945,13 +945,13 @@ mod tests {
             headers: vec![],
             body: None,
             timeout_ms: None,
-            max_body_size: Some(100),
+            max_body_bytes: Some(100),
             insecure_tls: false,
         });
 
         assert!(
             result.is_err(),
-            "should fail when response exceeds max_body_size"
+            "should fail when response exceeds max_body_bytes"
         );
     }
 
@@ -977,8 +977,11 @@ mod tests {
         assert_eq!(RESPONSE_CAP, 16 * 1024 * 1024);
     }
 
-    /// Fetches a body of `len` bytes with the guest's `max_body_size`.
-    fn fetch_body_of(len: usize, max_body_size: Option<u64>) -> Result<HttpResponse, HttpCapError> {
+    /// Fetches a body of `len` bytes with the guest's `max_body_bytes`.
+    fn fetch_body_of(
+        len: usize,
+        max_body_bytes: Option<u64>,
+    ) -> Result<HttpResponse, HttpCapError> {
         use httpmock::prelude::*;
         let server = MockServer::start();
         let _mock = server.mock(|when, then| {
@@ -992,7 +995,7 @@ mod tests {
             headers: vec![],
             body: None,
             timeout_ms: Some(20_000),
-            max_body_size,
+            max_body_bytes,
             insecure_tls: false,
         })
     }
@@ -1031,7 +1034,7 @@ mod tests {
             headers: vec![],
             body: None,
             timeout_ms: Some(2_000),
-            max_body_size: None,
+            max_body_bytes: None,
             insecure_tls: false,
         };
         (cap, request)
@@ -1039,7 +1042,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_refused_connection_reaches_the_guest_as_the_outer_message() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         let (cap, request) = refused_request();
 
@@ -1081,21 +1084,21 @@ mod tests {
         format!("http://127.0.0.1:{port}/")
     }
 
-    fn get(url: String, max_body_size: Option<u64>) -> HttpRequest {
+    fn get(url: String, max_body_bytes: Option<u64>) -> HttpRequest {
         HttpRequest {
             url,
             method: HttpMethod::Get,
             headers: vec![],
             body: None,
             timeout_ms: Some(2_000),
-            max_body_size,
+            max_body_bytes,
             insecure_tls: false,
         }
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_streamed_body_over_the_limit_reaches_the_guest_with_the_size_sentence() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
         raw.extend_from_slice(&[b'x'; 300]);
@@ -1118,7 +1121,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_body_cut_off_mid_stream_reaches_the_guest_as_a_failed_chunk_read() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         // The chunk header promises 300 bytes, the server closes after 5.
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
@@ -1137,8 +1140,6 @@ mod tests {
 
     #[test]
     fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
-
         let error =
             check_origin(&["https://example.com".into()], "not-a-url").expect_err("is not a URL");
 
@@ -1146,17 +1147,16 @@ mod tests {
             crate::error::find_source::<url::ParseError>(&error).is_some(),
             "{error:?} has no url::ParseError among its sources"
         );
-        match Wit::from(error) {
-            Wit::InvalidUrl(message) => {
-                assert_eq!(message, "could not parse URL: relative URL without a base");
-            }
-            other => panic!("expected InvalidUrl, got {other:?}"),
-        }
+        assert!(matches!(error, HttpCapError::InvalidUrl(_)));
+        assert_eq!(
+            error.guest_message(),
+            "could not parse URL: relative URL without a base"
+        );
     }
 
     #[test]
     fn an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         let error = to_reqwest_method(HttpMethod::Other("BAD METHOD".into()))
             .expect_err("a space is not a token character");
@@ -1289,7 +1289,7 @@ mod tests {
 
     async fn awaited_body_of(
         len: usize,
-        max_body_size: Option<u64>,
+        max_body_bytes: Option<u64>,
     ) -> Result<HttpResponse, HttpCapError> {
         use httpmock::prelude::*;
         let server = MockServer::start();
@@ -1297,7 +1297,7 @@ mod tests {
             when.method(GET).path("/body");
             then.status(200).body(vec![b'x'; len]);
         });
-        let mut request = get(server.url("/body"), max_body_size);
+        let mut request = get(server.url("/body"), max_body_bytes);
         request.timeout_ms = Some(20_000);
         awaiting_cap(&[&server.base_url()])
             .start(request)
@@ -1448,7 +1448,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_redirect_refusal_reaches_the_guest_as_permission_denied_with_the_hop_origin() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         let (result, b_origin, _) = redirect_off_the_list(false);
 
@@ -2001,7 +2001,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_private_address_refusal_reaches_the_guest_as_permission_denied() {
-        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+        use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
 
         let (result, _) = fetch_through_rebinding(
             |port| vec![format!("http://rebind.test:{port}")],

@@ -13,7 +13,7 @@
 //! and waits for the daemon inside a gadget task.
 
 use torchsnap_gadget_sdk::http;
-use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
+use torchsnap_gadget_sdk::http::HttpMethod;
 
 use super::error::ApiError;
 use super::types::{Network, Status};
@@ -97,15 +97,14 @@ impl Client {
         if body.is_some() {
             headers.push(("Content-Type".to_string(), "application/json".to_string()));
         }
-        let request = HttpRequest {
-            url,
-            method,
-            headers,
-            body,
-            timeout_ms: Some(timeout_ms),
-            max_body_size: None,
-            insecure_tls: false,
-        };
+        let mut request = http::Request::new(method, url)
+            .timeout(std::time::Duration::from_millis(u64::from(timeout_ms)));
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        if let Some(body) = body {
+            request = request.body(body);
+        }
         let response = http::fetch(request).await.map_err(ApiError::from_request)?;
 
         match response.status {

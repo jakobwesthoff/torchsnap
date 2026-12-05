@@ -2199,7 +2199,10 @@ mod tests {
             ))),
             http: Some(Arc::new(crate::caps::HttpCap::new(vec![]))),
             filesystem: None,
-            command: None,
+            command: Some(Arc::new(crate::caps::CommandCap::from_compiled_rules(
+                Vec::new(),
+                std::env::temp_dir(),
+            ))),
             clipboard: Some(Arc::new(crate::caps::ClipboardCap::new(Box::new(|_| {
                 Ok(())
             })))),
@@ -3037,7 +3040,7 @@ mod tests {
     // own work. The fixture tries from `describe` and from `stats` and
     // records what the host answered.
 
-    const REFUSED_START: &str = "a request can only start from a call made for the gadget";
+    const REFUSED_START: &str = "not-in-call";
 
     #[test]
     fn a_stats_call_may_not_start_a_request() {

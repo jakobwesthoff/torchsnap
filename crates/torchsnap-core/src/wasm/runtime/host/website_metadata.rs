@@ -19,6 +19,9 @@ use crate::network::website_metadata::LookupResult;
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
+use super::super::requests::{Kind, Outcome, Stop, Work};
+use super::requests::busy;
+use crate::wasm::bindings::torchsnap::host::requests::{RequestId, StartError};
 
 pub(super) const TARGET: &str = "gadget.cap.website-metadata";
 
@@ -45,6 +48,53 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
         self.logged(TARGET, "lookup", cap.lookup_cached(&domain))
             .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
             .map_err(WitError::from)
+    }
+
+    fn start_fetch(&mut self, domain: String) -> Result<RequestId, StartError> {
+        use bindings::torchsnap::host::website_metadata::WebsiteMetadataError as WitError;
+
+        let (table, owner) = self.table_for_start()?;
+        let Some(cap) = self.caps.website_metadata.clone() else {
+            debug_assert!(
+                false,
+                "the gate refuses an import of `website-metadata` without the grant"
+            );
+            self.log_cap_error(TARGET, "start", &NOT_DECLARED);
+            return Err(StartError::Other(NOT_DECLARED.to_owned()));
+        };
+        let started = cap.fetch_async(&domain);
+        let future = match self.logged(TARGET, "start", started) {
+            Ok(future) => future,
+            Err(error) => return Err(StartError::InvalidArgument(error.to_string())),
+        };
+        let work = Work {
+            kind: Kind::Metadata,
+            future: Box::pin(async move {
+                Outcome::Metadata(
+                    future
+                        .await
+                        .map(bindings::torchsnap::host::website_metadata::LookupResult::from)
+                        .map_err(WitError::from),
+                )
+            }),
+            stop: Stop::RunsOn,
+        };
+        table.start(work, self.call_stamp, owner).map_err(busy)
+    }
+
+    fn take_fetch(
+        &mut self,
+        request: RequestId,
+    ) -> Option<
+        Result<
+            bindings::torchsnap::host::website_metadata::LookupResult,
+            bindings::torchsnap::host::website_metadata::WebsiteMetadataError,
+        >,
+    > {
+        match self.table_for_take()?.take(request, Kind::Metadata)? {
+            Outcome::Metadata(result) => Some(result),
+            _ => None,
+        }
     }
 }
 
@@ -264,6 +314,31 @@ mod tests {
             wit::WebsiteMetadataError::InvalidDomain(_) => {}
             other => panic!("expected InvalidDomain, got {other:?}"),
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fetch_start_for_a_domain_that_is_no_bare_host_is_an_invalid_argument() {
+        use crate::wasm::bindings::torchsnap::host::requests::StartError;
+        use crate::wasm::runtime::requests::{RequestAccess, RequestOwner, RequestTable};
+        use std::sync::atomic::AtomicU64;
+
+        let mut env = make_env(true);
+        env.state.request_access = RequestAccess {
+            start: true,
+            take: true,
+            cancel: true,
+        };
+        env.state.current_owner = Some(RequestOwner::Gadget);
+        env.state.requests = Some(Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            crate::wasm::runtime::clock::FakeClock::new(),
+            |_| {},
+        )));
+
+        let error = wit::Host::start_fetch(&mut env.state, "https://example.com".into())
+            .expect_err("a URL is no domain");
+
+        assert!(matches!(error, StartError::InvalidArgument(_)), "{error:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

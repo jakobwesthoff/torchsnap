@@ -732,7 +732,7 @@ mod tests {
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, RequestKind};
     use torchsnap_gadget_sdk::torchsnap::host::filesystem::FsError;
-    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpError, HttpMethod, HttpResponse};
+    use torchsnap_gadget_sdk::torchsnap::host::http::{HttpError, HttpMethod, HttpResponse};
 
     const STATUS_URL: &str = "http://localhost:9993/status";
     const NETWORK_URL: &str = "http://localhost:9993/network";

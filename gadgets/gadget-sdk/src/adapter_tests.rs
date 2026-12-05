@@ -16,8 +16,7 @@ use super::*;
 use crate::exports::torchsnap::gadget::gadget_events::{
     GadgetEvent as Wit, GadgetUpdate, SettingChange,
 };
-use crate::http::{self, HttpRequest, HttpResponse};
-use crate::http_types::HttpMethod;
+use crate::http::{self, HttpResponse};
 use crate::testing::{self, Fakes, StartedRequest};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{Gadget, StartContext, data, time};
@@ -61,19 +60,11 @@ fn note(line: impl Into<String>) {
     LOG.with(|log| log.borrow_mut().push(line.into()));
 }
 
-fn get(url: &str) -> HttpRequest {
-    HttpRequest {
-        url: url.to_owned(),
-        method: HttpMethod::Get,
-        headers: Vec::new(),
-        body: None,
-        timeout_ms: None,
-        max_body_size: None,
-        insecure_tls: false,
-    }
+fn get(url: &str) -> crate::http::Request {
+    crate::http::Request::get(url)
 }
 
-fn ok(status: u16) -> Result<HttpResponse, crate::http_types::HttpError> {
+fn ok(status: u16) -> Result<HttpResponse, crate::torchsnap::host::http::HttpError> {
     Ok(HttpResponse {
         status,
         headers: Vec::new(),

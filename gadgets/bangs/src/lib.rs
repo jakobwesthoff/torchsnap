@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize};
 
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
-use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
 use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// Score assigned to bang results. High enough to appear
@@ -462,18 +461,12 @@ fn check_has_data(db: &SqlHandle) -> Result<bool, String> {
 /// Download DuckDuckGo's bang list and replace the stored bangs with it.
 /// The task owns its database handle, so it does not borrow the gadget.
 async fn refresh_from_network() -> Result<(), String> {
-    let request = HttpRequest {
-        url: "https://duckduckgo.com/bang.js".to_string(),
-        method: HttpMethod::Get,
-        headers: vec![],
-        body: None,
-        // DDG's bang.js is ~2.2 MB. The default host
-        // timeout and body size limit are tuned for small
-        // API responses, so we override both here.
-        timeout_ms: Some(30_000),
-        max_body_size: Some(10 * 1024 * 1024),
-        insecure_tls: false,
-    };
+    // DDG's bang.js is ~2.2 MB. The default host
+    // timeout and body size limit are tuned for small
+    // API responses, so we override both here.
+    let request = http::Request::get("https://duckduckgo.com/bang.js")
+        .timeout(std::time::Duration::from_secs(30))
+        .max_body_bytes(10 * 1024 * 1024);
 
     let response = http::fetch(request)
         .await
@@ -594,7 +587,7 @@ mod tests {
 
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes, Opened, RequestKind, http_ok, pending};
-    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpError, HttpResponse};
+    use torchsnap_gadget_sdk::torchsnap::host::http::{HttpError, HttpResponse};
     use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
 
     /// Two bangs in the shape of DuckDuckGo's `bang.js`. The real file
@@ -806,7 +799,7 @@ mod tests {
         assert_eq!(started.len(), 1);
         assert_eq!(started[0].url, NETWORK_URL);
         assert_eq!(started[0].timeout_ms, Some(30_000));
-        assert_eq!(started[0].max_body_size, Some(10 * 1024 * 1024));
+        assert_eq!(started[0].max_body_bytes, Some(10 * 1024 * 1024));
     }
 
     #[test]
