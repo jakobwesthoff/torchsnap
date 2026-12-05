@@ -245,18 +245,21 @@ impl Render for Settings {
                     .min_w_0()
                     .h_full()
                     .child(
-                        ScrollView::new("settings-page").track(&self.scroll).child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(PAGE_GAP))
-                                .pt(px(top))
-                                .pr(px(right))
-                                .pb(px(bottom))
-                                .pl(px(left))
-                                .children(failure)
-                                .child(page),
-                        ),
+                        ScrollView::new("settings-page")
+                            .aria_label("Settings page")
+                            .track(&self.scroll)
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(PAGE_GAP))
+                                    .pt(px(top))
+                                    .pr(px(right))
+                                    .pb(px(bottom))
+                                    .pl(px(left))
+                                    .children(failure)
+                                    .child(page),
+                            ),
                     ),
             )
             // A direct child of the root, as the modal's scrim needs.

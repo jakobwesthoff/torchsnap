@@ -8,13 +8,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Context, ElementId, EventEmitter, FollowMode, InteractiveElement, IntoElement,
-    ListAlignment, ListState, ParentElement, Pixels, Render, ScrollStrategy, Styled,
+    ListAlignment, ListState, ParentElement, Pixels, Render, ScrollStrategy, SharedString, Styled,
     UniformListScrollHandle, Window, canvas, div, list, px, uniform_list,
 };
 
 use super::child_id;
 use super::scrollbar::{Metrics, Scrollbar};
 use super::source::ScrollSource;
+use crate::a11y::{Accessible, Role};
 
 // =========================================================
 // Rows that arrived while scrolled up
@@ -69,6 +70,16 @@ pub enum VirtualListEvent {
     TailReached,
 }
 
+/// The list a reader walks through.
+fn list_accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::List, label.clone())
+}
+
+/// Row `ix` (counted from 0) of `count`, as a reader announces it.
+fn row_accessible(ix: usize, count: usize) -> Accessible {
+    Accessible::new(Role::ListItem).in_set(ix + 1, count)
+}
+
 /// Draws the row at an index.
 type RenderRow = Rc<dyn Fn(usize, &mut Window, &mut App) -> AnyElement>;
 
@@ -88,6 +99,9 @@ pub struct VirtualList {
     id: ElementId,
     rows: Rows,
     count: usize,
+    /// The name of the list for assistive technology. Set, the list and
+    /// its rows are exposed as nodes.
+    label: Option<SharedString>,
     render_row: RenderRow,
     /// The height assumed for variable rows that were not laid out yet.
     estimated_row_height: Pixels,
@@ -144,12 +158,22 @@ impl VirtualList {
             id: id.into(),
             rows,
             count,
+            label: None,
             render_row: Rc::new(render_row),
             estimated_row_height: px(0.),
             hinted_width: px(0.),
             follow_tail: false,
             tail: TailTracker::default(),
         }
+    }
+
+    /// Exposes the list to assistive technology as a list named `label`,
+    /// and each row as an item that knows its place ("3 of 120"). The rows
+    /// stay the caller's: a row that is a node of its own sits inside its
+    /// item.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.label = Some(label.into());
+        self
     }
 
     /// Keeps the newest row in view while the user has not scrolled up.
@@ -312,6 +336,19 @@ impl VirtualList {
 impl Render for VirtualList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render_row = self.render_row.clone();
+        // A row's id sits under the list's own, so equal indexes of two
+        // lists in one window stay apart.
+        let (labelled, count) = (self.label.is_some(), self.count);
+        let render_row: RenderRow = Rc::new(move |ix, window, cx| {
+            let row = render_row(ix, window, cx);
+            if !labelled {
+                return row;
+            }
+            row_accessible(ix, count)
+                .apply(div().id(("row", ix)))
+                .child(row)
+                .into_any_element()
+        });
         let content = match &self.rows {
             Rows::Variable(state) => list(state.clone(), move |ix, window, cx| {
                 render_row(ix, window, cx)
@@ -336,9 +373,12 @@ impl Render for VirtualList {
             }
         };
         let this = cx.weak_entity();
-        div()
-            .id(self.id.clone())
-            .relative()
+        let host = div().id(self.id.clone());
+        let host = match &self.label {
+            Some(label) => list_accessible(label).apply(host),
+            None => host,
+        };
+        host.relative()
             .size_full()
             .child(content)
             // After the list's own prepaint, so its follow state is current.
@@ -607,6 +647,52 @@ mod tests {
             assert!(at_end(&list, cx));
             list.update(cx, |l, cx| l.rows_removed_from_start(500, cx));
             assert_eq!(list.read_with(cx, |l, _| l.row_count()), 0);
+        }
+    }
+
+    // ---- what a reader is told ----
+
+    #[test]
+    fn the_list_is_a_named_list_and_a_row_knows_its_place() {
+        assert_eq!(
+            list_accessible(&"Log records".into()),
+            Accessible::labelled(Role::List, "Log records")
+        );
+        let row = row_accessible(2, 120);
+        assert_eq!(row.role, Role::ListItem);
+        assert_eq!(row.in_set, Some((3, 120)), "counted from 1");
+    }
+
+    #[gpui::test]
+    fn naming_the_list_changes_nothing_about_its_layout(cx: &mut TestAppContext) {
+        for mode in MODES {
+            let measure = |labelled: bool, cx: &mut TestAppContext| {
+                let render_row = move |ix: usize, _: &mut Window, _: &mut App| {
+                    div()
+                        .h(px(row_height(mode, ix)))
+                        .child(format!("row {ix}"))
+                        .into_any_element()
+                };
+                let list = cx.new(|_| {
+                    let list = match mode {
+                        Mode::Variable => VirtualList::variable("log", 50, px(30.), render_row),
+                        Mode::Uniform => VirtualList::uniform("log", 50, render_row),
+                    };
+                    if labelled {
+                        list.aria_label("Log")
+                    } else {
+                        list
+                    }
+                });
+                let shared = list.clone();
+                let (_, cx) = cx.add_window_view(move |_, _| Root { list: shared });
+                settle(cx);
+                metrics(&list, cx)
+            };
+            let plain = measure(false, cx);
+            let named = measure(true, cx);
+            assert_eq!(named.content, plain.content);
+            assert_eq!(named.viewport, plain.viewport);
         }
     }
 

@@ -207,6 +207,7 @@ fn available_view(
                 .rounded(px(6.))
                 .child(
                     ScrollView::new("update-notes-scroll")
+                        .aria_label("Release notes")
                         .track(&window.notes_scroll)
                         .child(
                             div()

@@ -22,6 +22,9 @@ pub struct Accessible {
     /// Supporting text read after the name, such as the text of a
     /// tooltip that sighted pointer users get on hover.
     pub description: Option<SharedString>,
+    /// The 1-based position of an item in its set and the size of the set,
+    /// for a row of a list a reader announces as "3 of 120".
+    pub in_set: Option<(usize, usize)>,
 }
 
 impl Accessible {
@@ -32,6 +35,7 @@ impl Accessible {
             label: None,
             value: None,
             description: None,
+            in_set: None,
         }
     }
 
@@ -42,6 +46,7 @@ impl Accessible {
             label: Some(label.into()),
             value: None,
             description: None,
+            in_set: None,
         }
     }
 
@@ -58,6 +63,12 @@ impl Accessible {
         self
     }
 
+    /// Places the item at `position` (counted from 1) of `size` items.
+    pub fn in_set(mut self, position: usize, size: usize) -> Self {
+        self.in_set = Some((position, size));
+        self
+    }
+
     /// Sets the role and whichever of label, value and description are
     /// there on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
@@ -70,8 +81,14 @@ impl Accessible {
             Some(value) => element.aria_value(value.clone()),
             None => element,
         };
-        match &self.description {
+        let element = match &self.description {
             Some(description) => element.aria_description(description.clone()),
+            None => element,
+        };
+        match self.in_set {
+            Some((position, size)) => element
+                .aria_position_in_set(position)
+                .aria_size_of_set(size),
             None => element,
         }
     }
@@ -109,6 +126,13 @@ mod tests {
         assert_eq!(undo.label.as_deref(), Some("Undo"));
         assert_eq!(undo.description.as_deref(), Some("Takes the change back"));
         assert_eq!(Accessible::new(Role::Button).description, None);
+    }
+
+    #[test]
+    fn an_item_in_a_set_carries_its_position_and_the_size() {
+        let row = Accessible::new(Role::ListItem).in_set(3, 120);
+        assert_eq!(row.in_set, Some((3, 120)));
+        assert_eq!(Accessible::new(Role::ListItem).in_set, None);
     }
 
     #[gpui::test]

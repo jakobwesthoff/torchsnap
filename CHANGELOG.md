@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   assistive technology reads its text as the button's description. The
   source badge of a row (Bundled, User, ...) is a labelled item whose
   description is its tooltip text.
+- In the GPUI build the settings page and the update window's release
+  notes are named scroll areas, and the options of an open select list
+  know their place ("2 of 4") for assistive technology.
 
 ### Fixed
 
