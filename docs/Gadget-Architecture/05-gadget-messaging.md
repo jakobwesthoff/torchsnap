@@ -7,8 +7,8 @@ items run parallel to the search pipeline. A search query never
 travels through them.
 
 Settings pages are data (ADR 0077). A `stats` item asks the gadget for
-rows by the item's `message` value, and an `action` item runs the
-gadget's action of that `message` value. For a WASM gadget both go
+rows by the item's `id`, and an `action` item runs the gadget's action of
+that `id`. For a WASM gadget both go
 through the `gadget-events` export; a native gadget answers them in its
 own `Gadget::stats` and `Gadget::settings_action`.
 
@@ -51,10 +51,13 @@ message as a red error under the item until the action runs again
 ## WASM bridge
 
 `WasmGadgetBridge::stats` (`crates/torchsnap-core/src/wasm/bridge.rs`)
-runs `gadget-events.stats(item)` on the gadget's lane (`run_stats`)
-under the call's time limit and maps each `stat-row` to a `StatLine`.
+runs `gadget-events.stats(stats-request)` on the gadget's lane
+(`run_stats`) under the call's time limit. The answer is a tree of one
+`ts.facts` node; `convert_stats` (`wasm/ui_tree.rs`) validates it and maps
+each fact to a `StatLine`. A tree the validator refuses is the error of
+the item.
 
-`WasmGadgetBridge::settings_action` sends the `settings-action(item)`
+`WasmGadgetBridge::settings_action` sends the `settings-action(id)`
 event alone in a `gadget-events.update` call (`run_alone`) and judges
 the effects of the answer with `judge_settings_action`
 (`wasm/judge.rs`):
@@ -62,7 +65,7 @@ the effects of the answer with `judge_settings_action`
 - The text of the first `show-message` is the action's failure. A
   message that is empty or white space becomes "The settings action
   failed", since the page shows an error only when there is a text.
-- `refresh-search`, `report-problem` and `clear-problem` go to the host as the effects
+- `rerun-query`, `report-problem` and `clear-problem` go to the host as the effects
   of a call without a user stamp.
 - `open-settings` does nothing: the user is in Settings already.
 - Every other effect, a second message included, is dropped with a
@@ -76,12 +79,12 @@ bridge logs it through `log_dispatched_while_disabled`.
 
 ```wit
 // interface gadget-events
-update: func(events: list<gadget-event>) -> result<gadget-update, string>;
-stats: func(item: string) -> result<list<stat-row>, string>;
+update: func(request: update-request) -> result<gadget-update, string>;
+stats: func(request: stats-request) -> result<tree, string>;
 
-record stat-row {
-  label: string,
-  value: string,
+record stats-request {
+  item: string,            // the `id` of the settings page item
+  props: list<prop>,
 }
 ```
 
@@ -90,13 +93,14 @@ An `err(string)` from `stats` shows as the item's error.
 ## Rust SDK
 
 `gadgets/gadget-sdk/src/gadget.rs`: a gadget answers a `stats` item in
-`Gadget::stats(&self, item) -> Result<StatsReply, String>` and an
-`action` item in `Gadget::update` as `GadgetEvent::SettingsAction(item)`:
+`Gadget::stats(&self, &StatsRequest) -> Result<StatsReply, String>` (the
+`item` field of the request is the item's `id`) and an `action` item in
+`Gadget::update` as `GadgetEvent::SettingsAction(id)`:
 
 ```rust
-fn stats(&self, item: &str) -> Result<StatsReply, String> {
-    match item {
-        "settings_stats" => history_entry_count().map(settings_stats_reply),
+fn stats(&self, request: &StatsRequest) -> Result<StatsReply, String> {
+    match request.item.as_str() {
+        "stats" => history_entry_count().map(settings_stats_reply),
         other => StatsReply::unknown_item(other),
     }
 }
@@ -104,7 +108,7 @@ fn stats(&self, item: &str) -> Result<StatsReply, String> {
 fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
     match event {
         GadgetEvent::SettingsAction(action) => match action.as_str() {
-            "settings_clear_history" => match clear_history() {
+            "clear-history" => match clear_history() {
                 Ok(()) => Cmd::none(),
                 Err(failure) => Cmd::show_message(failure),
             },
@@ -115,32 +119,30 @@ fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
 }
 ```
 
-`StatsReply` (`settings_page.rs`) collects rows with `.row(label,
-value)`. The default `stats` answers every item with the error
+`StatsReply` (`gadgets/gadget-sdk/src/settings_page.rs`) collects rows
+with `.row(label, value)` and answers as a `ts.facts` tree. The default `stats` answers every item with the error
 `gadget has no statistics: <item>`, and `StatsReply::unknown_item(item)`
 gives a gadget's own fall-through arm the same error. The SDK keeps one
 message per settings action as well: of several, the first counts and
 the others are dropped with a warn record, and a blank one becomes "The
 settings action failed" (`one_failure` in `adapter.rs`).
 
-`gadgets/calculator/src/lib.rs` has both: a statistics block fed by
-`settings_stats` and the "Clear history" action
-`settings_clear_history`.
+`gadgets/calculator/src/lib.rs` has both: a statistics block with the
+id `stats` and the "Clear history" action with the id `clear-history`.
 
 ## Native gadgets
 
 A native gadget whose settings page has `stats` or `action` items
 overrides `Gadget::stats` and `Gadget::settings_action`
 (`crates/torchsnap-core/src/gadgets/mod.rs`); the clipboard gadget
-answers `settings_stats` and `settings_clear_history` there. The
+answers `stats` and `clear-history` there. The
 defaults answer every item with an error that names it: `the gadget has
 no statistics "<item>"` and `the gadget has no action "<item>"`.
 
 ## No message channel
 
-No gadget has a message channel. The `messaging` export left the WIT
-with 0.8.0 (ADR 0122) and has no replacement, and native gadgets have
-none either: settings page items take the path above, and a gadget's
+No gadget has a message channel: settings page items take the path
+above, and a gadget's
 own UI is a view (ADR 0124). The clipboard history, for one, reloads
 its open sessions with `ViewHost::notify_all` when the history changes.
 

@@ -51,6 +51,8 @@ are not in that table. The host reads and writes them as raw JSON.
 | `devConsole.enabled` | bool | `false` | Whether the developer console collects logs and is offered in the tray and the launcher |
 | `logFile.level` | string | `"warn"` | The most verbose level the log file takes: `error`, `warn`, `info`, `debug` or `trace`. Any other value reads as `warn` |
 | `showInDock` | bool | `false` | Whether the app runs as a regular app with a Dock icon and a Cmd+Tab entry. Off keeps it an Accessory app |
+| `launcher.confirmDestructive` | bool | `false` | Whether the launcher asks before it runs an action marked as one that cannot be undone |
+| `launcher.escape` | string | `clear` | What Escape does in the search field: `clear`, `prefix` or `close` |
 
 A key missing from `settings.json` reads as its default. So does a value
 of the wrong type, which `read` reports so the caller can log it. For the
@@ -58,8 +60,8 @@ keys that can be unset, `null` and a missing key mean the same, which is
 how `SettingsStore::notify` announces a removed key. At start-up the host
 writes the defaults of the first seven keys into the file when they are
 missing (`ensure_start_defaults`). The three update keys,
-`devConsole.enabled`, `logFile.level` and `showInDock` stay unset until the
-user sets them.
+`devConsole.enabled`, `logFile.level`, `showInDock` and the two `launcher.`
+keys stay unset until the user sets them.
 
 ## Writing settings (ADR 0006)
 
@@ -130,7 +132,7 @@ flag again and keeps the error for Settings; turning the gadget off
 removes the error (ADR 0063). The `Gadget::enable()`
 method takes no arguments, since capabilities are available as fields on
 `self` (set during construction). See
-[01-overview.md](01-overview.md#lifecycle-adr-0033-adr-0044) for the
+[01-overview.md](01-overview.md#lifecycle-adr-0033-adr-0044-adr-0119) for the
 full lifecycle sequence. After applying the switch, the handler signals
 shortcut re-registration.
 
@@ -213,11 +215,11 @@ relative keys.
   every entry, converting TOML values to JSON.
 - `initialize_settings` also writes the default combo of each
   `[shortcuts]` entry under `shortcut.<id>`.
-- With `[permissions] settings = true`, the instance's capability
-  bundle holds a `GadgetSettings` handle (`caps.settings`), so the
-  guest can call `settings::get` from its own `enable()`. Without the
-  permission a component that imports `settings` does not start (the
-  interface gate, ADR 0117).
+- The bridge asks for the settings capability for every WASM gadget, so
+  the instance's capability bundle holds a `GadgetSettings` handle
+  (`caps.settings`) and the guest can call `settings::get` from its own
+  `enable()`. The `settings` interface needs no permission (the interface
+  gate, ADR 0117).
 - `setting_changed` re-encodes the `serde_json::Value` to a JSON
   string and queues it on the gadget's lane as a setting event, which
   reaches the guest as `setting-changed(setting-change)` in a
@@ -258,8 +260,7 @@ Values cross the boundary as JSON-encoded strings (`"true"`, `"42"`,
 manifest defaults nor by a runtime write.
 
 The `setting-changed` event is the only way a setting change reaches a
-WASM gadget; the `setting-events` export left the WIT with 0.8.0
-(ADR 0122).
+WASM gadget.
 
 ### SDK helpers
 
@@ -272,8 +273,7 @@ pub fn get_or_else<T: DeserializeOwned>(key: &str, f: impl FnOnce() -> T) -> T
 ```
 
 `get` returns `None` for both "unset" and "present but failed to
-deserialize"; callers that need to distinguish use the lower-level
-`settings_host::get` re-export.
+deserialize".
 
 Typical guest code:
 
@@ -307,7 +307,7 @@ The calculator instead keeps each setting in a field of its state and
 reads the new value from `value` (`apply_setting` in
 `gadgets/calculator/src/lib.rs`). A change whose value is not JSON is
 dropped with a warn record before it reaches `update`. The `Cmd` of a
-setting change honours `refresh_search`, `report_problem` and
+setting change honours `rerun_query`, `report_problem` and
 `clear_problem` only.
 
 ## Manifest Defaults
@@ -406,7 +406,7 @@ runs a full unregister/re-register cycle every time it is called:
 host share and holds its effects against the shortcut entry point
 (`apply_effects` in `gadget_host.rs`): `open-settings` opens the
 gadget's section in Settings, `open-view` calls
-`HostServices::show_launcher_with_gadget_view`, and `refresh-search`,
+`HostServices::show_launcher_with_gadget_view`, and `rerun-query`,
 `report-problem` and `clear-problem` go to the host as from any call. Every other effect is
 dropped with a `gadget.effect` warn record. A failed call is an error
 record `gadget.shortcut`. The app shows the launcher on the view the
