@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::thread::JoinHandle;
+use std::time::Instant;
+
+use torchsnap_core::console::Stack;
 
 /// The size at which the file is rotated.
 pub const MAX_BYTES: u64 = 1024 * 1024;
@@ -137,9 +140,61 @@ pub fn timestamp() -> String {
     chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false)
 }
 
+/// The stack text the file takes per window. A burst of errors that each
+/// carry a stack must not replace the 2 MiB of the two files in seconds.
+pub const STACK_BYTES_PER_WINDOW: usize = 64 * 1024;
+
+/// The window of [`STACK_BYTES_PER_WINDOW`].
+pub const STACK_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Admit {
+    Yes,
+    /// Over budget, and the first time in this window.
+    NoAndSay,
+    No,
+}
+
+/// Counts the stack text of a window. The time is a parameter so a test can
+/// move it.
+struct StackBudget {
+    window_start: Instant,
+    bytes: usize,
+    said: bool,
+}
+
+impl StackBudget {
+    fn new(now: Instant) -> Self {
+        Self {
+            window_start: now,
+            bytes: 0,
+            said: false,
+        }
+    }
+
+    fn admit(&mut self, now: Instant, bytes: usize) -> Admit {
+        if now.duration_since(self.window_start) >= STACK_WINDOW {
+            *self = Self::new(now);
+        }
+        if self.bytes + bytes <= STACK_BYTES_PER_WINDOW {
+            self.bytes += bytes;
+            return Admit::Yes;
+        }
+        if self.said {
+            Admit::No
+        } else {
+            self.said = true;
+            Admit::NoAndSay
+        }
+    }
+}
+
 /// What the writer thread takes from its queue.
 enum Message {
     Line(String),
+    /// A line that ends with the stack it was written from. The writer
+    /// resolves the stack, off the threads that log.
+    Stacked(String, Stack),
     /// Answered once every line queued before it is written.
     Flush(mpsc::Sender<()>),
 }
@@ -161,6 +216,7 @@ impl FileSink {
         let writer = std::thread::Builder::new()
             .name("torchsnap-log-file".into())
             .spawn(move || {
+                let mut stacks = StackBudget::new(Instant::now());
                 #[expect(
                     clippy::disallowed_methods,
                     reason = "the writer thread exists to wait for lines"
@@ -168,6 +224,23 @@ impl FileSink {
                 while let Ok(message) = messages.recv() {
                     match message {
                         Message::Line(line) => file.append(&line),
+                        Message::Stacked(line, stack) => {
+                            let text = crate::log::file_stack(&stack.text());
+                            match stacks.admit(Instant::now(), text.len()) {
+                                Admit::Yes => file.append(&format!("{line} stack={text}")),
+                                verdict => {
+                                    file.append(&line);
+                                    if verdict == Admit::NoAndSay {
+                                        file.append(&format!(
+                                            "{} WARN torchsnap_app::file_log: stacks were left out of the log file, more than {} KiB of stack text per {} s",
+                                            timestamp(),
+                                            STACK_BYTES_PER_WINDOW / 1024,
+                                            STACK_WINDOW.as_secs()
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                         Message::Flush(done) => {
                             // The asker may have stopped waiting.
                             torchsnap_core::best_effort::discard(
@@ -208,9 +281,19 @@ impl FileSink {
     /// full queue refused are reported by one note ahead of the next line
     /// that finds room.
     pub fn write(&self, line: String) {
+        self.queue_message(Message::Line(line));
+    }
+
+    /// Queues `line` to end with `stack` once the writer has turned it into
+    /// text. Dropped like any line when the queue is full.
+    pub fn write_with_stack(&self, line: String, stack: Stack) {
+        self.queue_message(Message::Stacked(line, stack));
+    }
+
+    fn queue_message(&self, message: Message) {
         let Some(queue) = &self.queue else { return };
         self.queue_drop_note(queue);
-        if let Err(TrySendError::Full(_)) = queue.try_send(Message::Line(line)) {
+        if let Err(TrySendError::Full(_)) = queue.try_send(message) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -501,7 +584,9 @@ mod tests {
             #[expect(clippy::disallowed_methods, reason = "the test writer waits for lines")]
             while let Ok(message) = messages.recv() {
                 match message {
-                    Message::Line(line) => kept.lock().expect("never poisoned").push(line),
+                    Message::Line(line) | Message::Stacked(line, _) => {
+                        kept.lock().expect("never poisoned").push(line);
+                    }
                     Message::Flush(done) => {
                         torchsnap_core::best_effort::discard(
                             done.send(()),
@@ -570,5 +655,80 @@ mod tests {
 
         assert!(!sink.flush_bounded(std::time::Duration::from_millis(50)));
         drop(gate);
+    }
+
+    // ---- lines with a stack --------------------------------------
+
+    #[test]
+    fn a_stack_budget_admits_up_to_its_bytes_per_window_and_says_so_once() {
+        let start = Instant::now();
+        let mut budget = StackBudget::new(start);
+
+        assert_eq!(budget.admit(start, STACK_BYTES_PER_WINDOW - 10), Admit::Yes);
+        assert_eq!(budget.admit(start, 10), Admit::Yes);
+        assert_eq!(budget.admit(start, 1), Admit::NoAndSay);
+        assert_eq!(budget.admit(start, 1), Admit::No);
+
+        let next = start + STACK_WINDOW;
+        assert_eq!(budget.admit(next, 100), Admit::Yes, "a new window");
+        assert_eq!(budget.admit(next, STACK_BYTES_PER_WINDOW), Admit::NoAndSay);
+    }
+
+    #[test]
+    fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
+        let _serial = crate::log::stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let sink = FileSink::start(file_in(dir.path(), 1 << 20)).expect("the writer starts");
+
+        sink.write_with_stack(
+            "2026-11-17T21:00:00+01:00 ERROR t: failed".to_owned(),
+            Stack::capture_unbudgeted(),
+        );
+        sink.flush();
+
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(
+            text.starts_with("2026-11-17T21:00:00+01:00 ERROR t: failed stack="),
+            "{text}"
+        );
+        assert!(
+            text.contains("a_line_with_a_stack_ends_with_the_text_the_writer_resolved"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn stacks_over_the_budget_leave_the_line_and_one_note() {
+        let _serial = crate::log::stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let sink = FileSink::start(file_in(dir.path(), 4 << 20)).expect("the writer starts");
+
+        // About 40 frames of 100 bytes make 4 KiB or more per stack: 64
+        // stacks exceed the 64 KiB window.
+        for n in 0..200 {
+            sink.write_with_stack(format!("ERROR t: failed {n}"), Stack::capture_unbudgeted());
+        }
+        sink.flush();
+
+        let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
+        let lines: Vec<_> = text.lines().collect();
+        let with_stack = lines.iter().filter(|l| l.contains(" stack=")).count();
+        let notes = lines
+            .iter()
+            .filter(|l| l.contains("stacks were left out"))
+            .count();
+        assert!(with_stack > 0 && with_stack < 200, "{with_stack}");
+        assert_eq!(notes, 1);
+        let failed = lines
+            .iter()
+            .filter(|l| l.contains("ERROR t: failed"))
+            .count();
+        assert_eq!(failed, 200, "no line is lost to the budget");
+        let stack_bytes: usize = lines
+            .iter()
+            .filter_map(|l| l.split_once(" stack=").map(|(_, stack)| stack.len()))
+            .sum();
+        assert!(stack_bytes <= STACK_BYTES_PER_WINDOW, "{stack_bytes}");
     }
 }

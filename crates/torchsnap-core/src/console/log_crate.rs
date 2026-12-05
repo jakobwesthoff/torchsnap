@@ -12,7 +12,9 @@ use std::cell::Cell;
 use log::kv::{Key, Value as KvValue, VisitSource};
 
 use super::collector::Collector;
+use super::detail::Detail;
 use super::record::{Level, Origin, Record, Value};
+use super::stack::Stack;
 
 /// The key-value that names the gadget a `log` record is about:
 /// `log::warn!(gadget = id.as_str(); "icon extraction failed")`.
@@ -91,6 +93,12 @@ impl Collector {
     /// being stored would otherwise wait for the lock its own thread
     /// holds.
     pub fn record_log(&self, record: &log::Record<'_>) {
+        self.record_log_with_stack(record, None);
+    }
+
+    /// [`record_log`](Self::record_log) for a record whose writer captured
+    /// the stack it was written from.
+    pub fn record_log_with_stack(&self, record: &log::Record<'_>, stack: Option<Stack>) {
         if !self.is_enabled() {
             return;
         }
@@ -115,6 +123,7 @@ impl Collector {
         );
         stored.gadget = kv.gadget;
         stored.fields = kv.fields;
+        stored.details.extend(stack.map(Detail::stack));
         self.push(stored);
     }
 }

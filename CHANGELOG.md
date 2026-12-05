@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Error and warning rows of the developer console can carry a stack: a
+  chip named `stack` after the row's fields marks it. The row's copy
+  button and the `c` key copy the line followed by the stack, and "Copy
+  all" stays one line per record. Records can carry other named text the
+  same way. In a release build the stack has function names and no source
+  positions.
+- Every error line of `torchsnap.log` ends with the stack of the code that
+  logged it (`stack=` with the frames joined by ` | `, at most 40 frames
+  and 8 KiB). The file takes at most 64 KiB of stack text per 60 s. The
+  line of a panic carries its stack the same way.
 - The developer console shows a warning for every capability call that
   fails for a gadget (clipboard, command, filesystem, assets, http,
   opener, path resolver, SQL and website metadata), written as the gadget

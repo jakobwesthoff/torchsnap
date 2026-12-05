@@ -9,7 +9,8 @@ use std::fmt::Display;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::collector::Collector;
+use super::collector::{Collector, FileEntry};
+use super::detail::Detail;
 use super::record::{Level, OpId, Origin, Record, ToValue, Value, logged_field_cap};
 
 // =========================================================
@@ -80,18 +81,21 @@ impl Log {
         }
         let target = target.into();
         let message = message.into();
-        self.collector.file_feed(
-            Origin::Host,
-            self.gadget(),
-            &target,
+        let stack = self.collector.capture_stack(level, self.gadget.is_some());
+        self.collector.file_feed(FileEntry {
+            origin: Origin::Host,
+            gadget: self.gadget(),
+            target: &target,
             level,
-            &message,
-            &fields,
-        );
+            message: &message,
+            fields: &fields,
+            stack: stack.as_ref(),
+        });
         if !self.enabled() {
             return;
         }
         let mut record = Record::new(level, Origin::Host, target, message);
+        record.details.extend(stack.map(Detail::stack));
         record.gadget = self.gadget.as_deref().map(str::to_owned);
         record.fields = fields;
         record.duration = duration;
@@ -133,8 +137,16 @@ impl Log {
     /// Writes to the log file only, never to the console: the end of an
     /// operation that began while the console was off.
     fn write_to_file(&self, level: Level, target: &str, message: &str, fields: &[(String, Value)]) {
-        self.collector
-            .file_feed(Origin::Host, self.gadget(), target, level, message, fields);
+        let stack = self.collector.capture_stack(level, self.gadget.is_some());
+        self.collector.file_feed(FileEntry {
+            origin: Origin::Host,
+            gadget: self.gadget(),
+            target,
+            level,
+            message,
+            fields,
+            stack: stack.as_ref(),
+        });
     }
 }
 

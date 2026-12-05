@@ -39,6 +39,9 @@ pub enum ConsoleEvent {
     Reset,
     /// Collection stopped. No record will arrive any more.
     Ended,
+    /// A row's own copy button was clicked. The window copies the record
+    /// with the number, details included.
+    CopyRequested(u64),
 }
 
 impl EventEmitter<ConsoleEvent> for ConsoleModel {}
@@ -256,6 +259,27 @@ impl ConsoleModel {
         self.visible
             .iter()
             .position(|row| matches!(row, Row::Record(record) if record.seq == seq))
+    }
+
+    /// The visible record with this number.
+    pub fn record(&self, seq: u64) -> Option<Arc<Record>> {
+        self.visible.iter().find_map(|row| match row {
+            Row::Record(record) if record.seq == seq => Some(record.clone()),
+            _ => None,
+        })
+    }
+
+    /// What a copy of `record` puts on the clipboard, resolved off the main
+    /// thread by the port.
+    pub fn copy_text(&self, record: Arc<Record>) -> futures::future::BoxFuture<'static, String> {
+        self.port.copy_text(record)
+    }
+
+    /// Asks the window to copy the record with this number: its line and
+    /// its details. A row cannot reach the window, so it goes through the
+    /// model.
+    pub fn request_copy(&mut self, seq: u64, cx: &mut Context<Self>) {
+        cx.emit(ConsoleEvent::CopyRequested(seq));
     }
 
     pub fn selected_record(&self) -> Option<Arc<Record>> {

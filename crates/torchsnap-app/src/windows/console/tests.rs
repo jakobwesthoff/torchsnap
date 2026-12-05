@@ -1751,3 +1751,148 @@ fn a_selected_row_taller_than_the_list_does_not_block_the_arrow_keys(cx: &mut Te
         "the tall row 1 does not hold the selection"
     );
 }
+
+// ---- records with details ------------------------------------------
+
+/// An error that carries a ready detail and a captured stack.
+fn detailed(seq: u64) -> Arc<Record> {
+    let mut record = Record::new(
+        Level::Error,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!("record {seq}"),
+    );
+    record.seq = seq;
+    record.details = vec![
+        torchsnap_core::console::Detail::text_named("request", "GET /\nHost: x"),
+        torchsnap_core::console::Detail::stack(torchsnap_core::console::Stack::capture_unbudgeted()),
+    ];
+    Arc::new(record)
+}
+
+fn open_with_detailed(
+    cx: &mut TestAppContext,
+) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
+    visual.run_until_parked();
+    (handle, visual)
+}
+
+fn clipboard_text(visual: &mut VisualTestContext) -> Option<String> {
+    visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()))
+}
+
+#[gpui::test]
+fn a_row_with_details_shows_one_chip_per_detail_and_a_plain_row_none(cx: &mut TestAppContext) {
+    let (_, visual) = open_with_detailed(cx);
+
+    assert!(visual.debug_bounds("console-detail-request-2").is_some());
+    assert!(visual.debug_bounds("console-detail-stack-2").is_some());
+    assert!(visual.debug_bounds("console-detail-stack-1").is_none());
+    assert!(visual.debug_bounds("console-fields-1").is_none());
+    assert!(
+        visual.debug_bounds("console-fields-2").is_some(),
+        "the line of chips is drawn although the record has no field"
+    );
+}
+
+#[test]
+fn a_row_with_details_says_so_in_its_label() {
+    let mut record = (*numbered(1, "boom")).clone();
+    record.details = vec![
+        torchsnap_core::console::Detail::text_named("request", "x"),
+        torchsnap_core::console::Detail::text_named("stack", "y"),
+    ];
+    let label = rows::row_label(
+        &record,
+        ClockZone::Fixed(chrono::FixedOffset::east_opt(0).expect("zero is an offset")),
+    );
+    assert!(label.ends_with(", includes request and stack"), "{label}");
+    assert!(!rows::row_label(&numbered(1, "boom"), ClockZone::default()).contains("includes"));
+}
+
+#[gpui::test]
+fn c_copies_the_line_and_every_detail_of_the_selected_record(cx: &mut TestAppContext) {
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down down c");
+    visual.run_until_parked();
+
+    let copied = clipboard_text(visual).expect("something was copied");
+    let mut lines = copied.lines();
+    assert!(lines.next().expect("a first line").contains("record 2"));
+    assert_eq!(lines.next(), Some("  request:"));
+    assert_eq!(lines.next(), Some("    GET /"));
+    assert_eq!(lines.next(), Some("    Host: x"));
+    assert_eq!(lines.next(), Some("  stack:"));
+    assert!(
+        copied.contains("c_copies_the_line_and_every_detail_of_the_selected_record"),
+        "the stack names this test: {copied}"
+    );
+    assert!(visual.debug_bounds("console-copied").is_some());
+}
+
+#[gpui::test]
+fn the_row_button_of_a_record_with_details_copies_the_same_text(cx: &mut TestAppContext) {
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down down");
+    visual.update(|window, _| window.refresh());
+
+    let slot = cell(visual, "console-copy-slot", 2);
+    visual.simulate_click(slot.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    let copied = clipboard_text(visual).expect("something was copied");
+    assert!(copied.contains("\n  request:\n    GET /\n"), "{copied}");
+    assert!(copied.contains("\n  stack:\n"), "{copied}");
+    assert!(visual.debug_bounds("console-copied").is_some());
+}
+
+#[gpui::test]
+fn a_record_without_details_still_copies_at_once_as_one_line(cx: &mut TestAppContext) {
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down c");
+
+    // No run_until_parked: nothing waits for a background task.
+    let copied = clipboard_text(visual).expect("copied at once");
+    assert_eq!(copied.lines().count(), 1, "{copied}");
+}
+
+#[gpui::test]
+fn copy_all_stays_one_line_per_record_with_details_in_the_list(cx: &mut TestAppContext) {
+    let (handle, visual) = open_with_detailed(cx);
+
+    let copied = handle
+        .read_with(visual, |window, cx| window.model.read(cx).copy_all())
+        .expect("alive");
+
+    assert_eq!(copied.lines().count(), 2, "{copied}");
+}
+
+#[gpui::test]
+fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    let release = fake.hold_copies();
+
+    visual.simulate_keystrokes("down down c c");
+    assert!(clipboard_text(visual).is_none(), "the copies still wait");
+    torchsnap_core::best_effort::discard(release.send(()), "the gate may be gone");
+    visual.run_until_parked();
+
+    let copies = handle
+        .read_with(visual, |window, _| window.copies)
+        .expect("alive");
+    assert_eq!(copies, 1, "the first copy was dropped before it finished");
+}

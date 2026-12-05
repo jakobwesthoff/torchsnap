@@ -25,6 +25,8 @@ struct State {
     taken_notes: usize,
     seen: Vec<CrashNote>,
     clears: usize,
+    /// While set, `copy_text` waits for it.
+    copy_gate: Option<futures::future::Shared<futures::channel::oneshot::Receiver<()>>>,
 }
 
 pub struct FakeConsole {
@@ -122,6 +124,16 @@ impl FakeConsole {
     }
 }
 
+impl FakeConsole {
+    /// Makes every `copy_text` wait until the returned sender fires, so a
+    /// test can leave a copy pending and start another.
+    pub fn hold_copies(&self) -> futures::channel::oneshot::Sender<()> {
+        let (release, released) = futures::channel::oneshot::channel();
+        self.state().copy_gate = Some(released.shared());
+        release
+    }
+}
+
 impl ConsolePort for FakeConsole {
     fn enabled(&self) -> bool {
         self.state().enabled
@@ -170,6 +182,18 @@ impl ConsolePort for FakeConsole {
             state.taken_notes += 1;
         }
         futures::future::ready(note).boxed()
+    }
+
+    fn copy_text(&self, record: Arc<Record>) -> BoxFuture<'static, String> {
+        let gate = self.state().copy_gate.clone();
+        async move {
+            if let Some(gate) = gate {
+                // A dropped sender releases the gate as well.
+                torchsnap_core::best_effort::discard(gate.await, "a dropped sender releases");
+            }
+            torchsnap_core::console::View::copy_record(&record)
+        }
+        .boxed()
     }
 
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {

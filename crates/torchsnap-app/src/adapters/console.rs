@@ -12,7 +12,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
-use torchsnap_core::console::{self, Batch, Collector, Level, Value};
+use torchsnap_core::console::{self, Batch, Collector, Level, Stack, Value};
 use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 
@@ -90,8 +90,8 @@ impl CoreConsole {
 /// The logger's sink: every `log` record of the process reaches the
 /// collector, which decides what to keep.
 impl RecordSink for CoreConsole {
-    fn record_log(&self, record: &log::Record) {
-        self.collector.record_log(record);
+    fn record_log(&self, record: &log::Record, stack: Option<Stack>) {
+        self.collector.record_log_with_stack(record, stack);
     }
 }
 
@@ -122,6 +122,19 @@ impl ConsolePort for CoreConsole {
                 .await
                 .ok()
                 .flatten()
+        }
+        .boxed()
+    }
+
+    fn copy_text(&self, record: Arc<console::Record>) -> BoxFuture<'static, String> {
+        async move {
+            // A job that did not run leaves the line without its details.
+            torchsnap_core::runtime::spawn_blocking({
+                let record = Arc::clone(&record);
+                move || console::View::copy_record(&record)
+            })
+            .await
+            .unwrap_or_else(|_| console::View::copy_line(&record))
         }
         .boxed()
     }
@@ -428,6 +441,48 @@ mod tests {
     }
 
     #[test]
+    fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
+        let _serial = crate::log::stack_serial();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let console = console(&dir, true);
+        let mut record =
+            console::Record::new(Level::Error, console::Origin::Host, "t", "copied record");
+        record.details = vec![console::Detail::stack(Stack::capture_unbudgeted())];
+
+        let text = futures::executor::block_on(console.copy_text(Arc::new(record)));
+
+        let mut lines = text.lines();
+        assert!(lines.next().expect("a line").contains("copied record"));
+        assert_eq!(lines.next(), Some("  stack:"));
+        assert!(
+            text.contains("copy_text_resolves_the_details_of_a_record"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_sink_keeps_the_stack_of_a_record_as_a_detail() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let console = console(&dir, true);
+        console.record_log(
+            &log::Record::builder()
+                .level(log::Level::Error)
+                .target("torchsnap_app::tray")
+                .args(format_args!("tray broke"))
+                .build(),
+            Some(Stack::capture_unbudgeted()),
+        );
+        let record = console
+            .collector
+            .records()
+            .into_iter()
+            .find(|r| r.message == "tray broke")
+            .expect("the record");
+        assert_eq!(record.details.len(), 1);
+        assert_eq!(record.details[0].name(), "stack");
+    }
+
+    #[test]
     fn the_sink_hands_log_records_to_the_collector() {
         let dir = tempfile::tempdir().expect("tempdir");
         let console = console(&dir, true);
@@ -437,6 +492,7 @@ mod tests {
                 .target("torchsnap_app::tray")
                 .args(format_args!("tray trouble"))
                 .build(),
+            None,
         );
         assert!(
             console

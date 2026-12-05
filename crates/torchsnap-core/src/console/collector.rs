@@ -20,6 +20,7 @@ use super::file_limit::{
 use super::file_text::file_text;
 use super::log::Log;
 use super::record::{Level, MAX_MESSAGE_BYTES, OpId, Origin, Record, Value};
+use super::stack::{CaptureBudget, Stack};
 
 // =========================================================
 // Bound
@@ -114,6 +115,23 @@ pub struct FileRecord {
     /// The allow-listed fields of a host record ([`LOGGED_FIELDS`]
     /// (super::record::LOGGED_FIELDS)), never those of a guest record.
     pub fields: Vec<(&'static str, String)>,
+    /// Where an error of the host was written, for the line of the log
+    /// file to end with. Only errors that are not about a gadget carry
+    /// one: what a gadget can provoke stays out of the file's budget. The
+    /// stack is unresolved; the writer resolves it.
+    pub stack: Option<Stack>,
+}
+
+/// What [`Collector::file_feed`] turns into a [`FileRecord`]: the raw text
+/// of one record.
+pub(super) struct FileEntry<'a> {
+    pub origin: Origin,
+    pub gadget: Option<&'a str>,
+    pub target: &'a str,
+    pub level: Level,
+    pub message: &'a str,
+    pub fields: &'a [(String, Value)],
+    pub stack: Option<&'a Stack>,
 }
 
 /// Takes the warn and error records of the gadget runtime and of
@@ -267,6 +285,8 @@ pub(super) struct Shared {
     file_mirror: OnceLock<FileMirror>,
     /// What each gadget may add to the log file.
     file_limiter: Mutex<FileLimiter>,
+    /// How many stacks the host's records may capture per second.
+    capture: CaptureBudget,
 }
 
 impl Shared {
@@ -320,6 +340,7 @@ impl Collector {
                 mirror,
                 file_mirror: OnceLock::new(),
                 file_limiter: Mutex::new(FileLimiter::default()),
+                capture: CaptureBudget::new(),
             }),
         };
         collector.set_enabled(enabled);
@@ -357,6 +378,7 @@ impl Collector {
             level: Level::Warn,
             message: message.to_owned(),
             fields: Vec::new(),
+            stack: None,
         });
     }
 
@@ -365,15 +387,16 @@ impl Collector {
     /// Called outside the buffer's lock, by `Log::write` and
     /// `record_guest` only; the `log` crate's records reach the file
     /// through the app's logger.
-    pub(super) fn file_feed(
-        &self,
-        origin: Origin,
-        gadget: Option<&str>,
-        target: &str,
-        level: Level,
-        message: &str,
-        fields: &[(String, Value)],
-    ) {
+    pub(super) fn file_feed(&self, entry: FileEntry<'_>) {
+        let FileEntry {
+            origin,
+            gadget,
+            target,
+            level,
+            message,
+            fields,
+            stack,
+        } = entry;
         if !level.is_important() {
             return;
         }
@@ -454,7 +477,29 @@ impl Collector {
             level,
             message,
             fields,
+            stack: stack
+                .filter(|_| level == Level::Error && gadget.is_none())
+                .cloned(),
         });
+    }
+
+    /// The stack to attach to a host record of `level`, or `None`.
+    ///
+    /// Errors always capture, warnings only while the console collects,
+    /// since only the console shows a warning's stack. A record about a
+    /// gadget captures only for the console: the log file takes no stack of
+    /// what a gadget can provoke, and a capture nobody reads is wasted.
+    pub(super) fn capture_stack(&self, level: Level, about_gadget: bool) -> Option<Stack> {
+        let console = self.is_enabled();
+        let wanted = match level {
+            Level::Error => console || !about_gadget,
+            Level::Warn => console,
+            _ => false,
+        };
+        if !wanted {
+            return None;
+        }
+        Stack::capture_for(level, &self.shared.capture)
     }
 
     /// One atomic load. Every way in checks this before it formats or
@@ -546,14 +591,15 @@ impl Collector {
         {
             mirror(&line);
         }
-        self.file_feed(
-            Origin::Guest,
-            Some(gadget),
-            "gadget.log",
+        self.file_feed(FileEntry {
+            origin: Origin::Guest,
+            gadget: Some(gadget),
+            target: "gadget.log",
             level,
-            &message,
-            &[],
-        );
+            message: &message,
+            fields: &[],
+            stack: None,
+        });
         if !self.is_enabled() {
             return;
         }
@@ -732,14 +778,15 @@ impl Collector {
             );
             record.gadget = gadget;
             record.op = (!watched_only).then_some(id);
-            self.file_feed(
-                Origin::Host,
-                record.gadget.as_deref(),
-                &record.target,
-                record.level,
-                &record.message,
-                &[],
-            );
+            self.file_feed(FileEntry {
+                origin: Origin::Host,
+                gadget: record.gadget.as_deref(),
+                target: &record.target,
+                level: record.level,
+                message: &record.message,
+                fields: &[],
+                stack: None,
+            });
             self.push(record);
         }
     }
@@ -1048,6 +1095,7 @@ mod tests {
                 level: Level::Warn,
                 message: "API mismatch".to_owned(),
                 fields: Vec::new(),
+                stack: None,
             }]
         );
         assert!(!collector.holds_buffer());
@@ -2025,5 +2073,173 @@ mod tests {
         assert_eq!(warns.len(), 1, "{warns:?}");
         assert_eq!(warns[0].op, None);
         assert_eq!(still_running(&seen).len(), 1);
+    }
+
+    // ---- stacks of host records ----------------------------------
+
+    use super::super::stack::serial;
+
+    fn stacks_of(seen: &SeenRecords) -> Vec<bool> {
+        taken(seen).iter().map(|r| r.stack.is_some()).collect()
+    }
+
+    #[test]
+    fn a_host_error_with_the_console_off_hands_its_stack_to_the_file_mirror() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+
+        collector
+            .log()
+            .write(Level::Error, "app.update", "failed", vec![], None);
+
+        assert_eq!(stacks_of(&seen), [true]);
+        let stack = taken(&seen).remove(0).stack.expect("a stack");
+        assert!(
+            stack
+                .text()
+                .contains("a_host_error_with_the_console_off_hands_its_stack_to_the_file_mirror")
+        );
+    }
+
+    #[test]
+    fn an_error_about_a_gadget_with_the_console_off_captures_nothing() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+        let before = Stack::captured_by_this_thread();
+
+        collector.log().for_gadget("g").write(
+            Level::Error,
+            "gadget.enable",
+            "failed",
+            vec![],
+            None,
+        );
+
+        assert_eq!(stacks_of(&seen), [false]);
+        assert_eq!(
+            Stack::captured_by_this_thread(),
+            before,
+            "no capture nobody reads"
+        );
+    }
+
+    #[test]
+    fn an_error_about_a_gadget_with_the_console_on_has_its_stack_on_the_console_only() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(true);
+
+        collector.log().for_gadget("g").write(
+            Level::Error,
+            "gadget.enable",
+            "failed",
+            vec![],
+            None,
+        );
+
+        assert_eq!(stacks_of(&seen), [false], "the file takes no gadget stack");
+        let record = collector.records().pop().expect("the record");
+        assert_eq!(record.details.len(), 1);
+        assert_eq!(record.details[0].name(), "stack");
+    }
+
+    #[test]
+    fn a_warn_captures_only_while_the_console_collects_and_never_reaches_the_file() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+        let before = Stack::captured_by_this_thread();
+        collector
+            .log()
+            .write(Level::Warn, "app.update", "slow", vec![], None);
+        assert_eq!(stacks_of(&seen), [false]);
+        assert_eq!(
+            Stack::captured_by_this_thread(),
+            before,
+            "console off: no capture"
+        );
+
+        collector.set_enabled(true);
+        collector
+            .log()
+            .write(Level::Warn, "app.update", "slow again", vec![], None);
+
+        assert_eq!(stacks_of(&seen), [false, false]);
+        let record = collector.records().pop().expect("the record");
+        assert_eq!(record.details.len(), 1);
+    }
+
+    #[test]
+    fn info_and_below_carry_no_stack() {
+        let _serial = serial();
+        let collector = on();
+        for level in [Level::Trace, Level::Debug, Level::Info] {
+            collector.log().write(level, "t", "m", vec![], None);
+        }
+        assert!(collector.records().iter().all(|r| r.details.is_empty()));
+    }
+
+    #[test]
+    fn the_first_twenty_errors_of_a_burst_carry_a_stack() {
+        let _serial = serial();
+        let collector = on();
+        for n in 0..25 {
+            collector
+                .log()
+                .write(Level::Error, "t", format!("e{n}"), vec![], None);
+        }
+        let with: Vec<_> = collector
+            .records()
+            .iter()
+            .filter(|r| r.level == Level::Error)
+            .map(|r| !r.details.is_empty())
+            .collect();
+        assert_eq!(with.len(), 25);
+        assert!(with[..20].iter().all(|has| *has), "{with:?}");
+    }
+
+    #[test]
+    fn a_failed_operation_with_the_console_off_hands_its_stack_to_the_file() {
+        let _serial = serial();
+        let (collector, seen) = host_mirrored(false);
+
+        collector
+            .log()
+            .op("app.update")
+            .fail("update failed", &"why");
+
+        assert_eq!(stacks_of(&seen), [true]);
+    }
+
+    #[test]
+    fn a_failed_live_operation_keeps_its_stack_as_a_detail() {
+        let _serial = serial();
+        let collector = on();
+
+        collector
+            .log()
+            .op("app.update")
+            .fail("update failed", &"why");
+
+        let record = collector.records().pop().expect("the record");
+        assert_eq!(record.level, Level::Error);
+        assert_eq!(record.details.len(), 1);
+    }
+
+    #[test]
+    fn a_log_crate_record_with_a_stack_stores_it_as_a_detail() {
+        let _serial = serial();
+        let collector = on();
+        let record = log::Record::builder()
+            .level(log::Level::Error)
+            .target("torchsnap_app")
+            .args(format_args!("failed"))
+            .build();
+
+        collector.record_log_with_stack(&record, Some(Stack::capture_unbudgeted()));
+        collector.record_log(&record);
+
+        let kept = collector.records();
+        let last_two = &kept[kept.len() - 2..];
+        assert_eq!(last_two[0].details.len(), 1);
+        assert!(last_two[1].details.is_empty());
     }
 }

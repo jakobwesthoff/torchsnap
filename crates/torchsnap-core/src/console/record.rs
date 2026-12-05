@@ -8,6 +8,8 @@
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
+use super::detail::{Detail, MAX_DETAILS};
+
 /// A per-process operation number, never reused and never reset.
 pub type OpId = u64;
 
@@ -223,6 +225,9 @@ pub struct Record {
     pub duration: Option<Duration>,
     /// The operation the record was written under.
     pub op: Option<OpId>,
+    /// Named text the row does not show and a copy includes, such as the
+    /// stack of an error.
+    pub details: Vec<Detail>,
 }
 
 impl Record {
@@ -245,12 +250,18 @@ impl Record {
             fields: Vec::new(),
             duration: None,
             op: None,
+            details: Vec::new(),
         }
     }
 
     /// Apply the caps every record gets on its way in.
     pub(super) fn capped(mut self) -> Self {
         self.message = cut_middle(self.message, MAX_MESSAGE_BYTES);
+        self.details.truncate(MAX_DETAILS);
+        self.details = std::mem::take(&mut self.details)
+            .into_iter()
+            .map(Detail::capped)
+            .collect();
         self.fields.truncate(MAX_FIELDS);
         for (key, value) in &mut self.fields {
             *key = cut_middle(std::mem::take(key), MAX_KEY_BYTES);
@@ -280,10 +291,12 @@ impl Record {
                     }
             })
             .sum();
+        let details: usize = self.details.iter().map(Detail::payload_bytes).sum();
         self.message.len()
             + self.target.len()
             + self.gadget.as_ref().map_or(0, String::len)
             + fields
+            + details
     }
 
     /// The text a filter searches: message, target, gadget and the
@@ -402,6 +415,30 @@ mod tests {
             };
             assert!(text.len() <= MAX_TEXT_VALUE_BYTES);
         }
+    }
+
+    #[test]
+    fn a_record_keeps_four_details_and_counts_their_text_against_the_buffer() {
+        let mut record = Record::new(Level::Error, Origin::Host, "t", "m");
+        record.details = (0..6)
+            .map(|n| Detail::text_named(format!("d{n}"), "x".repeat(100)))
+            .collect();
+        let before = record.payload_bytes();
+        let record = record.capped();
+        assert_eq!(record.details.len(), MAX_DETAILS);
+        assert!(record.payload_bytes() < before);
+        assert_eq!(
+            record.payload_bytes(),
+            1 + 1 + 4 * (2 + 100),
+            "message, target and four details"
+        );
+    }
+
+    #[test]
+    fn details_are_not_searched() {
+        let mut record = Record::new(Level::Error, Origin::Host, "t", "m");
+        record.details = vec![Detail::text_named("note", "needle")];
+        assert!(!record.haystack().contains("needle"));
     }
 
     #[test]

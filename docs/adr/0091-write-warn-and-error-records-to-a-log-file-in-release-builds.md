@@ -10,6 +10,10 @@ Amends [84. Collect flat log records only while the dev console is enabled](0084
 
 Amended by [101. Keep host records, cap and escape every line of the log file](0101-keep-host-records-cap-and-escape-every-line-of-the-log-file.md)
 
+Amended by [108. Report only unrecovered panics as crashes](0108-report-only-unrecovered-panics-as-crashes.md)
+
+Amended by [109. Attach details and stacks to records](0109-attach-details-and-stacks-to-records.md)
+
 ## Context
 
 ADR 0084 makes the developer console opt-in and states that nothing is

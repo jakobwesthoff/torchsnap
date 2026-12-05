@@ -100,6 +100,19 @@ head and its tail.
 `Record::target` holds dotted names (`gadget.load`) for records written
 through the handle and module paths for records from the `log` macros.
 
+A record also carries a list of details: named, multi-line text that the
+row does not show and a copy of the record includes (at most 4 per record,
+a name up to 32 bytes, a text body up to 64 KiB). The stack of an error or
+warning is the first kind, named `stack`. It is captured when the record is
+written (error records always, warnings only while the console collects,
+for host records about a gadget only while the console collects, and at
+most 20 per second for errors and 5 per second for warnings per writer of
+records) and turned into text only when somebody reads it. The console
+marks a row with details by a chip per detail after the fields. The copy
+button of the row and `c` copy the line followed by each detail, its text
+indented by four spaces; "Copy all" copies one line per record. A release
+build has function names in a stack and no source positions.
+
 ---
 
 ## Gadget authors (WASM guest)
@@ -309,6 +322,14 @@ stderr.
   becomes `torchsnap.log.1`, replacing the older generation.
 - A line is `<RFC 3339 time> <LEVEL> <target>: <message>`. Fields and
   durations stay with the console.
+- The line of an error ends with ` stack=<frames>`: the frames of the code
+  that logged the error, joined by ` | `, at most 40 frames and 8 KiB, cut
+  at whole frames. `stack=` is the last field, and the frames contain `=`.
+  A release build has function names and no source positions. The writer
+  thread resolves the stack, and the file takes at most 64 KiB of stack
+  text per 60 s: over that a line is written without its stack and one
+  note says so. Warnings carry no stack in the file, and neither do
+  records about a gadget.
 - The logger puts each line on a queue of 256 lines and a writer thread
   does the I/O. A full queue drops the new line.
 
@@ -321,8 +342,8 @@ A panic that ends the process writes `crash.log` in the app data directory,
 directory as `data/app.torchsnap/crash.log` under `TORCHSNAP_PROFILE_DIR`).
 The file is written whether the console is on or off, and only the last
 crash is kept. A panic that the code recovers from is no crash: it writes
-no `crash.log` and leaves an error record instead (see below). It never leaves the machine, so a bug report attaches it by
-hand. A panic inside a gadget is not a crash of the app: it traps the
+no `crash.log` and leaves an error record instead (see below). The file
+never leaves the machine, so a bug report attaches it by hand. A panic inside a gadget is not a crash of the app: it traps the
 gadget's component and the host writes the record for it.
 
 The report is plain text, one `key: value` per line, then the backtrace:
@@ -375,6 +396,9 @@ joined by ` | `, at most 40 frames and 8 KiB.
 | Text value | 512 bytes |
 | Field key | 64 bytes |
 | Fields per record | 16 |
+| Details per record | 4, each name 32 bytes, each text 64 KiB |
+| Stacks captured | errors 20 per second, warnings 5 per second |
+| Stack text in the log file | 64 KiB per 60 s, a line takes 40 frames and 8 KiB |
 | "Still running" warning | 5 s |
 | Log file | about 1 MiB, one older generation |
 

@@ -58,12 +58,12 @@
 //! console adapter reads the `message:` line for its note, so the keys
 //! keep their names.
 
-use std::backtrace::Backtrace;
 use std::collections::VecDeque;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use torchsnap_core::console::Stack;
 use torchsnap_core::panics::{self, ScopeVerdict};
 use torchsnap_core::runtime;
 
@@ -71,6 +71,9 @@ use torchsnap_core::runtime;
 pub fn crash_file(dir: &Path) -> PathBuf {
     dir.join("crash.log")
 }
+
+/// What a report says when the panic came from inside the backtrace code.
+const BACKTRACE_UNAVAILABLE: &str = "unavailable (panic inside backtrace code)";
 
 /// How many earlier panics a report lists.
 const EARLIER_PANICS: usize = 3;
@@ -225,9 +228,12 @@ pub fn install(dir: PathBuf) {
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let kind = classify(thread.name());
-        // Forced: the report is the only place the stack survives, and
-        // `RUST_BACKTRACE` is unset in a launched app.
-        let backtrace = Backtrace::force_capture().to_string();
+        // A panic raised inside std's backtrace code holds its lock, and a
+        // capture of the hook's own would wait for it forever.
+        let stack = (!panics::in_backtrace()).then(Stack::capture_unbudgeted);
+        let backtrace = stack
+            .as_ref()
+            .map_or_else(|| BACKTRACE_UNAVAILABLE.to_owned(), Stack::text);
         let entry = PanicEntry {
             time: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
             thread: thread.name().unwrap_or("unnamed").to_owned(),
@@ -245,7 +251,7 @@ pub fn install(dir: PathBuf) {
             write_report(&dir, &entry, &backtrace, &earlier);
         }
         previous(info);
-        crate::log::panic_record(&entry.message, &entry.location, &backtrace);
+        crate::log::panic_record(&entry.message, &entry.location, stack.as_ref());
         crate::log::flush_for_crash();
     }));
 }

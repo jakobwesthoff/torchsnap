@@ -14,7 +14,9 @@ use gpui::{
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::{Button, CopyButton};
+use torchsnap_ui::assets::HeroIconAssets;
+use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton};
+use torchsnap_ui::icon::{Icon, IconTone};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::theme::{self, Palette};
@@ -191,8 +193,13 @@ fn level_word(level: Level) -> String {
 
 /// One record as a list option. The cells are drawn text no reader sees,
 /// so the label spells out the whole line: level, time, source, message,
-/// duration, fields and operation.
+/// duration, fields, operation and the names of the details.
 fn row_accessible(record: &Record, zone: ClockZone) -> Accessible {
+    Accessible::labelled(Role::ListBoxOption, row_label(record, zone))
+}
+
+/// The text of [`row_accessible`].
+pub(super) fn row_label(record: &Record, zone: ClockZone) -> String {
     let mut parts = vec![
         level_word(record.level),
         clock(record, zone),
@@ -205,7 +212,11 @@ fn row_accessible(record: &Record, zone: ClockZone) -> Accessible {
         parts.push(fields);
     }
     parts.extend(record.op.map(|op| format!("operation {op}")));
-    Accessible::labelled(Role::ListBoxOption, parts.join(", "))
+    if !record.details.is_empty() {
+        let names: Vec<_> = record.details.iter().map(|d| d.name()).collect();
+        parts.push(format!("includes {}", names.join(" and ")));
+    }
+    parts.join(", ")
 }
 
 /// The source cell filters the list to that source.
@@ -273,6 +284,38 @@ fn field_item(
         .debug_selector(move || selector.clone())
         .max_w_full()
         .child(StyledText::new(text).with_runs(runs))
+}
+
+/// The Heroicon of the chip that marks a record with details.
+const DETAIL_ICON: &str = "document-text";
+/// The side of that icon.
+const DETAIL_ICON_SIZE: f32 = 12.0;
+
+/// The chip of one detail: its icon and name in a border, after the
+/// fields. It marks that a copy of the record holds more than the line the
+/// row shows. It is no field, so it has no `=`; and it is not a control: the
+/// copy button and `c` are the action. The row's label names the details,
+/// so the chip itself is hidden from readers.
+fn detail_chip(seq: u64, name: &str, palette: &Palette) -> impl IntoElement {
+    let selector = format!("console-detail-{name}-{seq}");
+    div()
+        .debug_selector(move || selector.clone())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .px(px(6.))
+        .h(px(LINE_HEIGHT))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(palette.border)
+        .text_color(palette.text_muted)
+        .child(
+            Icon::hero(&HeroIconAssets::new(), DETAIL_ICON)
+                .size(DETAIL_ICON_SIZE)
+                .tone(IconTone::Muted),
+        )
+        .child(SharedString::from(name.to_owned()))
 }
 
 /// The debug selector of a cell of record `seq`, which tests find it by.
@@ -427,8 +470,14 @@ fn record_row(
                 .fields
                 .iter()
                 .map(|(key, value)| field_item(seq, key, value, &mono, &palette)),
+        )
+        .children(
+            record
+                .details
+                .iter()
+                .map(|detail| detail_chip(seq, detail.name(), &palette)),
         );
-    let has_detail = !record.fields.is_empty();
+    let has_detail = !record.fields.is_empty() || !record.details.is_empty();
 
     let mut row = row_accessible(record, zone)
         .apply(div().id(id))
@@ -495,16 +544,35 @@ fn record_row(
             .flex()
             .items_center()
             .justify_center()
-            .when_some(show_copy.then(|| View::copy_line(record)), |slot, text| {
+            .when(show_copy, |slot| {
+                if record.details.is_empty() {
+                    return slot.child(
+                        CopyButton::new(
+                            ElementId::NamedInteger("console-copy".into(), seq),
+                            View::copy_line(record),
+                            "Copy",
+                            "Copied",
+                        )
+                        .icon()
+                        .small(),
+                    );
+                }
+                // The text of a detail is resolved off the thread that
+                // draws, so the button asks the window to copy the record.
+                let copy_model = model.clone();
                 slot.child(
-                    CopyButton::new(
+                    Button::icon(
                         ElementId::NamedInteger("console-copy".into(), seq),
-                        text,
-                        "Copy",
-                        "Copied",
+                        Icon::hero(&HeroIconAssets::new(), "clipboard-document")
+                            .size(CopyButton::ICON_SIZE)
+                            .tone(IconTone::Muted),
+                        "Copy with details",
                     )
-                    .icon()
-                    .small(),
+                    .variant(ButtonVariant::Quiet)
+                    .small()
+                    .on_click(move |_, cx| {
+                        copy_model.update(cx, |model, cx| model.request_copy(seq, cx));
+                    }),
                 )
             }),
     );

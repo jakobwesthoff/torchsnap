@@ -7,7 +7,9 @@
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
-use torchsnap_core::console::Batch;
+use std::sync::Arc;
+
+use torchsnap_core::console::{Batch, Record};
 
 /// The crash report of an earlier run that the console has put into the
 /// collector as a note. Handed back to [`ConsolePort::mark_crash_seen`]
@@ -47,4 +49,12 @@ pub trait ConsolePort: Send + Sync + 'static {
     /// Records that the note was displayed, so the next window does not
     /// show it again. Writes a file.
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()>;
+
+    /// What a copy of `record` puts on the clipboard: its line and each
+    /// detail ([`View::copy_record`]). The text of a stack is resolved
+    /// first, which is slow the first time, so the adapter runs it off the
+    /// main thread.
+    ///
+    /// [`View::copy_record`]: torchsnap_core::console::View::copy_record
+    fn copy_text(&self, record: Arc<Record>) -> BoxFuture<'static, String>;
 }

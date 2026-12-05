@@ -151,6 +151,8 @@ pub struct ConsoleWindow {
     copied_record: Option<u64>,
     copies: u64,
     copied_record_reset: Option<gpui::Task<()>>,
+    /// The copy of a record with details that waits for its text.
+    copy_pending: Option<gpui::Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -230,6 +232,7 @@ impl ConsoleWindow {
             copied_record: None,
             copies: 0,
             copied_record_reset: None,
+            copy_pending: None,
             _subscriptions: subscriptions,
         }
     }
@@ -258,6 +261,11 @@ impl ConsoleWindow {
                 // Closing from inside the window's own update would
                 // borrow the window twice.
                 cx.defer(|cx| registry::force_close(WindowId::Console, cx));
+            }
+            ConsoleEvent::CopyRequested(seq) => {
+                if let Some(record) = self.model.read(cx).record(seq) {
+                    self.copy_record(record, cx);
+                }
             }
         }
     }
@@ -323,7 +331,33 @@ impl ConsoleWindow {
         let Some(record) = self.model.read(cx).selected_record() else {
             return;
         };
-        cx.write_to_clipboard(ClipboardItem::new_string(View::copy_line(&record)));
+        self.copy_record(record, cx);
+    }
+
+    /// Puts a record on the clipboard: its line and its details. A detail
+    /// such as a stack is resolved by the console port off the main thread,
+    /// which is slow the first time, so a record with details waits for it
+    /// before it writes the clipboard. A copy that starts while another waits
+    /// replaces it. A record without details is copied at once.
+    fn copy_record(&mut self, record: Arc<Record>, cx: &mut Context<Self>) {
+        if record.details.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(View::copy_line(&record)));
+            self.confirm_record_copy(cx);
+            return;
+        }
+        let text = self.model.read(cx).copy_text(record);
+        self.copy_pending = Some(cx.spawn(async move |this, cx| {
+            let text = text.await;
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                this.copy_pending = None;
+                this.confirm_record_copy(cx);
+            }));
+        }));
+    }
+
+    /// Shows the confirmation of a record copy for a moment.
+    fn confirm_record_copy(&mut self, cx: &mut Context<Self>) {
         self.copies += 1;
         self.copied_record = Some(self.copies);
         self.copied_record_reset = Some(cx.spawn(async move |this, cx| {

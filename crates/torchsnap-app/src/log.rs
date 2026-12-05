@@ -33,7 +33,9 @@ use std::sync::{Arc, OnceLock};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
-use torchsnap_core::console::{FileRecord, MAX_MESSAGE_BYTES, Origin, file_text};
+use torchsnap_core::console::{
+    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack, file_text,
+};
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 
@@ -41,7 +43,9 @@ use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, stderr_report};
 /// console adapter over core's collector; the collector decides what to
 /// keep and never blocks.
 pub trait RecordSink: Send + Sync {
-    fn record_log(&self, record: &Record);
+    /// `stack` is where the record was written from, for the errors and
+    /// warnings the logger captured one for.
+    fn record_log(&self, record: &Record, stack: Option<Stack>);
 }
 
 /// The most verbose level written to stderr for `target`.
@@ -119,7 +123,7 @@ const MACHINERY: [&str; 6] = [
 
 /// The frames of a `Backtrace` in its `Display` form: the symbol, with the
 /// source position appended in parentheses when the next line has one.
-fn frames_of(backtrace: &str) -> Vec<String> {
+pub(crate) fn frames_of(backtrace: &str) -> Vec<String> {
     let mut frames: Vec<String> = Vec::new();
     for line in backtrace.lines() {
         let trimmed = line.trim_start();
@@ -143,7 +147,7 @@ fn frames_of(backtrace: &str) -> Vec<String> {
 /// frames of the panic machinery left out, at most [`STACK_FRAMES`] frames
 /// joined by [`FRAME_SEPARATOR`], whole frames dropped from the tail until
 /// the escaped text fits [`STACK_BYTES`].
-fn file_stack(backtrace: &str) -> String {
+pub(crate) fn file_stack(backtrace: &str) -> String {
     let frames = frames_of(backtrace);
     let first = frames
         .iter()
@@ -210,6 +214,9 @@ struct Logger {
     sink: OnceLock<Arc<dyn RecordSink>>,
     collecting: AtomicBool,
     file: OnceLock<FileSink>,
+    /// How many stacks the records of the `log` crate may capture per
+    /// second.
+    capture: CaptureBudget,
 }
 
 impl Logger {
@@ -219,6 +226,7 @@ impl Logger {
             sink: OnceLock::new(),
             collecting: AtomicBool::new(false),
             file: OnceLock::new(),
+            capture: CaptureBudget::new(),
         }
     }
 
@@ -236,8 +244,29 @@ impl Logger {
     /// every piece of text one line.
     fn write_record(&self, time: &str, record: &FileRecord) {
         if let Some(file) = self.file.get() {
-            file.write(record_line(time, record));
+            let line = record_line(time, record);
+            match &record.stack {
+                Some(stack) => file.write_with_stack(line, stack.clone()),
+                None => file.write(line),
+            }
         }
+    }
+
+    /// The stack to capture for `record`, if somebody takes it: errors
+    /// when the console or the log file does, warnings when the console
+    /// does. Info and below never capture.
+    fn capture_for(&self, record: &Record) -> Option<Stack> {
+        let level = match record.level() {
+            Level::Error => ConsoleLevel::Error,
+            Level::Warn => ConsoleLevel::Warn,
+            _ => return None,
+        };
+        let taken = self.feeds_sink(record.metadata())
+            || (level == ConsoleLevel::Error && self.feeds_file(record.metadata()));
+        if !taken {
+            return None;
+        }
+        Stack::capture_for(level, &self.capture)
     }
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
@@ -256,9 +285,15 @@ impl Logger {
         self.collecting() && metadata.level() <= sink_threshold(metadata.target())
     }
 
-    /// Writes `record` to every place that takes it. A `stack` closes the
-    /// line of the log file (see [`file_stack`]).
-    fn emit(&self, record: &Record, stack: Option<&str>) {
+    /// Writes `record` to every place that takes it. The `stack` the
+    /// record was written from is captured here unless the caller has one
+    /// (the panic hook). The console gets it for errors and warnings, the
+    /// log file for errors: the line ends with it (see [`file_stack`]).
+    fn emit(&self, record: &Record, given: Option<&Stack>) {
+        let stack = match given {
+            Some(stack) => Some(stack.clone()),
+            None => self.capture_for(record),
+        };
         if self.writes_stderr(record.metadata()) {
             // A failed write to stderr has nowhere left to be reported.
             torchsnap_core::best_effort::discard(
@@ -269,28 +304,33 @@ impl Logger {
         if self.feeds_sink(record.metadata())
             && let Some(sink) = self.sink.get()
         {
-            sink.record_log(record);
+            sink.record_log(record, stack.clone());
         }
         if self.feeds_file(record.metadata())
             && let Some(file) = self.file.get()
         {
             let time = crate::file_log::timestamp();
-            file.write(file_line(&time, record, stack));
+            let line = file_line(&time, record, None);
+            match stack {
+                Some(stack) if record.level() == Level::Error => {
+                    file.write_with_stack(line, stack);
+                }
+                _ => file.write(line),
+            }
         }
     }
 
     /// The error record of a panic, with the stack of the panicking thread
     /// on its file line. The message is the first line of the record's
     /// text, so the console shows the panic and not its stack.
-    fn panic_record(&self, message: &str, location: &str, backtrace: &str) {
-        let stack = file_stack(backtrace);
+    fn panic_record(&self, message: &str, location: &str, stack: Option<&Stack>) {
         self.emit(
             &Record::builder()
                 .level(Level::Error)
                 .target(PANIC_TARGET)
                 .args(format_args!("panic: {message} ({location})"))
                 .build(),
-            Some(&stack),
+            stack,
         );
     }
 }
@@ -358,8 +398,8 @@ pub fn set_collecting(on: bool) {
 
 /// Logs a panic as an error with its stack. The panic hook calls this for
 /// every panic, recovered or not.
-pub fn panic_record(message: &str, location: &str, backtrace: &str) {
-    LOGGER.panic_record(message, location, backtrace);
+pub fn panic_record(message: &str, location: &str, stack: Option<&Stack>) {
+    LOGGER.panic_record(message, location, stack);
 }
 
 /// Writes what is queued for the log file before a panic ends the process,
@@ -431,6 +471,15 @@ pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
     Some(dirs.log_dir.join(crate::file_log::FILE_NAME))
 }
 
+/// Tests that capture or resolve a stack take this lock: a resolution in
+/// another test makes every capture decline for as long as it runs.
+#[cfg(test)]
+pub(crate) fn stack_serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,10 +488,14 @@ mod tests {
     use torchsnap_core::console::Level as ConsoleLevel;
 
     #[derive(Default)]
-    struct Recording(Mutex<Vec<(Level, String, String)>>);
+    struct Recording(Mutex<Vec<(Level, String, String)>>, Mutex<Vec<bool>>);
 
     impl RecordSink for Recording {
-        fn record_log(&self, record: &Record) {
+        fn record_log(&self, record: &Record, stack: Option<Stack>) {
+            self.1
+                .lock()
+                .expect("a test sink is never poisoned")
+                .push(stack.is_some());
             self.0.lock().expect("a test sink is never poisoned").push((
                 record.level(),
                 record.target().to_owned(),
@@ -452,6 +505,14 @@ mod tests {
     }
 
     impl Recording {
+        /// Whether each record arrived with a stack.
+        fn stacks(&self) -> Vec<bool> {
+            self.1
+                .lock()
+                .expect("a test sink is never poisoned")
+                .clone()
+        }
+
         fn seen(&self) -> Vec<(Level, String, String)> {
             self.0
                 .lock()
@@ -670,6 +731,7 @@ mod tests {
                 level: ConsoleLevel::Error,
                 message: "the request failed".to_owned(),
                 fields: Vec::new(),
+                stack: None,
             },
         );
 
@@ -704,6 +766,7 @@ mod tests {
 
     #[test]
     fn a_log_crate_message_of_a_megabyte_stays_within_the_cap() {
+        let _serial = stack_serial();
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join("torchsnap.log");
         let logger = Logger::new(false);
@@ -717,8 +780,11 @@ mod tests {
         );
 
         let text = flushed_file(&logger, &path);
-        assert!(text.len() < 5 * 1024, "{}", text.len());
+        let (message, _) = text.split_once(" stack=").unwrap_or((&text, ""));
+        assert!(message.len() < 5 * 1024, "{}", message.len());
         assert!(text.contains("bytes left out"));
+        // The message cap plus the stack's 8 KiB is the cap of the line.
+        assert!(text.len() < 5 * 1024 + STACK_BYTES, "{}", text.len());
     }
 
     #[test]
@@ -937,12 +1003,19 @@ mod tests {
         let logger = Logger::new(false);
         logger.attach_file(file_sink(&path));
 
-        logger.panic_record("boom\nsecond line", "src/x.rs:1:1", SAMPLE);
+        let stack = Stack::capture_unbudgeted();
+        logger.panic_record("boom\nsecond line", "src/x.rs:1:1", Some(&stack));
 
         let text = flushed_file(&logger, &path);
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(
-            text.contains(" ERROR torchsnap_app::crash: panic: boom\\nsecond line (src/x.rs:1:1) stack=torchsnap_core::settings::dispatch::guarded"),
+            text.contains(
+                " ERROR torchsnap_app::crash: panic: boom\\nsecond line (src/x.rs:1:1) stack="
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("a_panic_record_is_one_error_line_with_its_stack_in_the_file"),
             "{text}"
         );
     }
@@ -951,7 +1024,7 @@ mod tests {
     fn a_panic_record_reaches_a_collecting_console_as_a_short_error_message() {
         let (logger, sink) = collecting_logger();
 
-        logger.panic_record("boom", "src/x.rs:1:1", SAMPLE);
+        logger.panic_record("boom", "src/x.rs:1:1", None);
 
         assert_eq!(
             sink.seen(),
@@ -960,6 +1033,125 @@ mod tests {
                 PANIC_TARGET.to_owned(),
                 "panic: boom (src/x.rs:1:1)".to_owned()
             )]
+        );
+    }
+
+    // ---- which records capture a stack ----------------------------
+
+    #[test]
+    fn a_collecting_logger_captures_errors_and_warnings_and_nothing_below() {
+        let _serial = stack_serial();
+        let (logger, sink) = collecting_logger();
+
+        write(&logger, Level::Trace, "torchsnap_core::icons", "trace");
+        write(&logger, Level::Info, "torchsnap_core::icons", "info");
+        write(&logger, Level::Warn, "wasmtime", "dependency warn");
+        write(&logger, Level::Error, "torchsnap_app::tray", "error");
+
+        assert_eq!(sink.stacks(), [false, false, true, true]);
+    }
+
+    #[test]
+    fn a_logger_with_only_a_file_captures_errors_for_the_line_and_not_warnings() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+        let before = Stack::captured_by_this_thread();
+
+        write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+        assert_eq!(
+            Stack::captured_by_this_thread(),
+            before,
+            "a warning captures nothing"
+        );
+        write(&logger, Level::Error, "torchsnap_app::tray", "an error");
+
+        let text = flushed_file(&logger, &path);
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(!lines[0].contains(" stack="), "{}", lines[0]);
+        assert!(
+            lines[1].contains("ERROR torchsnap_app::tray: an error stack="),
+            "{}",
+            lines[1]
+        );
+        assert!(
+            lines[1].contains("a_logger_with_only_a_file_captures_errors_for_the_line"),
+            "{}",
+            lines[1]
+        );
+    }
+
+    #[test]
+    fn with_the_console_on_the_file_still_gets_errors_only_with_a_stack() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let (logger, sink) = collecting_logger();
+        logger.attach_file(file_sink(&path));
+
+        write(&logger, Level::Warn, "torchsnap_app::tray", "a warning");
+        write(&logger, Level::Error, "torchsnap_app::tray", "an error");
+
+        assert_eq!(sink.stacks(), [true, true]);
+        let text = flushed_file(&logger, &path);
+        let lines: Vec<_> = text.lines().collect();
+        assert!(!lines[0].contains(" stack="), "{}", lines[0]);
+        assert!(lines[1].contains(" stack="), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_logger_nobody_listens_to_captures_nothing() {
+        let _serial = stack_serial();
+        let logger = Logger::new(false);
+        let before = Stack::captured_by_this_thread();
+
+        write(&logger, Level::Error, "torchsnap_app::tray", "unheard");
+
+        assert_eq!(Stack::captured_by_this_thread(), before);
+    }
+
+    #[test]
+    fn the_first_twenty_errors_of_a_burst_capture() {
+        let _serial = stack_serial();
+        let (logger, sink) = collecting_logger();
+
+        for _ in 0..25 {
+            write(&logger, Level::Error, "torchsnap_app::tray", "burst");
+        }
+
+        let stacks = sink.stacks();
+        assert_eq!(stacks.len(), 25);
+        assert!(stacks[..20].iter().all(|has| *has), "{stacks:?}");
+    }
+
+    #[test]
+    fn a_file_record_of_the_collector_with_a_stack_ends_its_line_with_it() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join("torchsnap.log");
+        let logger = Logger::new(false);
+        logger.attach_file(file_sink(&path));
+
+        logger.write_record(
+            "2026-11-17T21:00:00+01:00",
+            &FileRecord {
+                origin: Origin::Host,
+                gadget: None,
+                target: "app.update".to_owned(),
+                level: ConsoleLevel::Error,
+                message: "failed".to_owned(),
+                fields: Vec::new(),
+                stack: Some(Stack::capture_unbudgeted()),
+            },
+        );
+
+        let text = flushed_file(&logger, &path);
+        assert!(
+            text.starts_with("2026-11-17T21:00:00+01:00 ERROR app.update: failed stack="),
+            "{text}"
         );
     }
 }

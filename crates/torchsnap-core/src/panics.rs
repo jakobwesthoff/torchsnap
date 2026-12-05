@@ -22,6 +22,41 @@ thread_local! {
     /// Set by the hook when it classified a panic as recovered because of
     /// a scope, and cleared when that scope ends.
     static IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+    /// Set while this thread is inside a call of std's backtrace code.
+    static IN_BACKTRACE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Marks the calling thread as inside std's backtrace code until dropped.
+///
+/// Capturing and resolving a backtrace both hold one process-wide lock in
+/// std, which is not reentrant. A panic raised inside that code runs the
+/// hook before it unwinds, and a hook that captures a backtrace of its own
+/// would wait for the lock its thread holds. The hook asks
+/// [`in_backtrace`] and skips its capture.
+pub struct BacktraceGuard {
+    was: bool,
+}
+
+impl BacktraceGuard {
+    pub fn enter() -> Self {
+        let was = IN_BACKTRACE.replace(true);
+        Self { was }
+    }
+}
+
+impl Drop for BacktraceGuard {
+    fn drop(&mut self) {
+        crate::best_effort::discard(
+            IN_BACKTRACE.try_with(|flag| flag.set(self.was)),
+            "a destroyed thread-local holds no flag to restore",
+        );
+    }
+}
+
+/// Whether the calling thread is inside std's backtrace code, as far as
+/// [`BacktraceGuard`] knows. False when the thread-local is gone.
+pub fn in_backtrace() -> bool {
+    IN_BACKTRACE.try_with(Cell::get).unwrap_or(false)
 }
 
 /// Ends one scope when dropped, also by unwinding.
@@ -122,6 +157,30 @@ mod tests {
                 .expect("the probe thread does not panic");
             assert!(!other);
         });
+    }
+
+    #[test]
+    fn the_backtrace_mark_nests_and_ends_with_its_guard() {
+        assert!(!in_backtrace());
+        {
+            let _outer = BacktraceGuard::enter();
+            {
+                let _inner = BacktraceGuard::enter();
+                assert!(in_backtrace());
+            }
+            assert!(in_backtrace(), "the outer guard is still alive");
+        }
+        assert!(!in_backtrace());
+    }
+
+    #[test]
+    fn the_backtrace_mark_ends_when_the_work_panics() {
+        let outcome = catch_unwind(|| {
+            let _guard = BacktraceGuard::enter();
+            panic!("inside backtrace code");
+        });
+        assert!(outcome.is_err());
+        assert!(!in_backtrace());
     }
 
     #[test]

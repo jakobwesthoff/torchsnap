@@ -192,3 +192,103 @@ fn console_dark() {
         Tolerance::EXACT,
     );
 }
+
+/// The rows that carry details: an error with a stack chip under the
+/// pointer, with its copy button, one with two chips and a field, and a
+/// plain one beside them.
+fn details_fixture() -> Vec<Arc<Record>> {
+    let with_details = |mut record: Record, names: &[&'static str]| {
+        record.details = names
+            .iter()
+            .map(|name| torchsnap_core::console::Detail::text_named(*name, "text"))
+            .collect();
+        Arc::new(record)
+    };
+    vec![
+        record(1, 50_400, Level::Info, None, "Torchsnap started", &[]),
+        with_details(
+            (*record(
+                2,
+                50_401,
+                Level::Error,
+                None,
+                "RefCell already borrowed",
+                &[],
+            ))
+            .clone(),
+            &["stack"],
+        ),
+        with_details(
+            (*record(
+                3,
+                50_402,
+                Level::Warn,
+                Some("clipboard"),
+                "The clipboard history is larger than the limit",
+                &[("size", "14 MiB")],
+            ))
+            .clone(),
+            &["stack", "request"],
+        ),
+    ]
+}
+
+fn details_image(appearance: WindowAppearance) -> RgbaImage {
+    let fake = FakeConsole::new();
+    fake.hold(details_fixture());
+    let port: Arc<dyn ConsolePort> = fake;
+    let build_port = port.clone();
+    capture(Scene {
+        size: size(px(900.), px(330.)),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.set_global(ClockZone::Fixed(
+                chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
+            ));
+            cx.bind_keys(crate::keymap::all_bindings());
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = install_models(&["clipboard"], cx);
+            let loaded = crate::app_state::models(cx).gadgets;
+            drop(gadgets);
+            cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+            cx.run_until_parked();
+            handle
+                .update(cx, |console, _, cx| {
+                    console.model.update(cx, |model, cx| {
+                        // The error, selected, and the warning under the pointer.
+                        model.select(Step::Next, 10, cx);
+                        model.select(Step::Next, 10, cx);
+                        model.set_hovered(3, true, cx);
+                    });
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            drop(port);
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+#[test]
+fn console_details_light() {
+    assert_matches_reference(
+        &references(),
+        "console-details-light",
+        &details_image(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn console_details_dark() {
+    assert_matches_reference(
+        &references(),
+        "console-details-dark",
+        &details_image(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}

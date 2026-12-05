@@ -10,6 +10,8 @@ Amends [91. Write warn and error records to a log file in release builds](0091-w
 
 Amended by [107. Watch operations for the log file while the console is off](0107-watch-operations-for-the-log-file-while-the-console-is-off.md)
 
+Amended by [109. Attach details and stacks to records](0109-attach-details-and-stacks-to-records.md)
+
 ## Context
 
 ADR 0091 sends the `warn` and `error` records of the `log` crate and of

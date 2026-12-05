@@ -315,6 +315,24 @@ impl View {
         line
     }
 
+    /// What a copy of one record puts on the clipboard: the line of
+    /// [`copy_line`](Self::copy_line), then each detail as its name and its
+    /// text indented by four spaces. A record without details copies as its
+    /// line alone.
+    ///
+    /// The text of a stack is resolved here, which is slow the first time:
+    /// call this off the threads that draw (see [`Detail::is_lazy`]).
+    pub fn copy_record(record: &Record) -> String {
+        let mut text = Self::copy_line(record);
+        for detail in &record.details {
+            write!(text, "\n  {}:", detail.name()).expect("writing to a String cannot fail");
+            for line in detail.text().lines() {
+                write!(text, "\n    {line}").expect("writing to a String cannot fail");
+            }
+        }
+        text
+    }
+
     /// Every row that passes the filters, one line each, gap markers
     /// included, whether or not the rows are on screen.
     pub fn copy_all(&self) -> String {
@@ -655,5 +673,36 @@ mod tests {
         assert_eq!(lines.len(), 2, "{text}");
         assert_eq!(lines[0], "... 2 records were dropped before this point ...");
         assert!(lines[1].ends_with("test one"), "{}", lines[1]);
+    }
+
+    #[test]
+    fn a_record_with_details_copies_as_its_line_and_each_detail_indented() {
+        let mut with = (*record(Level::Error, None, "failed")).clone();
+        with.details = vec![
+            crate::console::Detail::text_named("stack", "frame 0\nframe 1"),
+            crate::console::Detail::text_named("request", "GET /"),
+        ];
+        let line = View::copy_line(&with);
+
+        assert_eq!(
+            View::copy_record(&with),
+            format!("{line}\n  stack:\n    frame 0\n    frame 1\n  request:\n    GET /")
+        );
+    }
+
+    #[test]
+    fn a_record_without_details_copies_as_its_line() {
+        let plain = record(Level::Info, None, "fine");
+        assert_eq!(View::copy_record(&plain), View::copy_line(&plain));
+    }
+
+    #[test]
+    fn copy_all_stays_one_line_per_record_whatever_the_details() {
+        let mut view = View::new();
+        let mut with = (*record(Level::Error, None, "failed")).clone();
+        with.details = vec![crate::console::Detail::text_named("stack", "a\nb")];
+        view.apply(batch(vec![Arc::new(with)], 0));
+
+        assert_eq!(view.copy_all().lines().count(), 1);
     }
 }
