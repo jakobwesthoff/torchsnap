@@ -33,10 +33,12 @@ use crate::{Action, Icon};
 ///     }
 /// }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Gap {
     None,
+    #[default]
     Small,
     Medium,
     Large,
@@ -55,9 +57,11 @@ impl Gap {
 }
 
 /// Where a stack's children line up on the cross axis.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Align {
+    #[default]
     Start,
     Center,
     End,
@@ -66,17 +70,21 @@ pub enum Align {
 }
 
 /// The direction a stack lays its children out in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Axis {
+    #[default]
     Vertical,
     Horizontal,
 }
 
 /// The typographic role of a text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum TextStyle {
+    #[default]
     Body,
     Caption,
     Title,
@@ -86,9 +94,11 @@ pub enum TextStyle {
 
 /// The colour role of a text, icon or badge. The host maps it to its
 /// palette, so a gadget never names a colour.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Tone {
+    #[default]
     Normal,
     Muted,
     Accent,
@@ -98,19 +108,23 @@ pub enum Tone {
 }
 
 /// How a time is written out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum TimeStyle {
+    #[default]
     Relative,
     Date,
     DateTime,
 }
 
 /// The size of an icon node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum IconSize {
     Small,
+    #[default]
     Regular,
 }
 

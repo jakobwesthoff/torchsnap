@@ -21,11 +21,16 @@ use crate::valid_view::{
     ValidSplit, ValidView,
 };
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
-use torchsnap_gadget_ui::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
-use torchsnap_gadget_ui::model::{
-    Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone,
+use torchsnap_gadget_ui::geometry::CollectionLayout;
+use torchsnap_gadget_ui::model::{FactValue, TextStyle, TimeStyle, Tone};
+
+use torchsnap_gadget_ui::model::declare::Filter as DeclaredFilter;
+use torchsnap_gadget_ui::model::declare::{
+    BadgeProps, CodeProps, CollectionProps, DetailProps, EmptyProps, FactsProps, GroupProps,
+    IconProps, ImageProps, InlineProps, ItemProps, Layout, MarkdownProps, ProgressProps,
+    SplitProps, StackProps, StatusProps, TextProps, TimeProps,
 };
-use torchsnap_gadget_ui::model::{ImageFit, Share};
+use torchsnap_gadget_ui::model::from_props;
 use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes, is_blank};
 use torchsnap_gadget_ui::wire::{WireNode, WireTree};
 use torchsnap_gadget_ui::{Action, Actions, Icon, Prop, Slot, Value, layout};
@@ -350,33 +355,16 @@ impl<'a> Props<'a> {
         }
     }
 
-    fn float(&self, name: &str) -> Option<f64> {
-        match self.values.get(name) {
-            Some(Value::Float(float)) => Some(*float),
-            _ => None,
-        }
-    }
-
     fn text_owned(&self, name: &str) -> Option<String> {
         self.text(name).map(str::to_owned)
     }
 
-    fn texts(&self, name: &str) -> Option<&'a [String]> {
-        match self.values.get(name) {
-            Some(Value::Texts(texts)) => Some(texts),
-            _ => None,
-        }
-    }
-
-    fn ints(&self, name: &str) -> Option<&'a [i64]> {
-        match self.values.get(name) {
-            Some(Value::Ints(ints)) => Some(ints),
-            _ => None,
-        }
-    }
-
-    fn named<T>(&self, name: &str, from_name: fn(&str) -> Option<T>, default: T) -> T {
-        self.text(name).and_then(from_name).unwrap_or(default)
+    /// The properties as the struct their kind declares. They have passed
+    /// `collect`, so only a property the kind requires and the node lacks
+    /// can fail the read, and `decode` has reported that before.
+    fn read<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
+        from_props(self.values.iter().map(|(name, value)| (*name, *value)))
+            .map_err(|error| error.to_string())
     }
 
     /// Whether the node asks through `requires-ui` for a vocabulary level
@@ -460,6 +448,21 @@ struct Walker<'a> {
     images: usize,
 }
 
+/// The properties of a node as the struct its kind declares, or the
+/// refusal for a list that does not read.
+fn reading<T: serde::de::DeserializeOwned>(
+    props: &Props<'_>,
+    kind: &str,
+    path: &str,
+) -> Result<T, Refusal> {
+    props.read().map_err(|reason| {
+        refuse(
+            RefusalKind::RequiredNodeUnusable,
+            format!("{path}: the properties of {kind} do not read: {reason}"),
+        )
+    })
+}
+
 fn cut_block(text: &str, limit: usize) -> Option<String> {
     let total = text.chars().count();
     if total <= limit {
@@ -490,6 +493,24 @@ impl<'a> Walker<'a> {
     /// cannot return it directly.
     fn park(&mut self, refusal: Refusal) {
         self.refused.get_or_insert(refusal);
+    }
+
+    /// The properties of a node as the struct its kind declares. A list
+    /// that does not read is a gap in `decode`'s checks, so it refuses the
+    /// tree at the node and does not panic.
+    fn typed<T: serde::de::DeserializeOwned>(
+        &mut self,
+        props: &Props<'a>,
+        kind: &str,
+        path: &str,
+    ) -> Option<T> {
+        match reading(props, kind, path) {
+            Ok(typed) => Some(typed),
+            Err(refusal) => {
+                self.park(refusal);
+                None
+            }
+        }
     }
 
     /// Clean one-line text and cut it at the line limit.
@@ -765,14 +786,18 @@ impl<'a> Walker<'a> {
         // Required properties are present when this runs, so the
         // `expect`s below name a guarantee of `decode`.
         Some(match kind {
-            "ts.stack" => ValidKind::Stack {
-                axis: props.named("axis", Axis::from_wire_name, Axis::Vertical),
-                gap: props.named("gap", Gap::from_wire_name, Gap::Small),
-                align: props.named("align", Align::from_wire_name, Align::Start),
-                children: self.children(node, path, depth),
-            },
+            "ts.stack" => {
+                let stack: StackProps = self.typed(props, kind, path)?;
+                ValidKind::Stack {
+                    axis: stack.axis.unwrap_or_default(),
+                    gap: stack.gap.unwrap_or_default(),
+                    align: stack.align.unwrap_or_default(),
+                    children: self.children(node, path, depth),
+                }
+            }
             "ts.group" => {
-                let title = self.line(props.text("title").expect("a required property"), path);
+                let group: GroupProps = self.typed(props, kind, path)?;
+                let title = self.line(&group.title, path);
                 if is_blank(&title) {
                     self.park(refuse(
                         RefusalKind::MissingLabel,
@@ -796,33 +821,44 @@ impl<'a> Walker<'a> {
             }
             "ts.divider" => ValidKind::Divider,
             "ts.spacer" => ValidKind::Spacer,
-            "ts.text" => self.text(props, path),
+            "ts.text" => {
+                let text: TextProps = self.typed(props, kind, path)?;
+                self.text(&text, path)
+            }
             "ts.icon" => {
-                let icon_kind = props.text("icon-kind").expect("a required property");
-                let value = props.text("icon").expect("a required property");
-                let icon = Icon::from_wire(icon_kind, value);
+                let icon: IconProps = self.typed(props, kind, path)?;
                 ValidKind::Icon {
-                    icon,
-                    size: props.named("size", IconSize::from_wire_name, IconSize::Regular),
-                    tone: props.named("tone", Tone::from_wire_name, Tone::Normal),
-                    label: self.icon_label(props, path),
+                    icon: Icon::from_wire(&icon.icon_kind, &icon.icon),
+                    size: icon.size.unwrap_or_default(),
+                    tone: icon.tone.unwrap_or_default(),
+                    label: self.icon_label(icon.label.as_deref(), path),
                 }
             }
-            "ts.badge" => ValidKind::Badge {
-                label: self.line(props.text("label").expect("a required property"), path),
-                tone: props.named("tone", Tone::from_wire_name, Tone::Normal),
-            },
-            "ts.facts" => ValidKind::Facts {
-                facts: self.facts(props, path),
-            },
-            "ts.progress" => ValidKind::Progress {
-                label: self.line(props.text("label").expect("a required property"), path),
-                fraction: props
-                    .float("fraction")
-                    .map(|fraction| self.fraction(fraction, path)),
-            },
+            "ts.badge" => {
+                let badge: BadgeProps = self.typed(props, kind, path)?;
+                ValidKind::Badge {
+                    label: self.line(&badge.label, path),
+                    tone: badge.tone.unwrap_or_default(),
+                }
+            }
+            "ts.facts" => {
+                let facts: FactsProps = self.typed(props, kind, path)?;
+                ValidKind::Facts {
+                    facts: self.facts(&facts, path),
+                }
+            }
+            "ts.progress" => {
+                let progress: ProgressProps = self.typed(props, kind, path)?;
+                ValidKind::Progress {
+                    label: self.line(&progress.label, path),
+                    fraction: progress
+                        .fraction
+                        .map(|fraction| self.fraction(fraction, path)),
+                }
+            }
             "ts.time" => {
-                let unix_seconds = props.int("unix-seconds").expect("a required property");
+                let time: TimeProps = self.typed(props, kind, path)?;
+                let unix_seconds = time.unix_seconds;
                 if !(0..=MAX_UNIX_SECONDS).contains(&unix_seconds) {
                     self.diagnostics.push(
                         DiagnosticKind::TimeOutOfRange,
@@ -833,7 +869,7 @@ impl<'a> Walker<'a> {
                 }
                 ValidKind::Time {
                     unix_seconds,
-                    style: props.named("style", TimeStyle::from_wire_name, TimeStyle::Relative),
+                    style: time.style.unwrap_or_default(),
                 }
             }
             "ts.empty" => {
@@ -844,10 +880,14 @@ impl<'a> Walker<'a> {
                         "an empty state outside a list has no action, the action is ignored",
                     );
                 }
+                let empty: EmptyProps = self.typed(props, kind, path)?;
                 ValidKind::Empty {
-                    title: self.line(props.text("title").expect("a required property"), path),
-                    description: props.text("description").map(|text| self.line(text, path)),
-                    icon: self.icon(props, path),
+                    title: self.line(&empty.title, path),
+                    description: empty
+                        .description
+                        .as_deref()
+                        .map(|text| self.line(text, path)),
+                    icon: self.icon(empty.icon_kind.as_deref(), empty.icon.as_deref(), path),
                 }
             }
             "ts.status" => {
@@ -858,7 +898,8 @@ impl<'a> Walker<'a> {
                     ));
                     return None;
                 }
-                let text = self.line(props.text("text").expect("a required property"), path);
+                let status: StatusProps = self.typed(props, kind, path)?;
+                let text = self.line(&status.text, path);
                 self.status = Some(text.clone());
                 ValidKind::Status { text }
             }
@@ -891,14 +932,23 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            "ts.code" => ValidKind::Code {
-                text: self.block(props.text("text").expect("a required property"), path),
-                wrap: props.values.get("wrap") == Some(&&Value::Flag(true)),
-            },
-            "ts.markdown" => ValidKind::Markdown {
-                source: self.block(props.text("source").expect("a required property"), path),
-            },
-            "ts.image" => self.image(props, path)?,
+            "ts.code" => {
+                let code: CodeProps = self.typed(props, kind, path)?;
+                ValidKind::Code {
+                    text: self.block(&code.text, path),
+                    wrap: code.wrap,
+                }
+            }
+            "ts.markdown" => {
+                let markdown: MarkdownProps = self.typed(props, kind, path)?;
+                ValidKind::Markdown {
+                    source: self.block(&markdown.source, path),
+                }
+            }
+            "ts.image" => {
+                let image: ImageProps = self.typed(props, kind, path)?;
+                self.image(&image, path)?
+            }
             other => unreachable!("the vocabulary lists {other:?} without a decoder"),
         })
     }
@@ -922,9 +972,9 @@ impl<'a> Walker<'a> {
     /// An image. Its alt text is structural, so an image without one
     /// refuses the tree. Past [`MAX_IMAGES`] sources in one tree an image
     /// keeps its place and draws the host's placeholder.
-    fn image(&mut self, props: &Props<'a>, path: &str) -> Option<ValidKind<Icon>> {
-        let decorative = props.values.get("decorative") == Some(&&Value::Flag(true));
-        let alt = props.text("alt").map(|alt| self.line(alt, path));
+    fn image(&mut self, image: &ImageProps, path: &str) -> Option<ValidKind<Icon>> {
+        let decorative = image.decorative;
+        let alt = image.alt.as_deref().map(|alt| self.line(alt, path));
         let alt = match (alt, decorative) {
             (_, true) => None,
             (Some(alt), false) if !is_blank(&alt) => Some(alt),
@@ -936,9 +986,9 @@ impl<'a> Walker<'a> {
                 return None;
             }
         };
-        let fit = props.named("fit", ImageFit::from_wire_name, ImageFit::Contain);
-        let raw = props.text("source").expect("a required property");
-        let source = match props.text("source-kind").expect("a required property") {
+        let fit = image.fit;
+        let raw = image.source.as_str();
+        let source = match image.source_kind.as_str() {
             "asset" => Some(clean_text(raw))
                 .filter(|path| !is_blank(path))
                 .map(ImageSource::Asset),
@@ -1017,11 +1067,11 @@ impl<'a> Walker<'a> {
         children
     }
 
-    fn text(&mut self, props: &Props<'a>, path: &str) -> ValidKind<Icon> {
-        let content = self.block(props.text("text").expect("a required property"), path);
+    fn text(&mut self, text: &TextProps, path: &str) -> ValidKind<Icon> {
+        let content = self.block(&text.text, path);
 
         let length = content.encode_utf16().count();
-        let offsets = props.ints("highlights").unwrap_or_default();
+        let offsets = text.highlights.as_slice();
         let highlights: Vec<u32> = offsets
             .iter()
             .filter_map(|&offset| u32::try_from(offset).ok())
@@ -1035,7 +1085,7 @@ impl<'a> Walker<'a> {
             );
         }
 
-        let max_lines = match props.int("max-lines") {
+        let max_lines = match text.max_lines {
             Some(lines) if lines >= 1 => Some(u32::try_from(lines).unwrap_or(u32::MAX)),
             Some(lines) => {
                 self.diagnostics.push(
@@ -1050,8 +1100,8 @@ impl<'a> Walker<'a> {
 
         ValidKind::Text {
             content,
-            style: props.named("style", TextStyle::from_wire_name, TextStyle::Body),
-            tone: props.named("tone", Tone::from_wire_name, Tone::Normal),
+            style: text.style.unwrap_or_default(),
+            tone: text.tone.unwrap_or_default(),
             highlights,
             max_lines,
         }
@@ -1073,10 +1123,10 @@ impl<'a> Walker<'a> {
         clamped
     }
 
-    fn facts(&mut self, props: &Props<'a>, path: &str) -> Vec<(String, FactValue)> {
-        let labels = props.texts("labels").expect("a required property");
-        let values = props.texts("values").expect("a required property");
-        let kinds = props.texts("kinds").unwrap_or_default();
+    fn facts(&mut self, props: &FactsProps, path: &str) -> Vec<(String, FactValue)> {
+        let labels = props.labels.as_slice();
+        let values = props.values.as_slice();
+        let kinds = props.kinds.as_slice();
         if labels.len() != values.len() {
             self.diagnostics.push(
                 DiagnosticKind::FactsMismatch,
@@ -1344,9 +1394,8 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn offsets(&mut self, props: &Props<'a>, name: &str, text: &str, path: &str) -> Vec<u32> {
+    fn offsets(&mut self, given: &[i64], name: &str, text: &str, path: &str) -> Vec<u32> {
         let length = text.encode_utf16().count();
-        let given = props.ints(name).unwrap_or_default();
         let kept: Vec<u32> = given
             .iter()
             .filter_map(|&offset| u32::try_from(offset).ok())
@@ -1450,7 +1499,8 @@ pub fn validate_inline(
     } = walker.inline_root(0, 0)?;
     let path = INLINE_PATH;
 
-    let title = walker.line(props.text("title").unwrap_or_default(), path);
+    let inline: InlineProps = reading(&props, "ts.inline", path)?;
+    let title = walker.line(&inline.title, path);
     if is_blank(&title) {
         return Err(refuse(
             RefusalKind::BlankTitle,
@@ -1458,8 +1508,8 @@ pub fn validate_inline(
         ));
     }
     walker.ignore_view_only(&props, path, false);
-    let score = props
-        .int("score")
+    let score = inline
+        .score
         .map_or(0, |score| score.clamp(0, MAX_INLINE_SCORE));
     let Some(actions) = walker.actions(&props, path, false) else {
         return Err(refuse(
@@ -1657,7 +1707,8 @@ impl<'a> Walker<'a> {
             }
             return Ok(None);
         }
-        let mut title = self.line(props.text("title").unwrap_or_default(), &path);
+        let row: ItemProps = reading(&props, "ts.item", &path)?;
+        let mut title = self.line(&row.title, &path);
         if is_blank(&title) {
             // A list's item with a good key is still something the user
             // can run, such as a clipboard entry of whitespace, so it stays
@@ -1694,10 +1745,11 @@ impl<'a> Walker<'a> {
             return Ok(None);
         };
 
-        let subtitle = props.text("subtitle").map(|text| self.line(text, &path));
-        let mut title_highlights = self.offsets(&props, "title-highlights", &title, &path);
+        let subtitle = row.subtitle.as_deref().map(|text| self.line(text, &path));
+        let mut title_highlights =
+            self.offsets(&row.title_highlights, "title-highlights", &title, &path);
         let mut subtitle_highlights = self.offsets(
-            &props,
+            &row.subtitle_highlights,
             "subtitle-highlights",
             subtitle.as_deref().unwrap_or_default(),
             &path,
@@ -1713,13 +1765,12 @@ impl<'a> Walker<'a> {
             title_highlights.clear();
             subtitle_highlights.clear();
         }
-        let keywords = props
-            .texts("keywords")
-            .unwrap_or_default()
+        let keywords = row
+            .keywords
             .iter()
             .map(|keyword| self.line(keyword, &path))
             .collect();
-        let icon = self.icon(&props, &path);
+        let icon = self.icon(row.icon_kind.as_deref(), row.icon.as_deref(), &path);
         let accessories = match list {
             Some(_) => self.accessories(&props, &path),
             None => Vec::new(),
@@ -1751,7 +1802,7 @@ impl<'a> Walker<'a> {
             path,
             title,
             subtitle,
-            score: u32::try_from(props.int("score").unwrap_or(0).max(0)).unwrap_or(u32::MAX),
+            score: u32::try_from(row.score.unwrap_or(0).max(0)).unwrap_or(u32::MAX),
             title_highlights,
             subtitle_highlights,
             keywords,
@@ -1783,14 +1834,14 @@ impl<'a> Walker<'a> {
 
     /// An icon's spoken label, one line; a blank label leaves the icon
     /// decorative.
-    fn icon_label(&mut self, props: &Props<'a>, path: &str) -> Option<String> {
-        let label = self.line(props.text("label")?, path);
+    fn icon_label(&mut self, label: Option<&str>, path: &str) -> Option<String> {
+        let label = self.line(label?, path);
         (!is_blank(&label)).then_some(label)
     }
 
     /// The icon a node names through `icon-kind` and `icon`.
-    fn icon(&mut self, props: &Props<'a>, path: &str) -> Option<Icon> {
-        match (props.text("icon-kind"), props.text("icon")) {
+    fn icon(&mut self, kind: Option<&str>, value: Option<&str>, path: &str) -> Option<Icon> {
+        match (kind, value) {
             (Some(kind), Some(value)) => Icon::from_wire(kind, value),
             (None, None) => None,
             _ => {
@@ -1836,21 +1887,29 @@ impl<'a> Walker<'a> {
                 );
                 continue;
             }
+            // A leaf that lacks its required property does not read, which
+            // is the same as a leaf without its value: it is dropped below.
             let accessory = match def.kind {
                 "ts.text" => leaf
-                    .text("text")
-                    .map(|text| ValidAccessory::Text(self.line(text, path))),
+                    .read::<TextProps>()
+                    .ok()
+                    .map(|text| ValidAccessory::Text(self.line(&text.text, path))),
                 "ts.time" => leaf
-                    .int("unix-seconds")
+                    .read::<TimeProps>()
+                    .ok()
+                    .map(|time| time.unix_seconds)
                     .filter(|seconds| (0..=MAX_UNIX_SECONDS).contains(seconds))
                     .map(|unix_seconds| ValidAccessory::Time { unix_seconds }),
-                "ts.badge" => leaf.text("label").map(|label| ValidAccessory::Badge {
-                    label: self.line(label, path),
-                    tone: leaf.named("tone", Tone::from_wire_name, Tone::Normal),
-                }),
+                "ts.badge" => leaf
+                    .read::<BadgeProps>()
+                    .ok()
+                    .map(|badge| ValidAccessory::Badge {
+                        label: self.line(&badge.label, path),
+                        tone: badge.tone.unwrap_or_default(),
+                    }),
                 _ => Some(ValidAccessory::Icon {
-                    icon: self.icon(&leaf, path),
-                    label: self.icon_label(&leaf, path),
+                    icon: self.icon(leaf.text("icon-kind"), leaf.text("icon"), path),
+                    label: self.icon_label(leaf.text("label"), path),
                 }),
             };
             let Some(accessory) = accessory else {
@@ -2105,7 +2164,8 @@ impl<'a> Walker<'a> {
                 ),
             ));
         };
-        let share = props.named("share", Share::from_wire_name, Share::TwoFifths);
+        let split: SplitProps = reading(&props, "ts.split", &path)?;
+        let share = split.share.unwrap_or_default();
         let above = Above {
             header: view.header.len(),
             inline: view.inline.is_some(),
@@ -2174,7 +2234,11 @@ impl<'a> Walker<'a> {
             );
             return Ok(placeholder(path));
         }
-        let for_key = props.text("for").and_then(|key| usable_key(key, self.caps));
+        let detail: DetailProps = reading(&props, "ts.detail", &path)?;
+        let for_key = detail
+            .for_key
+            .as_deref()
+            .and_then(|key| usable_key(key, self.caps));
         let content = match node.children[..] {
             [] => None,
             [content] => {
@@ -2235,7 +2299,8 @@ impl<'a> Walker<'a> {
             siblings.remove(&key);
             return self.unplaced(node, &path).map(Some);
         }
-        let title = self.line(props.text("title").unwrap_or_default(), &path);
+        let inline: InlineProps = reading(&props, "ts.inline", &path)?;
+        let title = self.line(&inline.title, &path);
         if is_blank(&title) {
             return Err(refuse(
                 RefusalKind::BlankTitle,
@@ -2329,36 +2394,33 @@ impl<'a> Walker<'a> {
             }
             return self.unplaced(node, &path).map(Some);
         }
-        let label = self.line(props.text("label").unwrap_or_default(), &path);
+        let collection: CollectionProps = reading(&props, "ts.collection", &path)?;
+        let label = self.line(&collection.label, &path);
         if is_blank(&label) {
             return Err(refuse(
                 RefusalKind::MissingLabel,
                 format!("{path}: a collection needs a label a screen reader can name it by"),
             ));
         }
-        let filter = match props.text("filter") {
-            Some("matcher") => Filter::Matcher,
+        let filter = match collection.filter {
+            Some(DeclaredFilter::Matcher) => Filter::Matcher,
             _ => Filter::Gadget,
         };
         // Highlights are the host matcher's to set, unless the matcher ran
         // where the list was built and set them already.
         let matcher_applied = flag_of(node, "matcher-applied");
-        let layout = match props.text("layout") {
-            Some("grid") if props.text("row-size").is_some() => {
+        let layout = match collection.layout {
+            Some(Layout::Grid) if collection.row_size.is_some() => {
                 return Err(refuse(
                     RefusalKind::MisplacedKind,
                     format!("{path}: a grid's cells have a size class, not a row size"),
                 ));
             }
-            Some("grid") => CollectionLayout::Grid(
-                props.named("cell-size", CellSize::from_wire_name, CellSize::Small),
-                props.named("aspect", Aspect::from_wire_name, Aspect::Square),
+            Some(Layout::Grid) => CollectionLayout::Grid(
+                collection.cell_size.unwrap_or_default(),
+                collection.aspect.unwrap_or_default(),
             ),
-            _ => CollectionLayout::Rows(props.named(
-                "row-size",
-                RowSize::from_wire_name,
-                RowSize::Single,
-            )),
+            _ => CollectionLayout::Rows(collection.row_size.unwrap_or_default()),
         };
         let in_list = InList {
             path: &path,
@@ -2376,9 +2438,9 @@ impl<'a> Walker<'a> {
         // A list sent whole names no total: it holds what it sent, less
         // the items past the cap. A window names the whole list's total and
         // where its items start in it.
-        let window = self.window(&props, node.children.len(), &path)?;
+        let window = self.window(&collection, node.children.len(), &path)?;
         let table_total = window.map_or(node.children.len(), |(total, _)| total as usize);
-        let table = self.section_table(&props, table_total, &path)?;
+        let table = self.section_table(&collection, table_total, &path)?;
         let item_def = vocabulary::find("ts.item").expect("the vocabulary lists ts.item");
         let mut items = Vec::new();
         let mut cut = 0usize;
@@ -2450,7 +2512,7 @@ impl<'a> Walker<'a> {
             });
         }
 
-        let initial = props.text("initial").map(clean_text);
+        let initial = collection.initial.as_deref().map(clean_text);
         let initial = match initial {
             Some(initial)
                 if items
@@ -2483,9 +2545,9 @@ impl<'a> Walker<'a> {
             _ => None,
         };
 
-        let selected_index = self.index(&props, "selected-index", total, &path);
-        let select_index = self.index(&props, "select-index", total, &path);
-        let initial_index = self.index(&props, "initial-index", total, &path);
+        let selected_index = self.index(collection.selected_index, "selected-index", total, &path);
+        let select_index = self.index(collection.select_index, "select-index", total, &path);
+        let initial_index = self.index(collection.initial_index, "initial-index", total, &path);
 
         view.collection = Some(ValidCollection {
             path,
@@ -2500,10 +2562,10 @@ impl<'a> Walker<'a> {
             selected_index,
             select_index,
             filter,
-            loading: props.values.get("loading") == Some(&&Value::Flag(true)),
+            loading: collection.loading,
             layout,
             matcher_applied,
-            no_matches: props.values.get("no-matches") == Some(&&Value::Flag(true)),
+            no_matches: collection.no_matches,
         });
         Ok(None)
     }
@@ -2513,18 +2575,18 @@ impl<'a> Walker<'a> {
     /// the tree, as only code can get it wrong.
     fn window(
         &mut self,
-        props: &Props<'a>,
+        collection: &CollectionProps,
         sent: usize,
         path: &str,
     ) -> Result<Option<(u32, u32)>, Refusal> {
         let bad = |detail: String| Err(refuse(RefusalKind::Window, format!("{path}: {detail}")));
-        let Some(total) = props.int("total") else {
-            return match props.int("offset") {
+        let Some(total) = collection.total else {
+            return match collection.offset {
                 Some(_) => bad("an offset needs the total of the list".to_owned()),
                 None => Ok(None),
             };
         };
-        let offset = props.int("offset").unwrap_or(0);
+        let offset = collection.offset.unwrap_or(0);
         let (Ok(total), Ok(offset)) = (u32::try_from(total), u32::try_from(offset)) else {
             return bad(format!(
                 "a total of {total} and an offset of {offset} name no window"
@@ -2540,8 +2602,8 @@ impl<'a> Walker<'a> {
 
     /// An index property of a collection, kept when it names an item of
     /// the whole list.
-    fn index(&mut self, props: &Props<'a>, name: &str, total: u32, path: &str) -> Option<u32> {
-        let raw = props.int(name)?;
+    fn index(&mut self, raw: Option<i64>, name: &str, total: u32, path: &str) -> Option<u32> {
+        let raw = raw?;
         match u32::try_from(raw) {
             Ok(index) if index < total => Some(index),
             _ => {
@@ -2562,11 +2624,11 @@ impl<'a> Walker<'a> {
     /// dropped, and its items join the section before it.
     fn section_table(
         &mut self,
-        props: &Props<'a>,
+        collection: &CollectionProps,
         sent: usize,
         path: &str,
     ) -> Result<Vec<(String, usize)>, Refusal> {
-        let (titles, firsts) = match (props.texts("section-titles"), props.ints("section-firsts")) {
+        let (titles, firsts) = match (&collection.section_titles, &collection.section_firsts) {
             (None, None) => return Ok(Vec::new()),
             (Some(titles), Some(firsts)) if titles.len() == firsts.len() => (titles, firsts),
             _ => {
@@ -2652,7 +2714,8 @@ impl<'a> Walker<'a> {
                 Unplaced::Dropped => Ok(None),
             };
         }
-        let title = self.line(props.text("title").unwrap_or_default(), &path);
+        let empty: EmptyProps = reading(&props, "ts.empty", &path)?;
+        let title = self.line(&empty.title, &path);
         if is_blank(&title) {
             self.diagnostics.push(
                 DiagnosticKind::MissingProperty,
@@ -2679,8 +2742,11 @@ impl<'a> Walker<'a> {
         }
         Ok(Some(ValidEmpty {
             title,
-            description: props.text("description").map(|text| self.line(text, &path)),
-            icon: self.icon(&props, &path),
+            description: empty
+                .description
+                .as_deref()
+                .map(|text| self.line(text, &path)),
+            icon: self.icon(empty.icon_kind.as_deref(), empty.icon.as_deref(), &path),
             action,
         }))
     }

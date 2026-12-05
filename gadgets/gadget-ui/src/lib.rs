@@ -14,6 +14,8 @@
 
 pub mod limits;
 
+pub mod declare;
+
 mod actions;
 #[macro_use]
 mod build;
@@ -41,6 +43,7 @@ mod link_tests;
 mod node;
 mod panes;
 mod prop;
+mod props;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
@@ -54,6 +57,8 @@ pub mod window;
 #[cfg(test)]
 mod window_counters_tests;
 pub mod wire;
+#[cfg(test)]
+mod wire_pin_tests;
 #[cfg(test)]
 mod wire_tests;
 
@@ -107,6 +112,7 @@ pub mod ui {
 /// here is promised to stay as it is.
 pub mod model {
     pub use crate::collection::merge_sections;
+    pub use crate::declare;
     pub use crate::dump;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
@@ -118,5 +124,6 @@ pub mod model {
         TimeStyle, Tone,
     };
     pub use crate::panes::{ImageFit, Share};
+    pub use crate::props::{PropError, declared_fields, from_prop_list, from_props, to_props};
     pub use crate::text::{clean_block_text, clean_line, clean_text, cut_graphemes, is_blank};
 }

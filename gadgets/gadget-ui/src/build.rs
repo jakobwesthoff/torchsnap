@@ -39,7 +39,7 @@ macro_rules! common_methods {
 macro_rules! tone_methods {
     () => {
         pub fn tone(mut self, tone: Tone) -> Self {
-            self.tone = tone;
+            self.node.tone = tone;
             self
         }
 
@@ -69,10 +69,7 @@ macro_rules! tone_methods {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stack<M> {
     key: Option<String>,
-    axis: Axis,
-    gap: Gap,
-    align: Align,
-    children: Vec<Node<M>>,
+    node: StackNode<M>,
 }
 
 /// Children one below the other.
@@ -89,47 +86,43 @@ impl<M> Stack<M> {
     fn new(axis: Axis) -> Self {
         Self {
             key: None,
-            axis,
-            gap: Gap::Small,
-            align: Align::Start,
-            children: Vec::new(),
+            node: StackNode {
+                axis,
+                gap: Gap::Small,
+                align: Align::Start,
+                children: Vec::new(),
+            },
         }
     }
 
     common_methods!();
 
     pub fn gap(mut self, gap: Gap) -> Self {
-        self.gap = gap;
+        self.node.gap = gap;
         self
     }
 
     pub fn align(mut self, align: Align) -> Self {
-        self.align = align;
+        self.node.align = align;
         self
     }
 
     pub fn child(mut self, child: impl Into<Node<M>>) -> Self {
-        self.children.push(child.into());
+        self.node.children.push(child.into());
         self
     }
 
     pub fn children(mut self, children: impl IntoIterator<Item = impl Into<Node<M>>>) -> Self {
-        self.children.extend(children.into_iter().map(Into::into));
+        self.node
+            .children
+            .extend(children.into_iter().map(Into::into));
         self
     }
 }
 
 impl<M> From<Stack<M>> for Node<M> {
     fn from(stack: Stack<M>) -> Self {
-        Node::new(
-            stack.key,
-            Kind::Stack(StackNode {
-                axis: stack.axis,
-                gap: stack.gap,
-                align: stack.align,
-                children: stack.children,
-            }),
-        )
+        Node::new(stack.key, Kind::Stack(stack.node))
     }
 }
 
@@ -137,8 +130,7 @@ impl<M> From<Stack<M>> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Group<M> {
     key: Option<String>,
-    title: String,
-    children: Vec<Node<M>>,
+    node: GroupNode<M>,
 }
 
 /// A titled, bordered group of display nodes. The title names the group
@@ -147,8 +139,10 @@ pub struct Group<M> {
 pub fn group<M>(title: impl Into<String>) -> Group<M> {
     Group {
         key: None,
-        title: title.into(),
-        children: Vec::new(),
+        node: GroupNode {
+            title: title.into(),
+            children: Vec::new(),
+        },
     }
 }
 
@@ -156,25 +150,21 @@ impl<M> Group<M> {
     common_methods!();
 
     pub fn child(mut self, child: impl Into<Node<M>>) -> Self {
-        self.children.push(child.into());
+        self.node.children.push(child.into());
         self
     }
 
     pub fn children(mut self, children: impl IntoIterator<Item = impl Into<Node<M>>>) -> Self {
-        self.children.extend(children.into_iter().map(Into::into));
+        self.node
+            .children
+            .extend(children.into_iter().map(Into::into));
         self
     }
 }
 
 impl<M> From<Group<M>> for Node<M> {
     fn from(group: Group<M>) -> Self {
-        Node::new(
-            group.key,
-            Kind::Group(GroupNode {
-                title: group.title,
-                children: group.children,
-            }),
-        )
+        Node::new(group.key, Kind::Group(group.node))
     }
 }
 
@@ -222,21 +212,19 @@ impl<M> From<Spacer> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Text {
     key: Option<String>,
-    content: String,
-    style: TextStyle,
-    tone: Tone,
-    highlights: Vec<u32>,
-    max_lines: Option<u32>,
+    node: TextNode,
 }
 
 pub fn text(content: impl Into<String>) -> Text {
     Text {
         key: None,
-        content: content.into(),
-        style: TextStyle::Body,
-        tone: Tone::Normal,
-        highlights: Vec::new(),
-        max_lines: None,
+        node: TextNode {
+            content: content.into(),
+            style: TextStyle::Body,
+            tone: Tone::Normal,
+            highlights: Vec::new(),
+            max_lines: None,
+        },
     }
 }
 
@@ -245,7 +233,7 @@ impl Text {
     tone_methods!();
 
     pub fn style(mut self, style: TextStyle) -> Self {
-        self.style = style;
+        self.node.style = style;
         self
     }
 
@@ -271,30 +259,21 @@ impl Text {
 
     /// UTF-16 code unit offsets to highlight.
     pub fn highlights(mut self, offsets: Vec<u32>) -> Self {
-        self.highlights = offsets;
+        self.node.highlights = offsets;
         self
     }
 
     /// Stop after this many lines. Without it the text wraps as far as
     /// its frame allows.
     pub fn max_lines(mut self, lines: u32) -> Self {
-        self.max_lines = Some(lines);
+        self.node.max_lines = Some(lines);
         self
     }
 }
 
 impl<M> From<Text> for Node<M> {
     fn from(text: Text) -> Self {
-        Node::new(
-            text.key,
-            Kind::Text(TextNode {
-                content: text.content,
-                style: text.style,
-                tone: text.tone,
-                highlights: text.highlights,
-                max_lines: text.max_lines,
-            }),
-        )
+        Node::new(text.key, Kind::Text(text.node))
     }
 }
 
@@ -302,20 +281,19 @@ impl<M> From<Text> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IconBuilder {
     key: Option<String>,
-    icon: Icon,
-    size: IconSize,
-    tone: Tone,
-    label: Option<String>,
+    node: IconNode,
 }
 
 /// An icon, decorative unless it gets a [`label`](IconBuilder::label).
 pub fn icon(icon: Icon) -> IconBuilder {
     IconBuilder {
         key: None,
-        icon,
-        size: IconSize::Regular,
-        tone: Tone::Normal,
-        label: None,
+        node: IconNode {
+            icon,
+            size: IconSize::Regular,
+            tone: Tone::Normal,
+            label: None,
+        },
     }
 }
 
@@ -324,29 +302,21 @@ impl IconBuilder {
     tone_methods!();
 
     pub fn small(mut self) -> Self {
-        self.size = IconSize::Small;
+        self.node.size = IconSize::Small;
         self
     }
 
     /// What a screen reader says for the icon, for an icon that carries
     /// meaning of its own, such as a pin that marks an entry pinned.
     pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
+        self.node.label = Some(label.into());
         self
     }
 }
 
 impl<M> From<IconBuilder> for Node<M> {
     fn from(icon: IconBuilder) -> Self {
-        Node::new(
-            icon.key,
-            Kind::Icon(IconNode {
-                icon: icon.icon,
-                size: icon.size,
-                tone: icon.tone,
-                label: icon.label,
-            }),
-        )
+        Node::new(icon.key, Kind::Icon(icon.node))
     }
 }
 
@@ -354,15 +324,16 @@ impl<M> From<IconBuilder> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Badge {
     key: Option<String>,
-    label: String,
-    tone: Tone,
+    node: BadgeNode,
 }
 
 pub fn badge(label: impl Into<String>) -> Badge {
     Badge {
         key: None,
-        label: label.into(),
-        tone: Tone::Normal,
+        node: BadgeNode {
+            label: label.into(),
+            tone: Tone::Normal,
+        },
     }
 }
 
@@ -373,13 +344,7 @@ impl Badge {
 
 impl<M> From<Badge> for Node<M> {
     fn from(badge: Badge) -> Self {
-        Node::new(
-            badge.key,
-            Kind::Badge(BadgeNode {
-                label: badge.label,
-                tone: badge.tone,
-            }),
-        )
+        Node::new(badge.key, Kind::Badge(badge.node))
     }
 }
 
@@ -387,16 +352,18 @@ impl<M> From<Badge> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Facts {
     key: Option<String>,
-    facts: Vec<(String, FactValue)>,
+    node: FactsNode,
 }
 
 pub fn facts(facts: impl IntoIterator<Item = (impl Into<String>, impl Into<FactValue>)>) -> Facts {
     Facts {
         key: None,
-        facts: facts
-            .into_iter()
-            .map(|(label, value)| (label.into(), value.into()))
-            .collect(),
+        node: FactsNode {
+            facts: facts
+                .into_iter()
+                .map(|(label, value)| (label.into(), value.into()))
+                .collect(),
+        },
     }
 }
 
@@ -406,7 +373,7 @@ impl Facts {
 
 impl<M> From<Facts> for Node<M> {
     fn from(facts: Facts) -> Self {
-        Node::new(facts.key, Kind::Facts(FactsNode { facts: facts.facts }))
+        Node::new(facts.key, Kind::Facts(facts.node))
     }
 }
 
@@ -414,8 +381,7 @@ impl<M> From<Facts> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Progress {
     key: Option<String>,
-    label: String,
-    fraction: Option<f64>,
+    node: ProgressNode,
 }
 
 /// A bar with a label. Without [`Progress::fraction`] it is
@@ -423,8 +389,10 @@ pub struct Progress {
 pub fn progress(label: impl Into<String>) -> Progress {
     Progress {
         key: None,
-        label: label.into(),
-        fraction: None,
+        node: ProgressNode {
+            label: label.into(),
+            fraction: None,
+        },
     }
 }
 
@@ -433,20 +401,14 @@ impl Progress {
 
     /// How full the bar is, from 0 to 1.
     pub fn fraction(mut self, fraction: f64) -> Self {
-        self.fraction = Some(fraction);
+        self.node.fraction = Some(fraction);
         self
     }
 }
 
 impl<M> From<Progress> for Node<M> {
     fn from(progress: Progress) -> Self {
-        Node::new(
-            progress.key,
-            Kind::Progress(ProgressNode {
-                label: progress.label,
-                fraction: progress.fraction,
-            }),
-        )
+        Node::new(progress.key, Kind::Progress(progress.node))
     }
 }
 
@@ -455,15 +417,16 @@ impl<M> From<Progress> for Node<M> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Time {
     key: Option<String>,
-    unix_seconds: i64,
-    style: TimeStyle,
+    node: TimeNode,
 }
 
 pub fn time(unix_seconds: i64) -> Time {
     Time {
         key: None,
-        unix_seconds,
-        style: TimeStyle::Relative,
+        node: TimeNode {
+            unix_seconds,
+            style: TimeStyle::Relative,
+        },
     }
 }
 
@@ -471,30 +434,24 @@ impl Time {
     common_methods!();
 
     pub fn relative(mut self) -> Self {
-        self.style = TimeStyle::Relative;
+        self.node.style = TimeStyle::Relative;
         self
     }
 
     pub fn date(mut self) -> Self {
-        self.style = TimeStyle::Date;
+        self.node.style = TimeStyle::Date;
         self
     }
 
     pub fn date_time(mut self) -> Self {
-        self.style = TimeStyle::DateTime;
+        self.node.style = TimeStyle::DateTime;
         self
     }
 }
 
 impl<M> From<Time> for Node<M> {
     fn from(time: Time) -> Self {
-        Node::new(
-            time.key,
-            Kind::Time(TimeNode {
-                unix_seconds: time.unix_seconds,
-                style: time.style,
-            }),
-        )
+        Node::new(time.key, Kind::Time(time.node))
     }
 }
 
@@ -513,8 +470,8 @@ impl From<String> for FactValue {
 impl From<Time> for FactValue {
     fn from(time: Time) -> Self {
         FactValue::Time {
-            unix_seconds: time.unix_seconds,
-            style: time.style,
+            unix_seconds: time.node.unix_seconds,
+            style: time.node.style,
         }
     }
 }

@@ -14,6 +14,11 @@ clean its text and repair what user data can break. Structural faults
 refuse the tree with a `Refusal`. Data faults are repaired, and each
 repair is a `Diagnostic` in the returned `Checked` value.
 
+The validator reads the properties of a node as the struct its kind declares
+in `torchsnap-gadget-ui` (`model::declare`). `vocabulary` still filters the
+properties first, so an unknown, wrong-typed or repeated property keeps its
+diagnostic.
+
 What passes comes out as `ValidNode`, `ValidView`, `ValidItem` and the
 other `Valid*` types. Their fields are private to this crate, so a value
 of those types proves the validator passed it. `vocabulary` lists the

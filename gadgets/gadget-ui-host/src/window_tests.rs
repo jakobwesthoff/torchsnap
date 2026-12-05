@@ -773,3 +773,16 @@ fn the_sdk_sends_at_most_the_sections_the_host_keeps() {
     assert_eq!(starts.len(), 4_096);
     assert_eq!(starts.last(), Some(&4_095));
 }
+
+#[test]
+fn a_negative_or_oversized_index_is_dropped() {
+    for name in ["selected-index", "select-index", "initial-index"] {
+        for raw in [-1, i64::MIN, i64::from(u32::MAX) + 1] {
+            let checked = valid(&by_hand(vec![i("total", 5), i(name, raw)], &["a"]));
+            let collection = collection(&checked.value);
+            assert_eq!(collection.selected_index(), None, "{name} {raw}");
+            assert_eq!(collection.select_index(), None, "{name} {raw}");
+            assert_eq!(collection.initial_index(), None, "{name} {raw}");
+        }
+    }
+}

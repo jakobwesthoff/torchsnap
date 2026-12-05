@@ -14,6 +14,12 @@ The crate holds what a gadget links: the node types, the builders and the
 wire table. The validator, the checked tree and the vocabulary are in
 `torchsnap-gadget-ui-host`, which no gadget depends on.
 
+The properties of each node kind are declared once, as a serde struct in
+`src/declare.rs`. The encoder writes a struct into the property list of a
+wire node with `to_props`, and the host's validator reads it back with
+`from_props` (`src/props.rs`). `src/wire_pin.golden` holds the table of one
+tree per kind, so a change of the wire fails `wire_pin_tests`.
+
 The main types are:
 
 - `Cmd` and `Effect`: what a gadget asks the host to do after a call, such

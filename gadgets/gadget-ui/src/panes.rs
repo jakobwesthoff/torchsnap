@@ -16,10 +16,12 @@ use crate::node::{
 use crate::ui::Key;
 
 /// How much of the width a split gives its first pane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum Share {
     Third,
+    #[default]
     TwoFifths,
     Half,
 }
@@ -280,7 +282,8 @@ impl Alt {
 }
 
 /// How an image fills its box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum ImageFit {
     /// Whole, inside the box.

@@ -1,0 +1,2951 @@
+== stack default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.stack",
+            key: None,
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "vertical",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "start",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== stack full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.stack",
+            key: Some(
+                "s",
+            ),
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "horizontal",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "large",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "stretch",
+                    ),
+                },
+            ],
+            children: [
+                1,
+                2,
+            ],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "a",
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "body",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.spacer",
+            key: None,
+            props: [],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== group default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.group",
+            key: None,
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "G",
+                    ),
+                },
+            ],
+            children: [
+                1,
+            ],
+        },
+        WireNode {
+            kind: "ts.divider",
+            key: None,
+            props: [],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== divider
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.divider",
+            key: Some(
+                "d",
+            ),
+            props: [],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== spacer
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.spacer",
+            key: None,
+            props: [],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== text default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "body",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== text full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.text",
+            key: Some(
+                "k",
+            ),
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "mono",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+                Prop {
+                    name: "highlights",
+                    value: Ints(
+                        [
+                            0,
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "max-lines",
+                    value: Int(
+                        3,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== icon default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== icon full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.icon",
+            key: Some(
+                "i",
+            ),
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "data-url",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "data:x",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "accent",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "l",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== badge default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== badge full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.badge",
+            key: Some(
+                "k",
+            ),
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "success",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== facts empty
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.facts",
+            key: None,
+            props: [
+                Prop {
+                    name: "labels",
+                    value: Texts(
+                        [],
+                    ),
+                },
+                Prop {
+                    name: "kinds",
+                    value: Texts(
+                        [],
+                    ),
+                },
+                Prop {
+                    name: "values",
+                    value: Texts(
+                        [],
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== facts full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.facts",
+            key: None,
+            props: [
+                Prop {
+                    name: "labels",
+                    value: Texts(
+                        [
+                            "a",
+                            "b",
+                            "c",
+                            "d",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "kinds",
+                    value: Texts(
+                        [
+                            "text",
+                            "date",
+                            "date-time",
+                            "relative",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "values",
+                    value: Texts(
+                        [
+                            "x",
+                            "5",
+                            "6",
+                            "7",
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== progress default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.progress",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "p",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== progress full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.progress",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "p",
+                    ),
+                },
+                Prop {
+                    name: "fraction",
+                    value: Float(
+                        0.25,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== progress nan
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.progress",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "p",
+                    ),
+                },
+                Prop {
+                    name: "fraction",
+                    value: Float(
+                        NaN,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== progress infinite
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.progress",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "p",
+                    ),
+                },
+                Prop {
+                    name: "fraction",
+                    value: Float(
+                        inf,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== time default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        10,
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "relative",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== time negative
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        -1,
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "date",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== time full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        9223372036854775807,
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "date-time",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== code default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.code",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "c",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== code wrap
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.code",
+            key: Some(
+                "k",
+            ),
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "c",
+                    ),
+                },
+                Prop {
+                    name: "wrap",
+                    value: Flag(
+                        true,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== markdown
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.markdown",
+            key: Some(
+                "k",
+            ),
+            props: [
+                Prop {
+                    name: "source",
+                    value: Text(
+                        "# m",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== image asset
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.image",
+            key: None,
+            props: [
+                Prop {
+                    name: "source-kind",
+                    value: Text(
+                        "asset",
+                    ),
+                },
+                Prop {
+                    name: "source",
+                    value: Text(
+                        "a.png",
+                    ),
+                },
+                Prop {
+                    name: "alt",
+                    value: Text(
+                        "alt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== image bytes decorative cover
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.image",
+            key: None,
+            props: [
+                Prop {
+                    name: "source-kind",
+                    value: Text(
+                        "key",
+                    ),
+                },
+                Prop {
+                    name: "source",
+                    value: Text(
+                        "k",
+                    ),
+                },
+                Prop {
+                    name: "decorative",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "fit",
+                    value: Text(
+                        "cover",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== image key
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.image",
+            key: None,
+            props: [
+                Prop {
+                    name: "source-kind",
+                    value: Text(
+                        "key",
+                    ),
+                },
+                Prop {
+                    name: "source",
+                    value: Text(
+                        "k",
+                    ),
+                },
+                Prop {
+                    name: "alt",
+                    value: Text(
+                        "alt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== scroll
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.scroll",
+            key: Some(
+                "s",
+            ),
+            props: [],
+            children: [
+                1,
+            ],
+        },
+        WireNode {
+            kind: "ts.code",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "c",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== view list default
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.stack",
+            key: None,
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "vertical",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "start",
+                    ),
+                },
+            ],
+            children: [
+                1,
+            ],
+        },
+        WireNode {
+            kind: "ts.collection",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "L",
+                    ),
+                },
+                Prop {
+                    name: "total",
+                    value: Int(
+                        0,
+                    ),
+                },
+                Prop {
+                    name: "layout",
+                    value: Text(
+                        "rows",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== view list full
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.stack",
+            key: None,
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "vertical",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "start",
+                    ),
+                },
+            ],
+            children: [
+                1,
+                2,
+            ],
+        },
+        WireNode {
+            kind: "ts.status",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "ready",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.collection",
+            key: Some(
+                "list",
+            ),
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "L",
+                    ),
+                },
+                Prop {
+                    name: "total",
+                    value: Int(
+                        5,
+                    ),
+                },
+                Prop {
+                    name: "layout",
+                    value: Text(
+                        "rows",
+                    ),
+                },
+                Prop {
+                    name: "row-size",
+                    value: Text(
+                        "triple",
+                    ),
+                },
+                Prop {
+                    name: "initial-index",
+                    value: Int(
+                        0,
+                    ),
+                },
+                Prop {
+                    name: "initial",
+                    value: Text(
+                        "a",
+                    ),
+                },
+                Prop {
+                    name: "filter",
+                    value: Text(
+                        "matcher",
+                    ),
+                },
+                Prop {
+                    name: "loading",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "section-titles",
+                    value: Texts(
+                        [
+                            "S",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "section-firsts",
+                    value: Ints(
+                        [
+                            3,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "empty",
+                    value: Nodes(
+                        [
+                            23,
+                        ],
+                    ),
+                },
+            ],
+            children: [
+                3,
+                9,
+                15,
+                21,
+                22,
+            ],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "a",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "subtitle",
+                    value: Text(
+                        "Subtitle",
+                    ),
+                },
+                Prop {
+                    name: "title-highlights",
+                    value: Ints(
+                        [
+                            0,
+                            1,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "subtitle-highlights",
+                    value: Ints(
+                        [
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "keywords",
+                    value: Texts(
+                        [
+                            "one",
+                            "two",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "x",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "primary",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.label",
+                    value: Text(
+                        "More",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.command",
+                    value: Text(
+                        "secondary",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.label",
+                    value: Text(
+                        "Copy it",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.command",
+                    value: Text(
+                        "copy",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.reveal.command",
+                    value: Text(
+                        "reveal",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.command",
+                    value: Text(
+                        "delete",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.open-settings.command",
+                    value: Text(
+                        "settings",
+                    ),
+                },
+                Prop {
+                    name: "accessories",
+                    value: Nodes(
+                        [
+                            4,
+                            5,
+                            6,
+                            7,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            8,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        1700000000,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "app-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "com.example",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "b",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "subtitle",
+                    value: Text(
+                        "Subtitle",
+                    ),
+                },
+                Prop {
+                    name: "title-highlights",
+                    value: Ints(
+                        [
+                            0,
+                            1,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "subtitle-highlights",
+                    value: Ints(
+                        [
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "keywords",
+                    value: Texts(
+                        [
+                            "one",
+                            "two",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "x",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "primary",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.label",
+                    value: Text(
+                        "More",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.command",
+                    value: Text(
+                        "secondary",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.label",
+                    value: Text(
+                        "Copy it",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.command",
+                    value: Text(
+                        "copy",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.reveal.command",
+                    value: Text(
+                        "reveal",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.command",
+                    value: Text(
+                        "delete",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.open-settings.command",
+                    value: Text(
+                        "settings",
+                    ),
+                },
+                Prop {
+                    name: "accessories",
+                    value: Nodes(
+                        [
+                            10,
+                            11,
+                            12,
+                            13,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            14,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        1700000000,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "app-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "com.example",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "c",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "subtitle",
+                    value: Text(
+                        "Subtitle",
+                    ),
+                },
+                Prop {
+                    name: "title-highlights",
+                    value: Ints(
+                        [
+                            0,
+                            1,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "subtitle-highlights",
+                    value: Ints(
+                        [
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "keywords",
+                    value: Texts(
+                        [
+                            "one",
+                            "two",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "x",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "primary",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.label",
+                    value: Text(
+                        "More",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.command",
+                    value: Text(
+                        "secondary",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.label",
+                    value: Text(
+                        "Copy it",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.command",
+                    value: Text(
+                        "copy",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.reveal.command",
+                    value: Text(
+                        "reveal",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.command",
+                    value: Text(
+                        "delete",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.open-settings.command",
+                    value: Text(
+                        "settings",
+                    ),
+                },
+                Prop {
+                    name: "accessories",
+                    value: Nodes(
+                        [
+                            16,
+                            17,
+                            18,
+                            19,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            20,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        1700000000,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "app-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "com.example",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "d",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "d",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "e",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "e",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.empty",
+            key: None,
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Nothing",
+                    ),
+                },
+                Prop {
+                    name: "description",
+                    value: Text(
+                        "d",
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "e",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Go",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "empty",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== view grid
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.stack",
+            key: None,
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "vertical",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "start",
+                    ),
+                },
+            ],
+            children: [
+                1,
+            ],
+        },
+        WireNode {
+            kind: "ts.collection",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "G",
+                    ),
+                },
+                Prop {
+                    name: "total",
+                    value: Int(
+                        3,
+                    ),
+                },
+                Prop {
+                    name: "layout",
+                    value: Text(
+                        "grid",
+                    ),
+                },
+                Prop {
+                    name: "cell-size",
+                    value: Text(
+                        "large",
+                    ),
+                },
+                Prop {
+                    name: "aspect",
+                    value: Text(
+                        "landscape",
+                    ),
+                },
+            ],
+            children: [
+                2,
+                4,
+                6,
+            ],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "a",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "a",
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            3,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "e",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "b",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            5,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "e",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "c",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "c",
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            7,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "e",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== view split detail
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.split",
+            key: None,
+            props: [
+                Prop {
+                    name: "share",
+                    value: Text(
+                        "two-fifths",
+                    ),
+                },
+            ],
+            children: [
+                1,
+                5,
+            ],
+        },
+        WireNode {
+            kind: "ts.collection",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "L",
+                    ),
+                },
+                Prop {
+                    name: "total",
+                    value: Int(
+                        3,
+                    ),
+                },
+                Prop {
+                    name: "layout",
+                    value: Text(
+                        "rows",
+                    ),
+                },
+            ],
+            children: [
+                2,
+                3,
+                4,
+            ],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "a",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "a",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "b",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "b",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "c",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "c",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.detail",
+            key: None,
+            props: [
+                Prop {
+                    name: "for",
+                    value: Text(
+                        "a",
+                    ),
+                },
+            ],
+            children: [
+                6,
+            ],
+        },
+        WireNode {
+            kind: "ts.markdown",
+            key: None,
+            props: [
+                Prop {
+                    name: "source",
+                    value: Text(
+                        "m",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== view split without detail
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.split",
+            key: None,
+            props: [
+                Prop {
+                    name: "share",
+                    value: Text(
+                        "two-fifths",
+                    ),
+                },
+            ],
+            children: [
+                1,
+                2,
+            ],
+        },
+        WireNode {
+            kind: "ts.collection",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "L",
+                    ),
+                },
+                Prop {
+                    name: "total",
+                    value: Int(
+                        0,
+                    ),
+                },
+                Prop {
+                    name: "layout",
+                    value: Text(
+                        "rows",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.detail",
+            key: None,
+            props: [],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== inline root
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.inline",
+            key: Some(
+                "k",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "score",
+                    value: Int(
+                        500,
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "p",
+                    ),
+                },
+            ],
+            children: [
+                1,
+            ],
+        },
+        WireNode {
+            kind: "ts.stack",
+            key: None,
+            props: [
+                Prop {
+                    name: "axis",
+                    value: Text(
+                        "vertical",
+                    ),
+                },
+                Prop {
+                    name: "gap",
+                    value: Text(
+                        "medium",
+                    ),
+                },
+                Prop {
+                    name: "align",
+                    value: Text(
+                        "start",
+                    ),
+                },
+            ],
+            children: [
+                2,
+                3,
+            ],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "v",
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "display",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "c",
+                    ),
+                },
+                Prop {
+                    name: "style",
+                    value: Text(
+                        "caption",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "muted",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== results
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.results",
+            key: None,
+            props: [],
+            children: [
+                1,
+                7,
+                8,
+            ],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "a",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "score",
+                    value: Int(
+                        900,
+                    ),
+                },
+                Prop {
+                    name: "subtitle",
+                    value: Text(
+                        "Subtitle",
+                    ),
+                },
+                Prop {
+                    name: "title-highlights",
+                    value: Ints(
+                        [
+                            0,
+                            1,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "subtitle-highlights",
+                    value: Ints(
+                        [
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "keywords",
+                    value: Texts(
+                        [
+                            "one",
+                            "two",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "x",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "primary",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.label",
+                    value: Text(
+                        "More",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.command",
+                    value: Text(
+                        "secondary",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.label",
+                    value: Text(
+                        "Copy it",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.command",
+                    value: Text(
+                        "copy",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.reveal.command",
+                    value: Text(
+                        "reveal",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.command",
+                    value: Text(
+                        "delete",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.open-settings.command",
+                    value: Text(
+                        "settings",
+                    ),
+                },
+                Prop {
+                    name: "accessories",
+                    value: Nodes(
+                        [
+                            2,
+                            3,
+                            4,
+                            5,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            6,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        1700000000,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "app-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "com.example",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "b",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "B",
+                    ),
+                },
+                Prop {
+                    name: "score",
+                    value: Int(
+                        0,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "c",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "C",
+                    ),
+                },
+                Prop {
+                    name: "score",
+                    value: Int(
+                        4294967295,
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}
+== catalog
+WireTree {
+    nodes: [
+        WireNode {
+            kind: "ts.results",
+            key: None,
+            props: [],
+            children: [
+                1,
+                7,
+            ],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "a",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "Title",
+                    ),
+                },
+                Prop {
+                    name: "subtitle",
+                    value: Text(
+                        "Subtitle",
+                    ),
+                },
+                Prop {
+                    name: "title-highlights",
+                    value: Ints(
+                        [
+                            0,
+                            1,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "subtitle-highlights",
+                    value: Ints(
+                        [
+                            2,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "keywords",
+                    value: Texts(
+                        [
+                            "one",
+                            "two",
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "emoji",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "x",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.label",
+                    value: Text(
+                        "Open",
+                    ),
+                },
+                Prop {
+                    name: "action.primary.command",
+                    value: Text(
+                        "primary",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.label",
+                    value: Text(
+                        "More",
+                    ),
+                },
+                Prop {
+                    name: "action.secondary.command",
+                    value: Text(
+                        "secondary",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.label",
+                    value: Text(
+                        "Copy it",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.command",
+                    value: Text(
+                        "copy",
+                    ),
+                },
+                Prop {
+                    name: "action.copy.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.reveal.command",
+                    value: Text(
+                        "reveal",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.command",
+                    value: Text(
+                        "delete",
+                    ),
+                },
+                Prop {
+                    name: "action.delete.destructive",
+                    value: Flag(
+                        true,
+                    ),
+                },
+                Prop {
+                    name: "action.open-settings.command",
+                    value: Text(
+                        "settings",
+                    ),
+                },
+                Prop {
+                    name: "accessories",
+                    value: Nodes(
+                        [
+                            2,
+                            3,
+                            4,
+                            5,
+                        ],
+                    ),
+                },
+                Prop {
+                    name: "cell",
+                    value: Nodes(
+                        [
+                            6,
+                        ],
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.text",
+            key: None,
+            props: [
+                Prop {
+                    name: "text",
+                    value: Text(
+                        "t",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.time",
+            key: None,
+            props: [
+                Prop {
+                    name: "unix-seconds",
+                    value: Int(
+                        1700000000,
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.badge",
+            key: None,
+            props: [
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "b",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "danger",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "hero-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "small",
+                    ),
+                },
+                Prop {
+                    name: "label",
+                    value: Text(
+                        "bolt",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.icon",
+            key: None,
+            props: [
+                Prop {
+                    name: "icon-kind",
+                    value: Text(
+                        "app-icon",
+                    ),
+                },
+                Prop {
+                    name: "icon",
+                    value: Text(
+                        "com.example",
+                    ),
+                },
+                Prop {
+                    name: "size",
+                    value: Text(
+                        "regular",
+                    ),
+                },
+                Prop {
+                    name: "tone",
+                    value: Text(
+                        "normal",
+                    ),
+                },
+            ],
+            children: [],
+        },
+        WireNode {
+            kind: "ts.item",
+            key: Some(
+                "b",
+            ),
+            props: [
+                Prop {
+                    name: "title",
+                    value: Text(
+                        "B",
+                    ),
+                },
+            ],
+            children: [],
+        },
+    ],
+    props: [],
+}

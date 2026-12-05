@@ -1428,3 +1428,51 @@ fn a_required_node_without_a_required_property_names_the_property() {
         "/#0: a required node is unusable: ts.text needs the property \"text\""
     );
 }
+
+#[test]
+fn a_line_limit_below_one_is_dropped_and_one_past_u32_saturates() {
+    let max_lines = |given: i64| {
+        let wire = tree(vec![node(
+            "ts.text",
+            vec![t("text", "x"), p("max-lines", Value::Int(given))],
+            vec![],
+        )]);
+        let checked = accepted(&wire);
+        let ValidKind::Text { max_lines, .. } = &checked.value.kind else {
+            panic!("expected a text");
+        };
+        (*max_lines, kinds_of(&checked))
+    };
+    assert_eq!(max_lines(1), (Some(1), vec![]));
+    assert_eq!(max_lines(i64::MAX), (Some(u32::MAX), vec![]));
+    assert_eq!(max_lines(0), (None, vec![DiagnosticKind::BadPropertyValue]));
+    assert_eq!(
+        max_lines(-1),
+        (None, vec![DiagnosticKind::BadPropertyValue])
+    );
+    assert_eq!(
+        max_lines(i64::MIN),
+        (None, vec![DiagnosticKind::BadPropertyValue])
+    );
+}
+
+#[test]
+fn highlight_offsets_past_u32_are_dropped() {
+    let wire = tree(vec![node(
+        "ts.text",
+        vec![
+            t("text", "abc"),
+            p(
+                "highlights",
+                Value::Ints(vec![1, i64::MAX, i64::MIN, 4_294_967_296]),
+            ),
+        ],
+        vec![],
+    )]);
+    let checked = accepted(&wire);
+    let ValidKind::Text { highlights, .. } = &checked.value.kind else {
+        panic!("expected a text");
+    };
+    assert_eq!(highlights, &[1]);
+    assert_eq!(kinds_of(&checked), [DiagnosticKind::HighlightsDropped]);
+}

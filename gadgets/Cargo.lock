@@ -1086,6 +1086,7 @@ dependencies = [
 name = "torchsnap-gadget-ui-host"
 version = "0.11.0"
 dependencies = [
+ "serde",
  "serde_json",
  "torchsnap-gadget-ui",
 ]

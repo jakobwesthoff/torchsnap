@@ -20,6 +20,8 @@ mod validate;
 pub mod vocabulary;
 
 #[cfg(test)]
+mod declaration_tests;
+#[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
 mod group_tests;
