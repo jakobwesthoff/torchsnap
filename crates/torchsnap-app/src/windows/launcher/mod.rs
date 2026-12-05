@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use torchsnap_ui::icon::Icon;
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, ScrollEvent,
@@ -29,7 +30,7 @@ use self::root::LauncherRoot;
 use torchsnap_core::settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
-use torchsnap_ui::list::{ListIcon, ListRow};
+use torchsnap_ui::list::ListRow;
 use torchsnap_ui::motion;
 
 use crate::app_state::AppState;
@@ -1536,7 +1537,7 @@ impl Launcher {
 
 /// The size icons are decoded at: the row's icon size in device pixels.
 fn icon_pixel_size(window: &Window) -> u32 {
-    (ListIcon::SIZE * window.scale_factor()).round() as u32
+    (Icon::LIST_SIZE * window.scale_factor()).round() as u32
 }
 
 /// The size an inline view's icon of `size` is decoded at, in device

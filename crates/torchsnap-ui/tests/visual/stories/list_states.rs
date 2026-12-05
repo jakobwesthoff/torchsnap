@@ -7,11 +7,12 @@
 //! are demo content, not strings of the product.
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use torchsnap_ui::icon::Icon;
 
 use super::Story;
 use torchsnap_ui::controls::{Badge, Tone};
 use torchsnap_ui::layout::EmptyState;
-use torchsnap_ui::list::{ListIcon, ListRow, SectionHeader};
+use torchsnap_ui::list::{ListRow, SectionHeader};
 use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
@@ -25,7 +26,7 @@ pub const STORIES: &[Story] = &[
 fn row_accessories(_: &mut Window, _: &mut App) -> AnyElement {
     ListRow::new("story-row-accessories", "2 * (3 + 4)")
         .subtitle("14")
-        .icon(ListIcon::hero("heroicons/clock.svg"))
+        .icon(Icon::hero_path("heroicons/clock.svg").list_box())
         .spoken_accessory(
             "beta",
             Badge::new("story-row-accessories-badge", "beta").tone(Tone::Accent),
@@ -43,7 +44,7 @@ fn section_header(_: &mut Window, _: &mut App) -> AnyElement {
         .child(
             ListRow::new("story-section-header-row", "sqrt(144)")
                 .subtitle("12")
-                .icon(ListIcon::hero("heroicons/clock.svg")),
+                .icon(Icon::hero_path("heroicons/clock.svg").list_box()),
         )
         .into_any_element()
 }
@@ -55,7 +56,7 @@ fn empty_title(_: &mut Window, _: &mut App) -> AnyElement {
 fn empty_full(_: &mut Window, _: &mut App) -> AnyElement {
     EmptyState::new("story-empty-full", "No calculations yet")
         .description("Copied results show up here")
-        .icon(ListIcon::hero("heroicons/clock.svg"))
+        .icon(Icon::hero_path("heroicons/clock.svg").list_box())
         .into_any_element()
 }
 

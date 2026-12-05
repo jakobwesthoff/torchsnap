@@ -9,13 +9,14 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::icon::Icon;
 
 use gpui::{
     App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderOnce,
     ScrollEvent, Styled, Window, div, prelude::*, px,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::list::{ListIcon, ListRow};
+use torchsnap_ui::list::ListRow;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
@@ -236,27 +237,28 @@ impl Launcher {
         }
     }
 
-    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> ListIcon {
+    fn result_icon(&self, icon: Option<&EntryIcon>, icon_pixels: u32, cx: &App) -> Icon {
         match icon {
-            None => ListIcon::fallback(),
-            Some(EntryIcon::HeroIcon(name)) => ListIcon::hero(
+            None => Icon::fallback().list_box(),
+            Some(EntryIcon::HeroIcon(name)) => Icon::hero_path(
                 torchsnap_ui::assets::hero_icon_path(&session::session(cx).hero_icons, name),
-            ),
-            Some(EntryIcon::Emoji(emoji)) => ListIcon::emoji(emoji.clone()),
+            )
+            .list_box(),
+            Some(EntryIcon::Emoji(emoji)) => Icon::emoji(emoji.clone()).list_box(),
             // The host rewrites an app icon into an asset icon before the
             // launcher gets it.
-            Some(EntryIcon::AppIcon(_)) => ListIcon::fallback(),
+            Some(EntryIcon::AppIcon(_)) => Icon::fallback().list_box(),
             // An icon nobody asked for yet is requested by the next
             // `request_visible_icons`; until then it shows as loading.
             Some(asset @ (EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_))) => {
                 let key = IconKey::new(asset.clone(), icon_pixels);
                 match self.icons.peek(&key) {
-                    Some(IconState::Ready(image)) => ListIcon::image(image.clone()),
-                    Some(IconState::Failed) => ListIcon::fallback(),
+                    Some(IconState::Ready(image)) => Icon::image(image.clone()).list_box(),
+                    Some(IconState::Failed) => Icon::fallback().list_box(),
                     Some(IconState::Loading) if self.icons_to_ask_again.contains(&key) => {
-                        ListIcon::fallback()
+                        Icon::fallback().list_box()
                     }
-                    Some(IconState::Loading) | None => ListIcon::pending(),
+                    Some(IconState::Loading) | None => Icon::pending().list_box(),
                 }
             }
         }

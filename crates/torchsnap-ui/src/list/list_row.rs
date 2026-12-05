@@ -13,8 +13,8 @@ use gpui::{
     SharedString, StyledText, Window, div, prelude::*, px,
 };
 
-use super::list_icon::ListIcon;
 use crate::a11y::{Accessible, Role};
+use crate::icon::Icon;
 use crate::text::highlight::highlight_ranges;
 use crate::theme;
 use crate::traits::Selectable;
@@ -81,7 +81,7 @@ pub struct ListRow {
 impl ListRow {
     /// The height of a [`RowHeight::Single`] row: 10 points above and below
     /// the icon box.
-    pub const HEIGHT: f32 = 10.0 + ListIcon::SIZE + 10.0;
+    pub const HEIGHT: f32 = 10.0 + Icon::LIST_SIZE + 10.0;
 
     /// `id` must differ between sibling rows, since it keys their hover
     /// and click state.

@@ -50,7 +50,7 @@ fn the_selected_row_is_reported_selected() {
 fn a_row_is_as_high_with_and_without_subtitle(cx: &mut TestAppContext) {
     let plain = laid_out_height(cx, || {
         ListRow::new("row", "Safari")
-            .icon(ListIcon::fallback())
+            .icon(Icon::fallback().list_box())
             .into_any_element()
     });
     assert_eq!(plain, ListRow::HEIGHT);
@@ -59,7 +59,7 @@ fn a_row_is_as_high_with_and_without_subtitle(cx: &mut TestAppContext) {
             .title_matches(vec![0, 1])
             .subtitle("/Applications/Safari.app")
             .subtitle_matches(vec![14])
-            .icon(ListIcon::fallback())
+            .icon(Icon::fallback().list_box())
             .selected(true)
             .into_any_element()
     });
@@ -88,7 +88,7 @@ fn a_row_takes_the_height_of_its_class(cx: &mut TestAppContext) {
             let laid = laid_out_height(cx, move || {
                 ListRow::new("row", "Meeting notes")
                     .when_some(subtitle, |row, subtitle| row.subtitle(subtitle))
-                    .icon(ListIcon::fallback())
+                    .icon(Icon::fallback().list_box())
                     .spoken_accessory("5 min ago", div().child("5 min ago"))
                     .height(height)
                     .into_any_element()
@@ -102,7 +102,7 @@ fn a_row_takes_the_height_of_its_class(cx: &mut TestAppContext) {
 fn a_spoken_accessory_joins_the_label_and_a_plain_one_does_not() {
     let row = ListRow::new("row", "2+2")
         .subtitle("4")
-        .accessory(ListIcon::fallback())
+        .accessory(Icon::fallback().list_box())
         .spoken_accessory("5 min ago", div().child("5 min ago"));
     assert_eq!(
         row.accessible(),
@@ -115,10 +115,10 @@ fn accessories_keep_the_row_height(cx: &mut TestAppContext) {
     let height = laid_out_height(cx, || {
         ListRow::new("row", "2+2")
             .subtitle("4")
-            .icon(ListIcon::fallback())
+            .icon(Icon::fallback().list_box())
             .spoken_accessory("5 min ago", div().child("5 min ago"))
             .spoken_accessory("beta", div().child("beta"))
-            .accessory(ListIcon::fallback())
+            .accessory(Icon::fallback().list_box())
             .into_any_element()
     });
     assert_eq!(height, ListRow::HEIGHT);
@@ -154,7 +154,7 @@ fn clicks_and_mouse_moves_reach_their_handlers(cx: &mut TestAppContext) {
         move || {
             let (clicks, moves) = (clicks.clone(), moves.clone());
             ListRow::new("row", "Safari")
-                .icon(ListIcon::fallback())
+                .icon(Icon::fallback().list_box())
                 .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
                 .on_mouse_move(move |_, _, _| moves.set(moves.get() + 1))
                 .into_any_element()

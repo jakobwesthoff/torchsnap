@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `Icon`: a Heroicon by name, an emoji or a decoded image, centred in a
-//! square box of a fixed size.
+//! `Icon`: a Heroicon, an emoji or a decoded image, centred in a square
+//! box of a fixed size, or an empty box of that size while the image
+//! loads.
 //!
 //! Images arrive decoded at the drawn pixel size, since GPUI's own image
 //! caches never evict (architecture 5.7); `Icon` never decodes.
@@ -34,22 +35,36 @@ enum IconSource {
     Hero(SharedString),
     Emoji(SharedString),
     Image(Arc<RenderImage>),
+    /// An empty box, while the image is decoded.
+    Pending,
 }
 
 #[derive(IntoElement)]
 pub struct Icon {
     source: IconSource,
     size: f32,
+    /// The side of a Heroicon inside the box, the box's own by default.
+    glyph: Option<f32>,
+    /// The font size of an emoji, 80 % of the box by default.
+    emoji_size: Option<f32>,
     tone: IconTone,
 }
 
 impl Icon {
     /// The side of the box unless [`Icon::size`] sets another.
     pub const DEFAULT_SIZE: f32 = 20.0;
+    /// The side of the box at the start of a list row, see
+    /// [`Icon::list_box`].
+    pub const LIST_SIZE: f32 = 36.0;
 
     /// A Heroicon by name, or the fallback icon for a name the set lacks.
     pub fn hero(assets: &HeroIconAssets, name: &str) -> Self {
         Self::new(IconSource::Hero(hero_icon_path(assets, name)))
+    }
+
+    /// A Heroicon by the asset path of its file.
+    pub fn hero_path(path: impl Into<SharedString>) -> Self {
+        Self::new(IconSource::Hero(path.into()))
     }
 
     /// The icon of something that has none.
@@ -66,10 +81,17 @@ impl Icon {
         Self::new(IconSource::Image(image))
     }
 
+    /// An empty box of the icon's size, while the image is decoded.
+    pub fn pending() -> Self {
+        Self::new(IconSource::Pending)
+    }
+
     fn new(source: IconSource) -> Self {
         Self {
             source,
             size: Self::DEFAULT_SIZE,
+            glyph: None,
+            emoji_size: None,
             tone: IconTone::default(),
         }
     }
@@ -78,6 +100,16 @@ impl Icon {
     #[must_use]
     pub fn size(mut self, size: f32) -> Self {
         self.size = size;
+        self
+    }
+
+    /// The box of a list row's icon: [`Icon::LIST_SIZE`] wide, a Heroicon
+    /// of 28 and an emoji of 24 inside it.
+    #[must_use]
+    pub fn list_box(mut self) -> Self {
+        self.size = Self::LIST_SIZE;
+        self.glyph = Some(28.0);
+        self.emoji_size = Some(24.0);
         self
     }
 
@@ -100,19 +132,20 @@ impl RenderOnce for Icon {
         let inner: AnyElement = match self.source {
             IconSource::Hero(path) => svg()
                 .path(path)
-                .size(px(self.size))
+                .size(px(self.glyph.unwrap_or(self.size)))
                 .text_color(color)
                 .into_any_element(),
             // Emoji glyphs carry space above and below; at 80 % of the box
             // they fill it like the outline icons do.
             IconSource::Emoji(emoji) => div()
-                .text_size(px(self.size * 0.8))
-                .line_height(px(self.size))
+                .text_size(px(self.emoji_size.unwrap_or(self.size * 0.8)))
+                .line_height(px(self.emoji_size.unwrap_or(self.size)))
                 .child(emoji)
                 .into_any_element(),
             IconSource::Image(image) => img(ImageSource::Render(image))
                 .size(px(self.size))
                 .into_any_element(),
+            IconSource::Pending => div().into_any_element(),
         };
         div()
             .size(px(self.size))

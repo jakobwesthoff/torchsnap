@@ -6,14 +6,15 @@
 //! not strings of the product.
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use torchsnap_ui::icon::Icon;
 
 use super::Story;
 use torchsnap_ui::controls::ShortcutKeys;
 use torchsnap_ui::keys::{Combo, Modifiers};
 use torchsnap_ui::layout::{HintBar, HintItem, SearchRow};
 use torchsnap_ui::list::{
-    GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, PlaceholderCell, PlaceholderRow,
-    RowHeight, SectionHeader,
+    GridCaption, GridCell, GridRow, ItemGrid, ListRow, PlaceholderCell, PlaceholderRow, RowHeight,
+    SectionHeader,
 };
 use torchsnap_ui::prelude::*;
 
@@ -36,7 +37,7 @@ pub const STORIES: &[Story] = &[
 
 fn row_title(_: &mut Window, _: &mut App) -> AnyElement {
     ListRow::new("story-row-title", "Calculator")
-        .icon(ListIcon::fallback())
+        .icon(Icon::fallback().list_box())
         .into_any_element()
 }
 
@@ -45,7 +46,7 @@ fn row_matches(_: &mut Window, _: &mut App) -> AnyElement {
         .title_matches(vec![0, 1])
         .subtitle("/Applications/Safari.app")
         .subtitle_matches(vec![14, 15, 16])
-        .icon(ListIcon::hero("heroicons/globe-alt.svg"))
+        .icon(Icon::hero_path("heroicons/globe-alt.svg").list_box())
         .into_any_element()
 }
 
@@ -53,7 +54,7 @@ fn row_selected(_: &mut Window, _: &mut App) -> AnyElement {
     ListRow::new("story-row-selected", "Calendar")
         .subtitle("Plans the week")
         .selected(true)
-        .icon(ListIcon::emoji("📅"))
+        .icon(Icon::emoji("📅").list_box())
         .into_any_element()
 }
 
@@ -61,7 +62,7 @@ fn row_double(_: &mut Window, _: &mut App) -> AnyElement {
     ListRow::new("story-row-double", "Meeting notes")
         .subtitle("Agenda for Thursday: the launcher views, the grid of emoji and what the detail pane shows")
         .height(RowHeight::Double)
-        .icon(ListIcon::emoji("📝"))
+        .icon(Icon::emoji("📝").list_box())
         .into_any_element()
 }
 
@@ -71,7 +72,7 @@ fn row_muted_title(_: &mut Window, _: &mut App) -> AnyElement {
     ListRow::new("story-row-muted-title", "Untitled")
         .muted_title(true)
         .subtitle("Added today")
-        .icon(ListIcon::fallback())
+        .icon(Icon::fallback().list_box())
         .into_any_element()
 }
 
@@ -123,10 +124,10 @@ fn icon_kinds(_: &mut Window, _: &mut App) -> AnyElement {
     div()
         .flex()
         .gap(px(12.))
-        .child(ListIcon::hero("heroicons/power.svg"))
-        .child(ListIcon::fallback())
-        .child(ListIcon::emoji("🧮"))
-        .child(ListIcon::pending())
+        .child(Icon::hero_path("heroicons/power.svg").list_box())
+        .child(Icon::fallback().list_box())
+        .child(Icon::emoji("🧮").list_box())
+        .child(Icon::pending().list_box())
         .into_any_element()
 }
 
@@ -173,7 +174,9 @@ fn placeholder_rows(_: &mut Window, _: &mut App) -> AnyElement {
     div()
         .flex()
         .flex_col()
-        .child(ListRow::new("story-placeholder-real", "Calendar").icon(ListIcon::emoji("📅")))
+        .child(
+            ListRow::new("story-placeholder-real", "Calendar").icon(Icon::emoji("📅").list_box()),
+        )
         .child(PlaceholderRow::new("story-placeholder-single", 56.0))
         .child(PlaceholderRow::new("story-placeholder-double", 76.0))
         .into_any_element()

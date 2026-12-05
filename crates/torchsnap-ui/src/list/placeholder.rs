@@ -16,7 +16,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::list::ListIcon;
+use crate::icon::Icon;
 use crate::loading::SKELETON_OPACITY;
 use crate::theme;
 
@@ -90,7 +90,7 @@ impl RenderOnce for PlaceholderRow {
                 row.child(
                     div()
                         .flex_none()
-                        .size(px(ListIcon::SIZE))
+                        .size(px(Icon::LIST_SIZE))
                         .rounded(px(8.))
                         .bg(shape),
                 )

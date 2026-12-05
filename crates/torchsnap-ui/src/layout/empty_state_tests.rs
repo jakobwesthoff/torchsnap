@@ -6,7 +6,7 @@ use gpui::{IntoElement, TestAppContext};
 
 use super::*;
 use crate::a11y::{Accessible, Role};
-use crate::list::ListIcon;
+use crate::icon::Icon;
 use crate::test_support::laid_out_height;
 use crate::traits::Selectable;
 
@@ -46,7 +46,7 @@ fn an_empty_state_grows_with_its_description_and_icon(cx: &mut TestAppContext) {
     let full = laid_out_height(cx, || {
         EmptyState::new("empty", "No calculations yet")
             .description("Copied results show up here")
-            .icon(ListIcon::fallback())
+            .icon(Icon::fallback().list_box())
             .into_any_element()
     });
     assert!(title_only > 0.0);

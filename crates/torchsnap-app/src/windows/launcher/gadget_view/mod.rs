@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::icon::Icon;
 
 use gpui::{AnyElement, App, ElementId, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::filter::Filtered;
@@ -38,7 +39,7 @@ use torchsnap_ui::layout::empty_state::EmptyState;
 use torchsnap_ui::layout::split_pane::SplitPane;
 use torchsnap_ui::list::placeholder::{PlaceholderCell, PlaceholderRow};
 use torchsnap_ui::list::{
-    GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, RowHeight, SectionHeader,
+    GridCaption, GridCell, GridRow, ItemGrid, ListRow, RowHeight, SectionHeader,
 };
 use torchsnap_ui::scroll::VirtualList;
 use torchsnap_ui::theme::Theme;
@@ -430,11 +431,11 @@ pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
                             _ => None,
                         });
                 item.icon()
-                    .map(|icon| (icon, ListIcon::SIZE))
+                    .map(|icon| (icon, Icon::LIST_SIZE))
                     .into_iter()
                     .chain(accessories)
             })
-            .chain(empty.map(|icon| (icon, ListIcon::SIZE)))
+            .chain(empty.map(|icon| (icon, Icon::LIST_SIZE)))
     });
     display.chain(rows).collect()
 }
@@ -514,13 +515,13 @@ pub fn list_layout<I>(
 /// A row's icon as the list draws it: the cache's picture, a box that
 /// waits while the cache has none yet, and the list's fallback for an item
 /// without an icon.
-fn list_icon(icon: Option<Option<&InlineIcon>>) -> ListIcon {
+fn list_icon(icon: Option<Option<&InlineIcon>>) -> Icon {
     match icon {
-        None => ListIcon::fallback(),
-        Some(Some(InlineIcon::Hero(path))) => ListIcon::hero(path.clone()),
-        Some(Some(InlineIcon::Emoji(emoji))) => ListIcon::emoji(emoji.clone()),
-        Some(Some(InlineIcon::Image(image))) => ListIcon::image(image.clone()),
-        Some(Some(InlineIcon::Empty) | None) => ListIcon::pending(),
+        None => Icon::fallback().list_box(),
+        Some(Some(InlineIcon::Hero(path))) => Icon::hero_path(path.clone()).list_box(),
+        Some(Some(InlineIcon::Emoji(emoji))) => Icon::emoji(emoji.clone()).list_box(),
+        Some(Some(InlineIcon::Image(image))) => Icon::image(image.clone()).list_box(),
+        Some(Some(InlineIcon::Empty) | None) => Icon::pending().list_box(),
     }
 }
 

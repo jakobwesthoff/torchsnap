@@ -11,13 +11,14 @@
 //! the window's minimum height with its heading and text.
 
 use std::sync::Arc;
+use torchsnap_ui::icon::Icon;
 
 use gpui::{App, IntoElement, ParentElement, RenderImage, Styled, div, prelude::*, px};
 
 use crate::shared::launcher_parts::mascot::MascotPlacement;
 use crate::shared::launcher_parts::{LauncherMascot, search_row};
 use torchsnap_ui::layout::Card;
-use torchsnap_ui::list::{ListIcon, ListRow};
+use torchsnap_ui::list::ListRow;
 use torchsnap_ui::prelude::*;
 
 /// The typed query, whose letters the results mark as matched.
@@ -77,7 +78,7 @@ pub fn launcher_preview(mascot: Option<Arc<RenderImage>>, _cx: &App) -> impl Int
             ListRow::new(("welcome-preview-row", index), result.title)
                 .title_matches(result.matches.to_vec())
                 .subtitle(result.subtitle)
-                .icon(ListIcon::hero(result.icon))
+                .icon(Icon::hero_path(result.icon).list_box())
                 .selected(index == 0)
         }));
 

@@ -18,7 +18,7 @@ use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
-use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
+use torchsnap_ui::list::{RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
 
 use super::collection::{ShownRows, ShownSection, built, geometry, shown};
@@ -214,9 +214,9 @@ fn every_icon_of_a_view_is_listed_with_its_box() {
         icons,
         [
             ("head".to_owned(), HOST.icon_small),
-            ("star".to_owned(), ListIcon::SIZE),
+            ("star".to_owned(), torchsnap_ui::icon::Icon::LIST_SIZE),
             ("tag".to_owned(), HOST.icon_small),
-            ("box".to_owned(), ListIcon::SIZE),
+            ("box".to_owned(), torchsnap_ui::icon::Icon::LIST_SIZE),
         ]
     );
 }
