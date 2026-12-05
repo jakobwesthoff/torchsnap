@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
 use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
+use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// Score assigned to bang results. High enough to appear
 /// near the top (above mediocre fuzzy matches) but below a
@@ -44,6 +45,10 @@ const BUNDLED_BANG_PATH: &str = "assets/bang.json";
 /// The key of the download task. A refresh started while one runs
 /// replaces it and cancels its request.
 const REFRESH_TASK: &str = "refresh";
+
+/// The key of the favicon lookup task. A search that starts one replaces
+/// the one still running.
+const FAVICON_TASK: &str = "favicon";
 
 struct BangsPlugin;
 define_gadget!(BangsPlugin);
@@ -62,6 +67,9 @@ define_gadget!(BangsPlugin);
 enum Command {
     OpenUrl(String),
     CopyUrl(String),
+    /// The host looked the service's domain up, so its favicon may be in
+    /// the cache now.
+    FaviconReady,
 }
 
 /// A row for a resolved URL: the URL is its subtitle, Enter opens it
@@ -115,6 +123,7 @@ impl Gadget for BangsPlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
+            GadgetEvent::Msg(Command::FaviconReady) => Cmd::refresh_search(),
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
@@ -178,22 +187,34 @@ impl Gadget for BangsPlugin {
         // since a helper crate isn't available in the guest.
         let title_highlight_positions = utf16_positions_for_substring(&title, &bang.service_name);
 
-        // Cache-first favicon lookup. On a cold cache we fall
-        // back to the generic external-link hero icon and let
-        // the host's background fetch warm the cache for
-        // subsequent keystrokes — blocking on the network in a
-        // per-keystroke search loop would be wrong.
-        let icon = website_metadata::favicon_or(
-            &bang.domain,
-            EntryIcon::HeroIcon("arrow-top-right-on-square".to_string()),
-        );
+        // The cache answers within the keystroke. A cold cache shows the
+        // generic external-link icon and starts a lookup task, which the
+        // host fetches for; when it ends the search runs again and finds
+        // the favicon in the cache. The task has one key, so the next
+        // keystroke replaces it.
+        let mut lookup = Cmd::none();
+        let icon = match website_metadata::lookup_cached(&bang.domain) {
+            Metadata::Found(site) => site.favicon.map(EntryIcon::AssetIcon),
+            Metadata::Pending => {
+                let domain = bang.domain.clone();
+                lookup = Cmd::task(FAVICON_TASK, async move {
+                    // A refused or failed lookup leaves the generic icon,
+                    // which is all the row would show without a favicon.
+                    let _ = website_metadata::lookup_async(&domain).await;
+                    Command::FaviconReady
+                });
+                None
+            }
+            Metadata::NoData | Metadata::Unreachable => None,
+        }
+        .unwrap_or_else(|| EntryIcon::HeroIcon("arrow-top-right-on-square".to_string()));
 
         let entry = url_row(format!("!{bang_trigger}"), title, resolved_url)
             .icon(icon.into())
             .title_highlights(title_highlight_positions)
             .scored(BANG_SCORE);
 
-        (SearchResponse::results(vec![entry]), Cmd::none())
+        (SearchResponse::results(vec![entry]), lookup)
     }
 }
 
@@ -860,6 +881,68 @@ mod tests {
             Some(&Icon::AssetIcon(
                 "torchsnap-favicon://localhost/g.png".into()
             ))
+        );
+    }
+
+    #[test]
+    fn a_row_on_a_cold_cache_asks_for_the_favicon_and_shows_it_once_it_arrives() {
+        use torchsnap_gadget_sdk::testing::answer_metadata;
+
+        let mut gadget = started_offline();
+        Fakes::current().set_website("www.google.com", LookupResult::Pending);
+
+        let (response, _) = testing::search(&gadget, "!g x");
+
+        assert_eq!(
+            response.rows()[0].item.icon_ref(),
+            Some(&Icon::HeroIcon("arrow-top-right-on-square".into())),
+            "the row shows the generic icon until the lookup answers"
+        );
+        let waiting: Vec<String> = pending()
+            .into_iter()
+            .filter(|request| request.kind == RequestKind::Metadata)
+            .map(|request| request.target)
+            .collect();
+        assert_eq!(waiting, ["www.google.com"]);
+
+        // The host's fetch fills its cache, which the fake models by
+        // setting the site.
+        let hit = || {
+            LookupResult::Hit(CacheEntry {
+                title: None,
+                description: None,
+                favicon: Some("torchsnap-favicon://localhost/g.png".into()),
+            })
+        };
+        Fakes::current().set_website("www.google.com", hit());
+        let cmd = answer_metadata(&mut gadget, "www.google.com", Ok(hit()));
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        let (response, _) = testing::search(&gadget, "!g x");
+        assert_eq!(
+            response.rows()[0].item.icon_ref(),
+            Some(&Icon::AssetIcon(
+                "torchsnap-favicon://localhost/g.png".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_site_the_host_found_unreachable_gets_no_lookup_and_the_generic_icon() {
+        let gadget = started_offline();
+        Fakes::current().set_website("www.google.com", LookupResult::Unreachable);
+
+        let (response, _) = testing::search(&gadget, "!g x");
+
+        assert_eq!(
+            response.rows()[0].item.icon_ref(),
+            Some(&Icon::HeroIcon("arrow-top-right-on-square".into()))
+        );
+        assert!(
+            pending()
+                .into_iter()
+                .all(|request| request.kind != RequestKind::Metadata),
+            "an answered site is not asked again"
         );
     }
 

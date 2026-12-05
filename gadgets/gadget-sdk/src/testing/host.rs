@@ -284,8 +284,6 @@ pub mod opener {
 }
 
 pub mod http {
-    pub use crate::torchsnap::host::http_types::HttpError;
-
     use super::NO_ORIGINS;
 
     /// The host's origin check: a request goes out only to an origin of
@@ -321,7 +319,7 @@ pub mod requests {
     use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{NO_RULES, not_declared, not_enabled, state};
+    use super::{NO_RULES, not_enabled, state};
 
     /// Mint an id for `request` and remember it.
     fn start(request: StartedRequest) -> RequestId {
