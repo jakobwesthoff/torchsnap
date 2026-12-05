@@ -725,11 +725,15 @@ impl Render for ConsoleWindow {
 
         let operation_chip = view.operation().map(|op| {
             let model = model.clone();
+            let list_focus = self.list_focus.clone();
             Button::new("console-operation", format!("operation #{op}  \u{d7}"))
                 .variant(ButtonVariant::Outline)
                 .small()
-                .on_click(move |_, cx| {
+                .on_click(move |window, cx| {
                     model.update(cx, |model, cx| model.set_operation(None, cx));
+                    // The chip goes with the filter it showed, and only the
+                    // list carries the keys that move through the records.
+                    window.focus(&list_focus, cx);
                 })
         });
 
