@@ -16,5 +16,6 @@ serde_json = "1.0.149"
 crate-type = ["cdylib"]
 
 [dev-dependencies]
+torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
 regex = "1.12"
 toml = "1.1"

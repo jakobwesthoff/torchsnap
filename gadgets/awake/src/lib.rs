@@ -17,7 +17,6 @@
 //! contributes no launcher entries. Backend availability is
 //! probed once when the gadget is enabled.
 
-use std::cell::RefCell;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -33,72 +32,36 @@ use query::{Query, StartRequest};
 /// Cache awake infomration abouts for 15s before requiring them.
 const AWAKE_CACHE_TTL: Duration = Duration::from_secs(15);
 
-struct AwakeGadget;
-define_legacy_gadget!(AwakeGadget);
-
-// =========================================================
-// Per-instance runtime state
-//
-// `wasm32-wasip2` is single-threaded per guest instance, so
-// `thread_local!` is effectively per-instance state. `RefCell`
-// interior mutability lets the `&mut`-free guest trait methods
-// (`fn enable()`, `fn search(query, ...)`) mutate state through
-// borrows.
-// =========================================================
-
-thread_local! {
-    static RUNTIME: RefCell<Runtime> = RefCell::new(Runtime::new());
-}
-
-struct Runtime {
-    /// The selected keep-awake backend, or `None` when no
-    /// supported mechanism is available on this host (non-macOS,
-    /// or Amphetamine not installed). A `None` backend makes the
-    /// gadget silent: `search()` contributes nothing.
+/// The gadget's value: the backend the probe at start selected and the
+/// cached answer of its status probe.
+struct AwakeGadget {
+    /// The selected keep-awake backend, or `None` when no supported
+    /// mechanism is available on this host (non-macOS, or Amphetamine
+    /// not installed). A `None` backend makes the gadget silent:
+    /// `search` contributes nothing.
     backend: Option<Box<dyn KeepAwakeBackend>>,
-    /// Cached status probe for up to `DEFAULT_TTL`. The slot
+    /// Cached status probe for up to `AWAKE_CACHE_TTL`. The slot
     /// stores the full `Result` so cache hits keep the backend's
-    /// error context, which `search()` renders as an error entry.
+    /// error context, which `search` renders as an error entry.
     status_cache: RateLimitCache<Result<SessionStatus, String>>,
 }
 
-impl Runtime {
-    fn new() -> Self {
+impl AwakeGadget {
+    fn new(backend: Option<Box<dyn KeepAwakeBackend>>) -> Self {
         Self {
-            backend: None,
+            backend,
             status_cache: RateLimitCache::new(AWAKE_CACHE_TTL),
         }
     }
 }
 
-// =========================================================
-// Lifecycle
-// =========================================================
-
-impl Lifecycle for AwakeGadget {
-    fn enable() -> Result<(), String> {
-        RUNTIME.with(|cell| {
-            let mut runtime = cell.borrow_mut();
-            *runtime = Runtime::new();
-            runtime.backend = select_backend();
-        });
-        // Selection failure is not an error: a host without a
-        // supported backend simply runs the gadget silently.
-        Ok(())
-    }
-
-    fn disable() {
-        RUNTIME.with(|cell| {
-            *cell.borrow_mut() = Runtime::new();
-        });
-    }
-}
+define_gadget!(AwakeGadget);
 
 // =========================================================
 // Command
 //
 // The primary action of each entry carries this operation as
-// its command: `search()` attaches it, `execute()` receives it
+// its command: `search` attaches it, `update` receives it
 // back and drives the backend accordingly.
 // =========================================================
 
@@ -379,62 +342,65 @@ fn spec_to_entry(spec: EntrySpec, icon: EntryIcon) -> Scored<Op> {
 // Search
 // =========================================================
 
-// Query-only gadget: `entries()` keeps the trait's empty default.
-impl Search for AwakeGadget {
-    type Command = Op;
+// Query-only gadget: it keeps no catalog entries, so it stays out of
+// the always-on result list.
+impl Gadget for AwakeGadget {
+    type Msg = Op;
 
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Op> {
-        let parsed = query::parse(&query);
-        if matches!(parsed, Query::NoMatch) {
-            return SearchResponse::nothing();
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Op>), String> {
+        // Selection failure is not an error: a host without a
+        // supported backend simply runs the gadget silently.
+        Ok((AwakeGadget::new(select_backend()), Cmd::none()))
+    }
+
+    fn update(&mut self, event: GadgetEvent<Op>) -> Cmd<Op> {
+        let GadgetEvent::Msg(op) = event else {
+            return Cmd::none();
+        };
+        let Some(backend) = self.backend.as_ref() else {
+            return Cmd::show_message("keep-awake backend not available");
+        };
+
+        let outcome = match op {
+            Op::Start {
+                minutes,
+                display_sleep_allowed,
+            } => backend.start(&SessionRequest {
+                minutes,
+                display_sleep_allowed,
+            }),
+            Op::Stop => backend.stop(),
+        };
+        if let Err(failure) = outcome {
+            return Cmd::show_message(failure);
         }
 
-        RUNTIME.with(|cell| {
-            let runtime = cell.borrow();
-
-            // No backend means the gadget stays silent even for a
-            // matched keyword: an uninstalled or non-macOS host
-            // hides the surface rather than advertising a control
-            // it cannot honour.
-            let Some(backend) = runtime.backend.as_ref() else {
-                return SearchResponse::nothing();
-            };
-
-            let status = runtime.status_cache.get_or_fetch(|| backend.status());
-            let icon = resolve_icon(&status, backend.entry_icon());
-            let entry = spec_to_entry(build_spec(&status, &parsed), icon);
-            SearchResponse::results(vec![entry])
-        })
+        // Force the next search to observe the new session
+        // state immediately rather than waiting out the TTL.
+        self.status_cache.invalidate();
+        Cmd::dismiss()
     }
 
-    fn execute(op: Op) -> Result<Cmd<Never>, String> {
-        RUNTIME.with(|cell| {
-            let runtime = cell.borrow();
-            let Some(backend) = runtime.backend.as_ref() else {
-                return Err("keep-awake backend not available".to_string());
-            };
+    fn search(&self, query: &str, _matched_prefix: Option<&str>) -> (SearchResponse<Op>, Cmd<Op>) {
+        let parsed = query::parse(query);
+        if matches!(parsed, Query::NoMatch) {
+            return (SearchResponse::nothing(), Cmd::none());
+        }
 
-            match op {
-                Op::Start {
-                    minutes,
-                    display_sleep_allowed,
-                } => backend.start(&SessionRequest {
-                    minutes,
-                    display_sleep_allowed,
-                })?,
-                Op::Stop => backend.stop()?,
-            }
+        // No backend means the gadget stays silent even for a
+        // matched keyword: an uninstalled or non-macOS host
+        // hides the surface rather than advertising a control
+        // it cannot honour.
+        let Some(backend) = self.backend.as_ref() else {
+            return (SearchResponse::nothing(), Cmd::none());
+        };
 
-            // Force the next search to observe the new session
-            // state immediately rather than waiting out the TTL.
-            runtime.status_cache.invalidate();
-            Ok(Cmd::dismiss())
-        })
+        let status = self.status_cache.get_or_fetch(|| backend.status());
+        let icon = resolve_icon(&status, backend.entry_icon());
+        let entry = spec_to_entry(build_spec(&status, &parsed), icon);
+        (SearchResponse::results(vec![entry]), Cmd::none())
     }
 }
-
-impl_noop_messaging!(AwakeGadget);
-impl_noop_tasks!(AwakeGadget);
 
 // =========================================================
 // Tests
@@ -443,6 +409,141 @@ impl_noop_tasks!(AwakeGadget);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ----- the gadget against the fakes ----------------------
+
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::torchsnap::host::platform::{Arch, Os};
+
+    const PLIST: &str = "/Applications/Amphetamine.app/Contents/Info.plist";
+
+    fn start_on(os: Os, amphetamine_installed: bool) -> testing::TestGadget<AwakeGadget> {
+        testing::start_with::<AwakeGadget>(|fakes| {
+            fakes.set_platform(os, Arch::Aarch64);
+            if amphetamine_installed {
+                fakes.put_file(PLIST, b"<plist/>");
+            }
+        })
+        .expect("awake starts on any host")
+    }
+
+    fn has_backend(gadget: &mut testing::TestGadget<AwakeGadget>) -> bool {
+        testing::with_gadget(gadget, |awake| awake.backend.is_some())
+    }
+
+    fn error_records() -> usize {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error))
+            .count()
+    }
+
+    #[test]
+    fn only_macos_with_amphetamine_installed_selects_a_backend() {
+        assert!(has_backend(&mut start_on(Os::Macos, true)));
+        assert!(!has_backend(&mut start_on(Os::Macos, false)));
+        assert!(!has_backend(&mut start_on(Os::Linux, false)));
+        assert!(
+            !has_backend(&mut start_on(Os::Linux, true)),
+            "the plist alone does not make another platform supported"
+        );
+    }
+
+    #[test]
+    fn without_a_backend_the_gadget_stays_silent_for_its_keywords() {
+        let gadget = start_on(Os::Macos, false);
+        assert!(testing::search(&gadget, "awake").0.is_nothing());
+    }
+
+    #[test]
+    fn a_query_that_is_no_keyword_takes_no_part() {
+        let gadget = start_on(Os::Macos, true);
+        assert!(testing::search(&gadget, "weather").0.is_nothing());
+    }
+
+    #[test]
+    fn a_status_probe_that_cannot_run_shows_the_error_entry() {
+        let gadget = start_on(Os::Macos, true);
+        let (response, _) = testing::search(&gadget, "awake");
+        assert_eq!(response.rows().len(), 1);
+        assert_eq!(response.rows()[0].item.key(), ID_ERROR);
+        assert!(response.rows()[0].item.actions().primary.is_none());
+    }
+
+    #[test]
+    fn without_a_backend_an_action_fails_with_that_message_and_no_record_of_its_own() {
+        let mut gadget = start_on(Os::Linux, false);
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+        assert_eq!(
+            cmd.effects(),
+            [Effect::ShowMessage(
+                "keep-awake backend not available".into()
+            )]
+        );
+        assert_eq!(error_records(), 0);
+    }
+
+    #[test]
+    fn a_backend_that_cannot_run_osascript_fails_the_action_with_its_text() {
+        let mut gadget = start_on(Os::Macos, true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Op::Start {
+                minutes: Some(30),
+                display_sleep_allowed: false,
+            }),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => {
+                assert!(text.contains("could not launch osascript"), "{text}")
+            }
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+    }
+
+    /// A backend that counts the status probes and never fails.
+    struct Counting {
+        probes: std::rc::Rc<std::cell::Cell<u32>>,
+    }
+
+    impl KeepAwakeBackend for Counting {
+        fn status(&self) -> Result<SessionStatus, String> {
+            self.probes.set(self.probes.get() + 1);
+            Ok(SessionStatus::Inactive)
+        }
+        fn start(&self, _req: &SessionRequest) -> Result<(), String> {
+            Ok(())
+        }
+        fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+        fn entry_icon(&self) -> Option<EntryIcon> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_successful_action_dismisses_and_makes_the_next_search_probe_again() {
+        let probes = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut awake = AwakeGadget::new(Some(Box::new(Counting {
+            probes: probes.clone(),
+        })));
+
+        let _ = awake.search("awake", None);
+        let _ = awake.search("awake", None);
+        assert_eq!(
+            probes.get(),
+            1,
+            "the second search is served from the cache"
+        );
+
+        let cmd = awake.update(GadgetEvent::Msg(Op::Stop));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+
+        let _ = awake.search("awake", None);
+        assert_eq!(probes.get(), 2, "the action forced a fresh probe");
+    }
 
     // ----- construction helpers ------------------------------
 
