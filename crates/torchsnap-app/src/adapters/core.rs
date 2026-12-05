@@ -19,7 +19,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use gpui::{App, Global};
 use tokio::sync::broadcast;
-use torchsnap_core::app_dirs::AppDirs;
+use torchsnap_core::app_dirs::{AppDirs, test_instance_from_env};
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_core::host::{HostEvent, HostServices};
@@ -33,7 +33,7 @@ use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
 use torchsnap_platform::{Platform, ResourceName, Resources};
 
-use super::control_host::GpuiControl;
+use super::control_host::{self, GpuiControl};
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::launcher::CoreLauncher;
@@ -100,11 +100,23 @@ pub fn open_settings(app_data_dir: &Path) -> anyhow::Result<Arc<dyn SettingsStor
     Ok(store)
 }
 
+/// A test instance has no person to open Settings and flip the switch.
+fn enable_control_channel(store: &Arc<dyn SettingsStore>) {
+    store.set("controlChannel.enabled", serde_json::json!(true));
+}
+
 /// Opens the settings store (start step 11). A failure surfaces when
 /// `start` takes the store.
 pub fn open_store(cx: &mut App) {
-    let opened = AppDirs::resolve(APP_IDENTIFIER).and_then(|dirs| {
+    // The flag is checked before any file is touched: an instance that
+    // is refused must not have created a profile in the user's own
+    // directory.
+    let opened = test_instance_from_env().and_then(|test_instance| {
+        let dirs = AppDirs::resolve(APP_IDENTIFIER)?;
         let store = open_settings(&dirs.app_data_dir)?;
+        if test_instance {
+            enable_control_channel(&store);
+        }
         Ok((dirs, store))
     });
     cx.set_global(OpenedStore(Some(opened)));
@@ -184,9 +196,15 @@ pub fn start(
     let host = Arc::new(host);
     host.start_shortcut_reactor(Arc::clone(&services));
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
-    let control_host = GpuiControl::new(main_thread, app_data_dir, crate::tray::tray_id(cx));
-    let control_socket = torchsnap_core::control::host::ControlHost::socket_path(&control_host);
-    control::start_control_server_reactor(Arc::new(control_host), &notifier, &settings);
+    let control_host = GpuiControl::new(
+        main_thread,
+        control_host::socket_path(&app_data_dir),
+        app_data_dir,
+        crate::tray::tray_id(cx),
+        control_host::commands(cx),
+    );
+    let control =
+        control::start_control_server_reactor(Arc::new(control_host), &notifier, &settings);
 
     cx.set_global(CoreRuntime {
         _runtime: tokio_runtime,
@@ -208,7 +226,7 @@ pub fn start(
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,
-        control_socket,
+        control,
     };
     Ok(StartedCore {
         launcher,
@@ -224,24 +242,14 @@ pub fn start(
 struct CoreShutdown {
     host: Arc<GadgetHost>,
     metadata: Arc<WebsiteMetadataService>,
-    control_socket: PathBuf,
+    control: control::ControlHandle,
 }
 
 impl CoreShutdown {
     fn run(self) {
         self.metadata.teardown();
         self.host.disable_all();
-        // The control server removes its socket when it stops; this runs
-        // whether or not it got to that.
-        remove_socket(&self.control_socket);
-    }
-}
-
-fn remove_socket(path: &Path) {
-    match std::fs::remove_file(path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => log::warn!("{} stays behind: {error}", path.display()),
+        self.control.stop();
     }
 }
 
@@ -274,6 +282,17 @@ mod tests {
     fn file_entries(path: &Path) -> Map<String, Value> {
         serde_json::from_slice(&std::fs::read(path).expect("the file exists"))
             .expect("a flat JSON object")
+    }
+
+    #[test]
+    fn a_new_profile_has_the_control_channel_off_and_a_test_instance_turns_it_on() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = open_settings(dir.path()).expect("opens");
+        assert_eq!(store.get("controlChannel.enabled"), Some(json!(false)));
+
+        enable_control_channel(&store);
+
+        assert_eq!(store.get("controlChannel.enabled"), Some(json!(true)));
     }
 
     #[test]
@@ -335,9 +354,54 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "waits for a socket the real server binds on core's runtime"
+    )]
     fn the_core_shutdown_removes_the_control_socket() {
+        use torchsnap_core::control::handler::ControlError;
+        use torchsnap_core::control::host::{ControlHost, HostInfo, StatusReport, WindowInfo};
+        use torchsnap_core::control::snapshot::LauncherSnapshot;
+
+        /// A host that only says where its socket is.
+        struct SocketOnly(PathBuf);
+
+        impl ControlHost for SocketOnly {
+            fn socket_path(&self) -> PathBuf {
+                self.0.clone()
+            }
+            fn status(&self) -> Result<StatusReport, ControlError> {
+                unreachable!("no client connects")
+            }
+            fn show(&self) -> Result<(), ControlError> {
+                unreachable!("no client connects")
+            }
+            fn hide(&self) -> Result<(), ControlError> {
+                unreachable!("no client connects")
+            }
+            fn toggle(&self) -> Result<(), ControlError> {
+                unreachable!("no client connects")
+            }
+            fn dismiss(&self) -> Result<(), ControlError> {
+                unreachable!("no client connects")
+            }
+            fn set_query(&self, _: &str) -> Result<(), ControlError> {
+                unreachable!("no client connects")
+            }
+            fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
+                unreachable!("no client connects")
+            }
+            fn windows(&self) -> Vec<WindowInfo> {
+                unreachable!("no client connects")
+            }
+            fn info(&self) -> Result<HostInfo, ControlError> {
+                unreachable!("no client connects")
+            }
+        }
+
         let dir = tempfile::tempdir().expect("tempdir");
         let store = open_settings(dir.path()).expect("opens");
+        store.set("controlChannel.enabled", json!(true));
         let notifier = Arc::new(SettingsNotifier::new());
         let frecency =
             Arc::new(FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens"));
@@ -346,12 +410,25 @@ mod tests {
                 .expect("starts"),
         );
         let socket = dir.path().join("control.sock");
-        std::fs::write(&socket, "").expect("a stand-in socket file");
+        let control = control::start_control_server_reactor(
+            Arc::new(SocketOnly(socket.clone())),
+            &notifier,
+            &store,
+        );
+        runtime::block_on(async {
+            for _ in 0..200 {
+                if socket.exists() {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+            panic!("the control server did not open its socket");
+        });
 
         CoreShutdown {
             host: Arc::new(GadgetHost::new(store, frecency)),
             metadata,
-            control_socket: socket.clone(),
+            control,
         }
         .run();
 
