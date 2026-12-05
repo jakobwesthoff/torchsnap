@@ -633,16 +633,30 @@ fn held_decode() -> (
     Arc<std::sync::atomic::AtomicUsize>,
     Decode,
 ) {
+    let (release, runs, decode, _started) = announced_held_decode();
+    (release, runs, decode)
+}
+
+/// [`held_decode`], with a receiver that hears each decode start.
+fn announced_held_decode() -> (
+    mpsc::Sender<()>,
+    Arc<std::sync::atomic::AtomicUsize>,
+    Decode,
+    mpsc::Receiver<()>,
+) {
     let (release, held) = mpsc::channel::<()>();
     let held = StdMutex::new(held);
+    let (start, started) = mpsc::channel::<()>();
+    let start = StdMutex::new(start);
     let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = Arc::clone(&runs);
     let decode: Decode = Arc::new(move |path| {
         counted.fetch_add(1, Ordering::SeqCst);
+        crate::best_effort::discard(start.lock().unwrap().send(()), "the test may not listen");
         crate::best_effort::discard(held.lock().unwrap().recv(), "the test ends the hold");
         read_preview(path)
     });
-    (release, runs, decode)
+    (release, runs, decode, started)
 }
 
 #[test]
@@ -805,7 +819,7 @@ fn an_image_that_cannot_be_decoded_has_no_preview() {
 
 #[test]
 fn previews_past_the_deadline_end_without_a_picture_and_a_queued_one_too() {
-    let (release, runs, decode) = held_decode();
+    let (release, runs, decode, started) = announced_held_decode();
     let (fire, armed) = tokio::sync::watch::channel(false);
     let deadline: Deadline = Arc::new(move || {
         let mut armed = armed.clone();
@@ -838,6 +852,11 @@ fn previews_past_the_deadline_end_without_a_picture_and_a_queued_one_too() {
             &HostView::default(),
         )
         .expect("updates");
+    // The deadline comes after the first decode started; a deadline
+    // before it would cancel that one too.
+    started
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the first decode starts");
 
     fire.send(true).expect("the waiters listen");
     let notifies = [rig.next_notified(), rig.next_notified()];
