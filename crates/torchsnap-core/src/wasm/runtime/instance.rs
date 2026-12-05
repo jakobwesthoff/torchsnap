@@ -486,6 +486,30 @@ impl WasmGadgetInstance {
         result
     }
 
+    /// Ask a test fixture to run one of its probes: `method` and `payload`
+    /// travel as the action `<method>\n<payload>` in an `update` call, and
+    /// the fixture answers `Ok` as one `show-message` effect and `Err` as
+    /// the update's error arm. The outer `Result` is for traps.
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn probe(
+        &self,
+        method: &str,
+        payload: &str,
+    ) -> anyhow::Result<Result<String, String>> {
+        use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
+        let action = Queued {
+            event: Event::Action(format!("{method}\n{payload}")),
+            stamp: None,
+        };
+        Ok(self
+            .update(&[action])?
+            .map(|update| match update.effects.as_slice() {
+                [Effect::ShowMessage(reply)] => reply.clone(),
+                other => panic!("the probe `{method}` answered {other:?}, not one show-message"),
+            }))
+    }
+
     /// Call the guest's `gadget-events.stats` export for a settings page
     /// item.
     #[allow(clippy::type_complexity)]

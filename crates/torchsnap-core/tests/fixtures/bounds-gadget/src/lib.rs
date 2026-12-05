@@ -197,14 +197,21 @@ impl SearchGuest for BoundsGadget {
     }
 }
 
-impl MessagingGuest for BoundsGadget {
-    fn handle_message(method: String, _payload: String) -> Result<String, String> {
-        if method == "loop" {
-            loop {
-                black_box(0u64);
-            }
+/// A test's probe. The host's tests send `<method>\n<payload>` as an
+/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// update's error.
+fn probe(method: String, _payload: String) -> Result<String, String> {
+    if method == "loop" {
+        loop {
+            black_box(0u64);
         }
-        Ok(String::new())
+    }
+    Ok(String::new())
+}
+
+impl MessagingGuest for BoundsGadget {
+    fn handle_message(method: String, payload: String) -> Result<String, String> {
+        probe(method, payload)
     }
 }
 
@@ -229,9 +236,13 @@ impl GadgetEventsGuest for BoundsGadget {
         let mut effects = Vec::new();
         for event in events {
             match event {
-                GadgetEvent::Action(command) => {
-                    effects.extend(<Self as SearchGuest>::execute(command)?)
-                }
+                GadgetEvent::Action(command) => match command.split_once('\n') {
+                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                        method.to_owned(),
+                        payload.to_owned(),
+                    )?)),
+                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                },
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
                 }

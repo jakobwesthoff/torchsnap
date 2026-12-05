@@ -67,36 +67,44 @@ impl SearchGuest for AssetsPlugin {
     }
 }
 
-impl MessagingGuest for AssetsPlugin {
-    /// Dispatch table:
-    ///
-    /// - `"assets.read"` — payload is the path. On success returns
-    ///   the bytes interpreted as UTF-8; on failure returns
-    ///   `format!("{:?}", e)` so tests can match on the error
-    ///   variant name.
-    ///
-    /// - `"assets.read-len"` — like `assets.read` but returns just
-    ///   `format!("len:{}", bytes.len())`. Used to verify binary
-    ///   fidelity without round-tripping through UTF-8.
-    ///
-    /// - `"assets.exists"` — payload is the path. Returns `"true"`
-    ///   or `"false"`; on error returns `format!("{:?}", e)`.
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        match method.as_str() {
-            "assets.read" => {
-                let bytes = asset_read(&payload).map_err(|e| format!("{e:?}"))?;
-                String::from_utf8(bytes).map_err(|e| format!("utf-8 decode: {e}"))
-            }
-            "assets.read-len" => {
-                let bytes = asset_read(&payload).map_err(|e| format!("{e:?}"))?;
-                Ok(format!("len:{}", bytes.len()))
-            }
-            "assets.exists" => {
-                let present = asset_exists(&payload).map_err(|e| format!("{e:?}"))?;
-                Ok(if present { "true".to_string() } else { "false".to_string() })
-            }
-            _ => Err(format!("unknown method: {method}")),
+/// A test's probe. The host's tests send `<method>\n<payload>` as an
+/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// update's error.
+///
+/// Dispatch table:
+///
+/// - `"assets.read"` — payload is the path. On success returns
+///   the bytes interpreted as UTF-8; on failure returns
+///   `format!("{:?}", e)` so tests can match on the error
+///   variant name.
+///
+/// - `"assets.read-len"` — like `assets.read` but returns just
+///   `format!("len:{}", bytes.len())`. Used to verify binary
+///   fidelity without round-tripping through UTF-8.
+///
+/// - `"assets.exists"` — payload is the path. Returns `"true"`
+///   or `"false"`; on error returns `format!("{:?}", e)`.
+fn probe(method: String, payload: String) -> Result<String, String> {
+    match method.as_str() {
+        "assets.read" => {
+            let bytes = asset_read(&payload).map_err(|e| format!("{e:?}"))?;
+            String::from_utf8(bytes).map_err(|e| format!("utf-8 decode: {e}"))
         }
+        "assets.read-len" => {
+            let bytes = asset_read(&payload).map_err(|e| format!("{e:?}"))?;
+            Ok(format!("len:{}", bytes.len()))
+        }
+        "assets.exists" => {
+            let present = asset_exists(&payload).map_err(|e| format!("{e:?}"))?;
+            Ok(if present { "true".to_string() } else { "false".to_string() })
+        }
+        _ => Err(format!("unknown method: {method}")),
+    }
+}
+
+impl MessagingGuest for AssetsPlugin {
+    fn handle_message(method: String, payload: String) -> Result<String, String> {
+        probe(method, payload)
     }
 }
 
@@ -121,9 +129,13 @@ impl GadgetEventsGuest for AssetsPlugin {
         let mut effects = Vec::new();
         for event in events {
             match event {
-                GadgetEvent::Action(command) => {
-                    effects.extend(<Self as SearchGuest>::execute(command)?)
-                }
+                GadgetEvent::Action(command) => match command.split_once('\n') {
+                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                        method.to_owned(),
+                        payload.to_owned(),
+                    )?)),
+                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                },
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
                 }

@@ -68,24 +68,32 @@ impl SearchGuest for OpenerHttpPlugin {
     }
 }
 
-impl MessagingGuest for OpenerHttpPlugin {
-    /// Dispatch table for test commands:
-    ///
-    /// - `"opener.open-url"` — opens `payload` as a URL via the
-    ///   `opener` host interface. Returns `"ok"` on success.
-    ///
-    /// - `"paths.resolve"` — resolves the template `payload` via the
-    ///   `path-resolver` host interface. Returns the resolved path,
-    ///   or the `resolve-error` as text.
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        match method.as_str() {
-            "opener.open-url" => {
-                open_url(&payload).map_err(|e| format!("{e:?}"))?;
-                Ok("ok".to_string())
-            }
-            "paths.resolve" => resolve(&payload).map_err(|e| format!("{e:?}")),
-            _ => Err(format!("unknown method: {method}")),
+/// A test's probe. The host's tests send `<method>\n<payload>` as an
+/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// update's error.
+///
+/// Dispatch table for test commands:
+///
+/// - `"opener.open-url"` — opens `payload` as a URL via the
+///   `opener` host interface. Returns `"ok"` on success.
+///
+/// - `"paths.resolve"` — resolves the template `payload` via the
+///   `path-resolver` host interface. Returns the resolved path,
+///   or the `resolve-error` as text.
+fn probe(method: String, payload: String) -> Result<String, String> {
+    match method.as_str() {
+        "opener.open-url" => {
+            open_url(&payload).map_err(|e| format!("{e:?}"))?;
+            Ok("ok".to_string())
         }
+        "paths.resolve" => resolve(&payload).map_err(|e| format!("{e:?}")),
+        _ => Err(format!("unknown method: {method}")),
+    }
+}
+
+impl MessagingGuest for OpenerHttpPlugin {
+    fn handle_message(method: String, payload: String) -> Result<String, String> {
+        probe(method, payload)
     }
 }
 
@@ -110,9 +118,13 @@ impl GadgetEventsGuest for OpenerHttpPlugin {
         let mut effects = Vec::new();
         for event in events {
             match event {
-                GadgetEvent::Action(command) => {
-                    effects.extend(<Self as SearchGuest>::execute(command)?)
-                }
+                GadgetEvent::Action(command) => match command.split_once('\n') {
+                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                        method.to_owned(),
+                        payload.to_owned(),
+                    )?)),
+                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                },
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
                 }

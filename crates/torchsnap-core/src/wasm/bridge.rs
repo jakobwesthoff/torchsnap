@@ -3374,9 +3374,13 @@ mod tests {
 
     /// The id of the press the shortcut fixture's guest saw last.
     fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
-        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
-        Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
-            .expect("the fixture answers `last`")
+        let reply = bridge
+            .current_instance()
+            .expect("the gadget runs")
+            .probe("last", "")
+            .expect("the call does not trap")
+            .expect("the fixture answers `last`");
+        serde_json::from_str(&reply).expect("the fixture answers JSON")
     }
 
     #[test]
@@ -3790,7 +3794,7 @@ migrations = ["migrations/001_init.sql"]
         let (bridge, instance) = enabled_trapping_calls(tmp.path());
 
         let count = instance
-            .handle_message("count", "{}")
+            .probe("count", "{}")
             .expect("the call does not trap")
             .expect("the gadget answers");
 
@@ -4638,7 +4642,7 @@ migrations = ["migrations/001_init.sql"]
 
         let instance = bridge.current_instance().expect("a new instance");
         let count = instance
-            .handle_message("count", "{}")
+            .probe("count", "{}")
             .expect("the new instance is enterable")
             .expect("the gadget answers");
         assert_eq!(count, "1", "the new instance counts its own enables");
@@ -5148,10 +5152,10 @@ migrations = ["migrations/001_init.sql"]
     fn begin_and_count(bridge: &WasmGadgetBridge) -> (Result<String, String>, String) {
         let instance = bridge.current_instance().expect("the gadget runs");
         let began = instance
-            .handle_message("begin", "{}")
+            .probe("begin", "{}")
             .expect("the call does not trap");
         let count = instance
-            .handle_message("count", "{}")
+            .probe("count", "{}")
             .expect("the call does not trap")
             .expect("the gadget counts");
         (began, count)
@@ -5508,10 +5512,8 @@ migrations = ["migrations/001_init.sql"]
         let instance = bridge.current_instance().expect("the gadget runs");
         let started = std::time::Instant::now();
 
-        let answer = bridge.guest_result(
-            &instance,
-            instance.handle_message("run", &loop_free_statement(400)),
-        );
+        let answer =
+            bridge.guest_result(&instance, instance.probe("run", &loop_free_statement(400)));
 
         let elapsed = started.elapsed();
         let error = answer.expect_err("the call traps");
@@ -5540,7 +5542,7 @@ migrations = ["migrations/001_init.sql"]
         let instance = bridge.current_instance().expect("the gadget runs");
         let wide_row = format!("SELECT {}", ["hex(zeroblob(8000000))"; 9].join(", "));
 
-        let answer = bridge.guest_result(&instance, instance.handle_message("run", &wide_row));
+        let answer = bridge.guest_result(&instance, instance.probe("run", &wide_row));
 
         let error = answer.expect_err("the call traps");
         assert!(

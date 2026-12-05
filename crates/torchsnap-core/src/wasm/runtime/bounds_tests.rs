@@ -215,7 +215,7 @@ fn a_guest_that_loops_in_search_is_stopped_at_the_quick_limit() {
 }
 
 #[test]
-fn a_guest_that_loops_in_handle_message_gets_the_long_limit() {
+fn a_guest_that_loops_in_an_update_gets_the_long_limit() {
     let limits = GuestLimits {
         quick: Duration::from_millis(100),
         long: Duration::from_millis(600),
@@ -225,8 +225,7 @@ fn a_guest_that_loops_in_handle_message_gets_the_long_limit() {
     let (_runtime, instance) = instance_under(limits);
     let started = Instant::now();
 
-    let result =
-        answers_within_ten_seconds(move || instance.handle_message("loop", "{}").map(|_| ()));
+    let result = answers_within_ten_seconds(move || instance.probe("loop", "{}").map(|_| ()));
 
     let error = result.expect_err("a loop never answers");
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
@@ -293,7 +292,7 @@ fn another_thread_gets_its_own_deadline() {
     let first = std::thread::spawn(move || search(&looping, "loop"));
     let second = {
         let instance = Arc::clone(&instance);
-        std::thread::spawn(move || instance.handle_message("quiet", "{}").map(|_| ()))
+        std::thread::spawn(move || instance.probe("quiet", "{}").map(|_| ()))
     };
 
     let first = answers_within_ten_seconds(move || first.join().expect("thread ends"));
@@ -367,12 +366,12 @@ fn a_long_limit_is_reported_in_whole_seconds() {
     };
     let (_runtime, instance) = instance_under(limits);
 
-    let error = answers_within_ten_seconds(move || instance.handle_message("loop", "{}"))
+    let error = answers_within_ten_seconds(move || instance.probe("loop", "{}"))
         .expect_err("a loop never answers");
 
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's handle_message(): ran longer than its time limit of 1 s"
+        "call the gadget's update(): ran longer than its time limit of 1 s"
     );
 }
 

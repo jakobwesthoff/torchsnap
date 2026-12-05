@@ -102,27 +102,34 @@ impl SearchGuest for SqlTransactionPlugin {
     }
 }
 
+/// A test's probe. The host's tests send `<method>\n<payload>` as an
+/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// update's error.
+fn probe(method: String, payload: String) -> Result<String, String> {
+    let db = connection();
+    match method.as_str() {
+        // The payload is a query of the test's own, so a test can make
+        // the gadget run any statement within a call.
+        "run" => Ok(db.query(&payload, &[])?.len().to_string()),
+        "begin" => {
+            db.execute("BEGIN", &[])?;
+            db.execute("ROLLBACK", &[])?;
+            Ok("began".to_owned())
+        }
+        "count" => match db.query("SELECT count(*) FROM items", &[])?.as_slice() {
+            [row] => match row.as_slice() {
+                [SqlValue::Integer(count)] => Ok(count.to_string()),
+                other => Err(format!("unexpected row {other:?}")),
+            },
+            other => Err(format!("unexpected rows {other:?}")),
+        },
+        other => Err(format!("unknown method: {other}")),
+    }
+}
+
 impl MessagingGuest for SqlTransactionPlugin {
     fn handle_message(method: String, payload: String) -> Result<String, String> {
-        let db = connection();
-        match method.as_str() {
-            // The payload is a query of the test's own, so a test can make
-            // the gadget run any statement within a call.
-            "run" => Ok(db.query(&payload, &[])?.len().to_string()),
-            "begin" => {
-                db.execute("BEGIN", &[])?;
-                db.execute("ROLLBACK", &[])?;
-                Ok("began".to_owned())
-            }
-            "count" => match db.query("SELECT count(*) FROM items", &[])?.as_slice() {
-                [row] => match row.as_slice() {
-                    [SqlValue::Integer(count)] => Ok(count.to_string()),
-                    other => Err(format!("unexpected row {other:?}")),
-                },
-                other => Err(format!("unexpected rows {other:?}")),
-            },
-            other => Err(format!("unknown method: {other}")),
-        }
+        probe(method, payload)
     }
 }
 
@@ -146,7 +153,13 @@ impl GadgetEventsGuest for SqlTransactionPlugin {
         let mut effects = Vec::new();
         for event in events {
             if let GadgetEvent::Action(command) = event {
-                effects.extend(<Self as SearchGuest>::execute(command)?);
+                match command.split_once('\n') {
+                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                        method.to_owned(),
+                        payload.to_owned(),
+                    )?)),
+                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                }
             }
         }
         Ok(GadgetUpdate {

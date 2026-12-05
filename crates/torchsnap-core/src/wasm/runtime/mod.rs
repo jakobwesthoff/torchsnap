@@ -380,13 +380,13 @@ mod tests {
 
     /// Bytes of the committed `opener-http-gadget` fixture.
     /// Exercises the `opener` and `http` host interfaces via
-    /// `messaging::handle-message` dispatch.
+    /// probes (`WasmGadgetInstance::probe`).
     const OPENER_HTTP_GADGET_WASM: &[u8] =
         include_bytes!("../../../tests/fixtures/opener-http-gadget/opener_http_gadget.wasm");
 
     /// Bytes of the committed `assets-gadget` fixture.
     /// Exercises the `assets` host interface via
-    /// `messaging::handle-message` dispatch.
+    /// probes (`WasmGadgetInstance::probe`).
     const ASSETS_GADGET_WASM: &[u8] =
         include_bytes!("../../../tests/fixtures/assets-gadget/assets_gadget.wasm");
 
@@ -395,7 +395,7 @@ mod tests {
     //
     // These tests run the actual `opener-http-gadget` fixture
     // WASM and exercise `opener::open-url` end-to-end through
-    // `handle_message` dispatch, with a mock opener closure.
+    // its probes, with a mock opener closure.
     // =========================================================
 
     fn compile_opener_http_fixture(
@@ -443,8 +443,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("opener.open-url", "https://example.com")
-            .expect("handle_message call succeeded")
+            .probe("opener.open-url", "https://example.com")
+            .expect("the update call succeeded")
             .expect("guest returned Ok");
 
         assert_eq!(result, "ok");
@@ -474,8 +474,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("opener.open-url", "ftp://example.com")
-            .expect("handle_message call succeeded");
+            .probe("opener.open-url", "ftp://example.com")
+            .expect("the update call succeeded");
 
         let err = result.expect_err("guest should return Err for ftp://");
         assert!(
@@ -543,7 +543,7 @@ mod tests {
         );
 
         let result = instance
-            .handle_message("opener.open-url", "https://example.com")
+            .probe("opener.open-url", "https://example.com")
             .expect("300 ms waiting on the opener is no compute");
 
         assert_eq!(result.as_deref(), Ok("ok"));
@@ -559,7 +559,7 @@ mod tests {
         );
 
         let error = instance
-            .handle_message("opener.open-url", "https://example.com")
+            .probe("opener.open-url", "https://example.com")
             .expect_err("400 ms is past the ceiling of 300 ms");
 
         assert!(
@@ -573,7 +573,7 @@ mod tests {
     // WASM integration tests for the website-metadata host import
     //
     // The committed `website-metadata-gadget` fixture exposes a
-    // `lookup` messaging method.
+    // `lookup` probe.
     // Tests below stand up a real `WebsiteMetadataService`
     // pointed at an httpmock server, inject it via caps at
     // construction, and verify the WIT boundary round-trip
@@ -665,8 +665,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup", domain)
-            .expect("handle_message call succeeded")
+            .probe("lookup", domain)
+            .expect("the update call succeeded")
             .expect("guest returned Ok");
 
         assert_eq!(result, "hit:WS Title:WS Desc:asset-icon");
@@ -695,8 +695,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup", domain)
-            .expect("handle_message call succeeded")
+            .probe("lookup", domain)
+            .expect("the update call succeeded")
             .expect("guest returned Ok");
 
         assert_eq!(result, "pending");
@@ -709,8 +709,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup", "any.test")
-            .expect("handle_message call succeeded");
+            .probe("lookup", "any.test")
+            .expect("the update call succeeded");
 
         let err = result.expect_err("guest should see PermissionDenied");
         assert!(err.contains("PermissionDenied"), "unexpected error: {err}");
@@ -728,8 +728,8 @@ mod tests {
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("lookup", "https://example.com")
-            .expect("handle_message call succeeded");
+            .probe("lookup", "https://example.com")
+            .expect("the update call succeeded");
 
         let err = result.expect_err("guest should see InvalidDomain");
         assert!(err.contains("InvalidDomain"), "unexpected error: {err}");
@@ -1091,7 +1091,7 @@ icon = "heroicons:beaker"
     // compile the fixture, wire it to a `DirectorySource`
     // pointing at the fixture directory, and exercise
     // `assets::read` / `assets::exists` end-to-end through
-    // `handle_message` dispatch.
+    // its probes.
     // =========================================================
 
     fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
@@ -1123,13 +1123,33 @@ icon = "heroicons:beaker"
     }
 
     #[test]
+    fn a_probe_answers_ok_as_one_show_message_and_err_as_the_err_arm() {
+        let (_runtime, instance) = compile_assets_fixture();
+        instance.set_gadget_source(assets_fixture_source());
+        instance.enable().expect("enable");
+
+        assert_eq!(
+            instance
+                .probe("assets.exists", "greeting.txt")
+                .expect("the update call succeeded"),
+            Ok("true".to_owned())
+        );
+        assert_eq!(
+            instance
+                .probe("no-such-probe", "")
+                .expect("the update call succeeded"),
+            Err("unknown method: no-such-probe".to_owned())
+        );
+    }
+
+    #[test]
     fn wasm_assets_read_returns_bundled_file_contents() {
         let (_runtime, instance) = compile_assets_fixture();
         instance.set_gadget_source(assets_fixture_source());
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "greeting.txt")
+            .probe("assets.read", "greeting.txt")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
 
@@ -1149,7 +1169,7 @@ icon = "heroicons:beaker"
         // length; verify the full byte count crosses the
         // WIT boundary without truncation.
         let result = instance
-            .handle_message("assets.read-len", "data/payload.bin")
+            .probe("assets.read-len", "data/payload.bin")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
 
@@ -1170,7 +1190,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.exists", "greeting.txt")
+            .probe("assets.exists", "greeting.txt")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
         assert_eq!(result, "true");
@@ -1183,7 +1203,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.exists", "not-here.txt")
+            .probe("assets.exists", "not-here.txt")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
         assert_eq!(result, "false");
@@ -1196,7 +1216,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.exists", "data/not-here.txt")
+            .probe("assets.exists", "data/not-here.txt")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
         assert_eq!(result, "false");
@@ -1209,7 +1229,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "../../../etc/passwd")
+            .probe("assets.read", "../../../etc/passwd")
             .expect("dispatch succeeded");
         let err = result.expect_err("traversal must error");
         assert!(
@@ -1225,7 +1245,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "/etc/passwd")
+            .probe("assets.read", "/etc/passwd")
             .expect("dispatch succeeded");
         let err = result.expect_err("absolute must error");
         assert!(
@@ -1241,7 +1261,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "not-present.json")
+            .probe("assets.read", "not-present.json")
             .expect("dispatch succeeded");
         let err = result.expect_err("missing must error");
         assert!(
@@ -1257,7 +1277,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "data/payload.bin")
+            .probe("assets.read", "data/payload.bin")
             .expect("dispatch succeeded")
             .expect("guest returned Ok");
         assert!(
@@ -1276,7 +1296,7 @@ icon = "heroicons:beaker"
         instance.enable().expect("enable");
 
         let result = instance
-            .handle_message("assets.read", "greeting.txt")
+            .probe("assets.read", "greeting.txt")
             .expect("dispatch succeeded");
         let err = result.expect_err("uninit must error");
         assert!(err.contains("IoError"), "expected IoError, got: {err}");

@@ -79,17 +79,24 @@ impl SearchGuest for ShortcutPlugin {
     }
 }
 
-impl MessagingGuest for ShortcutPlugin {
-    fn handle_message(method: String, _payload: String) -> Result<String, String> {
-        match method.as_str() {
-            "last" => {
-                let last = LAST_PRESS.lock().expect("single-threaded guest").clone();
-                // The reply must be JSON, so the id goes out as a string.
-                let text = last.unwrap_or_else(|| "none".to_string());
-                Ok(format!("\"{text}\""))
-            }
-            other => Err(format!("unknown method: {other}")),
+/// A test's probe. The host's tests send `<method>\n<payload>` as an
+/// action and read `Ok` as one `show-message` effect and `Err` as the
+/// update's error.
+fn probe(method: String, _payload: String) -> Result<String, String> {
+    match method.as_str() {
+        "last" => {
+            let last = LAST_PRESS.lock().expect("single-threaded guest").clone();
+            // The reply must be JSON, so the id goes out as a string.
+            let text = last.unwrap_or_else(|| "none".to_string());
+            Ok(format!("\"{text}\""))
         }
+        other => Err(format!("unknown method: {other}")),
+    }
+}
+
+impl MessagingGuest for ShortcutPlugin {
+    fn handle_message(method: String, payload: String) -> Result<String, String> {
+        probe(method, payload)
     }
 }
 
@@ -114,9 +121,13 @@ impl GadgetEventsGuest for ShortcutPlugin {
         let mut effects = Vec::new();
         for event in events {
             match event {
-                GadgetEvent::Action(command) => {
-                    effects.extend(<Self as SearchGuest>::execute(command)?)
-                }
+                GadgetEvent::Action(command) => match command.split_once('\n') {
+                    Some((method, payload)) => effects.push(Effect::ShowMessage(probe(
+                        method.to_owned(),
+                        payload.to_owned(),
+                    )?)),
+                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                },
                 GadgetEvent::Shortcut(id) => {
                     effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
                 }
