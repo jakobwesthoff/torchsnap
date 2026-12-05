@@ -19,7 +19,7 @@ use std::sync::Arc;
 use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
 
-use crate::storage::{SqlStorage, SqlValue as HostSqlValue};
+use crate::storage::{SqlStorage, SqlValue as HostSqlValue, StatementBounds};
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -63,7 +63,29 @@ impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
     }
 }
 
+/// The most one query may collect, and the longest value a statement may
+/// build, on behalf of a gadget.
+const MAX_RESULT_BYTES: usize = 16 * 1024 * 1024;
+
+/// How long a statement may run when no call is running, which a guest
+/// cannot reach.
+const NO_CALL_STATEMENT: std::time::Duration = std::time::Duration::from_secs(60);
+
 impl GadgetState {
+    /// The limits of a statement of the running call: it may use what the
+    /// call has left of its ceiling.
+    fn statement_bounds(&self) -> StatementBounds {
+        let now = std::time::Instant::now();
+        let left = self
+            .budget
+            .remaining_ceiling(now)
+            .unwrap_or(NO_CALL_STATEMENT);
+        StatementBounds {
+            deadline: now + left,
+            max_result_bytes: MAX_RESULT_BYTES,
+        }
+    }
+
     /// The error text of a failed SQL call. The gadget gets it as it is and
     /// the host records the same text.
     fn refused(&self, call: &str, message: String) -> String {
@@ -84,9 +106,10 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             .get(&handle)
             .map_err(|e| self.refused("execute", format!("resolve SQL handle: {e}")))?;
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        entry
-            .storage
-            .execute(&sql, &native_params)
+        let storage = Arc::clone(&entry.storage);
+        let bounds = self.statement_bounds();
+        storage
+            .execute_bounded(&sql, &native_params, &bounds)
             .map(|n| n as u64)
             .map_err(|e| self.refused("execute", format!("execute: {e:#}")))
     }
@@ -103,9 +126,12 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
             .map_err(|e| self.refused("query", format!("resolve SQL handle: {e}")))?;
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
 
-        let rows = entry
-            .storage
-            .query_map(&sql, &native_params, |row| Ok(row.columns().to_vec()))
+        let storage = Arc::clone(&entry.storage);
+        let bounds = self.statement_bounds();
+        let rows = storage
+            .query_map_bounded(&sql, &native_params, &bounds, |row| {
+                Ok(row.columns().to_vec())
+            })
             .map_err(|e| self.refused("query", format!("query: {e:#}")))?;
 
         Ok(rows
@@ -346,5 +372,100 @@ mod tests {
         let records = failures(&collector, "gadget.cap.sql");
         assert_eq!(records[0].message, format!("execute failed: {executed}"));
         assert_eq!(records[1].message, format!("query failed: {queried}"));
+    }
+
+    // ─── what the host collects and how long it takes ─────
+
+    /// Starts the budget of a call with `limit` of guest time and as much
+    /// again for the host, as `CallTiming::begin` does for a real call.
+    fn in_a_call_of(state: &mut GadgetState, limit: std::time::Duration) {
+        state.budget.start(std::time::Instant::now(), limit, limit);
+    }
+
+    #[test]
+    fn a_query_that_never_ends_stops_with_the_call_ceiling() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_of(&mut state, std::time::Duration::from_millis(100));
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = state.query(
+                handle(rep),
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
+                 SELECT count(*) FROM c"
+                    .to_string(),
+                vec![],
+            );
+            crate::best_effort::discard(
+                sender.send(result.map(|rows| rows.len())),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let result = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the query ran past the call's ceiling");
+
+        let message = result.expect_err("the count never finishes");
+        assert!(
+            message.contains("ran past the call's time limit"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn an_execute_that_never_ends_stops_with_the_call_ceiling() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_of(&mut state, std::time::Duration::from_millis(100));
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = state.execute(
+                handle(rep),
+                "INSERT INTO items (name) WITH RECURSIVE c(x) AS \
+                 (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT 'n' || x FROM c"
+                    .to_string(),
+                vec![],
+            );
+            crate::best_effort::discard(
+                sender.send(result),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let result = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the insert ran past the call's ceiling");
+
+        let message = result.expect_err("the insert never finishes");
+        assert!(
+            message.contains("ran past the call's time limit"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn rows_past_16_mib_stop_the_query() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_of(&mut state, std::time::Duration::from_secs(8));
+
+        let message = state
+            .query(
+                handle(rep),
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20) \
+                 SELECT zeroblob(1000000) FROM c"
+                    .to_string(),
+                vec![],
+            )
+            .expect_err("20 MB of rows is past the cap");
+
+        assert!(
+            message.contains("the result is larger than 16777216 bytes"),
+            "{message}"
+        );
     }
 }

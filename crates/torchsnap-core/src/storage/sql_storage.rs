@@ -141,6 +141,21 @@ pub struct SqlRow {
 }
 
 impl SqlRow {
+    /// What the row holds in memory, roughly: the length of each text and
+    /// blob plus a fixed cost per column.
+    fn size_in_bytes(&self) -> usize {
+        self.columns
+            .iter()
+            .map(|value| {
+                8 + match value {
+                    SqlValue::Text(text) => text.len(),
+                    SqlValue::Blob(bytes) => bytes.len(),
+                    _ => 0,
+                }
+            })
+            .sum()
+    }
+
     /// Read a column by index, converting to the target type.
     ///
     /// Returns an error if the index is out of bounds or the
@@ -339,7 +354,34 @@ impl SqlStorage {
         params: &[SqlValue],
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
-        query_map_on(&self.connection(), sql, params, f)
+        query_map_on(&self.connection(), sql, params, None, f)
+    }
+
+    /// [`SqlStorage::execute`] under `bounds`.
+    pub fn execute_bounded(
+        &self,
+        sql: &str,
+        params: &[SqlValue],
+        bounds: &StatementBounds,
+    ) -> Result<usize> {
+        let conn = self.connection();
+        let guard = BoundsGuard::install(&conn, bounds)?;
+        let result = execute_on(&conn, sql, params);
+        guard.report(result)
+    }
+
+    /// [`SqlStorage::query_map`] under `bounds`.
+    pub fn query_map_bounded<T>(
+        &self,
+        sql: &str,
+        params: &[SqlValue],
+        bounds: &StatementBounds,
+        f: impl FnMut(&SqlRow) -> Result<T>,
+    ) -> Result<Vec<T>> {
+        let conn = self.connection();
+        let guard = BoundsGuard::install(&conn, bounds)?;
+        let result = query_map_on(&conn, sql, params, Some(bounds), f);
+        guard.report(result)
     }
 
     // =========================================================
@@ -385,6 +427,15 @@ impl SqlStorage {
     }
 }
 
+/// The limits a statement of a guest runs under.
+#[derive(Debug, Clone, Copy)]
+pub struct StatementBounds {
+    /// The statement is interrupted once this instant has passed.
+    pub deadline: std::time::Instant,
+    /// The most a statement may collect or hold in one value, in bytes.
+    pub max_result_bytes: usize,
+}
+
 /// The statements of one transaction, handed to the closure of
 /// [`SqlStorage::transaction`].
 pub struct SqlTransaction<'conn> {
@@ -404,7 +455,7 @@ impl SqlTransaction<'_> {
         params: &[SqlValue],
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
-        query_map_on(&self.tx, sql, params, f)
+        query_map_on(&self.tx, sql, params, None, f)
     }
 }
 
@@ -427,6 +478,7 @@ fn query_map_on<T>(
     conn: &Connection,
     sql: &str,
     params: &[SqlValue],
+    bounds: Option<&StatementBounds>,
     mut f: impl FnMut(&SqlRow) -> Result<T>,
 ) -> Result<Vec<T>> {
     let (expanded_sql, flat_params) =
@@ -442,11 +494,96 @@ fn query_map_on<T>(
         .context("execute SQL query")?;
 
     let mut result = Vec::new();
+    let mut collected_bytes = 0usize;
     for row in rows {
         let sql_row = row.context("read result row")?;
+        if let Some(bounds) = bounds {
+            collected_bytes = collected_bytes.saturating_add(sql_row.size_in_bytes());
+            if collected_bytes > bounds.max_result_bytes {
+                anyhow::bail!(
+                    "the result is larger than {} bytes",
+                    bounds.max_result_bytes
+                );
+            }
+        }
         result.push(f(&sql_row)?);
     }
     Ok(result)
+}
+
+/// Instructions between two looks at the clock while a bounded statement
+/// runs. SQLite counts virtual machine instructions, so the check costs
+/// one clock read per this many of them.
+const PROGRESS_INTERVAL: std::ffi::c_int = 1000;
+
+/// Holds the limits of one bounded statement on the connection and
+/// takes them off again when it drops.
+struct BoundsGuard<'conn> {
+    conn: &'conn Connection,
+    previous_length_limit: i32,
+    interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl<'conn> BoundsGuard<'conn> {
+    fn install(conn: &'conn Connection, bounds: &StatementBounds) -> Result<Self> {
+        let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
+        let previous_length_limit = conn
+            .set_limit(Limit::SQLITE_LIMIT_LENGTH, max_length)
+            .context("limit the length of a value")?;
+        let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let deadline = bounds.deadline;
+        let flag = std::sync::Arc::clone(&interrupted);
+        let installed = conn.progress_handler(
+            PROGRESS_INTERVAL,
+            Some(move || {
+                let past = std::time::Instant::now() >= deadline;
+                if past {
+                    flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                past
+            }),
+        );
+        if let Err(e) = installed {
+            // The limit is the only thing installed so far.
+            crate::best_effort::discard(
+                conn.set_limit(Limit::SQLITE_LIMIT_LENGTH, previous_length_limit),
+                "the progress handler error is the one reported",
+            );
+            return Err(e).context("install the statement deadline");
+        }
+        Ok(Self {
+            conn,
+            previous_length_limit,
+            interrupted,
+        })
+    }
+
+    /// Names the deadline as the cause when the statement failed
+    /// because it passed.
+    fn report<T>(&self, result: Result<T>) -> Result<T> {
+        result.map_err(|e| {
+            if self.interrupted.load(std::sync::atomic::Ordering::Relaxed) {
+                e.context("the statement ran past the call's time limit")
+            } else {
+                e
+            }
+        })
+    }
+}
+
+impl Drop for BoundsGuard<'_> {
+    fn drop(&mut self) {
+        crate::best_effort::discard(
+            self.conn
+                .progress_handler(PROGRESS_INTERVAL, None::<fn() -> bool>),
+            "a connection that cannot clear its handler fails the next call anyway",
+        );
+        crate::best_effort::discard(
+            self.conn
+                .set_limit(Limit::SQLITE_LIMIT_LENGTH, self.previous_length_limit),
+            "restoring a limit to a value the connection had cannot fail",
+        );
+    }
 }
 
 // =========================================================
@@ -1417,5 +1554,160 @@ mod tests {
             .query_map("PRAGMA journal_mode = OFF", &[], |row| row.get(0))
             .expect("set journal_mode");
         assert_eq!(mode, vec!["wal"]);
+    }
+
+    // =========================================================
+    // Bounded statements
+    // =========================================================
+
+    const ENDLESS_COUNT: &str =
+        "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) FROM c";
+
+    fn bounds_in(ms: u64, max_result_bytes: usize) -> StatementBounds {
+        StatementBounds {
+            deadline: std::time::Instant::now() + std::time::Duration::from_millis(ms),
+            max_result_bytes,
+        }
+    }
+
+    /// Runs `call` on its own thread and fails the test when it does not
+    /// answer within ten seconds, so a statement that never ends cannot
+    /// hang the suite.
+    fn within_ten_seconds<T: Send + 'static>(call: impl FnOnce() -> T + Send + 'static) -> T {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                sender.send(call()),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the statement ran past every bound")
+    }
+
+    #[test]
+    fn a_statement_that_never_ends_stops_at_the_deadline() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let result = within_ten_seconds(move || {
+            storage.query_map_bounded(ENDLESS_COUNT, &[], &bounds_in(200, 1 << 20), |_| Ok(()))
+        });
+
+        let err = result.expect_err("the count never finishes");
+        assert!(
+            error_chain(&err).contains("ran past the call's time limit"),
+            "unexpected error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn an_execute_that_never_ends_stops_at_the_deadline() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let result = within_ten_seconds(move || {
+            storage.execute_bounded(
+                "INSERT INTO items (name) WITH RECURSIVE c(x) AS \
+                 (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT 'n' || x FROM c",
+                &[],
+                &bounds_in(200, 1 << 20),
+            )
+        });
+
+        let err = result.expect_err("the insert never finishes");
+        assert!(
+            error_chain(&err).contains("ran past the call's time limit"),
+            "unexpected error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn an_interrupted_statement_leaves_no_deadline_on_the_connection() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let expired = StatementBounds {
+            deadline: std::time::Instant::now(),
+            max_result_bytes: 1 << 20,
+        };
+        let counted = within_ten_seconds(move || {
+            storage
+                .query_map_bounded(ENDLESS_COUNT, &[], &expired, |_| Ok(()))
+                .expect_err("the deadline has passed");
+
+            storage.query_map(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 200000) \
+                 SELECT count(*) FROM c",
+                &[],
+                |row| row.get::<i64>(0),
+            )
+        })
+        .expect("an unbounded statement is not interrupted");
+        assert_eq!(counted, vec![200_000]);
+    }
+
+    #[test]
+    fn a_result_over_the_cap_stops_the_query() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let result = within_ten_seconds(move || {
+            storage.query_map_bounded(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 2000000) \
+                 SELECT x FROM c",
+                &[],
+                &bounds_in(8_000, 64 * 1024),
+                |_| Ok(()),
+            )
+        });
+
+        let err = result.expect_err("the rows are over the cap");
+        assert!(
+            error_chain(&err).contains("larger than 65536 bytes"),
+            "unexpected error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn a_result_under_the_cap_is_returned_whole() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let rows: Vec<i64> = storage
+            .query_map_bounded(
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1000) \
+                 SELECT x FROM c",
+                &[],
+                &bounds_in(8_000, 64 * 1024),
+                |row| row.get(0),
+            )
+            .expect("the rows fit");
+
+        assert_eq!(rows.len(), 1000);
+    }
+
+    #[test]
+    fn a_value_over_the_cap_is_refused_and_the_limit_is_lifted_afterwards() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+
+        let err = storage
+            .query_map_bounded(
+                "SELECT zeroblob(2000000)",
+                &[],
+                &bounds_in(8_000, 1 << 20),
+                |_| Ok(()),
+            )
+            .expect_err("the value is over the length limit");
+        assert!(
+            error_chain(&err).contains("too big"),
+            "unexpected error: {err:#}"
+        );
+
+        let sizes: Vec<i64> = storage
+            .query_map("SELECT length(zeroblob(2000000))", &[], |row| row.get(0))
+            .expect("the host's own statements keep the default limit");
+        assert_eq!(sizes, vec![2_000_000]);
     }
 }
