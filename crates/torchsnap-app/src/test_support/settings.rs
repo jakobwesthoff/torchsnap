@@ -33,6 +33,10 @@ struct State {
     writes: Vec<Vec<(String, Value)>>,
     failing_saves: bool,
     after_next_write: Option<Hook>,
+    before_next_write: Option<Hook>,
+    /// The next write is stored but not announced, as an announcement
+    /// lost to a lagging subscriber would be.
+    mute_next_write: bool,
     subscribers: Vec<mpsc::UnboundedSender<Broadcast<SettingChange>>>,
 }
 
@@ -89,6 +93,17 @@ impl FakeSettings {
         self.lock().after_next_write = Some(Box::new(hook));
     }
 
+    /// Runs `hook` at the start of the next write, before it changes the
+    /// store, for a change from elsewhere that lands before our write does.
+    pub fn before_next_write(&self, hook: impl FnOnce(&FakeSettings) + Send + 'static) {
+        self.lock().before_next_write = Some(Box::new(hook));
+    }
+
+    /// Stores the next write without announcing it.
+    pub fn swallow_next_announcements(&self) {
+        self.lock().mute_next_write = true;
+    }
+
     /// A change made by someone other than the settings model: the gadget
     /// host, a reload of the file.
     pub fn foreign_change(&self, key: &str, value: Value) {
@@ -130,6 +145,10 @@ impl SettingsPort for FakeSettings {
     }
 
     fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError> {
+        let before = self.lock().before_next_write.take();
+        if let Some(hook) = before {
+            hook(self);
+        }
         let (announcements, result, hook) = {
             let mut state = self.lock();
             for (key, value) in &changes {
@@ -155,6 +174,11 @@ impl SettingsPort for FakeSettings {
                 })
                 .collect();
             state.writes.push(changes);
+            let announcements = if std::mem::take(&mut state.mute_next_write) {
+                Vec::new()
+            } else {
+                announcements
+            };
             (announcements, result, state.after_next_write.take())
         };
         for announcement in announcements {

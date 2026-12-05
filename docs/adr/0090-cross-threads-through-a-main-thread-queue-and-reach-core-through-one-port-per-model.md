@@ -51,9 +51,10 @@ serialises. A `set` changes
 its mirror and notifies at once. The store gets the value through one
 ordered writer: the latest value per key, written after 150 ms without
 a new `set`, at most one write at a time, one save per write, then one
-announcement per key. A window close and quit write at once. A per-key
-counter of unanswered writes tells the model's own announcements apart
-from changes made elsewhere. A failed save keeps the mirror and emits
+announcement per key. A window close and quit write at once. The values of
+unanswered writes, kept per key, tell the model's own announcements
+apart from changes made elsewhere: an announcement equal to one of them
+is the echo of that write. A failed save keeps the mirror and emits
 `SettingsSaveFailed`.
 
 There is no call to switch a gadget on or off. The switch writes

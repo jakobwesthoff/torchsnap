@@ -16,13 +16,22 @@
 //!   any window closes. Quit writes on the main thread through
 //!   `flush_blocking`. At most one drain runs; it writes all queued keys
 //!   with one save.
-//! - Each key handed to a drain raises its pending counter. The store
-//!   announces every written key, and those announcements come back
-//!   through the pump: while a key's counter is above zero its
-//!   announcement is taken as our echo and only lowers the counter.
+//! - Each value handed to a drain is remembered per key until its echo
+//!   arrives. The store announces every written key with the value it
+//!   holds then, and those announcements come back through the pump. An
+//!   announcement that equals a remembered value is our echo: it and every
+//!   older remembered value of the key are forgotten. The echo of a value
+//!   that a newer write of ours has replaced is dropped. The echo of the
+//!   newest value is applied like any change, since it is the store's
+//!   current value and the mirror must end there even when another writer
+//!   announced a different value in between. An announcement equal to no
+//!   remembered value is a change from elsewhere.
+//! - A lag of the subscription (`Broadcast::Lagged`) reloads every entry
+//!   and forgets all remembered values: a lost echo must not make a later
+//!   change from elsewhere look like ours.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -61,8 +70,9 @@ pub struct SettingsModel {
     /// Changes waiting for the next drain, latest value per key, in the
     /// order their keys were first queued.
     queue: Vec<(String, Value)>,
-    /// Per key: how many of our writes the store has not echoed yet.
-    pending: HashMap<String, usize>,
+    /// Per key: the values of our writes whose echo has not arrived,
+    /// oldest first. A removed key is written as `Value::Null`.
+    pending: HashMap<String, VecDeque<Value>>,
     pool: BlockingPool,
     quiet_timer: Option<Task<()>>,
     drain: Option<Task<()>>,
@@ -214,11 +224,14 @@ impl SettingsModel {
         }));
     }
 
-    /// Hands the queue to a drain: each key now waits for its echo.
+    /// Hands the queue to a drain: each value now waits for its echo.
     fn take_queue(&mut self) -> Vec<(String, Value)> {
         let batch = std::mem::take(&mut self.queue);
-        for (key, _) in &batch {
-            *self.pending.entry(key.clone()).or_default() += 1;
+        for (key, value) in &batch {
+            self.pending
+                .entry(key.clone())
+                .or_default()
+                .push_back(value.clone());
         }
         batch
     }
@@ -233,7 +246,13 @@ impl SettingsModel {
         let failure = match result {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(error),
-            Err(error) => Some(PortError::caused_by("Could not save the settings", error)),
+            Err(error) => {
+                // The job may never have reached the store's announcements.
+                for key in &keys {
+                    self.pending.remove(key);
+                }
+                Some(PortError::caused_by("Could not save the settings", error))
+            }
         };
         if let Some(error) = failure {
             log::error!("saving the settings failed: {error}");
@@ -259,11 +278,17 @@ impl SettingsModel {
     }
 
     fn apply_change(&mut self, change: SettingChange, cx: &mut Context<Self>) {
-        if let Some(pending) = self.pending.get_mut(&change.key)
-            && *pending > 0
+        if let Some(awaited) = self.pending.get_mut(&change.key)
+            && let Some(position) = awaited.iter().position(|value| *value == change.value)
         {
-            *pending -= 1;
-            return;
+            let newest = position + 1 == awaited.len();
+            awaited.drain(..=position);
+            if awaited.is_empty() {
+                self.pending.remove(&change.key);
+            }
+            if !newest {
+                return;
+            }
         }
         // A queued value of ours goes to the store after this change, so
         // it wins there; the mirror already shows it.
@@ -296,6 +321,7 @@ impl SettingsModel {
             .collect();
         changed.sort();
         self.entries = fresh;
+        self.pending.clear();
         for key in changed {
             cx.emit(SettingChanged { key });
         }
@@ -397,6 +423,11 @@ mod tests {
         }
     }
 
+    /// Whether the model awaits no echo of any write.
+    fn pending_is_empty(rig: &Rig, cx: &mut TestAppContext) -> bool {
+        rig.model.read_with(cx, |model, _| model.pending.is_empty())
+    }
+
     /// Lets the quiet period pass and every drain and echo finish.
     fn settle(cx: &mut TestAppContext) {
         cx.executor().advance_clock(QUIET_PERIOD);
@@ -487,6 +518,122 @@ mod tests {
 
         assert_eq!(rig.raw("enabled.calculator", cx), Some(json!(true)));
         assert_eq!(rig.changed(), ["enabled.calculator", "enabled.calculator"]);
+    }
+
+    #[gpui::test]
+    fn a_foreign_change_after_a_lagged_echo_is_applied(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        fake.swallow_next_announcements();
+        rig.set_raw("k", json!(1), cx);
+        settle(cx);
+        // The echo of our write was lost; the subscriber only hears of it.
+        fake.lag(1);
+        cx.run_until_parked();
+
+        fake.foreign_change("k", json!(2));
+        cx.run_until_parked();
+        assert_eq!(rig.raw("k", cx), Some(json!(2)));
+        fake.foreign_change("k", json!(1));
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!(1)));
+        assert_eq!(rig.changed(), ["k", "k", "k"]);
+        assert!(pending_is_empty(&rig, cx));
+    }
+
+    #[gpui::test]
+    fn a_foreign_change_after_a_failed_drain_is_applied(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!(1), cx);
+            // The drain's pool job panicked: nothing was written and no
+            // echo will come.
+            let batch = model.take_queue();
+            let keys = batch.into_iter().map(|(key, _)| key).collect();
+            model.drain_finished(
+                keys,
+                Err(crate::bridge::main_thread::BridgeError::TaskFailed),
+                cx,
+            );
+        });
+
+        fake.foreign_change("k", json!(2));
+        cx.run_until_parked();
+        assert_eq!(rig.raw("k", cx), Some(json!(2)));
+        fake.foreign_change("k", json!(1));
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!(1)));
+        assert_eq!(rig.changed(), ["k", "k", "k"]);
+        assert_eq!(rig.failed().len(), 1);
+        assert!(pending_is_empty(&rig, cx));
+    }
+
+    #[gpui::test]
+    fn a_foreign_change_between_take_queue_and_our_write_does_not_stick(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        // Someone else writes x just before our v1 reaches the store. The
+        // store ends on v1, so the mirror has to end there too.
+        fake.before_next_write(|fake| fake.foreign_change("k", json!("x")));
+
+        rig.set_raw("k", json!("v1"), cx);
+        settle(cx);
+
+        assert_eq!(fake.stored("k"), Some(json!("v1")));
+        assert_eq!(rig.raw("k", cx), Some(json!("v1")));
+        // Our set, the foreign x, and the echo that puts v1 back.
+        assert_eq!(rig.changed(), ["k", "k", "k"]);
+    }
+
+    #[gpui::test]
+    fn an_older_echo_is_swallowed_and_a_duplicate_value_matches_the_oldest(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        // Three writes land before the pump reads the first echo: A, B, A.
+        rig.model.update(cx, |model, cx| {
+            for value in ["A", "B", "A"] {
+                model.set_raw("k", json!(value), cx);
+                model.flush_blocking().expect("saves");
+            }
+        });
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!("A")));
+        assert_eq!(rig.changed(), ["k", "k", "k"]);
+        assert!(pending_is_empty(&rig, cx));
+    }
+
+    #[gpui::test]
+    fn a_lag_clears_what_the_running_drain_awaits(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!(1), cx);
+            model.flush(cx);
+        });
+        // The drain is spawned but has not run; the lag arrives first.
+        fake.lag(1);
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!(1)));
+        assert_eq!(rig.changed(), ["k"], "the echo of the drain adds nothing");
+        assert!(pending_is_empty(&rig, cx));
+    }
+
+    #[gpui::test]
+    fn the_echo_of_a_delete_is_swallowed(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([("k", json!(1))]);
+        let rig = rig(&fake, cx);
+        rig.set_raw("k", Value::Null, cx);
+        settle(cx);
+
+        assert_eq!(rig.raw("k", cx), None);
+        assert_eq!(rig.changed(), ["k"]);
     }
 
     #[gpui::test]
