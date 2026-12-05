@@ -28,7 +28,7 @@ use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
-use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform};
+use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform, PlatformError};
 
 use crate::bridge::main_thread::MainThread;
 use crate::shell::registry;
@@ -117,7 +117,21 @@ fn replace_hotkeys(
         })
         .collect();
     drop(map);
-    platform.hotkeys.replace(bindings)
+    platform
+        .hotkeys
+        .replace(bindings)
+        .into_iter()
+        .map(|(key, error)| (key, refusal_reason(&error)))
+        .collect()
+}
+
+/// What Settings shows for a refused shortcut: the OS's reason without
+/// the platform call's name, or the error itself when it has no cause.
+fn refusal_reason(error: &PlatformError) -> String {
+    match std::error::Error::source(error) {
+        Some(cause) => Chain(cause).to_string(),
+        None => error.to_string(),
+    }
 }
 
 impl HostServices for GpuiHostServices {
@@ -510,6 +524,30 @@ mod tests {
         assert!(refused.is_empty());
         assert_eq!(fake.state().hotkeys.len(), 1);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    /// Settings shows the OS's reason, not the platform call's name.
+    #[gpui::test]
+    fn a_refused_shortcut_reports_the_reason_of_the_os(_cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("globalShortcut".into(), "HotKey already registered".into());
+        fake.main_thread().install();
+        let (main_thread, _recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread.claiming_the_main_thread());
+        let presses = Arc::new(AtomicUsize::new(0));
+
+        let refused = services.register_shortcuts(vec![registration(
+            "globalShortcut",
+            "Alt+Space",
+            &presses,
+        )]);
+
+        assert_eq!(
+            refused.get("globalShortcut").map(String::as_str),
+            Some("HotKey already registered")
+        );
     }
 
     #[gpui::test]

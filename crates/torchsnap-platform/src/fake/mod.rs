@@ -287,9 +287,18 @@ mod tests {
             .main_thread()
             .hotkeys
             .replace(vec![binding("gadget.a"), binding("gadget.b")]);
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
+        let reason = &refused["gadget.b"];
+        assert!(matches!(
+            reason,
+            PlatformError::Failed {
+                operation: "Hotkeys::replace",
+                ..
+            }
+        ));
         assert_eq!(
-            refused,
-            BTreeMap::from([("gadget.b".into(), "taken".into())])
+            std::error::Error::source(reason).map(ToString::to_string),
+            Some("taken".to_owned())
         );
         assert_eq!(fake.state().hotkeys, vec![binding("gadget.a")]);
     }

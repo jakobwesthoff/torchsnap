@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::{HotkeyBinding, Hotkeys, PlatformResult};
+use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult};
 
 use super::Fake;
 
 impl Hotkeys for Fake {
-    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String> {
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         let keys: Vec<&str> = bindings
             .iter()
             .map(|binding| binding.key.as_str())
@@ -17,11 +17,12 @@ impl Hotkeys for Fake {
         // A refused registration is the result, not a failure of the call.
         self.record("Hotkeys::replace", keys.join(",")).ok();
         let mut state = self.state();
-        let refused: BTreeMap<String, String> = bindings
+        let refused: BTreeMap<String, PlatformError> = bindings
             .iter()
             .filter_map(|binding| {
                 let reason = state.refused_hotkeys.get(&binding.key)?;
-                Some((binding.key.clone(), reason.clone()))
+                let error = PlatformError::failed("Hotkeys::replace", reason.clone());
+                Some((binding.key.clone(), error))
             })
             .collect();
         state.hotkeys = bindings

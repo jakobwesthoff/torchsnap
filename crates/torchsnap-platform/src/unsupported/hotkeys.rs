@@ -9,7 +9,7 @@ use crate::{HotkeyBinding, Hotkeys, PlatformError, PlatformResult};
 use super::Unsupported;
 
 impl Hotkeys for Unsupported {
-    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String> {
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         bindings
             .into_iter()
             .map(|binding| {
@@ -17,8 +17,7 @@ impl Hotkeys for Unsupported {
                     binding.key,
                     PlatformError::Unsupported {
                         operation: "Hotkeys::replace",
-                    }
-                    .to_string(),
+                    },
                 )
             })
             .collect()

@@ -13,6 +13,7 @@ description = "Torchsnap's operating system services behind traits, with a macOS
 test-update-trust = []
 
 [dependencies]
+anyhow = "1"
 dirs = "7"
 global-hotkey = "0.8"
 image = { version = "0.25.10", default-features = false, features = ["png"] }

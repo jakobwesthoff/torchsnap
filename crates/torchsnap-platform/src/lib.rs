@@ -341,7 +341,7 @@ pub struct HotkeyBinding {
 pub trait Hotkeys {
     /// Replaces every registration. Returns the keys the OS refused, with
     /// the reason.
-    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, String>;
+    fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError>;
     /// Unregisters everything until [`Hotkeys::resume`], so the shortcut
     /// recorder can capture a combination that is registered.
     fn pause(&self) -> PlatformResult<()>;

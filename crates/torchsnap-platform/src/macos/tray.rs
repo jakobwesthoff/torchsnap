@@ -15,6 +15,8 @@ use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use objc2::MainThreadMarker;
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use anyhow::Context as _;
+
 use crate::{PlatformError, PlatformResult, Tray, TrayEvent, TrayMenuItem};
 
 const TOOLTIP: &str = "Torchsnap";
@@ -76,15 +78,15 @@ impl MacTray {
 
 /// Decodes a PNG into the RGBA bytes `tray-icon` takes. It has no decoder
 /// of its own.
-fn decode_icon(png: &[u8]) -> Result<Icon, String> {
+fn decode_icon(png: &[u8]) -> anyhow::Result<Icon> {
     let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|error| error.to_string())?
+        .context("decode the PNG")?
         .into_rgba8();
     let (width, height) = image.dimensions();
-    Icon::from_rgba(image.into_raw(), width, height).map_err(|error| error.to_string())
+    Icon::from_rgba(image.into_raw(), width, height).context("build the icon from its pixels")
 }
 
-fn build_entry(item: &TrayMenuItem) -> Result<Entry, String> {
+fn build_entry(item: &TrayMenuItem) -> anyhow::Result<Entry> {
     match item {
         TrayMenuItem::Separator => Ok(Entry::Separator),
         TrayMenuItem::Item {
@@ -96,7 +98,7 @@ fn build_entry(item: &TrayMenuItem) -> Result<Entry, String> {
                 .as_deref()
                 .map(str::parse::<Accelerator>)
                 .transpose()
-                .map_err(|error| format!("accelerator of {id}: {error}"))?;
+                .with_context(|| format!("parse the accelerator of {id}"))?;
             Ok(Entry::Item {
                 item: MenuItem::with_id(id.as_str(), label, true, accelerator),
                 visible: true,
@@ -105,7 +107,7 @@ fn build_entry(item: &TrayMenuItem) -> Result<Entry, String> {
     }
 }
 
-fn build_menu(entries: &[Entry]) -> Result<Menu, String> {
+fn build_menu(entries: &[Entry]) -> anyhow::Result<Menu> {
     let menu = Menu::new();
     for entry in entries {
         match entry {
@@ -113,12 +115,12 @@ fn build_menu(entries: &[Entry]) -> Result<Menu, String> {
                 item,
                 visible: true,
             } => {
-                menu.append(item).map_err(|error| error.to_string())?;
+                menu.append(item).context("append a menu item")?;
             }
             Entry::Item { visible: false, .. } => {}
             Entry::Separator => {
                 menu.append(&PredefinedMenuItem::separator())
-                    .map_err(|error| error.to_string())?;
+                    .context("append a separator")?;
             }
         }
     }
@@ -130,26 +132,23 @@ impl MacTray {
     fn with_shown(
         &self,
         operation: &'static str,
-        f: impl FnOnce(&mut Shown) -> Result<(), String>,
+        f: impl FnOnce(&mut Shown) -> anyhow::Result<()>,
     ) -> PlatformResult<()> {
         let mut shown = self.shown.borrow_mut();
         let shown = shown
             .as_mut()
             .ok_or_else(|| PlatformError::failed(operation, "the tray is not shown"))?;
-        f(shown).map_err(|message| PlatformError::failed(operation, message))
+        f(shown).map_err(|source| PlatformError::failed(operation, source))
     }
-}
 
-impl Tray for MacTray {
-    fn show(&self, icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()> {
-        let fail = |message: String| PlatformError::failed("Tray::show", message);
+    fn show_icon(&self, icon_png: &[u8], menu: &[TrayMenuItem]) -> anyhow::Result<()> {
         let entries = menu
             .iter()
             .map(build_entry)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(fail)?;
-        let native_menu = build_menu(&entries).map_err(fail)?;
-        let icon = decode_icon(icon_png).map_err(fail)?;
+            .collect::<anyhow::Result<Vec<_>>>()
+            .context("build the menu entries")?;
+        let native_menu = build_menu(&entries).context("build the menu")?;
+        let icon = decode_icon(icon_png).context("decode the icon")?;
         let tray_icon = TrayIconBuilder::new()
             .with_icon(icon)
             // A template image is tinted by the menu bar for light, dark
@@ -161,7 +160,7 @@ impl Tray for MacTray {
             // the menu.
             .with_menu_on_left_click(false)
             .build()
-            .map_err(|error| fail(error.to_string()))?;
+            .context("create the status item")?;
         // Replacing the value drops an earlier `TrayIcon`, which removes
         // its status item.
         *self.shown.borrow_mut() = Some(Shown {
@@ -169,6 +168,13 @@ impl Tray for MacTray {
             entries,
         });
         Ok(())
+    }
+}
+
+impl Tray for MacTray {
+    fn show(&self, icon_png: &[u8], menu: Vec<TrayMenuItem>) -> PlatformResult<()> {
+        self.show_icon(icon_png, &menu)
+            .map_err(|source| PlatformError::failed("Tray::show", source))
     }
 
     fn set_label(&self, id: &str, label: &str) -> PlatformResult<()> {
@@ -180,7 +186,7 @@ impl Tray for MacTray {
                     Entry::Item { item, .. } if item.id().0 == id => Some(item),
                     _ => None,
                 })
-                .ok_or_else(|| format!("no menu item {id}"))?;
+                .with_context(|| format!("find the menu item {id}"))?;
             item.set_text(label);
             Ok(())
         })
@@ -195,12 +201,12 @@ impl Tray for MacTray {
                     Entry::Item { item, visible } if item.id().0 == id => Some(visible),
                     _ => None,
                 })
-                .ok_or_else(|| format!("no menu item {id}"))?;
+                .with_context(|| format!("find the menu item {id}"))?;
             if *slot == visible {
                 return Ok(());
             }
             *slot = visible;
-            let menu = build_menu(&shown.entries)?;
+            let menu = build_menu(&shown.entries).context("rebuild the menu")?;
             shown.icon.set_menu(Some(Box::new(menu)));
             Ok(())
         })
@@ -227,7 +233,28 @@ mod tests {
 
     #[test]
     fn refuses_bytes_that_are_not_a_png() {
-        assert!(decode_icon(b"not a png").is_err());
+        let error = decode_icon(b"not a png").expect_err("the bytes are no PNG");
+        let text = format!("{error:#}");
+        assert!(
+            text.starts_with("decode the PNG: "),
+            "the step comes first, then the decoder's reason: {text}"
+        );
+    }
+
+    #[test]
+    fn a_menu_entry_names_the_item_whose_accelerator_is_malformed() {
+        let item = TrayMenuItem::Item {
+            id: "quit".into(),
+            label: "Quit".into(),
+            accelerator: Some("Nonsense+++".into()),
+        };
+        let error = build_entry(&item)
+            .err()
+            .expect("the accelerator does not parse");
+        assert!(
+            format!("{error:#}").starts_with("parse the accelerator of quit: "),
+            "{error:#}"
+        );
     }
 
     #[test]
