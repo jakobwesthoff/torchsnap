@@ -7,7 +7,9 @@
 //! variant's `alt` text for three seconds, then fades out. A click on the
 //! overlay closes it, another double click restarts the three seconds.
 //!
-//! The overlay is a view the launcher places inside its card. It fades
+//! The overlay is a view the launcher places inside its card as the last
+//! child, so it paints over the search row and everything below it. It
+//! wraps the text over as many lines as it needs. It fades
 //! unless the theme asks for reduced motion, which makes it appear and
 //! disappear in one frame.
 
@@ -132,20 +134,34 @@ impl Render for MascotInfoOverlay {
         let overlay = self
             .accessible()
             .apply(div().id(("mascot-info", self.step)))
+            .debug_selector(|| "mascot-info".into())
             .absolute()
             .inset_0()
             .flex()
             .items_center()
             .justify_center()
             .px(px(32.))
+            // The card's corners; its clip is a rectangle.
+            .rounded(px(16.))
             .bg(palette.surface.opacity(BACKDROP_OPACITY))
+            // `text-sm`.
             .text_size(px(14.))
+            .line_height(px(20.))
             .italic()
             .text_color(palette.text_secondary)
             // The overlay swallows presses, so a click on it never
             // reaches the click-outside handler behind the card.
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
-            .child(self.text_node());
+            // A text that is a flex item keeps its one-line width and runs
+            // past the card; the full-width block gives it a width to wrap
+            // at.
+            .child(
+                div()
+                    .debug_selector(|| "mascot-info-text".into())
+                    .w_full()
+                    .text_center()
+                    .child(self.text_node()),
+            );
 
         if self.phase == Phase::Hidden {
             return div().hidden().into_any_element();
