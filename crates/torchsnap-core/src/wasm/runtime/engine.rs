@@ -210,6 +210,9 @@ impl WasmRuntime {
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
             .map_err(into_anyhow)
             .context("link WASI imports")?;
+        super::wasi_bounds::bound_blocking_waits(&mut linker)
+            .map_err(into_anyhow)
+            .context("bound the blocking WASI waits")?;
         bindings::Gadget::add_to_linker::<GadgetState, HasSelf<GadgetState>>(
             &mut linker,
             |state| state,

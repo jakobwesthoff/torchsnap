@@ -118,6 +118,12 @@ impl CallBudget {
         Verdict::Continue(u64::try_from(wait.as_nanos().div_ceil(tick) + 1).unwrap_or(u64::MAX))
     }
 
+    /// The call ran into its ceiling outside the epoch deadline, in a wait
+    /// that the host ended.
+    pub(crate) fn mark_ceiling_reached(&mut self) {
+        self.stopped_at_ceiling = true;
+    }
+
     /// Whether the last stop was the ceiling, not the guest's own time.
     pub(crate) fn stopped_at_ceiling(&self) -> bool {
         self.stopped_at_ceiling
@@ -429,6 +435,15 @@ mod tests {
         budget.returned_from_host(after(t0, 300));
 
         assert_eq!(budget.verdict(after(t0, 300)), Verdict::Continue(21));
+    }
+
+    #[test]
+    fn a_wait_the_host_ended_counts_as_reaching_the_ceiling() {
+        let (mut budget, _t0) = budget();
+
+        budget.mark_ceiling_reached();
+
+        assert!(budget.stopped_at_ceiling());
     }
 
     #[test]

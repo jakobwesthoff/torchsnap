@@ -57,6 +57,7 @@ pub mod host;
 pub mod instance;
 pub mod limits;
 pub mod state;
+mod wasi_bounds;
 
 #[cfg(test)]
 mod bounds_tests;

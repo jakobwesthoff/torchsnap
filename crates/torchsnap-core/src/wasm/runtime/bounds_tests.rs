@@ -427,3 +427,23 @@ fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
         "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
     );
 }
+
+#[test]
+fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
+    let (_runtime, instance) = instance_under(host_wait_limits());
+    let started = Instant::now();
+
+    let error = answers_within_ten_seconds(move || search(&instance, "sleep"))
+        .expect_err("a minute of sleep is past the ceiling");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(1_100),
+        "stopped after {elapsed:?}, before the ceiling of 1.1 s"
+    );
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
+    );
+}
