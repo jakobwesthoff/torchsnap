@@ -5,6 +5,7 @@
 //! Tests of publishing the catalog, through the harness and through the
 //! adapter the component's exports call.
 
+use crate::test_support::without_views;
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
@@ -359,7 +360,7 @@ fn enable_publishes_the_catalog() {
 #[test]
 fn a_batch_of_three_changing_events_publishes_once() {
     enabled::<Shelf>();
-    adapter::gadget_events_update::<Shelf>(crate::adapter::wire_update(vec![
+    adapter::gadget_events_update::<Shelf>(crate::test_support::wire_update(vec![
         action(&Msg::Add("b".into())),
         action(&Msg::Add("c".into())),
         action(&Msg::Add("d".into())),
@@ -372,7 +373,7 @@ fn a_batch_of_three_changing_events_publishes_once() {
 #[test]
 fn a_search_export_whose_task_changes_the_catalog_publishes() {
     enabled::<Shelf>();
-    let _ = adapter::query::<Shelf>(crate::adapter::wire_request("later", None));
+    let _ = adapter::query::<Shelf>(crate::test_support::wire_request("later", None));
     assert_eq!(published().len(), 2);
     assert_eq!(last_keys(), ["a", "later"]);
 }
@@ -380,7 +381,7 @@ fn a_search_export_whose_task_changes_the_catalog_publishes() {
 #[test]
 fn a_search_export_without_an_update_publishes_nothing() {
     enabled::<Shelf>();
-    let _ = adapter::query::<Shelf>(crate::adapter::wire_request("q", None));
+    let _ = adapter::query::<Shelf>(crate::test_support::wire_request("q", None));
     assert_eq!(published().len(), 1);
 }
 
@@ -517,8 +518,10 @@ fn a_refused_catalog_is_reported_and_published_again() {
 
     // The host kept no list, so the same list goes out again after the
     // next call that may have changed it.
-    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
-        .expect("the update succeeds");
+    adapter::gadget_events_update::<Huge>(crate::test_support::wire_update(vec![action(
+        &Msg::Keep,
+    )]))
+    .expect("the update succeeds");
     assert_eq!(published().len(), 2);
     // The same refusal again is not the gadget's news.
     let second = warnings();
@@ -539,13 +542,17 @@ fn a_refused_catalog_leaves_the_list_the_host_holds_as_published() {
     assert_eq!(published().len(), 1);
 
     SIZE.with(|size| size.set(2_000));
-    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
-        .expect("the update succeeds");
+    adapter::gadget_events_update::<Huge>(crate::test_support::wire_update(vec![action(
+        &Msg::Keep,
+    )]))
+    .expect("the update succeeds");
     assert_eq!(published().len(), 2, "the refused list went out");
 
     SIZE.with(|size| size.set(0));
-    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
-        .expect("the update succeeds");
+    adapter::gadget_events_update::<Huge>(crate::test_support::wire_update(vec![action(
+        &Msg::Keep,
+    )]))
+    .expect("the update succeeds");
     let last = published().pop().expect("something was published");
     assert_eq!(published().len(), 3);
     assert!(

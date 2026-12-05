@@ -205,12 +205,6 @@ pub(crate) fn subscriptions_of<V: View>(id: u64) -> Option<torchsnap_gadget_ui::
     })
 }
 
-/// How many sessions are open on this thread.
-#[cfg(test)]
-pub(crate) fn open_sessions() -> usize {
-    SESSIONS.with(|sessions| sessions.borrow().len())
-}
-
 /// Forget every session, for a gadget that stops or a test that starts
 /// over.
 pub(crate) fn forget_sessions() {

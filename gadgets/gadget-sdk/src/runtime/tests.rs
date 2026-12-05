@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use crate::test_support::without_views;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -158,7 +159,7 @@ impl Gadget for Counter {
                     }
                     "settings_reenter" => {
                         let inner = adapter::gadget_events_stats::<Counter>(
-                            crate::adapter::wire_stats("settings_counts"),
+                            crate::test_support::wire_stats("settings_counts"),
                         );
                         self.seen.push(format!("reenter:{inner:?}"));
                         Cmd::none()
@@ -651,7 +652,7 @@ fn the_host_honours_what_the_table_says_per_entry_point() {
 #[test]
 fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
     start_counter();
-    adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
+    adapter::gadget_events_update::<Counter>(crate::test_support::wire_update(vec![
         wit_events::GadgetEvent::Action("\"Bump\"".into()),
         wit_events::GadgetEvent::Shortcut("open-history".into()),
         wit_events::GadgetEvent::SettingChanged(crate::wit_ui_types::SettingChange {
@@ -675,7 +676,7 @@ fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
 #[test]
 fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
     start_counter();
-    let update = adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
+    let update = adapter::gadget_events_update::<Counter>(crate::test_support::wire_update(vec![
         wit_events::GadgetEvent::Action("\"Dismiss\"".into()),
     ]))
     .expect("handled");
@@ -693,7 +694,7 @@ fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
 #[test]
 fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     fakes_fresh();
-    let answer = adapter::query::<Counter>(crate::adapter::wire_request("q", None));
+    let answer = adapter::query::<Counter>(crate::test_support::wire_request("q", None));
     assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
     assert!(
         Fakes::current().published_catalogs().is_empty(),
@@ -706,7 +707,7 @@ fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
 #[test]
 fn a_search_answers_rows_with_their_actions_encoded() {
     start_counter();
-    let answer = adapter::query::<Counter>(crate::adapter::wire_request("q", Some("=")));
+    let answer = adapter::query::<Counter>(crate::test_support::wire_request("q", Some("=")));
     let tree = answer.results.expect("a rows tree");
     let rows = torchsnap_gadget_ui::model::validate_results(
         &crate::tree::from_wit(&tree),
@@ -773,12 +774,12 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
     <CounterWiring as LifecycleGuest>::disable();
     assert_eq!(stops(), 1);
     <CounterWiring as LifecycleGuest>::enable().expect("starts");
-    <CounterWiring as GadgetEventsGuest>::update(crate::adapter::wire_update(vec![
+    <CounterWiring as GadgetEventsGuest>::update(crate::test_support::wire_update(vec![
         wit_events::GadgetEvent::Action("\"Bump\"".into()),
     ]))
     .expect("handled");
     assert!(
-        <CounterWiring as QueryGuest>::answer(crate::adapter::wire_request("q", None))
+        <CounterWiring as QueryGuest>::answer(crate::test_support::wire_request("q", None))
             .results
             .is_some()
     );
@@ -838,12 +839,12 @@ fn rows_of(tree: &crate::wit_tree::Tree) -> Vec<(String, String)> {
 }
 
 fn settings_stats(item: &str) -> Result<Vec<(String, String)>, String> {
-    adapter::gadget_events_stats::<Counter>(crate::adapter::wire_stats(item))
+    adapter::gadget_events_stats::<Counter>(crate::test_support::wire_stats(item))
         .map(|tree| rows_of(&tree))
 }
 
 fn settings_action(item: &str) -> wit_events::GadgetUpdate {
-    adapter::gadget_events_update::<Counter>(crate::adapter::wire_update(vec![
+    adapter::gadget_events_update::<Counter>(crate::test_support::wire_update(vec![
         wit_events::GadgetEvent::SettingsAction(item.into()),
     ]))
     .expect("the update succeeds")
@@ -884,7 +885,7 @@ fn a_stats_call_for_an_item_the_gadget_does_not_know_is_its_error() {
     fakes_fresh();
     start::<Quiet>().expect("starts");
     assert_eq!(
-        adapter::gadget_events_stats::<Quiet>(crate::adapter::wire_stats("settings_nope"))
+        adapter::gadget_events_stats::<Quiet>(crate::test_support::wire_stats("settings_nope"))
             .expect_err("no statistics"),
         "gadget has no statistics: settings_nope"
     );
@@ -1028,14 +1029,16 @@ fn a_stats_call_before_start_says_the_gadget_is_not_started() {
 #[test]
 fn the_wiring_forwards_a_stats_call_and_a_settings_action() {
     start_counter();
-    let rows =
-        <CounterWiring as GadgetEventsGuest>::stats(crate::adapter::wire_stats("settings_counts"))
-            .expect("known item");
+    let rows = <CounterWiring as GadgetEventsGuest>::stats(crate::test_support::wire_stats(
+        "settings_counts",
+    ))
+    .expect("known item");
     assert_eq!(rows_of(&rows).len(), 1);
-    let update = <CounterWiring as GadgetEventsGuest>::update(crate::adapter::wire_update(vec![
-        wit_events::GadgetEvent::SettingsAction("settings_fail".into()),
-    ]))
-    .expect("the update succeeds");
+    let update =
+        <CounterWiring as GadgetEventsGuest>::update(crate::test_support::wire_update(vec![
+            wit_events::GadgetEvent::SettingsAction("settings_fail".into()),
+        ]))
+        .expect("the update succeeds");
     assert_eq!(shown_messages(&update), ["clear failed"]);
 }
 

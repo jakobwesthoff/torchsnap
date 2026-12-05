@@ -6,6 +6,7 @@
 //! inline view as the host's validator passes them, the repairs it made,
 //! and a refusal as a failed test.
 
+use crate::test_support::without_views;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};

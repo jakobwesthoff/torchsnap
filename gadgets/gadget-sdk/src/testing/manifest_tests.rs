@@ -6,6 +6,7 @@
 //! the host refuses fails `testing::start` with the host's words, and the
 //! fakes hold the grants in the form the host compares.
 
+use crate::test_support::without_views;
 use std::path::PathBuf;
 
 use torchsnap_gadget_ui::Cmd;

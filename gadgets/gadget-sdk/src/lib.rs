@@ -56,21 +56,6 @@ pub use bindings::exports;
 #[doc(hidden)]
 pub use bindings::torchsnap;
 
-/// `GadgetViews` without views, for the gadgets the SDK's own tests start
-/// without a wiring.
-#[cfg(test)]
-macro_rules! without_views {
-    ($($gadget:ty),* $(,)?) => {
-        $(
-            impl $crate::GadgetViews for $gadget {
-                fn views() -> Vec<$crate::ViewInfo> {
-                    Vec::new()
-                }
-            }
-        )*
-    };
-}
-
 #[doc(hidden)]
 pub mod adapter;
 pub mod assets;
@@ -413,6 +398,9 @@ macro_rules! wire_gadget {
 
 #[cfg(test)]
 mod surface_tests;
+
+#[cfg(test)]
+mod test_support;
 
 #[cfg(test)]
 mod prelude_tests;

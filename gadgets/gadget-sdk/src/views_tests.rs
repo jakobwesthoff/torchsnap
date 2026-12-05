@@ -19,6 +19,11 @@ use crate::torchsnap::gadget::ui_types::{
 };
 use crate::{Gadget, GadgetEvent, GadgetViews, StartContext, UiGuest, time};
 
+/// How many sessions are open on this thread.
+fn open_sessions() -> usize {
+    SESSIONS.with(|sessions| sessions.borrow().len())
+}
+
 #[test]
 fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
     use torchsnap_gadget_ui::Effect;
@@ -427,7 +432,7 @@ fn to_gadget_tasks_are_not_polled_in_the_ui_call() {
     assert!(testing::pending().is_empty(), "the task has not run yet");
 
     // The gadget-scope call the host makes for `wake-gadget` polls it.
-    crate::adapter::gadget_events_update::<Notes>(crate::adapter::wire_update(Vec::new()))
+    crate::adapter::gadget_events_update::<Notes>(crate::test_support::wire_update(Vec::new()))
         .expect("runs");
     assert_eq!(testing::pending().len(), 1);
 }

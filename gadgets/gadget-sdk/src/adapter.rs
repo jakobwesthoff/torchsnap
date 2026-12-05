@@ -29,34 +29,6 @@ pub fn enable<G: Gadget>() -> Result<(), String> {
     Ok(())
 }
 
-/// A host request as the tests of the SDK build it.
-#[cfg(test)]
-pub(crate) fn wire_request(query: &str, prefix: Option<&str>) -> wit_query::QueryRequest {
-    wit_query::QueryRequest {
-        query: query.to_owned(),
-        matched_prefix: prefix.map(str::to_owned),
-        props: Vec::new(),
-    }
-}
-
-/// An update request as the tests of the SDK build it.
-#[cfg(test)]
-pub(crate) fn wire_update(events: Vec<wit_events::GadgetEvent>) -> wit_events::UpdateRequest {
-    wit_events::UpdateRequest {
-        events,
-        props: Vec::new(),
-    }
-}
-
-/// A stats request as the tests of the SDK build it.
-#[cfg(test)]
-pub(crate) fn wire_stats(item: impl Into<String>) -> wit_events::StatsRequest {
-    wit_events::StatsRequest {
-        item: item.into(),
-        props: Vec::new(),
-    }
-}
-
 pub fn disable<G: Gadget>() {
     runtime::stop();
 }

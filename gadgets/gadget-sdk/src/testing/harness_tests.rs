@@ -5,6 +5,7 @@
 //! The drivers that answer a gadget's pending requests, let time pass
 //! and fire timers.
 
+use crate::test_support::without_views;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;

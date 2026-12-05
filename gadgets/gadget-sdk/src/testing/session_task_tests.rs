@@ -727,10 +727,11 @@ fn gadget_events_update_names_the_sessions_a_gadget_task_woke() {
     let session = page.id();
     let command = crate::data::encode(&ShopMsg::OpenGate).expect("encodes");
 
-    let update = crate::adapter::gadget_events_update::<Shop>(crate::adapter::wire_update(vec![
-        crate::exports::torchsnap::gadget::gadget_events::GadgetEvent::Action(command),
-    ]))
-    .expect("the gadget answers");
+    let update =
+        crate::adapter::gadget_events_update::<Shop>(crate::test_support::wire_update(vec![
+            crate::exports::torchsnap::gadget::gadget_events::GadgetEvent::Action(command),
+        ]))
+        .expect("the gadget answers");
 
     assert_eq!(update.wake, [session]);
 }
@@ -741,7 +742,7 @@ fn a_search_whose_gadget_task_wakes_a_session_asks_for_a_gadget_call() {
     let mut page = open_page(&gadget, None);
     let _ = page.send(PageMsg::WaitForGate);
 
-    let response = crate::adapter::query::<Shop>(crate::adapter::wire_request("gate", None));
+    let response = crate::adapter::query::<Shop>(crate::test_support::wire_request("gate", None));
 
     assert!(
         response.wake_gadget,

@@ -6,6 +6,7 @@
 //! to timers, driven the way the host drives them: one `update` per batch
 //! of events, a `completed` event when a request is done.
 
+use crate::test_support::without_views;
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
@@ -213,7 +214,8 @@ fn action(msg: &Msg) -> Wit {
 }
 
 fn update(events: Vec<Wit>) -> GadgetUpdate {
-    gadget_events_update::<Probe>(crate::adapter::wire_update(events)).expect("the update succeeds")
+    gadget_events_update::<Probe>(crate::test_support::wire_update(events))
+        .expect("the update succeeds")
 }
 
 fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
@@ -307,7 +309,7 @@ fn a_chain_longer_than_the_round_bound_asks_for_another_call_until_it_ends() {
 fn a_task_started_in_a_search_that_outlasts_the_round_bound_gets_a_later_call() {
     let _gadget = fresh();
 
-    let response = super::query::<Probe>(crate::adapter::wire_request("chain", None));
+    let response = super::query::<Probe>(crate::test_support::wire_request("chain", None));
 
     assert!(wakes(&response), "the answer asks the host to call update");
     assert!(response.results.is_none(), "and takes no part in the list");
@@ -330,7 +332,7 @@ fn a_task_started_in_a_search_that_outlasts_the_round_bound_gets_a_later_call() 
 fn a_search_whose_tasks_wait_on_the_host_needs_no_wake() {
     let _gadget = fresh();
 
-    let response = super::query::<Probe>(crate::adapter::wire_request("fetch", None));
+    let response = super::query::<Probe>(crate::test_support::wire_request("fetch", None));
 
     assert!(!wakes(&response));
     assert!(response.results.is_none() && response.inline.is_none());
@@ -450,7 +452,7 @@ fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failu
 fn a_message_that_cannot_be_decoded_fails_a_call_with_one_event() {
     let _gadget = fresh();
 
-    let error = gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::Action(
+    let error = gadget_events_update::<Probe>(crate::test_support::wire_update(vec![Wit::Action(
         "{not json".into(),
     )]))
     .expect_err("a lone undecodable action is the caller's failure");
@@ -472,7 +474,7 @@ fn a_setting_value_that_is_not_json_is_dropped() {
     let _gadget = fresh();
 
     let error =
-        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::SettingChanged(
+        gadget_events_update::<Probe>(crate::test_support::wire_update(vec![Wit::SettingChanged(
             SettingChange {
                 key: "units".into(),
                 value: "{".into(),
@@ -567,9 +569,10 @@ fn describe_reports_the_prefixes_of_the_gadget() {
 fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
     runtime::stop();
 
-    let error =
-        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![action(&Msg::Dismiss)]))
-            .expect_err("a lone event nobody can run is the caller's failure");
+    let error = gadget_events_update::<Probe>(crate::test_support::wire_update(vec![action(
+        &Msg::Dismiss,
+    )]))
+    .expect_err("a lone event nobody can run is the caller's failure");
 
     assert_eq!(error, "gadget is not started");
 }
@@ -578,7 +581,7 @@ fn an_event_for_a_gadget_that_is_not_started_is_a_failed_call() {
 fn an_event_of_a_batch_for_a_gadget_that_is_not_started_costs_only_itself() {
     runtime::stop();
 
-    let result = gadget_events_update::<Probe>(crate::adapter::wire_update(vec![
+    let result = gadget_events_update::<Probe>(crate::test_support::wire_update(vec![
         action(&Msg::Dismiss),
         action(&Msg::Dismiss),
     ]))
@@ -592,7 +595,7 @@ fn a_lone_event_that_cannot_be_decoded_leaves_the_held_effects_for_the_next_upda
     let _gadget = fresh();
     runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::RerunQuery]]);
 
-    gadget_events_update::<Probe>(crate::adapter::wire_update(vec![Wit::Action(
+    gadget_events_update::<Probe>(crate::test_support::wire_update(vec![Wit::Action(
         "{not json".into(),
     )]))
     .expect_err("a lone undecodable action fails");
@@ -606,8 +609,10 @@ fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update
     runtime::stop();
     runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::RerunQuery]]);
     assert!(
-        gadget_events_update::<Probe>(crate::adapter::wire_update(vec![action(&Msg::Dismiss)]))
-            .is_err()
+        gadget_events_update::<Probe>(crate::test_support::wire_update(vec![action(
+            &Msg::Dismiss
+        )]))
+        .is_err()
     );
 
     assert_eq!(effect_names(&update(Vec::new())), ["rerun-query"]);
@@ -655,7 +660,7 @@ fn held_effects_stay_with_the_events_of_a_batch() {
 fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
     let _gadget = fresh();
 
-    let response = super::query::<Probe>(crate::adapter::wire_request("refresh", None));
+    let response = super::query::<Probe>(crate::test_support::wire_request("refresh", None));
 
     assert!(
         wakes(&response),
