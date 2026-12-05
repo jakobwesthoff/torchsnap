@@ -164,6 +164,7 @@ impl ControlServer {
     /// bind leaves the server stopped.
     fn start(&mut self, host: &Arc<dyn ControlHost>) -> std::io::Result<()> {
         let path = host.socket_path();
+        host.prepare_socket_dir()?;
         let (listener, id) = bind_over(&path)?;
 
         let (shutdown_tx, shutdown_rx) = tokio_watch::channel(false);
@@ -247,6 +248,12 @@ async fn serve(
                     continue;
                 }
                 log::warn!("control: {} is gone, binding it again", path.display());
+                // Whoever removed the socket may have removed or replaced
+                // its directory too.
+                if let Err(e) = service.host.prepare_socket_dir() {
+                    log::error!("control: cannot prepare the directory of {}: {e}", path.display());
+                    continue;
+                }
                 match rebind(&path) {
                     Ok((rebound, id)) => {
                         listener = rebound;
@@ -1135,6 +1142,100 @@ mod takeover_tests {
         server.stop();
 
         assert!(socket.exists());
+    }
+
+    /// A server over a mock host that a test can tell what to do when the
+    /// server prepares the socket directory.
+    fn server_with_mock(
+        socket: &std::path::Path,
+        recheck: Duration,
+    ) -> (ControlServer, Arc<MockControlHost>) {
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.to_path_buf());
+        let mut registry = HandlerRegistry::new();
+        handlers::register_all(&mut registry);
+        (
+            ControlServer::with_recheck(Arc::new(registry), recheck),
+            host,
+        )
+    }
+
+    fn prepare_calls(host: &MockControlHost) -> usize {
+        host.prepare_calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn starting_prepares_the_socket_directory_before_binding() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let missing = dir.path().join("short");
+        let socket = missing.join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_secs(3600));
+        *host.prepare_creates.lock().expect("not poisoned") = Some(missing);
+
+        server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect("starts");
+
+        assert_eq!(prepare_calls(&host), 1);
+        assert_eq!(status(&socket).await["result"]["ready"], true);
+        server.stop();
+    }
+
+    #[tokio::test]
+    async fn a_directory_that_cannot_be_prepared_keeps_the_server_from_starting() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_secs(3600));
+        host.prepare_failures
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+
+        let error = server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect_err("start fails");
+
+        assert!(error.to_string().contains("refused"), "{error}");
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn a_missing_socket_prepares_the_directory_before_it_is_bound_again() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let short = dir.path().join("short");
+        let socket = short.join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_millis(20));
+        *host.prepare_creates.lock().expect("not poisoned") = Some(short.clone());
+        server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect("starts");
+        let before = prepare_calls(&host);
+
+        std::fs::remove_dir_all(&short).expect("the directory goes with the file");
+        wait_until(|| socket.exists()).await;
+
+        assert!(prepare_calls(&host) > before);
+        assert_eq!(status(&socket).await["result"]["ready"], true);
+        server.stop();
+    }
+
+    #[tokio::test]
+    async fn a_refused_directory_keeps_the_socket_away_until_a_later_tick_prepares_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_millis(20));
+        server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect("starts");
+        // The start used the first call; the next two ticks are refused.
+        let refused_until = prepare_calls(&host) + 2;
+        host.prepare_failures
+            .store(refused_until, std::sync::atomic::Ordering::SeqCst);
+
+        std::fs::remove_file(&socket).expect("the file goes");
+        wait_until(|| prepare_calls(&host) > refused_until).await;
+        wait_until(|| socket.exists()).await;
+
+        assert_eq!(status(&socket).await["result"]["ready"], true);
+        server.stop();
     }
 
     #[tokio::test]

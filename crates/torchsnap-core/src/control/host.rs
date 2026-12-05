@@ -23,6 +23,15 @@ pub trait ControlHost: Send + Sync + 'static {
     /// Where the server listens (`<app data dir>/control.sock`).
     fn socket_path(&self) -> PathBuf;
 
+    /// Makes the directory of `socket_path` ready to bind in. The server
+    /// calls it before it binds, and again before it binds a vanished
+    /// socket file anew, since the directory can be gone or replaced by
+    /// then. An error keeps the server from binding. A host whose socket
+    /// directory always exists leaves the default.
+    fn prepare_socket_dir(&self) -> std::io::Result<()> {
+        Ok(())
+    }
+
     fn status(&self) -> Result<StatusReport, ControlError>;
 
     /// How often the launcher was shown since the host started, which
@@ -177,6 +186,7 @@ pub struct HostInfo {
 
 #[cfg(test)]
 pub(crate) mod testing {
+    use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -203,6 +213,12 @@ pub(crate) mod testing {
         /// Runs inside `socket_path`, before it answers. A test blocks in it
         /// to hold the server start at the point where it asks for the path.
         pub socket_path_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+        /// How often `prepare_socket_dir` was called.
+        pub prepare_calls: AtomicUsize,
+        /// The first this many calls of `prepare_socket_dir` fail.
+        pub prepare_failures: AtomicUsize,
+        /// The directory `prepare_socket_dir` creates when it succeeds.
+        pub prepare_creates: Mutex<Option<PathBuf>>,
     }
 
     impl MockControlHost {
@@ -220,6 +236,19 @@ pub(crate) mod testing {
     }
 
     impl ControlHost for MockControlHost {
+        fn prepare_socket_dir(&self) -> std::io::Result<()> {
+            use std::sync::atomic::Ordering;
+
+            let call = self.prepare_calls.fetch_add(1, Ordering::SeqCst);
+            if call < self.prepare_failures.load(Ordering::SeqCst) {
+                return Err(std::io::Error::other("the directory is refused"));
+            }
+            match self.prepare_creates.lock().expect("not poisoned").as_ref() {
+                Some(dir) => std::fs::create_dir_all(dir),
+                None => Ok(()),
+            }
+        }
+
         fn socket_path(&self) -> PathBuf {
             // Cloned out so the hook can block without holding the lock.
             let hook = self.socket_path_hook.lock().expect("not poisoned").clone();

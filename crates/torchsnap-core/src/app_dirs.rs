@@ -19,7 +19,8 @@ use anyhow::{Context, bail};
 
 /// Names a throw-away profile directory. With it set, every directory
 /// the app writes to lies inside it, and the single-instance and control
-/// sockets move to a short `/tmp` directory (see `torchsnap-platform`).
+/// sockets move to a short directory below the user's temporary directory
+/// (see `torchsnap-platform`).
 pub const PROFILE_DIR_ENV: &str = "TORCHSNAP_PROFILE_DIR";
 
 /// Marks an instance driven by a test harness. It switches the control

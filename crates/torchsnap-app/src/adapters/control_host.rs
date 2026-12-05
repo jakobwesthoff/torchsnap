@@ -70,8 +70,9 @@ pub fn register_command(
 /// The control socket of the profile whose app data directory is
 /// `data_dir`, with its directory made ready for the server to bind in.
 ///
-/// With `TORCHSNAP_PROFILE_DIR` set the socket sits in a short `/tmp`
-/// directory next to the single-instance endpoint, since a test profile's
+/// With `TORCHSNAP_PROFILE_DIR` set the socket sits in a short
+/// directory below the user's temporary directory, next to the
+/// single-instance endpoint, since a test profile's
 /// own path is too long for a socket address. A directory that cannot be
 /// made is logged and the path returned anyway: the server then fails to
 /// bind and says so.
@@ -202,6 +203,18 @@ fn open_request(id: WindowId, params: Option<&Value>) -> Result<OpenRequest, Con
 impl ControlHost for GpuiControl {
     fn socket_path(&self) -> PathBuf {
         self.socket.clone()
+    }
+
+    fn prepare_socket_dir(&self) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            torchsnap_platform::macos::single_instance::prepare_own_socket_dir(&self.socket)
+                .map_err(|error| std::io::Error::other(Chain(&error).to_string()))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Ok(())
+        }
     }
 
     /// Before the launcher is registered the app is running but not

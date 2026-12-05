@@ -186,6 +186,13 @@ pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
         .map_err(|source| PlatformError::failed("ControlServer::prepare_socket", source))
 }
 
+/// [`prepare_socket_dir`] for the user this process runs as.
+pub fn prepare_own_socket_dir(socket: &Path) -> PlatformResult<()> {
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    prepare_socket_dir(socket, uid)
+}
+
 /// The control socket of this process: in `data_dir`, or in the short
 /// directory of `TORCHSNAP_PROFILE_DIR` or of a data directory that is too
 /// long, with that directory created.
@@ -1344,6 +1351,20 @@ mod tests {
             format!("{error:#}").contains("not a private directory"),
             "{error:#}"
         );
+    }
+
+    #[test]
+    fn the_own_socket_directory_is_made_private_when_it_is_gone() {
+        let dir = private_tmp();
+        let socket = dir.path().join("short").join("control.sock");
+
+        prepare_own_socket_dir(&socket).expect("creates the directory");
+
+        let mode = fs::metadata(socket.parent().expect("has a parent"))
+            .expect("exists")
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
     }
 
     // ---------- peer check ----------
