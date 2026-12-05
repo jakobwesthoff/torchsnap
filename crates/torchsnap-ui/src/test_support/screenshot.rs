@@ -76,6 +76,13 @@ fn load_inter(cx: &App) {
     crate::assets::load_fonts(cx).expect("the crate ships its Inter fonts");
 }
 
+/// Held while a scene is rendered. CoreGraphics rasterises the first glyph
+/// a process draws with different antialiasing when two threads draw at
+/// once: in about one run of fifty with the harness's parallel threads the
+/// "P" of `theme-palette-light` came out differently. One scene at a time
+/// costs a few seconds per run and makes every rendering the same.
+static CAPTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Renders the window `scene` describes and returns its pixels. The image
 /// is `scale_factor` (2.0 on the test platform) times the window's final
 /// size, which a view may change while settling.
@@ -86,6 +93,12 @@ where
     Build: FnOnce(&mut Window, &mut App) -> Entity<V>,
     Drive: FnOnce(&mut HeadlessAppContext, &WindowHandle<V>),
 {
+    // A scene that panics (a planted failure, a failed expectation) poisons
+    // the lock, but it leaves nothing behind that a later scene could trip on.
+    let _one_scene_at_a_time = CAPTURE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
     // `MacPlatform::new` insists on the main thread, which `cargo test`
     // never runs tests on. The text system does not.
     let text_system = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
@@ -296,6 +309,8 @@ pub fn assert_matches_reference(
 
 #[cfg(test)]
 mod tests {
+    use gpui::{AppContext as _, Context};
+
     use super::*;
 
     fn flat(width: u32, height: u32, value: u8) -> RgbaImage {
@@ -353,6 +368,60 @@ mod tests {
     /// would.
     fn accept(test: &str, reference: &RgbaImage) {
         compare(test, reference, Tolerance::EXACT, true).expect("updating cannot fail");
+    }
+
+    /// A view with nothing in it.
+    struct Blank;
+
+    impl gpui::Render for Blank {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+            gpui::div()
+        }
+    }
+
+    /// CoreGraphics rasterises the first glyph a process draws with
+    /// different antialiasing when two threads draw at once, so tests that
+    /// run in parallel threads would flake on a reference. `capture` lets
+    /// one scene at a time through, and this test is what notices when it
+    /// stops doing so.
+    #[test]
+    fn scenes_are_never_captured_at_the_same_time() {
+        let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let overlapped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let (active, overlapped) = (active.clone(), overlapped.clone());
+                std::thread::spawn(move || {
+                    capture(Scene {
+                        size: gpui::size(gpui::px(16.0), gpui::px(16.0)),
+                        appearance: WindowAppearance::Light,
+                        setup: |_: &mut App| {},
+                        build: move |_: &mut Window, cx: &mut App| {
+                            use std::sync::atomic::Ordering::SeqCst;
+                            if active.fetch_add(1, SeqCst) > 0 {
+                                overlapped.store(true, SeqCst);
+                            }
+                            // Long enough for the other threads to arrive.
+                            let start = std::time::Instant::now();
+                            while start.elapsed() < std::time::Duration::from_millis(100) {
+                                std::hint::spin_loop();
+                            }
+                            active.fetch_sub(1, SeqCst);
+                            cx.new(|_| Blank)
+                        },
+                        drive: |_: &mut HeadlessAppContext, _: &WindowHandle<Blank>| {},
+                        view: std::marker::PhantomData,
+                    })
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("the capture does not panic");
+        }
+        assert!(
+            !overlapped.load(std::sync::atomic::Ordering::SeqCst),
+            "two scenes were captured at the same time"
+        );
     }
 
     #[test]
