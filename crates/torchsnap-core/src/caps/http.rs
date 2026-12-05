@@ -2117,6 +2117,46 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_local_origin_redirecting_to_its_uppercase_host_is_followed() {
+        let server = httpmock::MockServer::start();
+        let nas = format!("http://nas.test:{}", server.port());
+        let _hop = redirect(
+            &server,
+            "/start",
+            &format!("http://NAS.test:{}/x", server.port()),
+        );
+        let target = page(&server, "/x");
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_local_network(vec![nas.clone()], vec![nas.clone()], lookup);
+
+        let response = cap
+            .fetch(get(format!("{nas}/start"), None))
+            .expect("the host is the same name in capitals");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn localhost_with_a_trailing_dot_stays_refused_under_a_granted_localhost() {
+        let server = httpmock::MockServer::start();
+        let target = page(&server, "/x");
+        let (lookup, _) = lookup_to("127.0.0.1");
+        let cap = HttpCap::with_lookup(
+            vec!["*".into(), format!("http://localhost:{}", server.port())],
+            lookup,
+        );
+
+        let result = cap.fetch(get(format!("http://localhost.:{}/x", server.port()), None));
+
+        assert!(
+            matches!(result, Err(HttpCapError::PrivateAddress(_))),
+            "{result:?}"
+        );
+        assert_eq!(target.calls(), 0, "localhost. reached loopback");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_redirect_between_local_network_origins_is_followed() {
         let a = httpmock::MockServer::start();
         let b = httpmock::MockServer::start();

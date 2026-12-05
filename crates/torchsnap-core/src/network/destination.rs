@@ -183,7 +183,11 @@ async fn vetted(
 
 impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        let host = name.as_str().to_owned();
+        // A host name is the same in any case, and the URL parser that
+        // checks a hop gives it in lowercase. A trailing dot stays, so
+        // `localhost.` goes to DNS like any other name and its loopback
+        // answer is refused.
+        let host = name.as_str().to_ascii_lowercase();
         let localhost = self.localhost;
         let local_name = self.local_names.contains(&host);
         let lookup = Arc::clone(&self.lookup);
@@ -355,6 +359,11 @@ mod tests {
             .resolve("other.lan".parse().expect("a valid name"))
             .await;
         assert!(other.is_err(), "another name is still filtered");
+
+        let capitals = resolver
+            .resolve("NAS.lan".parse().expect("a valid name"))
+            .await;
+        assert!(capitals.is_ok(), "a name is the same in capitals");
     }
 
     #[tokio::test]
