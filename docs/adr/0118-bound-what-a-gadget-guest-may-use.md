@@ -159,6 +159,29 @@ database does not open. SQLite is built without
 cache of its own: with one cache for all, a connection at its limit would
 take another's page, which stays charged to the gadget that allocated it.
 
+A gadget's database file may grow to 256 MiB, and its temporary tables to
+256 MiB more in a pager of their own, each counted in pages of its own size.
+SQLite keeps these bounds on the connection, not in the file, so the host
+sets them on every open. A write past a bound fails with SQLite's "database
+or disk is full", the text a full disk gives as well; it is an ordinary
+statement error, and the gadget stays on. A statement that SQLite gives a
+statement journal, such as an `INSERT .. SELECT` into a table with a
+constraint, is rolled back alone. Any other write past the bound, and a
+commit past it, rolls back the gadget's whole open transaction, and the
+gadget's `COMMIT` then fails with "cannot commit - no transaction is
+active". FTS5 writes its index at the commit, so its inserts succeed and
+the commit fails. Rows deleted from a plain table free pages for later
+writes. Deleting many rows of an FTS5 index at the bound fails, since FTS5
+writes each deletion as an entry of its own; `DROP TABLE` frees its pages.
+A database that grew past the bound before keeps its data and takes no new
+page, and it does not shrink, since plain `VACUUM` is unavailable. The
+migrations of an open get 16 MiB of room past the bound, so a full database
+still takes an update that adds a table; the bound afterwards keeps the
+pages they added, so each batch of pending migrations, which only an update
+of the gadget brings, grows the file by at most 16 MiB. The WAL is cut back
+to 16 MiB at the first commit after a checkpoint started it over, or to that
+commit's size if it is larger.
+
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
 
@@ -181,7 +204,9 @@ refused. A refusal reaches the guest as an `io` error that names no path.
 **Asset paths.** An icon path with a `..` segment is dropped with a warning.
 
 A call that a bound stops reports which bound it hit: the time limit, the
-ceiling, the memory limit or the memory its database may hold.
+ceiling, the memory limit or the memory its database may hold. The size
+bound of a gadget's database stops no call: its error is SQLite's and names
+no bound.
 
 ## Consequences
 
@@ -205,8 +230,15 @@ interrupt each time it enters one, and each program has 25 000
 instructions of its own. `count(*)`, `DROP TABLE`, FTS3's `optimize` and
 the FTS commands `'optimize'`, `'rebuild'` and `'integrity-check'`, which
 reach SQLite as an insert into the index table, take time in proportion to
-the size of the database, which has no bound of its own
-(`01M7XKDHSW3B2JXKJNRG2KQ8FH-a-gadgets-database-file-has-no-size-bound-and-can-fill-the-disk.md`).
+the size of the database. At the 256 MiB bound, measured through a gadget's
+connection in a debug build on an Apple Silicon Mac, `'rebuild'` took 3.1
+seconds and `'integrity-check'` 0.8 seconds, `count(*)` and `DROP TABLE`
+less than 0.04 seconds, and `'optimize'` and a delete of a tenth of an FTS5
+index's rows failed with "database or disk is full". Sorter spill files and
+the tables SQLite builds for one statement stay on disk without a bound for
+as long as that statement runs. A gadget's database otherwise takes at most
+2 x 256 MiB on disk plus its WAL, which an FTS5 `'rebuild'` at the bound
+grew to 100 MB.
 FTS5 parses a `MATCH` query in one step whose time grows with the square of
 its `AND` and `OR` terms, and no deadline reaches into that step. The
 memory its database may use ends it at about 200 000 terms, after about 16
