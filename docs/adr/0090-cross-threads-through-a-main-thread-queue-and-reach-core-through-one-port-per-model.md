@@ -74,13 +74,17 @@ stays. With nothing to carry it still writes while a save has failed and
 after a job whose save failed, which saves the whole store, but not when
 the running job's save succeeded.
 Each value handed to a drain is remembered with the value the store held
-for its key at that moment. The quit write sends the values of a lost
-drain, and of a job that died inside the write, only while the store still
-holds that value or the value itself; any other value was stored from
-elsewhere in the meantime, possibly with its announcement still on the
-way, and stays. A write from elsewhere that restores exactly the remembered
-value goes unnoticed, and so does one that lands between the quit's read
-of the store and its write.
+for its key at that moment. A value of a lost drain is handed out again,
+and written at quit, only while the store still holds that value or the
+value itself; any other value was stored from elsewhere in the meantime,
+possibly with its announcement still on the way, and stays. At quit, a
+drain whose job has not started has not touched the store, so its values
+win over the store as the queue does, except the ones carried over from a
+lost drain, which are compared. A job that died inside the write may have
+stored its values, so all of them are compared. A write from elsewhere
+that restores exactly the remembered value goes unnoticed, and so does
+one that lands between a drain's hand-out and its job's write, or between
+the quit's read of the store and its write.
 The values of a drain whose job was lost are kept apart from the queue
 and sent with the next write. A reload after a lag of the subscription
 drops them, since the store may hold newer values, and `save_failure`
