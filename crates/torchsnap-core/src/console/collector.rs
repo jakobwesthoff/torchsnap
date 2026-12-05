@@ -16,8 +16,8 @@ use tokio::sync::watch;
 
 use super::file_fields::{file_duration, file_fields};
 use super::file_limit::{
-    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LINE_OVERHEAD,
-    LimitClass,
+    Admit, FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_WINDOW, FileLimiter, LimitClass,
+    line_cost,
 };
 use super::file_text::file_text;
 use super::log::Log;
@@ -455,15 +455,7 @@ impl Collector {
         let fields = file_fields(origin, fields);
         let duration = duration.map(file_duration);
         if let (Some(class), Some(gadget)) = (class, gadget) {
-            let bytes = LINE_OVERHEAD
-                + message.len()
-                + fields
-                    .iter()
-                    .map(|(key, value)| key.len() + value.len() + 2)
-                    .sum::<usize>()
-                + duration
-                    .as_ref()
-                    .map_or(0, |text| " duration=".len() + text.len());
+            let bytes = line_cost(&message, &fields, duration.as_deref());
             let admit = self
                 .shared
                 .file_limiter
@@ -930,6 +922,7 @@ impl Subscription {
 
 #[cfg(test)]
 mod tests {
+    use super::super::file_limit::LINE_OVERHEAD;
     use super::*;
     use crate::console::record::MAX_MESSAGE_BYTES;
 

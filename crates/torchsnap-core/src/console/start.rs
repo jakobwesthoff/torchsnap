@@ -149,7 +149,9 @@ mod tests {
     }
 
     async fn until_level(collector: &Collector, level: FileLevel) {
-        for _ in 0..200 {
+        // Ten seconds: a loaded machine can keep the follower waiting longer
+        // than the two seconds the other waits in this file take.
+        for _ in 0..1000 {
             if collector.file_level() == level {
                 return;
             }

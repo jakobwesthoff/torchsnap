@@ -27,6 +27,7 @@ pub use file_fields::{
 };
 pub use file_limit::{
     FILE_BYTES_PER_WINDOW, FILE_LINES_PER_WINDOW, FILE_RETAINED_BYTES, FILE_WINDOW, LINE_OVERHEAD,
+    line_cost,
 };
 pub use file_text::{FILE_PRECUT_BYTES, file_text};
 pub use log::{Log, Operation};

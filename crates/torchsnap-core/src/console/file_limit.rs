@@ -27,6 +27,17 @@ pub const FILE_BYTES_PER_WINDOW: usize = 320 * 1024;
 /// than the text the limiter sees, so every line is charged this much.
 pub const LINE_OVERHEAD: usize = 200;
 
+/// What a line costs against the limit: [`LINE_OVERHEAD`] and the bytes of
+/// its message, its fields and its duration as the line writes them.
+pub fn line_cost(message: &str, fields: &[(String, String)], duration: Option<&str>) -> usize {
+    let fields: usize = fields
+        .iter()
+        .map(|(key, value)| " ".len() + key.len() + "=".len() + value.len())
+        .sum();
+    let duration = duration.map_or(0, |text| " duration=".len() + text.len());
+    LINE_OVERHEAD + message.len() + fields + duration
+}
+
 /// The new text it takes to rotate a host line out of the log file. The
 /// app keeps ten files of 5 MiB, and a line written at the end of the
 /// current file survives nine more rotations: 45 MiB.

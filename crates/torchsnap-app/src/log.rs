@@ -34,7 +34,7 @@ use std::sync::{Arc, OnceLock};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use torchsnap_core::console::{
-    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack,
+    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack, Value,
     file_fields, file_text, record_key_values,
 };
 
@@ -99,14 +99,22 @@ fn max_level(stderr: bool, collecting: bool, file: Option<Level>) -> LevelFilter
 /// A `stack` (already one escaped line, see [`file_stack`]) is the last
 /// field, so a reader that splits on ` key=value` takes the rest of the
 /// line as the stack: its frames contain `=`.
+#[cfg(test)]
 fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
-    let (gadget, key_values) = record_key_values(record);
+    file_line_of(time, record, &record_key_values(record), stack)
+}
+
+/// [`file_line`] for key-values that the caller has read already: the
+/// logger reads them once per record.
+fn file_line_of(
+    time: &str,
+    record: &Record,
+    (gadget, key_values): &(Option<String>, Vec<(String, Value)>),
+    stack: Option<&str>,
+) -> String {
     let target = file_text(record.target(), FILE_TARGET_BYTES);
     let source = match gadget {
-        Some(gadget) => format!(
-            "{target} [gadget:{}]",
-            file_text(&gadget, FILE_TARGET_BYTES)
-        ),
+        Some(gadget) => format!("{target} [gadget:{}]", file_text(gadget, FILE_TARGET_BYTES)),
         None => target,
     };
     let mut line = format!(
@@ -114,7 +122,7 @@ fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
         record.level(),
         file_text(&record.args().to_string(), MAX_MESSAGE_BYTES)
     );
-    for (key, value) in file_fields(Origin::Host, &key_values) {
+    for (key, value) in file_fields(Origin::Host, key_values) {
         line.push_str(&format!(" {key}={value}"));
     }
     if let Some(stack) = stack {
@@ -253,6 +261,14 @@ fn format_line(record: &Record) -> String {
     )
 }
 
+/// The setter of the process's `log` level. A test never writes it: tests
+/// run in one process, and a level that one of them sets filters the records
+/// of the others.
+#[cfg(not(test))]
+const DEFAULT_MAX_SETTER: fn(LevelFilter) = log::set_max_level;
+#[cfg(test)]
+const DEFAULT_MAX_SETTER: fn(LevelFilter) = |_| {};
+
 struct Logger {
     /// Whether this build writes to stderr (debug builds).
     stderr: bool,
@@ -264,11 +280,20 @@ struct Logger {
     /// How many stacks the records of the `log` crate may capture per
     /// second.
     capture: CaptureBudget,
+    /// Sets the level the `log` macros format down to. The `log` crate has
+    /// one such level for the process, so a test hands a logger a setter of
+    /// its own.
+    set_max: fn(LevelFilter),
 }
 
 impl Logger {
     const fn new(stderr: bool) -> Self {
+        Self::with_max_setter(stderr, DEFAULT_MAX_SETTER)
+    }
+
+    const fn with_max_setter(stderr: bool, set_max: fn(LevelFilter)) -> Self {
         Self {
+            set_max,
             stderr,
             sink: OnceLock::new(),
             collecting: AtomicBool::new(false),
@@ -309,7 +334,7 @@ impl Logger {
         let _held = LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        log::set_max_level(max_level(
+        (self.set_max)(max_level(
             self.stderr,
             self.collecting(),
             self.has_file().then(|| self.chosen_file_level()),
@@ -337,13 +362,14 @@ impl Logger {
     /// The stack to capture for `record`, if somebody takes it: the console
     /// takes the stack of errors and warnings, the log file the ones that
     /// [`Self::file_takes_stack`] names. Info and below never capture.
-    fn capture_for(&self, record: &Record) -> Option<Stack> {
+    fn capture_for(&self, record: &Record, about_gadget: bool) -> Option<Stack> {
         let level = match record.level() {
             Level::Error => ConsoleLevel::Error,
             Level::Warn => ConsoleLevel::Warn,
             _ => return None,
         };
-        let taken = self.feeds_sink(record.metadata()) || self.file_takes_stack(record);
+        let taken =
+            self.feeds_sink(record.metadata()) || self.file_takes_stack(record, about_gadget);
         if !taken {
             return None;
         }
@@ -354,13 +380,13 @@ impl Logger {
     /// errors and for warnings of Torchsnap's own crates, since a warning
     /// of a dependency is not ours to place. What is about a gadget carries
     /// none, as it is what a gadget can provoke.
-    fn file_takes_stack(&self, record: &Record) -> bool {
+    fn file_takes_stack(&self, record: &Record, about_gadget: bool) -> bool {
         let wanted = match record.level() {
             Level::Error => true,
             Level::Warn => record.target().starts_with("torchsnap"),
             _ => false,
         };
-        wanted && self.feeds_file(record.metadata()) && record_key_values(record).0.is_none()
+        wanted && self.feeds_file(record.metadata()) && !about_gadget
     }
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
@@ -389,9 +415,15 @@ impl Logger {
     /// (the panic hook). The console gets it for errors and warnings, the
     /// log file for errors: the line ends with it (see [`file_stack`]).
     fn emit(&self, record: &Record, given: Option<&Stack>) {
+        // The key-values are read once: for what the file shows and for
+        // whether the record is about a gadget.
+        let pairs = self
+            .feeds_file(record.metadata())
+            .then(|| record_key_values(record));
+        let about_gadget = pairs.as_ref().is_some_and(|(gadget, _)| gadget.is_some());
         let stack = match given {
             Some(stack) => Some(stack.clone()),
-            None => self.capture_for(record),
+            None => self.capture_for(record, about_gadget),
         };
         if self.writes_stderr(record.metadata()) {
             // A failed write to stderr has nowhere left to be reported.
@@ -409,9 +441,9 @@ impl Logger {
             && let Some(file) = self.file.get()
         {
             let time = crate::file_log::timestamp();
-            let line = file_line(&time, record, None);
+            let line = file_line_of(&time, record, &pairs.unwrap_or_default(), None);
             match stack {
-                Some(stack) if self.file_takes_stack(record) => {
+                Some(stack) if self.file_takes_stack(record, about_gadget) => {
                     file.write_with_stack(
                         line,
                         stack,
@@ -876,10 +908,100 @@ mod tests {
         assert!(!logger.enabled(&own(Level::Debug)));
     }
 
+    use std::sync::atomic::AtomicUsize as Recorded;
+
+    static SETTER_CALLS: Recorded = Recorded::new(0);
+
+    fn count_setter_calls(_: LevelFilter) {
+        SETTER_CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_logger_with_its_own_setter_leaves_the_global_max_level_alone() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = Logger::with_max_setter(false, count_setter_calls);
+        logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+        let before = SETTER_CALLS.load(Ordering::SeqCst);
+
+        logger.set_file_level(Level::Debug);
+
+        assert_eq!(
+            SETTER_CALLS.load(Ordering::SeqCst),
+            before + 1,
+            "the level went to the logger's own setter"
+        );
+    }
+
+    /// Counts how often the logger asks a record for its key-values.
+    struct CountingPairs(std::sync::atomic::AtomicUsize);
+
+    impl log::kv::Source for CountingPairs {
+        fn visit<'kvs>(
+            &'kvs self,
+            visitor: &mut dyn log::kv::VisitSource<'kvs>,
+        ) -> Result<(), log::kv::Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            visitor.visit_pair("size".into(), 32_i64.into())
+        }
+    }
+
+    #[test]
+    fn a_record_with_key_values_is_visited_once_by_the_logger() {
+        let _serial = stack_serial();
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let logger = Logger::with_max_setter(false, count_setter_calls);
+        logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+        let pairs = CountingPairs(Recorded::new(0));
+
+        logger.log(
+            &Record::builder()
+                .level(Level::Warn)
+                .target("torchsnap_core::icons")
+                .args(format_args!("icon extraction failed"))
+                .key_values(&pairs)
+                .build(),
+        );
+
+        assert_eq!(pairs.0.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn the_longest_real_line_costs_no_more_than_the_limit_charges() {
+        let record = FileRecord {
+            origin: Origin::Host,
+            gadget: Some("g".repeat(128)),
+            target: "gadget.cap.website-metadata".to_owned(),
+            level: ConsoleLevel::Error,
+            message: "m".to_owned(),
+            fields: vec![("k".to_owned(), "v".to_owned())],
+            duration: Some("12.4ms".to_owned()),
+            stack: None,
+        };
+
+        let line = record_line(&crate::file_log::timestamp(), &record);
+
+        let charged = torchsnap_core::console::line_cost(
+            &record.message,
+            &record.fields,
+            record.duration.as_deref(),
+        );
+        assert!(
+            line.len() <= charged,
+            "a line of {} bytes is charged {charged}",
+            line.len()
+        );
+    }
+
+    static HAMMERED: Recorded = Recorded::new(0);
+
+    fn record_max(filter: LevelFilter) {
+        HAMMERED.store(filter as usize, Ordering::SeqCst);
+    }
+
     #[test]
     fn the_macro_level_ends_up_matching_the_final_state_after_changes_from_many_threads() {
         let dir = tempfile::tempdir().expect("a temp dir");
-        let logger = std::sync::Arc::new(Logger::new(false));
+        let logger = std::sync::Arc::new(Logger::with_max_setter(false, record_max));
         logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
         let levels = [
             Level::Error,
@@ -909,12 +1031,12 @@ mod tests {
                 worker.join().expect("a worker ends");
             }
             assert_eq!(
-                log::max_level(),
+                HAMMERED.load(Ordering::SeqCst),
                 max_level(
                     logger.stderr,
                     logger.collecting(),
                     Some(logger.chosen_file_level())
-                ),
+                ) as usize,
                 "round {round}"
             );
         }
