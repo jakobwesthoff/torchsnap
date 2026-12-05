@@ -12,6 +12,12 @@
 //! Each component's owner writes a `STORIES` slice in a module next to
 //! this one and names it in [`SOURCES`].
 
+pub mod base_controls;
+pub mod markdown;
+pub mod modal;
+pub mod shortcut_recorder;
+pub mod slider;
+
 use gpui::{AnyElement, App, Context, Render, Subscription, Window, div, prelude::*};
 
 use crate::theme::{Metrics, Theme};
@@ -26,7 +32,12 @@ pub struct Story {
 
 /// The story slices of all components, in the order the gallery shows
 /// them.
-pub const SOURCES: &[&[Story]] = &[];
+pub const SOURCES: &[&[Story]] = &[
+    slider::STORIES,
+    markdown::STORIES,
+    modal::STORIES,
+    shortcut_recorder::STORIES,
+];
 
 /// Every registered story.
 pub fn stories() -> Vec<Story> {

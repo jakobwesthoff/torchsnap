@@ -225,7 +225,7 @@ impl InstallQueue {
     /// against `cwd`.
     pub fn submit(&self, input: &OsStr, cwd: &Path, origin: InstallOrigin) -> Submitted {
         let Some(path) = archive_path(input, cwd) else {
-            eprintln!(
+            log::warn!(
                 "ignoring install input `{}`: not a .torchsnap file",
                 input.to_string_lossy()
             );

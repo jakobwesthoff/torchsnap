@@ -11,7 +11,7 @@ use torchsnap_ui::gallery::{self, Gallery};
 
 fn main() {
     gpui_platform::application()
-        .with_assets(HeroIconAssets::new(assets::assets_dir()))
+        .with_assets(HeroIconAssets::new())
         .run(|cx| {
             assets::init(cx);
             torchsnap_ui::theme::init(cx);

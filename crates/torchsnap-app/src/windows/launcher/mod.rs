@@ -23,15 +23,16 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
-use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+use torchsnap_ui::assets::HeroIconAssets;
 
+use crate::app_state::AppState;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
-use crate::shared::launcher_parts::mascot;
+use crate::shared::launcher_parts::mascot::{self, MascotDirs};
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
@@ -602,8 +603,8 @@ pub fn init(
 ) {
     cx.set_global(session::LauncherWindow::new(
         port,
-        Arc::new(HeroIconAssets::new(assets_dir())),
-        crate::start::repo_root(),
+        Arc::new(HeroIconAssets::new()),
+        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
         launcher_session,
         settings,
     ));
@@ -664,7 +665,7 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
-    use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+    use torchsnap_platform::macos::resources::MacResources;
 
     use super::session::LauncherWindow;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
@@ -748,15 +749,14 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
-        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
             bind_keys(cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
             cx.set_global(LauncherWindow::new(
                 backend,
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
                 launcher_session,
                 settings,
             ));

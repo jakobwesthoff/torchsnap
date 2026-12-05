@@ -91,7 +91,7 @@ impl IconCache {
                 let webp_bytes = match icon_processing::process_icon(image) {
                     Ok(bytes) => bytes,
                     Err(e) => {
-                        eprintln!("process icon for cache key {}: {e:#}", &**key);
+                        log::warn!("process icon for cache key {}: {e:#}", &**key);
                         return None;
                     }
                 };
@@ -102,14 +102,14 @@ impl IconCache {
                         Some(icon_path.to_string_lossy().into_owned())
                     }
                     Err(e) => {
-                        eprintln!("write icon cache: {e:#}");
+                        log::warn!("write icon cache: {e:#}");
                         None
                     }
                 }
             }
             Ok(None) => None,
             Err(e) => {
-                eprintln!("extract icon for cache key {}: {e:#}", &**key);
+                log::warn!("extract icon for cache key {}: {e:#}", &**key);
                 None
             }
         }

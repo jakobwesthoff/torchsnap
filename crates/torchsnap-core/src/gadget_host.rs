@@ -760,14 +760,14 @@ impl GadgetHost {
                 let settings_key = format!("gadgets.{gadget_id}.{}", decl.settings_key);
                 let combo = self
                     .stored_combo(&settings_key)
-                    .unwrap_or_else(|| decl.default_shortcut.to_string());
+                    .unwrap_or_else(|| decl.default_shortcut.clone());
                 requests.push(ShortcutRequest {
                     settings_key,
-                    label: decl.label.to_string(),
+                    label: decl.label.clone(),
                     combo: Some(combo),
                     target: ShortcutTarget::Gadget {
                         gadget_id: gadget_id.clone(),
-                        shortcut_id: decl.id.to_string(),
+                        shortcut_id: decl.id,
                         owner: Arc::clone(&slot.gadget),
                     },
                 });
@@ -2835,10 +2835,10 @@ mod host_services_tests {
 
         fn shortcuts(&self) -> Vec<GadgetShortcut> {
             vec![GadgetShortcut {
-                id: "open",
-                label: "Open the thing",
-                default_shortcut: "Alt+T",
-                settings_key: "openShortcut",
+                id: "open".into(),
+                label: "Open the thing".into(),
+                default_shortcut: "Alt+T".into(),
+                settings_key: "openShortcut".into(),
             }]
         }
 

@@ -26,8 +26,9 @@ use cron::Schedule;
 use tokio::task::JoinHandle;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction};
-use crate::gadgets::{ErasedSearch, Gadget};
+use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
+use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::logging::channel::{LogContext, LogSender};
 use super::logging::{LogItem, LogItemKind, LogLevel, LogSource};
@@ -564,6 +565,10 @@ impl WasmGadgetBridge {
     }
 }
 
+/// The message a shortcut press arrives as. Names starting with
+/// `shortcut_` belong to the host, like `settings_`.
+const SHORTCUT_PRESSED_MESSAGE: &str = "shortcut_pressed";
+
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &str {
         self.manifest.gadget.id.as_str()
@@ -579,7 +584,25 @@ impl Gadget for WasmGadgetBridge {
                 settings = settings.ensure(key, json_value);
             }
         }
+        for shortcut in self.shortcuts() {
+            settings = settings.ensure(&shortcut.settings_key, shortcut.default_shortcut);
+        }
         settings
+    }
+
+    /// The manifest's `[shortcuts]`. The combo is stored under
+    /// `shortcut.<id>`, the key a settings page's shortcut item names.
+    fn shortcuts(&self) -> Vec<GadgetShortcut> {
+        self.manifest
+            .shortcuts
+            .iter()
+            .map(|(id, def)| GadgetShortcut {
+                id: id.clone(),
+                label: def.label.clone(),
+                default_shortcut: def.default.clone(),
+                settings_key: format!("{SHORTCUT_KEY_PREFIX}{id}"),
+            })
+            .collect()
     }
 
     fn enable(&self) -> anyhow::Result<()> {
@@ -650,6 +673,24 @@ impl Gadget for WasmGadgetBridge {
                 format!("on_setting_changed({key}) failed: {e:#}"),
             );
         }
+    }
+
+    /// Delivers the press as the host-reserved message
+    /// `shortcut_pressed` with payload `{"id": "<shortcut id>"}`
+    /// (ADR 77). The guest's reply is a JSON value, which carries no
+    /// `PostAction`, so a delivered press always ends in
+    /// `PostAction::Nothing`.
+    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
+        let Some(instance) = self.current_instance() else {
+            self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
+            anyhow::bail!("handle_shortcut() called on disabled gadget");
+        };
+        let payload = serde_json::json!({ "id": shortcut_id }).to_string();
+        instance
+            .handle_message(SHORTCUT_PRESSED_MESSAGE, &payload)
+            .context("invoke guest handle-message")?
+            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
+        Ok(PostAction::Nothing)
     }
 
     fn search_prefixes(&self) -> &[String] {
@@ -962,6 +1003,136 @@ mod tests {
         )
         .expect("bridge construction");
         assert_eq!(Gadget::settings_page(&bridge), manifest.settings_page);
+    }
+
+    /// A bridge over the minimal fixture's component whose manifest has
+    /// `extra_toml` appended, for manifest sections the fixture itself
+    /// does not declare.
+    fn bridge_with_manifest_extra(
+        extra_toml: &str,
+        app_data_dir: &std::path::Path,
+    ) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest =
+            crate::wasm::manifest::Manifest::parse(&format!("{fixture_manifest}\n{extra_toml}"))
+                .expect("extended manifest parses");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction")
+    }
+
+    const TWO_SHORTCUTS: &str = "[shortcuts]\n\
+        open-history = { label = \"Open History\", default = \"CmdOrCtrl+Shift+H\" }\n\
+        quick-add = { label = \"Quick Add\", default = \"Alt+Q\" }\n";
+
+    #[test]
+    fn shortcuts_come_from_the_manifest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let mut shortcuts = Gadget::shortcuts(&bridge);
+        shortcuts.sort_by(|a, b| a.id.cmp(&b.id));
+        let summary: Vec<_> = shortcuts
+            .iter()
+            .map(|s| (&*s.id, &*s.label, &*s.default_shortcut, &*s.settings_key))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "open-history",
+                    "Open History",
+                    "CmdOrCtrl+Shift+H",
+                    "shortcut.open-history"
+                ),
+                ("quick-add", "Quick Add", "Alt+Q", "shortcut.quick-add"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_shortcuts_declares_none() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+        assert!(Gadget::shortcuts(&bridge).is_empty());
+    }
+
+    #[test]
+    fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let store: Arc<dyn crate::settings::SettingsStore> = Arc::new(
+            crate::settings::FileSettingsStore::open(tmp.path().join("settings.json"))
+                .expect("opens settings"),
+        );
+        let prefix = "gadgets.minimal-gadget.";
+        let init = SettingsInit::from_store(&store, prefix);
+        Gadget::initialize_settings(&bridge, init).apply(&store, prefix);
+
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.open-history"),
+            Some(serde_json::json!("CmdOrCtrl+Shift+H"))
+        );
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.quick-add"),
+            Some(serde_json::json!("Alt+Q"))
+        );
+    }
+
+    /// What the shortcut fixture's guest last received as a
+    /// `shortcut_pressed` message, as `method:payload`.
+    fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
+        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
+        Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
+            .expect("the fixture answers `last`")
+    }
+
+    #[test]
+    fn a_shortcut_press_reaches_the_gadget_as_a_shortcut_pressed_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+        assert_eq!(last_press_seen_by_guest(&bridge), "none");
+
+        let post_action =
+            Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
+
+        assert!(matches!(post_action, PostAction::Nothing));
+        assert_eq!(
+            last_press_seen_by_guest(&bridge),
+            r#"shortcut_pressed:{"id":"open-history"}"#
+        );
+    }
+
+    #[test]
+    fn a_gadget_error_on_a_press_is_returned() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+
+        let error = Gadget::handle_shortcut(&bridge, "refuse")
+            .expect_err("the guest refuses this shortcut");
+
+        assert!(format!("{error:#}").contains("refused"), "{error:#}");
+    }
+
+    #[test]
+    fn a_press_on_a_disabled_gadget_is_an_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+
+        assert!(Gadget::handle_shortcut(&bridge, "open-history").is_err());
     }
 
     #[test]

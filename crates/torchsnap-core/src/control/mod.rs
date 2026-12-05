@@ -65,7 +65,7 @@ impl ControlServer {
         let listener = match bind_restricted(&path, restrict_to_owner) {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("control: failed to open {}: {e}", path.display());
+                log::warn!("control: failed to open {}: {e}", path.display());
                 return;
             }
         };
@@ -90,7 +90,7 @@ impl ControlServer {
                                 });
                             }
                             Err(e) => {
-                                eprintln!("control: accept error: {e}");
+                                log::warn!("control: accept error: {e}");
                             }
                         }
                     }

@@ -2,6 +2,272 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Banner` layout component.
-//!
-//! TODO: F3b fills this module.
+//! The `Banner` layout component: a one-message bar for errors, notices
+//! and the restart prompt, with an optional action and a dismiss button.
+
+use std::rc::Rc;
+
+use gpui::{
+    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, div, px, svg,
+};
+
+use super::{Handler, tab_stop_button};
+use crate::a11y::{Accessible, Role};
+use crate::theme;
+
+const ERROR_ICON: &str = "heroicons/exclamation-circle.svg";
+const INFO_ICON: &str = "heroicons/information-circle.svg";
+const DISMISS_ICON: &str = "heroicons/x-mark.svg";
+
+/// What the banner says about the message, which decides its colour and
+/// how assistive technology announces it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BannerKind {
+    /// Something failed. Announced at once.
+    Error,
+    /// Something the user can act on, such as a restart or an update.
+    Info,
+    /// Something the user may want to know, such as dropped log lines.
+    Notice,
+}
+
+#[derive(IntoElement)]
+pub struct Banner {
+    id: ElementId,
+    kind: BannerKind,
+    message: SharedString,
+    action: Option<(SharedString, Handler)>,
+    dismiss: Option<(SharedString, Handler)>,
+}
+
+impl Banner {
+    /// The height of a banner whose message fits one line.
+    pub const HEIGHT: f32 = 40.0;
+    /// The side of the dismiss button.
+    pub const BUTTON_SIZE: f32 = 24.0;
+
+    pub fn new(
+        id: impl Into<ElementId>,
+        kind: BannerKind,
+        message: impl Into<SharedString>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            message: message.into(),
+            action: None,
+            dismiss: None,
+        }
+    }
+
+    /// A text button after the message, such as "Restart".
+    pub fn action(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action = Some((label.into(), Rc::new(handler)));
+        self
+    }
+
+    /// An icon button that closes the banner. A button with no text needs
+    /// `label` for assistive technology.
+    pub fn dismiss(
+        mut self,
+        label: impl Into<SharedString>,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.dismiss = Some((label.into(), Rc::new(handler)));
+        self
+    }
+}
+
+/// An error interrupts a screen reader; the other kinds wait their turn.
+fn accessible(kind: BannerKind) -> Accessible {
+    match kind {
+        BannerKind::Error => Accessible::new(Role::Alert),
+        BannerKind::Info | BannerKind::Notice => Accessible::new(Role::Status),
+    }
+}
+
+impl RenderOnce for Banner {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let (tint, icon) = match self.kind {
+            BannerKind::Error => (palette.error, ERROR_ICON),
+            BannerKind::Info => (palette.accent, INFO_ICON),
+            BannerKind::Notice => (palette.text_secondary, INFO_ICON),
+        };
+
+        let action = self.action.map(|(label, handler)| {
+            tab_stop_button(("action", 0_usize), handler, cx)
+                .debug_selector(|| "banner-action".into())
+                .flex_none()
+                .h(px(Self::BUTTON_SIZE))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(tint)
+                .hover(|style| style.bg(tint.opacity(0.12)))
+                .child(label)
+        });
+        let dismiss = self.dismiss.map(|(label, handler)| {
+            Accessible::labelled(Role::Button, label).apply(
+                tab_stop_button(("dismiss", 0_usize), handler, cx)
+                    .debug_selector(|| "banner-dismiss".into())
+                    .flex_none()
+                    .size(px(Self::BUTTON_SIZE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .hover(|style| style.bg(tint.opacity(0.12)))
+                    .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(tint)),
+            )
+        });
+
+        accessible(self.kind).apply(
+            div()
+                .id(self.id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .px(px(12.))
+                .py(px(7.))
+                .min_h(px(Self::HEIGHT))
+                .rounded(px(8.))
+                .border(px(1.))
+                .border_color(match self.kind {
+                    BannerKind::Notice => palette.border,
+                    _ => tint.opacity(0.3),
+                })
+                .bg(match self.kind {
+                    BannerKind::Notice => palette.surface_inset,
+                    _ => tint.opacity(0.1),
+                })
+                .text_size(px(14.))
+                .line_height(px(20.))
+                .text_color(palette.text_primary)
+                .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))
+                .child(div().flex_1().min_w_0().child(self.message))
+                .children(action)
+                .children(dismiss),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use gpui::{Bounds, IntoElement, Modifiers, Pixels, Point, TestAppContext};
+
+    use super::*;
+    use crate::test_support::{laid_out_height, probe};
+
+    fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
+        bounds.center()
+    }
+
+    #[gpui::test]
+    fn a_one_line_banner_has_its_fixed_height(cx: &mut TestAppContext) {
+        for kind in [BannerKind::Error, BannerKind::Info, BannerKind::Notice] {
+            let plain = laid_out_height(cx, move || {
+                Banner::new("b", kind, "Something happened").into_any_element()
+            });
+            assert_eq!(plain, Banner::HEIGHT, "{kind:?}");
+            let full = laid_out_height(cx, move || {
+                Banner::new("b", kind, "Something happened")
+                    .action("Restart", |_, _| {})
+                    .dismiss("Dismiss", |_, _| {})
+                    .into_any_element()
+            });
+            assert_eq!(full, Banner::HEIGHT, "{kind:?} with buttons");
+        }
+    }
+
+    #[test]
+    fn an_error_is_an_alert_and_the_rest_are_status() {
+        assert_eq!(accessible(BannerKind::Error).role, Role::Alert);
+        assert_eq!(accessible(BannerKind::Info).role, Role::Status);
+        assert_eq!(accessible(BannerKind::Notice).role, Role::Status);
+    }
+
+    /// A banner with a counting action and dismiss button.
+    fn counting(
+        action: &Rc<Cell<u32>>,
+        dismissed: &Rc<Cell<u32>>,
+    ) -> impl Fn() -> gpui::AnyElement + 'static {
+        let action = action.clone();
+        let dismissed = dismissed.clone();
+        move || {
+            let action = action.clone();
+            let dismissed = dismissed.clone();
+            Banner::new("b", BannerKind::Info, "Restart to finish")
+                .action("Restart", move |_, _| action.set(action.get() + 1))
+                .dismiss("Dismiss", move |_, _| dismissed.set(dismissed.get() + 1))
+                .into_any_element()
+        }
+    }
+
+    #[gpui::test]
+    fn the_buttons_fire_on_click(cx: &mut TestAppContext) {
+        let (action, dismissed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (_, cx) = probe(cx, counting(&action, &dismissed));
+
+        let action_bounds = cx
+            .debug_bounds("banner-action")
+            .expect("the action is drawn");
+        cx.simulate_click(centre(action_bounds), Modifiers::none());
+        assert_eq!((action.get(), dismissed.get()), (1, 0));
+
+        let dismiss_bounds = cx.debug_bounds("banner-dismiss").expect("dismiss is drawn");
+        cx.simulate_click(centre(dismiss_bounds), Modifiers::none());
+        assert_eq!((action.get(), dismissed.get()), (1, 1));
+    }
+
+    #[gpui::test]
+    fn the_buttons_are_tab_stops_that_fire_on_enter_and_space(cx: &mut TestAppContext) {
+        let (action, dismissed) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+        let (_, cx) = probe(cx, counting(&action, &dismissed));
+
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.simulate_keystrokes("enter");
+        cx.simulate_keystrokes("space");
+        assert_eq!(
+            (action.get(), dismissed.get()),
+            (2, 0),
+            "first stop is the action"
+        );
+
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.simulate_keystrokes("enter");
+        assert_eq!(
+            (action.get(), dismissed.get()),
+            (2, 1),
+            "second stop is dismiss"
+        );
+
+        cx.simulate_keystrokes("a");
+        assert_eq!(
+            (action.get(), dismissed.get()),
+            (2, 1),
+            "other keys do nothing"
+        );
+    }
+
+    #[gpui::test]
+    fn a_banner_without_buttons_draws_none(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            Banner::new("b", BannerKind::Notice, "Dropped 12 lines").into_any_element()
+        });
+        assert!(cx.debug_bounds("banner-action").is_none());
+        assert!(cx.debug_bounds("banner-dismiss").is_none());
+    }
+}

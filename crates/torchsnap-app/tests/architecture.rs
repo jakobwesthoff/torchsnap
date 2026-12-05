@@ -355,6 +355,38 @@ fn has_mpl_header(text: &str) -> bool {
     )
 }
 
+/// Whether the code (comments aside) writes to a terminal by macro.
+/// Output goes through the `log` crate (ADR 0073, D19) so the console
+/// and the logger's level rules see it.
+fn prints_to_a_terminal(text: &str) -> bool {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .any(|line| {
+            ["eprintln!", "println!", "eprint!", "print!", "dbg!"]
+                .iter()
+                .any(|mac| {
+                    line.match_indices(mac).any(|(at, _)| {
+                        // `println!` also ends `eprintln!`; compare the whole word.
+                        !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                    })
+                })
+        })
+}
+
+/// Core's gadget runtime moves to the console's collector handle, not to
+/// `log` (LG1 design 4.3). Its `eprintln!` calls are replaced by the
+/// console package; drop an entry here when that lands.
+const HANDLE_LOGGING_PATHS: &[&str] = &[
+    "src/wasm/",
+    "src/gadget_loader.rs",
+    "src/gadget_host.rs",
+    "src/caps/",
+];
+
+/// The single-instance guard runs before the logger is installed, so
+/// its one `report` helper writes to stderr directly.
+const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
+
 /// The Rust files of the four crates: sources, tests, examples, build
 /// scripts and the core fixture crates.
 fn all_crate_files() -> Vec<PathBuf> {
@@ -407,6 +439,32 @@ fn every_rust_file_starts_with_the_mpl_header() {
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
         .filter(|file| !has_mpl_header(&read(file)))
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+#[test]
+fn no_source_prints_to_a_terminal() {
+    let core = crate_dir("torchsnap-core");
+    let app = crate_dir("torchsnap-app");
+    let offenders: Vec<PathBuf> = all_crate_files()
+        .into_iter()
+        .filter(|file| {
+            let in_src = [
+                "torchsnap-core",
+                "torchsnap-platform",
+                "torchsnap-ui",
+                "torchsnap-app",
+            ]
+            .iter()
+            .any(|name| file.starts_with(crate_dir(name).join("src")));
+            let handle_logging = HANDLE_LOGGING_PATHS
+                .iter()
+                .any(|path| file.starts_with(core.join(path)));
+            let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
+            in_src && !handle_logging && !pre_logger
+        })
+        .filter(|file| prints_to_a_terminal(&read(file)))
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -520,5 +578,15 @@ mod planted {
              // License, v. 2.0. If a copy of the MPL was not distributed with this\n\
              // file, You can obtain one at https://mozilla.org/MPL/2.0/.\n"
         ));
+    }
+
+    #[test]
+    fn terminal_prints_are_found_but_comments_and_names_are_not() {
+        assert!(prints_to_a_terminal("    eprintln!(\"x\");"));
+        assert!(prints_to_a_terminal("println!(\"x\")"));
+        assert!(prints_to_a_terminal("let v = dbg!(x);"));
+        assert!(!prints_to_a_terminal("// eprintln!(\"x\")"));
+        assert!(!prints_to_a_terminal("log::error!(\"x\")"));
+        assert!(!prints_to_a_terminal("my_println!(\"x\")"));
     }
 }

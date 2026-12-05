@@ -145,7 +145,7 @@ impl Gadget for SystemPreferencesGadget {
                 *guard = panes;
             }
             Err(e) => {
-                eprintln!("settings pane discovery failed: {e:#}");
+                log::warn!("settings pane discovery failed: {e:#}");
             }
         }
         Ok(())

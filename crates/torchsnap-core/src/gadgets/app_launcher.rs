@@ -142,7 +142,7 @@ impl AppLauncherGadget {
                 }
                 Err(e) => {
                     // Keep serving the old cache rather than clearing it.
-                    eprintln!("background app discovery failed: {e:#}");
+                    log::warn!("background app discovery failed: {e:#}");
                 }
             }
         }))
@@ -278,7 +278,7 @@ impl Gadget for AppLauncherGadget {
                 *guard = apps;
             }
             Err(e) => {
-                eprintln!("initial app discovery failed: {e:#}");
+                log::warn!("initial app discovery failed: {e:#}");
             }
         }
         Ok(())

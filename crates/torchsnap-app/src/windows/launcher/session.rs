@@ -41,7 +41,7 @@ use super::{CARD_TOP_OFFSET, Launcher, WINDOW_WIDTH};
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
-use crate::shared::launcher_parts::mascot::{self, MascotCatalog, MascotMode};
+use crate::shared::launcher_parts::mascot::{self, MascotCatalog, MascotDirs, MascotMode};
 use crate::shell::registry;
 use torchsnap_core::settings::keys;
 
@@ -54,7 +54,7 @@ pub struct LauncherWindow {
     pub settings: Entity<SettingsModel>,
     window: Option<WindowHandle<Launcher>>,
     visible: bool,
-    repo_root: PathBuf,
+    mascot_images: Option<PathBuf>,
     mascots: Option<Arc<MascotCatalog>>,
 }
 
@@ -64,17 +64,19 @@ impl LauncherWindow {
     pub fn new(
         port: Arc<dyn LauncherPort>,
         hero_icons: Arc<HeroIconAssets>,
-        repo_root: PathBuf,
+        mascot_dirs: Option<MascotDirs>,
         session: Entity<LauncherSession>,
         settings: Entity<SettingsModel>,
     ) -> Self {
-        let mascots = match MascotCatalog::load(&repo_root) {
-            Ok(catalog) => Some(Arc::new(catalog)),
-            Err(error) => {
-                log::warn!("no mascots: {error}");
-                None
-            }
-        };
+        let mascots = mascot_dirs.as_ref().and_then(|dirs| {
+            MascotCatalog::load(&dirs.derived)
+                .map(Arc::new)
+                .map_err(|error| log::warn!("no mascots: {error}"))
+                .ok()
+        });
+        if mascot_dirs.is_none() {
+            log::warn!("no mascots: the export is not in the resources");
+        }
         Self {
             port,
             hero_icons,
@@ -82,7 +84,7 @@ impl LauncherWindow {
             settings,
             window: None,
             visible: false,
-            repo_root,
+            mascot_images: mascot_dirs.map(|dirs| dirs.images),
             mascots,
         }
     }
@@ -346,7 +348,9 @@ pub fn prepare_next_mascot(cx: &mut App) {
     let random_mascots = settings.get::<keys::RandomMascots>();
     let allow_nsfw = settings.get::<keys::ShowNsfwMascots>();
 
-    let Some(catalog) = session.mascots.clone() else {
+    let (Some(catalog), Some(images_dir)) =
+        (session.mascots.clone(), session.mascot_images.clone())
+    else {
         return;
     };
     if mode == MascotMode::Off {
@@ -364,7 +368,7 @@ pub fn prepare_next_mascot(cx: &mut App) {
     let scale =
         MainThreadPlatform::current().map_or(2.0, |platform| platform.window.main_screen_scale());
     let path = mascot::image_path(
-        &session.repo_root,
+        &images_dir,
         &variant,
         mascot::file_size_for(mode.size(), scale as f32),
     );
@@ -409,6 +413,7 @@ mod tests {
         ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
     };
     use crate::test_support::settings::{FakeSettings, settings_model};
+    use torchsnap_platform::macos::resources::MacResources;
 
     /// A port whose own settings read says the mascot is centred, so a
     /// mascot drawn by this port's reading would appear.
@@ -437,8 +442,8 @@ mod tests {
             let session = cx.new(|_| LauncherSession::default());
             cx.set_global(LauncherWindow::new(
                 Arc::new(CentredPort),
-                Arc::new(HeroIconAssets::new(torchsnap_ui::assets::assets_dir())),
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
                 session.clone(),
                 settings.clone(),
             ));
