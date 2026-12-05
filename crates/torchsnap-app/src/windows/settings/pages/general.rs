@@ -308,9 +308,7 @@ impl Render for General {
         let write_in_dock = {
             let settings = settings.clone();
             move |enabled: bool, cx: &mut App| {
-                settings.update(cx, |settings, cx| {
-                    settings.set::<ShowInDock>(enabled, cx);
-                });
+                crate::dock::choose_show_in_dock(&settings, enabled, cx);
             }
         };
         let dock_row = Row::new("general-dock-row", "Show in Dock")
@@ -824,6 +822,24 @@ mod tests {
         settle(cx);
 
         assert_eq!(rig.settings.stored("showInDock"), Some(json!(false)));
+    }
+
+    #[gpui::test]
+    fn the_pages_dock_switch_activates_the_app_when_it_turns_on(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        let settings = cx.update(|_, cx| rig.page.read(cx).services.settings.clone());
+        cx.update(|_, cx| crate::dock::start(rig.fake.main_thread().window, settings, cx));
+        let before = crate::shell::present::activations();
+
+        click(cx, "general-show-in-dock");
+        settle(cx);
+
+        assert_eq!(
+            crate::shell::present::activations(),
+            before + 1,
+            "the user turned the switch on in the window"
+        );
     }
 
     #[gpui::test]

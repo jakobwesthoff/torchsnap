@@ -210,6 +210,11 @@ fn menus(sections: &[Section]) -> Vec<Menu> {
 /// switched-on Dock does not drop the app back to Accessory.
 struct DockState {
     shown: bool,
+    /// The General page turned the switch on and the change has not
+    /// reached [`follow`] yet. Only such a change activates the app: one
+    /// that arrives from a reload of `settings.json` must not take the
+    /// focus.
+    user_turned_on: bool,
     /// The menu bar as last set. GPUI keeps every action of every menu it
     /// was given, so a menu is set again only when it differs.
     menu_bar: Vec<Section>,
@@ -236,6 +241,17 @@ pub fn menu_actions_enabled(cx: &App) -> bool {
 // Following the setting
 // =========================================================
 
+/// Sets "Show in Dock" the way the General page does: a switch the user
+/// turns on also activates the app (see [`follow`]).
+pub fn choose_show_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut App) {
+    // The observers run when this update's effects flush, so the flag is
+    // set before [`follow`] reads it.
+    if on && cx.has_global::<DockState>() {
+        cx.global_mut::<DockState>().user_turned_on = true;
+    }
+    settings.update(cx, |settings, cx| settings.set::<ShowInDock>(on, cx));
+}
+
 /// Applies the setting and follows it. Without the models or the
 /// main-thread platform the app stays Accessory.
 pub fn init(cx: &mut App) {
@@ -258,6 +274,7 @@ pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel
     let wanted = settings.read(cx).get::<ShowInDock>();
     cx.set_global(DockState {
         shown: wanted,
+        user_turned_on: false,
         menu_bar: Vec::new(),
         dock_menu: Vec::new(),
     });
@@ -284,15 +301,18 @@ pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel
 /// they were.
 fn follow(window: &dyn NativeWindow, settings: &Entity<SettingsModel>, cx: &mut App) {
     let wanted = settings.read(cx).get::<ShowInDock>();
-    let Some(state) = cx.try_global::<DockState>() else {
+    if !cx.has_global::<DockState>() {
         return;
-    };
-    if state.shown != wanted {
+    }
+    // A flag that no change used up (the switch was on already) must not
+    // reach a later one.
+    let chosen = std::mem::take(&mut cx.global_mut::<DockState>().user_turned_on);
+    if cx.global::<DockState>().shown != wanted {
         cx.global_mut::<DockState>().shown = wanted;
         window.set_regular_activation(wanted);
         // An app that becomes Regular while it is active gets no menu bar
         // until it is activated again.
-        if wanted {
+        if wanted && chosen {
             present::activate_app(cx);
         }
     }
@@ -405,6 +425,18 @@ mod tests {
         cx.run_until_parked();
     }
 
+    /// A change of the setting that comes from the store, as a reload of
+    /// `settings.json` brings it, not from the General page.
+    fn reload_show_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut TestAppContext) {
+        set_show_in_dock(settings, on, cx);
+    }
+
+    /// The General page's switch.
+    fn choose_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut TestAppContext) {
+        cx.update(|cx| choose_show_in_dock(settings, on, cx));
+        cx.run_until_parked();
+    }
+
     fn set_console(settings: &Entity<SettingsModel>, on: bool, cx: &mut TestAppContext) {
         cx.update(|cx| {
             settings.update(cx, |settings, cx| settings.set::<DevConsoleEnabled>(on, cx));
@@ -514,7 +546,7 @@ mod tests {
         let (fake, settings, _) = started(&[], cx);
         let before = present::activations();
 
-        set_show_in_dock(&settings, true, cx);
+        choose_in_dock(&settings, true, cx);
 
         assert_eq!(fake.calls(), [REGULAR]);
         assert!(cx.update(|cx| shown(cx)));
@@ -523,6 +555,33 @@ mod tests {
             before + 1,
             "a Regular app needs an activation for its menu bar to appear"
         );
+    }
+
+    #[gpui::test]
+    fn a_reloaded_switch_changes_the_policy_without_activating(cx: &mut TestAppContext) {
+        let (fake, settings, _) = started(&[], cx);
+        let before = present::activations();
+
+        reload_show_in_dock(&settings, true, cx);
+
+        assert_eq!(fake.calls(), [REGULAR]);
+        assert_eq!(
+            present::activations(),
+            before,
+            "an edit of settings.json from outside must not take the focus"
+        );
+    }
+
+    #[gpui::test]
+    fn a_reload_after_a_choice_does_not_activate(cx: &mut TestAppContext) {
+        let (_, settings, _) = started(&[], cx);
+        choose_in_dock(&settings, true, cx);
+        choose_in_dock(&settings, false, cx);
+        let before = present::activations();
+
+        reload_show_in_dock(&settings, true, cx);
+
+        assert_eq!(present::activations(), before);
     }
 
     #[gpui::test]
