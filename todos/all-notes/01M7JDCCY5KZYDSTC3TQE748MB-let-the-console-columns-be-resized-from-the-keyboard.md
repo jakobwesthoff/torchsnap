@@ -11,12 +11,11 @@ Found on 2026-11-16 in the adversarial plan review of the rw-console package: th
 
 ## Goal
 
-A keyboard user and a VoiceOver user can change the Source column's width: for example a focusable separator with the accessibility role of a splitter that moves by a step on Left and Right and fits the content on Enter (the double-click action), announced with its value.
+A keyboard user can fit the Source column to its content with one key command, the keyboard counterpart of the double click on the header handle. No focusable handle and no stepwise resizing.
 
-## Open questions
+## Decisions
 
-- Which keys, given that Up, Down, Page keys, `s`, `o` and `c` already belong to the record list?
-- Is a menu or command ("Fit Source column") enough instead of a focusable handle?
+- 2026-11-17, Jakob (asqr 01M7MNTJ7JJGAFGSMY1KR35S8R): a command ("fit the Source column to its content") on a key, not a focusable splitter. Up, Down, the Page keys, `s`, `o` and `c` already belong to the record list, so the key must not clash with them, and it appears in the console's key hint strip like the others.
 
 ## Relations
 

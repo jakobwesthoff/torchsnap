@@ -34,8 +34,8 @@ Read in the code (2026-11-16):
 3. Gallery: one story that drives the shared states over every control, so a control that ignores `disabled` shows up in the references.
 4. Accessibility: the traits set the matching a11y state (disabled, selected) in one place, which today each control does on its own.
 
-## Open questions
+## Decisions
 
-- Keep inherent methods as well (no import needed at call sites) or require `use torchsnap_ui::prelude::*`?
-- Is `Sizable` worth it with two sizes, or only once a third size exists?
-- `Collapsible` for `Disclosure` and `Section`, and `FocusableExt` for the focus ring, now or later?
+- 2026-11-17, Jakob (asqr 01M7MNTJ7JJGAFGSMY1KR35S8R): build it now as proposed: `Disableable`, `Selectable` and `Sizable` with one `ControlSize` replacing `ButtonSize`, the gallery story and the accessibility state set in one place. `Collapsible` and `FocusableExt` come later.
+- 2026-11-17, Jakob: the controls offer these states only through the traits, imported with `use torchsnap_ui::prelude::*`, with no inherent copies, so each state has one spelling, as GPUI's own `Styled` and `InteractiveElement` methods do.
+- A tri-state toggle waits until a control needs a mixed state.

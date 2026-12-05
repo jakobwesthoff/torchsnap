@@ -50,6 +50,10 @@ No option has been worked out yet. The design has to cover the points above, an 
 
 Must be answered before the first real GPUI release; its outcome goes into an ADR and successor todos, then this todo is closed.
 
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MNTJ7JJGAFGSMY1KR35S8R): work out proposals now, with opus and fable agents in the adversarial style, and write them up as a research document. When the decision is taken is open; the other open work of the rewrite comes first.
+
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
