@@ -248,6 +248,15 @@ impl From<wit::ScoredEntry> for native::ScoredEntry {
     }
 }
 
+/// Whether a search answer asks the host to call the gadget again: it
+/// still had tasks ready when the call had to stop.
+pub(crate) fn search_wakes(response: &wit::SearchResponse) -> bool {
+    matches!(
+        response,
+        wit::SearchResponse::NothingAndWake | wit::SearchResponse::ResultsAndWake(_)
+    )
+}
+
 impl From<wit::SearchResponse> for native::GadgetResponse {
     fn from(response: wit::SearchResponse) -> Self {
         match response {
@@ -541,6 +550,10 @@ mod tests {
         };
 
         assert!(ids(wit::SearchResponse::NothingAndWake).is_empty());
+        assert!(search_wakes(&wit::SearchResponse::NothingAndWake));
+        assert!(search_wakes(&wit::SearchResponse::ResultsAndWake(vec![])));
+        assert!(!search_wakes(&wit::SearchResponse::Nothing));
+        assert!(!search_wakes(&wit::SearchResponse::Results(vec![])));
         assert_eq!(
             ids(wit::SearchResponse::ResultsAndWake(vec![wit_scored_entry(
                 "a", 1

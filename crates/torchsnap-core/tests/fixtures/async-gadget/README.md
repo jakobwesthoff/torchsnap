@@ -24,6 +24,9 @@ Modes:
 - `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
   `t<n-1>` of one hour; each tick is logged.
 - At start the gadget runs a task `boot` whose message `booted` answers `refresh_search`. Its prefix is `as:`.
+- A search for `spin` starts a task that needs 100 polls, which is more rounds
+  than one call runs; the search asks to be called again and the task logs
+  `spun` in a later call.
 - `fast-timer:<ms>`: subscribes to a timer `fast` of that period; each tick
   answers `refresh_search`.
 

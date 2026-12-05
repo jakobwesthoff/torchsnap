@@ -10,6 +10,9 @@
 // happened is kept in `log` and answered by the `log` stats item.
 // =========================================================
 
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +31,25 @@ struct AsyncGadget {
     timers: u32,
     /// Period of the `fast` timer in milliseconds, 0 for none.
     fast_ms: u32,
+}
+
+/// A future that is ready to run again after each of its first `polls`
+/// polls, so it outlasts the SDK's round bound of one call.
+struct Spin {
+    polls: u32,
+}
+
+impl Future for Spin {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if self.polls == 0 {
+            return Poll::Ready(());
+        }
+        self.polls -= 1;
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -215,6 +237,25 @@ impl Gadget for AsyncGadget {
                 Msg::FastTick,
             ),
         ])
+    }
+
+    /// The query `spin` starts a task that needs more rounds than one call
+    /// runs, so the search answers with a wish to be called again.
+    fn search(
+        &self,
+        query: &str,
+        _matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Msg>, Cmd<Msg>) {
+        if query != "spin" {
+            return (SearchResponse::nothing(), Cmd::none());
+        }
+        (
+            SearchResponse::nothing(),
+            Cmd::task("spin", async {
+                Spin { polls: 100 }.await;
+                Msg::Done("spun".into())
+            }),
+        )
     }
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {

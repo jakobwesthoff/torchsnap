@@ -1215,7 +1215,10 @@ impl ErasedSearch for WasmGadgetBridge {
             // (disabled / errored); an empty Results must pass
             // through so the host can forward it and evict stale
             // per-source entries in the launcher.
-            Ok(mut response) => {
+            Ok((mut response, wake)) => {
+                if wake && let Some(lane) = self.slot.lane() {
+                    lane.request_wake();
+                }
                 let warnings = super::bindings::resolve_search_response_asset_icons(
                     &mut response,
                     &self.gadget_id,
@@ -1929,6 +1932,21 @@ mod tests {
         let warned = warnings(&collector);
         assert_eq!(warned.len(), 1, "{warned:?}");
         assert!(warned[0].contains("t16"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_search_that_asks_to_be_called_again_gets_a_call_without_a_user_event() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        let response = ErasedSearch::search(&bridge, "spin", None).expect("a response");
+        assert!(matches!(response, GadgetResponse::Results(rows) if rows.is_empty()));
+
+        assert_eq!(
+            log_after_idle(&bridge),
+            vec!["spun"],
+            "the call the wake asked for finished the task"
+        );
     }
 
     #[test]

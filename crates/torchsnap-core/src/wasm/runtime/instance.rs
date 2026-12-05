@@ -552,15 +552,18 @@ impl WasmGadgetInstance {
     /// A search runs per keystroke in every gadget, so a call that
     /// succeeds writes no record of its own: the search layer writes
     /// one for the whole search. A failure writes one.
+    ///
+    /// The flag says that the gadget wants to be called again without a
+    /// user event, because tasks it started were still ready.
     pub fn search(
         &self,
         query: &str,
         matched_prefix: Option<&str>,
-    ) -> anyhow::Result<crate::commands::types::GadgetResponse> {
+    ) -> anyhow::Result<(crate::commands::types::GadgetResponse, bool)> {
         use crate::commands::types::GadgetResponse;
 
         let Some(guest) = &self.exports.search else {
-            return Ok(GadgetResponse::Results(vec![]));
+            return Ok((GadgetResponse::Results(vec![]), false));
         };
 
         let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -572,7 +575,7 @@ impl WasmGadgetInstance {
         if self.search_generation.load(Ordering::Acquire) > my_gen {
             drop(call);
             op.discard();
-            return Ok(GadgetResponse::Results(vec![]));
+            return Ok((GadgetResponse::Results(vec![]), false));
         }
 
         let response = guest
@@ -582,7 +585,8 @@ impl WasmGadgetInstance {
         match response {
             Ok(response) => {
                 op.discard();
-                Ok(response.into())
+                let wake = crate::wasm::bindings::search_wakes(&response);
+                Ok((response.into(), wake))
             }
             Err(error) => {
                 op.fail(
