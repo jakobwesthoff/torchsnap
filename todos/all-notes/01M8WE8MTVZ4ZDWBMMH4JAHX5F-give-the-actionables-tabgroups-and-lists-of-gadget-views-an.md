@@ -1,0 +1,22 @@
+---
+title: "Give the actionables, tabgroups and lists of gadget views an accessibility role"
+kind: bug
+component: ui
+origin: review
+tags: [accessibility, gpui-rewrite]
+---
+# Give the actionables, tabgroups and lists of gadget views an accessibility role
+
+The renderer of gadget view trees gives an accessibility role only to the overlay's dialog (`crates/torchsnap-ui/src/primitive/overlay.rs:96`) and to markdown links (`crates/torchsnap-ui/src/markdown/view.rs:173, 426`). Actionables, tabgroups and lists get none. Found by the architecture review of the view keyboard focus on 2026-12-02 (logbook `design/keyboard-focus/review.md`, finding h); Jakob asked for this todo in asqr round 170.
+
+## Problem
+
+In the launcher, assistive technology hears a view's selection through the search field's active option (ADR 101 before the consolidation of 2026-12-02; search `active option` in `docs/adr/`). A Tab onto a group or a list moves the real focus from the field to a node without a role, so VoiceOver probably announces less after the Tab than before it. Read in the code, not checked with VoiceOver (needs the Mac).
+
+## Suggested fix
+
+Give each kind of stop the role that matches what it is: a button role for an actionable, a list or grid role for a collection with its selected item, a group role for a tabgroup. Do it after the keyboard focus fix of todo 01M8MJVE7T, which keeps real focus as the only source and reports focused handles live. Check the result with VoiceOver on the Mac (umbrella todo below).
+
+## Relations
+
+- Part of: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md)
