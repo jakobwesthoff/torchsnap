@@ -82,8 +82,8 @@ directory.
 
 The steps are tracked from
 `01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md`.
-The new interface and the 0.4.0 packages are
-`01M7V7QEP11PYST6WWFNDR3V9Y-give-gadgets-the-new-interface-with-optional-exports-and-effects.md`.
+The 0.4.0 packages and the optional exports are recorded in
+[117. Split the gadget WIT into a host and a gadget package with optional exports](0117-split-the-gadget-wit-into-a-host-and-a-gadget-package-with-optional-exports.md).
 The 1.0.0 promise and the build check are
 `01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md`.
 
