@@ -53,8 +53,12 @@ test-gadgets:
 # Write test coverage reports for the Rust crates
 coverage: coverage-crates
 
-# Write test coverage reports for the root workspace (core, platform, ui, app)
+# Write test coverage reports for the root workspace (core, platform, ui, app).
+# The clean comes first because a report built on top of earlier runs'
+# leftovers in the llvm-cov target maps counts onto lines that no longer
+# hold that code.
 coverage-crates:
+    cargo llvm-cov clean --workspace
     cargo llvm-cov --workspace --no-report
     cargo llvm-cov report --summary-only
     cargo llvm-cov report --html --output-dir target/coverage/crates
