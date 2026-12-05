@@ -26,7 +26,7 @@ fn piece(bounds: Bounds<ScaledPixels>, mask: Bounds<ScaledPixels>) -> Quad {
     Quad {
         bounds,
         content_mask: ContentMask { bounds: mask },
-        background: Hsla::from(red()).into(),
+        background: red().into(),
         corner_radii: Corners::all(scaled(8.0)),
         ..Quad::default()
     }
@@ -81,7 +81,7 @@ fn a_square_quad_without_strips_stays_alone() {
 fn quads_that_differ_in_more_than_the_mask_stay_apart() {
     let whole = area(0.0, 0.0, 100.0, 40.0);
     let other_colour = Quad {
-        background: Hsla::from(gpui::blue()).into(),
+        background: gpui::blue().into(),
         ..piece(whole, whole)
     };
     let other_bounds = piece(area(0.0, 0.0, 100.0, 41.0), whole);
@@ -93,7 +93,7 @@ fn quads_that_differ_in_more_than_the_mask_stay_apart() {
 fn a_square_fill_with_another_background_than_the_next_quad_is_not_an_interior() {
     let whole = area(0.0, 0.0, 100.0, 40.0);
     let fill = Quad {
-        background: Hsla::from(gpui::blue()).into(),
+        background: gpui::blue().into(),
         ..interior(whole, whole)
     };
     let joined = join_pieces(vec![fill, piece(whole, whole)]);
@@ -105,7 +105,7 @@ fn a_border_keeps_its_widths_when_its_strips_join() {
     let whole = area(0.0, 0.0, 100.0, 40.0);
     let border = Quad {
         border_widths: Edges::all(scaled(2.0)),
-        border_color: Hsla::from(red()),
+        border_color: red(),
         background: Hsla::transparent_black().into(),
         ..piece(whole, whole)
     };
@@ -124,7 +124,7 @@ fn draw_box(cx: &mut TestAppContext) -> &mut VisualTestContext {
 fn a_border_with_widths_paints_a_border() {
     let border = Quad {
         border_widths: Edges::all(scaled(2.0)),
-        border_color: Hsla::from(red()),
+        border_color: red(),
         background: Hsla::transparent_black().into(),
         ..Quad::default()
     };
@@ -134,8 +134,8 @@ fn a_border_with_widths_paints_a_border() {
 #[test]
 fn the_rectangles_of_a_square_border_paint_a_border() {
     let strip = Quad {
-        border_color: Hsla::from(red()),
-        background: Hsla::from(red()).into(),
+        border_color: red(),
+        background: red().into(),
         ..Quad::default()
     };
     assert!(paints_border(&strip));
@@ -145,12 +145,12 @@ fn the_rectangles_of_a_square_border_paint_a_border() {
 fn a_fill_without_a_border_paints_none() {
     let fill = Quad {
         border_color: Hsla::transparent_black(),
-        background: Hsla::from(red()).into(),
+        background: red().into(),
         ..Quad::default()
     };
     assert!(!paints_border(&fill));
     let other_colour = Quad {
-        border_color: Hsla::from(gpui::blue()),
+        border_color: gpui::blue(),
         ..fill
     };
     assert!(!paints_border(&other_colour));
