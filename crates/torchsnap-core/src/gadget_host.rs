@@ -39,7 +39,7 @@ use crate::commands::types::{
 };
 use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration, SearchOrder};
-use crate::error::{Chain, SharedError};
+use crate::error::SharedError;
 use crate::frecency::FrecencyStore;
 use crate::gadget_notes::GadgetNotes;
 use crate::gadget_status::{
@@ -919,11 +919,13 @@ impl LoadFailure {
     /// span several lines, so only the first line counts.
     pub fn reason(&self) -> String {
         let error: &(dyn std::error::Error + 'static) = &**self.error;
-        let text = match crate::wasm::manifest::located(error) {
-            Some(located) => Chain(located).to_string(),
-            None => self.error.root_cause().to_string(),
-        };
-        text.lines().next().unwrap_or_default().trim().to_owned()
+        // The SDK's test harness words a refused manifest with the same
+        // `refusal_line`, so a gadget's test fails with this text.
+        if let Some(located) = crate::wasm::manifest::located(error) {
+            return torchsnap_gadget_manifest::chain::refusal_line(located);
+        }
+        let root = self.error.root_cause().to_string();
+        root.lines().next().unwrap_or_default().trim().to_owned()
     }
 }
 

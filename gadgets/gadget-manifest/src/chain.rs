@@ -34,6 +34,19 @@ impl fmt::Display for Chain<'_> {
     }
 }
 
+/// The one line on a refused manifest that the host's Gadgets page shows:
+/// the first line of the error and its sources. A TOML parse error spans
+/// several lines, and its first says where.
+pub fn refusal_line(error: &(dyn std::error::Error + 'static)) -> String {
+    Chain(error)
+        .to_string()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -60,5 +73,18 @@ mod tests {
     #[test]
     fn chain_of_an_error_without_source_is_its_message() {
         assert_eq!(Chain(&missing()).to_string(), "no such file");
+    }
+
+    #[test]
+    fn a_refusal_line_is_the_first_line_of_the_chain() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("invalid manifest")]
+        struct Invalid(#[source] io::Error);
+        let error = Invalid(io::Error::other("parse error at line 3\n  |\n3 | id = 1\n"));
+        assert_eq!(
+            refusal_line(&error),
+            "invalid manifest: parse error at line 3"
+        );
+        assert_eq!(refusal_line(&missing()), "no such file");
     }
 }

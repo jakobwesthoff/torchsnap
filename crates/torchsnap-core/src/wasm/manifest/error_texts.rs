@@ -865,6 +865,24 @@ fn an_unknown_key_in_the_permissions() {
     );
 }
 
+/// The Gadgets page and a gadget's test (through the SDK) word a refused
+/// manifest with one function, so they cannot drift apart.
+#[test]
+fn the_gadgets_page_reason_is_the_shared_refusal_line() {
+    for extra in [
+        "[[tasks]]\nid = \"a\"\nschedule = \"* * * *\"",
+        "[permissions]\nsql_storage = true",
+        "[[permissions.command]]\nbinary = \"\"",
+        "[permissions.filesystem]\nread = []",
+        "api = \"x\"",
+        "[[settings-page.section]]\ntitle = \"Main\"\n[[settings-page.section.item]]\ntype = \"chart\"",
+    ] {
+        let error = Manifest::parse(&minimal(extra)).expect_err(extra);
+        let line = torchsnap_gadget_manifest::chain::refusal_line(&error);
+        assert_eq!(reason(extra), line, "{extra}");
+    }
+}
+
 mod typed_manifest {
     use super::*;
     use crate::wasm::manifest::tasks::ScheduleError;

@@ -83,8 +83,14 @@ pub fn start_from_with<G: Gadget + GadgetViews>(
 ) -> Result<TestGadget<G>, String> {
     runtime::stop();
     let fakes = super::fakes();
-    fakes.load_manifest(manifest_dir)?;
-    check_prefixes::<G>(manifest_dir)?;
+    let manifest = manifest::load(manifest_dir)?;
+    // The host loads a gadget with keys it does not read and warns in the
+    // gadget's console, so the test goes on and its output carries the
+    // same warning.
+    for warning in manifest.iter().flat_map(|m| m.unknown_key_warnings()) {
+        eprintln!("{warning}");
+    }
+    check_prefixes::<G>(manifest.as_ref(), manifest_dir)?;
     state::with(|s| s.views = G::views().into_iter().map(|view| view.name).collect());
     setup(&fakes);
     let start_effects = start_and_drive::<G>()?;
@@ -125,14 +131,16 @@ fn crate_dir() -> Result<PathBuf, String> {
         })
 }
 
-/// A manifest names no prefixes, since the host refuses one that does. A
-/// bundled gadget's prefixes in code, its search prefixes and its views'
+/// A bundled gadget's prefixes in code, its search prefixes and its views'
 /// together, are the ones `bundled.toml` lists for it, since the host
-/// reserves those before the gadget runs. The list sits
-/// beside the gadget's directory, as `gadgets/bundled.toml` does. A gadget
-/// it does not name, or one without such a list or a manifest, has nothing
-/// to compare.
-fn check_prefixes<G: Gadget + GadgetViews>(manifest_dir: &Path) -> Result<(), String> {
+/// reserves those before the gadget runs. The list sits beside the
+/// gadget's directory, as `gadgets/bundled.toml` does. A gadget it does
+/// not name, or one without such a list or a manifest, has nothing to
+/// compare. A manifest that still names prefixes the parse has refused.
+fn check_prefixes<G: Gadget + GadgetViews>(
+    manifest: Option<&torchsnap_gadget_manifest::Manifest>,
+    manifest_dir: &Path,
+) -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct Bundled {
         gadgets: Vec<String>,
@@ -140,19 +148,10 @@ fn check_prefixes<G: Gadget + GadgetViews>(manifest_dir: &Path) -> Result<(), St
         prefixes: std::collections::BTreeMap<String, Vec<String>>,
     }
 
-    let Some(manifest) = manifest::read(manifest_dir)? else {
+    let Some(manifest) = manifest else {
         return Ok(());
     };
-    if manifest.declares_prefixes() {
-        return Err(
-            "`[gadget] prefixes` is gone from the manifest: list the prefixes in the gadget's \
-                    code (`Gadget::PREFIXES`)"
-                .to_owned(),
-        );
-    }
-    let Some(id) = manifest.id() else {
-        return Ok(());
-    };
+    let id = manifest.gadget.id.as_str();
     let path = manifest_dir.join("../bundled.toml");
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,

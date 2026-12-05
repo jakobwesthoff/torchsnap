@@ -47,6 +47,8 @@ pub(crate) mod host;
 #[cfg(test)]
 mod inline_tests;
 mod manifest;
+#[cfg(test)]
+mod manifest_tests;
 mod session;
 #[cfg(test)]
 mod session_tests;
@@ -87,11 +89,13 @@ impl Fakes {
     }
 
     /// Seed the fakes from the `manifest.toml` in `dir`: the `[settings]`
-    /// defaults and the `[storage.sql]` migrations, applied in order to
-    /// the in-memory database. A directory without a manifest changes
-    /// nothing.
+    /// defaults, the `[permissions]` and the `[storage.sql]` migrations,
+    /// applied in order to the in-memory database. The manifest is read
+    /// with the host's parse, so one the host refuses is an error with the
+    /// host's text and seeds nothing. A directory without a manifest
+    /// changes nothing.
     pub fn load_manifest(&self, dir: &Path) -> Result<(), String> {
-        manifest::load(dir)
+        manifest::load(dir).map(|_| ())
     }
 
     // ---- clipboard ----------------------------------------
