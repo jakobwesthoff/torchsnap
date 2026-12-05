@@ -52,8 +52,9 @@ pub struct Colors {
     pub border: Hsla,
     pub border_input: Hsla,
     pub divider: Hsla,
-    /// The unfilled part of a control's track, as in a slider: neutral 8, so
-    /// the track stands off the surface in both appearances.
+    /// The unfilled part of a slider, the off track of a switch and the track
+    /// of a progress bar: neutral 8, so the track stands off the surface in
+    /// both appearances.
     pub track: Hsla,
 
     // Accent

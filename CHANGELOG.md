@@ -620,6 +620,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field `fields_left_out=<count>`. The caps on a key (64 bytes), a text
   value (512 bytes) and a message (4 KiB) stay.
 
+- The off track of a switch and the track of a progress bar have the colour
+  of a slider's unfilled track (contrast against the window 1.9:1 in the
+  light theme, 2.8:1 in the dark one, from 1.2:1 and 1.4:1), so a switch
+  that is off no longer fades into the window in the light theme. The
+  progress bar's fill stands off its track less (1.6:1 in the light theme,
+  2.1:1 in the dark one).
+
 - The unfilled part of a slider track is darker (contrast against the
   window 1.9:1 in the light theme, 2.8:1 in the dark one) and the thumb has
   the edge of a text field, so a slider at its minimum no longer reads as a

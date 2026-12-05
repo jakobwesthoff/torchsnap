@@ -117,8 +117,8 @@ impl RenderOnce for Switch {
             .bg(palette.on_accent)
             .shadow_sm()
             .debug_selector(|| Self::THUMB_SELECTOR.into());
-        // The off track needs a tone that shows on the surface of a
-        // settings row and of a card.
+        // The off track shares the slider's track colour, which shows on the
+        // surface of a settings row and of a card.
         let track = div()
             .id(self.id.clone())
             .flex()
@@ -131,7 +131,7 @@ impl RenderOnce for Switch {
             .bg(if checked {
                 palette.accent
             } else {
-                palette.active
+                palette.track
             })
             .child(thumb)
             .aria_toggled(Toggled::from(checked));

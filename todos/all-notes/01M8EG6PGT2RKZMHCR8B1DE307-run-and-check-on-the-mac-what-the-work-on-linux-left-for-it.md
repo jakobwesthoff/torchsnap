@@ -78,7 +78,10 @@ What remains:
   `badge-*`, `button-*`, `filter-pill-*`, `key-cap-default-*`, `tooltip-short-*`,
   `settings-general-footer-*`, `launcher-mascot-info-*` and the new
   `launcher-last-row-without-footer-*`; from 2026-12-02 every `slider-*` and
-  `shared-states-disabled-*` (slider track step 8). Check on the Mac that the key caps' symbols now come
+  `shared-states-disabled-*` (slider track step 8), and every picture with an
+  off switch or a progress bar (track colour: `switch-*`, `progress-bar-*`,
+  `section-rows-*`, the settings and welcome scenes with switches,
+  `update-downloading-*`, `update-ready-*`, `launcher-view-busy-*`). Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

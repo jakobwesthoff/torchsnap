@@ -87,7 +87,7 @@ impl RenderOnce for ProgressBar {
             .h(px(Self::HEIGHT))
             .rounded_full()
             .overflow_hidden()
-            .bg(palette.active);
+            .bg(palette.track);
         let track = match self.progress {
             Progress::Fraction(fraction) => track
                 .aria_numeric_value(f64::from(fraction) * 100.0)

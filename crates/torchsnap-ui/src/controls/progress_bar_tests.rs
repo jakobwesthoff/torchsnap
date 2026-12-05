@@ -149,3 +149,30 @@ fn the_bar_has_the_progress_role_and_its_label() {
         &Accessible::labelled(Role::ProgressIndicator, "Download")
     );
 }
+
+/// Whether the last frame painted a quad with `colour` as its solid
+/// background.
+fn paints(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
+    cx.update(|window, _| {
+        window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.background.as_solid() == Some(colour))
+    })
+}
+
+#[gpui::test]
+fn the_track_is_drawn_in_the_track_colour_in_both_appearances(cx: &mut TestAppContext) {
+    for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
+        let expected = cx.update(|cx| {
+            Theme::force(appearance, cx);
+            theme::palette(cx).track
+        });
+        let (_, cx) = probe(cx, || {
+            ProgressBar::new("p", "Download")
+                .fraction(0.5)
+                .into_any_element()
+        });
+        assert!(paints(cx, expected), "{appearance:?}");
+    }
+}

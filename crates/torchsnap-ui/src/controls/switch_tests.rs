@@ -306,3 +306,39 @@ fn the_switch_has_the_switch_role_and_its_label() {
         &Accessible::labelled(Role::Switch, "Enabled")
     );
 }
+
+/// Whether the last frame painted a quad with `colour` as its solid
+/// background.
+fn paints(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
+    cx.update(|window, _| {
+        window
+            .painted_quads()
+            .iter()
+            .any(|quad| quad.background.as_solid() == Some(colour))
+    })
+}
+
+#[gpui::test]
+fn the_off_track_is_the_track_colour_and_the_on_track_the_accent(cx: &mut TestAppContext) {
+    for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
+        for checked in [false, true] {
+            let palette = cx.update(|cx| {
+                Theme::force(appearance, cx);
+                theme::palette(cx)
+            });
+            let (expected, other) = if checked {
+                (palette.accent, palette.track)
+            } else {
+                (palette.track, palette.accent)
+            };
+            let (_, cx) = probe(cx, move || {
+                Switch::new("s", checked, "Enabled").into_any_element()
+            });
+            assert!(paints(cx, expected), "{appearance:?}, checked {checked}");
+            assert!(
+                !paints(cx, other),
+                "{appearance:?}, checked {checked}: the other state's colour"
+            );
+        }
+    }
+}
