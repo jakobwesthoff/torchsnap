@@ -79,9 +79,14 @@ lint-workspace-test-features:
     tree="$(cargo tree --workspace --edges normal,build --target all --invert torchsnap-core --format '{p} [{f}]' --prefix none)"
     core="$(sed -n 1p <<<"$tree")"
     case "$core" in
-        *test-support*) echo "torchsnap-core is built with test-support outside dev-dependencies: $core" >&2; exit 1 ;;
         "torchsnap-core "*) ;;
         *) echo "cargo tree did not list torchsnap-core first: $core" >&2; exit 2 ;;
+    esac
+    # The line ends in the bracketed, comma-separated feature list. The
+    # path before it is the checkout's, which may hold any name.
+    features="${core##* [}"
+    case ",${features%]}," in
+        *,test-support,*) echo "torchsnap-core is built with test-support outside dev-dependencies: $core" >&2; exit 1 ;;
     esac
 
 # Rustdoc reports broken or redundant doc links and malformed doc markup
