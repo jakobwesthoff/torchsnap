@@ -38,6 +38,8 @@ Changed colours change the visual references; regenerate them with `just test-vi
 
 - 2026-11-17, Jakob (asqr 01M7MRKMHFPWC1WM4X118Y1THH, after seeing the three variants rendered, `plans/design-renders/2026-11-17/` in the rewrite logbook): the primary button keeps its white label on the brand orange #ff6900 (2.89:1). Dark text on the orange (5.08:1) and white on #f54a00 (3.58:1) were shown and not taken. The white-on-`error` pair (3.81:1) is not part of that decision and gets fixed like the muted text.
 
+- 2026-11-17 21:52, Jakob (asqr 01M7NKVCW6BJJRF0HF0N4Q7SKF, from the renders in `plans/design-renders/2026-11-17-contrast/` of the rewrite logbook): light `text_muted` and `placeholder` #6e7787 (4.51:1 on white), white on `error` #e7000b (4.77:1), dark `placeholder` #818490 (4.57:1). The focus ring is not decided yet: #d94000 (4.48:1) is "immer noch nicht deutlich genug"; he wants a clearly darker ring and, for text fields, the ring drawn with a gap outside the field and a corner radius like the button's ring ("für textfelder muss da optisch padding rein, sonst sieht das furchbar aus und vielleicht roundness wie beim button?"). A second render round shows darker rings and the offset ring.
+
 ## Relations
 
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), which lists contrast only as an unmeasured check
