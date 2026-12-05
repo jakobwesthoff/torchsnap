@@ -27,7 +27,7 @@ The target picture (architecture sections 1, 2 and 14.3):
 
 The recommended order of architecture 14.1, by what each step delivers:
 
-1. Settle by throwaway tests the open technical questions that decide the package split, the epoch deadline, the `matcher` feature and the ADR (spike).
+1. Settle by throwaway tests the open technical questions that decide the package split, the epoch deadline, the `matcher` feature and the ADR (spike). Done: the results are in ADRs 0115, 0117 and 0118 and in the todos of steps R3 and U5.
 2. The new interface: both packages at 0.4.0, reduced `lifecycle`, optional exports, fail-closed gate, effects as the return of `execute` and shortcuts. Every built gadget breaks once.
 3. Guest bounds: hostcall fuel, memory limit, epoch deadline and a hardened `filesystem.read_file`.
 4. Gadget state as a value with one `Gadget` trait and one `update`; every WASM gadget migrates.

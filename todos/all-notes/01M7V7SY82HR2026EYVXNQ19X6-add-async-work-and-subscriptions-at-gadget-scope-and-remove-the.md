@@ -2,7 +2,6 @@
 title: "Add async work and subscriptions at gadget scope and remove the blocking imports"
 kind: feature
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, concurrency, performance, security, migration]
 ---
@@ -115,7 +114,6 @@ Both packages' next minor, lockstep; a gadget built against the previous minor s
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Spike the open technical questions of the gadget API rebuild](01M7V7PC1ZG5TZC4MGAA1H4KR6-spike-the-open-technical-questions-of-the-gadget-api-rebuild.md), for the executor build and the package split result
 - Relates to: [Add host-side cancellation to blocking host imports](01KQF7H3R969ZKC9G2QMK7FBSR-add-host-side-cancellation-to-blocking-host-imports.md), the blocking imports it wants to cancel go away here
 - Relates to: [Find out whether a slow gadget blocks the whole result list or only its own row](01KQF7H3R969ZKC9G2QMK7FBSQ-find-out-whether-a-slow-gadget-blocks-the-whole-result-list-or-only-its.md), the same open-url stall
 - Relates to: [Blocking metadata lookups can stall about 8 seconds and cached lookups park threads](01KWG1Z574BRZA6N2FFJNHVG9H-blocking-metadata-lookups-can-stall-about-8-seconds-and-cached-lookups.md), the blocking mode goes
