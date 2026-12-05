@@ -55,6 +55,8 @@ impl Gadget for ViewsGadget {
 struct ListView {
     query: String,
     notes: Vec<String>,
+    /// Set by `StickOnClose`: the view's `close` then never returns.
+    stuck_on_close: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,6 +66,8 @@ enum ListMsg {
     Panic,
     /// Loops in the view's update until the host cuts the call.
     Spin,
+    /// Makes the view's `close` loop until the host cuts the call.
+    StickOnClose,
 }
 
 impl View for ListView {
@@ -78,6 +82,7 @@ impl View for ListView {
             ListView {
                 query: request.query,
                 notes: gadget.notes.clone(),
+                stuck_on_close: false,
             },
             Cmd::none(),
         ))
@@ -94,7 +99,17 @@ impl View for ListView {
             Event::Msg(ListMsg::Spin) => loop {
                 std::hint::black_box(());
             },
+            Event::Msg(ListMsg::StickOnClose) => {
+                self.stuck_on_close = true;
+                Cmd::none()
+            }
             _ => Cmd::none(),
+        }
+    }
+
+    fn close(self, _gadget: &ViewsGadget) {
+        while self.stuck_on_close {
+            std::hint::black_box(());
         }
     }
 

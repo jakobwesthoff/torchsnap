@@ -59,6 +59,7 @@ pub mod instance;
 pub(crate) mod lane;
 pub mod limits;
 pub(crate) mod requests;
+pub(crate) mod slow;
 pub mod state;
 mod wasi_bounds;
 

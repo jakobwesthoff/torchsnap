@@ -28,8 +28,9 @@ use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp};
-use super::limits::GuestExport;
+use super::limits::{CallClass, GuestExport};
 use super::requests::{RequestAccess, RequestTable};
+use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
 use crate::views::{HostView, OpenView, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
@@ -74,6 +75,8 @@ pub struct WasmGadgetInstance {
     pub(crate) search_registered: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
+    /// Where the instance's slow calls are reported.
+    slow_report: Arc<SlowReport>,
     /// Ends the running call at its next epoch look.
     abort: Arc<AbortSignal>,
     /// The guest calls that hold the store right now, whichever thread
@@ -144,6 +147,7 @@ impl WasmGadgetInstance {
     ) -> Self {
         let abort = store.data_mut().budget.abort_handle();
         let published = Arc::new(PublishedCatalog::new(console.clone()));
+        let slow_report = Arc::new(SlowReport::new(console.clone()));
         store.data_mut().published = Some(Arc::clone(&published));
         Self {
             store: Mutex::new(store),
@@ -152,6 +156,7 @@ impl WasmGadgetInstance {
             newest_search: Mutex::new(None),
             #[cfg(test)]
             search_registered: Mutex::new(None),
+            slow_report,
             timing,
             abort,
             calls: Arc::default(),
@@ -317,8 +322,9 @@ const REPORTED_WAIT: Duration = Duration::from_millis(1);
 /// operation written into the store's state.
 struct GuestCall<'a> {
     store: MutexGuard<'a, Store<GadgetState>>,
-    /// Keeps the epoch ticking while the call runs.
-    _running: RunningCall,
+    /// Keeps the epoch ticking while the call runs, and watches it for its
+    /// slow time.
+    running: RunningCall,
     counted: CountedCall,
     /// The bounds the call ran under, to tell the user which one it hit.
     bounds: CallBounds,
@@ -347,20 +353,44 @@ impl DerefMut for GuestCall<'_> {
 impl GuestCall<'_> {
     /// Turn the error of a failed call into a [`GuestCallFailed`] that names
     /// the bound the call hit, if it hit one.
-    fn trapped(&self, op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
+    fn trapped(
+        &mut self,
+        op: &Operation,
+        step: &'static str,
+        trap: wasmtime::Error,
+    ) -> anyhow::Error {
+        self.note_stop(&trap);
         let bound = self.bound_hit(&trap);
         trapped_because(op, step, trap, bound)
     }
 
     /// The error of a failed `enable()`, which Settings show to the user.
-    fn guest_trapped(&self, error: wasmtime::Error) -> anyhow::Error {
+    fn guest_trapped(&mut self, error: wasmtime::Error) -> anyhow::Error {
+        self.note_stop(&error);
         let bound = self.bound_hit(&error);
         guest_trapped_because(error, bound)
+    }
+
+    /// A call the host stopped is reported as stopped, not as ended.
+    fn note_stop(&mut self, error: &wasmtime::Error) {
+        if was_stopped(error) {
+            self.running.stopped();
+        }
     }
 
     fn bound_hit(&self, error: &wasmtime::Error) -> Option<String> {
         bound_hit(self.store.data(), &self.bounds, error)
     }
+}
+
+/// Whether the host stopped the call: its time limit, its ceiling, a cut,
+/// a SQL statement given up at its deadline or an opener cut at the
+/// ceiling all end the call with an interrupt.
+pub(super) fn was_stopped(error: &wasmtime::Error) -> bool {
+    matches!(
+        error.downcast_ref::<wasmtime::Trap>(),
+        Some(wasmtime::Trap::Interrupt)
+    )
 }
 
 /// Which bound ended the call, when one did. A refused growth only counts
@@ -404,6 +434,64 @@ fn describe_duration(duration: Duration) -> String {
     }
 }
 
+// =========================================================
+// Slow calls
+// =========================================================
+
+/// Reports the slow calls of one gadget in its console.
+pub(crate) struct SlowReport {
+    console: Log,
+}
+
+impl SlowReport {
+    pub(crate) fn new(console: Log) -> Self {
+        Self { console }
+    }
+}
+
+/// What a person reads about a call that runs past its slow time.
+fn slow_text(call: &str, slow_after: Duration, stop_at: Duration) -> String {
+    format!(
+        "Its {call} has run for more than {}. Searches skip the gadget until the call ends, \
+         and Torchsnap turns the gadget off if the call runs longer than {}.",
+        describe_duration(slow_after),
+        describe_duration(stop_at)
+    )
+}
+
+/// What a person reads once that call is over.
+fn ended_text(call: &str, took: Duration, how: Ended) -> String {
+    let seconds = took.as_secs_f64();
+    match how {
+        Ended::Returned => format!("Its {call} ended after {seconds:.1} s."),
+        Ended::Stopped => format!("Its {call} was stopped after {seconds:.1} s."),
+    }
+}
+
+impl SlowCallReport for SlowReport {
+    fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
+        crate::record!(
+            self.console,
+            Warn,
+            "gadget.slow",
+            call = call;
+            "{}",
+            slow_text(call, slow_after, stop_at)
+        );
+    }
+
+    fn ended(&self, call: &'static str, took: Duration, how: Ended) {
+        crate::record!(
+            self.console,
+            Info,
+            "gadget.slow",
+            call = call;
+            "{}",
+            ended_text(call, took, how)
+        );
+    }
+}
+
 impl Drop for GuestCall<'_> {
     fn drop(&mut self) {
         // Cleared while the store is still held, so it never clears the
@@ -436,6 +524,17 @@ impl WasmGadgetInstance {
     /// The call's time limit starts here, once the mutex is held: the wait
     /// behind another call is not guest compute.
     fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
+        self.begin_call_as(op, export, export.class())
+    }
+
+    /// [`Self::begin_call`] under `class`, for a call whose export runs
+    /// under another class in this place.
+    fn begin_call_as(
+        &self,
+        op: &Operation,
+        export: GuestExport,
+        class: CallClass,
+    ) -> GuestCall<'_> {
         let asked = Instant::now();
         let mut store = self.store.lock().expect("store not poisoned");
         *self
@@ -452,14 +551,19 @@ impl WasmGadgetInstance {
         store.data_mut().request_access = RequestAccess::of(export);
         store.data_mut().current_export = Some(export);
         store.data_mut().call_stamp = None;
-        let running = self.timing.begin(&mut store, export.class());
+        let running = self.timing.begin(
+            &mut store,
+            class,
+            export.label(),
+            Arc::clone(&self.slow_report) as Arc<dyn SlowCallReport>,
+        );
         let counted = CountedCall::new(&self.calls);
         GuestCall {
             store,
-            _running: running,
+            running,
             counted,
             bounds: CallBounds {
-                time_limit: self.timing.limits().limit(export.class()),
+                time_limit: self.timing.limits().limit(class),
                 memory_bytes: self.timing.limits().memory_bytes,
             },
         }
@@ -479,9 +583,11 @@ impl WasmGadgetInstance {
         self.with_state_mut(|state| state.notify = Some(notify));
     }
 
-    /// The longest a `gadget-events` call may run.
-    pub(crate) fn call_limit(&self) -> std::time::Duration {
-        self.timing.limits().limit(super::limits::CallClass::Long)
+    /// How long a caller waits for a `gadget-events` call to answer once it
+    /// started, before its margin: the call's slow time, not its limit, so
+    /// the caller is not held for as long as the call may run.
+    pub(crate) fn answer_wait(&self) -> std::time::Duration {
+        self.timing.limits().long_slow
     }
 
     /// Call the guest's `gadget-events.describe` export.
@@ -726,10 +832,12 @@ impl WasmGadgetInstance {
     }
 
     /// Call the guest's `ui.close` for session `id`.
-    pub(crate) fn ui_close(&self, id: SessionId) -> anyhow::Result<()> {
+    /// A close the lane runs for a view the user closed is a view call;
+    /// one a turn-off owes runs under `CallClass::Teardown`.
+    pub(crate) fn ui_close(&self, id: SessionId, class: CallClass) -> anyhow::Result<()> {
         let guest = self.ui()?;
         let op = self.console.op("gadget.ui.close");
-        let mut call = self.begin_call(&op, GuestExport::UiClose);
+        let mut call = self.begin_call_as(&op, GuestExport::UiClose, class);
         let result = guest
             .call_close(&mut *call, id.0)
             .map_err(|trap| call.trapped(&op, "call the gadget's ui.close()", trap));

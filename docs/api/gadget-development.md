@@ -800,9 +800,9 @@ the gadget as an `action` event that runs alone in its own `update` call
 (ADR 0119). If the entry is not in the current search or the slot is
 empty, the host logs it and keeps the launcher open without calling the
 gadget. The launcher waits at most 3 seconds for the call to start and
-then the call's [time limit](#limits) plus 2 seconds; a call that does
-not answer in that time fails the action with "the gadget did not answer
-in time".
+then 12 seconds, the call's [slow time](#limits) plus 2 seconds; a call
+that does not answer in that time fails the action with "the gadget did
+not answer in time" and goes on running.
 
 ---
 
@@ -1809,14 +1809,21 @@ begin a fresh one.
 The host bounds what a gadget may use (ADR 0118, ADR 0119). A call that
 runs past a bound stops, and the gadget is turned off like one that
 [crashed](#crashes). The cause says which bound it hit: "ran longer than
-its time limit of 2 s", "ran longer than 32 s in all, time in calls to
+its time limit of 60 s", "ran longer than 90 s in all, time in calls to
 the host included" or "grew past its memory limit of 256 MiB".
 
-- **Time.** `search` and `disable` get 2 seconds; `enable`, `describe`,
-  `update` and `stats` get 10 seconds, and so does instantiating the
-  component. Actions, settings actions, shortcuts, setting changes,
-  scheduled tasks and finished requests run in `update`, so each of them
-  gets 10 seconds.
+- **Time.** `search` and the calls of a view get 60 seconds; `enable`,
+  `describe`, `update` and `stats` get 120 seconds, and so does
+  instantiating the component. Actions, settings actions, shortcuts,
+  setting changes, scheduled tasks and finished requests run in
+  `update`, so each of them gets 120 seconds. `stop`, and a view's
+  `close` when the gadget is turned off, get 2 seconds.
+- **Slow calls.** A search or a view call that has run for 2 seconds,
+  and any other call that has run for 10 seconds, is reported in the
+  gadget's console: one warning naming the call and its limit, and one
+  record when it ends. The call goes on; only its limit stops it. The
+  time counts from when the call starts to run, a SQL statement or a
+  wait included.
 - **Time in the host.** The limit counts the guest's own compute. A WASI
   wait (such as `std::thread::sleep`) is not charged to it, but a call
   that has waited its limit plus 30 seconds in all is stopped. Every

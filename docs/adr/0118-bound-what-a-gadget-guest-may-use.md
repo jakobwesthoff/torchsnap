@@ -35,11 +35,25 @@ All values are first values.
 **Time.** The time bound is the epoch deadline only, not fuel. One thread
 increments the engine's epoch every 50 ms while a guest call runs and sleeps
 while none does. Before instantiating and before every export call, on
-whichever thread makes it, the host sets the deadline. A call gets 2 seconds
-for `search` and `disable`, and 10 seconds for `enable`,
-`describe`, `update` and `stats`.
-Instantiating a component also gets 10 seconds. A call that has had its limit
-stops, and the gadget is turned off like one that crashed.
+whichever thread makes it, the host sets the deadline. A call gets 60 seconds
+for `search` and the calls of the `ui` export, and 120 seconds for `enable`,
+`describe`, `update` and `stats`. Instantiating a component also gets 120
+seconds. A call that has had its limit stops, and the gadget is turned off
+like one that crashed: the limit is a backstop for a call that has very likely
+hung. `disable`, and a view's `close` that a turn-off owes, get 2 seconds and
+are not a crash: their result is not used, and a turn-off or a quit waits for
+them.
+
+**Slow calls.** A call of `search` or of the `ui` export that has run for
+2 seconds, and any other call except a teardown one that has run for 10
+seconds, is reported slow: one warn record in the gadget's console names the
+call, the time it ran and its limit, and one record when it ends says after
+how long it ended or was stopped. The call goes on. The time is wall time from
+the moment the call holds the gadget's store, so a call held up in a SQL
+statement or a WASI wait counts as slow, and the epoch ticker looks for slow
+calls on each tick. The console's own record for an operation still open after
+5 seconds stays: it counts from when the operation opened, so it is the only
+record of a call that waits behind another.
 
 **Time in the host.** The limit counts the guest's own compute. The WASI
 `poll` and `pollable.block` calls, and the `opener` calls `open-url`,
@@ -79,8 +93,8 @@ value plus the length of its text or blob, and refuses a row before copying
 it. A statement has at most 256 columns. `SQLITE_LIMIT_LENGTH` is 16 MiB for
 a gadget's statements, so a gadget can neither write nor read a single value
 over 16 MiB: a value the host stored above that cannot be read back by the
-gadget. A gadget's migrations run under the same limits with the time of the
-longest call, 10 seconds, as their deadline, so a database with a table of
+gadget. A gadget's migrations run under the same limits with 10 seconds as
+their deadline, so a database with a table of
 more than 256 columns no longer opens for the gadget. The database opens, and
 the migrations run, when the gadget starts: on the thread that runs its
 start, before the guest's `enable`, and not while the app loads its gadgets.
@@ -275,8 +289,8 @@ ticker on a resident app is not measured.
 A disable or quit that meets a stuck call cuts it, as [119. Run a gadget's
 calls on a lane and cut a call when the user turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
 says. A call blocked where no abort reaches it waits at most until its
-ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit. A write to a full stdout or stderr pipe is not
+ceiling: 90 seconds for a call with the 60 second limit and 150 seconds for
+one with the 120 second limit. A write to a full stdout or stderr pipe is not
 shortened to the ceiling.
 
 A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its

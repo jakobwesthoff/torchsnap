@@ -1149,7 +1149,7 @@ impl WasmGadgetBridge {
             anyhow::bail!("{call}() called on disabled gadget");
         };
         let queued = Queued { event, stamp };
-        lane.run_awaited(queued, instance.call_limit())
+        lane.run_awaited(queued, instance.answer_wait())
             .map_err(|error| self.lane_failure(call, error))
     }
 
@@ -1554,7 +1554,10 @@ impl Gadget for WasmGadgetBridge {
             {
                 // A close that fails left a record; one that trapped
                 // poisoned the store, and the next call says so.
-                if instance.ui_close(session).is_err() {
+                if instance
+                    .ui_close(session, crate::wasm::runtime::limits::CallClass::Teardown)
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -1596,7 +1599,7 @@ impl Gadget for WasmGadgetBridge {
             anyhow::bail!("stats() called on disabled gadget");
         };
         let rows = lane
-            .run_stats(item, instance.call_limit())
+            .run_stats(item, instance.answer_wait())
             .map_err(|error| self.lane_failure("stats", error))?;
         Ok(rows
             .into_iter()
@@ -3564,6 +3567,63 @@ mod tests {
         received
     }
 
+    /// The views fixture on a runtime under `limits`, enabled.
+    fn views_bridge_under(
+        tmp: &std::path::Path,
+        limits: crate::wasm::runtime::limits::GuestLimits,
+    ) -> Arc<WasmGadgetBridge> {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("views-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            WasmRuntime::with_limits(limits).expect("runtime"),
+            LogContext::test_context(),
+            source,
+            tmp,
+            test_caps(),
+        )
+        .expect("bridge");
+        Gadget::enable(&bridge).expect("enables");
+        Arc::new(bridge)
+    }
+
+    /// The closes a turn-off owes the open views run as teardown calls: a
+    /// view whose `close` loops holds the turn-off for the short teardown
+    /// limit, not for a view call's limit.
+    #[test]
+    fn a_view_close_that_loops_at_a_turn_off_is_cut_at_the_teardown_limit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = views_bridge_under(
+            tmp.path(),
+            crate::wasm::runtime::limits::GuestLimits {
+                quick: std::time::Duration::from_secs(5),
+                teardown: std::time::Duration::from_millis(200),
+                tick: std::time::Duration::from_millis(5),
+                ..Default::default()
+            },
+        );
+        let (id, _received) = open_list(&bridge);
+        let lane = bridge.lane().expect("lane");
+        Gadget::view_sessions(&*bridge).expect("sessions").send(
+            id,
+            crate::views::UiEvent::Action("\"StickOnClose\"".into()),
+            None,
+        );
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        let disabling = std::time::Instant::now();
+        let turning_off = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || turning_off.disable());
+
+        assert!(
+            disabling.elapsed() < std::time::Duration::from_secs(3),
+            "the close ran to the view limit: {:?}",
+            disabling.elapsed()
+        );
+    }
+
     #[test]
     fn a_gadget_looping_in_a_view_update_does_not_block_disable() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -5385,6 +5445,40 @@ migrations = ["migrations/001_init.sql"]
             started.elapsed()
         );
         assert!(!bridge.instance_is_some());
+    }
+
+    /// The caller of an action waits the slow time of a background call
+    /// and its margin, not the call's limit, which only stops the call.
+    #[test]
+    fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let limits = crate::wasm::runtime::limits::GuestLimits {
+            long: std::time::Duration::from_secs(30),
+            long_slow: std::time::Duration::from_millis(100),
+            tick: std::time::Duration::from_millis(5),
+            ..Default::default()
+        };
+        let (bridge, _collector, _causes) = cutting_bridge_under(
+            tmp.path(),
+            WasmRuntime::with_limits(limits).expect("runtime"),
+        );
+        let started = std::time::Instant::now();
+        let (answered, answer) = std::sync::mpsc::channel();
+        let acting = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                answered.send(ErasedSearch::execute(&*acting, "loop").is_err()),
+                "the test may have given up",
+            );
+        });
+
+        let failed = answer
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the caller gives up long before the call's limit");
+
+        assert!(failed, "a call that did not answer is an error");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        bridge.disable();
     }
 
     // ---- a direct call that runs long ----------------------

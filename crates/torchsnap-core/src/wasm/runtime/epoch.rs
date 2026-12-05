@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use wasmtime::Store;
 
 use super::limits::{CallClass, GuestLimits};
+use super::slow::{SlowCallReport, SlowWatch, Watching};
 use super::state::GadgetState;
 
 // =========================================================
@@ -298,15 +299,22 @@ impl Drop for HostWait {
     }
 }
 
-/// Starts the ticker's work for a guest call and sets its deadline.
+/// Starts the ticker's work for a guest call, sets its deadline and
+/// watches it for its slow time.
 pub(crate) struct CallTiming {
     ticker: EpochTicker,
     limits: GuestLimits,
+    /// The running calls, which the ticker looks at on each tick.
+    watch: Arc<SlowWatch>,
 }
 
 impl CallTiming {
-    pub(crate) fn new(ticker: EpochTicker, limits: GuestLimits) -> Self {
-        Self { ticker, limits }
+    pub(crate) fn new(ticker: EpochTicker, limits: GuestLimits, watch: Arc<SlowWatch>) -> Self {
+        Self {
+            ticker,
+            limits,
+            watch,
+        }
     }
 
     pub(crate) fn limits(&self) -> &GuestLimits {
@@ -317,9 +325,25 @@ impl CallTiming {
     /// the returned value drops, and the call traps when it has run for
     /// the class's limit. The deadline counts from now, so it is set
     /// before every call and before instantiating: a store that is idle
-    /// has no standing deadline.
-    pub(crate) fn begin(&self, store: &mut Store<GadgetState>, class: CallClass) -> RunningCall {
-        let running = self.ticker.call_started();
+    /// has no standing deadline. A call of a class that has a slow time is
+    /// reported to `report` under the name `call` once it runs past it.
+    pub(crate) fn begin(
+        &self,
+        store: &mut Store<GadgetState>,
+        class: CallClass,
+        call: &'static str,
+        report: Arc<dyn SlowCallReport>,
+    ) -> RunningCall {
+        let mut running = self.ticker.call_started();
+        if let Some(slow_after) = self.limits.slow_after(class) {
+            running.watching = Some(self.watch.watch(
+                Instant::now(),
+                slow_after,
+                self.limits.limit(class),
+                call,
+                report,
+            ));
+        }
         store.data_mut().budget.start(
             Instant::now(),
             self.limits.limit(class),
@@ -368,9 +392,20 @@ pub(crate) struct EpochTicker {
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// Keeps the ticker running for as long as it lives.
+/// Keeps the ticker running for as long as it lives, and the call watched
+/// for its slow time.
 pub(crate) struct RunningCall {
     clock: Arc<EpochClock>,
+    watching: Option<Watching>,
+}
+
+impl RunningCall {
+    /// The host stopped the call; a slow report names it a stop.
+    pub(crate) fn stopped(&mut self) {
+        if let Some(watching) = &mut self.watching {
+            watching.stopped();
+        }
+    }
 }
 
 impl EpochTicker {
@@ -404,6 +439,7 @@ impl EpochTicker {
         self.clock.changed.notify_all();
         RunningCall {
             clock: Arc::clone(&self.clock),
+            watching: None,
         }
     }
 

@@ -460,6 +460,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget call that runs long no longer turns the gadget off at 2
+  seconds (a search or a view call) or 10 seconds (the others): the
+  gadget's console gets a warning then, the call goes on, and the gadget
+  is turned off only at 60 or 120 seconds. Turning a gadget off still
+  gives its `stop` and the views it closes 2 seconds each. An action's
+  caller still gives up after about 12 seconds.
 - The launcher skips a gadget's search while one of its calls has run for
   more than 500 ms, a search of its own included, and while the gadget
   starts, instead of waiting behind it, and searches it again for the

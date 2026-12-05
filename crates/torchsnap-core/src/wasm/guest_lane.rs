@@ -521,7 +521,10 @@ impl LaneTarget for GuestTarget {
     fn close_session(&self, id: SessionId) {
         self.views.images.forget(id);
         self.views.markdown.forget(id);
-        if let Err(error) = self.instance.ui_close(id) {
+        if let Err(error) = self.instance.ui_close(
+            id,
+            crate::wasm::runtime::limits::GuestExport::UiClose.class(),
+        ) {
             // A close has no caller to tell; a trap crashed the gadget.
             let _ = self.failure(error);
         }

@@ -8,6 +8,11 @@
 // What one gadget instance may use: memory, data copied out of
 // the guest in one lift, and time per call. The values are first
 // values, not measurements against real gadgets.
+//
+// A call has two times. Past its slow time the host reports it in
+// the gadget's console and on its card and goes on waiting; past its
+// limit the call is stopped and the gadget is turned off. The limit
+// is a backstop for a call that has very likely hung.
 // =========================================================
 
 use std::time::Duration;
@@ -28,6 +33,12 @@ pub struct GuestLimits {
     pub quick: Duration,
     /// How long a [`CallClass::Long`] call may run.
     pub long: Duration,
+    /// How long a [`CallClass::Teardown`] call may run.
+    pub teardown: Duration,
+    /// When a [`CallClass::Quick`] call that still runs is reported slow.
+    pub quick_slow: Duration,
+    /// When a [`CallClass::Long`] call that still runs is reported slow.
+    pub long_slow: Duration,
     /// How often the epoch moves while a guest call runs. A call is
     /// stopped at its limit plus up to one tick.
     pub tick: Duration,
@@ -43,8 +54,11 @@ impl Default for GuestLimits {
         Self {
             memory_bytes: 256 * 1024 * 1024,
             hostcall_fuel: 48 * 1024 * 1024,
-            quick: Duration::from_secs(2),
-            long: Duration::from_secs(10),
+            quick: Duration::from_secs(60),
+            long: Duration::from_secs(120),
+            teardown: Duration::from_secs(2),
+            quick_slow: Duration::from_secs(2),
+            long_slow: Duration::from_secs(10),
             tick: Duration::from_millis(50),
             host_allowance: Duration::from_secs(30),
         }
@@ -57,6 +71,17 @@ impl GuestLimits {
         match class {
             CallClass::Quick => self.quick,
             CallClass::Long => self.long,
+            CallClass::Teardown => self.teardown,
+        }
+    }
+
+    /// When a call of `class` that still runs is reported slow. A teardown
+    /// call is not: the gadget is going away, and its limit is short.
+    pub fn slow_after(&self, class: CallClass) -> Option<Duration> {
+        match class {
+            CallClass::Quick => Some(self.quick_slow),
+            CallClass::Long => Some(self.long_slow),
+            CallClass::Teardown => None,
         }
     }
 
@@ -166,6 +191,9 @@ pub enum CallClass {
     Quick,
     /// Calls that start a gadget or do background work.
     Long,
+    /// Calls the host makes while it turns the gadget off: its result is
+    /// not used, and a turn-off or a quit waits for it.
+    Teardown,
 }
 
 /// A guest export the host calls, which decides how long the call may run.
@@ -222,7 +250,6 @@ impl GuestExport {
             // Every call of the `ui` export serves a person in the
             // launcher.
             GuestExport::Search
-            | GuestExport::Disable
             | GuestExport::UiDescribe
             | GuestExport::UiOpen
             | GuestExport::UiUpdate
@@ -231,6 +258,22 @@ impl GuestExport {
             | GuestExport::GadgetEventsDescribe
             | GuestExport::GadgetEventsUpdate
             | GuestExport::GadgetEventsStats => CallClass::Long,
+            GuestExport::Disable => CallClass::Teardown,
+        }
+    }
+
+    /// The call as a person reads it in the console and on the gadget's
+    /// card.
+    pub fn label(self) -> &'static str {
+        match self {
+            GuestExport::Enable => "start",
+            GuestExport::Disable => "stop",
+            GuestExport::Search => "search",
+            GuestExport::GadgetEventsDescribe => "description",
+            GuestExport::GadgetEventsUpdate => "update",
+            GuestExport::GadgetEventsStats => "stats",
+            GuestExport::UiDescribe => "view list",
+            GuestExport::UiOpen | GuestExport::UiUpdate | GuestExport::UiClose => "view",
         }
     }
 }
@@ -254,20 +297,37 @@ mod tests {
     }
 
     #[test]
-    fn the_default_time_limits_are_2_and_10_seconds_at_a_50_ms_tick() {
+    fn a_call_is_reported_slow_at_2_or_10_s_and_stopped_at_60_or_120_s() {
         let limits = GuestLimits::default();
-        assert_eq!(limits.limit(CallClass::Quick), Duration::from_secs(2));
-        assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(10));
+        assert_eq!(
+            limits.slow_after(CallClass::Quick),
+            Some(Duration::from_secs(2))
+        );
+        assert_eq!(
+            limits.slow_after(CallClass::Long),
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(limits.limit(CallClass::Quick), Duration::from_secs(60));
+        assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(120));
         assert_eq!(limits.tick, Duration::from_millis(50));
         assert_eq!(limits.host_allowance, Duration::from_secs(30));
     }
 
     #[test]
+    fn a_teardown_call_is_stopped_at_2_s_and_never_reported_slow() {
+        let limits = GuestLimits::default();
+        assert_eq!(limits.limit(CallClass::Teardown), Duration::from_secs(2));
+        assert_eq!(limits.slow_after(CallClass::Teardown), None);
+    }
+
+    #[test]
     fn a_deadline_never_gives_a_call_less_than_its_limit() {
         let limits = GuestLimits::default();
-        // 2 s is 40 ticks of 50 ms; one more covers the epoch moving at once.
-        assert_eq!(limits.deadline_ticks(CallClass::Quick), 41);
-        assert_eq!(limits.deadline_ticks(CallClass::Long), 201);
+        // 60 s is 1 200 ticks of 50 ms; one more covers the epoch moving at
+        // once.
+        assert_eq!(limits.deadline_ticks(CallClass::Quick), 1_201);
+        assert_eq!(limits.deadline_ticks(CallClass::Long), 2_401);
+        assert_eq!(limits.deadline_ticks(CallClass::Teardown), 41);
 
         let uneven = GuestLimits {
             quick: Duration::from_millis(101),
@@ -279,10 +339,10 @@ mod tests {
 
     #[test]
     fn every_export_has_the_class_of_the_decision() {
-        use CallClass::{Long, Quick};
+        use CallClass::{Long, Quick, Teardown};
         let expected = [
             (GuestExport::Enable, Long),
-            (GuestExport::Disable, Quick),
+            (GuestExport::Disable, Teardown),
             (GuestExport::Search, Quick),
             (GuestExport::GadgetEventsDescribe, Long),
             (GuestExport::GadgetEventsUpdate, Long),

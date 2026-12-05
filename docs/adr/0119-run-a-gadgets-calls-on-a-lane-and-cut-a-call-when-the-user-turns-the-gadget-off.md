@@ -21,7 +21,7 @@ Task messages, timer ticks, setting changes and scheduled tasks reach the
 gadget without a user event beside them, from several threads, and a user
 action can wait on any of them. A gadget that is turned off while one of its
 calls runs would otherwise wait for the call's whole limit, which ADR 118
-puts at 32 or 40 seconds when the call is blocked in a WASI wait.
+puts at 90 or 150 seconds when the call is blocked in a WASI wait.
 
 ## Decision
 
@@ -38,15 +38,18 @@ not go through the lane.
 
 A caller that waits for a lane call waits at most 3 seconds for the call to
 start; a call that has not started by then is removed and never runs. Once it
-has started, the caller waits for the call's limit plus 2 seconds. A call
+has started, the caller waits 10 seconds plus 2, the slow time of a
+`gadget-events` call and a margin, not the call's limit of 120 seconds. A call
 whose caller gave up keeps running, and its effects are dropped.
 
 A gadget that asks to be called again (`wake-gadget`) is called no earlier
 than 50 ms after its last call returned. After 200 such calls in a row the
 host writes one warn record.
 
-**Class of the calls.** `describe`, `update` and `stats` get the 10 second
-limit of ADR 118. A looping action handler is therefore cut at 10 seconds.
+**Class of the calls.** `describe`, `update` and `stats` get the 120 second
+limit and the 10 second slow time of ADR 118. A looping action handler is
+therefore reported slow at 10 seconds and cut at 120 seconds; its caller gave
+up after 12.
 
 **Stamps.** Every event a user caused in the launcher or by a shortcut (an
 action, a shortcut press) carries the number of that interaction. A settings
@@ -116,7 +119,8 @@ for its abort window and the bounded release of its capabilities, about 2
 seconds, one gadget after another. The rest of each gadget's shutdown also
 runs one gadget after another, after the deadline too. A gadget that was
 idle at the deadline is not cut, so its own `disable()`, when its turn
-comes after the deadline, may run its 2 second limit. Then the host rolls back an SQL
+comes after the deadline, may run its 2 second teardown limit, and so may
+each view `close` it is owed before it. Then the host rolls back an SQL
 transaction the gadget left open, which may take 2.25 seconds, and waits
 at most 500 ms for its database to close, which took tens of milliseconds
 when measured.
@@ -167,9 +171,9 @@ only call that fetches. The `lookup-mode` argument is gone. The blocking
 
 ## Consequences
 
-A looping `update` of a gadget runs until the 10 second limit while a
+A looping `update` of a gadget runs until the 120 second limit while a
 shortcut or action waits behind it, and the awaiting caller gives up after 3
-seconds when it has not started.
+seconds when it has not started. Searches skip the gadget meanwhile.
 
 A user disable of a stuck gadget keeps the thread that delivers settings
 changes busy for up to about 5 seconds.

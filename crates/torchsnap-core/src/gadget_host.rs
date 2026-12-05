@@ -1030,14 +1030,16 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// How long a gadget's database migrations may run: what a guest call that
-/// starts the gadget gets.
+/// How long a gadget's database migrations may run.
+const MIGRATION_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long a gadget's database migrations may run, or a test's own limit.
 fn migration_time_limit() -> std::time::Duration {
     #[cfg(test)]
     if let Some(limit) = MIGRATION_LIMIT.with(std::cell::Cell::get) {
         return limit;
     }
-    crate::wasm::runtime::limits::GuestLimits::default().long
+    MIGRATION_TIME_LIMIT
 }
 
 impl GadgetHost {

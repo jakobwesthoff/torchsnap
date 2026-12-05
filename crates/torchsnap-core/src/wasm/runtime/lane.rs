@@ -182,7 +182,7 @@ pub(crate) enum LaneError {
 pub(crate) struct LaneConfig {
     /// How long an awaiting caller waits for its job to start.
     pub(crate) start_wait: Duration,
-    /// Added to a call's limit before a caller gives up on its answer.
+    /// Added to the answer wait before a caller gives up on its answer.
     pub(crate) answer_margin: Duration,
     /// The delay before a self-wake call.
     pub(crate) wake_floor: Duration,
@@ -364,12 +364,13 @@ impl<T: LaneTarget> GadgetLane<T> {
         });
     }
 
-    /// Queues a direct event and waits for the answer of its own call.
-    /// `limit` is the longest the guest call may take.
+    /// Queues a direct event and waits for the answer of its own call:
+    /// `answer_wait` and the margin once the call started. A call that runs
+    /// longer goes on without its caller.
     pub(crate) fn run_awaited(
         &self,
         queued: Queued,
-        limit: Duration,
+        answer_wait: Duration,
     ) -> Result<T::Update, LaneError> {
         let (awaiter, waiting) = awaiter();
         if !self.shared.push(|state| {
@@ -377,11 +378,15 @@ impl<T: LaneTarget> GadgetLane<T> {
         }) {
             return Err(LaneError::Closed);
         }
-        waiting.wait(&self.shared.config, limit)
+        waiting.wait(&self.shared.config, answer_wait)
     }
 
-    /// Queues a stats call and waits for it.
-    pub(crate) fn run_stats(&self, item: &str, limit: Duration) -> Result<T::Stats, LaneError> {
+    /// Queues a stats call and waits for it as [`Self::run_awaited`] does.
+    pub(crate) fn run_stats(
+        &self,
+        item: &str,
+        answer_wait: Duration,
+    ) -> Result<T::Stats, LaneError> {
         let (awaiter, waiting) = awaiter();
         if !self.shared.push(|state| {
             state
@@ -390,7 +395,7 @@ impl<T: LaneTarget> GadgetLane<T> {
         }) {
             return Err(LaneError::Closed);
         }
-        waiting.wait(&self.shared.config, limit)
+        waiting.wait(&self.shared.config, answer_wait)
     }
 
     /// A `notify` of the gadget for its session `session`, or for every
@@ -737,7 +742,7 @@ struct Waiting<R> {
 }
 
 impl<R> Waiting<R> {
-    fn wait(self, config: &LaneConfig, limit: Duration) -> Result<R, LaneError> {
+    fn wait(self, config: &LaneConfig, answer_wait: Duration) -> Result<R, LaneError> {
         // A disconnected channel means the job was answered without
         // starting (`close`), and the answer is waiting.
         if self.started.recv_timeout(config.start_wait) == Err(RecvTimeoutError::Timeout)
@@ -749,7 +754,7 @@ impl<R> Waiting<R> {
             return Err(LaneError::NotStarted);
         }
         // Started, or turned away by `close`, which answers at once.
-        match self.reply.recv_timeout(limit + config.answer_margin) {
+        match self.reply.recv_timeout(answer_wait + config.answer_margin) {
             Ok(result) => result,
             // The job dropped its half of the channel without answering:
             // host code panicked after the guest call, in settling.

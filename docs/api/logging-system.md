@@ -292,6 +292,8 @@ target is the dotted name in the first column.
 | `gadget.lane` | Warn | A background call of a WASM gadget (a setting change, a timer, a finished request) failed, and no caller reads the error. Also the lane's own warnings, such as a gadget that asked to be called again 200 times in a row |
 | `gadget.effect` | Warn | An effect a gadget asked for was dropped because its entry point does not honour it, with `effect` (one record per kind, with a `count` for several), or the `props` of a view request were ignored |
 | `gadget.effect` | Debug | A `dismiss` or `show-message` of a background call was dropped because the interaction it answers is over |
+| `gadget.slow` | Warn | A guest call ran past its slow time (2 s for a search or a view call, 10 s for the others) and goes on, with `call`; it counts from when the call holds the gadget's store, unlike the "still running" warning, which counts from when the operation opened and so also covers a call that waits behind another |
+| `gadget.slow` | Info | A call reported slow ended, or was stopped, after the time it names |
 | `gadget.crash` | Error | A gadget crashed and was turned off, with `cause` and `trap` |
 | `gadget.crash` | Warn | The switch of a crashed gadget could not be saved |
 | `gadget.setting` | Error | A setting value could not be encoded for a WASM gadget, or a native gadget panicked while handling a settings change |
@@ -436,7 +438,8 @@ joined by ` | `, at most 40 frames and 8 KiB.
 | Details per record | 4, each name 32 bytes, each text 64 KiB |
 | Stacks captured | errors 20 per second, warnings 5 per second |
 | Stack text in the log file | errors 960 KiB and warnings 320 KiB per 60 s, a line takes 40 frames and 8 KiB |
-| "Still running" warning | 5 s |
+| "Still running" warning | 5 s from when the operation opened |
+| Slow gadget call warning | 2 s for a search or a view call, 10 s for the others, from when the call holds the store |
 | Log file | 5 MiB per file, ten files, eight of them gzip-compressed |
 | Gadget lines in the log file | 600 lines and 320 KiB per 60 s, class and kind (warnings and errors, or below) |
 

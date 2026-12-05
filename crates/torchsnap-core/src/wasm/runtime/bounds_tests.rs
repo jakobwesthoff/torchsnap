@@ -570,3 +570,151 @@ fn an_abort_ends_a_wasi_sleep_long_before_the_ceiling() {
         "the abort took {elapsed:?} to end the wait"
     );
 }
+
+// =========================================================
+// Slow calls
+// =========================================================
+
+/// [`instance_under`], with the records its console gets.
+fn instance_recorded_under(
+    limits: GuestLimits,
+) -> (
+    Arc<WasmRuntime>,
+    WasmGadgetInstance,
+    crate::console::Collector,
+) {
+    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let component = runtime
+        .compile(BOUNDS_GADGET_WASM)
+        .expect("compile the bounds fixture");
+    let caps = GadgetState::default_for_test().caps().clone();
+    let (context, collector) = LogContext::test_context_collecting();
+    let instance = runtime
+        .instantiate("bounds-gadget", &component, &context, caps)
+        .expect("instantiate the bounds fixture");
+    (runtime, instance, collector)
+}
+
+/// The slow-call records, as level and message.
+fn slow_records(collector: &crate::console::Collector) -> Vec<(crate::console::Level, String)> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.slow")
+        .map(|record| (record.level, record.message.clone()))
+        .collect()
+}
+
+/// A search that may run 5 s and is reported slow after 50 ms.
+fn slow_search_limits() -> GuestLimits {
+    GuestLimits {
+        quick: Duration::from_secs(5),
+        quick_slow: Duration::from_millis(50),
+        tick: Duration::from_millis(5),
+        ..GuestLimits::default()
+    }
+}
+
+#[test]
+fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
+    let (_runtime, instance, collector) = instance_recorded_under(slow_search_limits());
+
+    search(&instance, "sleep-300ms").expect("the search ends by itself");
+
+    let records = slow_records(&collector);
+    assert_eq!(records.len(), 2, "{records:?}");
+    assert_eq!(records[0].0, crate::console::Level::Warn);
+    assert!(
+        records[0]
+            .1
+            .starts_with("Its search has run for more than 50 ms."),
+        "{records:?}"
+    );
+    assert!(records[0].1.contains("longer than 5 s"), "{records:?}");
+    assert_eq!(records[1].0, crate::console::Level::Info);
+    assert!(
+        records[1].1.starts_with("Its search ended after 0."),
+        "{records:?}"
+    );
+}
+
+#[test]
+fn a_search_within_its_slow_time_writes_no_slow_record() {
+    let (_runtime, instance, collector) = instance_recorded_under(slow_search_limits());
+
+    search(&instance, "grow-ok").expect("a quick call");
+
+    assert_eq!(slow_records(&collector), []);
+}
+
+#[test]
+fn a_loop_is_reported_slow_and_then_stopped_at_its_limit() {
+    let limits = GuestLimits {
+        quick: Duration::from_millis(400),
+        ..slow_search_limits()
+    };
+    let (_runtime, instance, collector) = instance_recorded_under(limits);
+    let instance = Arc::new(instance);
+    let started = Instant::now();
+
+    let looping = Arc::clone(&instance);
+    let error = answers_within_ten_seconds(move || search(&looping, "loop"))
+        .expect_err("a loop never answers");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    assert!(
+        started.elapsed() >= Duration::from_millis(400),
+        "stopped at its slow time: {:?}",
+        started.elapsed()
+    );
+    let messages: Vec<String> = slow_records(&collector)
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(messages[0].starts_with("Its search has run for more than 50 ms."));
+    assert!(
+        messages[1].starts_with("Its search was stopped after 0."),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_start_past_its_slow_time_is_reported() {
+    let limits = GuestLimits {
+        long: Duration::from_millis(400),
+        long_slow: Duration::from_millis(50),
+        tick: Duration::from_millis(5),
+        ..GuestLimits::default()
+    };
+    let runtime = WasmRuntime::with_limits(limits).expect("runtime");
+    let component = runtime
+        .compile(LOOP_AT_START_WASM)
+        .expect("compile the looping component");
+    let caps = GadgetState::default_for_test().caps().clone();
+    let (context, collector) = LogContext::test_context_collecting();
+
+    answers_within_ten_seconds(move || {
+        runtime
+            .instantiate("loop-at-start", &component, &context, caps)
+            .map(|_| ())
+    })
+    .expect_err("the start function never returns");
+
+    let messages: Vec<String> = slow_records(&collector)
+        .into_iter()
+        .map(|(_, message)| message)
+        .collect();
+    assert!(
+        messages
+            .first()
+            .is_some_and(|message| message.starts_with("Its start has run for more than 50 ms.")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .last()
+            .is_some_and(|message| message.starts_with("Its start was stopped after 0.")),
+        "{messages:?}"
+    );
+}

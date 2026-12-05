@@ -35,9 +35,10 @@ use crate::wasm::logging::channel::LogContext;
 use super::CompileFailed;
 use super::epoch::{CallTiming, EpochTicker, Verdict};
 use super::exports::GadgetExports;
-use super::instance::{CallBounds, WasmGadgetInstance, bound_hit};
+use super::instance::{CallBounds, SlowReport, WasmGadgetInstance, bound_hit};
 use super::into_anyhow;
 use super::limits::{CallClass, GuestLimits};
+use super::slow::SlowWatch;
 use super::state::GadgetState;
 
 /// The call reached its epoch deadline: stop it when it used its time,
@@ -101,16 +102,22 @@ impl WasmRuntime {
             .context("create wasmtime engine")?;
 
         // The ticker holds the engine weakly, so it never keeps the engine
-        // alive.
+        // alive. On each tick it also looks for calls that run past their
+        // slow time, which needs no tick of its own: it ticks while any call
+        // runs.
         let weak_engine = engine.weak();
+        let watch = Arc::new(SlowWatch::default());
+        let ticker_watch = Arc::clone(&watch);
         let ticker = EpochTicker::start(limits.tick, move || {
-            weak_engine
+            let alive = weak_engine
                 .upgrade()
                 .map(|engine| engine.increment_epoch())
-                .is_some()
+                .is_some();
+            ticker_watch.look(std::time::Instant::now());
+            alive
         })
         .context("start the epoch ticker")?;
-        let timing = Arc::new(CallTiming::new(ticker, limits.clone()));
+        let timing = Arc::new(CallTiming::new(ticker, limits.clone(), watch));
         Ok(Arc::new(Self {
             engine,
             limits,
@@ -237,8 +244,16 @@ impl WasmRuntime {
         // store fails at once instead of allocating fiber stacks.
         store.set_max_fibers(0);
 
-        // Instantiating runs guest code, which the deadline bounds too.
-        let running = self.timing.begin(&mut store, CallClass::Long);
+        // Instantiating runs guest code, which the deadline bounds too. No
+        // instance exists yet to put a note on the card, so a slow start is
+        // reported in the console only.
+        let console = log_ctx.console.for_gadget(gadget_id);
+        let mut running = self.timing.begin(
+            &mut store,
+            CallClass::Long,
+            "start",
+            Arc::new(SlowReport::new(console.clone())),
+        );
 
         // `Gadget::instantiate` would demand every export of the world, so
         // the exports are loaded one interface at a time below.
@@ -253,6 +268,9 @@ impl WasmRuntime {
         let instance = pre
             .instantiate(&mut store)
             .map_err(|error| {
+                if super::instance::was_stopped(&error) {
+                    running.stopped();
+                }
                 let bound = bound_hit(store.data(), &bounds, &error);
                 let error = into_anyhow(error);
                 match bound {
@@ -263,7 +281,6 @@ impl WasmRuntime {
             .context("instantiate WASM gadget")?;
         let exports = GadgetExports::load(component, &pre, &mut store, &instance)?;
 
-        let console = log_ctx.console.for_gadget(gadget_id);
         drop(running);
         Ok(WasmGadgetInstance::from_parts(
             store,
