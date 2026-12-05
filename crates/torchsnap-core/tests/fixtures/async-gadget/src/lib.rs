@@ -1,0 +1,189 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Async test gadget
+//
+// Starts requests from tasks on command. Every action is
+// `{"Do":"<mode>"}`; the modes are listed in the README. What
+// happened is kept in `log` and answered by the `log` stats item.
+// =========================================================
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::http_types::{HttpMethod, HttpRequest};
+use torchsnap_gadget_sdk::prelude::*;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum Msg {
+    Do(String),
+    Done(String),
+}
+
+struct AsyncGadget {
+    log: Vec<String>,
+    timers: u32,
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// Fetches `url` and says what came back.
+async fn get(url: &str) -> String {
+    let request = HttpRequest {
+        url: url.to_owned(),
+        method: HttpMethod::Get,
+        headers: Vec::new(),
+        body: None,
+        timeout_ms: None,
+        max_body_size: None,
+        insecure_tls: false,
+    };
+    match http::fetch_async(request).await {
+        Ok(response) => format!("http {}", response.status),
+        Err(error) => format!("http error {error}"),
+    }
+}
+
+impl AsyncGadget {
+    fn begin(&mut self, mode: &str) -> Cmd<Msg> {
+        let (verb, argument) = mode.split_once(':').unwrap_or((mode, ""));
+        match verb {
+            "sleep-dismiss" => Cmd::task("short", async {
+                let _ = time::sleep(Duration::from_millis(100)).await;
+                Msg::Done("slept".into())
+            }),
+            "sleep-long" => Cmd::task("long", async {
+                let _ = time::sleep(HOUR).await;
+                Msg::Done("long slept".into())
+            }),
+            "cancel-long" => Cmd::cancel("long"),
+            "sleeps" => {
+                let count: u32 = argument.parse().unwrap_or(0);
+                Cmd::batch((0..count).map(|index| {
+                    Cmd::task(format!("sleep{index}"), async move {
+                        match time::sleep(HOUR).await {
+                            Err(RequestError::Rejected(_)) => {
+                                Msg::Done(format!("sleep {index} rejected"))
+                            }
+                            _ => Msg::Done(format!("sleep {index} ended")),
+                        }
+                    })
+                }))
+            }
+            "http" => {
+                let url = argument.to_owned();
+                Cmd::task("http", async move { Msg::Done(get(&url).await) })
+            }
+            "http-twice" => {
+                let url = argument.to_owned();
+                Cmd::task("twice", async move {
+                    let first = get(&url).await;
+                    let second = get(&url).await;
+                    Msg::Done(format!("twice {first}, {second}"))
+                })
+            }
+            "sleep-then-http" => {
+                let url = argument.to_owned();
+                Cmd::task("sleep-then", async move {
+                    let _ = time::sleep(Duration::from_millis(100)).await;
+                    Msg::Done(format!("after sleep {}", get(&url).await))
+                })
+            }
+            "command" => {
+                let binary = argument.to_owned();
+                Cmd::task("command", async move {
+                    let result = command::run(binary.clone()).arg("hi").invoke_async().await;
+                    Msg::Done(match result {
+                        Ok(done) => format!("command {:?}", done.exit_code),
+                        Err(error) => format!("command error {error}"),
+                    })
+                })
+            }
+            "metadata" => {
+                let domain = argument.to_owned();
+                Cmd::task("metadata", async move {
+                    Msg::Done(match website_metadata::lookup_async(&domain).await {
+                        Ok(_) => "metadata answered".to_owned(),
+                        Err(error) => format!("metadata error {error}"),
+                    })
+                })
+            }
+            "refused-then-task" => Cmd::task("first", async {
+                let result = command::run("/bin/not-allowed").invoke_async().await;
+                Msg::Done(match result {
+                    Err(RequestError::Rejected(_)) => "first rejected".to_owned(),
+                    _ => "first ran".to_owned(),
+                })
+            }),
+            "problem" => Cmd::report_problem("it broke"),
+            "refresh" => Cmd::refresh_search(),
+            "timers" => {
+                self.timers = argument.parse().unwrap_or(0);
+                Cmd::none()
+            }
+            other => {
+                self.log.push(format!("unknown mode {other}"));
+                Cmd::none()
+            }
+        }
+    }
+}
+
+impl Gadget for AsyncGadget {
+    type Msg = Msg;
+
+    fn start(_context: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((
+            Self {
+                log: Vec::new(),
+                timers: 0,
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        match event {
+            GadgetEvent::Msg(Msg::Do(mode)) => self.begin(&mode),
+            GadgetEvent::Msg(Msg::Done(text)) => {
+                self.log.push(text.clone());
+                match text.as_str() {
+                    "slept" => Cmd::dismiss(),
+                    "first rejected" => Cmd::task("second", async {
+                        let _ = time::sleep(HOUR).await;
+                        Msg::Done("second slept".into())
+                    }),
+                    _ => Cmd::none(),
+                }
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn subscriptions(&self) -> Sub<Msg> {
+        Sub::batch((0..self.timers).map(|index| {
+            Sub::every(
+                format!("t{index}"),
+                HOUR,
+                Msg::Done(format!("tick t{index}")),
+            )
+        }))
+    }
+
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        if item != "log" {
+            return StatsReply::unknown_item(item);
+        }
+        Ok(self
+            .log
+            .iter()
+            .enumerate()
+            .fold(StatsReply::new(), |reply, (index, line)| {
+                reply.row(index.to_string(), line.clone())
+            }))
+    }
+}
+
+torchsnap_gadget_sdk::define_gadget!(AsyncGadget);

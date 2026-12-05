@@ -20,11 +20,12 @@ use crate::wasm::bindings;
 
 use super::super::GadgetState;
 
-const TARGET: &str = "gadget.cap.website-metadata";
+pub(super) const TARGET: &str = "gadget.cap.website-metadata";
 
 /// What the gadget and the record say when the manifest declares no
 /// website-metadata permission.
-const NOT_DECLARED: &str = "gadget manifest does not declare permissions.website-metadata = true";
+pub(super) const NOT_DECLARED: &str =
+    "gadget manifest does not declare permissions.website-metadata = true";
 
 impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
     fn lookup(

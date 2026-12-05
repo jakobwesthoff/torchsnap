@@ -1,0 +1,24 @@
+# async-gadget
+
+Test fixture built on the gadget SDK. An action is `{"Do":"<mode>"}`; a
+task's message comes back as `{"Done":"<text>"}`. What happened is kept in
+a log that the `log` stats item answers, one row per line.
+
+Modes:
+
+- `sleep-dismiss`: sleeps 100 ms in a task, then answers `dismiss`.
+- `sleep-long`: a task under the key `long` sleeps an hour.
+- `cancel-long`: cancels the task under the key `long`.
+- `sleeps:<n>`: `n` tasks each start an hour-long sleep; a refused start is
+  logged as `sleep <i> rejected`.
+- `http:<url>`: fetches the URL, logs the status or the error.
+- `http-twice:<url>`: fetches the URL twice in a row inside one task.
+- `sleep-then-http:<url>`: sleeps 100 ms, then fetches the URL.
+- `command:<binary>`: runs the binary with the argument `hi`, logs the
+  exit code or the error.
+- `metadata:<domain>`: looks the domain up, logs the answer or the error.
+- `refused-then-task`: a task starts a command that no rule accepts; its
+  message starts a second task that sleeps an hour.
+- `problem`, `refresh`: answer `report_problem` and `refresh_search`.
+- `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
+  `t<n-1>` of one hour; each tick is logged.

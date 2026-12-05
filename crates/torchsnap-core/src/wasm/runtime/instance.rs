@@ -28,8 +28,11 @@ use crate::gadgets::GadgetMessage;
 use super::epoch::{CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
+use super::lane::{Event, Queued, call_stamp};
 use super::limits::GuestExport;
+use super::requests::{RequestAccess, RequestTable, Stamp};
 use super::state::GadgetState;
+use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 
 /// A loaded WASM gadget instance.
 ///
@@ -235,7 +238,14 @@ fn describe_duration(duration: Duration) -> String {
 
 impl Drop for GuestCall<'_> {
     fn drop(&mut self) {
-        self.store.data_mut().current_op = None;
+        let state = self.store.data_mut();
+        state.current_op = None;
+        state.request_access = RequestAccess::NONE;
+        state.call_stamp = None;
+        // The outcomes this call was told of and did not take go.
+        if let Some(requests) = &state.requests {
+            requests.end_call();
+        }
     }
 }
 
@@ -249,6 +259,16 @@ impl WasmGadgetInstance {
     /// The call's time limit starts here, once the mutex is held: the wait
     /// behind another call is not guest compute.
     fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
+        self.begin_call_stamped(op, export, None)
+    }
+
+    /// `begin_call` for a call whose requests inherit `stamp`.
+    fn begin_call_stamped(
+        &self,
+        op: &Operation,
+        export: GuestExport,
+        stamp: Option<Stamp>,
+    ) -> GuestCall<'_> {
         let asked = Instant::now();
         let mut store = self.store.lock().expect("store not poisoned");
         let waited = asked.elapsed();
@@ -257,6 +277,8 @@ impl WasmGadgetInstance {
         }
         store.data_mut().current_op = op.id();
         store.data_mut().limiter.reset_denied();
+        store.data_mut().request_access = RequestAccess::of(export);
+        store.data_mut().call_stamp = stamp;
         let running = self.timing.begin(&mut store, export.class());
         GuestCall {
             store,
@@ -267,7 +289,138 @@ impl WasmGadgetInstance {
             },
         }
     }
+}
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bridge uses it once the host routes through gadget-events"
+    )
+)]
+impl WasmGadgetInstance {
+    /// The table the gadget's `requests` imports use. Set by the bridge
+    /// once the instance is built.
+    pub(crate) fn set_requests(&self, table: Arc<RequestTable>) {
+        self.with_state_mut(|state| state.requests = Some(table));
+    }
+
+    /// Call the guest's `gadget-events.describe` export.
+    pub(crate) fn describe(&self) -> anyhow::Result<wit_events::GadgetInfo> {
+        let guest = self.gadget_events()?;
+        let op = self.console.op("gadget.describe");
+        let mut call = self.begin_call(&op, GuestExport::GadgetEventsDescribe);
+        let result = guest
+            .call_describe(&mut *call)
+            .map_err(|trap| call.trapped(&op, "call the gadget's describe()", trap));
+        drop(call);
+        match &result {
+            Ok(_) => op.finish_at(
+                Level::Debug,
+                format!("{} described itself", self.gadget_name()),
+            ),
+            Err(error) => op.fail(
+                format!("{} could not describe itself", self.gadget_name()),
+                error,
+            ),
+        }
+        result
+    }
+
+    /// Call the guest's `gadget-events.update` export with `events`, oldest
+    /// first, or with none. The outer `Result` is for traps; the inner one
+    /// is the gadget's own answer. Requests the call starts inherit the
+    /// newest stamp among the events.
+    pub(crate) fn update(
+        &self,
+        events: &[Queued],
+    ) -> anyhow::Result<Result<wit_events::GadgetUpdate, String>> {
+        let guest = self.gadget_events()?;
+        let op = self.console.op("gadget.update");
+        op.field("events", events.len());
+        let mut call =
+            self.begin_call_stamped(&op, GuestExport::GadgetEventsUpdate, call_stamp(events));
+        // The completions are handed over now that the store is held: a
+        // search that runs in between cannot end the call that was told.
+        if let Some(requests) = call.data().requests.clone() {
+            for queued in events {
+                if let Event::Completed(id) = queued.event {
+                    requests.deliver(id);
+                }
+            }
+        }
+        let wit: Vec<wit_events::GadgetEvent> = events
+            .iter()
+            .map(|queued| wit_event(&queued.event))
+            .collect();
+        let result = guest
+            .call_update(&mut *call, &wit)
+            .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
+        drop(call);
+        match &result {
+            Ok(Ok(_)) => op.finish_at(
+                Level::Debug,
+                format!("{} took {} events", self.gadget_name(), events.len()),
+            ),
+            Ok(Err(message)) => op.fail(
+                format!("{} answered an update with an error", self.gadget_name()),
+                message,
+            ),
+            Err(error) => op.fail(
+                format!("{} could not take its events", self.gadget_name()),
+                error,
+            ),
+        }
+        result
+    }
+
+    /// Call the guest's `gadget-events.stats` export for a settings page
+    /// item.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn stats(
+        &self,
+        item: &str,
+    ) -> anyhow::Result<Result<Vec<wit_events::StatRow>, String>> {
+        let guest = self.gadget_events()?;
+        let op = self.console.op("gadget.stats");
+        op.field("item", item);
+        let mut call = self.begin_call(&op, GuestExport::GadgetEventsStats);
+        let result = guest
+            .call_stats(&mut *call, item)
+            .map_err(|trap| call.trapped(&op, "call the gadget's stats()", trap));
+        drop(call);
+        match &result {
+            Ok(Ok(_)) => op.finish_at(
+                Level::Debug,
+                format!("{} answered stats for \"{item}\"", self.gadget_name()),
+            ),
+            Ok(Err(message)) => op.fail(
+                format!(
+                    "{} could not answer stats for \"{item}\"",
+                    self.gadget_name()
+                ),
+                message,
+            ),
+            Err(error) => op.fail(
+                format!(
+                    "{} could not answer stats for \"{item}\"",
+                    self.gadget_name()
+                ),
+                error,
+            ),
+        }
+        result
+    }
+
+    fn gadget_events(&self) -> anyhow::Result<&wit_events::Guest> {
+        self.exports
+            .gadget_events
+            .as_ref()
+            .ok_or_else(|| missing_export("gadget-events"))
+    }
+}
+
+impl WasmGadgetInstance {
     /// Call the guest's `enable` export.
     pub fn enable(&self) -> anyhow::Result<()> {
         let op = self.console.op("gadget.enable");
@@ -575,6 +728,30 @@ impl WasmGadgetInstance {
             ),
         }
         outcome
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the bridge uses it once the host routes through gadget-events"
+    )
+)]
+/// The WIT form of a queued event.
+fn wit_event(event: &Event) -> wit_events::GadgetEvent {
+    use crate::wasm::bindings::torchsnap::gadget::ui_types::SettingChange;
+    match event {
+        Event::Action(command) => wit_events::GadgetEvent::Action(command.clone()),
+        Event::SettingsAction(item) => wit_events::GadgetEvent::SettingsAction(item.clone()),
+        Event::Setting { key, value } => wit_events::GadgetEvent::SettingChanged(SettingChange {
+            key: key.clone(),
+            value: value.clone(),
+        }),
+        Event::Shortcut(id) => wit_events::GadgetEvent::Shortcut(id.clone()),
+        Event::Scheduled(id) => wit_events::GadgetEvent::Scheduled(id.clone()),
+        Event::Completed(id) => wit_events::GadgetEvent::Completed(*id),
+        Event::Tick(key) => wit_events::GadgetEvent::Tick(key.clone()),
     }
 }
 

@@ -1,0 +1,445 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The `requests` imports, end to end
+//
+// Drives the `async-gadget` fixture, which is built on the SDK, through a
+// real runtime and a real request table. An action starts a task, the
+// task starts a request, and the tests look at what the host did with it:
+// the grant checks, the caps, the cancel, the stamp a completion carries.
+// =========================================================
+
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use crate::caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
+use crate::network::Http;
+use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
+use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
+use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
+use crate::wasm::logging::channel::LogContext;
+
+use super::WasmRuntime;
+use super::clock::{Clock, FakeClock};
+use super::host::test_support::edit_caps;
+use super::instance::WasmGadgetInstance;
+use super::lane::{Event, Queued};
+use super::requests::{Completion, RequestTable, Stamp};
+use super::state::GadgetState;
+
+const ASYNC_GADGET_WASM: &[u8] =
+    include_bytes!("../../../tests/fixtures/async-gadget/async_gadget.wasm");
+
+const WAIT: Duration = Duration::from_secs(10);
+
+struct Rig {
+    _runtime: Arc<WasmRuntime>,
+    instance: WasmGadgetInstance,
+    completions: mpsc::Receiver<Completion>,
+    clock: Arc<FakeClock>,
+}
+
+/// The fixture enabled under capabilities `edit` changed from the test
+/// defaults (an http cap that permits no origin, no command, no lookup).
+fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
+    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let component = runtime
+        .compile(ASYNC_GADGET_WASM)
+        .expect("compile the async fixture");
+    let mut state = GadgetState::default_for_test();
+    edit_caps(&mut state, edit);
+    let instance = runtime
+        .instantiate(
+            "async-gadget",
+            &component,
+            &LogContext::test_context(),
+            state.caps().clone(),
+        )
+        .expect("instantiate the async fixture");
+
+    let clock = FakeClock::new();
+    let (sender, completions) = mpsc::channel();
+    let sender = Mutex::new(sender);
+    let table = Arc::new(RequestTable::new(
+        Arc::new(AtomicU64::new(0)),
+        clock.clone(),
+        move |completion| {
+            sender
+                .lock()
+                .expect("the sender lock is never poisoned")
+                .send(completion)
+                .expect("the test listens");
+        },
+    ));
+    instance.set_requests(table);
+    instance.enable().expect("the fixture enables");
+    Rig {
+        _runtime: runtime,
+        instance,
+        completions,
+        clock,
+    }
+}
+
+fn rig() -> Rig {
+    rig_with(|_| {})
+}
+
+fn queued(event: Event, stamp: Option<Stamp>) -> Queued {
+    Queued { event, stamp }
+}
+
+impl Rig {
+    fn update(&self, events: &[Queued]) -> GadgetUpdate {
+        self.instance
+            .update(events)
+            .expect("the call does not trap")
+            .expect("the gadget answers")
+    }
+
+    /// Runs the action `mode` with the stamp `stamp`.
+    fn act_stamped(&self, mode: &str, stamp: Option<Stamp>) -> GadgetUpdate {
+        let command = serde_json::json!({ "Do": mode }).to_string();
+        self.update(&[queued(Event::Action(command), stamp)])
+    }
+
+    fn act(&self, mode: &str) -> GadgetUpdate {
+        self.act_stamped(mode, None)
+    }
+
+    fn next_completion(&self) -> Completion {
+        self.completions
+            .recv_timeout(WAIT)
+            .expect("a completion should arrive")
+    }
+
+    /// Tells the gadget of a completion, with the stamp it carried.
+    fn deliver(&self, completion: Completion) -> GadgetUpdate {
+        self.update(&[queued(Event::Completed(completion.id), completion.stamp)])
+    }
+
+    /// The lines the fixture logged, oldest first.
+    fn log(&self) -> Vec<String> {
+        self.instance
+            .stats("log")
+            .expect("the call does not trap")
+            .expect("the gadget answers")
+            .into_iter()
+            .map(|row| row.value)
+            .collect()
+    }
+
+    fn stamp(&self, value: u64) -> Stamp {
+        Stamp {
+            value,
+            user_event_at: self.clock.now(),
+        }
+    }
+}
+
+fn rejected(log: &[String]) -> usize {
+    log.iter().filter(|line| line.contains("rejected")).count()
+}
+
+// =========================================================
+// gadget-events reaches the guest
+// =========================================================
+
+#[test]
+fn the_fixture_describes_itself_through_gadget_events() {
+    let rig = rig();
+
+    let info = rig.instance.describe().expect("describe answers");
+
+    assert!(info.prefixes.is_empty());
+}
+
+#[test]
+fn an_action_with_no_task_comes_back_with_no_effects() {
+    let rig = rig();
+
+    let update = rig.act("problem");
+
+    assert_eq!(update.effects.len(), 1);
+    assert!(matches!(&update.effects[0], Effect::ReportProblem(text) if text == "it broke"));
+}
+
+// =========================================================
+// Sleeps
+// =========================================================
+
+#[test]
+fn a_sleep_completes_and_its_message_runs_in_the_call_that_is_told_of_it() {
+    let rig = rig();
+
+    let started = rig.act("sleep-dismiss");
+    assert!(started.effects.is_empty(), "nothing yet");
+    let completion = rig.next_completion();
+    let update = rig.deliver(completion);
+
+    assert!(matches!(update.effects.as_slice(), [Effect::Dismiss]));
+    assert_eq!(rig.log(), vec!["slept".to_owned()]);
+}
+
+#[test]
+fn a_sleep_cap_of_sixteen_refuses_the_seventeenth_start() {
+    let rig = rig();
+
+    rig.act("sleeps:20");
+
+    assert_eq!(rejected(&rig.log()), 4);
+}
+
+#[test]
+fn cancelling_a_task_frees_its_request_slot() {
+    let rig = rig();
+    rig.act("sleep-long");
+    rig.act("sleeps:16");
+    assert_eq!(rejected(&rig.log()), 1, "the long sleep holds one slot");
+
+    let rig = self::rig();
+    rig.act("sleep-long");
+    rig.act("cancel-long");
+    rig.act("sleeps:16");
+
+    assert_eq!(
+        rejected(&rig.log()),
+        0,
+        "the cancelled sleep gave its slot back"
+    );
+}
+
+#[test]
+fn a_start_with_no_table_is_refused() {
+    let rig = rig();
+    rig.instance.with_state_mut(|state| state.requests = None);
+
+    rig.act("sleeps:2");
+
+    assert_eq!(rejected(&rig.log()), 2);
+}
+
+#[test]
+fn a_refused_start_does_not_stop_a_message_from_starting_another_task_in_the_same_call() {
+    let rig = rig();
+
+    rig.act("refused-then-task");
+    // The first task asked a command no rule accepts. Its message started
+    // a sleep in the same call, so only 15 more fit.
+    rig.act("sleeps:16");
+
+    let log = rig.log();
+    assert!(log.contains(&"first rejected".to_owned()), "{log:?}");
+    assert_eq!(rejected(&log) - 1, 1, "{log:?}");
+}
+
+// =========================================================
+// Grants
+// =========================================================
+
+#[test]
+fn an_http_start_for_an_origin_off_the_grant_is_rejected_and_makes_no_request() {
+    let server = httpmock::MockServer::start();
+    let page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET);
+        then.status(200);
+    });
+    let rig = rig_with(|caps| {
+        caps.http = Some(Arc::new(HttpCap::with_client(
+            vec!["https://granted.test".into()],
+            Arc::new(Http::new()),
+        )));
+    });
+
+    rig.act(&format!("http:{}", server.url("/page")));
+
+    let log = rig.log();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].starts_with("http error"), "{log:?}");
+    assert!(log[0].contains("127.0.0.1"), "{log:?}");
+    assert_eq!(page.calls(), 0, "the refused request reached the server");
+}
+
+#[test]
+fn a_command_start_without_rules_is_rejected() {
+    let rig = rig();
+
+    rig.act("command:/bin/echo");
+
+    let log = rig.log();
+    assert!(
+        log.iter()
+            .any(|line| line.contains("[[permissions.command]]")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_metadata_start_without_the_permission_is_rejected() {
+    let rig = rig();
+
+    rig.act("metadata:example.test");
+
+    let log = rig.log();
+    assert!(
+        log.iter()
+            .any(|line| line.contains("permissions.website-metadata")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_granted_http_request_completes_and_its_status_reaches_the_gadget() {
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET).path("/page");
+        then.status(204);
+    });
+    let rig = rig_with(|caps| {
+        caps.http = Some(Arc::new(HttpCap::with_client(
+            vec!["*".into()],
+            Arc::new(Http::new()),
+        )));
+    });
+
+    rig.act(&format!("http:{}", server.url("/page")));
+    rig.deliver(rig.next_completion());
+
+    assert_eq!(rig.log(), vec!["http 204".to_owned()]);
+}
+
+#[test]
+fn a_granted_command_runs_and_its_exit_code_reaches_the_gadget() {
+    let rig = rig_with(|caps| {
+        let rule = CompiledCommandRule {
+            binary: "/bin/echo".into(),
+            argv: vec![CompiledArgvConstraint::AnyString],
+            cwd: None,
+            env: vec![],
+        };
+        caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
+            vec![rule],
+            std::env::temp_dir(),
+        )));
+    });
+
+    rig.act("command:/bin/echo");
+    rig.deliver(rig.next_completion());
+
+    assert_eq!(rig.log(), vec!["command Some(0)".to_owned()]);
+}
+
+#[test]
+fn a_granted_metadata_lookup_completes() {
+    use crate::network::website_metadata::WebsiteMetadataService;
+    use crate::settings::notifier::SettingsNotifier;
+
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET).path("/example.test/");
+        then.status(200)
+            .header("content-type", "text/html")
+            .body("<html><head><title>Example</title></head></html>");
+    });
+    let tmp = tempfile::TempDir::new().expect("temp dir");
+    let notifier = SettingsNotifier::new();
+    let base = server.base_url();
+    let service = WebsiteMetadataService::new(tmp.path().to_path_buf(), &notifier, 30)
+        .expect("construct service")
+        .with_url_builder(move |domain, path| format!("{base}/{domain}{path}"));
+    let rig = rig_with(|caps| {
+        caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::new(service))));
+    });
+
+    rig.act("metadata:example.test");
+    rig.deliver(rig.next_completion());
+
+    assert_eq!(rig.log(), vec!["metadata answered".to_owned()]);
+}
+
+// =========================================================
+// Stamps
+// =========================================================
+
+fn rig_with_open_http() -> Rig {
+    rig_with(|caps| {
+        caps.http = Some(Arc::new(HttpCap::with_client(
+            vec!["*".into()],
+            Arc::new(Http::new()),
+        )));
+    })
+}
+
+#[test]
+fn a_request_started_in_a_stamped_action_completes_with_that_stamp() {
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET);
+        then.status(200);
+    });
+    let rig = rig_with_open_http();
+    let stamp = rig.stamp(5);
+
+    rig.act_stamped(&format!("http:{}", server.url("/")), Some(stamp));
+
+    assert_eq!(rig.next_completion().stamp, Some(stamp));
+}
+
+#[test]
+fn the_stamp_goes_on_through_a_second_request_started_by_the_completion() {
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET);
+        then.status(200);
+    });
+    let rig = rig_with_open_http();
+    let stamp = rig.stamp(5);
+    rig.act_stamped(&format!("http-twice:{}", server.url("/")), Some(stamp));
+
+    rig.deliver(rig.next_completion());
+
+    assert_eq!(
+        rig.next_completion().stamp,
+        Some(stamp),
+        "the second request inherited the stamp of the first one's completion"
+    );
+}
+
+#[test]
+fn a_sleep_in_the_chain_breaks_the_stamp() {
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET);
+        then.status(200);
+    });
+    let rig = rig_with_open_http();
+    let stamp = rig.stamp(5);
+    rig.act_stamped(&format!("sleep-then-http:{}", server.url("/")), Some(stamp));
+
+    let slept = rig.next_completion();
+    assert_eq!(slept.stamp, None, "a sleep's completion carries no stamp");
+    rig.deliver(slept);
+
+    assert_eq!(
+        rig.next_completion().stamp,
+        None,
+        "the request after the sleep inherited nothing"
+    );
+}
+
+#[test]
+fn a_request_started_with_no_stamped_event_completes_without_one() {
+    let server = httpmock::MockServer::start();
+    let _page = server.mock(|when, then| {
+        when.method(httpmock::Method::GET);
+        then.status(200);
+    });
+    let rig = rig_with_open_http();
+
+    rig.act(&format!("http:{}", server.url("/")));
+
+    assert_eq!(rig.next_completion().stamp, None);
+}

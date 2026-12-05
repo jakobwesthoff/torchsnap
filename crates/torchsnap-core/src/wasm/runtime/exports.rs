@@ -17,7 +17,7 @@ use wasmtime::Store;
 use wasmtime::component::{Component, Instance, InstancePre};
 
 use crate::wasm::bindings::exports::torchsnap::gadget::{
-    lifecycle, messaging, search, setting_events, shortcuts, tasks,
+    gadget_events, lifecycle, messaging, search, setting_events, shortcuts, tasks,
 };
 
 use crate::wasm::manifest::{Manifest, api};
@@ -33,6 +33,14 @@ const WIT_VERSION: &str = "0.5.0";
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the bridge calls it once the host routes through gadget-events"
+        )
+    )]
+    pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) setting_events: Option<setting_events::Guest>,
     pub(crate) shortcuts: Option<shortcuts::Guest>,
     pub(crate) search: Option<search::Guest>,
@@ -118,6 +126,7 @@ impl GadgetExports {
 
         Ok(Self {
             lifecycle,
+            gadget_events: optional!(gadget_events, "gadget-events"),
             setting_events: optional!(setting_events, "setting-events"),
             shortcuts: optional!(shortcuts, "shortcuts"),
             search: optional!(search, "search"),

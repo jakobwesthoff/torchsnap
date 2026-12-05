@@ -25,6 +25,7 @@ use crate::console::{Log, OpId};
 
 use super::epoch::CallBudget;
 use super::limits::{GuestLimiter, GuestLimits};
+use super::requests::{RequestAccess, RequestTable, Stamp};
 
 pub struct GadgetState {
     pub(crate) gadget_id: String,
@@ -54,6 +55,13 @@ pub struct GadgetState {
     pub(crate) limiter: GuestLimiter,
     /// How much of its time the running guest call has used.
     pub(crate) budget: CallBudget,
+    /// The requests this instance started. Set by the bridge after the
+    /// instance is built; without it every request is refused.
+    pub(crate) requests: Option<Arc<RequestTable>>,
+    /// What the running call may do with requests.
+    pub(crate) request_access: RequestAccess,
+    /// The stamp requests started in the running call inherit.
+    pub(crate) call_stamp: Option<Stamp>,
 }
 
 impl GadgetState {
@@ -78,6 +86,9 @@ impl GadgetState {
             sql_handle_reps: Vec::new(),
             limiter: GuestLimiter::new(limits),
             budget: CallBudget::new(limits.tick),
+            requests: None,
+            request_access: RequestAccess::NONE,
+            call_stamp: None,
         }
     }
 

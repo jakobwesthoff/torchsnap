@@ -5,11 +5,18 @@
 // =========================================================
 // Requests host import
 //
-// The WIT package declares the interface, so the linker needs an
-// implementation for every gadget. Until the request table is wired
-// in, no request starts and no outcome exists.
+// A gadget starts a request, which the grant of its manifest is
+// checked against before an id exists, and takes the outcome later.
+// The work runs in the instance's request table. What a call may do
+// with requests depends on the export it runs in (`RequestAccess`).
 // =========================================================
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::caps::{
+    CommandCapError, CommandOptions as NativeCommandOptions, HttpRequest as NativeHttpRequest,
+};
 use crate::wasm::bindings::torchsnap::host::command_types::{
     CommandError, CommandOptions, CommandResult,
 };
@@ -20,44 +27,165 @@ use crate::wasm::bindings::torchsnap::host::website_metadata::{
 };
 
 use super::super::GadgetState;
+use super::super::requests::{Kind, Outcome, RequestTable, Stop, Work};
+use super::command::{NO_RULES, TARGET as COMMAND_TARGET, emit_command_audit};
+use super::website_metadata::{NOT_DECLARED, TARGET as METADATA_TARGET};
 
-const NOT_WIRED: &str = "requests are not wired yet";
+const HTTP_TARGET: &str = "gadget.cap.http";
+
+/// What the gadget and the record say when the manifest declares no
+/// origins.
+const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
+
+/// The shortest sleep: a timer below it would only add load.
+const SHORTEST_SLEEP_MS: u32 = 50;
+
+impl GadgetState {
+    /// The table, when the running call may start a request.
+    fn table_for_start(&self) -> Result<Arc<RequestTable>, String> {
+        if !self.request_access.start {
+            return Err("a request can only start from a call made for the gadget".to_owned());
+        }
+        self.requests
+            .clone()
+            .ok_or_else(|| "requests are not available for this gadget".to_owned())
+    }
+
+    fn table_for_take(&self) -> Option<&Arc<RequestTable>> {
+        self.request_access
+            .take
+            .then_some(self.requests.as_ref())
+            .flatten()
+    }
+}
 
 impl Host for GadgetState {
-    fn start_http(&mut self, _request: HttpRequest) -> Result<RequestId, String> {
-        Err(NOT_WIRED.to_owned())
+    fn start_http(&mut self, request: HttpRequest) -> Result<RequestId, String> {
+        let table = self.table_for_start()?;
+        let Some(http) = self.caps.http.clone() else {
+            self.log_cap_error(HTTP_TARGET, "start", &NO_ORIGINS);
+            return Err(NO_ORIGINS.to_owned());
+        };
+        let native: NativeHttpRequest = request.into();
+        let started = http.start(native);
+        let future = match self.logged(HTTP_TARGET, "start", started) {
+            Ok(future) => future,
+            Err(error) => return Err(error.guest_message()),
+        };
+        let work = Work {
+            kind: Kind::Http,
+            future: Box::pin(async move {
+                Outcome::Http(future.await.map(Into::into).map_err(HttpError::from))
+            }),
+            stop: Stop::Drop,
+        };
+        table.start(work, self.call_stamp)
     }
 
     fn start_command(
         &mut self,
-        _binary: String,
-        _options: CommandOptions,
+        binary: String,
+        options: CommandOptions,
     ) -> Result<RequestId, String> {
-        Err(NOT_WIRED.to_owned())
+        let table = self.table_for_start()?;
+        let Some(command) = self.caps.command.clone() else {
+            self.log_cap_error(COMMAND_TARGET, "start", &NO_RULES);
+            return Err(NO_RULES.to_owned());
+        };
+        let argv = options.args.clone();
+        let native: NativeCommandOptions = options.into();
+        let started = command.start(&binary, native);
+        let (future, kill) = match self.logged(COMMAND_TARGET, "start", started) {
+            Ok(started) => started,
+            Err(error) => return Err(error.guest_message()),
+        };
+        let console = self.console.with_op(self.current_op);
+        let began = std::time::Instant::now();
+        let work = Work {
+            kind: Kind::Command,
+            future: Box::pin(async move {
+                let outcome = future.await;
+                let chain = outcome.as_ref().err().map(CommandCapError::log_text);
+                let wit: Result<CommandResult, CommandError> =
+                    outcome.map(Into::into).map_err(Into::into);
+                emit_command_audit(&console, &binary, &argv, &wit, chain, began);
+                Outcome::Command(wit)
+            }),
+            stop: Stop::Kill(kill),
+        };
+        table.start(work, self.call_stamp)
     }
 
-    fn start_metadata(&mut self, _domain: String) -> Result<RequestId, String> {
-        Err(NOT_WIRED.to_owned())
+    fn start_metadata(&mut self, domain: String) -> Result<RequestId, String> {
+        let table = self.table_for_start()?;
+        let Some(cap) = self.caps.website_metadata.clone() else {
+            self.log_cap_error(METADATA_TARGET, "start", &NOT_DECLARED);
+            return Err(NOT_DECLARED.to_owned());
+        };
+        let started = cap.fetch_async(&domain);
+        let future = match self.logged(METADATA_TARGET, "start", started) {
+            Ok(future) => future,
+            Err(error) => return Err(error.to_string()),
+        };
+        let work = Work {
+            kind: Kind::Metadata,
+            future: Box::pin(async move {
+                Outcome::Metadata(
+                    future
+                        .await
+                        .map(Into::into)
+                        .map_err(WebsiteMetadataError::from),
+                )
+            }),
+            stop: Stop::RunsOn,
+        };
+        table.start(work, self.call_stamp)
     }
 
-    fn start_sleep(&mut self, _milliseconds: u32) -> Result<RequestId, String> {
-        Err(NOT_WIRED.to_owned())
+    fn start_sleep(&mut self, milliseconds: u32) -> Result<RequestId, String> {
+        let table = self.table_for_start()?;
+        let wait = Duration::from_millis(u64::from(milliseconds.max(SHORTEST_SLEEP_MS)));
+        let work = Work {
+            kind: Kind::Sleep,
+            future: Box::pin(async move {
+                tokio::time::sleep(wait).await;
+                Outcome::Slept
+            }),
+            stop: Stop::Drop,
+        };
+        table.start(work, self.call_stamp)
     }
 
-    fn cancel(&mut self, _request: RequestId) {}
-
-    fn take_http(&mut self, _request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
-        None
+    fn cancel(&mut self, request: RequestId) {
+        if !self.request_access.cancel {
+            return;
+        }
+        if let Some(table) = &self.requests {
+            table.cancel(request);
+        }
     }
 
-    fn take_command(&mut self, _request: RequestId) -> Option<Result<CommandResult, CommandError>> {
-        None
+    fn take_http(&mut self, request: RequestId) -> Option<Result<HttpResponse, HttpError>> {
+        match self.table_for_take()?.take(request, Kind::Http)? {
+            Outcome::Http(result) => Some(result),
+            _ => None,
+        }
+    }
+
+    fn take_command(&mut self, request: RequestId) -> Option<Result<CommandResult, CommandError>> {
+        match self.table_for_take()?.take(request, Kind::Command)? {
+            Outcome::Command(result) => Some(result),
+            _ => None,
+        }
     }
 
     fn take_metadata(
         &mut self,
-        _request: RequestId,
+        request: RequestId,
     ) -> Option<Result<LookupResult, WebsiteMetadataError>> {
-        None
+        match self.table_for_take()?.take(request, Kind::Metadata)? {
+            Outcome::Metadata(result) => Some(result),
+            _ => None,
+        }
     }
 }

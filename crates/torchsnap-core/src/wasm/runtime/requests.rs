@@ -18,14 +18,6 @@
 // an earlier instance matches nothing in the new table.
 // =========================================================
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the bridge wires the table in with the host imports"
-    )
-)]
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +34,7 @@ use crate::wasm::bindings::torchsnap::host::website_metadata::{
 };
 
 use super::clock::Clock;
+use super::limits::GuestExport;
 
 pub(crate) type RequestId = u64;
 
@@ -116,6 +109,54 @@ pub(crate) struct Completion {
     pub(crate) stamp: Option<Stamp>,
 }
 
+/// What a guest call may do with requests, by the export it runs in.
+///
+/// `enable`, `update` and `search` carry the gadget's own tasks, so they
+/// start, cancel and take. A `stats` call reads, so it takes and cancels.
+/// `describe` and `disable` run no task, but the SDK drops the gadget's
+/// tasks in them, which cancels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RequestAccess {
+    pub(crate) start: bool,
+    pub(crate) take: bool,
+    pub(crate) cancel: bool,
+}
+
+impl RequestAccess {
+    pub(crate) const NONE: Self = Self {
+        start: false,
+        take: false,
+        cancel: false,
+    };
+
+    pub(crate) fn of(export: GuestExport) -> Self {
+        let all = Self {
+            start: true,
+            take: true,
+            cancel: true,
+        };
+        match export {
+            GuestExport::Enable | GuestExport::GadgetEventsUpdate | GuestExport::Search => all,
+            GuestExport::GadgetEventsStats => Self {
+                start: false,
+                take: true,
+                cancel: true,
+            },
+            GuestExport::GadgetEventsDescribe | GuestExport::Disable => Self {
+                start: false,
+                take: false,
+                cancel: true,
+            },
+            GuestExport::OnSettingChanged
+            | GuestExport::ShortcutPressed
+            | GuestExport::RunTask
+            | GuestExport::HandleMessage
+            | GuestExport::Entries
+            | GuestExport::Execute => Self::NONE,
+        }
+    }
+}
+
 pub(crate) struct RequestTable {
     shared: Arc<Shared>,
 }
@@ -155,6 +196,13 @@ enum Stage {
 }
 
 impl RequestTable {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the bridge builds and drives the table when it wires the lane in"
+        )
+    )]
     pub(crate) fn new(
         ids: Arc<AtomicU64>,
         clock: Arc<dyn Clock>,
@@ -217,6 +265,13 @@ impl RequestTable {
     }
 
     /// Ends every request and refuses new ones.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the bridge builds and drives the table when it wires the lane in"
+        )
+    )]
     pub(crate) fn cancel_all(&self) {
         let mut state = self.shared.lock();
         state.closed = true;
@@ -240,8 +295,34 @@ impl RequestTable {
         }
     }
 
+    /// Whether the outcome of `id` is waiting to be taken.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the bridge builds and drives the table when it wires the lane in"
+        )
+    )]
+    pub(crate) fn is_done(&self, id: RequestId) -> bool {
+        let state = self.shared.lock();
+        matches!(
+            state.entries.get(&id),
+            Some(Entry {
+                stage: Stage::Done { .. },
+                ..
+            })
+        )
+    }
+
     /// Marks the outcome of `id` as handed to the call that starts now.
     /// `false` when the request is gone, so the lane drops its completion.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the bridge builds and drives the table when it wires the lane in"
+        )
+    )]
     pub(crate) fn deliver(&self, id: RequestId) -> bool {
         let mut state = self.shared.lock();
         match state.entries.get_mut(&id) {
@@ -1097,5 +1178,91 @@ mod tests {
             .expect("starts");
 
         assert_eq!(next(&h.completions).stamp, None);
+    }
+
+    // ─── what a call may do ──────────────────────────────
+
+    #[test]
+    fn requests_may_be_started_only_in_enable_update_and_search() {
+        let starting: Vec<GuestExport> = [
+            GuestExport::Enable,
+            GuestExport::Disable,
+            GuestExport::OnSettingChanged,
+            GuestExport::ShortcutPressed,
+            GuestExport::RunTask,
+            GuestExport::HandleMessage,
+            GuestExport::Entries,
+            GuestExport::Search,
+            GuestExport::Execute,
+            GuestExport::GadgetEventsDescribe,
+            GuestExport::GadgetEventsUpdate,
+            GuestExport::GadgetEventsStats,
+        ]
+        .into_iter()
+        .filter(|export| RequestAccess::of(*export).start)
+        .collect();
+
+        assert_eq!(
+            starting,
+            vec![
+                GuestExport::Enable,
+                GuestExport::Search,
+                GuestExport::GadgetEventsUpdate
+            ]
+        );
+    }
+
+    #[test]
+    fn stats_may_take_and_cancel_and_describe_and_disable_may_only_cancel() {
+        assert_eq!(
+            RequestAccess::of(GuestExport::GadgetEventsStats),
+            RequestAccess {
+                start: false,
+                take: true,
+                cancel: true
+            }
+        );
+        for export in [GuestExport::GadgetEventsDescribe, GuestExport::Disable] {
+            assert_eq!(
+                RequestAccess::of(export),
+                RequestAccess {
+                    start: false,
+                    take: false,
+                    cancel: true
+                },
+                "{export:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_calls_the_host_no_longer_makes_touch_no_request() {
+        for export in [
+            GuestExport::OnSettingChanged,
+            GuestExport::ShortcutPressed,
+            GuestExport::RunTask,
+            GuestExport::HandleMessage,
+            GuestExport::Entries,
+            GuestExport::Execute,
+        ] {
+            assert_eq!(RequestAccess::of(export), RequestAccess::NONE, "{export:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn is_done_looks_without_marking_the_delivery() {
+        let h = harness();
+        let id = h
+            .table
+            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .expect("starts");
+        next(&h.completions);
+
+        assert!(h.table.is_done(id));
+        h.table.end_call();
+
+        assert!(h.table.is_done(id), "looking is no delivery");
+        h.table.take(id, Kind::Metadata).expect("taken");
+        assert!(!h.table.is_done(id));
     }
 }

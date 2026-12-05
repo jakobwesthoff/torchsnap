@@ -73,10 +73,10 @@ impl From<CommandCapError> for bindings::torchsnap::host::command_types::Command
 /// The timeout the host applies to a command that names none.
 const DEFAULT_COMMAND_TIMEOUT_MS: u32 = 10_000;
 
-const TARGET: &str = "gadget.cap.command";
+pub(super) const TARGET: &str = "gadget.cap.command";
 
 /// What the gadget and the record say when the gadget has no command rules.
-const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
+pub(super) const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
 
 impl bindings::torchsnap::host::command::Host for GadgetState {
     fn run(
@@ -142,7 +142,7 @@ impl bindings::torchsnap::host::command::Host for GadgetState {
 // Audit logging
 // =========================================================
 
-fn emit_command_audit(
+pub(super) fn emit_command_audit(
     console: &Log,
     binary: &str,
     argv: &[String],

@@ -180,12 +180,15 @@ pub enum GuestExport {
     Entries,
     Search,
     Execute,
+    GadgetEventsDescribe,
+    GadgetEventsUpdate,
+    GadgetEventsStats,
 }
 
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 9] = [
+    const ALL: [GuestExport; 12] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::OnSettingChanged,
@@ -195,6 +198,9 @@ impl GuestExport {
         GuestExport::Entries,
         GuestExport::Search,
         GuestExport::Execute,
+        GuestExport::GadgetEventsDescribe,
+        GuestExport::GadgetEventsUpdate,
+        GuestExport::GadgetEventsStats,
     ];
 
     /// How long a call of this export may run. The exact match makes a new
@@ -207,9 +213,12 @@ impl GuestExport {
             | GuestExport::OnSettingChanged
             | GuestExport::Entries
             | GuestExport::Disable => CallClass::Quick,
-            GuestExport::Enable | GuestExport::RunTask | GuestExport::HandleMessage => {
-                CallClass::Long
-            }
+            GuestExport::Enable
+            | GuestExport::RunTask
+            | GuestExport::HandleMessage
+            | GuestExport::GadgetEventsDescribe
+            | GuestExport::GadgetEventsUpdate
+            | GuestExport::GadgetEventsStats => CallClass::Long,
         }
     }
 }
@@ -269,6 +278,9 @@ mod tests {
             (GuestExport::Entries, Quick),
             (GuestExport::Search, Quick),
             (GuestExport::Execute, Quick),
+            (GuestExport::GadgetEventsDescribe, Long),
+            (GuestExport::GadgetEventsUpdate, Long),
+            (GuestExport::GadgetEventsStats, Long),
         ];
         assert_eq!(expected.len(), GuestExport::ALL.len());
         for (export, class) in expected {
