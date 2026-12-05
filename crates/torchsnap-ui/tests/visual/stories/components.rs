@@ -28,6 +28,12 @@ pub const STORIES: &[Story] = &[
     Story::new("Components", "buttons", buttons).sized(400.0, 80.0),
     Story::new("Components", "empty state", empty).sized(360.0, 160.0),
     Story::new("Components", "list with detail", list_with_detail_story).sized(560.0, 240.0),
+    Story::new(
+        "Components",
+        "list with detail, wide",
+        list_with_detail_wide_story,
+    )
+    .sized(680.0, 240.0),
     Story::new("Components", "code", code_story).sized(360.0, 100.0),
     Story::new("Components", "long text", long_text_story).sized(360.0, 100.0),
     Story::new("Components", "progress", progress_story).sized(360.0, 60.0),
@@ -235,9 +241,20 @@ fn empty(_: &mut Window, _: &mut App) -> AnyElement {
     }))
 }
 
+/// The narrow case: the list column leaves its entries a few letters of text.
+fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
+    list_with_detail_sample()
+}
+
+/// The same list at the width of the launcher's card (`CARD_WIDTH`, 680
+/// points), to show how an entry reads where users see it.
+fn list_with_detail_wide_story(_: &mut Window, _: &mut App) -> AnyElement {
+    list_with_detail_sample()
+}
+
 /// The detail as the clipboard history lays it out: over the pane's whole
 /// height, its content in a scroll area, and its facts under it.
-fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
+fn list_with_detail_sample() -> AnyElement {
     let padding = |left, right, top, bottom| Edges {
         top,
         right,
