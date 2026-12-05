@@ -614,6 +614,97 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_request_for_bytes_the_view_lacks_is_skipped_and_the_frames_others_decode(
+        cx: &mut TestAppContext,
+    ) {
+        let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+        let photo = png(8);
+        let held = images(&[("photo", &photo)]);
+        frame(
+            &entity,
+            "notes",
+            &held,
+            &[request("absent"), request("photo")],
+            cx,
+        );
+        assert_eq!(started(&entity, cx), 1, "only the held picture decodes");
+        assert_eq!(shown(&entity, "notes", &held, &request("absent"), cx), None);
+        assert_eq!(
+            shown(&entity, "notes", &held, &request("photo"), cx),
+            Some("ready")
+        );
+    }
+
+    #[gpui::test]
+    async fn a_picture_still_decoding_is_not_shown(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let full = FullImagePool::new();
+        let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+        let photo = png(8);
+        let held = images(&[("photo", &photo)]);
+
+        frame(&entity, "notes", &held, &[request("photo")], cx);
+
+        assert_eq!(
+            shown(&entity, "notes", &held, &request("photo"), cx),
+            None,
+            "a picture that is loading draws nothing yet"
+        );
+        full.release().await;
+        settle_decodes(&entity, cx);
+    }
+
+    #[gpui::test]
+    async fn two_refused_pictures_wait_for_one_place_and_both_ask_again(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let full = FullImagePool::new();
+        let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+        let (first, second) = (png(8), png(8));
+        let held = images(&[("first", &first), ("second", &second)]);
+        let both = [request("first"), request("second")];
+
+        frame(&entity, "notes", &held, &both, cx);
+        let (refused, waiting) = cx.read_entity(&entity, |images, _| {
+            (images.refused.len(), images.waiting.is_some())
+        });
+        assert_eq!(refused, 2, "the pool refused both");
+        assert!(waiting, "one wait covers both");
+
+        full.release().await;
+        settle_decodes(&entity, cx);
+        frame(&entity, "notes", &held, &both, cx);
+        settle_decodes(&entity, cx);
+        for key in ["first", "second"] {
+            assert_eq!(
+                shown(&entity, "notes", &held, &request(key), cx),
+                Some("ready"),
+                "{key}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    async fn a_pool_that_tells_of_no_freed_place_leaves_a_refused_picture_for_the_next_tree(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let full = FullImagePool::new();
+        let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+        cx.update(|_, cx| entity.update(cx, |images, _| images.freed = None));
+        let photo = png(8);
+        let held = images(&[("photo", &photo)]);
+
+        frame(&entity, "notes", &held, &[request("photo")], cx);
+
+        let (refused, waiting) = cx.read_entity(&entity, |images, _| {
+            (images.refused.len(), images.waiting.is_some())
+        });
+        assert_eq!(refused, 1);
+        assert!(!waiting, "nothing tells when a place frees");
+        full.release().await;
+    }
+
+    #[gpui::test]
     fn pictures_whose_bytes_the_view_no_longer_holds_leave_the_cache(cx: &mut TestAppContext) {
         let (entity, cx) = mount(cx, ContentImages::new(jobs()));
         let (old, new) = (png(4), png(5));
