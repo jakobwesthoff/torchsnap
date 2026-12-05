@@ -110,8 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filter. While a record is
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
-  Clear". A hint that does not fit the window's width wraps whole onto the
-  next line, and the strip keeps its three-line height when the record
+  Clear". A hint that does not fit the window's width wraps whole onto a
+  second line, and the strip keeps its two-line height when the record
   hints come and go.
 - In the GPUI developer console, Escape in the record list clears an
   active source or operation filter, the ones the `s` and `o` keys set.

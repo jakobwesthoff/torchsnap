@@ -369,3 +369,56 @@ fn console_midnight_dark() {
         Tolerance::EXACT,
     );
 }
+
+/// The window at its minimum width with an operation filter and a selected
+/// record that has an operation: all ten hints of the strip, on three
+/// lines.
+fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
+    let fake = FakeConsole::new();
+    fake.hold(fixture());
+    let port: Arc<dyn ConsolePort> = fake;
+    let build_port = port.clone();
+    capture(Scene {
+        size: size(px(700.), px(500.)),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.set_global(ClockZone::Fixed(
+                chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
+            ));
+            cx.bind_keys(crate::keymap::all_bindings());
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
+            let loaded = crate::app_state::models(cx).gadgets;
+            drop(gadgets);
+            cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+            cx.run_until_parked();
+            handle
+                .update(cx, |console, _, cx| {
+                    console.model.update(cx, |model, cx| {
+                        // The warning with operation 5 is the first record
+                        // the filter leaves, and it is the selected one.
+                        model.set_operation(Some(5), cx);
+                        model.select(Step::Next, 10, cx);
+                    });
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            drop(port);
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+#[test]
+fn console_narrowed_light() {
+    assert_matches_reference(
+        &references(),
+        "console-narrowed-light",
+        &narrowed_image(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}

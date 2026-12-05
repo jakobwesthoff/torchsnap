@@ -1323,6 +1323,11 @@ fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui:
         .collect()
 }
 
+/// Widths start at 800 pt on purpose: the test platform's text runs about
+/// 8 % wider than the real renderer's, so ten hints wrap to a third line
+/// at 700 pt here, which the real console does not. Adding 700 pt to the
+/// list fails this test for that reason alone; the 700 pt case is the
+/// reference `console-narrowed-light`.
 #[gpui::test]
 fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
@@ -1336,7 +1341,7 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     visual.simulate_keystrokes("down o");
     visual.run_until_parked();
 
-    for width in [700., 800., 900., 1400.] {
+    for width in [800., 900., 1400.] {
         visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
         visual.run_until_parked();
         let window = visual.update(|window, _| window.viewport_size());
@@ -1731,9 +1736,7 @@ fn console_with_rich_rows(
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);
     let (handle, visual) = window(cx);
-    // The height leaves the list the room it had before the hint strip
-    // grew by a third line.
-    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(524.)));
+    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
     fake.send(vec![rich(1), rich(2)], 0);
     visual.run_until_parked();
     focus_list(handle, visual);

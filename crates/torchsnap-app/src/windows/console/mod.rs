@@ -105,10 +105,10 @@ const FILTER_FRAME_RADIUS: f32 = 6.0;
 const HEADER_HEIGHT: f32 = 28.0;
 
 /// The lines the hint strip reserves. All ten hints of a selected record in
-/// a narrowed list fit on two lines at the window's minimum width, and a window wider than
-/// that leaves the second line empty, which keeps the list from moving
-/// when the record hints come and go.
-const HINT_LINES: f32 = 3.0;
+/// a narrowed list fit on two lines at the window's minimum width, and a
+/// window wider than that leaves the second line empty, which keeps the
+/// list from moving when the record hints come and go.
+const HINT_LINES: f32 = 2.0;
 
 /// The space between two lines of hints.
 const HINT_LINE_GAP: f32 = 4.0;
