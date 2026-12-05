@@ -27,13 +27,14 @@ use super::state::GadgetState;
 // The budget of one call
 //
 // The time limit counts guest compute. A call that waits in a
-// host import (a request, a command, a WASI poll, a SQL
-// statement) is not computing, so the import credits that wait
-// with a `HostWait` guard. The time is not charged against the
-// limit, but it is charged against a ceiling of limit plus a
-// fixed allowance, or a guest that calls the host in a loop
-// would never be stopped. Every other host call, a copy of a
-// large argument included, counts as guest time.
+// host import (a request, a command, a WASI poll, a website
+// lookup) is not computing, so the import credits that wait with
+// a `HostWait` guard. The time is not charged against the limit,
+// but it is charged against a ceiling of limit plus a fixed
+// allowance, or a guest that calls the host in a loop would never
+// be stopped. Every other host call counts as guest time: a copy
+// of a large argument, and a SQL statement, which runs on the
+// host's CPU for the guest.
 // =========================================================
 
 /// What the epoch callback does when a call reaches its deadline.

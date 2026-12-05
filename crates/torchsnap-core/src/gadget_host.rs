@@ -4379,32 +4379,41 @@ mod host_services_tests {
 
     #[test]
     fn a_migration_that_never_ends_fails_the_provisioning_with_the_time_limit() {
-        super::MIGRATION_LIMIT.with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
-        let fixture = fixture();
+        // On a thread of its own, so a migration that nothing stops fails
+        // the test after ten seconds instead of hanging it.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            super::MIGRATION_LIMIT
+                .with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
+            let fixture = fixture();
+            let result = GadgetHost::build_provisioned_caps(
+                "notes",
+                &[CapRequest::SqlStorage {
+                    config: crate::caps::SqlStorageConfig {
+                        migrations: vec![
+                            "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+                             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
+                                .to_string(),
+                        ],
+                    },
+                }],
+                &fixture.context(),
+                None,
+                &Collector::new(false).log(),
+            )
+            .map(|_| ())
+            .map_err(|error| format!("{error:#}"));
+            crate::best_effort::discard(
+                sender.send(result),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let result = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the migration ran past every bound");
 
-        let error = GadgetHost::build_provisioned_caps(
-            "notes",
-            &[CapRequest::SqlStorage {
-                config: crate::caps::SqlStorageConfig {
-                    migrations: vec![
-                        "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
-                         (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
-                            .to_string(),
-                    ],
-                },
-            }],
-            &fixture.context(),
-            None,
-            &Collector::new(false).log(),
-        )
-        .map(|_| ())
-        .expect_err("the migration never finishes");
-
-        super::MIGRATION_LIMIT.with(|limit| limit.set(None));
-        assert!(
-            format!("{error:#}").contains("ran past the call's time limit"),
-            "{error:#}"
-        );
+        let error = result.expect_err("the migration never finishes");
+        assert!(error.contains("ran past the call's time limit"), "{error}");
     }
 
     #[test]

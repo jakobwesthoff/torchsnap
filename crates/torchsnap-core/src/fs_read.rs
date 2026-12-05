@@ -216,7 +216,10 @@ mod tests {
         let result = open_regular_file(&resolved);
 
         let error = result.expect_err("the link leads to another directory");
-        assert!(matches!(&error, FileReadError::Io(_)), "{error:?}");
+        assert!(
+            matches!(&error, FileReadError::Io(e) if e.raw_os_error() == Some(libc::ELOOP)),
+            "{error:?}"
+        );
     }
 
     /// A path that spells a file's name in another case opens the same file

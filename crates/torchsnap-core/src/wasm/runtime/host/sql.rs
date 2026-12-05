@@ -457,6 +457,45 @@ mod tests {
         );
     }
 
+    /// The time a statement takes is guest time, so the guest time that is
+    /// left drops by as much as the statement ran.
+    #[test]
+    fn a_statement_that_runs_a_while_lowers_the_guest_time_left_by_that_while() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(10),
+        );
+        let started = std::time::Instant::now();
+
+        state
+            .query(
+                handle(rep),
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 3000000) \
+                 SELECT count(*) FROM c"
+                    .to_string(),
+                vec![],
+            )
+            .expect("the count finishes");
+
+        let ran = started.elapsed();
+        assert!(
+            ran > std::time::Duration::from_millis(30),
+            "the statement ran {ran:?}, too short to tell guest time from waiting: count more rows"
+        );
+        let left = state
+            .budget
+            .guest_time_left(std::time::Instant::now())
+            .expect("a call runs");
+        assert!(
+            left + ran.mul_f64(0.9) < std::time::Duration::from_secs(10),
+            "{left:?} are left after a statement of {ran:?}: it was credited as waiting"
+        );
+    }
+
     #[test]
     fn an_execute_that_never_ends_stops_with_the_call_ceiling() {
         let dir = tempfile::tempdir().expect("create temp dir");

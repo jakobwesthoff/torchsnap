@@ -59,7 +59,7 @@ stdin write and the pipe drain each get 500 ms more, inside the timeout. A
 command that exits while another process still holds its pipes open ends the
 call with a timeout, since its output is incomplete. A command does not
 outlive its call: the process group is killed whenever the call ends, so a
-detached background process ends with it.
+background process that stays in the command's process group ends with it.
 
 **SQL.** A gadget's SQL statement is interrupted when the guest time the call
 has left or the ceiling is used up, whichever comes first, and the statement
@@ -70,8 +70,10 @@ it. A statement has at most 256 columns. `SQLITE_LIMIT_LENGTH` is 16 MiB for
 a gadget's statements, so a gadget can neither write nor read a single value
 over 16 MiB: a value the host stored above that cannot be read back by the
 gadget. A gadget's migrations run under the same limits with the time of the
-longest call, 10 seconds, as their deadline. The host's own stores are not
-under these limits.
+longest call, 10 seconds, as their deadline, so a database with a table of
+more than 256 columns no longer opens for the gadget. Time a statement spends
+waiting for a lock or in `busy_timeout` counts as guest time. The host's own
+stores are not under these limits.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
@@ -104,11 +106,15 @@ ticker on a resident app is not measured.
 
 A disable or quit that meets a stuck call waits at most until that call's
 ceiling: 32 seconds for a call with the 2 second limit and 40 seconds for one
-with the 10 second limit. Two host calls are the exception, since this
-decision does not shorten them to the ceiling: a blocking `website-metadata`
-lookup and a write to a full stdout or stderr pipe.
+with the 10 second limit. Three things this decision does not shorten to the
+ceiling:
 
-One call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
-over values up to 16 MiB is a single instruction of SQLite's virtual machine,
-so neither the progress handler nor an interrupt stops it, and it can hold the
-store's thread past the ceiling.
+- a blocking `website-metadata` lookup;
+- a write to a full stdout or stderr pipe;
+- one call of a built-in SQLite function (`instr`, `replace`, `like`, `glob`)
+  over values up to 16 MiB, which is a single instruction of SQLite's virtual
+  machine, so neither the progress handler nor an interrupt stops it, and it
+  can hold the store's thread past the ceiling.
+
+A result row of up to 256 values of 16 MiB each can be built inside SQLite
+before the host sees the row and refuses it.

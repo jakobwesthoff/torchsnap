@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement counts as the gadget's own time and is interrupted when that is
   used up. A query returns at most 16 MiB of rows, a statement has at most
   256 columns, and a gadget cannot write or read a single value over 16 MiB.
+  A gadget's database migrations stop after 10 seconds, and the 16 MiB and
+  256-column limits apply to them too.
 - A gadget's memory and tables are limited to 256 MiB together, and the
   host copies at most 48 MiB out of a gadget at once (the arguments of one
   call to the host, or the result of one call to the gadget). A gadget

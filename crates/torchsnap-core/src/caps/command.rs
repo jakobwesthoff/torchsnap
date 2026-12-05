@@ -1192,7 +1192,10 @@ async fn run_child_with_caps(
     };
 
     // A command does not outlive its call: whatever it started in its
-    // group, a detached daemon included, ends with it.
+    // group, a background process included, ends with it. When the group is
+    // already empty its id could belong to another group by now; that is
+    // accepted as very unlikely, since the id was the child's own a moment
+    // ago.
     signal_group(group, GroupSignal::Kill);
     outcome
 }
