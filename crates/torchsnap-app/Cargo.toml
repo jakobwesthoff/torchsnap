@@ -15,7 +15,7 @@ test-support = ["torchsnap-ui/test-support"]
 # The updater accepts the rehearsal's throwaway key and a feed on
 # 127.0.0.1 (core's feature of the same name). Never part of a release
 # build.
-test-update-trust = ["torchsnap-core/test-update-trust"]
+test-update-trust = ["torchsnap-core/test-update-trust", "torchsnap-platform/test-update-trust"]
 # Lets `window.screenshot` render a live window: GPUI offers that only in
 # its `test-support` build. For the integration test's binary
 # (`just test-control`) and the documentation's screenshots; never in a

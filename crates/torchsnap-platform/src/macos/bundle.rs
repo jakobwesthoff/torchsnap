@@ -533,13 +533,15 @@ fn run_admin_script(script: &str) -> Result<(), EscalationFailure> {
 // Relaunch
 // =========================================================
 
-/// Waits up to 30 s for the process `$1` to exit, then runs `$2 "$3"`.
-/// The paths arrive as arguments and are never part of the script text.
-const RELAUNCH_SCRIPT: &str = r#"pid=$1; open=$2; bundle=$3; n=0; while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; exec "$open" "$bundle""#;
+/// Waits up to 30 s for the process `$1` to exit, then runs `$2 "$3"`
+/// with every further argument appended. The paths arrive as arguments
+/// and are never part of the script text.
+const RELAUNCH_SCRIPT: &str = r#"pid=$1; open=$2; bundle=$3; shift 3; n=0; while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 150 ]; do sleep 0.2; n=$((n+1)); done; exec "$open" "$bundle" "$@""#;
 
-/// The arguments of `/bin/sh` for the relaunch helper.
-fn relaunch_args(pid: u32, open: &Path, bundle: &Path) -> Vec<OsString> {
-    vec![
+/// The arguments of `/bin/sh` for the relaunch helper. `open_args` follow
+/// the bundle on the opener's command line.
+fn relaunch_args(pid: u32, open: &Path, bundle: &Path, open_args: &[OsString]) -> Vec<OsString> {
+    let mut args = vec![
         "-c".into(),
         RELAUNCH_SCRIPT.into(),
         // `$0` of the script.
@@ -547,7 +549,51 @@ fn relaunch_args(pid: u32, open: &Path, bundle: &Path) -> Vec<OsString> {
         pid.to_string().into(),
         open.as_os_str().to_owned(),
         bundle.as_os_str().to_owned(),
-    ]
+    ];
+    args.extend_from_slice(open_args);
+    args
+}
+
+/// The variables a rehearsal needs in the relaunched app. `open` starts
+/// the new process from Launch Services, which gives it none of this
+/// process's environment, so without them the new version would run on
+/// the real profile.
+#[cfg(feature = "test-update-trust")]
+const REHEARSAL_VARIABLES: [&str; 4] = [
+    "TORCHSNAP_PROFILE_DIR",
+    "TORCHSNAP_TEST_INSTANCE",
+    "TORCHSNAP_UPDATE_FEED",
+    "TORCHSNAP_UPDATE_PUBKEY",
+];
+
+/// `--env NAME=VALUE` for each rehearsal variable in `environment`, in
+/// the order of `REHEARSAL_VARIABLES`.
+#[cfg(feature = "test-update-trust")]
+fn rehearsal_env_args(environment: &[(OsString, OsString)]) -> Vec<OsString> {
+    let mut args = Vec::new();
+    for name in REHEARSAL_VARIABLES {
+        if let Some((_, value)) = environment.iter().find(|(key, _)| key == name) {
+            let mut pair = OsString::from(format!("{name}="));
+            pair.push(value);
+            args.push(OsString::from("--env"));
+            args.push(pair);
+        }
+    }
+    args
+}
+
+/// What the relaunch hands to `open` besides the bundle: the rehearsal
+/// variables in a build with `test-update-trust`, nothing in a release.
+fn relaunch_environment_args() -> Vec<OsString> {
+    #[cfg(feature = "test-update-trust")]
+    {
+        let environment: Vec<_> = std::env::vars_os().collect();
+        rehearsal_env_args(&environment)
+    }
+    #[cfg(not(feature = "test-update-trust"))]
+    {
+        Vec::new()
+    }
 }
 
 /// Starts `/bin/sh` with `args` in a session of its own, so it outlives
@@ -783,7 +829,12 @@ impl BundleInstaller for MacBundleInstaller {
                 format!("{} is not an absolute path", bundle.display()),
             ));
         }
-        let args = relaunch_args(std::process::id(), Path::new("/usr/bin/open"), bundle);
+        let args = relaunch_args(
+            std::process::id(),
+            Path::new("/usr/bin/open"),
+            bundle,
+            &relaunch_environment_args(),
+        );
         spawn_detached(&args).map_err(|error| {
             PlatformError::failed(
                 RELAUNCH,
@@ -2500,7 +2551,7 @@ mod tests {
     #[test]
     fn relaunch_passes_the_bundle_as_an_argument_never_in_the_script() {
         let bundle = Path::new("/Applications/Bob's \"App\" $(touch pwned).app");
-        let args = relaunch_args(4242, Path::new("/usr/bin/open"), bundle);
+        let args = relaunch_args(4242, Path::new("/usr/bin/open"), bundle, &[]);
         assert_eq!(
             args,
             [
@@ -2513,6 +2564,92 @@ mod tests {
             ]
         );
         assert!(!RELAUNCH_SCRIPT.contains("Applications"));
+    }
+
+    #[test]
+    fn relaunch_appends_the_environment_arguments_after_the_bundle() {
+        let bundle = Path::new("/Applications/Torchsnap.app");
+        let env = [OsString::from("--env"), OsString::from("A=b c")];
+        let args = relaunch_args(4242, Path::new("/usr/bin/open"), bundle, &env);
+        assert_eq!(args[5], bundle.as_os_str());
+        assert_eq!(args[6..], env);
+    }
+
+    /// The opener gets the environment arguments, each as one argument,
+    /// whatever characters the values hold.
+    #[test]
+    fn relaunch_helper_hands_the_environment_arguments_to_the_opener() {
+        let dir = hostile_dir();
+        let bundle = dir.path().join(HOSTILE_BUNDLE);
+        fs::write(&bundle, "printf '%s\\n' \"$@\" > args\n").expect("stand-in bundle written");
+        let env = [
+            OsString::from("--env"),
+            OsString::from("A=$(touch pwned) b"),
+        ];
+
+        let output = run(Command::new("/bin/sh")
+            .args(relaunch_args(999_999, Path::new("/bin/sh"), &bundle, &env))
+            .current_dir(dir.path()));
+
+        assert!(output.status.success());
+        // The opener is a shell that runs the stand-in bundle as a script,
+        // so its own arguments are the ones listed.
+        assert_eq!(
+            fs::read_to_string(dir.path().join("args")).expect("the script ran"),
+            "--env\nA=$(touch pwned) b\n"
+        );
+        assert_not_pwned(dir.path());
+    }
+
+    #[cfg(feature = "test-update-trust")]
+    #[test]
+    fn a_rehearsal_relaunch_passes_exactly_the_allowlisted_variables() {
+        let environment = [
+            (
+                OsString::from("TORCHSNAP_PROFILE_DIR"),
+                OsString::from("/tmp/p"),
+            ),
+            (OsString::from("HOME"), OsString::from("/Users/x")),
+            (
+                OsString::from("TORCHSNAP_UPDATE_PUBKEY"),
+                OsString::from("a2V5"),
+            ),
+            (
+                OsString::from("TORCHSNAP_TEST_INSTANCE"),
+                OsString::from("1"),
+            ),
+            (
+                OsString::from("TORCHSNAP_UPDATE_FEED"),
+                OsString::from("http://127.0.0.1:1/f"),
+            ),
+            (OsString::from("TORCHSNAP_SECRET"), OsString::from("no")),
+        ];
+        let args = rehearsal_env_args(&environment);
+        let rendered: Vec<_> = args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            rendered,
+            [
+                "--env",
+                "TORCHSNAP_PROFILE_DIR=/tmp/p",
+                "--env",
+                "TORCHSNAP_TEST_INSTANCE=1",
+                "--env",
+                "TORCHSNAP_UPDATE_FEED=http://127.0.0.1:1/f",
+                "--env",
+                "TORCHSNAP_UPDATE_PUBKEY=a2V5",
+            ]
+        );
+    }
+
+    /// Without the feature a release passes nothing, whatever its
+    /// environment holds.
+    #[cfg(not(feature = "test-update-trust"))]
+    #[test]
+    fn a_release_relaunch_passes_no_environment() {
+        assert!(relaunch_environment_args().is_empty());
     }
 
     /// Runs the helper in the foreground for a process that has exited,
@@ -2528,7 +2665,7 @@ mod tests {
         let gone = 999_999;
 
         let output = run(Command::new("/bin/sh")
-            .args(relaunch_args(gone, Path::new("/bin/sh"), &bundle))
+            .args(relaunch_args(gone, Path::new("/bin/sh"), &bundle, &[]))
             .current_dir(dir.path()));
 
         assert!(

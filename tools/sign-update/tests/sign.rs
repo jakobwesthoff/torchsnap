@@ -466,3 +466,49 @@ fn the_command_line_needs_a_version() {
     assert!(!out.status.success());
     assert!(!ws.sig_path().exists());
 }
+
+// =========================================================
+// Throwaway key generation
+// =========================================================
+
+#[test]
+fn a_generated_test_key_signs_and_its_public_half_verifies() {
+    let ws = Workspace::new();
+    let keys = ws.dir.path().join("keys");
+
+    let output = tool()
+        .arg("--generate-test-key")
+        .arg(&keys)
+        .output()
+        .expect("the tool runs");
+    assert!(output.status.success(), "{output:?}");
+
+    let key = keys.join("test.key");
+    let pubkey = keys.join("test.key.pub");
+    sign_update(&request(&ws, &key, &pubkey, "", "9.0.1")).expect("the pair signs and verifies");
+
+    // The updater reads the public key as base64 of the minisign file.
+    let pub_text = fs::read_to_string(&pubkey).unwrap();
+    let decoded = String::from_utf8(STANDARD.decode(pub_text.trim()).unwrap()).unwrap();
+    PublicKey::decode(&decoded).expect("the public key decodes like the updater's");
+}
+
+#[test]
+fn generating_a_test_key_never_overwrites_an_existing_one() {
+    let ws = Workspace::new();
+    let keys = ws.dir.path().join("keys");
+    fs::create_dir_all(&keys).unwrap();
+    fs::write(keys.join("test.key"), "precious").unwrap();
+
+    let output = tool()
+        .arg("--generate-test-key")
+        .arg(&keys)
+        .output()
+        .expect("the tool runs");
+
+    assert!(!output.status.success());
+    assert_eq!(
+        fs::read_to_string(keys.join("test.key")).unwrap(),
+        "precious"
+    );
+}

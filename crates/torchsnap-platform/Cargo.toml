@@ -6,6 +6,12 @@ license = "MPL-2.0"
 publish = false
 description = "Torchsnap's operating system services behind traits, with a macOS implementation, recording fakes and an unsupported fallback"
 
+[features]
+# The relaunch after an update hands the update rehearsal's variables to
+# the new process (`TORCHSNAP_UPDATE_PUBKEY` and the test instance
+# variables). Never part of a release build.
+test-update-trust = []
+
 [dependencies]
 dirs = "7"
 global-hotkey = "0.8"
