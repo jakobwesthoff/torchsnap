@@ -222,6 +222,27 @@ mod tests {
     }
 
     #[gpui::test]
+    fn quit_saves_again_what_an_earlier_failed_save_left(cx: &mut TestAppContext) {
+        let rig = rig(cx);
+        rig.settings.fail_saves();
+        cx.update(|cx| {
+            models(cx).settings.update(cx, |settings, cx| {
+                settings.set_raw("mascotMode", json!("off"), cx);
+            });
+        });
+        // The save fails; the user changes nothing more.
+        cx.executor()
+            .advance_clock(crate::models::settings::QUIET_PERIOD);
+        cx.run_until_parked();
+        assert_eq!(rig.settings.writes().len(), 1);
+        rig.settings.heal_saves();
+
+        cx.quit();
+
+        assert_eq!(rig.settings.writes().len(), 2, "quit tries the save again");
+    }
+
+    #[gpui::test]
     fn the_shutdown_runs_once_however_often_quit_comes(cx: &mut TestAppContext) {
         let rig = rig(cx);
         cx.update(quit);

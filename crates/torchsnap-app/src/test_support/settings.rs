@@ -87,6 +87,11 @@ impl FakeSettings {
         self.lock().failing_saves = true;
     }
 
+    /// Makes the following saves succeed again.
+    pub fn heal_saves(&self) {
+        self.lock().failing_saves = false;
+    }
+
     /// Runs `hook` right after the next write announced its keys, for a
     /// change from elsewhere that lands while a write is in flight.
     pub fn after_next_write(&self, hook: impl FnOnce(&FakeSettings) + Send + 'static) {

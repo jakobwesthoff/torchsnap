@@ -20,7 +20,9 @@ pub trait SettingsPort: Send + Sync + 'static {
     /// announcement per key, so the host and other subscribers react.
     /// The announcements go out also when the save fails, since the store
     /// holds the values in memory either way. Writes never overlap: a
-    /// second caller waits for the first. Blocks while saving.
+    /// second caller waits for the first. An empty batch is valid: it
+    /// saves the store as it is and announces nothing. Blocks while
+    /// saving.
     fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError>;
 
     /// The changes announced from now on, by anyone, including the echo

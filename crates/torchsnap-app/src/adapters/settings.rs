@@ -69,6 +69,7 @@ impl SettingsPort for CoreSettings {
 
 #[cfg(test)]
 mod tests {
+    use futures::FutureExt as _;
     use futures::executor::block_on;
     use serde_json::json;
     use torchsnap_core::error::find_source;
@@ -157,6 +158,37 @@ mod tests {
         .expect("the file is valid JSON");
         assert!(on_disk["mascotMode"].is_string());
         assert!(on_disk["updates.lastCheck"].is_number());
+    }
+
+    #[test]
+    fn an_empty_write_saves_the_store_and_announces_nothing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (store, port) = port_in(&dir);
+        store.set("mascotMode", json!("off"));
+        let mut changes = port.changes();
+
+        port.write(Vec::new()).expect("saves");
+
+        let on_disk: Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("settings.json")).expect("saved"),
+        )
+        .expect("JSON");
+        assert_eq!(on_disk, json!({"mascotMode": "off"}));
+        assert!(
+            changes.next().now_or_never().is_none(),
+            "no key was written, so none is announced"
+        );
+    }
+
+    #[test]
+    fn an_empty_write_reports_a_failed_save() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (_store, port) = port_in(&dir);
+        std::fs::create_dir(dir.path().join("settings.json")).expect("mkdir");
+
+        let error = port.write(Vec::new()).expect_err("the save fails");
+
+        assert_eq!(error.message, "Could not save the settings");
     }
 
     #[test]
