@@ -17,7 +17,8 @@ The confinement of gadget command grants (ADR 0066, implemented on macOS) is bui
 - The hard-rejected env keys: `DYLD_*` is the macOS loader; Linux uses `LD_*` (also rejected), Windows has neither but has its own hijack paths (`PATHEXT`, DLL search order, `COMSPEC`).
 - The per-spawn `HOME`, `TMPDIR` and cwd directory: its location, the 0700 permissions and the chmod-then-remove cleanup are POSIX; Windows uses ACLs, `USERPROFILE`, `TEMP` and `TMP` instead of `HOME` and `TMPDIR`.
 - The area the gadget may write (the app data directory and its layout) and the path checks: `/` separators, case-insensitive APFS comparison, symlinks; Windows adds drive letters, UNC paths, `\\?\` prefixes, short 8.3 names and junctions.
-- Binary resolution: a bare `binary` name is looked up on macOS paths; Windows also resolves extensions through `PATHEXT`.
+- Binary resolution: a bare `binary` name is looked up on macOS paths; Windows also resolves extensions through `PATHEXT`. Since ADR 0123 the host resolves the program before each call and spawns the resolved file (`resolve_program` in `crates/torchsnap-core/src/caps/command.rs`). On Windows that lookup splits `COMMAND_PATH` at `:` and ignores `PATHEXT`, so no bare name resolves, and the child's argv[0] is the canonical `\\?\` path, since the rule's name is passed as argv[0] on Unix only.
+- The opener refusal of ADR 0123 judges the resolved file by its name. On macOS the system kills a verbatim copy of `/usr/bin/open` at its start; on Linux and Windows nothing in the host stops a copy of an opener under another name.
 - `path_tokens` splits list values at `:`, which would cut Windows drive letters (`C:\...`).
 - `cfg(unix)` code: the uid check in the sweep of stale per-spawn directories, and `make_tree_removable`, which does nothing on other platforms.
 

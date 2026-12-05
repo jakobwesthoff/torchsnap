@@ -34,10 +34,11 @@ compared without case, bare or as the last component of a path) is refused.
 
 When a gadget starts a command, the host resolves the rule's program to a
 file, following every link, and refuses the call when that file's name is an
-opener's. The child runs that resolved file, with the name the rule gives as
-its argv[0]. A program that does not resolve then fails the call when the
-request runs, as a spawn that found no program, even if a program of that
-name has appeared in between.
+opener's. The child runs that resolved file; on Unix it gets the name the
+rule gives as its argv[0]. A program that does not resolve fails the call when
+the request runs, even if a program of that name has appeared in between: a
+bare name the fixed `PATH` does not hold fails as a spawn that found no
+program, and a path fails with the error the system gave when it was resolved.
 
 The host does not look for openers by inode, content or code signature. A copy
 of an opener re-signed ad hoc and a script that runs `/usr/bin/open` pass the
@@ -47,8 +48,8 @@ names.
 ## Consequences
 
 - A link changed between the check and the spawn does not change the program
-  that runs. A directory on the resolved path replaced in that window still
-  can, since macOS starts a program only by its path.
+  that runs. The resolved file, or a directory on its path, replaced in that
+  window still can, since macOS starts a program only by its path.
 - A `#!` script started through a symbolic link gets its resolved path as
   `$0`, since the kernel hands the interpreter the path it executed.
 - A bare name whose only matches on the fixed `PATH` lack an execute bit fails
