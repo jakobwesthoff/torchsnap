@@ -6,10 +6,10 @@
 //! the hint strip under the list both come from it, so a key shown is a
 //! key bound.
 
-use gpui::KeyBinding;
+use gpui::{App, KeyBinding};
 use torchsnap_core::console::Record;
 use torchsnap_ui::actions::focus_bindings;
-use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui::keys::{Combo, Modifiers, runtime_binding};
 
 use super::{
     CONTEXT, Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FilterByThread,
@@ -81,24 +81,24 @@ enum Command {
 }
 
 impl Command {
-    fn binding(self, keystroke: &str) -> KeyBinding {
+    fn binding(self, keystroke: &str, cx: &App) -> KeyBinding {
         let window = Some(CONTEXT);
         let list = Some(LIST_CONTEXT);
         match self {
-            Command::Clear => KeyBinding::new(keystroke, Clear, window),
-            Command::FocusFilter => KeyBinding::new(keystroke, FocusFilter, window),
-            Command::SelectPrevious => KeyBinding::new(keystroke, SelectPrevious, list),
-            Command::SelectNext => KeyBinding::new(keystroke, SelectNext, list),
-            Command::SelectPagePrevious => KeyBinding::new(keystroke, SelectPagePrevious, list),
-            Command::SelectPageNext => KeyBinding::new(keystroke, SelectPageNext, list),
-            Command::SelectFirst => KeyBinding::new(keystroke, SelectFirst, list),
-            Command::SelectLast => KeyBinding::new(keystroke, SelectLast, list),
-            Command::FilterBySource => KeyBinding::new(keystroke, FilterBySource, list),
-            Command::FilterByOperation => KeyBinding::new(keystroke, FilterByOperation, list),
-            Command::FilterByThread => KeyBinding::new(keystroke, FilterByThread, list),
-            Command::ClearNarrowing => KeyBinding::new(keystroke, ClearNarrowing, list),
-            Command::CopyRecord => KeyBinding::new(keystroke, CopyRecord, list),
-            Command::FitSourceColumn => KeyBinding::new(keystroke, FitSourceColumn, list),
+            Command::Clear => runtime_binding(keystroke, Clear, window, cx),
+            Command::FocusFilter => runtime_binding(keystroke, FocusFilter, window, cx),
+            Command::SelectPrevious => runtime_binding(keystroke, SelectPrevious, list, cx),
+            Command::SelectNext => runtime_binding(keystroke, SelectNext, list, cx),
+            Command::SelectPagePrevious => runtime_binding(keystroke, SelectPagePrevious, list, cx),
+            Command::SelectPageNext => runtime_binding(keystroke, SelectPageNext, list, cx),
+            Command::SelectFirst => runtime_binding(keystroke, SelectFirst, list, cx),
+            Command::SelectLast => runtime_binding(keystroke, SelectLast, list, cx),
+            Command::FilterBySource => runtime_binding(keystroke, FilterBySource, list, cx),
+            Command::FilterByOperation => runtime_binding(keystroke, FilterByOperation, list, cx),
+            Command::FilterByThread => runtime_binding(keystroke, FilterByThread, list, cx),
+            Command::ClearNarrowing => runtime_binding(keystroke, ClearNarrowing, list, cx),
+            Command::CopyRecord => runtime_binding(keystroke, CopyRecord, list, cx),
+            Command::FitSourceColumn => runtime_binding(keystroke, FitSourceColumn, list, cx),
         }
     }
 }
@@ -188,14 +188,14 @@ pub fn table() -> Vec<KeyGroup> {
 }
 
 /// The window's own bindings, without the text field's.
-pub fn bindings() -> Vec<KeyBinding> {
+pub fn bindings(cx: &App) -> Vec<KeyBinding> {
     let mut bindings = focus_bindings(CONTEXT);
     bindings.extend(table().iter().flat_map(|group| &group.keys).map(|key| {
         let keystroke = key
             .combo
             .keystroke()
             .expect("every key of the console table has a GPUI name");
-        key.command.binding(&keystroke)
+        key.command.binding(&keystroke, cx)
     }));
     bindings
 }

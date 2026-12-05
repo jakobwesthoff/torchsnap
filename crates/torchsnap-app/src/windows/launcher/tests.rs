@@ -173,7 +173,8 @@ fn launcher_with_settings(
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        let all_bindings = crate::keymap::all_bindings(cx);
+        cx.bind_keys(all_bindings);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
         cx.set_global(
@@ -308,7 +309,8 @@ fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
 /// repeat of a key that stays down. Returns whether the key goes on to the
 /// platform's text input.
 fn key_down(cx: &mut VisualTestContext, keystroke: &str, is_held: bool) -> bool {
-    let keystroke = gpui::Keystroke::parse(keystroke).expect("the test names a valid key");
+    let keystroke =
+        torchsnap_ui::keys::parse_keystroke(keystroke).expect("the test names a valid key");
     let result = cx.update(|window, cx| {
         window.dispatch_event(
             gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -324,7 +326,8 @@ fn key_down(cx: &mut VisualTestContext, keystroke: &str, is_held: bool) -> bool 
 }
 
 fn key_up(cx: &mut VisualTestContext, keystroke: &str) {
-    let keystroke = gpui::Keystroke::parse(keystroke).expect("the test names a valid key");
+    let keystroke =
+        torchsnap_ui::keys::parse_keystroke(keystroke).expect("the test names a valid key");
     cx.simulate_event(gpui::KeyUpEvent { keystroke });
 }
 
@@ -531,9 +534,10 @@ fn cmd_backspace_clears_the_query_without_a_delete_slot_with_the_keys_bound_as_t
 
 /// The text field's keys are one entry of the key table, shared by
 /// every window with a field.
-#[test]
-fn the_launcher_binds_no_text_field_key_itself() {
-    let text_actions: Vec<&str> = bindings()
+#[gpui::test]
+fn the_launcher_binds_no_text_field_key_itself(cx: &mut TestAppContext) {
+    let text_actions: Vec<&str> = cx
+        .update(|cx| bindings(cx))
         .iter()
         .map(|binding| binding.action().name())
         .filter(|name| name.starts_with("text::"))
@@ -906,7 +910,7 @@ fn launcher_with_store<'a>(
     let backend = backend(entries(&[("one", &[])]));
     let handle = fake.clone();
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         if let Some(moved_to) = recovery {
             launcher_session.update(cx, |session, cx| {
@@ -1729,7 +1733,8 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         .map(|(index, title)| entry(index, title, &[Slot::Primary]))
         .collect();
     let (launcher, cx) = cx.add_window_view(|window, cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        let all_bindings = crate::keymap::all_bindings(cx);
+        cx.bind_keys(all_bindings);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(
@@ -2522,7 +2527,7 @@ fn open_launcher(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(
@@ -2758,7 +2763,7 @@ pub(super) fn launcher_with_rows<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(
@@ -3319,13 +3324,13 @@ fn every_launcher_binding_has_a_handler(cx: &mut TestAppContext) {
         let focus = launcher.input.focus_handle(cx);
         // A `NoAction` runs nothing: it only keeps the bindings it outranks
         // from the key.
-        for binding in bindings()
+        for binding in bindings(cx)
             .into_iter()
             .chain(crate::keymap::text_field_bindings())
             .filter(|binding| !binding.action().as_any().is::<gpui::NoAction>())
         {
             assert!(
-                window.is_action_available_in(binding.action(), &focus),
+                window.is_action_available_in(binding.action(), &focus, cx),
                 "{} has no handler in the launcher",
                 binding.action().name()
             );
@@ -3340,7 +3345,9 @@ fn the_five_readline_keys_are_bound_in_the_input() {
         .filter(|binding| binding.keystrokes()[0].inner().modifiers.control)
         .map(|binding| {
             (
-                binding.keystrokes()[0].inner().unparse(),
+                binding.keystrokes()[0]
+                    .inner()
+                    .unparse(torchsnap_ui::keys::host_os()),
                 binding.action().name().to_owned(),
             )
         })

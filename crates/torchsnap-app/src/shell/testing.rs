@@ -6,7 +6,7 @@
 //! to 5): bindings have handlers, a closed window leaks nothing, and Tab
 //! walks the controls in order.
 
-use gpui::{FocusHandle, KeyBinding, TestAppContext, VisualTestContext, WeakEntity, Window};
+use gpui::{App, FocusHandle, KeyBinding, TestAppContext, VisualTestContext, WeakEntity, Window};
 
 use super::registry;
 use super::spec::{OpenRequest, WindowSpec};
@@ -18,10 +18,11 @@ pub fn assert_bindings_have_handlers(
     window: &Window,
     focus: &FocusHandle,
     bindings: &[KeyBinding],
+    cx: &App,
 ) {
     for binding in bindings {
         assert!(
-            window.is_action_available_in(binding.action(), focus),
+            window.is_action_available_in(binding.action(), focus, cx),
             "{} has no handler",
             binding.action().name()
         );

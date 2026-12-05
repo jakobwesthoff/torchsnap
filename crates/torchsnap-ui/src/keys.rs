@@ -299,6 +299,51 @@ pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
     modifiers.caps().map(str::to_owned).chain(keys).collect()
 }
 
+// =========================================================
+// GPUI's view of the host
+// =========================================================
+
+/// The operating system whose key spelling GPUI's `unparse` and `display`
+/// take. The shipped app runs on macOS, development also on Linux. GPUI reads
+/// the same answer from its platform, which `KeyBinding::load` uses; a
+/// test compares the two.
+pub fn host_os() -> gpui::OperatingSystem {
+    if cfg!(target_os = "macos") {
+        gpui::OperatingSystem::Mac
+    } else {
+        gpui::OperatingSystem::Linux
+    }
+}
+
+/// A keystroke written at run time, parsed for the host. `Keystroke::parse`
+/// takes only a `&'static str`.
+pub fn parse_keystroke(source: &str) -> Result<gpui::Keystroke, gpui::InvalidKeystrokeError> {
+    gpui::Keystroke::parse_with_os(source, host_os())
+}
+
+/// A key binding for a keystroke written at run time, such as the one a
+/// `Combo` makes. `KeyBinding::new` takes only a `&'static str`, so a
+/// keystroke built with `format!` goes through `KeyBinding::load`, which
+/// parses it against the platform `cx` belongs to.
+///
+/// Panics on a keystroke or a context GPUI cannot parse, as `KeyBinding::new`
+/// does: every caller builds them from tables the tests walk.
+pub fn runtime_binding(
+    keystroke: &str,
+    action: impl gpui::Action,
+    context: Option<&str>,
+    cx: &gpui::App,
+) -> gpui::KeyBinding {
+    let context = context.map(|source| {
+        std::rc::Rc::new(
+            gpui::KeyBindingContextPredicate::parse(source)
+                .expect("the key context of a binding parses"),
+        )
+    });
+    gpui::KeyBinding::load(keystroke, Box::new(action), context, false, None, cx)
+        .expect("the keystroke of a binding parses")
+}
+
 #[cfg(test)]
 #[path = "keys_tests.rs"]
 mod tests;

@@ -750,6 +750,15 @@ for its length. A bar set to `ScrollbarVisibility::OnHover`, as the
 launcher's are, shows nothing at rest in either case, so the launcher's
 references draw none.
 
+A test that reads the quads of a frame takes them from
+`torchsnap_ui::test_support::quads::painted_quads(window)`, not from
+`Window::painted_quads`. GPUI hands the scene several quads for one painted
+quad that has a border or rounded corners (a square interior and up to four
+strips under their own masks), and drops a quad whose colours are all
+transparent. The helper joins the pieces again; `paints_border` tells a
+border from the rectangles GPUI draws for a border without rounded
+corners.
+
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes
 story references of this platform that no story produces any more. The

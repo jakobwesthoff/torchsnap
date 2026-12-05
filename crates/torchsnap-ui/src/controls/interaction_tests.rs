@@ -90,8 +90,8 @@ fn every_control_with_an_accessible_keeps_its_disabled_state_in_it() {
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, Keystroke, ParentElement,
-    RenderOnce, TestAppContext, Window, div,
+    App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce,
+    TestAppContext, Window, div,
 };
 
 use super::{Handler, Ring, interactive, is_activation, stop_activation_keys};
@@ -101,7 +101,7 @@ use crate::test_support::probe;
 
 fn key_down(keystroke: &str) -> KeyDownEvent {
     KeyDownEvent {
-        keystroke: Keystroke::parse(keystroke).expect("a valid keystroke"),
+        keystroke: crate::keys::parse_keystroke(keystroke).expect("a valid keystroke"),
         is_held: false,
         prefer_character_input: false,
     }

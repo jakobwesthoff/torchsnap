@@ -51,10 +51,10 @@ private_intra_doc_links = "allow"
 # Zed's repository (it finds several copies), so these lines are written
 # by hand.
 [workspace.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
-gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
-gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
+gpui = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0", features = ["font-kit"] }
+gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0", features = ["font-kit"] }
+gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0" }
 
 # Test builds on macOS without dsymutil. kache, the rustc wrapper, runs
 # dsymutil on every test executable it stores whose debug info is split

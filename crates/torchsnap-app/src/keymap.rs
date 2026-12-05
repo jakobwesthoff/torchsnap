@@ -12,6 +12,7 @@
 use gpui::{App, KeyBinding};
 use torchsnap_ui_kit::Slot;
 
+use torchsnap_ui::keys::host_os;
 use torchsnap_ui::text::text_field;
 
 use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
@@ -68,7 +69,7 @@ pub fn text_field_bindings() -> Vec<KeyBinding> {
     text_field::bindings()
         .into_iter()
         .map(|binding| {
-            let keys = binding.keystrokes()[0].inner().unparse();
+            let keys = binding.keystrokes()[0].inner().unparse(host_os());
             if keys == delete_to_start {
                 KeyBinding::new(
                     "cmd-backspace",
@@ -90,19 +91,20 @@ pub fn text_field_bindings() -> Vec<KeyBinding> {
 
 /// `keys` as GPUI writes them back on this platform.
 pub(crate) fn unparsed(keys: &str) -> String {
-    gpui::Keystroke::parse(keys)
+    gpui::Keystroke::parse_with_os(keys, host_os())
         .expect("the app's own keystrokes parse")
-        .unparse()
+        .unparse(host_os())
 }
 
 /// Every binding of the app, in the order they are installed. A binding
 /// installed later wins over an earlier one with the same keystroke, so
-/// window keys come after the global ones.
-pub fn all_bindings() -> Vec<KeyBinding> {
+/// window keys come after the global ones. `cx` is the platform the
+/// bindings made from run-time keystrokes parse against.
+pub fn all_bindings(cx: &App) -> Vec<KeyBinding> {
     let mut bindings = app_bindings();
     bindings.extend(text_field_bindings());
-    bindings.extend(windows::launcher::bindings());
-    bindings.extend(windows::console::bindings());
+    bindings.extend(windows::launcher::bindings(cx));
+    bindings.extend(windows::console::bindings(cx));
     bindings.extend(windows::settings::bindings());
     bindings.extend(windows::settings::page_view::view_bindings());
     bindings.extend(windows::welcome::bindings());
@@ -116,7 +118,7 @@ pub fn all_bindings() -> Vec<KeyBinding> {
 /// Installs the bindings and the `app` action handlers.
 pub fn init(cx: &mut App) {
     crate::actions::init(cx);
-    cx.bind_keys(all_bindings());
+    cx.bind_keys(all_bindings(cx));
 }
 
 /// A GPUI keystroke such as `cmd-q` as the accelerator string the

@@ -2,8 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use super::*;
+use gpui::TestAppContext;
 use torchsnap_ui_kit::Slot;
+
+use super::*;
 
 #[test]
 fn only_enter_is_bound_without_a_filled_slot() {
@@ -21,9 +23,10 @@ fn only_enter_is_bound_without_a_filled_slot() {
     );
 }
 
-#[test]
-fn the_slot_keys_stay_out_of_the_keymap() {
-    let bound: Vec<&str> = bindings()
+#[gpui::test]
+fn the_slot_keys_stay_out_of_the_keymap(cx: &mut TestAppContext) {
+    let bound: Vec<&str> = cx
+        .update(|cx| bindings(cx))
         .iter()
         .map(|binding| binding.action().name())
         .filter(|name| name.ends_with("::RunSlot"))
@@ -40,24 +43,26 @@ fn focus_path(contexts: &[&str]) -> Vec<gpui::KeyContext> {
 }
 
 fn keystroke(keys: &str) -> Keystroke {
-    Keystroke::parse(keys).expect("the test names a valid key")
+    torchsnap_ui::keys::parse_keystroke(keys).expect("the test names a valid key")
 }
 
-#[test]
-fn a_slot_key_matches_while_its_context_holds_on_the_focus_path() {
+#[gpui::test]
+fn a_slot_key_matches_while_its_context_holds_on_the_focus_path(cx: &mut TestAppContext) {
     let field = focus_path(&["Launcher slot_delete", "TextField"]);
-    assert_eq!(
-        slot_of(&keystroke("cmd-backspace"), &field),
-        Some(Slot::Delete)
-    );
-    assert_eq!(slot_of(&keystroke("enter"), &field), Some(Slot::Primary));
-    assert_eq!(slot_of(&keystroke("cmd-c"), &field), None, "no copy slot");
-    assert_eq!(slot_of(&keystroke("a"), &field), None);
-    assert_eq!(slot_of(&keystroke("backspace"), &field), None);
+    let slot =
+        |keys: &str, cx: &mut TestAppContext| cx.update(|cx| slot_of(&keystroke(keys), &field, cx));
+    assert_eq!(slot("cmd-backspace", cx), Some(Slot::Delete));
+    assert_eq!(slot("enter", cx), Some(Slot::Primary));
+    assert_eq!(slot("cmd-c", cx), None, "no copy slot");
+    assert_eq!(slot("a", cx), None);
+    assert_eq!(slot("backspace", cx), None);
 }
 
-#[test]
-fn return_is_no_slot_key_while_a_control_of_the_content_has_the_focus() {
+#[gpui::test]
+fn return_is_no_slot_key_while_a_control_of_the_content_has_the_focus(cx: &mut TestAppContext) {
     let button = focus_path(&["Launcher slot_primary", "content_focus"]);
-    assert_eq!(slot_of(&keystroke("enter"), &button), None);
+    assert_eq!(
+        cx.update(|cx| slot_of(&keystroke("enter"), &button, cx)),
+        None
+    );
 }

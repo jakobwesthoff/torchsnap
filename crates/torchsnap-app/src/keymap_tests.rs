@@ -6,14 +6,21 @@ use std::collections::BTreeMap;
 
 use gpui::TestAppContext;
 
+use torchsnap_ui::keys::host_os;
+
 use super::*;
+
+/// The whole table, built against the test platform.
+fn table_of(cx: &mut TestAppContext) -> Vec<KeyBinding> {
+    cx.update(|cx| all_bindings(cx))
+}
 
 /// A binding's identity for conflicts: its keystrokes and context.
 fn key_of(binding: &KeyBinding) -> (String, String) {
     let keystrokes: Vec<String> = binding
         .keystrokes()
         .iter()
-        .map(|keystroke| keystroke.inner().unparse())
+        .map(|keystroke| keystroke.inner().unparse(host_os()))
         .collect();
     let context = binding
         .predicate()
@@ -22,17 +29,17 @@ fn key_of(binding: &KeyBinding) -> (String, String) {
     (keystrokes.join(" "), context)
 }
 
-#[test]
-fn every_binding_of_the_table_parses() {
-    // `KeyBinding::new` panics on a keystroke or context it cannot
-    // parse, so building the table is the test.
-    assert!(all_bindings().len() > app_bindings().len());
+#[gpui::test]
+fn every_binding_of_the_table_parses(cx: &mut TestAppContext) {
+    // `KeyBinding::new` and `runtime_binding` panic on a keystroke or
+    // context they cannot parse, so building the table is the test.
+    assert!(table_of(cx).len() > app_bindings().len());
 }
 
-#[test]
-fn no_two_bindings_share_a_keystroke_and_context() {
+#[gpui::test]
+fn no_two_bindings_share_a_keystroke_and_context(cx: &mut TestAppContext) {
     let mut seen: BTreeMap<(String, String), String> = BTreeMap::new();
-    for binding in all_bindings() {
+    for binding in table_of(cx) {
         let action = binding.action().name().to_owned();
         if let Some(earlier) = seen.insert(key_of(&binding), action.clone()) {
             panic!(
@@ -43,10 +50,10 @@ fn no_two_bindings_share_a_keystroke_and_context() {
     }
 }
 
-#[test]
-fn the_table_binds_every_key_of_the_console() {
-    let table: Vec<(String, String)> = all_bindings().iter().map(key_of).collect();
-    for binding in windows::console::bindings() {
+#[gpui::test]
+fn the_table_binds_every_key_of_the_console(cx: &mut TestAppContext) {
+    let table: Vec<(String, String)> = table_of(cx).iter().map(key_of).collect();
+    for binding in cx.update(|cx| windows::console::bindings(cx)) {
         assert!(
             table.contains(&key_of(&binding)),
             "{} is missing from the table",
@@ -55,9 +62,9 @@ fn the_table_binds_every_key_of_the_console() {
     }
 }
 
-#[test]
-fn the_table_has_every_key_of_the_text_field_once() {
-    let table: Vec<(String, String)> = all_bindings().iter().map(key_of).collect();
+#[gpui::test]
+fn the_table_has_every_key_of_the_text_field_once(cx: &mut TestAppContext) {
+    let table: Vec<(String, String)> = table_of(cx).iter().map(key_of).collect();
     for binding in text_field::bindings() {
         let (keystroke, context) = key_of(&binding);
         // Cmd+Backspace and Ctrl+U are bound under another context.
@@ -109,7 +116,7 @@ fn accelerators_follow_the_tray_menu_notation() {
 fn every_binding_without_a_context_has_a_handler(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(cx);
-        for binding in all_bindings()
+        for binding in all_bindings(cx)
             .into_iter()
             .filter(|binding| binding.predicate().is_none())
         {

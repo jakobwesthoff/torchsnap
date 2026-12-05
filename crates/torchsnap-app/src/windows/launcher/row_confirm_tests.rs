@@ -101,7 +101,7 @@ fn draw(cx: &mut VisualTestContext) {
 /// Presses and releases `key`. GPUI turns Return and Space into a focused
 /// button's click on the release.
 fn press_and_release(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -205,7 +205,7 @@ fn a_held_return_that_asked_does_not_also_answer(cx: &mut TestAppContext) {
 /// `key` staying down after its press: the platform repeats it `count`
 /// times with `is_held` set, then it comes up.
 fn repeat_and_release(cx: &mut VisualTestContext, key: &str, count: usize) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     for _ in 0..count {
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),

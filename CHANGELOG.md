@@ -1319,6 +1319,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rust-toolchain.toml` pins Rust 1.100.0. The workspaces build without new
   warnings: the code uses `Atomic::try_update`, and a
   dependency only macOS code uses sits in the macOS target tables.
+- GPUI is updated to Zed's main branch of 2026-12-04 (revision 2ef6b6b4).
+  Text breaks lines after a hyphen. Glyph edges shift by sub-pixel amounts
+  and shadows differ by a few brightness levels, so the reference pictures
+  are recorded again.
 
 ### Removed
 

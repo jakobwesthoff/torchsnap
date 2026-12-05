@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use gpui::{ClipboardItem, KeyBinding, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{ClipboardItem, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_core::console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
+use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
 use torchsnap_ui::theme::Colors;
 
@@ -16,7 +17,7 @@ fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellErr
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         registry::open(OpenRequest::Console, cx)
     })
 }
@@ -336,8 +337,8 @@ fn every_console_binding_has_a_handler(cx: &mut TestAppContext) {
     let focus = handle
         .read_with(visual, |window, _| window.list_focus.clone())
         .expect("alive");
-    visual.update(|window, _| {
-        crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings())
+    visual.update(|window, cx| {
+        crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings(cx), cx)
     });
 }
 
@@ -349,11 +350,12 @@ fn every_text_field_binding_has_a_handler_in_the_filter(cx: &mut TestAppContext)
     let focus = handle
         .update(visual, |window, _, cx| window.filter.focus_handle(cx))
         .expect("alive");
-    visual.update(|window, _| {
+    visual.update(|window, cx| {
         crate::shell::testing::assert_bindings_have_handlers(
             window,
             &focus,
             &crate::keymap::text_field_bindings(),
+            cx,
         )
     });
 }
@@ -1117,18 +1119,24 @@ fn table_keystrokes() -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn the_bindings_are_the_focus_keys_plus_every_key_of_the_table() {
-    let mut bound: Vec<String> = bindings()
+#[gpui::test]
+fn the_bindings_are_the_focus_keys_plus_every_key_of_the_table(cx: &mut TestAppContext) {
+    let os = torchsnap_ui::keys::host_os();
+    let mut bound: Vec<String> = cx
+        .update(|cx| bindings(cx))
         .iter()
         .flat_map(|binding| binding.keystrokes().iter())
         .filter(|keystroke| keystroke.inner().key != "tab")
-        .map(ToString::to_string)
+        .map(|keystroke| keystroke.unparse(os))
         .collect();
-    let mut tabled: Vec<String> = table_keystrokes()
-        .iter()
-        .map(|keystroke| KeyBinding::new(keystroke, Clear, None).keystrokes()[0].to_string())
-        .collect();
+    let mut tabled: Vec<String> = cx.update(|cx| {
+        table_keystrokes()
+            .iter()
+            .map(|keystroke| {
+                runtime_binding(keystroke, Clear, None, cx).keystrokes()[0].unparse(os)
+            })
+            .collect()
+    });
     assert!(!tabled.is_empty(), "the table lists the console's keys");
     bound.sort();
     tabled.sort();
@@ -1488,8 +1496,7 @@ fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
     };
     let dots: Vec<_> = visual.update(|window, _| {
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        torchsnap_ui::test_support::quads::painted_quads(window)
             .into_iter()
             .filter(|quad| quad.bounds.size.width.0 == FilterPill::DOT * scale)
             .filter_map(|quad| quad.background.as_solid())
@@ -2524,7 +2531,7 @@ fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
 
 /// Presses and releases `key`. A focused button clicks on the release.
 fn press(visual: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     visual.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,

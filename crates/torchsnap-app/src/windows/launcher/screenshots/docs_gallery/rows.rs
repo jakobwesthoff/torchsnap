@@ -554,7 +554,7 @@ pub(super) fn launcher_picture(
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::super::super::tests::test_settings(cx);
             cx.set_global(

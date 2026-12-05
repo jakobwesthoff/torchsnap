@@ -140,7 +140,7 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
@@ -226,7 +226,7 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
@@ -288,7 +288,7 @@ fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["clipboard"], cx);
@@ -334,7 +334,7 @@ fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
@@ -467,7 +467,7 @@ fn threads_image(appearance: WindowAppearance, filter: Option<ThreadKey>) -> Rgb
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings());
+            cx.bind_keys(crate::keymap::all_bindings(cx));
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "clipboard"], cx);

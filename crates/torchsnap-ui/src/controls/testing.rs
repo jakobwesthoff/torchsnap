@@ -79,7 +79,7 @@ pub(crate) fn focus_tab_stop(cx: &mut VisualTestContext, n: usize) {
 /// Presses and releases `key` (a GPUI keystroke such as `enter`). The
 /// focused element's keyboard click fires on the release.
 pub(crate) fn press(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = crate::keys::parse_keystroke(key).expect("the test names a valid key");
     cx.simulate_event(KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -91,8 +91,7 @@ pub(crate) fn press(cx: &mut VisualTestContext, key: &str) {
 /// Whether some painted quad has a border in `colour`.
 pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .any(|quad| quad.border_color == colour && quad.border_widths.top.0 > 0.0)
     })
@@ -107,8 +106,7 @@ pub(crate) fn border_colour(
     let wanted = cx.debug_bounds(selector)?;
     cx.update(|window, _| {
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .rev()
             .find(|quad| {
@@ -128,12 +126,11 @@ pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .into_iter()
             .find(|quad| {
                 crate::test_support::ring::is_ring(quad.border_color, ring)
-                    && quad.border_widths.top.0 > 0.0
+                    && crate::test_support::quads::paints_border(quad)
             })
             .map(|quad| logical(quad.content_mask.bounds, scale))
     })
@@ -143,8 +140,7 @@ pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
 /// order of the last frame.
 pub(crate) fn solid_order(cx: &mut VisualTestContext, colour: gpui::Hsla) -> Option<usize> {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .rposition(|quad| quad.background.as_solid() == Some(colour))
     })
@@ -260,8 +256,7 @@ pub(crate) fn bounds_around_focus(
 /// Whether some painted quad is filled with the solid `colour`.
 pub(crate) fn paints_background(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .any(|quad| quad.background.as_solid() == Some(colour))
     })

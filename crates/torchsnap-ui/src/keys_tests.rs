@@ -6,6 +6,8 @@ use std::str::FromStr;
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers as HotKeyModifiers};
 
+use gpui::TestAppContext;
+
 use super::*;
 
 const CMD_SHIFT: Modifiers = Modifiers {
@@ -326,7 +328,7 @@ fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
         assert!(!combo.spoken().is_empty(), "{name}");
         match combo.keystroke() {
             Some(keystroke) => {
-                let parsed = gpui::Keystroke::parse(&keystroke)
+                let parsed = gpui::Keystroke::parse_with_os(&keystroke, host_os())
                     .unwrap_or_else(|error| panic!("{keystroke} does not parse: {error}"));
                 assert!(parsed.modifiers.platform, "{keystroke}");
                 assert_eq!(
@@ -337,5 +339,69 @@ fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
             }
             None => assert!(name.starts_with("Numpad"), "{name} has no keystroke"),
         }
+    }
+}
+
+// =========================================================
+// The operating system and the bindings made at run time
+// =========================================================
+
+#[gpui::test]
+fn the_host_os_is_the_one_gpui_reports(cx: &mut TestAppContext) {
+    // GPUI resolves `KeyBinding::load` against its own answer, while
+    // `unparse` and `display` take ours, so the two must agree.
+    cx.update(|cx| assert_eq!(cx.platform_info().os, host_os()));
+}
+
+#[gpui::test]
+fn a_runtime_binding_holds_the_keystroke_of_its_combo(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        for name in KEY_NAMES {
+            let Some(keystroke) = Combo::new(CMD_SHIFT, *name).keystroke() else {
+                continue;
+            };
+            let binding = runtime_binding(&keystroke, gpui::NoAction, None, cx);
+            let parsed = gpui::Keystroke::parse_with_os(&keystroke, host_os()).expect("parses");
+            assert_eq!(binding.keystrokes()[0].inner(), &parsed, "{keystroke}");
+        }
+    });
+}
+
+#[gpui::test]
+fn a_runtime_binding_matches_the_keystroke_a_user_types(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let binding = runtime_binding("cmd-shift-k", gpui::NoAction, None, cx);
+        let typed = gpui::Keystroke::parse_with_os("cmd-shift-k", host_os()).expect("parses");
+        let other = gpui::Keystroke::parse_with_os("cmd-k", host_os()).expect("parses");
+        assert_eq!(binding.match_keystrokes(&[typed]), Some(false));
+        assert_eq!(binding.match_keystrokes(&[other]), None);
+    });
+}
+
+#[gpui::test]
+fn a_runtime_binding_carries_its_context(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let binding = runtime_binding("enter", gpui::NoAction, Some("Launcher && !Modal"), cx);
+        let predicate = binding.predicate().expect("a context was given");
+        assert_eq!(predicate.to_string(), "Launcher && !Modal");
+        assert!(
+            runtime_binding("enter", gpui::NoAction, None, cx)
+                .predicate()
+                .is_none()
+        );
+    });
+}
+
+#[test]
+fn a_keystroke_unparsed_for_the_host_parses_back_to_itself() {
+    for name in KEY_NAMES {
+        let Some(keystroke) = Combo::new(CMD_SHIFT, *name).keystroke() else {
+            continue;
+        };
+        let parsed = gpui::Keystroke::parse_with_os(&keystroke, host_os()).expect("parses");
+        let written = parsed.unparse(host_os());
+        let again = gpui::Keystroke::parse_with_os(&written, host_os())
+            .unwrap_or_else(|error| panic!("{written} does not parse: {error}"));
+        assert_eq!(again, parsed, "{keystroke} written as {written}");
     }
 }

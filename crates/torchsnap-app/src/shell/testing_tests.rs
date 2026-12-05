@@ -68,11 +68,12 @@ fn an_action_without_a_handler_is_found(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| TwoStops::build((), window, cx));
     let focus = view.read_with(cx, |view, _| view.first.clone());
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        cx.update(|window, _| {
+        cx.update(|window, cx| {
             assert_bindings_have_handlers(
                 window,
                 &focus,
                 &[KeyBinding::new("cmd-j", Unhandled, None)],
+                cx,
             );
         });
     }));

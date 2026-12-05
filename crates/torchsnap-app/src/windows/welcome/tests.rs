@@ -150,7 +150,7 @@ fn is_open(cx: &mut TestAppContext) -> bool {
 
 /// Presses and releases `key`. A focused button clicks on the release.
 fn press(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -1018,8 +1018,8 @@ fn the_bindings_have_handlers_and_tab_walks_the_controls(cx: &mut TestAppContext
     let focus = handle
         .read_with(&visual, |welcome, cx| welcome.focus_handle(cx))
         .expect("the window is open");
-    visual.update(|window, _| {
-        testing::assert_bindings_have_handlers(window, &focus, &bindings());
+    visual.update(|window, cx| {
+        testing::assert_bindings_have_handlers(window, &focus, &bindings(), cx);
     });
     let forward = testing::tab_order(&mut visual, true);
     assert!(!forward.is_empty(), "the forward button is a tab stop");

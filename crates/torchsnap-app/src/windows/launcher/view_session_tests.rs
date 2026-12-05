@@ -328,7 +328,7 @@ fn launcher_over(
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::super::tests::test_settings(cx);
         cx.set_global(
@@ -3265,7 +3265,7 @@ fn shown_launcher(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::super::tests::test_settings(cx);
         cx.set_global(
@@ -4934,7 +4934,7 @@ fn a_focused_button_that_leaves_the_card_hands_focus_to_the_field(cx: &mut TestA
 /// turns Return and Space into a focused button's click on the release;
 /// `simulate_keystrokes` sends only the press.
 fn press_and_release(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -6454,7 +6454,7 @@ fn return_under_a_gadgets_kit_dialog_runs_its_confirm_button(cx: &mut TestAppCon
 /// `key` staying down after its press: the platform repeats it `count`
 /// times with `is_held` set, then it comes up.
 fn repeat_and_release(cx: &mut VisualTestContext, key: &str, count: usize) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     for _ in 0..count {
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: keystroke.clone(),
@@ -7051,8 +7051,7 @@ fn a_picture_the_session_holds_no_bytes_for_keeps_the_still_placeholder(cx: &mut
     let frame = cx.debug_bounds("photo").expect("laid out");
     let painted: Vec<_> = cx.update(|window, _| {
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        torchsnap_ui::test_support::quads::painted_quads(window)
             .iter()
             .filter(|quad| quad.background.as_solid() == Some(tint))
             .map(|quad| quad.bounds.size.width.0 / scale)
@@ -8156,8 +8155,7 @@ fn a_picture_already_known_shows_in_the_frame_after_its_first(cx: &mut TestAppCo
             .opacity(torchsnap_ui::loading::SKELETON_OPACITY)
     });
     let failed_shows = cx.update(|window, _| {
-        window
-            .painted_quads()
+        torchsnap_ui::test_support::quads::painted_quads(window)
             .iter()
             .any(|quad| quad.background.as_solid() == Some(tint))
     });

@@ -4,6 +4,7 @@
 
 //! Finds the keyboard focus ring in the quads of the last frame.
 
+use super::quads::paints_border;
 use gpui::{Bounds, KeyDownEvent, Keystroke, Pixels, ScaledPixels, VisualTestContext, px};
 
 /// Whether `colour` is the focus ring's, at any opacity.
@@ -16,10 +17,9 @@ pub fn is_ring(colour: gpui::Hsla, ring: gpui::Hsla) -> bool {
 pub fn ring_alpha(cx: &mut VisualTestContext) -> Option<f32> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .into_iter()
-            .find(|quad| is_ring(quad.border_color, ring) && quad.border_widths.top.0 > 0.0)
+            .find(|quad| is_ring(quad.border_color, ring) && paints_border(quad))
             .map(|quad| quad.border_color.a)
     })
 }
@@ -30,10 +30,9 @@ pub fn ring_quad(cx: &mut VisualTestContext) -> Option<(Bounds<Pixels>, f32)> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .into_iter()
-            .find(|quad| is_ring(quad.border_color, ring) && quad.border_widths.top.0 > 0.0)
+            .find(|quad| is_ring(quad.border_color, ring) && paints_border(quad))
             .map(|quad| {
                 (
                     logical(quad.bounds, scale),
@@ -51,10 +50,9 @@ pub fn ring_is_clipped(cx: &mut VisualTestContext) -> Option<bool> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
         let scale = window.scale_factor();
-        let quads: Vec<_> = window
-            .painted_quads()
+        let quads: Vec<_> = crate::test_support::quads::painted_quads(window)
             .into_iter()
-            .filter(|quad| is_ring(quad.border_color, ring) && quad.border_widths.top.0 > 0.0)
+            .filter(|quad| is_ring(quad.border_color, ring) && paints_border(quad))
             .collect();
         let first = quads.first()?;
         let bounds = logical(first.bounds, scale);
@@ -72,10 +70,9 @@ pub fn ring_is_clipped(cx: &mut VisualTestContext) -> Option<bool> {
 pub fn ring_order(cx: &mut VisualTestContext) -> Option<usize> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
-            .rposition(|quad| is_ring(quad.border_color, ring) && quad.border_widths.top.0 > 0.0)
+            .rposition(|quad| is_ring(quad.border_color, ring) && paints_border(quad))
     })
 }
 
@@ -88,7 +85,7 @@ fn covering_fill(
     let wanted = cx.debug_bounds(selector)?;
     cx.update(|window, _| {
         let scale = window.scale_factor();
-        let quads = window.painted_quads();
+        let quads = crate::test_support::quads::painted_quads(window);
         let index = quads.iter().rposition(|quad| {
             let bounds = logical(quad.bounds, scale);
             !quad.background.is_transparent()

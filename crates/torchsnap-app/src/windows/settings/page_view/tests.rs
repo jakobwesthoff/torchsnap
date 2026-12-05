@@ -88,7 +88,7 @@ fn rig_scripted(
 ) -> Rig {
     let store = FakeSettings::new(stored.iter().cloned());
     let settings = cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         settings_model(store, cx)
     });
     let calls = FakeHostCalls::new();
@@ -199,8 +199,7 @@ impl Rig {
         let wanted = self.cx.debug_bounds(selector)?;
         self.cx.update(|window, _| {
             let scale = window.scale_factor();
-            window
-                .painted_quads()
+            torchsnap_ui::test_support::quads::painted_quads(window)
                 .iter()
                 .rev()
                 .find(|quad| {
@@ -856,6 +855,7 @@ fn every_text_field_binding_has_a_handler_in_a_settings_field(cx: &mut TestAppCo
             window,
             &field.focus_handle(cx),
             &crate::keymap::text_field_bindings(),
+            cx,
         )
     });
 }

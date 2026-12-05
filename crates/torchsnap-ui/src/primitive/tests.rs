@@ -614,8 +614,7 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
     });
     let selection = Colors::light().selection;
     let painted = cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .filter(|quad| quad.background.as_solid() == Some(selection))
             .count()
@@ -1888,8 +1887,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
     );
     let selection = Colors::light().selection;
     let (painted, scale): (Vec<_>, f32) = cx.update(|window, _| {
-        let painted = window
-            .painted_quads()
+        let painted = crate::test_support::quads::painted_quads(window)
             .iter()
             .filter(|quad| quad.background.as_solid() == Some(selection))
             .map(|quad| quad.bounds)
@@ -2521,8 +2519,7 @@ fn placeholder_tint() -> gpui::Hsla {
 fn painted_in(cx: &mut VisualTestContext, colour: gpui::Hsla) -> Vec<gpui::Bounds<gpui::Pixels>> {
     cx.update(|window, _| {
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .filter(|quad| quad.background.as_solid() == Some(colour))
             .map(|quad| {

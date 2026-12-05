@@ -88,7 +88,7 @@ fn open_over(
         let installs = install_model(install_port, cx);
         crate::install::provide(installs, cx);
         crate::windows::settings::init(cx);
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
     });
     let request = OpenRequest::Settings {
         section: Some("gadgets".to_owned()),
@@ -372,7 +372,7 @@ fn tab_stays_inside_the_review(cx: &mut TestAppContext) {
 /// Presses and releases a key. A focused button clicks on the release,
 /// and `simulate_keystrokes("enter")` sends the key down only.
 fn press_and_release(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key");
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,

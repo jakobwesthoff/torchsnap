@@ -174,7 +174,7 @@ fn hover_emblem(cx: &mut VisualTestContext) {
 
 fn press_key(cx: &mut VisualTestContext, key: &str) {
     cx.simulate_event(KeyDownEvent {
-        keystroke: Keystroke::parse(key).expect("the test names a valid key"),
+        keystroke: torchsnap_ui::keys::parse_keystroke(key).expect("the test names a valid key"),
         is_held: false,
         prefer_character_input: false,
     });

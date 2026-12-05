@@ -23,8 +23,7 @@ fn quad_radii(
     cx.update(|window, cx| {
         let theme = Theme::of(cx);
         let scale = window.scale_factor();
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .into_iter()
             .find(|quad| matches(quad, &theme))
             .map(|quad| {
@@ -50,7 +49,7 @@ fn fill_corners(cx: &mut VisualTestContext) -> Option<Radii> {
 fn bar_corners(cx: &mut VisualTestContext) -> Option<Radii> {
     quad_radii(cx, |quad, theme| {
         quad.border_color == style::colour(Color::Accent(Step::of(9)), theme)
-            && quad.border_widths.left.0 > 0.0
+            && crate::test_support::quads::paints_border(quad)
     })
 }
 

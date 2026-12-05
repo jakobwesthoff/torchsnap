@@ -18,10 +18,11 @@
 //! the key rule (`open_settings_slot_unbinding`).
 
 use gpui::{
-    Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding, KeyDownEvent,
-    Keystroke, MouseDownEvent, Window, actions,
+    App, Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding,
+    KeyDownEvent, Keystroke, MouseDownEvent, Window, actions,
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
+use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
 
@@ -101,7 +102,7 @@ fn slot_binding_context(slot: Slot) -> String {
 
 /// Every key of the launcher window. The search input's keys are the
 /// text field's, from the keymap's component entry.
-pub fn bindings() -> Vec<KeyBinding> {
+pub fn bindings(cx: &App) -> Vec<KeyBinding> {
     let ctx = Some(LAUNCHER_CONTEXT);
     let selection = format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}");
     let mut bindings: Vec<KeyBinding> = ViewSelectionMove::BINDINGS
@@ -145,7 +146,7 @@ pub fn bindings() -> Vec<KeyBinding> {
     // Tab and Shift+Tab walk the card's controls; its focus trap keeps
     // them inside.
     bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
-    bindings.push(open_settings_slot_unbinding());
+    bindings.push(open_settings_slot_unbinding(cx));
     bindings
 }
 
@@ -165,30 +166,32 @@ pub fn bindings() -> Vec<KeyBinding> {
 /// An `OpenSettings` handler on the launcher's root could decide the same,
 /// but an action does not tell whether its key repeats, and a held slot
 /// key runs its slot once per press (`key_rule`).
-fn open_settings_slot_unbinding() -> KeyBinding {
+fn open_settings_slot_unbinding(cx: &App) -> KeyBinding {
     let slot = Slot::OpenSettings;
     let filled = format!("!!{}", slots::slot_context_key(slot));
-    KeyBinding::new(
+    runtime_binding(
         &slots::slot_key(slot)
             .keystroke()
             .expect("every slot key has a GPUI name"),
         gpui::NoAction,
         Some(&filled),
+        cx,
     )
 }
 
 /// The slot keys with the key context each requires, in GPUI's binding
 /// form so they match a keystroke and a focus path as the keymap would.
 /// They stay out of `bindings`: the launcher's key rule matches them.
-fn slot_keys() -> Vec<KeyBinding> {
+fn slot_keys(cx: &App) -> Vec<KeyBinding> {
     ALL_SLOTS
         .map(|slot| {
-            KeyBinding::new(
+            runtime_binding(
                 &slots::slot_key(slot)
                     .keystroke()
                     .expect("every slot key has a GPUI name"),
                 RunSlot(slot),
                 Some(&slot_binding_context(slot)),
+                cx,
             )
         })
         .into()
@@ -196,8 +199,8 @@ fn slot_keys() -> Vec<KeyBinding> {
 
 /// The slot whose key `keystroke` is, if the key context on the focus
 /// path, `contexts` from the root down, holds for it.
-fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext]) -> Option<Slot> {
-    slot_keys().iter().find_map(|key| {
+fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext], cx: &App) -> Option<Slot> {
+    slot_keys(cx).iter().find_map(|key| {
         let typed = key.match_keystrokes(std::slice::from_ref(keystroke)) == Some(false);
         let enabled = key
             .predicate()
@@ -273,7 +276,7 @@ impl Launcher {
             cx.stop_propagation();
             return;
         }
-        let Some(slot) = slot_of(&event.keystroke, &window.context_stack()) else {
+        let Some(slot) = slot_of(&event.keystroke, &window.context_stack(), cx) else {
             return;
         };
         cx.stop_propagation();

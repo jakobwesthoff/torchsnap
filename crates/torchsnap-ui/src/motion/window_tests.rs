@@ -95,17 +95,18 @@ fn alpha(cx: &mut VisualTestContext) -> f32 {
     cx.update(|window, cx| current_alpha(window, cx).expect("the window is faded"))
 }
 
-/// The opacity the box was painted at in the last frame.
+/// The opacity the box was painted at in the last frame. GPUI leaves a
+/// quad whose colours are all transparent out of the scene (`insert_quad`,
+/// Zed `be07e43ea0`), so a box at opacity 0 is not painted and counts as 0.
 fn painted_alpha(cx: &mut VisualTestContext) -> f32 {
     cx.update(|window, cx| {
         let accent = crate::theme::palette(cx).accent;
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .filter_map(|quad| quad.background.as_solid())
             .find(|colour| colour.h == accent.h && colour.s == accent.s)
             .map(|colour| colour.a)
-            .expect("the box is painted")
+            .unwrap_or(0.0)
     })
 }
 

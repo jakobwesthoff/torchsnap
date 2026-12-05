@@ -199,7 +199,7 @@ fn setup_with(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        cx.bind_keys(bindings());
+        cx.bind_keys(bindings(cx));
         Theme::set_reduce_motion(true, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);

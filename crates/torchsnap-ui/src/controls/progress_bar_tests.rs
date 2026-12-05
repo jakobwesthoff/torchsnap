@@ -13,8 +13,7 @@ use gpui::WindowAppearance;
 /// window's last frame.
 fn fill_alpha(cx: &mut VisualTestContext, accent: gpui::Hsla) -> f32 {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .filter_map(|quad| quad.background.as_solid())
             .find(|colour| colour.h == accent.h && colour.s == accent.s)
@@ -154,8 +153,7 @@ fn the_bar_has_the_progress_role_and_its_label() {
 /// background.
 fn paints(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .any(|quad| quad.background.as_solid() == Some(colour))
     })

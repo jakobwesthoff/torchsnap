@@ -80,7 +80,7 @@ fn harness_with<'a>(
 fn key_down(cx: &mut VisualTestContext, harness: &Harness, name: &'static str, stroke: &str) {
     harness.keys.name.set(Some(name));
     cx.simulate_event(KeyDownEvent {
-        keystroke: Keystroke::parse(stroke).expect("a valid keystroke"),
+        keystroke: crate::keys::parse_keystroke(stroke).expect("a valid keystroke"),
         is_held: false,
         prefer_character_input: false,
     });
@@ -345,7 +345,7 @@ fn modifiers_already_held_at_the_start_show_at_once(cx: &mut TestAppContext) {
 
 fn key_up(cx: &mut VisualTestContext, stroke: &str) {
     cx.simulate_event(gpui::KeyUpEvent {
-        keystroke: Keystroke::parse(stroke).expect("a valid keystroke"),
+        keystroke: crate::keys::parse_keystroke(stroke).expect("a valid keystroke"),
     });
 }
 

@@ -68,7 +68,7 @@ fn app_over_on(
         crate::test_support::maintenance::install_stores(cx);
         crate::test_support::app::on_test_executor(cx);
         init(cx);
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
     });
     fake
 }
@@ -266,7 +266,7 @@ fn a_failed_gadget_shows_its_reason_and_retry_starts_it_again(cx: &mut TestAppCo
 /// A key down and its release: a focused button runs its handler on the
 /// release, which `simulate_keystrokes` does not send.
 fn press_and_release(cx: &mut VisualTestContext, key: &str) {
-    let keystroke = gpui::Keystroke::parse(key).expect("a valid key");
+    let keystroke = torchsnap_ui::keys::parse_keystroke(key).expect("a valid key");
     cx.simulate_event(gpui::KeyDownEvent {
         keystroke: keystroke.clone(),
         is_held: false,
@@ -461,7 +461,7 @@ fn every_binding_has_a_handler(cx: &mut TestAppContext) {
     let focus = handle
         .read_with(&cx, |settings, cx| settings.focus_handle(cx))
         .expect("the window is open");
-    cx.update(|window, _| testing::assert_bindings_have_handlers(window, &focus, &bindings()));
+    cx.update(|window, cx| testing::assert_bindings_have_handlers(window, &focus, &bindings(), cx));
 }
 
 #[gpui::test]

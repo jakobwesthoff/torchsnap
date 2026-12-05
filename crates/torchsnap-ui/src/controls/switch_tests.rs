@@ -311,8 +311,7 @@ fn the_switch_has_the_switch_role_and_its_label() {
 /// background.
 fn paints(cx: &mut VisualTestContext, colour: gpui::Hsla) -> bool {
     cx.update(|window, _| {
-        window
-            .painted_quads()
+        crate::test_support::quads::painted_quads(window)
             .iter()
             .any(|quad| quad.background.as_solid() == Some(colour))
     })

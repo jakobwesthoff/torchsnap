@@ -287,7 +287,7 @@ fn launcher<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings());
+        cx.bind_keys(crate::keymap::all_bindings(cx));
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::tests::test_settings(cx);
         cx.set_global(
@@ -1405,12 +1405,14 @@ fn the_selected_view_fills_its_frame_with_the_selection(cx: &mut TestAppContext)
         cx.update(|window, cx| {
             let selection = torchsnap_ui::theme::palette(cx).selection;
             let scale = window.scale_factor();
-            window.painted_quads().iter().any(|quad| {
-                quad.background.as_solid() == Some(selection)
-                    && (quad.bounds.origin.y.0 / scale - f32::from(frame.origin.y)).abs() < 0.5
-                    && (quad.bounds.size.height.0 / scale - f32::from(frame.size.height)).abs()
-                        < 0.5
-            })
+            torchsnap_ui::test_support::quads::painted_quads(window)
+                .iter()
+                .any(|quad| {
+                    quad.background.as_solid() == Some(selection)
+                        && (quad.bounds.origin.y.0 / scale - f32::from(frame.origin.y)).abs() < 0.5
+                        && (quad.bounds.size.height.0 / scale - f32::from(frame.size.height)).abs()
+                            < 0.5
+                })
         })
     };
     assert!(fills_frame(cx), "the selected view draws its selection");
