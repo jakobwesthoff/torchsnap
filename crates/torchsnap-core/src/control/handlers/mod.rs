@@ -7,6 +7,7 @@ mod launcher;
 mod query;
 mod snapshot;
 mod status;
+mod window;
 mod windows;
 
 use super::handler::HandlerRegistry;
@@ -22,4 +23,8 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register("windows", windows::WindowsHandler);
     registry.register("info", info::InfoHandler);
     registry.register("snapshot", snapshot::SnapshotHandler);
+    registry.register("window.open", window::OpenHandler);
+    registry.register("window.close", window::CloseHandler);
+    registry.register("window.snapshot", window::SnapshotHandler);
+    registry.register("window.screenshot", window::ScreenshotHandler);
 }

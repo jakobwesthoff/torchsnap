@@ -34,6 +34,23 @@ impl WindowId {
     }
 }
 
+impl WindowId {
+    /// The window a control-channel id names: the label `windows` lists
+    /// (`main`, `devtools`) or the window's name in lower case
+    /// (`launcher`, `console`).
+    pub fn from_name(name: &str) -> Option<Self> {
+        [
+            Self::Launcher,
+            Self::Settings,
+            Self::Console,
+            Self::Update,
+            Self::Welcome,
+        ]
+        .into_iter()
+        .find(|id| name == id.label() || name.eq_ignore_ascii_case(&format!("{id:?}")))
+    }
+}
+
 /// How a window comes to the front. The launcher is a panel: it becomes
 /// key without activating the app, so the app the user came from stays
 /// active (ADR 0072). Every other window activates the app.
@@ -78,6 +95,10 @@ pub enum ShellError {
     NotRegistered(WindowId),
     /// The request does not carry the parameters the window takes.
     WrongRequest(WindowId),
+    /// The window is registered but not open.
+    NotOpen(WindowId),
+    /// This build cannot render windows to an image.
+    NoRenderer,
     /// GPUI refused to open the window.
     OpenFailed { window: WindowId, message: String },
 }
@@ -87,6 +108,12 @@ impl fmt::Display for ShellError {
         match self {
             Self::NotRegistered(id) => write!(f, "no window is registered as {id:?}"),
             Self::WrongRequest(id) => write!(f, "the request does not open {id:?}"),
+            Self::NotOpen(id) => write!(f, "the {id:?} window is not open"),
+            Self::NoRenderer => write!(
+                f,
+                "this build cannot render a window to an image; \
+                 build with the `window-screenshot` feature"
+            ),
             Self::OpenFailed { window, message } => {
                 write!(f, "the {window:?} window did not open: {message}")
             }
@@ -127,4 +154,51 @@ pub trait WindowSpec: Render + Sized + 'static {
     }
     /// Structured state for the control channel's `window.snapshot`.
     fn snapshot(&self, cx: &App) -> serde_json::Value;
+    /// `snapshot` for a window whose state includes facts only the
+    /// `Window` knows, such as which control has focus. The registry calls
+    /// this one.
+    fn snapshot_in_window(&self, _window: &Window, cx: &App) -> serde_json::Value {
+        self.snapshot(cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_named_by_its_label_or_its_lower_case_name() {
+        let names = [
+            ("main", WindowId::Launcher),
+            ("launcher", WindowId::Launcher),
+            ("Launcher", WindowId::Launcher),
+            ("settings", WindowId::Settings),
+            ("devtools", WindowId::Console),
+            ("console", WindowId::Console),
+            ("update", WindowId::Update),
+            ("welcome", WindowId::Welcome),
+        ];
+        for (name, id) in names {
+            assert_eq!(WindowId::from_name(name), Some(id), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_or_empty_name_is_no_window() {
+        assert_eq!(WindowId::from_name("nope"), None);
+        assert_eq!(WindowId::from_name(""), None);
+    }
+
+    #[test]
+    fn every_label_names_its_own_window() {
+        for id in [
+            WindowId::Launcher,
+            WindowId::Settings,
+            WindowId::Console,
+            WindowId::Update,
+            WindowId::Welcome,
+        ] {
+            assert_eq!(WindowId::from_name(id.label()), Some(id));
+        }
+    }
 }

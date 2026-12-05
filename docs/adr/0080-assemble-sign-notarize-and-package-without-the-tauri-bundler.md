@@ -70,7 +70,9 @@ The release binary is built with a target directory outside the home directory
 and with `--remap-path-prefix` for the home directory and the checkout.
 `tools/verify-bundle --check-paths` fails when the binary's strings still hold
 a path below either, except for a prefix listed in
-`packaging/macos/path-allowlist.txt`.
+`packaging/macos/path-allowlist.txt`, and when they hold
+`TORCHSNAP_UPDATE_PUBKEY`, the mark of a build with `test-update-trust`
+(ADR 89).
 
 Signing is a separate step with the hardened runtime and the entitlements of
 ADR 46, then notarization of the app, stapling, and the DMG built from the

@@ -191,6 +191,7 @@ Report the current launcher state.
 | `visible` | boolean | Whether the launcher window is currently visible |
 | `focused` | boolean | Whether the launcher window has keyboard focus. Some desktops (for example GNOME on Wayland) can refuse focus to a window that just appeared, so read it a moment after `show` |
 | `ready` | boolean | Whether the launcher has reported its layout and its frontend is connected. Until then `show` fails and `query` and `dismiss` answer with error `-1` |
+| `shownCount` | number | GPUI build only: how often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
 | `targetMonitor` | object or null | The monitor Torchsnap last placed the launcher on, `null` before the first placement (see below) |
 
 `targetMonitor` has `name` (string or null), `x`, `y`, `width`,
@@ -204,6 +205,14 @@ a fractional desktop scale. Match monitors by their rect. On Wayland
 Torchsnap does not learn where the pointer is, so the target is the
 monitor at (0,0), or the primary one, and the compositor decides where
 the window really appears.
+
+In the GPUI build `ready` is `false` from the moment the control socket
+opens until the launcher window is registered, a few start steps later.
+`status` answers in that window with `ready: false`, and `show`,
+`hide`, `toggle`, `dismiss`, `query` and `snapshot` fail with error `-1`
+("the launcher is not ready yet"). A script polls `status` until `ready`
+is `true`. The launcher is a panel that exists only while it is
+visible, so `visible` and the window's existence are the same fact.
 
 `ready` is the backend's view: it stays true while the launcher's page
 reloads, until the new page connects, and it turns true one render
@@ -237,7 +246,9 @@ window:
 | `focused` | boolean | Whether the window has keyboard focus |
 
 The settings, developer tools, update and welcome windows exist only
-while they are open; the launcher always exists.
+while they are open. In the Tauri build the launcher always exists. In
+the GPUI build it is listed only while it is shown, and every window
+has an empty `title`.
 
 **Example:**
 ```bash
@@ -266,7 +277,7 @@ them apart.
 | `version` | string | The app version |
 | `gitHash` | string | The short git hash the app was built from |
 | `dataDir` | string | The app data folder |
-| `socketPath` | string | The control socket's path, in the data folder |
+| `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances") it is in a short `/tmp/torchsnap-<uid>-<hash>/` directory |
 | `trayId` | string | The tray icon's id, `<pid>-1`. On Linux the tray's AppIndicator is named `tray-icon tray app <trayId>` |
 | `display` | object or null | On Linux, the display Torchsnap's windows are on: `backend` (`wayland` or `x11`) and `name` (for example `wayland-0` or `:0`). `null` on other platforms |
 
@@ -324,6 +335,110 @@ echo '{"jsonrpc":"2.0","id":1,"method":"snapshot"}' | socat - UNIX-CONNECT:"$SOC
 #    "selectedIndex":0,"inlineView":null,"inlineViewSelected":false,"gadgetView":null,
 #    "contentVisible":true,"inputFocused":true}}
 ```
+
+---
+
+### `window.open`
+
+Open a window, or bring it forward when it is open. GPUI build only.
+
+**Parameters:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | The window: a label from `windows` (`main`, `settings`, `devtools`, `update`, `welcome`) or its name in lower case (`launcher`, `console`) |
+| `params` | object, optional | Only `settings` takes any: `{"section": "<id>"}`, the section to show. Without it an open window keeps its section |
+
+**Response:** `{"ok": true}`. An unknown `id`, a window this build does
+not have, or a `section` that is not a string answers `-1`; a window
+that GPUI could not open answers `-3`. Opening `main` shows the launcher
+and counts in `status.shownCount`.
+
+---
+
+### `window.close`
+
+Close a window. GPUI build only.
+
+**Parameters:** `{"id": "<window>"}`, as for `window.open`.
+
+**Response:** `{"closed": true}`, or `{"closed": false}` when the window
+refused to close. A window that is not open counts as closed. Closing
+`main` removes the launcher's window. Unlike `hide`, it does not keep the
+query for the next show.
+
+---
+
+### `window.snapshot`
+
+Report the state of an open window, in the terms of that window.
+GPUI build only.
+
+**Parameters:** `{"id": "<window>"}`, as for `window.open`.
+
+**Response:** the window's own object. For `main` it is the answer of
+`snapshot`: the two methods read the same function, so they never
+differ. Error `-1` when the window is not open.
+
+---
+
+### `window.screenshot`
+
+Write a PNG of an open window. GPUI build only, and only in a build made
+with the `window-screenshot` feature.
+
+**Parameters:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | The window, as for `window.open` |
+| `path` | string | Where to write the PNG. Must be absolute |
+
+**Response:** `{"path": "<path>"}`.
+
+The window is drawn once more and the image comes from GPUI's own
+renderer. It is not a capture of the screen, so another window on top of
+it, or a locked screen, does not matter. GPUI offers that render only in
+its `test-support` build, so a normal build, including every release,
+answers `-1` with a message that names the `window-screenshot` feature.
+Build with `cargo build --features window-screenshot` (which `just
+test-control` does) when you need the command. The documentation's
+screenshots come from such a build.
+
+## Test instances
+
+A program that tests Torchsnap starts the binary on a throw-away
+profile, so it never touches the profile of the person running the test:
+
+| Variable | Effect |
+|----------|--------|
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint go to `/tmp/torchsnap-<uid>-<hash>/`, because a socket path is limited to 104 bytes and a temporary profile path is longer. Two profiles never share an endpoint, so their instances run side by side |
+| `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
+
+Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
+then at the path `info.socketPath` reports. A test also needs a settings
+file that keeps the instance quiet:
+`{"welcome.seenRevision": 999, "updates.automaticChecks": false}` in
+`<profile>/data/app.torchsnap/settings.json`.
+
+`tests/control.rs` in the app crate does this and runs through `just
+test-control`. The recipe holds a lock in `/tmp` so that two worktrees
+never run it at once, because the tests start real windows.
+
+## Socket takeover
+
+When Torchsnap starts and finds a control socket that still answers, a
+predecessor is on its way out (an update restarts the app). The single
+instance guard has already decided that the new process is the primary,
+so it binds its own socket over the old one. A predecessor that quits
+later removes its socket file only if it is still the file it bound, so
+it leaves the new socket alone. A running instance checks every two
+seconds that its socket file exists and binds it again when a late
+predecessor unlinked it. A file that is there but is not its own stays,
+since another process took over.
+
+A socket that cannot be bound is reported as an error in the log, and
+the Control API stays unavailable for that run.
 
 ## Error Codes
 

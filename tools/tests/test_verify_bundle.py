@@ -230,6 +230,12 @@ class PathLeakTest(VerifyCase):
         allow.write_text(f"{self.home}/Library/Caches/\n")
         self.assert_fails_naming(self.verify(*self.leak_args("--allowlist", allow)), ".cargo")
 
+    def test_the_update_trust_override_in_the_binary_fails(self):
+        # The name exists only in builds with core's `test-update-trust`
+        # feature (ADR 0089).
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, text="TORCHSNAP_UPDATE_PUBKEY"))
+        self.assert_fails_naming(self.verify(*self.leak_args()), "test-update-trust")
+
     def test_paths_are_ignored_without_the_flag(self):
         leaked = f"{self.home}/.cargo/foo.rs"
         self.assemble_ok(binary=fx.compile_stub(self.scratch, text=leaked))

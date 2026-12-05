@@ -177,6 +177,39 @@ impl ListState {
     }
 }
 
+// =========================================================
+// Hover
+// =========================================================
+
+/// Decides when the pointer moves the selection (`mouseActiveRef` in
+/// `ResultList.tsx`, `onMouseEnter` in `ResultRow.tsx`).
+///
+/// A row selects only when the pointer arrives on it from elsewhere, and
+/// only by a move that changed the pointer's position. A key press that
+/// moved the selection away from the row under the pointer is therefore
+/// not undone by the next tiny move inside that row.
+#[derive(Debug, Default)]
+pub struct HoverGate {
+    row: Option<usize>,
+    position: Option<(f32, f32)>,
+}
+
+impl HoverGate {
+    /// Whether a move event over `row` at `position` should select it.
+    pub fn follows(&mut self, row: usize, position: (f32, f32)) -> bool {
+        if self.position.replace(position) == Some(position) {
+            return false;
+        }
+        self.row.replace(row) != Some(row)
+    }
+
+    /// Forgets the row under the pointer, for when the rows change: the
+    /// row there now is a new one, which the next move may select.
+    pub fn rows_changed(&mut self) {
+        self.row = None;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,6 +346,30 @@ mod tests {
         assert_eq!(list.selected(), 4);
         list.select(6, 6);
         assert_eq!(list.selected(), 4);
+    }
+
+    #[test]
+    fn the_pointer_selects_a_row_it_arrives_on_once() {
+        let mut gate = HoverGate::default();
+        assert!(gate.follows(2, (10.0, 120.0)));
+        // Moving inside the same row leaves a selection made by keys alone.
+        assert!(!gate.follows(2, (11.0, 121.0)));
+        assert!(gate.follows(3, (11.0, 180.0)));
+    }
+
+    #[test]
+    fn an_event_that_does_not_move_the_pointer_selects_nothing() {
+        let mut gate = HoverGate::default();
+        assert!(gate.follows(1, (10.0, 60.0)));
+        assert!(!gate.follows(2, (10.0, 60.0)));
+    }
+
+    #[test]
+    fn new_rows_under_the_pointer_can_be_selected_after_a_move() {
+        let mut gate = HoverGate::default();
+        assert!(gate.follows(2, (10.0, 120.0)));
+        gate.rows_changed();
+        assert!(gate.follows(2, (11.0, 121.0)));
     }
 
     #[test]

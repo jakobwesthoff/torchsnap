@@ -14,15 +14,22 @@
 //! 2. Where the file system cannot swap (`ENOTSUP` off APFS), two renames
 //!    move the current app to a backup and the new one into place, undoing
 //!    the first if the second fails.
-//! 3. Where the user may not write the app's folder, the same swap or moves
-//!    run as root through `osascript` and its administrator prompt.
+//! 3. Where the user may not write the app's folder, a command run as root
+//!    through `osascript` and its administrator prompt copies the staged
+//!    bundle into a root-owned directory next to the app, checks the copy's
+//!    signature and swaps or moves the copy in. The staged bundle itself
+//!    stays where any process of the user could change it.
 //! 4. If a failure leaves the previous app outside its place, it is moved
 //!    to `<Name> (previous version).app` and the error names it.
 //!
-//! The privileged step builds a shell command from paths, so a path that
-//! escapes its quotes runs code as root. Every path is single-quoted for
-//! `sh`, the command is escaped as an AppleScript string literal, and paths
-//! must be absolute UTF-8; the tests run the command with hostile paths.
+//! The signature check takes a [`SignaturePolicy`]: a release accepts only
+//! a bundle that satisfies the running app's designated requirement.
+//!
+//! The privileged step builds a shell command from paths and the
+//! requirement, so text that escapes its quotes runs code as root. Every
+//! value is single-quoted for `sh`, the command is escaped as an
+//! AppleScript string literal, and paths must be absolute UTF-8; the tests
+//! run the command with hostile paths and requirements.
 
 use std::ffi::{CString, OsString};
 use std::io;
@@ -32,7 +39,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{BundleInstaller, PlatformError, PlatformResult, is_main_thread};
+use crate::{BundleInstaller, PlatformError, PlatformResult, SignaturePolicy, is_main_thread};
 
 const LOCATE: &str = "BundleInstaller::locate";
 const STAGING_ROOT: &str = "BundleInstaller::staging_root";
@@ -61,6 +68,9 @@ pub struct MacBundleInstaller {
     /// Where a stranded backup goes when it cannot go next to the app:
     /// the home folder.
     fallback_dir: Option<PathBuf>,
+    /// The running app's designated requirement as text. Injected so tests
+    /// can name the requirement of a bundle they signed.
+    designated_requirement: fn() -> Result<String, String>,
 }
 
 impl MacBundleInstaller {
@@ -69,6 +79,16 @@ impl MacBundleInstaller {
             escalate: Box::new(run_admin_script),
             device: lstat_device,
             fallback_dir: std::env::var_os("HOME").map(PathBuf::from),
+            designated_requirement: running_app_requirement,
+        }
+    }
+
+    /// The requirement `codesign` tests the staged bundle against, if
+    /// `policy` asks for one.
+    fn requirement(&self, policy: SignaturePolicy) -> Result<Option<String>, String> {
+        match policy {
+            SignaturePolicy::MatchRunningApp => (self.designated_requirement)().map(Some),
+            SignaturePolicy::AnyValid => Ok(None),
         }
     }
 }
@@ -150,17 +170,24 @@ fn staging_root_among(
 // Code signature of the staged bundle
 // =========================================================
 
+/// Checks the signature of `staged`, and with a `requirement`, that it
+/// satisfies it. `codesign -R` reads a requirement given as text when it
+/// starts with `=`.
 #[expect(
     clippy::disallowed_methods,
     reason = "codesign reports a bad signature only through its exit status and stderr; the install runs off the main thread"
 )]
-fn run_codesign(staged: &Path) -> PlatformResult<()> {
+fn run_codesign(staged: &Path, requirement: Option<&str>) -> PlatformResult<()> {
     debug_assert!(
         !is_main_thread(),
         "codesign blocks; verify off the main thread"
     );
-    let output = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict"])
+    let mut command = Command::new("/usr/bin/codesign");
+    command.args(["--verify", "--deep", "--strict"]);
+    if let Some(requirement) = requirement {
+        command.arg("-R").arg(format!("={requirement}"));
+    }
+    let output = command
         .arg(staged)
         .stdin(Stdio::null())
         .output()
@@ -175,6 +202,38 @@ fn run_codesign(staged: &Path) -> PlatformResult<()> {
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         ))
     }
+}
+
+/// The designated requirement of this process, read by `codesign`, which
+/// takes a pid for running code. For an app signed with a Developer ID it
+/// names the bundle identifier and the team, so it holds for every
+/// release; for an ad-hoc signature it names this build's code hash.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "codesign is the documented way to read a designated requirement; the install runs off the main thread"
+)]
+fn running_app_requirement() -> Result<String, String> {
+    let output = Command::new("/usr/bin/codesign")
+        .args(["--display", "--requirements", "-"])
+        .arg(std::process::id().to_string())
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("could not start codesign: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    designated_requirement_of(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The requirement text in `codesign --display --requirements -` output,
+/// whose line `designated => <requirement>` holds it.
+fn designated_requirement_of(output: &str) -> Result<String, String> {
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix("designated => "))
+        .map(|requirement| requirement.trim().to_owned())
+        .filter(|requirement| !requirement.is_empty())
+        .ok_or_else(|| "the running app has no designated requirement".to_owned())
 }
 
 // =========================================================
@@ -281,19 +340,56 @@ const SWAP_BUNDLE_JXA: &str = r#"function run(argv) {
   return $.renamex_np(argv[0], argv[1], 2) === 0 ? "swapped" : "failed";
 }"#;
 
-/// The shell command the privileged install runs: the swap of
-/// [`swap_bundle`], and where the file system cannot swap, the moves of
-/// [`replace_bundle`], deleting the previous app only once the new one is
-/// in place. The moves run only once the swap is known not to have
-/// happened, since after a swap they would put the previous app back.
+/// Where the privileged install leaves the previous app when it can
+/// neither finish nor undo the moves: `<Name> (previous version).app`
+/// next to `bundle`.
+fn privileged_kept_path(bundle: &Path) -> PathBuf {
+    let mut name = bundle.file_stem().unwrap_or_default().to_os_string();
+    name.push(" (previous version)");
+    if let Some(extension) = bundle.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    bundle.with_file_name(name)
+}
+
+/// The shell command the privileged install runs as root. The staged
+/// bundle lives in the user's temp folder, where any process of the user
+/// can change it while the password prompt is open, so root never moves
+/// or deletes anything there and installs only a copy it checked itself:
 ///
-/// Refuses paths that are relative (a leading `-` would read as an option
-/// of `mv` or `rm`) or not UTF-8 (a lossy conversion would name another
-/// path).
+/// 1. Work directories that killed runs left next to `bundle` are
+///    removed, if they are root's (`0700`) and no symlinks.
+/// 2. `mktemp` makes a work directory next to `bundle`, on its volume,
+///    owned by root and closed to everyone else (`0700`). Everything
+///    after runs inside it by relative paths, so renaming the directory
+///    from outside changes nothing.
+/// 3. `ditto` copies the staged bundle, which must be a directory and no
+///    symlink, into it as new files, without ACLs, extended attributes
+///    and resource forks.
+/// 4. The copy loses its BSD file flags, gets the owner and group of the
+///    installed `bundle` and loses group and world write and the setuid
+///    and setgid bits, which a code signature does not cover.
+/// 5. `codesign` checks the copy, against `requirement` if one is given,
+///    and its `CFBundleShortVersionString` must be `version`, so another
+///    genuine release cannot take the update's place.
+/// 6. The copy is swapped in like [`swap_bundle`], or where the file
+///    system cannot swap, moved in like [`replace_bundle`]. A move that
+///    can be neither finished nor undone leaves the previous app at
+///    `kept`, if nothing is there, else in the work directory, which the
+///    error output names.
+/// 7. The work directory is removed with the previous app in it. This
+///    step cannot fail the install: the update is in place by then.
+///
+/// Refuses paths that are relative (a leading `-` would read as an option)
+/// or not UTF-8 (a lossy conversion would name another path), and an empty
+/// `version`.
 fn privileged_install_command(
     bundle: &Path,
     staged: &Path,
-    backup: &Path,
+    kept: &Path,
+    version: &str,
+    requirement: Option<&str>,
 ) -> Result<String, String> {
     let quoted = |path: &Path| {
         if !path.is_absolute() {
@@ -303,17 +399,80 @@ fn privileged_install_command(
             .map(sh_quote)
             .ok_or_else(|| format!("{} is not valid UTF-8", path.display()))
     };
+    if version.is_empty() {
+        return Err("the signed version is empty".to_owned());
+    }
+    let parent = bundle
+        .parent()
+        .ok_or_else(|| format!("{} has no parent folder", bundle.display()))?;
+    let template = quoted(&parent.join(".torchsnap-update.XXXXXX"))?;
+    // The pattern stays outside the quotes so the shell expands it.
+    let stale = format!("{}/.torchsnap-update.*", quoted(parent)?);
+    let version = sh_quote(version);
     let bundle = quoted(bundle)?;
     let staged = quoted(staged)?;
-    let backup = quoted(backup)?;
+    let kept = quoted(kept)?;
     let swap = sh_quote(SWAP_BUNDLE_JXA);
-    Ok(format!(
-        "case \"$(/usr/bin/osascript -l JavaScript -e {swap} {staged} {bundle} 2>/dev/null)\" in \
-         swapped) /bin/rm -rf {staged};; \
-         failed) /bin/mv -f {bundle} {backup} && {{ /bin/mv -f {staged} {bundle} || {{ /bin/mv -f {backup} {bundle}; exit 1; }}; }} && /bin/rm -rf {backup};; \
-         *) exit 1;; \
-         esac"
-    ))
+    let requirement = requirement
+        .map(|requirement| format!(" -R {}", sh_quote(&format!("={requirement}"))))
+        .unwrap_or_default();
+
+    Ok([
+        "umask 077".to_owned(),
+        // Work directories of runs that were killed: root's own, at depth
+        // one. A symlink or someone else's directory stays.
+        format!(
+            "for d in {stale}; do [ -d \"$d\" ] && [ ! -L \"$d\" ] && \
+             [ \"$(/usr/bin/stat -f %u:%Lp \"$d\")\" = 0:700 ] && /bin/rm -rf \"$d\"; done"
+        ),
+        format!("t=$(/usr/bin/mktemp -d {template}) || exit 1"),
+        "cd \"$t\" || exit 1".to_owned(),
+        // Another directory put in the work directory's place before the
+        // `cd` is not root's to fill or remove.
+        "[ \"$(/usr/bin/stat -f %u:%Lp .)\" = 0:700 ] || exit 1".to_owned(),
+        // `rmdir` removes neither a symlink nor a directory with content.
+        "cleanup() { /bin/rm -rf ./new.app ./previous.app; cd / && /bin/rmdir \"$t\"; }".to_owned(),
+        "fail() { cleanup; exit 1; }".to_owned(),
+        format!("owner=$(/usr/bin/stat -f %u:%g {bundle}) || fail"),
+        // `ditto` copies what a symlink points to. The version check below
+        // catches a swap after this test.
+        format!("[ -d {staged} ] && [ ! -L {staged} ] || fail"),
+        format!("/usr/bin/ditto --norsrc --noextattr --noacl {staged} ./new.app || fail"),
+        "[ -d ./new.app ] && [ ! -L ./new.app ] || fail".to_owned(),
+        // `ditto` keeps BSD flags; an immutable file would stop `chown` and
+        // the cleanup.
+        "/usr/bin/chflags -R -P 0 ./new.app || fail".to_owned(),
+        "/usr/sbin/chown -R -P \"$owner\" ./new.app || fail".to_owned(),
+        "/bin/chmod -R -P go-w,ug-s ./new.app || fail".to_owned(),
+        format!("/usr/bin/codesign --verify --deep --strict{requirement} ./new.app || fail"),
+        // A genuine release of another version passes the signature check;
+        // only the signed version may be installed.
+        format!(
+            "[ \"$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+             ./new.app/Contents/Info.plist)\" = {version} ] || fail"
+        ),
+        format!(
+            "case \"$(/usr/bin/osascript -l JavaScript -e {swap} ./new.app {bundle} 2>/dev/null)\" in"
+        ),
+        "swapped) ;;".to_owned(),
+        "failed)".to_owned(),
+        format!("/bin/mv -f {bundle} ./previous.app || fail"),
+        // With `-h`, a symlink at the target is never followed into the
+        // directory it points to.
+        format!("if ! /bin/mv -f -h ./new.app {bundle}; then"),
+        format!("/bin/mv -f -h ./previous.app {bundle} && fail"),
+        format!(
+            "if [ ! -e {kept} ] && [ ! -L {kept} ] && /bin/mv -h ./previous.app {kept}; then cleanup; \
+             else echo \"the previous version is in $t\" >&2; fi"
+        ),
+        "exit 1".to_owned(),
+        "fi;;".to_owned(),
+        "*) fail;;".to_owned(),
+        "esac".to_owned(),
+        "cleanup".to_owned(),
+        "exit 0".to_owned(),
+    ]
+    .join("\n"))
 }
 
 /// Quotes `word` as a single `sh` word, whatever characters it holds.
@@ -430,13 +589,30 @@ fn spawn_detached(args: &[OsString]) -> io::Result<()> {
 // =========================================================
 
 impl MacBundleInstaller {
-    /// Runs the swap or the moves as root. The current app is deleted only
-    /// once the new one is in place, so a failure part way leaves it at
-    /// `bundle` or at `backup`.
-    fn install_as_admin(&self, staged: &Path, bundle: &Path, backup: &Path) -> PlatformResult<()> {
+    /// Runs [`privileged_install_command`] as root. The current app is
+    /// deleted only once the new one is in place, so a failure part way
+    /// leaves it at `bundle`, at the kept path or in the work directory.
+    /// `backup` is where the unprivileged attempt before kept the current
+    /// app, should it have failed to put it back.
+    fn install_as_admin(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        backup: &Path,
+        version: &str,
+        policy: SignaturePolicy,
+    ) -> PlatformResult<()> {
         log::debug!("the app's folder is not writable, asking for administrator rights");
-        let command = privileged_install_command(bundle, staged, backup)
+        let requirement = self
+            .requirement(policy)
             .map_err(|message| self.not_replaced(bundle, backup, message))?;
+        let kept = privileged_kept_path(bundle);
+        // A path that is taken already holds something else, which the
+        // command leaves alone and the error must not name.
+        let kept_was_free = std::fs::symlink_metadata(&kept).is_err();
+        let command =
+            privileged_install_command(bundle, staged, &kept, version, requirement.as_deref())
+                .map_err(|message| self.not_replaced(bundle, backup, message))?;
         match (self.escalate)(&admin_script(&command)) {
             Ok(()) => Ok(()),
             // Nothing runs before the prompt is answered, so a cancelled
@@ -454,7 +630,22 @@ impl MacBundleInstaller {
             }
             Err(EscalationFailure::Failed(message)) => {
                 log::error!("the privileged install failed: {message}");
-                Err(self.not_replaced(bundle, backup, message))
+                let error = self.not_replaced(bundle, backup, message);
+                let kept_by_root = kept_was_free
+                    && std::fs::symlink_metadata(bundle).is_err()
+                    && std::fs::symlink_metadata(&kept).is_ok();
+                Err(match error {
+                    PlatformError::NotReplaced {
+                        operation,
+                        message,
+                        kept_backup: None,
+                    } if kept_by_root => PlatformError::NotReplaced {
+                        operation,
+                        message,
+                        kept_backup: Some(kept),
+                    },
+                    other => other,
+                })
             }
         }
     }
@@ -496,7 +687,7 @@ impl BundleInstaller for MacBundleInstaller {
         staging_root_among(bundle, &candidates, self.device)
     }
 
-    fn verify_staged(&self, staged: &Path) -> PlatformResult<()> {
+    fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
         debug_assert!(
             !is_main_thread(),
             "{VERIFY_STAGED} belongs off the main thread"
@@ -507,10 +698,19 @@ impl BundleInstaller for MacBundleInstaller {
                 format!("{} is not an absolute path", staged.display()),
             ));
         }
-        run_codesign(staged)
+        let requirement = self
+            .requirement(policy)
+            .map_err(|message| PlatformError::failed(VERIFY_STAGED, message))?;
+        run_codesign(staged, requirement.as_deref())
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()> {
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        version: &str,
+        policy: SignaturePolicy,
+    ) -> PlatformResult<()> {
         debug_assert!(!is_main_thread(), "{INSTALL} belongs off the main thread");
         let refuse = |message: String| PlatformError::NotReplaced {
             operation: INSTALL,
@@ -559,7 +759,7 @@ impl BundleInstaller for MacBundleInstaller {
         match moved {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                self.install_as_admin(staged, bundle, &backup)?;
+                self.install_as_admin(staged, bundle, &backup, version, policy)?;
             }
             Err(error) => {
                 log::error!("failed to install the update: {error}");
@@ -617,12 +817,104 @@ mod tests {
     }
 
     fn make_bundle(path: &Path, version: &str) {
-        fs::create_dir_all(path).expect("the test bundle is created");
-        fs::write(path.join("version"), version).expect("the version file is written");
+        let resources = path.join("Contents/Resources");
+        fs::create_dir_all(&resources).expect("the test bundle is created");
+        fs::write(resources.join("version"), version).expect("the version file is written");
     }
 
     fn version_of(path: &Path) -> String {
-        fs::read_to_string(path.join("version")).expect("the bundle has a version file")
+        fs::read_to_string(path.join("Contents/Resources/version"))
+            .expect("the bundle has a version file")
+    }
+
+    /// The identifier [`make_signed_bundle`] signs with.
+    const TEST_REQUIREMENT: &str = r#"identifier "app.torchsnap.test-signed""#;
+
+    fn test_requirement() -> Result<String, String> {
+        Ok(TEST_REQUIREMENT.to_owned())
+    }
+
+    /// A bundle around a copy of `/usr/bin/true`, signed ad hoc as
+    /// `app.torchsnap.test-signed`, with `version` sealed in its resources.
+    fn make_signed_bundle(path: &Path, version: &str) {
+        make_bundle(path, version);
+        let macos = path.join("Contents/MacOS");
+        fs::create_dir_all(&macos).expect("bundle dirs");
+        fs::copy("/usr/bin/true", macos.join("signed")).expect("executable copied");
+        let plist_version = version
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        fs::write(
+            path.join("Contents/Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>signed</string>
+<key>CFBundleIdentifier</key><string>app.torchsnap.test-signed</string>
+<key>CFBundleShortVersionString</key><string>{plist_version}</string>
+</dict></plist>
+"#
+            ),
+        )
+        .expect("Info.plist written");
+        let output = run(Command::new("/usr/bin/codesign")
+            .args(["--force", "--deep", "--sign", "-"])
+            .arg(path));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    /// The privileged command as the current user can run it: its check
+    /// that root owns the work directory expects this user instead.
+    fn as_user(command: &str) -> String {
+        // SAFETY: `getuid` has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        assert!(
+            command.contains("= 0:700 ]"),
+            "the command checks its work dir"
+        );
+        command.replace("= 0:700 ]", &format!("= {uid}:700 ]"))
+    }
+
+    /// The version [`Privileged`] stages, as its `Info.plist` names it.
+    const TEST_VERSION: &str = "new";
+
+    /// Clears the file flags below `path` on drop, so the temp dir can be
+    /// removed after a test set `uchg`.
+    struct ClearFlags(PathBuf);
+
+    impl Drop for ClearFlags {
+        fn drop(&mut self) {
+            run(Command::new("/usr/bin/chflags")
+                .args(["-R", "0"])
+                .arg(&self.0));
+        }
+    }
+
+    fn flags_of(path: &Path) -> u32 {
+        use std::os::darwin::fs::MetadataExt as _;
+        fs::symlink_metadata(path).expect("exists").st_flags()
+    }
+
+    /// The entries of `dir` whose names start with the work directory's
+    /// prefix.
+    fn work_dirs(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .expect("the dir is readable")
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".torchsnap-update.")
+            })
+            .map(|entry| entry.path())
+            .collect()
     }
 
     fn is_apfs(path: &Path) -> bool {
@@ -689,6 +981,7 @@ mod tests {
             escalate: Box::new(escalate),
             device: lstat_device,
             fallback_dir,
+            designated_requirement: test_requirement,
         }
     }
 
@@ -776,105 +1069,90 @@ mod tests {
         assert_eq!(version_of(&staged), "old");
     }
 
-    /// Lays out the privileged install with hostile names inside `dir` and
-    /// returns its command.
-    fn stage_privileged_install(dir: &Path) -> String {
-        let bundle = dir.join(HOSTILE_BUNDLE);
-        let staged = dir.join("staged");
-        make_bundle(&bundle, "old");
-        make_bundle(&staged, "new");
-        privileged_install_command(&bundle, &staged, &dir.join("backup"))
-            .expect("absolute UTF-8 paths are accepted")
+    // ---------------------------------------------------------
+    // The privileged command
+    // ---------------------------------------------------------
+
+    /// The privileged install laid out with hostile names: the app folder
+    /// with the installed bundle, and the staged bundle in a staging
+    /// directory elsewhere, both signed.
+    struct Privileged {
+        dir: tempfile::TempDir,
+        apps: PathBuf,
+        bundle: PathBuf,
+        staged: PathBuf,
+        kept: PathBuf,
     }
 
-    fn assert_privileged_install_moved(dir: &Path) {
-        assert_eq!(version_of(&dir.join(HOSTILE_BUNDLE)), "new");
-        assert!(!dir.join("staged").exists());
-        assert!(!dir.join("backup").exists());
-        assert_not_pwned(dir);
-    }
-
-    #[test]
-    fn privileged_install_command_quotes_every_path() {
-        let dir = hostile_dir();
-        let command = stage_privileged_install(dir.path());
-
-        let output = run(Command::new("/bin/sh")
-            .arg("-c")
-            .arg(&command)
-            .current_dir(dir.path()));
-
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_privileged_install_moved(dir.path());
-    }
-
-    /// The command wrapped as the install hands it to AppleScript, only
-    /// without `with administrator privileges`, so it runs without a
-    /// prompt.
-    #[test]
-    fn privileged_install_script_quotes_every_path() {
-        let dir = hostile_dir();
-        let command = stage_privileged_install(dir.path());
-        let script = admin_script(&command);
-        let script = script
-            .strip_suffix(" with administrator privileges")
-            .expect("the script asks for administrator rights");
-
-        let output = run(Command::new("/usr/bin/osascript")
-            .arg("-e")
-            .arg(script)
-            .current_dir(dir.path()));
-
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_privileged_install_moved(dir.path());
-
-        // `do shell script` runs in osascript's working directory, so a
-        // path that escaped its quotes would have left its file in `dir`.
-        run(Command::new("/usr/bin/osascript")
-            .arg("-e")
-            .arg("do shell script \"touch canary\"")
-            .current_dir(dir.path()));
-        assert!(dir.path().join("canary").exists());
-    }
-
-    /// The privileged install swaps where the file system can, so on APFS it
-    /// never touches the backup: one in a missing directory must not matter.
-    #[test]
-    fn privileged_install_command_swaps_the_bundles() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        if !is_apfs(dir.path()) {
-            return;
+    impl Privileged {
+        fn new() -> Self {
+            let dir = hostile_dir();
+            let apps = dir.path().join("Applications");
+            let bundle = apps.join(HOSTILE_BUNDLE);
+            let staged = dir.path().join("stage").join(HOSTILE_BUNDLE);
+            make_signed_bundle(&bundle, "old");
+            make_signed_bundle(&staged, "new");
+            let kept = privileged_kept_path(&bundle);
+            Self {
+                dir,
+                apps,
+                bundle,
+                staged,
+                kept,
+            }
         }
-        let bundle = dir.path().join("App.app");
-        let staged = dir.path().join("staged");
-        make_bundle(&bundle, "old");
-        make_bundle(&staged, "new");
-        let backup = dir.path().join("missing").join("backup");
-        let command =
-            privileged_install_command(&bundle, &staged, &backup).expect("paths are accepted");
 
-        let output = run(Command::new("/bin/sh").arg("-c").arg(command));
+        fn command(&self, requirement: Option<&str>) -> String {
+            as_user(
+                &privileged_install_command(
+                    &self.bundle,
+                    &self.staged,
+                    &self.kept,
+                    TEST_VERSION,
+                    requirement,
+                )
+                .expect("absolute UTF-8 paths are accepted"),
+            )
+        }
 
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(version_of(&bundle), "new");
-        assert!(!staged.exists());
+        /// Runs `command` with `sh` in the temp dir, where a path that ran
+        /// as code would leave its `pwned` file.
+        fn run(&self, command: &str) -> Output {
+            run(Command::new("/bin/sh")
+                .arg("-c")
+                .arg(command)
+                .current_dir(self.dir.path()))
+        }
+
+        fn assert_installed(&self, output: &Output) {
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(version_of(&self.bundle), "new");
+            self.assert_root_left_no_trace();
+        }
+
+        fn assert_not_installed(&self, output: &Output) {
+            assert!(!output.status.success(), "the command must fail");
+            assert_eq!(version_of(&self.bundle), "old");
+            self.assert_root_left_no_trace();
+        }
+
+        /// The staged tree is as the engine left it, the work directory
+        /// is gone and no path ran as code.
+        fn assert_root_left_no_trace(&self) {
+            assert_eq!(version_of(&self.staged), "new", "root left the staged tree");
+            assert_eq!(work_dirs(&self.apps), Vec::<PathBuf>::new());
+            assert_not_pwned(self.dir.path());
+            assert_not_pwned(&self.apps);
+        }
     }
 
-    /// The privileged command with its swap answering `failed`, as it does
-    /// off APFS: `sh -c 'echo failed'` takes the swap's arguments as its
-    /// own `$0`, `$1` and `$2` and ignores them.
+    /// The command with its swap answering `failed`, as it does off APFS:
+    /// `sh -c 'echo failed'` takes the swap's arguments as its own `$0`,
+    /// `$1` and `$2` and ignores them.
     fn command_whose_swap_fails(command: &str) -> String {
         let swap = "/usr/bin/osascript -l JavaScript -e";
         assert!(
@@ -884,58 +1162,405 @@ mod tests {
         command.replacen(swap, "/bin/sh -c 'echo failed'", 1)
     }
 
+    /// `command` with the first `from` replaced by `to`, which must exist.
+    fn stubbed(command: &str, from: &str, to: &str) -> String {
+        assert!(command.contains(from), "the command contains {from:?}");
+        command.replacen(from, to, 1)
+    }
+
     #[test]
-    fn privileged_install_command_moves_the_bundles_where_the_swap_fails() {
-        let dir = hostile_dir();
-        let command = command_whose_swap_fails(&stage_privileged_install(dir.path()));
+    fn privileged_install_command_installs_a_checked_copy_and_quotes_every_path() {
+        let layout = Privileged::new();
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
+        layout.assert_installed(&output);
+    }
+
+    /// The command wrapped as the install hands it to AppleScript, only
+    /// without `with administrator privileges`, so it runs without a
+    /// prompt.
+    #[test]
+    fn privileged_install_script_quotes_every_path() {
+        let layout = Privileged::new();
+        let script = admin_script(&layout.command(Some(TEST_REQUIREMENT)));
+        let script = script
+            .strip_suffix(" with administrator privileges")
+            .expect("the script asks for administrator rights");
+
+        let output = run(Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(script)
+            .current_dir(layout.dir.path()));
+
+        layout.assert_installed(&output);
+        // `do shell script` runs in osascript's working directory, so a
+        // path that escaped its quotes would have left its file in `dir`.
+        run(Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg("do shell script \"touch canary\"")
+            .current_dir(layout.dir.path()));
+        assert!(layout.dir.path().join("canary").exists());
+    }
+
+    #[test]
+    fn privileged_install_command_quotes_a_hostile_requirement() {
+        let layout = Privileged::new();
+        let requirement =
+            format!(r#"{TEST_REQUIREMENT} or identifier "it's $(touch pwned5) `touch pwned6`""#);
+        let output = layout.run(&layout.command(Some(&requirement)));
+        layout.assert_installed(&output);
+    }
+
+    #[test]
+    fn privileged_install_command_refuses_a_copy_that_misses_the_requirement() {
+        let layout = Privileged::new();
+        let output = layout.run(&layout.command(Some(r#"identifier "app.torchsnap""#)));
+        layout.assert_not_installed(&output);
+    }
+
+    #[test]
+    fn privileged_install_command_refuses_a_tampered_copy() {
+        let layout = Privileged::new();
+        fs::write(layout.staged.join("Contents/MacOS/extra"), "added").expect("tampered");
+        let output = layout.run(&layout.command(None));
+        assert!(!output.status.success(), "the command must fail");
+        assert_eq!(version_of(&layout.bundle), "old");
+        assert_eq!(work_dirs(&layout.apps), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn privileged_install_command_accepts_any_valid_signature_without_a_requirement() {
+        let layout = Privileged::new();
+        let command = layout.command(None);
+        assert!(!command.contains("--strict -R"));
+        layout.assert_installed(&layout.run(&command));
+    }
+
+    #[test]
+    fn privileged_install_command_drops_group_and_world_write_and_setid_bits() {
+        let layout = Privileged::new();
+        let executable = layout.staged.join("Contents/MacOS/signed");
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o6777)).expect("chmod");
+        fs::set_permissions(
+            layout.staged.join("Contents/Resources"),
+            fs::Permissions::from_mode(0o777),
+        )
+        .expect("chmod");
+
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
+
+        layout.assert_installed(&output);
+        let mode = |path: &Path| {
+            fs::symlink_metadata(path)
+                .expect("installed")
+                .permissions()
+                .mode()
+                & 0o7777
+        };
+        assert_eq!(mode(&layout.bundle.join("Contents/MacOS/signed")), 0o755);
+        assert_eq!(mode(&layout.bundle.join("Contents/Resources")), 0o755);
+    }
+
+    /// `chown` replaced by a script that logs its arguments and runs the
+    /// real one, which as this user can only give the user's own ids.
+    #[test]
+    fn privileged_install_command_gives_the_copy_the_installed_apps_owner() {
+        let layout = Privileged::new();
+        let log = layout.dir.path().join("chown.log");
+        let stub = layout.dir.path().join("chown-stub");
+        fs::write(
+            &stub,
+            "#!/bin/sh\nprintf '%s ' \"$@\" >> \"$CHOWN_LOG\"\nexec /usr/sbin/chown \"$@\"\n",
+        )
+        .expect("stub written");
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("stub executable");
+        let command = stubbed(
+            &layout.command(Some(TEST_REQUIREMENT)),
+            "/usr/sbin/chown",
+            &sh_quote(stub.to_str().expect("UTF-8")),
+        );
 
         let output = run(Command::new("/bin/sh")
             .arg("-c")
             .arg(&command)
-            .current_dir(dir.path()));
+            .env("CHOWN_LOG", &log)
+            .current_dir(layout.dir.path()));
+
+        layout.assert_installed(&output);
+        let installed = fs::symlink_metadata(&layout.bundle).expect("installed");
+        assert_eq!(
+            fs::read_to_string(&log).expect("chown ran"),
+            format!("-R -P {}:{} ./new.app ", installed.uid(), installed.gid())
+        );
+    }
+
+    #[test]
+    fn privileged_install_command_moves_the_bundles_where_the_swap_fails() {
+        let layout = Privileged::new();
+        let command = command_whose_swap_fails(&layout.command(Some(TEST_REQUIREMENT)));
+        layout.assert_installed(&layout.run(&command));
+    }
+
+    #[test]
+    fn privileged_install_command_puts_the_app_back_when_the_move_fails() {
+        let layout = Privileged::new();
+        let command = stubbed(
+            &command_whose_swap_fails(&layout.command(None)),
+            "if ! /bin/mv -f -h ./new.app",
+            "if ! /usr/bin/false",
+        );
+        layout.assert_not_installed(&layout.run(&command));
+    }
+
+    /// Neither the move of the new app nor the undo works: the previous
+    /// app goes to the kept path next to the bundle.
+    #[test]
+    fn privileged_install_command_keeps_the_previous_app_when_the_undo_fails() {
+        let layout = Privileged::new();
+        let command = stubbed(
+            &stubbed(
+                &command_whose_swap_fails(&layout.command(None)),
+                "if ! /bin/mv -f -h ./new.app",
+                "if ! /usr/bin/false",
+            ),
+            "/bin/mv -f -h ./previous.app",
+            "/usr/bin/false",
+        );
+
+        let output = layout.run(&command);
+
+        assert!(!output.status.success());
+        assert!(!layout.bundle.exists());
+        assert_eq!(version_of(&layout.kept), "old");
+        assert_eq!(work_dirs(&layout.apps), Vec::<PathBuf>::new());
+        assert_not_pwned(&layout.apps);
+    }
+
+    #[test]
+    fn privileged_install_command_names_the_work_dir_when_the_kept_path_is_taken() {
+        let layout = Privileged::new();
+        fs::write(&layout.kept, "other").expect("blocker");
+        let command = stubbed(
+            &stubbed(
+                &command_whose_swap_fails(&layout.command(None)),
+                "if ! /bin/mv -f -h ./new.app",
+                "if ! /usr/bin/false",
+            ),
+            "/bin/mv -f -h ./previous.app",
+            "/usr/bin/false",
+        );
+
+        let output = layout.run(&command);
+
+        assert!(!output.status.success());
+        assert_eq!(fs::read_to_string(&layout.kept).expect("blocker"), "other");
+        let work = work_dirs(&layout.apps);
+        assert_eq!(work.len(), 1);
+        assert_eq!(version_of(&work[0].join("previous.app")), "old");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("the previous version is in {}", work[0].display())),
+            "{stderr}"
+        );
+    }
+
+    #[test]
+    fn privileged_install_command_fails_when_the_swap_gives_no_answer() {
+        let layout = Privileged::new();
+        let command = stubbed(
+            &layout.command(None),
+            "/usr/bin/osascript -l JavaScript -e",
+            "/usr/bin/false",
+        );
+        layout.assert_not_installed(&layout.run(&command));
+    }
+
+    /// Once the new app is in place, a failed cleanup must not report a
+    /// failed install, or the app would not restart into the update.
+    /// A genuine but other release put in the staged bundle's place while
+    /// the prompt is open passes the signature check, not the version.
+    #[test]
+    fn privileged_install_command_refuses_a_copy_of_another_version() {
+        let layout = Privileged::new();
+        fs::remove_dir_all(&layout.staged).expect("staged removed");
+        make_signed_bundle(&layout.staged, "older");
+
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
+
+        assert!(!output.status.success(), "the command must fail");
+        assert_eq!(version_of(&layout.bundle), "old");
+        assert_eq!(work_dirs(&layout.apps), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn privileged_install_command_quotes_a_hostile_version() {
+        let layout = Privileged::new();
+        let version = "it's \"$(touch pwned7)\" `touch pwned8` \\";
+        fs::remove_dir_all(&layout.staged).expect("staged removed");
+        make_signed_bundle(&layout.staged, version);
+        let command = as_user(
+            &privileged_install_command(
+                &layout.bundle,
+                &layout.staged,
+                &layout.kept,
+                version,
+                Some(TEST_REQUIREMENT),
+            )
+            .expect("paths are accepted"),
+        );
+
+        let output = layout.run(&command);
 
         assert!(
             output.status.success(),
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_privileged_install_moved(dir.path());
+        assert_eq!(version_of(&layout.bundle), version);
+        assert_not_pwned(layout.dir.path());
+        assert_not_pwned(&layout.apps);
     }
 
+    /// `ditto` copies what a symlink in the staged bundle's place points
+    /// to, so the command must not copy through one.
     #[test]
-    fn privileged_install_command_puts_the_app_back_when_the_move_fails() {
-        let dir = hostile_dir();
-        let command = command_whose_swap_fails(&stage_privileged_install(dir.path()));
-        fs::remove_dir_all(dir.path().join("staged")).expect("staged removed");
+    fn privileged_install_command_refuses_a_staged_symlink() {
+        let layout = Privileged::new();
+        let elsewhere = layout.dir.path().join("elsewhere.app");
+        fs::rename(&layout.staged, &elsewhere).expect("staged moved");
+        std::os::unix::fs::symlink(&elsewhere, &layout.staged).expect("symlink");
 
-        let output = run(Command::new("/bin/sh")
-            .arg("-c")
-            .arg(&command)
-            .current_dir(dir.path()));
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
 
-        assert!(!output.status.success());
-        assert_eq!(version_of(&dir.path().join(HOSTILE_BUNDLE)), "old");
-        assert!(!dir.path().join("backup").exists());
-        assert_not_pwned(dir.path());
+        assert!(!output.status.success(), "the command must fail");
+        assert_eq!(version_of(&layout.bundle), "old");
+        assert_eq!(work_dirs(&layout.apps), Vec::<PathBuf>::new());
     }
 
+    /// `ditto` copies BSD file flags; an immutable file would stop `chown`
+    /// and the cleanup.
     #[test]
-    fn privileged_install_command_fails_when_the_swap_gives_no_answer() {
-        let dir = hostile_dir();
-        let command = stage_privileged_install(dir.path()).replacen(
-            "/usr/bin/osascript -l JavaScript -e",
-            "/usr/bin/false",
-            1,
+    fn privileged_install_command_clears_file_flags_of_the_copy() {
+        let layout = Privileged::new();
+        let _clear = ClearFlags(layout.staged.clone());
+        let flagged = layout.staged.join("Contents/Resources/version");
+        let output = run(Command::new("/usr/bin/chflags").arg("uchg").arg(&flagged));
+        assert!(output.status.success(), "uchg set");
+
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
+
+        layout.assert_installed(&output);
+        assert_eq!(
+            flags_of(&layout.bundle.join("Contents/Resources/version")),
+            0
+        );
+    }
+
+    /// Off APFS the copy is moved onto the bundle's path. A symlink to a
+    /// directory that appears there must be no way into that directory.
+    #[test]
+    fn privileged_install_command_never_moves_through_a_symlink_at_the_bundle() {
+        let layout = Privileged::new();
+        let decoy = layout.dir.path().join("decoy");
+        fs::create_dir(&decoy).expect("decoy dir");
+        let plant = format!(
+            "\n/bin/ln -s {} {}\nif ! /bin/mv",
+            sh_quote(decoy.to_str().expect("UTF-8")),
+            sh_quote(layout.bundle.to_str().expect("UTF-8")),
+        );
+        let command = stubbed(
+            &command_whose_swap_fails(&layout.command(None)),
+            "\nif ! /bin/mv",
+            &plant,
         );
 
-        let output = run(Command::new("/bin/sh")
-            .arg("-c")
-            .arg(&command)
-            .current_dir(dir.path()));
+        let output = layout.run(&command);
+
+        assert!(!output.status.success(), "the command must fail");
+        assert_eq!(
+            fs::read_dir(&decoy).expect("readable").count(),
+            0,
+            "nothing moved into the symlink's target"
+        );
+        assert_eq!(version_of(&layout.kept), "old");
+    }
+
+    /// A killed run leaves its work directory behind; the next run removes
+    /// such directories of root's, and nothing else.
+    #[test]
+    fn privileged_install_command_removes_stale_work_dirs() {
+        let layout = Privileged::new();
+        let stale = layout.apps.join(".torchsnap-update.stale1");
+        make_bundle(&stale.join("new.app"), "stale");
+        fs::set_permissions(&stale, fs::Permissions::from_mode(0o700)).expect("chmod");
+        let open = layout.apps.join(".torchsnap-update.open");
+        make_bundle(&open.join("new.app"), "open");
+        fs::set_permissions(&open, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let target = layout.dir.path().join("target");
+        make_bundle(&target.join("new.app"), "target");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o700)).expect("chmod");
+        let link = layout.apps.join(".torchsnap-update.link");
+        std::os::unix::fs::symlink(&target, &link).expect("symlink");
+
+        let output = layout.run(&layout.command(Some(TEST_REQUIREMENT)));
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(version_of(&layout.bundle), "new");
+        assert!(!stale.exists(), "the stale work dir is removed");
+        assert_eq!(version_of(&open.join("new.app")), "open");
+        assert!(fs::symlink_metadata(&link).expect("link kept").is_symlink());
+        assert_eq!(version_of(&target.join("new.app")), "target");
+    }
+
+    #[test]
+    fn privileged_install_command_succeeds_when_the_cleanup_fails() {
+        let layout = Privileged::new();
+        let command = layout
+            .command(None)
+            .replace("/bin/rm -rf", "/usr/bin/false");
+
+        let output = layout.run(&command);
+
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(version_of(&layout.bundle), "new");
+        assert_eq!(
+            version_of(&layout.staged),
+            "new",
+            "root left the staged tree"
+        );
+    }
+
+    #[test]
+    fn privileged_install_command_stops_in_a_work_dir_root_does_not_own() {
+        let layout = Privileged::new();
+        let command = privileged_install_command(
+            &layout.bundle,
+            &layout.staged,
+            &layout.kept,
+            TEST_VERSION,
+            None,
+        )
+        .expect("paths are accepted");
+
+        let output = layout.run(&command);
 
         assert!(!output.status.success());
-        assert_eq!(version_of(&dir.path().join(HOSTILE_BUNDLE)), "old");
-        assert_eq!(version_of(&dir.path().join("staged")), "new");
+        assert_eq!(version_of(&layout.bundle), "old");
+        assert_eq!(version_of(&layout.staged), "new");
+        let work = work_dirs(&layout.apps);
+        assert_eq!(work.len(), 1);
+        assert_eq!(
+            fs::read_dir(&work[0]).expect("readable").count(),
+            0,
+            "nothing was copied"
+        );
     }
 
     #[test]
@@ -1047,18 +1672,28 @@ mod tests {
     fn privileged_install_command_refuses_relative_paths() {
         let absolute = Path::new("/Applications/T.app");
         let relative = Path::new("-rf");
-        assert!(privileged_install_command(relative, absolute, absolute).is_err());
-        assert!(privileged_install_command(absolute, relative, absolute).is_err());
-        assert!(privileged_install_command(absolute, absolute, relative).is_err());
+        assert!(privileged_install_command(relative, absolute, absolute, "1", None).is_err());
+        assert!(privileged_install_command(absolute, relative, absolute, "1", None).is_err());
+        assert!(privileged_install_command(absolute, absolute, relative, "1", None).is_err());
+        assert!(privileged_install_command(Path::new("/"), absolute, absolute, "1", None).is_err());
+        assert!(privileged_install_command(absolute, absolute, absolute, "", None).is_err());
     }
 
     #[test]
     fn privileged_install_command_refuses_paths_that_are_not_utf8() {
         let absolute = Path::new("/Applications/T.app");
         let not_utf8 = PathBuf::from(std::ffi::OsStr::from_bytes(b"/Applications/T\xff.app"));
-        assert!(privileged_install_command(&not_utf8, absolute, absolute).is_err());
-        assert!(privileged_install_command(absolute, &not_utf8, absolute).is_err());
-        assert!(privileged_install_command(absolute, absolute, &not_utf8).is_err());
+        assert!(privileged_install_command(&not_utf8, absolute, absolute, "1", None).is_err());
+        assert!(privileged_install_command(absolute, &not_utf8, absolute, "1", None).is_err());
+        assert!(privileged_install_command(absolute, absolute, &not_utf8, "1", None).is_err());
+    }
+
+    #[test]
+    fn privileged_kept_path_is_next_to_the_bundle() {
+        assert_eq!(
+            privileged_kept_path(Path::new("/Applications/Torchsnap.app")),
+            Path::new("/Applications/Torchsnap (previous version).app")
+        );
     }
 
     // ---------------------------------------------------------
@@ -1237,7 +1872,12 @@ mod tests {
         let installer = installer_with(never_escalates, None);
 
         installer
-            .install(&paths.staged, &paths.bundle)
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect("the install succeeds");
 
         assert_eq!(version_of(&paths.bundle), "new");
@@ -1262,7 +1902,12 @@ mod tests {
         let dir = hostile_dir();
         let paths = layout(dir, HOSTILE_BUNDLE);
         installer_with(never_escalates, None)
-            .install(&paths.staged, &paths.bundle)
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect("the install succeeds");
         assert_eq!(version_of(&paths.bundle), "new");
     }
@@ -1273,7 +1918,12 @@ mod tests {
         let installer = installer_with(never_escalates, None);
 
         let error = installer
-            .install(Path::new("stage/Torchsnap.app"), &paths.bundle)
+            .install(
+                Path::new("stage/Torchsnap.app"),
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect_err("relative staged path");
 
         assert!(matches!(
@@ -1300,10 +1950,16 @@ mod tests {
                 }
             },
             fallback_dir: None,
+            designated_requirement: test_requirement,
         };
 
         let error = installer
-            .install(&paths.staged, &paths.bundle)
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect_err("different volumes");
 
         assert!(matches!(
@@ -1325,7 +1981,12 @@ mod tests {
         let installer = installer_with(never_escalates, None);
 
         let error = installer
-            .install(&paths.staged, &paths.bundle)
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect_err("backup in the way");
 
         assert!(matches!(
@@ -1347,7 +2008,12 @@ mod tests {
         let installer = installer_with(never_escalates, None);
 
         let error = installer
-            .install(&paths.staged, &paths.bundle)
+            .install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
             .expect_err("nothing staged");
 
         assert!(matches!(
@@ -1391,14 +2057,24 @@ mod tests {
 
         let result = {
             let _read_only = ReadOnly::new(&paths.apps);
-            installer.install(&paths.staged, &paths.bundle)
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
         };
 
         assert_eq!(result, Err(PlatformError::Cancelled { operation: INSTALL }));
         let scripts = scripts.lock().expect("not poisoned");
-        let expected =
-            privileged_install_command(&paths.bundle, &paths.staged, &backup_path(&paths.staged))
-                .expect("paths are accepted");
+        let expected = privileged_install_command(
+            &paths.bundle,
+            &paths.staged,
+            &privileged_kept_path(&paths.bundle),
+            TEST_VERSION,
+            Some(TEST_REQUIREMENT),
+        )
+        .expect("paths are accepted");
         assert_eq!(*scripts, [admin_script(&expected)]);
         assert_eq!(version_of(&paths.bundle), "old");
         assert_eq!(version_of(&paths.staged), "new");
@@ -1412,7 +2088,12 @@ mod tests {
 
         let result = {
             let _read_only = ReadOnly::new(&paths.apps);
-            installer.install(&paths.staged, &paths.bundle)
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
         };
 
         assert_eq!(
@@ -1426,17 +2107,83 @@ mod tests {
         assert_eq!(version_of(&paths.bundle), "old");
     }
 
+    #[test]
+    fn install_with_any_valid_signature_asks_for_no_requirement() {
+        let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+        let (scripts, escalate) = recording_escalation(Err(EscalationFailure::Cancelled));
+        let installer = MacBundleInstaller {
+            designated_requirement: || panic!("no requirement is read for any valid signature"),
+            ..installer_with(escalate, None)
+        };
+
+        let result = {
+            let _read_only = ReadOnly::new(&paths.apps);
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::AnyValid,
+            )
+        };
+
+        assert_eq!(result, Err(PlatformError::Cancelled { operation: INSTALL }));
+        let expected = privileged_install_command(
+            &paths.bundle,
+            &paths.staged,
+            &privileged_kept_path(&paths.bundle),
+            TEST_VERSION,
+            None,
+        )
+        .expect("paths are accepted");
+        assert_eq!(
+            *scripts.lock().expect("not poisoned"),
+            [admin_script(&expected)]
+        );
+    }
+
+    #[test]
+    fn install_asks_for_no_password_without_the_running_apps_requirement() {
+        let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+        let installer = MacBundleInstaller {
+            designated_requirement: || Err("not signed".into()),
+            ..installer_with(never_escalates, None)
+        };
+
+        let result = {
+            let _read_only = ReadOnly::new(&paths.apps);
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
+        };
+
+        assert_eq!(
+            result,
+            Err(PlatformError::NotReplaced {
+                operation: INSTALL,
+                message: "not signed".into(),
+                kept_backup: None,
+            })
+        );
+        assert_eq!(version_of(&paths.bundle), "old");
+    }
+
     /// The administrator step as a successful prompt leaves it: the
     /// command runs with write access to the app folder, through
     /// AppleScript without the prompt clause.
     #[test]
     fn install_completes_through_the_administrator_step() {
         let paths = layout(hostile_dir(), HOSTILE_BUNDLE);
+        make_signed_bundle(&paths.bundle, "old");
+        make_signed_bundle(&paths.staged, "new");
         let apps = paths.apps.clone();
         let installer = installer_with(
             move |script: &str| {
                 fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
                     .expect("the dir is made writable");
+                let script = as_user(script);
                 let script = script
                     .strip_suffix(" with administrator privileges")
                     .expect("the script asks for administrator rights");
@@ -1457,14 +2204,102 @@ mod tests {
 
         let result = {
             let _read_only = ReadOnly::new(&paths.apps);
-            installer.install(&paths.staged, &paths.bundle)
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
         };
 
         assert_eq!(result, Ok(()));
         assert_eq!(version_of(&paths.bundle), "new");
-        assert!(!paths.staged.exists());
+        assert_eq!(
+            version_of(&paths.staged),
+            "new",
+            "root left the staged tree"
+        );
         assert!(!backup_path(&paths.staged).exists());
+        assert_eq!(work_dirs(&paths.apps), Vec::<PathBuf>::new());
         assert_not_pwned(&paths.apps);
+    }
+
+    /// The administrator step could neither finish nor undo its moves and
+    /// left the previous app at the kept path, as its command does.
+    #[test]
+    fn install_names_the_previous_version_the_administrator_step_kept() {
+        let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+        let bundle = paths.bundle.clone();
+        let apps = paths.apps.clone();
+        let installer = installer_with(
+            move |_: &str| {
+                fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
+                    .expect("the dir is made writable");
+                fs::rename(&bundle, privileged_kept_path(&bundle)).expect("the app is kept");
+                Err(EscalationFailure::Failed("mv failed".into()))
+            },
+            None,
+        );
+
+        let result = {
+            let _read_only = ReadOnly::new(&paths.apps);
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
+        };
+
+        let kept = privileged_kept_path(&paths.bundle);
+        assert_eq!(
+            result,
+            Err(PlatformError::NotReplaced {
+                operation: INSTALL,
+                message: "mv failed".into(),
+                kept_backup: Some(kept.clone()),
+            })
+        );
+        assert_eq!(version_of(&kept), "old");
+    }
+
+    /// Something was at the kept path before the install, so it is not
+    /// the previous app, whatever happened to the bundle.
+    #[test]
+    fn install_does_not_name_a_kept_path_that_was_taken_before() {
+        let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+        make_bundle(&privileged_kept_path(&paths.bundle), "older");
+        let bundle = paths.bundle.clone();
+        let apps = paths.apps.clone();
+        let elsewhere = paths.stage.join("elsewhere");
+        let installer = installer_with(
+            move |_: &str| {
+                fs::set_permissions(&apps, fs::Permissions::from_mode(0o755))
+                    .expect("the dir is made writable");
+                fs::rename(&bundle, &elsewhere).expect("the app is moved away");
+                Err(EscalationFailure::Failed("mv failed".into()))
+            },
+            None,
+        );
+
+        let result = {
+            let _read_only = ReadOnly::new(&paths.apps);
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
+        };
+
+        assert_eq!(
+            result,
+            Err(PlatformError::NotReplaced {
+                operation: INSTALL,
+                message: "mv failed".into(),
+                kept_backup: None,
+            })
+        );
     }
 
     #[test]
@@ -1487,7 +2322,12 @@ mod tests {
 
         let result = {
             let _read_only = ReadOnly::new(&paths.apps);
-            installer.install(&paths.staged, &paths.bundle)
+            installer.install(
+                &paths.staged,
+                &paths.bundle,
+                TEST_VERSION,
+                SignaturePolicy::MatchRunningApp,
+            )
         };
 
         let kept = paths.apps.join("Torchsnap (previous version).app");
@@ -1528,39 +2368,74 @@ mod tests {
     // Code signature
     // ---------------------------------------------------------
 
-    /// A minimal bundle around a copy of `/usr/bin/true`, signed ad hoc.
     fn signed_bundle(dir: &Path) -> PathBuf {
         let bundle = dir.join("Signed.app");
-        let macos = bundle.join("Contents/MacOS");
-        fs::create_dir_all(&macos).expect("bundle dirs");
-        fs::copy("/usr/bin/true", macos.join("signed")).expect("executable copied");
-        fs::write(
-            bundle.join("Contents/Info.plist"),
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>signed</string>
-<key>CFBundleIdentifier</key><string>app.torchsnap.test-signed</string>
-</dict></plist>
-"#,
-        )
-        .expect("Info.plist written");
-        let output = run(Command::new("/usr/bin/codesign")
-            .args(["--force", "--deep", "--sign", "-"])
-            .arg(&bundle));
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        make_signed_bundle(&bundle, "new");
         bundle
     }
 
+    fn installer_requiring(requirement: fn() -> Result<String, String>) -> MacBundleInstaller {
+        MacBundleInstaller {
+            designated_requirement: requirement,
+            ..installer_with(never_escalates, None)
+        }
+    }
+
     #[test]
-    fn verify_staged_accepts_a_signed_bundle() {
+    fn verify_staged_accepts_a_bundle_that_meets_the_running_apps_requirement() {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = signed_bundle(dir.path());
-        assert_eq!(MacBundleInstaller::new().verify_staged(&bundle), Ok(()));
+        assert_eq!(
+            installer_requiring(test_requirement)
+                .verify_staged(&bundle, SignaturePolicy::MatchRunningApp),
+            Ok(())
+        );
+    }
+
+    /// An ad-hoc signed running app has a requirement naming its own code
+    /// hash, which no update meets.
+    #[test]
+    fn verify_staged_rejects_a_bundle_that_misses_the_running_apps_requirement() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = signed_bundle(dir.path());
+        let installer = installer_requiring(|| {
+            Ok(r#"cdhash H"0123456789abcdef0123456789abcdef01234567""#.into())
+        });
+        let result = installer.verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
+        assert!(
+            matches!(
+                result,
+                Err(PlatformError::Failed {
+                    operation: VERIFY_STAGED,
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn verify_staged_fails_without_the_running_apps_requirement() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = signed_bundle(dir.path());
+        let result = installer_requiring(|| Err("not signed".into()))
+            .verify_staged(&bundle, SignaturePolicy::MatchRunningApp);
+        assert_eq!(
+            result,
+            Err(PlatformError::failed(VERIFY_STAGED, "not signed"))
+        );
+    }
+
+    #[test]
+    fn verify_staged_accepts_an_ad_hoc_bundle_under_any_valid_signature() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let bundle = signed_bundle(dir.path());
+        let installer =
+            installer_requiring(|| panic!("no requirement is read for any valid signature"));
+        assert_eq!(
+            installer.verify_staged(&bundle, SignaturePolicy::AnyValid),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1568,7 +2443,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = signed_bundle(dir.path());
         fs::write(bundle.join("Contents/MacOS/extra"), "added after signing").expect("tampered");
-        let result = MacBundleInstaller::new().verify_staged(&bundle);
+        let result = MacBundleInstaller::new().verify_staged(&bundle, SignaturePolicy::AnyValid);
         assert!(matches!(
             result,
             Err(PlatformError::Failed {
@@ -1579,11 +2454,23 @@ mod tests {
     }
 
     #[test]
+    fn designated_requirement_is_read_from_the_codesign_output() {
+        assert_eq!(
+            designated_requirement_of(
+                "# designated => anchor apple\ndesignated => identifier \"app.torchsnap\" and anchor apple generic\n"
+            ),
+            Ok(r#"identifier "app.torchsnap" and anchor apple generic"#.into())
+        );
+        assert!(designated_requirement_of("").is_err());
+        assert!(designated_requirement_of("designated => \n").is_err());
+    }
+
+    #[test]
     fn verify_staged_rejects_an_unsigned_bundle() {
         let dir = tempfile::tempdir().expect("temp dir");
         let bundle = dir.path().join("Unsigned.app");
         make_bundle(&bundle, "new");
-        let result = MacBundleInstaller::new().verify_staged(&bundle);
+        let result = MacBundleInstaller::new().verify_staged(&bundle, SignaturePolicy::AnyValid);
         assert!(matches!(
             result,
             Err(PlatformError::Failed {
@@ -1595,7 +2482,8 @@ mod tests {
 
     #[test]
     fn verify_staged_refuses_a_relative_path() {
-        let result = MacBundleInstaller::new().verify_staged(Path::new("Torchsnap.app"));
+        let result = MacBundleInstaller::new()
+            .verify_staged(Path::new("Torchsnap.app"), SignaturePolicy::AnyValid);
         assert!(matches!(
             result,
             Err(PlatformError::Failed {

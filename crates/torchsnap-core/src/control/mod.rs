@@ -41,77 +41,172 @@ use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
 // ControlServer
 // =========================================================
 
+/// How often a running server checks that its socket file is still there.
+const RECHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Which file a socket path named when a server bound it. The path alone
+/// cannot tell the server's own socket from one another process bound
+/// there since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SocketId {
+    device: u64,
+    inode: u64,
+}
+
+impl SocketId {
+    fn of(path: &std::path::Path) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        Some(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+}
+
+/// Removes the socket file at `path` when it is still the one `id`
+/// names. A predecessor that quits after its successor took the path over
+/// must not delete the successor's socket. Returns whether it removed
+/// the file.
+fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
+    SocketId::of(path) == Some(id) && std::fs::remove_file(path).is_ok()
+}
+
+/// Whether a process still accepts connections on the socket at `path`.
+fn answers(path: &std::path::Path) -> bool {
+    std::os::unix::net::UnixStream::connect(path).is_ok()
+}
+
+/// Binds `path`, replacing whatever socket file lies there. The single
+/// instance guard has already decided that this process is the primary,
+/// so a socket that still answers belongs to a predecessor that is on its
+/// way out, as when an update restarts the app.
+fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListener, SocketId)> {
+    if answers(path) {
+        log::info!(
+            "control: {} still answers, taking it over from its previous owner",
+            path.display()
+        );
+    }
+    let _ = std::fs::remove_file(path);
+    let listener = bind_restricted(path, restrict_to_owner)?;
+    let id = SocketId::of(path)
+        .ok_or_else(|| std::io::Error::other("the socket file is gone right after it was bound"))?;
+    Ok((listener, id))
+}
+
 struct ControlServer {
     registry: Arc<HandlerRegistry>,
+    recheck: std::time::Duration,
     shutdown_tx: Option<tokio_watch::Sender<bool>>,
-    socket_path: Option<PathBuf>,
+    /// The socket file the accept loop currently serves. The loop replaces
+    /// it when it binds again.
+    bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
 }
 
 impl ControlServer {
     fn new(registry: Arc<HandlerRegistry>) -> Self {
+        Self::with_recheck(registry, RECHECK_INTERVAL)
+    }
+
+    fn with_recheck(registry: Arc<HandlerRegistry>, recheck: std::time::Duration) -> Self {
         Self {
             registry,
+            recheck,
             shutdown_tx: None,
-            socket_path: None,
+            bound: Arc::default(),
         }
     }
 
-    fn start(&mut self, host: &Arc<dyn ControlHost>) {
+    /// Binds the host's socket and serves it until `stop`. A failure to
+    /// bind leaves the server stopped.
+    fn start(&mut self, host: &Arc<dyn ControlHost>) -> std::io::Result<()> {
         let path = host.socket_path();
+        let (listener, id) = bind_over(&path)?;
 
-        // Remove any stale socket file from a previous run.
-        let _ = std::fs::remove_file(&path);
-
-        let listener = match bind_restricted(&path, restrict_to_owner) {
-            Ok(l) => l,
-            Err(e) => {
-                log::warn!("control: failed to open {}: {e}", path.display());
-                return;
-            }
-        };
-
-        let (shutdown_tx, mut shutdown_rx) = tokio_watch::channel(false);
+        let (shutdown_tx, shutdown_rx) = tokio_watch::channel(false);
         self.shutdown_tx = Some(shutdown_tx);
-        self.socket_path = Some(path.clone());
+        *self.bound.lock().expect("not poisoned") = Some((path.clone(), id));
 
-        let registry = Arc::clone(&self.registry);
-        let host = Arc::clone(host);
-
-        crate::runtime::spawn(async move {
-            loop {
-                tokio::select! {
-                    result = listener.accept() => {
-                        match result {
-                            Ok((stream, _addr)) => {
-                                let registry = Arc::clone(&registry);
-                                let host = Arc::clone(&host);
-                                tokio::spawn(async move {
-                                    handle_connection(stream, registry, host).await;
-                                });
-                            }
-                            Err(e) => {
-                                log::warn!("control: accept error: {e}");
-                            }
-                        }
-                    }
-                    _ = shutdown_rx.changed() => {
-                        break;
-                    }
-                }
-            }
-
-            // Clean up socket file after the accept loop exits.
-            let _ = std::fs::remove_file(&path);
-        });
+        crate::runtime::spawn(serve(
+            listener,
+            path,
+            Arc::clone(&self.registry),
+            Arc::clone(host),
+            Arc::clone(&self.bound),
+            self.recheck,
+            shutdown_rx,
+        ));
+        Ok(())
     }
 
     fn stop(&mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(true);
         }
-        if let Some(path) = self.socket_path.take() {
-            let _ = std::fs::remove_file(&path);
+        if let Some((path, id)) = self.bound.lock().expect("not poisoned").take() {
+            remove_socket_if(&path, id);
         }
+    }
+}
+
+/// The accept loop. It also checks every `recheck` that its socket file
+/// exists: a predecessor that quits late can unlink the path after this
+/// process bound it, and nothing could connect then. A file that is there
+/// but is not ours was bound by a process that took over, and stays.
+async fn serve(
+    mut listener: tokio::net::UnixListener,
+    path: PathBuf,
+    registry: Arc<HandlerRegistry>,
+    host: Arc<dyn ControlHost>,
+    bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
+    recheck: std::time::Duration,
+    mut shutdown_rx: tokio_watch::Receiver<bool>,
+) {
+    let mut ticks = tokio::time::interval(recheck);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            result = listener.accept() => {
+                match result {
+                    Ok((stream, _addr)) => {
+                        let registry = Arc::clone(&registry);
+                        let host = Arc::clone(&host);
+                        tokio::spawn(async move {
+                            handle_connection(stream, registry, host).await;
+                        });
+                    }
+                    Err(e) => {
+                        log::warn!("control: accept error: {e}");
+                    }
+                }
+            }
+            _ = ticks.tick() => {
+                if std::fs::symlink_metadata(&path).is_ok() {
+                    continue;
+                }
+                log::warn!("control: {} is gone, binding it again", path.display());
+                match bind_over(&path) {
+                    Ok((rebound, id)) => {
+                        listener = rebound;
+                        if let Some(entry) = bound.lock().expect("not poisoned").as_mut() {
+                            entry.1 = id;
+                        }
+                    }
+                    Err(e) => log::error!("control: cannot bind {} again: {e}", path.display()),
+                }
+            }
+            _ = shutdown_rx.changed() => {
+                break;
+            }
+        }
+    }
+
+    // `stop` has taken the entry out by now in the normal case; this
+    // covers a server dropped without it.
+    if let Some((path, id)) = bound.lock().expect("not poisoned").take() {
+        remove_socket_if(&path, id);
     }
 }
 
@@ -236,14 +331,18 @@ fn process_request(line: &str, registry: &HandlerRegistry, host: &dyn ControlHos
     // 3. Extract params (default to null if omitted)
     let params = parsed.get("params").cloned().unwrap_or(Value::Null);
 
-    // 4. Look up handler
-    let handler = match registry.get(method) {
-        Some(h) => h,
-        None => return json_rpc_error(id, -32601, &format!("Method not found: {method}")),
+    // 4. Look up handler. A method the registry does not know may still
+    //    be one the host adds itself.
+    let outcome = match registry.get(method) {
+        Some(handler) => handler.handle(params, host),
+        None => match host.command(method, &params) {
+            Some(outcome) => outcome,
+            None => return json_rpc_error(id, -32601, &format!("Method not found: {method}")),
+        },
     };
 
-    // 5. Call handler and build response
-    match handler.handle(params, host) {
+    // 5. Build the response
+    match outcome {
         Ok(result) => serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -326,11 +425,46 @@ fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
 // task for the lifetime of the app.
 // =========================================================
 
+/// Starts a server, or logs why it could not bind.
+fn start_server(
+    registry: &Arc<HandlerRegistry>,
+    host: &Arc<dyn ControlHost>,
+) -> Option<ControlServer> {
+    let mut server = ControlServer::new(Arc::clone(registry));
+    match server.start(host) {
+        Ok(()) => Some(server),
+        Err(e) => {
+            log::error!(
+                "control: failed to open {}: {e}",
+                host.socket_path().display()
+            );
+            None
+        }
+    }
+}
+
+/// What stops the control server from outside the reactor, at quit.
+#[derive(Clone)]
+pub struct ControlHandle {
+    server: Arc<std::sync::Mutex<Option<ControlServer>>>,
+}
+
+impl ControlHandle {
+    /// Stops the server and removes its socket file, unless another
+    /// process has bound the path since: a predecessor that quits after
+    /// an update restarted the app must leave its successor's socket.
+    pub fn stop(&self) {
+        if let Some(mut server) = self.server.lock().expect("not poisoned").take() {
+            server.stop();
+        }
+    }
+}
+
 pub fn start_control_server_reactor(
     host: Arc<dyn ControlHost>,
     notifier: &Arc<SettingsNotifier>,
     store: &Arc<dyn SettingsStore>,
-) {
+) -> ControlHandle {
     let initial_enabled: bool = store
         .get("controlChannel.enabled")
         .and_then(|v| serde_json::from_value(v).ok())
@@ -339,6 +473,11 @@ pub fn start_control_server_reactor(
     let mut enabled_watch: SettingsWatch<bool> =
         notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
 
+    let server: Arc<std::sync::Mutex<Option<ControlServer>>> = Arc::default();
+    let handle = ControlHandle {
+        server: Arc::clone(&server),
+    };
+
     crate::runtime::spawn(async move {
         // Build the handler registry once and share it across
         // server restarts.
@@ -346,13 +485,9 @@ pub fn start_control_server_reactor(
         handlers::register_all(&mut registry);
         let registry = Arc::new(registry);
 
-        let mut server: Option<ControlServer> = None;
-
         // Start immediately if the setting is already enabled.
         if initial_enabled {
-            let mut s = ControlServer::new(Arc::clone(&registry));
-            s.start(&host);
-            server = Some(s);
+            *server.lock().expect("not poisoned") = start_server(&registry, &host);
         }
 
         // React to setting changes for the lifetime of the app.
@@ -361,20 +496,20 @@ pub fn start_control_server_reactor(
                 break; // Notifier dropped — app shutting down.
             };
 
-            if new_enabled && server.is_none() {
-                let mut s = ControlServer::new(Arc::clone(&registry));
-                s.start(&host);
-                server = Some(s);
-            } else if !new_enabled && let Some(mut s) = server.take() {
+            let mut current = server.lock().expect("not poisoned");
+            if new_enabled && current.is_none() {
+                *current = start_server(&registry, &host);
+            } else if !new_enabled && let Some(mut s) = current.take() {
                 s.stop();
             }
         }
 
         // Final cleanup on exit.
-        if let Some(mut s) = server.take() {
+        if let Some(mut s) = server.lock().expect("not poisoned").take() {
             s.stop();
         }
     });
+    handle
 }
 
 #[cfg(test)]
@@ -608,6 +743,160 @@ mod socket_tests {
 }
 
 #[cfg(test)]
+mod takeover_tests {
+    use std::os::unix::net::UnixListener as StdListener;
+    use std::time::Duration;
+
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    use super::host::testing::MockControlHost;
+    use super::*;
+
+    fn server(
+        socket: &std::path::Path,
+        recheck: Duration,
+    ) -> (ControlServer, Arc<dyn ControlHost>) {
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.to_path_buf());
+        let mut registry = HandlerRegistry::new();
+        handlers::register_all(&mut registry);
+        (
+            ControlServer::with_recheck(Arc::new(registry), recheck),
+            host,
+        )
+    }
+
+    async fn status(path: &std::path::Path) -> Value {
+        let stream = tokio::net::UnixStream::connect(path)
+            .await
+            .expect("server is listening");
+        let (reader, mut writer) = stream.into_split();
+        writer
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n")
+            .await
+            .expect("request is sent");
+        let mut line = String::new();
+        BufReader::new(reader)
+            .read_line(&mut line)
+            .await
+            .expect("response is read");
+        serde_json::from_str(&line).expect("response is JSON")
+    }
+
+    async fn wait_until(mut done: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the condition did not become true");
+    }
+
+    // The single-instance guard has decided this process is the primary,
+    // so a socket that still answers belongs to a predecessor on its way
+    // out (an update restarts the app while the old one quits).
+    #[tokio::test]
+    async fn a_socket_a_live_predecessor_still_holds_is_taken_over() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let _predecessor = StdListener::bind(&socket).expect("predecessor binds");
+        let (mut server, host) = server(&socket, Duration::from_secs(3600));
+
+        server.start(&host).expect("takes over");
+
+        assert_eq!(status(&socket).await["result"]["ready"], true);
+        server.stop();
+    }
+
+    #[tokio::test]
+    async fn the_predecessors_cleanup_leaves_the_new_socket_alone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let predecessor = StdListener::bind(&socket).expect("predecessor binds");
+        let theirs = SocketId::of(&socket).expect("socket exists");
+        drop(predecessor);
+        std::fs::remove_file(&socket).expect("taken over");
+        let _ours = StdListener::bind(&socket).expect("we bind");
+
+        let removed = remove_socket_if(&socket, theirs);
+
+        assert!(!removed);
+        assert!(socket.exists());
+    }
+
+    #[tokio::test]
+    async fn stop_removes_the_socket_it_bound() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, Duration::from_secs(3600));
+        server.start(&host).expect("starts");
+
+        server.stop();
+
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn stop_keeps_a_socket_another_process_bound_in_the_meantime() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, Duration::from_secs(3600));
+        server.start(&host).expect("starts");
+        std::fs::remove_file(&socket).expect("a successor removes ours");
+        let _successor = StdListener::bind(&socket).expect("and binds its own");
+
+        server.stop();
+
+        assert!(socket.exists());
+    }
+
+    #[tokio::test]
+    async fn the_server_binds_again_when_its_socket_file_is_gone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, Duration::from_millis(20));
+        server.start(&host).expect("starts");
+
+        std::fs::remove_file(&socket).expect("the file goes");
+        wait_until(|| socket.exists()).await;
+
+        assert_eq!(status(&socket).await["result"]["ready"], true);
+        server.stop();
+    }
+
+    // Two live instances never fight over the path: a socket that is
+    // there but not ours belongs to a process that took over, so only a
+    // missing file is bound again.
+    #[tokio::test]
+    async fn a_socket_another_process_bound_instead_of_ours_is_left_alone() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, Duration::from_millis(20));
+        server.start(&host).expect("starts");
+        std::fs::remove_file(&socket).expect("the file goes");
+        let _successor = StdListener::bind(&socket).expect("another process binds");
+        let theirs = SocketId::of(&socket).expect("socket exists");
+
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        assert_eq!(SocketId::of(&socket), Some(theirs));
+        server.stop();
+    }
+
+    #[tokio::test]
+    async fn a_bind_failure_is_returned_not_swallowed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("missing").join("control.sock");
+        let (mut server, host) = server(&socket, Duration::from_secs(3600));
+
+        let error = server.start(&host).expect_err("no directory to bind in");
+
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+}
+
+#[cfg(test)]
 mod dispatch_tests {
     use serde_json::json;
 
@@ -629,7 +918,19 @@ mod dispatch_tests {
         let registry = registry();
 
         for method in [
-            "show", "hide", "toggle", "dismiss", "query", "status", "windows", "info", "snapshot",
+            "show",
+            "hide",
+            "toggle",
+            "dismiss",
+            "query",
+            "status",
+            "windows",
+            "info",
+            "snapshot",
+            "window.open",
+            "window.close",
+            "window.snapshot",
+            "window.screenshot",
         ] {
             assert!(registry.get(method).is_some(), "{method}");
         }
@@ -694,6 +995,34 @@ mod dispatch_tests {
     }
 
     #[test]
+    fn a_method_only_the_host_knows_is_answered_by_the_host() {
+        let host = MockControlHost::default();
+        *host.extra.lock().expect("not poisoned") =
+            Some(("update.status".to_string(), json!({"phase": "idle"})));
+
+        let response = dispatch(
+            r#"{"jsonrpc":"2.0","id":5,"method":"update.status","params":{"a":1}}"#,
+            &host,
+        );
+
+        assert_eq!(
+            response,
+            json!({"jsonrpc": "2.0", "id": 5, "result": {"phase": "idle"}})
+        );
+        assert_eq!(host.calls(), vec![r#"command update.status {"a":1}"#]);
+    }
+
+    #[test]
+    fn a_built_in_method_wins_over_a_host_method_of_the_same_name() {
+        let host = MockControlHost::default();
+        *host.extra.lock().expect("not poisoned") = Some(("toggle".to_string(), json!("host")));
+
+        dispatch(r#"{"jsonrpc":"2.0","id":6,"method":"toggle"}"#, &host);
+
+        assert_eq!(host.calls(), vec!["toggle"]);
+    }
+
+    #[test]
     fn an_unknown_method_is_not_found() {
         let host = MockControlHost::default();
 
@@ -755,7 +1084,7 @@ mod server_tests {
         handlers::register_all(&mut registry);
 
         let mut server = ControlServer::new(Arc::new(registry));
-        server.start(&as_host);
+        server.start(&as_host).expect("server starts");
         let response = call(&socket, r#"{"jsonrpc":"2.0","id":1,"method":"status"}"#).await;
         server.stop();
 
@@ -787,6 +1116,46 @@ mod server_tests {
 
         notifier.notify("controlChannel.enabled", json!(false));
         wait_for(&socket, false).await;
+    }
+
+    #[tokio::test]
+    async fn the_handle_stops_the_server_and_removes_its_socket() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        store.set("controlChannel.enabled", json!(true));
+        let notifier = Arc::new(SettingsNotifier::new());
+        let handle = start_control_server_reactor(host, &notifier, &store);
+        wait_for(&socket, true).await;
+
+        handle.stop();
+
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn the_handle_leaves_a_socket_a_successor_bound() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        store.set("controlChannel.enabled", json!(true));
+        let notifier = Arc::new(SettingsNotifier::new());
+        let handle = start_control_server_reactor(host, &notifier, &store);
+        wait_for(&socket, true).await;
+        std::fs::remove_file(&socket).expect("the successor replaces it");
+        let _successor = std::os::unix::net::UnixListener::bind(&socket).expect("successor binds");
+
+        handle.stop();
+
+        assert!(socket.exists());
     }
 
     #[tokio::test]

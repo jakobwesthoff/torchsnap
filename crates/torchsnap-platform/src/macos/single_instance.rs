@@ -65,26 +65,75 @@ fn short_dir(uid: u32, anchor: &Path) -> PathBuf {
     PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor)))
 }
 
-/// Where the endpoint of a profile lives. `profile_override` is the value
-/// of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data directory.
-/// Pure: [`prepare_endpoint_dir`] creates the directory.
+/// Where the single-instance endpoint of a profile lives. `profile_override`
+/// is the value of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data
+/// directory. Pure: [`prepare_endpoint_dir`] creates the directory.
 pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32) -> PathBuf {
+    socket_path(profile_override, data_dir, uid, ENDPOINT_FILE, 0)
+}
+
+/// What the control server's private directory adds to its socket path:
+/// `/.control-<pid>.tmp` with a pid of up to ten digits.
+pub const CONTROL_PRIVATE_DIR_RESERVE: usize = "/.control-4294967295.tmp".len();
+
+/// Where the socket `file_name` of a profile lives, so that every socket
+/// of one profile shares a directory. A profile override always selects the
+/// short `/tmp` directory, because a test profile sits in a temporary
+/// directory whose path is already long. Without one the socket lies in
+/// `data_dir`, unless that path, with `reserve` bytes the caller appends
+/// below it, would not fit a socket address.
+pub fn socket_path(
+    profile_override: Option<&Path>,
+    data_dir: &Path,
+    uid: u32,
+    file_name: &str,
+    reserve: usize,
+) -> PathBuf {
     if let Some(profile) = profile_override {
-        return short_dir(uid, profile).join(ENDPOINT_FILE);
+        return short_dir(uid, profile).join(file_name);
     }
-    let in_data_dir = data_dir.join(ENDPOINT_FILE);
-    if in_data_dir.as_os_str().len() <= MAX_SOCKET_PATH {
+    let in_data_dir = data_dir.join(file_name);
+    if in_data_dir.as_os_str().len() + reserve <= MAX_SOCKET_PATH {
         in_data_dir
     } else {
-        short_dir(uid, data_dir).join(ENDPOINT_FILE)
+        short_dir(uid, data_dir).join(file_name)
     }
 }
 
-/// Creates the endpoint's directory. A directory under `/tmp` has a name
-/// anyone can predict, so it is created private (0700) and refused when
-/// another user owns it or the group or others can enter it.
+/// Creates the directory of the control socket, under the same rules as
+/// the single-instance endpoint's.
+pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
+    prepare_dir(socket, uid, "ControlServer::prepare_socket")
+}
+
+/// The control socket of this process: in `data_dir`, or in the short
+/// directory of `TORCHSNAP_PROFILE_DIR`, with that directory created.
+/// The socket file itself is the control server's to bind.
+pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
+    let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let socket = socket_path(
+        profile.as_deref(),
+        data_dir,
+        uid,
+        "control.sock",
+        CONTROL_PRIVATE_DIR_RESERVE,
+    );
+    prepare_socket_dir(&socket, uid)?;
+    Ok(socket)
+}
+
+/// Creates the endpoint's directory.
 fn prepare_endpoint_dir(endpoint: &Path, uid: u32) -> PlatformResult<()> {
-    let fail = |message: String| PlatformError::failed("SingleInstance::acquire", message);
+    prepare_dir(endpoint, uid, "SingleInstance::acquire")
+}
+
+/// A directory under `/tmp` has a name anyone can predict, so it is
+/// created private (0700) and refused when another user owns it or the
+/// group or others can enter it.
+fn prepare_dir(endpoint: &Path, uid: u32, operation: &'static str) -> PlatformResult<()> {
+    let fail = |message: String| PlatformError::failed(operation, message);
     let dir = endpoint
         .parent()
         .ok_or_else(|| fail(format!("endpoint {} has no directory", endpoint.display())))?;
@@ -620,6 +669,74 @@ mod tests {
             let path = endpoint_path(profile, Path::new("/d"), UID);
             assert_ne!(path, Path::new("/tmp/app_torchsnap_si.sock"));
         }
+    }
+
+    // ---------- sockets of other files ----------
+
+    #[test]
+    fn a_control_socket_shares_the_directory_of_the_endpoint_under_a_profile() {
+        let profile = Path::new("/p/a");
+        let endpoint = endpoint_path(Some(profile), Path::new("/d"), UID);
+
+        let control = socket_path(Some(profile), Path::new("/d"), UID, "control.sock", 0);
+
+        assert_eq!(control.parent(), endpoint.parent());
+        assert_eq!(
+            control.file_name().and_then(|n| n.to_str()),
+            Some("control.sock")
+        );
+    }
+
+    #[test]
+    fn a_control_socket_lives_in_the_data_directory_when_it_fits() {
+        let control = socket_path(None, Path::new("/d/app"), UID, "control.sock", 0);
+
+        assert_eq!(control, Path::new("/d/app/control.sock"));
+    }
+
+    // The control server binds inside a private directory next to the
+    // socket and renames it, so the path it must fit is longer than the
+    // socket's own.
+    #[test]
+    fn the_reserve_counts_against_the_socket_path_limit() {
+        let data_dir = PathBuf::from(format!("/Users/{}", "x".repeat(70)));
+        assert!(data_dir.join("control.sock").as_os_str().len() <= MAX_SOCKET_PATH);
+
+        let without = socket_path(None, &data_dir, UID, "control.sock", 0);
+        let with = socket_path(
+            None,
+            &data_dir,
+            UID,
+            "control.sock",
+            CONTROL_PRIVATE_DIR_RESERVE,
+        );
+
+        assert_eq!(without, data_dir.join("control.sock"));
+        assert!(
+            with.to_string_lossy().starts_with("/tmp/torchsnap-501-"),
+            "{with:?}"
+        );
+    }
+
+    #[test]
+    fn preparing_a_socket_directory_names_the_operation_that_failed() {
+        let shared = private_tmp();
+        std::fs::set_permissions(shared.path(), Permissions::from_mode(0o755))
+            .expect("the test owns the directory");
+
+        let error = prepare_socket_dir(&shared.path().join("control.sock"), uid())
+            .expect_err("a directory others can enter is refused");
+
+        assert!(
+            matches!(
+                error,
+                PlatformError::Failed {
+                    operation: "ControlServer::prepare_socket",
+                    ..
+                }
+            ),
+            "{error}"
+        );
     }
 
     // ---------- protocol ----------

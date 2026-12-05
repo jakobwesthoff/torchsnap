@@ -248,6 +248,18 @@ impl std::error::Error for InstallError {}
 // The bundle swap, implemented by the app over the platform crate
 // =========================================================
 
+/// Which code signatures the swap accepts on the staged bundle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignaturePolicy {
+    /// A valid signature that satisfies the running app's designated
+    /// requirement, so an update comes from the same signing team as the
+    /// installed app and keeps its privacy grants.
+    MatchRunningApp,
+    /// Any valid signature, ad hoc included. Only builds with the
+    /// `test-update-trust` feature use it, for the local rehearsal.
+    AnyValid,
+}
+
 /// The operating-system half of an install.
 ///
 /// The engine calls, in this order: [`locate`](Self::locate),
@@ -256,7 +268,10 @@ impl std::error::Error for InstallError {}
 /// `<staging dir>/<Name>.app`, then [`verify_staged`](Self::verify_staged)
 /// and [`install`](Self::install). The engine owns the staging directory
 /// and deletes it, with everything the swap left in it, once `install`
-/// returns, unless a [`SwapError::Replace`] names a kept backup inside it.
+/// returns. After a failed `install` it keeps the directory when a
+/// [`SwapError::Replace`] names a kept backup inside it, when `bundle` is
+/// missing, or when `<staged>.previous` exists, the place a swap that
+/// moves the installed app aside puts it.
 pub trait BundleSwap: Send + Sync {
     /// The `.app` bundle that holds the running executable. Classifying
     /// it (disk image, App Translocation) is `location.rs`'s job.
@@ -266,13 +281,21 @@ pub trait BundleSwap: Send + Sync {
     /// which works only within one volume.
     fn staging_root(&self, bundle: &Path) -> Result<PathBuf, SwapError>;
 
-    /// Checks the code signature of the staged bundle before anything
-    /// installed is touched.
-    fn verify_staged(&self, staged: &Path) -> Result<(), SwapError>;
+    /// Checks the code signature of the staged bundle under `policy`
+    /// before anything installed is touched.
+    fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError>;
 
     /// Puts `staged` in place of `bundle`, asking for an administrator
-    /// password only when the plain swap is not permitted.
-    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError>;
+    /// password only when the plain swap is not permitted. The privileged
+    /// install checks its own copy under `policy` again and requires its
+    /// `CFBundleShortVersionString` to be `version`, the signed version.
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        version: &str,
+        policy: SignaturePolicy,
+    ) -> Result<(), SwapError>;
 
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError>;

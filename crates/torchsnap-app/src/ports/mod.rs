@@ -8,9 +8,11 @@
 
 pub mod console;
 pub mod gadgets;
+pub mod install;
 pub mod launcher;
 pub mod settings;
 pub mod shortcuts;
+pub mod update;
 pub mod welcome;
 
 use std::fmt;

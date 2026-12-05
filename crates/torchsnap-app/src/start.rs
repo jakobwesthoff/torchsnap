@@ -17,6 +17,7 @@ use crate::app_state::{self, AppState};
 use crate::bridge::main_thread::{self, MainThread};
 use crate::ports::console::ConsolePort;
 use crate::ports::gadgets::GadgetsPort;
+use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
@@ -85,6 +86,7 @@ pub struct AppStart {
     console: Option<Arc<dyn ConsolePort>>,
     shortcuts: Option<Arc<dyn ShortcutsPort>>,
     welcome: Option<Arc<dyn WelcomePort>>,
+    install: Option<Arc<dyn InstallPort>>,
 }
 
 impl StartSteps for AppStart {
@@ -134,6 +136,7 @@ impl StartSteps for AppStart {
                 self.console = Some(core.console);
                 self.shortcuts = Some(core.shortcuts);
                 self.welcome = Some(core.welcome);
+                self.install = Some(core.install);
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
                 app_state::install_quit_hook(cx);
                 true
@@ -171,7 +174,9 @@ impl StartSteps for AppStart {
         if let Some(port) = self.shortcuts.take() {
             shortcuts::init(port, cx);
         }
-        install::init(cx);
+        if let Some(port) = self.install.take() {
+            install::init(port, cx);
+        }
         update::init(cx);
     }
 

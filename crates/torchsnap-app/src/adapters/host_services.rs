@@ -598,6 +598,39 @@ mod tests {
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
     }
 
+    #[gpui::test]
+    fn the_launcher_shortcut_toggles_the_launcher_on_the_main_thread(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        thread_local! {
+            static TOGGLES: Cell<usize> = const { Cell::new(0) };
+        }
+        fn nothing(_: &mut gpui::App) {}
+        TOGGLES.set(0);
+        cx.update(|cx| {
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: nothing,
+                    hide: nothing,
+                    toggle: |_| TOGGLES.set(TOGGLES.get() + 1),
+                    dismiss: nothing,
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("a shortcut never asks for the status"),
+                    snapshot: |_| unreachable!("a shortcut never asks for a snapshot"),
+                },
+                cx,
+            );
+        });
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+
+        services.on_launcher_shortcut();
+        assert_eq!(TOGGLES.get(), 0, "the call only posts");
+        cx.update(|cx| recorder.run_pending(cx));
+        assert_eq!(TOGGLES.get(), 1);
+    }
+
     #[test]
     fn emit_reaches_the_models_broadcast() {
         let fake = Fake::new();

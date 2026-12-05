@@ -87,6 +87,30 @@ pub fn is_pending(cx: &App) -> bool {
         .is_some_and(|service| service.pending)
 }
 
+/// Runs the finished hook, as finishing does.
+fn announce(first_check: Option<Duration>, cx: &mut App) {
+    let on_finished = {
+        let service = cx.global_mut::<Service>();
+        service.pending = false;
+        service.on_finished.clone()
+    };
+    if let Some(on_finished) = on_finished {
+        on_finished(first_check, cx);
+    }
+}
+
+/// Marks the welcome as opened at start, for tests of what waits on it.
+#[cfg(test)]
+pub(crate) fn set_pending(cx: &mut App) {
+    cx.global_mut::<Service>().pending = true;
+}
+
+/// Finishes without a window, for tests of what waits on the welcome.
+#[cfg(test)]
+pub(crate) fn announce_finished(first_check: Option<Duration>, cx: &mut App) {
+    announce(first_check, cx);
+}
+
 /// The "Open the launcher" link. Returns whether the welcome finished:
 /// it does not before the last page.
 pub fn finish_from_link(cx: &mut App) -> bool {
@@ -130,14 +154,7 @@ fn carry_out(finish: Option<Finish>, cx: &mut App) -> bool {
         (launcher.show)(cx);
     }
 
-    let on_finished = {
-        let service = cx.global_mut::<Service>();
-        service.pending = false;
-        service.on_finished.clone()
-    };
-    if let Some(on_finished) = on_finished {
-        on_finished(finish.first_check_delay(), cx);
-    }
+    announce(finish.first_check_delay(), cx);
     true
 }
 

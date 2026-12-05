@@ -25,12 +25,19 @@ and never enabled by a release recipe. With the feature:
 - the engine reads `TORCHSNAP_UPDATE_PUBKEY` (base64 of a minisign public
   key file) and trusts that key in place of the release key;
 - feed and archive URLs may be `http://127.0.0.1`. Other http hosts stay
-  refused.
+  refused, also as the target of a redirect;
+- the staged bundle passes with any valid code signature, ad hoc
+  included, since the rehearsal's builds are signed ad hoc. Without the
+  feature it must satisfy the running app's designated requirement
+  (ADR 0079).
 
 Without the feature, the engine trusts only the embedded release key and
 only https URLs, and the name `TORCHSNAP_UPDATE_PUBKEY` is not compiled
-into the binary. `release-build` asserts that the string is absent from
-the release binary.
+into the binary. `tools/verify-bundle --check-paths`, which `just bundle`
+runs on every assembled release bundle, fails when the string is in the
+binary. The guard checks the binary instead of refusing the feature in
+release-profile builds, so the rehearsal can build the feature with the
+release profile.
 
 `TORCHSNAP_UPDATE_FEED` replaces the feed URL in every build, as in ADR
 0053, and accepts only https, or `http://127.0.0.1` with the feature.
