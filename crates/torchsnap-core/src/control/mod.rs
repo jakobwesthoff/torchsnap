@@ -435,7 +435,7 @@ fn json_rpc_error(id: Value, code: i64, message: &str) -> Value {
 /// decides who can connect.
 ///
 /// The socket is bound inside a private 0700 directory next to `path`,
-/// given its final mode there by `restrict`, and only then renamed to
+/// given its final mode there by `restrict`, and only then linked to
 /// `path`. Other users cannot reach it inside the directory, and the
 /// link makes it reachable only once it has its final mode. The
 /// directory is removed afterwards, also when a step fails; the link is
@@ -1115,8 +1115,18 @@ mod takeover_tests {
         let socket = dir.path().join("control.sock");
         let (mut server, host) = server(&socket, Duration::from_millis(20));
         server.start(&host).expect("starts");
-        std::fs::remove_file(&socket).expect("the file goes");
-        let _successor = StdListener::bind(&socket).expect("another process binds");
+        // The 20 ms watcher can bind the path again between the removal and
+        // the successor's bind. That is the server doing its job, so the
+        // successor removes the file and tries again.
+        let mut successor = None;
+        for _ in 0..20 {
+            let _ = std::fs::remove_file(&socket);
+            if let Ok(listener) = StdListener::bind(&socket) {
+                successor = Some(listener);
+                break;
+            }
+        }
+        let _successor = successor.expect("another process binds");
         let theirs = SocketId::of(&socket).expect("socket exists");
 
         tokio::time::sleep(Duration::from_millis(200)).await;
