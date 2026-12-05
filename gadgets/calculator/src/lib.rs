@@ -253,11 +253,11 @@ fn heuristic_mode_search(query: &str) -> SearchResponse<Command> {
 }
 
 // =========================================================
-// Frontend ↔ gadget messaging
+// Messaging
 // =========================================================
 
-/// Every method the calculator frontend calls through
-/// `sendMessage`.
+/// Every message the calculator answers: `copy` from its former
+/// launcher views, and the two of its settings page.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
@@ -265,14 +265,8 @@ enum Request {
     /// history. Sent by both views on Enter and when a history
     /// row is clicked.
     Copy(CopyPayload),
-    /// Storage statistics — entry count + database size. The
-    /// settings panel displays these in its Statistics section.
-    Stats,
-    /// Wipe the history table. The settings panel asks for
-    /// confirmation before sending this.
-    ClearHistory,
     /// Statistics for the host's settings page: rows of label and
-    /// value text. Answers beside `Stats` until the React panel goes.
+    /// value text.
     SettingsStats,
     /// Wipe the history table for the host's settings page, which asks
     /// for confirmation first. Answers `{}`.
@@ -285,10 +279,8 @@ impl Messaging for CalculatorPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
             Request::Copy(payload) => copy_method(payload),
-            Request::Stats => stats_method(),
-            Request::ClearHistory => clear_history_method(),
             Request::SettingsStats => history_entry_count().map(settings_stats_reply),
-            Request::SettingsClearHistory => clear_history_method().map(|_| json!({})),
+            Request::SettingsClearHistory => clear_history().map(|()| json!({})),
         }
     }
 }
@@ -351,28 +343,16 @@ fn history_entry_count() -> Result<i64, String> {
     })
 }
 
-fn stats_method() -> Result<serde_json::Value, String> {
-    let entry_count = history_entry_count()?;
-
-    // dbSize is reported as 0 for now — the WIT sql
-    // interface doesn't expose the file size, and computing
-    // it would require an additional WASI fs capability.
-    Ok(json!({
-        "entryCount": entry_count,
-        "dbSize": 0,
-    }))
-}
-
 /// The rows the host's settings page shows under Statistics.
 fn settings_stats_reply(entry_count: i64) -> serde_json::Value {
     json!({ "rows": [{ "label": "History entries", "value": entry_count.to_string() }] })
 }
 
-fn clear_history_method() -> Result<serde_json::Value, String> {
+fn clear_history() -> Result<(), String> {
     let db = sql_storage::connection();
     db.execute("DELETE FROM calc_history", &[])
         .map_err(|e| format!("delete: {e}"))?;
-    Ok(json!({ "cleared": true }))
+    Ok(())
 }
 
 // =========================================================
@@ -746,12 +726,11 @@ mod tests {
     }
 
     #[test]
-    fn settings_requests_decode_from_the_empty_payload_the_panel_sends() {
-        assert_eq!(messaging::decode_request("stats", "{}"), Ok(Request::Stats));
-        assert_eq!(
-            messaging::decode_request("clear_history", "{}"),
-            Ok(Request::ClearHistory)
-        );
+    fn unprefixed_settings_messages_are_unknown() {
+        for method in ["stats", "clear_history"] {
+            messaging::decode_request::<Request>(method, "{}")
+                .expect_err("only the settings page's prefixed names are methods");
+        }
     }
 
     #[test]

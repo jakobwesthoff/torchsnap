@@ -17,8 +17,9 @@
 // the `.torchsnap` archive as a fallback. Subsequent enables
 // find the data already present and skip the import.
 //
-// The settings UI's "Refresh" button triggers a fresh network
-// download on demand via the `refresh` messaging method.
+// The settings page's "Refresh bang database" action triggers a
+// fresh network download on demand via the `settings_refresh`
+// message.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -183,17 +184,12 @@ impl Search for BangsPlugin {
 // Messaging (settings UI RPC)
 // =========================================================
 
-/// Every method the bangs settings panel calls through
-/// `sendMessage`.
+/// Every message the bangs settings page sends.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
-    /// Current counts of the bang database.
-    Stats,
-    /// Re-import the bang database from the network.
-    Refresh,
     /// Statistics for the host's settings page: rows of label and
-    /// value text. Answers beside `Stats` until the React panel goes.
+    /// value text.
     SettingsStats,
     /// Refresh for the host's settings page. A failed download is the
     /// message's error, which the page shows under the button.
@@ -206,26 +202,10 @@ impl Messaging for BangsPlugin {
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         let db = sql_storage::connection();
         match request {
-            Request::Stats => stats_response(&db),
-            Request::Refresh => {
-                // Network-only refresh. On failure, return a
-                // `{ "error": "..." }` payload so the settings UI
-                // can show the message without the existing data
-                // getting wiped.
-                match try_import_from_network(&db) {
-                    Ok(()) => stats_response(&db),
-                    Err(e) => Ok(json!({ "error": e })),
-                }
-            }
             Request::SettingsStats => query_stats(&db).map(|stats| settings_stats_reply(&stats)),
             Request::SettingsRefresh => try_import_from_network(&db).map(|()| json!({})),
         }
     }
-}
-
-fn stats_response(db: &SqlHandle) -> Result<serde_json::Value, String> {
-    let stats = query_stats(db)?;
-    serde_json::to_value(&stats).map_err(|e| format!("serialize stats: {e}"))
 }
 
 // =========================================================
@@ -546,8 +526,7 @@ fn import_from_best_source(db: &SqlHandle) {
 // Settings-UI stats
 // =========================================================
 
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug)]
 struct BangStats {
     import_date: Option<String>,
     source: Option<String>,
@@ -660,12 +639,11 @@ mod tests {
     }
 
     #[test]
-    fn settings_requests_decode_from_the_empty_payload_the_panel_sends() {
-        assert_eq!(messaging::decode_request("stats", "{}"), Ok(Request::Stats));
-        assert_eq!(
-            messaging::decode_request("refresh", "{}"),
-            Ok(Request::Refresh)
-        );
+    fn unprefixed_settings_messages_are_unknown() {
+        for method in ["stats", "refresh"] {
+            messaging::decode_request::<Request>(method, "{}")
+                .expect_err("only the settings page's prefixed names are methods");
+        }
     }
 
     #[test]

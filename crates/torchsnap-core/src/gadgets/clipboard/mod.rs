@@ -556,28 +556,10 @@ impl Gadget for ClipboardGadget {
             }
 
             // -----------------------------------------------
-            // Stats: return history statistics for the
-            // settings UI (entry counts, storage size).
-            // -----------------------------------------------
-            "stats" => {
-                let stats = state.stats()?;
-                Ok(serde_json::to_value(&stats).context("serialize stats")?)
-            }
-
-            // -----------------------------------------------
-            // Clear history: delete all entries and files,
-            // then refresh the active query so the UI updates.
-            // -----------------------------------------------
-            "clear_history" => {
-                state.clear_all()?;
-                state.refresh_active_query();
-                Ok(serde_json::Value::Null)
-            }
-
-            // -----------------------------------------------
-            // The same two calls under the names the host's
-            // settings page sends (ADR 77). The unprefixed ones
-            // stay until the React panel is removed.
+            // The settings page (ADR 77): statistics, and
+            // clearing the history, which deletes all entries
+            // and files, then refreshes the active query so an
+            // open history updates.
             // -----------------------------------------------
             "settings_stats" => Ok(settings_page::stats_reply(&state.stats()?)),
             "settings_clear_history" => {
@@ -742,7 +724,11 @@ mod tests {
         assert!(chain.contains("start the clipboard watcher"), "{chain}");
         assert!(chain.contains("no pasteboard"), "{chain}");
         let not_enabled = gadget
-            .handle_message("stats", serde_json::Value::Null, discarding_channel())
+            .handle_message(
+                "settings_stats",
+                serde_json::Value::Null,
+                discarding_channel(),
+            )
             .expect_err("a failed enable keeps no state");
         assert!(format!("{not_enabled:#}").contains("not enabled"));
     }
@@ -753,7 +739,11 @@ mod tests {
         let gadget = gadget_with_data_dir(dir.path());
 
         let error = gadget
-            .handle_message("stats", serde_json::Value::Null, discarding_channel())
+            .handle_message(
+                "settings_stats",
+                serde_json::Value::Null,
+                discarding_channel(),
+            )
             .expect_err("no state before enable");
 
         assert!(format!("{error:#}").contains("not enabled"));
@@ -805,16 +795,20 @@ mod tests {
     }
 
     #[test]
-    fn the_old_stats_message_still_answers_beside_the_prefixed_one() {
+    fn unprefixed_settings_messages_are_unknown() {
         let dir = tempfile::tempdir().expect("tempdir");
         let gadget = gadget_with_data_dir(dir.path());
         *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
 
-        let reply = gadget
-            .handle_message("stats", serde_json::Value::Null, discarding_channel())
-            .expect("the React panel's message works");
-
-        assert_eq!(reply["totalEntries"], 0);
+        for method in ["stats", "clear_history"] {
+            let error = gadget
+                .handle_message(method, serde_json::Value::Null, discarding_channel())
+                .expect_err("only the settings page's prefixed names are methods");
+            assert!(
+                format!("{error:#}").contains("unknown clipboard message method"),
+                "{method}: {error:#}"
+            );
+        }
     }
 
     #[test]
@@ -840,7 +834,11 @@ mod tests {
         *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
         assert!(
             gadget
-                .handle_message("stats", serde_json::Value::Null, discarding_channel())
+                .handle_message(
+                    "settings_stats",
+                    serde_json::Value::Null,
+                    discarding_channel()
+                )
                 .is_ok()
         );
 
@@ -849,7 +847,11 @@ mod tests {
         assert!(gadget.state.lock().expect("state not poisoned").is_none());
         assert!(
             gadget
-                .handle_message("stats", serde_json::Value::Null, discarding_channel())
+                .handle_message(
+                    "settings_stats",
+                    serde_json::Value::Null,
+                    discarding_channel()
+                )
                 .is_err()
         );
     }
