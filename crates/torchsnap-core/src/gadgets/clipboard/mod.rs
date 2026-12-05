@@ -7,13 +7,14 @@
 //
 // Catalog gadget that monitors the system clipboard, stores
 // history across all content formats, and lets users browse
-// and paste previous entries via a custom UI.
+// and paste previous entries in a launcher view.
 //
 // Module layout:
-//   formats  — format-agnostic extraction and conversion logic
-//   schema   — database migrations, serialized types, constants
-//   storage  — SharedState (SQL + file storage + active query)
-//   watcher  — clipboard change handler (background thread)
+//   formats  - format-agnostic extraction and conversion logic
+//   schema   - database migrations, serialized types, constants
+//   storage  - SharedState (SQL + file storage)
+//   view     - the history view with its detail pane
+//   watcher  - clipboard change handler (background thread)
 //
 // Lifecycle:
 //   The host manages enable/disable. On enable(), the gadget
@@ -29,6 +30,7 @@ mod schema;
 mod search;
 mod settings_page;
 mod storage;
+mod view;
 mod watcher;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -36,23 +38,22 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::sinks::MessageSink;
 use anyhow::{Context, Result};
-use clipboard_rs::{
-    Clipboard, ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown,
-};
+use clipboard_rs::{ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown};
+use torchsnap_gadget_ui::View;
 
 use crate::caps::{CapRequest, ProvisionedCaps};
 use crate::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
 use crate::platform::clipboard::ClipboardPlatform;
 use crate::settings::SettingsInit;
+use crate::views::{ErasedUi, ViewHost};
 
-use self::formats::captured_to_clipboard_contents;
-use self::schema::{EntryIdPayload, PLUGIN_ID, SearchPayload};
+use self::schema::PLUGIN_ID;
 use self::storage::SharedState;
+use self::view::{ClipboardViews, HistoryMsg, HistoryView, StateCell};
 use self::watcher::WatcherHandler;
 
-use super::{Gadget, Search};
+use super::{Gadget, Search, SettingsActionReply, StatLine};
 
 /// How often the retention cleanup thread wakes to delete expired
 /// entries. Chosen to be infrequent enough to be negligible, but
@@ -89,8 +90,12 @@ pub struct ClipboardGadget {
     platform: Arc<dyn ClipboardPlatform>,
 
     /// Shared state (DB + file storage). Initialized in `enable()`,
-    /// cleared in `disable()`.
-    state: Mutex<Option<Arc<SharedState>>>,
+    /// cleared in `disable()`. The history view reads the same cell.
+    state: StateCell,
+
+    /// The history view's host. The host reads `ui()` once, before the
+    /// first `enable()`, so it is built with the gadget.
+    views: Arc<ViewHost<HistoryView>>,
 
     /// Shared lifecycle state for the watcher, accessible from
     /// both the enable/disable path and background threads.
@@ -108,7 +113,7 @@ pub struct ClipboardGadget {
 
     /// Whether to bump pasted entries to the top of history.
     /// Updated by the host via `setting_changed("bringToFrontOnPaste", ...)`.
-    bring_to_front: AtomicBool,
+    bring_to_front: Arc<AtomicBool>,
 
     /// Acquires the system clipboard for the watcher. Always
     /// [`open_system_clipboard`] outside tests, which replace it to
@@ -140,10 +145,29 @@ impl ClipboardGadget {
     }
 
     pub fn new(caps: Arc<ProvisionedCaps>, platform: impl ClipboardPlatform + 'static) -> Self {
+        Self::with_writer(caps, Arc::new(platform), view::system_writer())
+    }
+
+    /// The gadget with the history's pastes going to `write` instead of the
+    /// system clipboard.
+    fn with_writer(
+        caps: Arc<ProvisionedCaps>,
+        platform: Arc<dyn ClipboardPlatform>,
+        write: view::Writer,
+    ) -> Self {
+        let state: StateCell = Arc::default();
+        let bring_to_front = Arc::new(AtomicBool::new(true));
+        let views = ClipboardViews::host(
+            Arc::clone(&state),
+            Arc::clone(&bring_to_front),
+            Arc::clone(&platform),
+            write,
+        );
         Self {
             caps,
-            platform: Arc::new(platform),
-            state: Mutex::new(None),
+            platform,
+            state,
+            views,
             lifecycle: Arc::new(Mutex::new(WatcherLifecycle {
                 watcher_shutdown: None,
                 running: false,
@@ -151,14 +175,14 @@ impl ClipboardGadget {
             })),
             retention_condvar: Arc::new(Condvar::new()),
             retention_days: Arc::new(AtomicU32::new(30)),
-            bring_to_front: AtomicBool::new(true),
+            bring_to_front,
             open_clipboard: open_system_clipboard,
         }
     }
 
-    /// The state `enable()` opened. Messages from a still-open view
-    /// can arrive before `enable()` finishes or after `disable()`, so
-    /// its absence is an error for the caller, not a bug.
+    /// The state `enable()` opened. A settings page request can arrive
+    /// before `enable()` finishes or after `disable()`, so its absence is
+    /// an error for the caller, not a bug.
     fn state(&self) -> Result<Arc<SharedState>> {
         self.state
             .lock()
@@ -185,6 +209,7 @@ fn start_watcher(
     access: ClipboardAccess,
     platform: &Arc<dyn ClipboardPlatform>,
     state: &Arc<SharedState>,
+    views: &Arc<ViewHost<HistoryView>>,
     lifecycle: &Arc<Mutex<WatcherLifecycle>>,
     retention_condvar: &Arc<Condvar>,
     retention_days: &Arc<AtomicU32>,
@@ -203,6 +228,7 @@ fn start_watcher(
     let handler = WatcherHandler {
         platform: Arc::clone(platform),
         state: Arc::clone(state),
+        views: Arc::clone(views),
         shutdown: Arc::clone(lifecycle),
         clipboard,
     };
@@ -351,7 +377,11 @@ impl Gadget for ClipboardGadget {
     }
 
     fn handle_shortcut(&self, _shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
-        Ok(NativeOutcome::open_view("history"))
+        Ok(NativeOutcome::open_view(HistoryView::NAME))
+    }
+
+    fn ui(&self) -> Option<Arc<dyn ErasedUi>> {
+        Some(Arc::clone(&self.views) as Arc<dyn ErasedUi>)
     }
 
     fn enable(&self) -> anyhow::Result<()> {
@@ -394,6 +424,7 @@ impl Gadget for ClipboardGadget {
             access,
             &self.platform,
             &shared,
+            &self.views,
             &self.lifecycle,
             &self.retention_condvar,
             &self.retention_days,
@@ -434,140 +465,24 @@ impl Gadget for ClipboardGadget {
         }
     }
 
-    fn handle_message(
-        &self,
-        method: &str,
-        payload: serde_json::Value,
-        channel: Arc<dyn MessageSink>,
-    ) -> Result<serde_json::Value> {
-        let state = self.state()?;
+    /// The statistics block of the settings page.
+    fn stats(&self, item: &str) -> Result<Vec<StatLine>> {
+        match item {
+            "settings_stats" => Ok(settings_page::stats_rows(&self.state()?.stats()?)),
+            other => anyhow::bail!("the clipboard settings page has no statistics \"{other}\""),
+        }
+    }
 
-        match method {
-            // -----------------------------------------------
-            // Search: run a filtered query and stream results
-            // through the channel. The channel is stored as the
-            // active query so that data changes (new entry,
-            // delete, clear) can re-run the query and push
-            // updated results automatically.
-            // -----------------------------------------------
-            "search" => {
-                let params: SearchPayload =
-                    serde_json::from_value(payload).context("parse search payload")?;
-
-                let history = state.search_history(params.query.as_deref())?;
-                let payload = serde_json::to_value(&history).context("serialize search results")?;
-
-                // Push initial results through the channel — same path
-                // as subsequent updates from refresh_active_query.
-                channel
-                    .send(payload)
-                    .context("send initial search results")?;
-
-                // Store the channel for future data-change pushes.
-                // Replacing the previous ActiveQuery drops the old
-                // channel, which closes it on the frontend side.
-                {
-                    let mut active = state
-                        .active_query
-                        .lock()
-                        .expect("active_query not poisoned");
-                    *active = Some(storage::ActiveQuery {
-                        channel,
-                        query: params.query,
-                    });
-                }
-
-                Ok(serde_json::Value::Null)
-            }
-
-            // -----------------------------------------------
-            // Load full entry: return complete detail data for
-            // a single entry (formats, image path, longer preview).
-            // -----------------------------------------------
-            "load_full_entry" => {
-                let params: EntryIdPayload =
-                    serde_json::from_value(payload).context("parse load_full_entry payload")?;
-                let entry = state.load_full_entry(&params.id)?;
-                Ok(serde_json::to_value(&entry).context("serialize full entry")?)
-            }
-
-            // -----------------------------------------------
-            // Delete: remove an entry and refresh the active
-            // query so the UI reflects the change.
-            // -----------------------------------------------
-            "delete" => {
-                let params: EntryIdPayload =
-                    serde_json::from_value(payload).context("parse delete payload")?;
-                state.delete_entry(&params.id)?;
-                state.refresh_active_query();
-                Ok(serde_json::Value::Null)
-            }
-
-            // -----------------------------------------------
-            // Paste: write the entry's content back to the
-            // clipboard and dismiss the launcher.
-            // -----------------------------------------------
-            "paste" => {
-                let params: EntryIdPayload =
-                    serde_json::from_value(payload).context("parse paste payload")?;
-
-                let captured = state.load_captured_formats(&params.id)?;
-                let platform = Arc::clone(&self.platform);
-
-                // When enabled, bump the entry's timestamp so it moves
-                // to the top of the history list. The ownership marker
-                // prevents the watcher from re-processing the paste,
-                // so dedup won't run — we handle the update directly.
-                let bring_to_front = self.bring_to_front.load(Ordering::Relaxed);
-
-                if bring_to_front {
-                    state
-                        .touch_entry(&params.id)
-                        .context("touch pasted entry")?;
-                    state.refresh_active_query();
-                }
-
-                thread::spawn(move || {
-                    let mut clipboard_contents = captured_to_clipboard_contents(&captured);
-
-                    if clipboard_contents.is_empty() {
-                        return;
-                    }
-
-                    if let Some(marker) = platform.ownership_marker() {
-                        clipboard_contents.push(marker);
-                    }
-
-                    let ctx = match ClipboardContext::new() {
-                        Ok(c) => c,
-                        Err(e) => {
-                            log::warn!("clipboard: create context for paste: {e}");
-                            return;
-                        }
-                    };
-
-                    if let Err(e) = ctx.set(clipboard_contents) {
-                        log::warn!("clipboard: write to clipboard: {e}");
-                    }
-                });
-
-                Ok(serde_json::Value::Null)
-            }
-
-            // -----------------------------------------------
-            // The settings page (ADR 77): statistics, and
-            // clearing the history, which deletes all entries
-            // and files, then refreshes the active query so an
-            // open history updates.
-            // -----------------------------------------------
-            "settings_stats" => Ok(settings_page::stats_reply(&state.stats()?)),
+    /// Clearing the history from the settings page, which reloads every
+    /// open history.
+    fn settings_action(&self, item: &str) -> Result<SettingsActionReply> {
+        match item {
             "settings_clear_history" => {
-                state.clear_all()?;
-                state.refresh_active_query();
-                Ok(serde_json::json!({}))
+                self.state()?.clear_all()?;
+                self.views.notify_all(&HistoryMsg::HistoryChanged);
+                Ok(SettingsActionReply::default())
             }
-
-            other => anyhow::bail!("unknown clipboard message method: {other}"),
+            other => anyhow::bail!("the clipboard settings page has no action \"{other}\""),
         }
     }
 }
@@ -600,7 +515,7 @@ impl Search for ClipboardGadget {
 
     fn execute(&self, command: Command) -> Result<NativeOutcome> {
         match command {
-            Command::ShowHistory => Ok(NativeOutcome::open_view("history")),
+            Command::ShowHistory => Ok(NativeOutcome::open_view(HistoryView::NAME)),
         }
     }
 }
@@ -661,8 +576,19 @@ mod tests {
         Arc::new(SharedState::open(data_dir).expect("a fresh temp dir holds a database"))
     }
 
-    fn discarding_channel() -> Arc<dyn MessageSink> {
-        Arc::new(|_: serde_json::Value| Ok(()))
+    /// The gadget with `state` as if `enable()` had opened it, and the
+    /// notifies of its views recorded.
+    fn enabled(
+        data_dir: &std::path::Path,
+    ) -> (ClipboardGadget, Arc<std::sync::Mutex<Vec<String>>>) {
+        let gadget = gadget_with_data_dir(data_dir);
+        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(data_dir));
+        let notified: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let into = Arc::clone(&notified);
+        gadget.views.bind(Arc::new(move |_session, text| {
+            into.lock().expect("not poisoned").push(text.to_owned());
+        }));
+        (gadget, notified)
     }
 
     #[test]
@@ -687,6 +613,19 @@ mod tests {
         let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard").expect("runs");
 
         assert_eq!(outcome, NativeOutcome::open_view("history"));
+    }
+
+    #[test]
+    fn the_gadget_runs_the_history_view_before_it_is_enabled() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+
+        let ui = gadget.ui().expect("the clipboard has views");
+
+        assert_eq!(
+            ui.describe(),
+            [torchsnap_gadget_ui::ViewInfo::new("history", None, false)]
+        );
     }
 
     #[test]
@@ -727,29 +666,24 @@ mod tests {
         assert!(chain.contains("start the clipboard watcher"), "{chain}");
         assert!(chain.contains("no pasteboard"), "{chain}");
         let not_enabled = gadget
-            .handle_message(
-                "settings_stats",
-                serde_json::Value::Null,
-                discarding_channel(),
-            )
+            .stats("settings_stats")
             .expect_err("a failed enable keeps no state");
         assert!(format!("{not_enabled:#}").contains("not enabled"));
     }
 
     #[test]
-    fn messages_before_enable_fail_instead_of_panicking() {
+    fn the_settings_page_before_enable_fails_instead_of_panicking() {
         let dir = tempfile::tempdir().expect("tempdir");
         let gadget = gadget_with_data_dir(dir.path());
 
-        let error = gadget
-            .handle_message(
-                "settings_stats",
-                serde_json::Value::Null,
-                discarding_channel(),
-            )
+        let stats = gadget
+            .stats("settings_stats")
             .expect_err("no state before enable");
-
-        assert!(format!("{error:#}").contains("not enabled"));
+        assert!(format!("{stats:#}").contains("not enabled"));
+        let clear = gadget
+            .settings_action("settings_clear_history")
+            .expect_err("no state before enable");
+        assert!(format!("{clear:#}").contains("not enabled"));
     }
 
     #[test]
@@ -763,124 +697,153 @@ mod tests {
     #[test]
     fn settings_stats_answers_the_rows_of_the_statistics_block() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+        let (gadget, _) = enabled(dir.path());
 
-        let reply = gadget
-            .handle_message(
-                "settings_stats",
-                serde_json::Value::Null,
-                discarding_channel(),
-            )
+        let rows = gadget
+            .stats("settings_stats")
             .expect("an enabled gadget answers");
 
-        assert_eq!(reply["rows"][0]["label"], "Total entries");
-        assert_eq!(reply["rows"][0]["value"], "0");
-        let last = reply["rows"].as_array().expect("rows").last().cloned();
-        assert_eq!(last.expect("a storage row")["label"], "Storage used");
+        assert_eq!(
+            rows[0],
+            StatLine {
+                label: "Total entries".into(),
+                value: "0".into()
+            }
+        );
+        assert_eq!(rows.last().expect("a storage row").label, "Storage used");
     }
 
     #[test]
-    fn settings_clear_history_answers_an_empty_object() {
+    fn clearing_the_history_empties_it_and_reloads_the_open_views() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+        let (gadget, notified) = enabled(dir.path());
+        let state = gadget.state().expect("enabled");
+        state
+            .store_entry(
+                "e1",
+                "apple",
+                &[formats::CapturedFormat {
+                    format: "text".into(),
+                    data: b"apple".to_vec(),
+                }],
+            )
+            .expect("store an entry");
 
         let reply = gadget
-            .handle_message(
-                "settings_clear_history",
-                serde_json::Value::Null,
-                discarding_channel(),
-            )
+            .settings_action("settings_clear_history")
             .expect("an enabled gadget answers");
 
-        assert_eq!(reply, serde_json::json!({}));
+        assert_eq!(reply, SettingsActionReply::default());
+        assert!(state.search_history(None).expect("reads").is_empty());
+        assert_eq!(
+            *notified.lock().expect("not poisoned"),
+            [r#"{"view":"history","message":"HistoryChanged"}"#.to_owned()]
+        );
     }
 
     #[test]
-    fn the_kind_the_settings_page_sends_changes_nothing_for_the_native_gadget() {
+    fn the_settings_page_items_have_their_prefixed_names() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+        let (gadget, _) = enabled(dir.path());
 
         let stats = gadget
-            .handle_message(
-                "settings_stats",
-                serde_json::json!({ "kind": "stats" }),
-                discarding_channel(),
-            )
-            .expect("stats answer");
-        assert_eq!(stats["rows"][0]["label"], "Total entries");
-        let cleared = gadget
-            .handle_message(
-                "settings_clear_history",
-                serde_json::json!({ "kind": "action" }),
-                discarding_channel(),
-            )
-            .expect("the clear answers");
-        assert_eq!(cleared, serde_json::json!({}));
-    }
-
-    #[test]
-    fn unprefixed_settings_messages_are_unknown() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
-
-        for method in ["stats", "clear_history"] {
-            let error = gadget
-                .handle_message(method, serde_json::Value::Null, discarding_channel())
-                .expect_err("only the settings page's prefixed names are methods");
-            assert!(
-                format!("{error:#}").contains("unknown clipboard message method"),
-                "{method}: {error:#}"
-            );
-        }
-    }
-
-    #[test]
-    fn settings_messages_before_enable_fail_like_the_old_ones() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-
-        let error = gadget
-            .handle_message(
-                "settings_stats",
-                serde_json::Value::Null,
-                discarding_channel(),
-            )
-            .expect_err("no state before enable");
-
-        assert!(format!("{error:#}").contains("not enabled"));
+            .stats("stats")
+            .expect_err("only the settings page's prefixed names are items");
+        assert!(
+            format!("{stats:#}").contains("has no statistics \"stats\""),
+            "{stats:#}"
+        );
+        let clear = gadget
+            .settings_action("clear_history")
+            .expect_err("only the settings page's prefixed names are items");
+        assert!(
+            format!("{clear:#}").contains("has no action \"clear_history\""),
+            "{clear:#}"
+        );
     }
 
     #[test]
     fn disable_releases_the_database() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let gadget = gadget_with_data_dir(dir.path());
-        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
-        assert!(
-            gadget
-                .handle_message(
-                    "settings_stats",
-                    serde_json::Value::Null,
-                    discarding_channel()
-                )
-                .is_ok()
-        );
+        let (gadget, _) = enabled(dir.path());
+        assert!(gadget.stats("settings_stats").is_ok());
 
         gadget.disable();
 
         assert!(gadget.state.lock().expect("state not poisoned").is_none());
-        assert!(
-            gadget
-                .handle_message(
-                    "settings_stats",
-                    serde_json::Value::Null,
-                    discarding_channel()
-                )
-                .is_err()
+        assert!(gadget.stats("settings_stats").is_err());
+    }
+
+    /// The shortcut's answer opens the history on the lane a running
+    /// gadget's views get, and a copy the watcher stores reaches the open
+    /// session as a new tree.
+    #[test]
+    fn the_shortcut_opens_a_history_that_follows_new_copies() {
+        use crate::views::{OpenView, ViewMessage};
+        use crate::wasm::native_ui::NativeViews;
+        use torchsnap_gadget_ui::Effect;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (gadget, _) = enabled(dir.path());
+        let collector = crate::console::Collector::new(true);
+        let views = NativeViews::new(
+            gadget.ui().expect("the clipboard has views"),
+            PLUGIN_ID,
+            collector.log().for_gadget(PLUGIN_ID),
         );
+        views.start();
+        let outcome = Gadget::handle_shortcut(&gadget, "open-clipboard").expect("runs");
+        let [Effect::OpenView(request)] = &outcome.effects[..] else {
+            panic!("one view to open, got {:?}", outcome.effects);
+        };
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        views
+            .sessions()
+            .expect("a started gadget has sessions")
+            .open(
+                OpenView {
+                    view: request.view.clone(),
+                    argument: request.argument.clone(),
+                    query: request.query.clone().unwrap_or_default(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: None,
+                },
+                sink,
+            )
+            .expect("opens");
+        let mut next_keys = || {
+            let message = crate::runtime::block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(10), messages.recv())
+                    .await
+                    .expect("a message comes")
+                    .expect("the lane keeps the channel open")
+            });
+            let ViewMessage::Update { tree, .. } = message else {
+                panic!("an update, got {message:?}");
+            };
+            tree.expect("a tree")
+                .collection()
+                .expect("a list")
+                .items()
+                .iter()
+                .filter_map(|slot| slot.item().map(|item| item.key().to_owned()))
+                .collect::<Vec<_>>()
+        };
+        assert!(next_keys().is_empty(), "the history starts empty");
+
+        let capture = formats::CaptureResult {
+            formats: vec![formats::CapturedFormat {
+                format: "text".into(),
+                data: b"copied".to_vec(),
+            }],
+            display_text: "copied".into(),
+        };
+        watcher::store_capture(&gadget.state().expect("enabled"), &capture, &gadget.views)
+            .expect("stores");
+
+        assert_eq!(next_keys().len(), 1, "the copy reached the open history");
+        assert!(views.stop(std::time::Instant::now() + std::time::Duration::from_secs(10)));
     }
 
     #[test]

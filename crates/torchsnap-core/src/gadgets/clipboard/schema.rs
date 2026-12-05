@@ -5,13 +5,13 @@
 // =========================================================
 // Clipboard Schema & Types
 //
-// Database migration SQL, serialized types for frontend
-// communication, and gadget-level constants.
+// Database migration SQL, the entry types the history view
+// shows, and gadget-level constants.
 // =========================================================
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 // =========================================================
 // Constants
@@ -75,7 +75,7 @@ END;
 ";
 
 // =========================================================
-// Serialized Types (sent to/from the frontend)
+// Entry Types
 // =========================================================
 
 /// Maximum length of the `display_text` stored in the database and
@@ -89,9 +89,8 @@ pub const LIST_DISPLAY_MAX_CHARS: usize = 40;
 /// Content larger than this goes to FileStorage instead of inline BLOB.
 pub const INLINE_STORAGE_MAX_BYTES: usize = 256 * 1024;
 
-/// Lightweight entry used for list display. Sent through the active
-/// query channel to keep payload size minimal — detail data is loaded
-/// on demand via `load_full_entry`.
+/// Lightweight entry for a row of the history. The detail is loaded
+/// with `load_full_entry` once the selection rests on the row.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardListEntry {
@@ -104,12 +103,10 @@ pub struct ClipboardListEntry {
     pub primary_format: String,
 }
 
-/// How a format's content is delivered to the frontend.
-///
-/// The variant determines how the frontend accesses the data:
+/// How a format's content is stored for the detail:
 /// - `String`: inline text content, ready to display
 /// - `Json`: inline structured data (e.g. file paths as a parsed array)
-/// - `Asset`: binary or large content in FileStorage, accessed via asset URL
+/// - `Asset`: binary or large content in FileStorage, by its file path
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type")]
 pub enum FormatData {
@@ -138,8 +135,7 @@ pub struct ClipboardHistoryEntry {
     pub formats: HashMap<String, FormatData>,
 }
 
-/// Statistics about the clipboard history. Returned by the
-/// `stats` message handler for the settings UI.
+/// Statistics about the clipboard history, for the settings page.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipboardStats {
@@ -149,17 +145,4 @@ pub struct ClipboardStats {
     pub entries_by_format: HashMap<String, u64>,
     /// Total storage size in bytes (inline blobs + file storage).
     pub total_size_bytes: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchPayload {
-    #[serde(default)]
-    pub query: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EntryIdPayload {
-    pub id: String,
 }

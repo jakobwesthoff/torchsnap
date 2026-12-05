@@ -5,10 +5,9 @@
 // =========================================================
 // Clipboard Storage
 //
-// Shared state holding the SQL database, file storage, and the
-// active search query. Provides query, store, delete, retention,
-// and update-push methods used by both the gadget message handler
-// and the watcher thread.
+// Shared state holding the SQL database and file storage.
+// Provides query, store, delete and retention methods used by the
+// history view, the settings page and the watcher thread.
 //
 // All clipboard content is stored format-agnostically as raw
 // bytes. Small content (<=INLINE_STORAGE_MAX_BYTES) is stored
@@ -16,8 +15,8 @@
 // always-binary formats are stored in FileStorage with a
 // file_key reference in the table.
 //
-// The watcher, the retention thread and the message handler
-// change the history concurrently. Every change runs as one SQL
+// The watcher, the retention thread and the history view change
+// the history concurrently. Every change runs as one SQL
 // transaction, and files follow one rule: a file is written only
 // inside the transaction that inserts its row, and deleted only
 // after the transaction that deleted its row has committed. A
@@ -28,11 +27,9 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 
-use crate::sinks::MessageSink;
 use crate::storage::{FileStorage, SqlStorage, SqlTransaction, SqlValue, StorageKey};
 
 use super::formats::CapturedFormat;
@@ -43,29 +40,12 @@ use super::schema::{
 use super::search::build_fts_query;
 
 // =========================================================
-// ActiveQuery
-// =========================================================
-
-/// Tracks the currently active search: the channel to push
-/// updates through and the query to filter results by. When
-/// the frontend issues a new search, the previous `ActiveQuery`
-/// is replaced (dropping the old channel). When the underlying
-/// data changes (new entry, delete, clear), the stored query is
-/// re-executed and filtered results are pushed through the
-/// channel.
-pub struct ActiveQuery {
-    pub channel: Arc<dyn MessageSink>,
-    pub query: Option<String>,
-}
-
-// =========================================================
 // SharedState
 // =========================================================
 
 pub struct SharedState {
     pub sql: SqlStorage,
     pub files: FileStorage,
-    pub active_query: Mutex<Option<ActiveQuery>>,
 }
 
 /// A file-stored format of an entry, as `clipboard_content` lists it:
@@ -84,7 +64,6 @@ impl SharedState {
         let state = Self {
             sql,
             files: FileStorage::new(data_dir.join("files")),
-            active_query: Mutex::new(None),
         };
 
         // Leftover files only cost disk space, so a failed sweep does
@@ -138,7 +117,7 @@ impl SharedState {
     /// Query clipboard history as lightweight list entries, optionally
     /// filtering with FTS5. Results are ordered most recently captured
     /// first, with or without a search term. Returns all matching
-    /// entries — the frontend handles windowed rendering.
+    /// entries; the launcher windows the list.
     ///
     /// A search term that contains no alphanumeric characters filters
     /// nothing and yields the full history; see [`build_fts_query`].
@@ -618,34 +597,6 @@ impl SharedState {
         Ok(())
     }
 
-    /// Re-execute the active query and push filtered results through
-    /// the stored channel. If the channel has been closed by the
-    /// frontend (send returns an error), the active query is cleared.
-    pub fn refresh_active_query(&self) {
-        let mut active = self.active_query.lock().expect("active_query not poisoned");
-        let Some(aq) = active.as_ref() else { return };
-
-        let history = match self.search_history(aq.query.as_deref()) {
-            Ok(h) => h,
-            Err(e) => {
-                log::warn!("clipboard: refresh query failed: {e:#}");
-                return;
-            }
-        };
-
-        let payload = match serde_json::to_value(&history) {
-            Ok(v) => v,
-            Err(e) => {
-                log::warn!("clipboard: refresh serialize failed: {e:#}");
-                return;
-            }
-        };
-
-        if aq.channel.send(payload).is_err() {
-            *active = None;
-        }
-    }
-
     // -------------------------------------------------------
     // Internal helpers
     // -------------------------------------------------------
@@ -766,11 +717,7 @@ mod tests {
         let sql = SqlStorage::open(dir.path().join("clipboard.sqlite3"), &[MIGRATION_001])
             .expect("open test db");
         let files = FileStorage::new(dir.path().join("files"));
-        let state = SharedState {
-            sql,
-            files,
-            active_query: Mutex::new(None),
-        };
+        let state = SharedState { sql, files };
         (state, dir)
     }
 

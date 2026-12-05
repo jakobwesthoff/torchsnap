@@ -5,9 +5,8 @@
 //! The clipboard manager's settings page (ADR 77) and the rows its
 //! statistics block shows.
 
-use serde_json::json;
-
 use super::schema::ClipboardStats;
+use crate::gadgets::StatLine;
 use crate::settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };
@@ -82,24 +81,27 @@ pub(super) fn page() -> SettingsPage {
 /// The rows of the statistics block: the total, the formats from the
 /// most to the least used, then the storage. Formats with the same
 /// count are ordered by name so the block does not reshuffle.
-pub(super) fn stats_reply(stats: &ClipboardStats) -> serde_json::Value {
+pub(super) fn stats_rows(stats: &ClipboardStats) -> Vec<StatLine> {
     let mut formats: Vec<(&String, &u64)> = stats.entries_by_format.iter().collect();
     formats.sort_by(|(name_a, count_a), (name_b, count_b)| {
         count_b.cmp(count_a).then_with(|| name_a.cmp(name_b))
     });
 
-    let mut rows = vec![json!({
-        "label": "Total entries",
-        "value": stats.total_entries.to_string(),
-    })];
-    rows.extend(formats.into_iter().map(
-        |(format, count)| json!({ "label": format_label(format), "value": count.to_string() }),
+    let row = |label: String, value: String| StatLine { label, value };
+    let mut rows = vec![row(
+        "Total entries".to_owned(),
+        stats.total_entries.to_string(),
+    )];
+    rows.extend(
+        formats
+            .into_iter()
+            .map(|(format, count)| row(format_label(format), count.to_string())),
+    );
+    rows.push(row(
+        "Storage used".to_owned(),
+        byte_size(stats.total_size_bytes),
     ));
-    rows.push(json!({
-        "label": "Storage used",
-        "value": byte_size(stats.total_size_bytes),
-    }));
-    json!({ "rows": rows })
+    rows
 }
 
 fn format_label(format: &str) -> String {
@@ -211,17 +213,10 @@ mod tests {
         }
     }
 
-    fn rows(reply: serde_json::Value) -> Vec<(String, String)> {
-        reply["rows"]
-            .as_array()
-            .expect("rows is a list")
-            .iter()
-            .map(|row| {
-                (
-                    row["label"].as_str().expect("label").to_owned(),
-                    row["value"].as_str().expect("value").to_owned(),
-                )
-            })
+    fn rows(reply: Vec<StatLine>) -> Vec<(String, String)> {
+        reply
+            .into_iter()
+            .map(|row| (row.label, row.value))
             .collect()
     }
 
@@ -231,7 +226,7 @@ mod tests {
 
     #[test]
     fn stats_list_the_total_then_the_formats_by_count_then_the_storage() {
-        let reply = stats_reply(&stats(
+        let reply = stats_rows(&stats(
             &[("text", 5), ("image", 7), ("files", 1)],
             3 * 1024 * 1024,
         ));
@@ -249,7 +244,7 @@ mod tests {
 
     #[test]
     fn formats_of_equal_count_keep_a_fixed_order() {
-        let reply = stats_reply(&stats(&[("rtf", 2), ("html", 2)], 0));
+        let reply = stats_rows(&stats(&[("rtf", 2), ("html", 2)], 0));
         let labels: Vec<String> = rows(reply).into_iter().map(|(label, _)| label).collect();
         assert_eq!(
             labels,
@@ -259,14 +254,14 @@ mod tests {
 
     #[test]
     fn an_unknown_format_is_capitalized() {
-        let reply = stats_reply(&stats(&[("webarchive", 1)], 0));
+        let reply = stats_rows(&stats(&[("webarchive", 1)], 0));
         assert_eq!(rows(reply)[1], row("Webarchive", "1"));
     }
 
     #[test]
     fn sizes_scale_from_bytes_to_gigabytes() {
         let storage = |bytes| {
-            rows(stats_reply(&stats(&[], bytes)))
+            rows(stats_rows(&stats(&[], bytes)))
                 .pop()
                 .expect("a storage row")
                 .1

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Clipboard History opens in the launcher again, from its entry and with
+  Cmd+Shift+V: the history, newest first, beside a preview of the
+  selected entry with its type and when it was copied. Enter copies an
+  entry back, Cmd+Backspace removes it, and typing narrows the history.
 - For gadget authors: `just test-gadget <name>` runs the tests of one
   gadget. A plain `cargo test` in `gadgets/` builds them for WebAssembly
   and runs none.
@@ -436,9 +440,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gadget has not sent yet: the launcher asks the gadget for the part
   around what shows, and the selected item stays selected when that part
   moves away from it.
-- The Clipboard History entry and Cmd+Shift+V say "Clipboard: this view
-  is not available" in the launcher's footer, naming the gadget, where
-  they said "view not available yet" after the entry's title.
 - Escape behind a search prefix such as `:` first clears what was typed
   after the prefix, then removes the prefix, and only then closes the
   launcher.
