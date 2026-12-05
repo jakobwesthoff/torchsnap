@@ -93,6 +93,10 @@ mod tests {
         let b = Tag::new("tag-b", "Network");
         let (a, b) = (a.text_node(), b.text_node());
         assert_ne!(a.id(), b.id());
+        assert_eq!(
+            a.id(),
+            Some(&ElementId::from((ElementId::from("tag-a"), "text")))
+        );
         assert_eq!(a.text().as_ref(), "Network");
     }
 
