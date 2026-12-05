@@ -529,7 +529,7 @@ where
                 ),
             }
         }
-        for effect in answer.effects.iter().flatten() {
+        for effect in answer.effects.iter() {
             // A settings page has no query, selection or launcher: the host
             // reads every call of the view there as one that may only show
             // a message.
@@ -552,9 +552,9 @@ where
             runtime::end_of_call::<V::Context>();
             effects.extend(driven.effects);
         }
-        fail_on_unknown_views(&effects.iter().flatten().cloned().collect::<Vec<_>>());
+        fail_on_unknown_views(&effects);
         let woke_itself = answer.wake.contains(&self.id);
-        (Cmd::from_groups(effects), woke_itself)
+        (Cmd::from_effects(effects), woke_itself)
     }
 }
 
@@ -602,7 +602,7 @@ where
         if session_owned {
             self.call(Cause::Background, wit::Event::Completed(id))
         } else {
-            Cmd::from_groups(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
+            Cmd::from_effects(deliver_as::<V::Context>(id, Entry::Unstamped).into_effects())
         }
     }
 }

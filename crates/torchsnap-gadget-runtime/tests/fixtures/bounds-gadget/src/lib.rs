@@ -222,7 +222,7 @@ impl GadgetEventsGuest for BoundsGadget {
             }
         }
         Ok(GadgetUpdate {
-            effects: vec![effects],
+            effects,
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,

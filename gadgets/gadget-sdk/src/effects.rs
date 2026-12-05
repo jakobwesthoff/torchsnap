@@ -74,13 +74,9 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
         .collect()
 }
 
-/// The effects of each command in the order given, encoded: one list per
-/// command.
-pub(crate) fn encode_effects(commands: Vec<Vec<Effect>>) -> Vec<Vec<wit::Effect>> {
-    commands
-        .into_iter()
-        .map(|effects| effects.into_iter().map(encode_effect).collect())
-        .collect()
+/// The effects in the order given, encoded.
+pub(crate) fn encode_effects(effects: Vec<Effect>) -> Vec<wit::Effect> {
+    effects.into_iter().map(encode_effect).collect()
 }
 
 #[cfg(test)]

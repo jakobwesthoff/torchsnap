@@ -494,23 +494,6 @@ fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
     );
 }
 
-/// The convention that makes an extension skippable is told where an
-/// author meets an extension: its record.
-#[test]
-fn the_extension_record_documents_the_optional_flag() {
-    let wit = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"),
-    )
-    .expect("the gadget WIT exists");
-    let at = wit.find("record extension {").expect("the record exists");
-    let doc = &wit[..at];
-    let doc = &doc[doc.rfind("\n\n").unwrap_or(0)..];
-    let doc = doc.replace("///", " ");
-    let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(doc.contains("optional: flag(true)"), "{doc}");
-}
-
 /// Every import of the world, read from the WIT files: closes the
 /// hand-synced lists of old. A new import the gate does not
 /// classify, or a gated one without a capability arm, fails here.

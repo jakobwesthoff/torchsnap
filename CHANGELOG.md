@@ -1027,15 +1027,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `QueryResponse`, and the async helpers drop `_async`
   (`http::fetch`, `website_metadata::lookup`,
   `command::run(..).output()`).
-- For gadget authors: the effects of a call come as one list per command.
-  Torchsnap drops a command that asks for an extension it does not know
-  (unless the extension is marked `optional`) and keeps the commands
-  beside it. `catalog.publish` answers what the host did with the list:
+- For gadget authors: the effects of a call come as one flat list
+  (`effects: list<effect>` in `view-update` and `gadget-update`).
+  Torchsnap drops an effect that asks for an extension it does not know
+  and keeps the other effects of the call, so an action that returns
+  `copy` and `dismiss` beside a future `notify` still copies and
+  dismisses. One warning per call gives the count of dropped extensions
+  and the first kind. The `optional` flag of an extension has no meaning
+  any more. `catalog.publish` answers what the host did with the list:
   taken, how many entries it cut, or refused and why. The SDK sends a
   refused list again after the next call that may have changed it and
   tells the gadget through `Gadget::catalog_published`. In the Rust SDK
-  `Cmd::into_effects` and `Cmd::into_parts` return the effect groups, and
-  `Cmd::effects` returns the effects of all of them.
+  `Cmd::into_effects` and `Cmd::into_parts` return a flat `Vec<Effect>`,
+  and `Cmd::from_groups`, `Cmd::effect_groups`, `Cmd::retain_commands` and
+  `Effect::required_extension` are gone. The test harness drops an
+  extension the same way and writes a warning.
 - For gadget authors: requests start per capability. `http.start`,
   `command.start` and `website-metadata.start-fetch` start an HTTP
   request, a command and a fetch, and `http.take`, `command.take` and

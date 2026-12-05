@@ -682,12 +682,7 @@ fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
     ]))
     .expect("handled");
     assert!(matches!(
-        update
-            .effects
-            .iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .as_slice(),
+        update.effects.iter().collect::<Vec<_>>().as_slice(),
         [WitEffect::Dismiss]
     ));
 }
@@ -847,7 +842,6 @@ fn shown_messages(update: &wit_events::GadgetUpdate) -> Vec<&str> {
     update
         .effects
         .iter()
-        .flatten()
         .filter_map(|effect| match effect {
             WitEffect::ShowMessage(text) => Some(text.as_str()),
             _ => None,
@@ -951,12 +945,7 @@ fn a_settings_action_may_open_settings_which_is_where_the_user_already_is() {
     start_counter();
     let update = settings_action("settings_open_settings");
     assert!(matches!(
-        update
-            .effects
-            .iter()
-            .flatten()
-            .collect::<Vec<_>>()
-            .as_slice(),
+        update.effects.iter().collect::<Vec<_>>().as_slice(),
         [WitEffect::OpenSettings]
     ));
     assert!(warnings().is_empty());

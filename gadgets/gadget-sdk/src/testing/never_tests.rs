@@ -31,8 +31,8 @@ impl Gadget for Quiet {
     }
 }
 
-/// Answers every action with one command the host drops whole (it asks for
-/// an extension nobody knows) and one it keeps.
+/// Answers every action with a line, an extension nobody knows and another
+/// line.
 struct Pair;
 
 impl Gadget for Pair {
@@ -46,7 +46,7 @@ impl Gadget for Pair {
         match event {
             GadgetEvent::Msg(_) => Cmd::batch([
                 Cmd::from_effects(vec![
-                    torchsnap_gadget_ui::Effect::ShowMessage("lost".into()),
+                    torchsnap_gadget_ui::Effect::ShowMessage("first".into()),
                     torchsnap_gadget_ui::Effect::Extension {
                         kind: "later".into(),
                         args: Vec::new(),
@@ -60,14 +60,15 @@ impl Gadget for Pair {
 }
 
 #[test]
-fn the_harness_drops_a_command_the_host_drops_and_says_so() {
+fn the_harness_drops_an_extension_alone_as_the_host_does_and_says_so() {
     let mut pair = testing::start::<Pair>().expect("starts");
     let cmd = testing::update(&mut pair, GadgetEvent::Msg(1));
     assert_eq!(
-        cmd.effect_groups(),
-        [vec![torchsnap_gadget_ui::Effect::ShowMessage(
-            "kept".into()
-        )]]
+        cmd.effects(),
+        [
+            torchsnap_gadget_ui::Effect::ShowMessage("first".into()),
+            torchsnap_gadget_ui::Effect::ShowMessage("kept".into()),
+        ]
     );
     let warned: Vec<String> = testing::Fakes::current()
         .take_logs()

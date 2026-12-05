@@ -163,7 +163,7 @@ fn is_direct(entry: Entry) -> bool {
 }
 
 /// Add what one drive of the executor produced to the update's answer.
-fn absorb(effects: &mut Vec<Vec<Effect>>, more: &mut bool, driven: runtime::Driven) {
+fn absorb(effects: &mut Vec<Effect>, more: &mut bool, driven: runtime::Driven) {
     *more |= driven.more;
     effects.extend(driven.effects);
 }
@@ -221,7 +221,7 @@ fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::
 fn events_effects<G: Gadget>(
     entry: Entry,
     event: GadgetEvent<G::Msg>,
-) -> Result<Vec<Vec<Effect>>, runtime::Unavailable> {
+) -> Result<Vec<Effect>, runtime::Unavailable> {
     let done = runtime::dispatch::<G>(entry, event)?;
     let effects = done.value.into_effects();
     if entry == Entry::SettingsAction {
@@ -236,32 +236,13 @@ const BLANK_FAILURE: &str = "The settings action failed";
 
 /// A settings action shows one message under its item: the first, and a
 /// blank one becomes the generic failure. The other messages are dropped
-/// with a warn record. A command the host drops whole (it holds an
-/// extension the host does not know) has no message to show, so it leaves
-/// the count alone and stays as it is.
-fn one_failure(commands: Vec<Vec<Effect>>) -> Vec<Vec<Effect>> {
+/// with a warn record.
+fn one_failure(effects: Vec<Effect>) -> Vec<Effect> {
     let mut seen = false;
-    commands
-        .into_iter()
-        .map(|effects| {
-            if effects
-                .iter()
-                .any(|effect| effect.required_extension().is_some())
-            {
-                effects
-            } else {
-                one_failure_in(effects, &mut seen)
-            }
-        })
-        .filter(|effects| !effects.is_empty())
-        .collect()
-}
-
-fn one_failure_in(effects: Vec<Effect>, seen: &mut bool) -> Vec<Effect> {
     effects
         .into_iter()
         .filter_map(|effect| match effect {
-            Effect::ShowMessage(_) if *seen => {
+            Effect::ShowMessage(_) if seen => {
                 crate::warn!(
                     effect = "show-message";
                     "Dropped the show-message effect: a settings action shows one message, and the first one counts"
@@ -269,7 +250,7 @@ fn one_failure_in(effects: Vec<Effect>, seen: &mut bool) -> Vec<Effect> {
                 None
             }
             Effect::ShowMessage(text) => {
-                *seen = true;
+                seen = true;
                 Some(Effect::ShowMessage(if text.trim().is_empty() {
                     BLANK_FAILURE.to_owned()
                 } else {

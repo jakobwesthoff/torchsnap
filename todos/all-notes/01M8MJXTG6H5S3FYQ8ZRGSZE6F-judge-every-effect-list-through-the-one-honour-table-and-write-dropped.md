@@ -51,10 +51,6 @@ Small to medium. Check the effect tests in `torchsnap-gadget-host` (`host_servic
 - Verdict: do. Effort: small to medium. No WIT change.
 - Holds: `apply_effects` and `judge_settings_action` match by hand; `OpenSettings` is ignored at `judge.rs:57` where the table honours it. That difference is invisible to a user today, so no bug todo.
 - On the SDK `gate`: keep it in the test harness only, as proposed; the host is the authority anyway.
-- Do together with 01M8MJE9TW (same effect path) and before 01M8MKD59K (which counts this as one of its producers).
-
-## Relations
-
-- Relates to: [Drop an unknown effect extension alone and send effects as one flat list](01M8MJE9TWBWNP3P38MYFD1TAX-drop-an-unknown-effect-extension-alone-and-send-effects-as-one-flat-list.md), the other half of how effects are judged
+- The effects are one flat list and an unknown extension is dropped alone (ADR 0059); do this before 01M8MKD59K (which counts this as one of its producers).
 
 Found by Opus in the review of 2026-11-29 (simplification).

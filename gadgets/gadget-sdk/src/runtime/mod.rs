@@ -276,18 +276,17 @@ fn is_busy() -> bool {
 thread_local! {
     /// Effects of a call that has no reply to carry them: the start, a
     /// query, and the tasks that finish while those run. The next
-    /// `gadget-events.update` returns them. Each command stays the group
-    /// it was, so the host judges it as the command it is.
-    static HELD: RefCell<Vec<Vec<Effect>>> = const { RefCell::new(Vec::new()) };
+    /// `gadget-events.update` returns them.
+    static HELD: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The effect groups held for the next `update`, oldest first.
-pub(crate) fn take_held_effects() -> Vec<Vec<Effect>> {
+/// The effects held for the next `update`, oldest first.
+pub(crate) fn take_held_effects() -> Vec<Effect> {
     HELD.with(|held| std::mem::take(&mut *held.borrow_mut()))
 }
 
-pub(crate) fn hold(groups: Vec<Vec<Effect>>) {
-    HELD.with(|held| held.borrow_mut().extend(groups));
+pub(crate) fn hold(effects: Vec<Effect>) {
+    HELD.with(|held| held.borrow_mut().extend(effects));
 }
 
 /// Start the gadget. A gadget that is still held is stopped first.
@@ -378,9 +377,8 @@ pub fn dispatch_untasked<G: Gadget>(
 /// What one drive of the executor produced.
 #[derive(Debug, Default)]
 pub struct Driven {
-    /// The honoured effects of the task messages, in order, one group per
-    /// command.
-    pub effects: Vec<Vec<Effect>>,
+    /// The honoured effects of the task messages, in order.
+    pub effects: Vec<Effect>,
     pub dropped: Vec<Dropped>,
     /// Tasks of the gadget are still ready after the round bound, so
     /// another call must run them.

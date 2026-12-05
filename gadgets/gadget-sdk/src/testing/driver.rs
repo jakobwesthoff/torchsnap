@@ -145,7 +145,7 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
     runtime::end_of_call::<G>();
-    let effects: Vec<Effect> = runtime::take_held_effects().into_iter().flatten().collect();
+    let effects = runtime::take_held_effects();
     fail_on_unknown_views(&effects);
     Ok(effects)
 }
@@ -280,7 +280,7 @@ fn query_for<G: Gadget>(
     let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    (done.value, checked(Cmd::from_groups(driven.effects)))
+    (done.value, checked(Cmd::from_effects(driven.effects)))
 }
 
 /// Deliver `event` and return what the host would act on.
@@ -298,9 +298,9 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
     let done = runtime::dispatch::<G>(entry, event)
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
-    // The host drops a command that holds an extension it does not know,
-    // so the test sees what the host would act on.
-    let value = without_dropped_commands(done.value);
+    // The host drops an extension it does not know, so the test sees what
+    // the host would act on.
+    let value = without_unknown_extensions(done.value);
     if matches!(entry, Entry::Result | Entry::SettingsAction) {
         fail_on_a_message_beside_effects(&value.effects());
     }
@@ -329,7 +329,7 @@ fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
     runtime::end_of_call::<G>();
-    checked(Cmd::from_groups(driven.effects))
+    checked(Cmd::from_effects(driven.effects))
 }
 
 /// How many calls the host would make for one wake before a test calls the
@@ -767,27 +767,25 @@ pub(super) fn fail_on_unknown_views(effects: &[Effect]) {
     }
 }
 
-/// `cmd` without the commands the host drops whole: one that holds an
-/// extension the host does not know and that is not marked `optional`. Each
-/// one is a warn record, like the host's.
-fn without_dropped_commands<M>(cmd: Cmd<M>) -> Cmd<M> {
-    cmd.retain_commands(|command| {
-        let Some(kind) = command.iter().find_map(Effect::required_extension) else {
+/// `cmd` without its extensions: the host knows none. Each one is a warn
+/// record, like the host's.
+fn without_unknown_extensions<M>(cmd: Cmd<M>) -> Cmd<M> {
+    cmd.retain_effects(|effect| {
+        let Effect::Extension { kind, .. } = effect else {
             return true;
         };
         crate::warn!(
-            extension = kind;
-            "The host drops a command of {} effect(s): it asks for the extension `{kind}`, which this host does not know",
-            command.len()
+            extension = kind.as_str();
+            "The host drops the effect of the extension `{kind}`: this host does not know it"
         );
         false
     })
 }
 
-/// `cmd`, once the commands the host drops are gone and its `open-view`
+/// `cmd`, once the extensions the host drops are gone and its `open-view`
 /// effects named views the gadget lists.
 fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
-    let cmd = without_dropped_commands(cmd);
+    let cmd = without_unknown_extensions(cmd);
     fail_on_unknown_views(&cmd.effects());
     cmd
 }

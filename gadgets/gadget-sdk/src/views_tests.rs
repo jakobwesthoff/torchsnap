@@ -26,29 +26,19 @@ fn open_sessions() -> usize {
 }
 
 #[test]
-fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
+fn the_last_select_sets_the_selected_key_beside_an_extension() {
     use torchsnap_gadget_ui::Effect;
-    let dropped = Effect::Extension {
+    let unknown = Effect::Extension {
         kind: "later".into(),
         args: Vec::new(),
     };
-    let commands = vec![
-        vec![Effect::Select("kept".into())],
-        vec![Effect::Select("lost".into()), dropped],
+    let effects = vec![
+        Effect::Select("first".into()),
+        Effect::Select("last".into()),
+        unknown,
     ];
-    assert_eq!(selected_by(&commands), Some("kept".into()));
-    let optional = Effect::Extension {
-        kind: "later".into(),
-        args: vec![torchsnap_gadget_ui::ExtensionArg::new(
-            "optional",
-            torchsnap_gadget_ui::ExtensionValue::Flag(true),
-        )],
-    };
-    let commands = vec![
-        vec![Effect::Select("kept".into())],
-        vec![Effect::Select("also".into()), optional],
-    ];
-    assert_eq!(selected_by(&commands), Some("also".into()));
+    assert_eq!(selected_by(&effects), Some("last".into()));
+    assert_eq!(selected_by(&[]), None);
 }
 
 thread_local! {
@@ -417,7 +407,6 @@ fn to_gadget_runs_the_gadget_update_after_the_view_in_the_same_call() {
     let messages: Vec<_> = answer
         .effects
         .iter()
-        .flatten()
         .map(|effect| match effect {
             WitEffect::ShowMessage(text) => text.as_str(),
             other => panic!("only messages, got {other:?}"),

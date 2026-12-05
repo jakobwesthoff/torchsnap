@@ -120,7 +120,7 @@ impl GadgetEventsGuest for ShortcutPlugin {
             }
         }
         Ok(GadgetUpdate {
-            effects: vec![effects],
+            effects,
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,

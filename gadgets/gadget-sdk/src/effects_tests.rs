@@ -23,10 +23,7 @@ fn every_effect_keeps_its_case_and_content() {
         Cmd::select_in("pane/history", "row-2"),
     ]);
 
-    let encoded: Vec<_> = encode_effects(cmd.into_effects())
-        .into_iter()
-        .flatten()
-        .collect();
+    let encoded = encode_effects(cmd.into_effects());
 
     assert!(matches!(encoded[0], wit::Effect::Dismiss));
     assert!(matches!(encoded[1], wit::Effect::CloseView));
@@ -60,14 +57,11 @@ fn every_effect_keeps_its_case_and_content() {
 
 #[test]
 fn the_gadget_scope_effects_keep_their_case_and_content() {
-    let encoded: Vec<_> = encode_effects(vec![vec![
+    let encoded = encode_effects(vec![
         Effect::RerunQuery,
         Effect::ReportProblem("lost the daemon".into()),
         Effect::ClearProblem,
-    ]])
-    .into_iter()
-    .flatten()
-    .collect();
+    ]);
 
     assert!(matches!(encoded[0], wit::Effect::RerunQuery));
     assert!(matches!(&encoded[1], wit::Effect::ReportProblem(t) if t == "lost the daemon"));

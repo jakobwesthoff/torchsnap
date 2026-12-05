@@ -97,26 +97,9 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         Wit::RerunQuery,
         Wit::ReportProblem("lost the daemon".into()),
         Wit::ClearProblem,
-        Wit::Extension(Extension {
-            kind: "future".into(),
-            args: vec![
-                ExtensionArg {
-                    name: "n".into(),
-                    value: ExtensionValue::Int(3),
-                },
-                ExtensionArg {
-                    name: "optional".into(),
-                    value: ExtensionValue::Flag(true),
-                },
-            ],
-        }),
     ];
 
-    let outcome = outcome_of(
-        vec![wit],
-        &torchsnap_console::Collector::new(true).log(),
-        None,
-    );
+    let outcome = outcome_of(wit, &torchsnap_console::Collector::new(true).log(), None);
 
     assert_eq!(outcome.host, None);
     assert_eq!(
@@ -134,35 +117,34 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
             Effect::RerunQuery,
             Effect::ReportProblem("lost the daemon".into()),
             Effect::ClearProblem,
-            Effect::Extension {
-                kind: "future".into(),
-                args: vec![
-                    torchsnap_gadget_ui::ExtensionArg::new(
-                        "n",
-                        torchsnap_gadget_ui::ExtensionValue::Int(3)
-                    ),
-                    torchsnap_gadget_ui::ExtensionArg::new(
-                        "optional",
-                        torchsnap_gadget_ui::ExtensionValue::Flag(true)
-                    ),
-                ],
-            },
         ]
+    );
+
+    // An extension converts like the other cases, though `outcome_of` drops it.
+    let extension = Wit::Extension(Extension {
+        kind: "future".into(),
+        args: vec![ExtensionArg {
+            name: "n".into(),
+            value: ExtensionValue::Int(3),
+        }],
+    });
+    assert_eq!(
+        Effect::from(extension),
+        Effect::Extension {
+            kind: "future".into(),
+            args: vec![torchsnap_gadget_ui::ExtensionArg::new(
+                "n",
+                torchsnap_gadget_ui::ExtensionValue::Int(3)
+            )],
+        }
     );
 }
 
-fn extension(kind: &str, optional: bool) -> torchsnap::gadget::ui_types::Effect {
-    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
+fn extension(kind: &str) -> torchsnap::gadget::ui_types::Effect {
+    use torchsnap::gadget::ui_types::{Effect as Wit, Extension};
     Wit::Extension(Extension {
         kind: kind.into(),
-        args: if optional {
-            vec![ExtensionArg {
-                name: "optional".into(),
-                value: ExtensionValue::Flag(true),
-            }]
-        } else {
-            Vec::new()
-        },
+        args: Vec::new(),
     })
 }
 
@@ -248,203 +230,124 @@ fn a_host_record_converts_field_by_field() {
     assert_eq!(item.key, "k");
 }
 
+fn extension_records(
+    collector: &torchsnap_console::Collector,
+) -> Vec<std::sync::Arc<torchsnap_console::Record>> {
+    collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.effect")
+        .collect()
+}
+
 #[test]
-fn an_unknown_extension_drops_its_command_and_keeps_the_next() {
+fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;
 
     let collector = torchsnap_console::Collector::new(true);
-    let groups = vec![
-        vec![Wit::Dismiss, extension("later", false)],
-        vec![Wit::ShowMessage("kept".into())],
+    let answer = vec![
+        Wit::ShowMessage("copied".into()),
+        Wit::Dismiss,
+        extension("notify"),
     ];
 
-    let outcome = outcome_of(groups, &collector.log().for_gadget("things"), None);
+    let outcome = outcome_of(answer, &collector.log().for_gadget("things"), None);
 
-    assert_eq!(outcome.effects, [Effect::ShowMessage("kept".into())]);
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.effect")
-        .collect();
+    assert_eq!(
+        outcome.effects,
+        [Effect::ShowMessage("copied".into()), Effect::Dismiss]
+    );
+    let records = extension_records(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
     assert_eq!(records[0].level, torchsnap_console::Level::Warn);
     assert!(
-        records[0]
-            .message
-            .contains("`later` (1 command, 2 effects)"),
+        records[0].message.contains("`notify`"),
         "{}",
         records[0].message
     );
 }
 
 #[test]
-fn the_record_of_dropped_commands_joins_the_operation_the_outcome_names() {
+fn the_record_of_dropped_extensions_joins_the_operation_the_outcome_names() {
     let collector = torchsnap_console::Collector::new(true);
     let call = collector.log().op("gadget.update");
     let op = call.id();
     assert!(op.is_some(), "an enabled console numbers its operations");
 
-    let outcome = outcome_of(vec![vec![extension("later", false)]], &collector.log(), op);
+    let outcome = outcome_of(vec![extension("later")], &collector.log(), op);
     call.finish("done");
 
     assert_eq!(outcome.op, op);
-    let record = collector
-        .records()
+    let record = extension_records(&collector)
         .into_iter()
-        .find(|record| record.target == "gadget.effect")
+        .next()
         .expect("the drop is written");
     assert_eq!(record.op, op);
 }
 
 #[test]
-fn several_dropped_commands_make_one_record_with_the_counts_per_kind() {
-    use torchsnap::gadget::ui_types::Effect as Wit;
-
-    let collector = torchsnap_console::Collector::new(true);
-    let groups = vec![
-        vec![Wit::Dismiss, extension("a", false)],
-        vec![extension("b", false)],
-        vec![Wit::ShowMessage("kept".into())],
-        vec![extension("a", false), Wit::RerunQuery, Wit::ClearProblem],
-    ];
-
-    let outcome = outcome_of(groups, &collector.log(), None);
-
-    assert_eq!(outcome.effects.len(), 1);
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.effect")
-        .collect();
-    assert_eq!(records.len(), 1, "{records:#?}");
-    let message = &records[0].message;
-    assert!(message.contains("`a` (2 commands, 5 effects)"), "{message}");
-    assert!(message.contains("`b` (1 command, 1 effect)"), "{message}");
-}
-
-#[test]
-fn the_record_of_dropped_commands_names_eight_kinds_and_counts_the_rest() {
-    use torchsnap::gadget::ui_types::Effect as Wit;
-
-    let collector = torchsnap_console::Collector::new(true);
-    let mut groups: Vec<Vec<Wit>> = (0..20)
-        .map(|n| vec![extension(&format!("kind-{n:02}"), false), Wit::Dismiss])
-        .collect();
-    groups.push(vec![extension(&"x".repeat(300), false)]);
-
-    let outcome = outcome_of(groups, &collector.log(), None);
-
-    assert!(outcome.effects.is_empty());
-    let records: Vec<_> = collector
-        .records()
-        .into_iter()
-        .filter(|record| record.target == "gadget.effect")
-        .collect();
-    assert_eq!(records.len(), 1, "{records:#?}");
-    let message = &records[0].message;
-    for n in 0..8 {
-        assert!(
-            message.contains(&format!("`kind-{n:02}` (1 command, 2 effects)")),
-            "{message}"
-        );
-    }
-    assert!(!message.contains("kind-08"), "{message}");
-    // 12 more of the numbered kinds and the long one: 13 kinds, 13
-    // commands, 25 effects.
-    assert!(
-        message.contains("and 13 more kinds (13 commands, 25 effects)"),
-        "{message}"
-    );
-    assert!(!message.contains(&"x".repeat(100)), "{message}");
-}
-
-#[test]
-fn a_long_kind_is_cut_in_the_record_of_dropped_commands() {
-    let collector = torchsnap_console::Collector::new(true);
-    let outcome = outcome_of(
-        vec![vec![extension(&"y".repeat(500), false)]],
-        &collector.log(),
-        None,
-    );
-    assert!(outcome.effects.is_empty());
-    let message = collector
-        .records()
-        .into_iter()
-        .find(|record| record.target == "gadget.effect")
-        .expect("a record")
-        .message
-        .clone();
-    assert!(message.len() < 300, "{} bytes", message.len());
-    assert!(message.contains("(1 command, 1 effect)"), "{message}");
-}
-
-/// The same cases as `Effect::required_extension` in the model crate, so
-/// the host and the SDK judge a command alike.
-#[test]
-fn the_host_drops_a_command_by_the_rule_of_the_model_crate() {
-    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
-
-    let with_args = |args: Vec<ExtensionArg>| {
-        Wit::Extension(Extension {
-            kind: "later".into(),
-            args,
-        })
-    };
-    let flag = |value| ExtensionArg {
-        name: "optional".into(),
-        value: ExtensionValue::Flag(value),
-    };
-    let text = ExtensionArg {
-        name: "optional".into(),
-        value: ExtensionValue::Text("true".into()),
-    };
-    let cases = [
-        (with_args(vec![flag(true)]), true),
-        (with_args(vec![flag(false)]), false),
-        (with_args(Vec::new()), false),
-        (with_args(vec![text]), false),
-        (Wit::Dismiss, true),
-    ];
-    for (effect, kept) in cases {
-        let outcome = outcome_of(
-            vec![vec![effect]],
-            &torchsnap_console::Collector::new(true).log(),
-            None,
-        );
-        assert_eq!(!outcome.effects.is_empty(), kept);
-    }
-}
-
-#[test]
-fn an_optional_extension_leaves_its_command_whole() {
-    use torchsnap::gadget::ui_types::Effect as Wit;
-
-    let collector = torchsnap_console::Collector::new(true);
-    let groups = vec![vec![Wit::Dismiss, extension("later", true)]];
-
-    let outcome = outcome_of(groups, &collector.log(), None);
-
-    assert_eq!(outcome.effects.len(), 2);
-    assert!(
-        collector
-            .records()
-            .iter()
-            .all(|record| record.target != "gadget.effect")
-    );
-}
-
-#[test]
-fn commands_without_an_extension_keep_their_effects_in_order() {
+fn several_dropped_extensions_make_one_record_with_the_count_and_the_first_kind() {
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;
 
-    let groups = vec![
-        vec![Wit::Dismiss, Wit::RerunQuery],
-        vec![],
-        vec![Wit::ShowMessage("m".into())],
+    let collector = torchsnap_console::Collector::new(true);
+    let answer = vec![
+        extension("a"),
+        Wit::Dismiss,
+        extension("b"),
+        extension("a"),
+        Wit::RerunQuery,
     ];
-    let outcome = outcome_of(groups, &torchsnap_console::Collector::new(true).log(), None);
+
+    let outcome = outcome_of(answer, &collector.log(), None);
+
+    assert_eq!(outcome.effects, [Effect::Dismiss, Effect::RerunQuery]);
+    let records = extension_records(&collector);
+    assert_eq!(records.len(), 1, "{records:#?}");
+    let message = &records[0].message;
+    assert!(message.contains("Dropped 3 effect(s)"), "{message}");
+    assert!(message.contains("`a`"), "{message}");
+    assert!(!message.contains("`b`"), "{message}");
+}
+
+#[test]
+fn an_extension_marked_optional_is_dropped_like_any_other() {
+    use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
+
+    let collector = torchsnap_console::Collector::new(true);
+    let marked = Wit::Extension(Extension {
+        kind: "later".into(),
+        args: vec![ExtensionArg {
+            name: "optional".into(),
+            value: ExtensionValue::Flag(true),
+        }],
+    });
+
+    let outcome = outcome_of(vec![marked], &collector.log(), None);
+
+    assert!(outcome.effects.is_empty());
+    assert_eq!(extension_records(&collector).len(), 1);
+}
+
+#[test]
+fn a_long_kind_is_cut_in_the_record_of_dropped_extensions() {
+    let collector = torchsnap_console::Collector::new(true);
+    let outcome = outcome_of(vec![extension(&"y".repeat(500))], &collector.log(), None);
+    assert!(outcome.effects.is_empty());
+    let records = extension_records(&collector);
+    let message = &records.first().expect("a record").message;
+    assert!(message.len() < 300, "{} bytes", message.len());
+}
+
+#[test]
+fn an_answer_without_an_extension_keeps_its_effects_in_order_and_writes_no_record() {
+    use torchsnap::gadget::ui_types::Effect as Wit;
+    use torchsnap_gadget_ui::Effect;
+
+    let collector = torchsnap_console::Collector::new(true);
+    let answer = vec![Wit::Dismiss, Wit::RerunQuery, Wit::ShowMessage("m".into())];
+    let outcome = outcome_of(answer, &collector.log(), None);
     assert_eq!(
         outcome.effects,
         [
@@ -453,6 +356,7 @@ fn commands_without_an_extension_keep_their_effects_in_order() {
             Effect::ShowMessage("m".into())
         ]
     );
+    assert!(extension_records(&collector).is_empty());
 }
 
 #[test]

@@ -129,20 +129,6 @@ pub enum Effect {
 }
 
 impl Effect {
-    /// The kind of an extension a host that does not know it must refuse
-    /// along with the command it is in: an extension whose args do not hold
-    /// `optional` as a flag set to true. `None` for every other effect and
-    /// for an optional extension, which a host may drop on its own.
-    pub fn required_extension(&self) -> Option<&str> {
-        let Effect::Extension { kind, args } = self else {
-            return None;
-        };
-        let optional = args.iter().any(|arg| {
-            arg.name == "optional" && matches!(arg.value, crate::ExtensionValue::Flag(true))
-        });
-        (!optional).then_some(kind.as_str())
-    }
-
     /// The case's kebab-case name, for the console records that say an
     /// effect was dropped.
     pub fn name(&self) -> &'static str {
@@ -332,21 +318,14 @@ impl<M> TaskSpec<M> {
 /// value, so tests assert on it.
 #[must_use]
 pub struct Cmd<M> {
-    /// One group per command that was put together: the host judges a
-    /// group as a whole, so an effect it cannot honour takes down only the
-    /// command it belongs to.
-    effects: Vec<Vec<Effect>>,
+    effects: Vec<Effect>,
     tasks: Vec<TaskSpec<M>>,
 }
 
 impl<M> Cmd<M> {
     fn of(effects: Vec<Effect>) -> Self {
         Self {
-            effects: if effects.is_empty() {
-                Vec::new()
-            } else {
-                vec![effects]
-            },
+            effects,
             tasks: Vec::new(),
         }
     }
@@ -362,25 +341,12 @@ impl<M> Cmd<M> {
         Self::of(Vec::new())
     }
 
-    /// A command that only carries `effects`, all of them as one group.
+    /// A command that only carries `effects`.
     pub fn from_effects(effects: Vec<Effect>) -> Self {
         Self::of(effects)
     }
 
-    /// A command that only carries the groups `groups`, each kept as the
-    /// command it was. Empty groups are dropped.
-    pub fn from_groups(groups: Vec<Vec<Effect>>) -> Self {
-        Self {
-            effects: groups
-                .into_iter()
-                .filter(|group| !group.is_empty())
-                .collect(),
-            tasks: Vec::new(),
-        }
-    }
-
-    /// All the commands, in order, each with its effects as a group of its
-    /// own. A task replaces an earlier one of the batch under the same
+    /// All the commands, their effects in order. A task replaces an earlier one of the batch under the same
     /// key, as it would replace a running one.
     pub fn batch(commands: impl IntoIterator<Item = Cmd<M>>) -> Self {
         let mut batch = Self::none();
@@ -453,9 +419,8 @@ impl<M> Cmd<M> {
     }
 
     /// An effect of a kind the typed cases do not cover. A host that does
-    /// not know `kind` drops this whole command, and with it every effect
-    /// batched into it, unless `args` holds `optional` as a flag set to
-    /// true: then only the extension goes.
+    /// not know `kind` drops this effect alone and keeps the others of the
+    /// answer.
     pub fn extension(kind: impl Into<String>, args: Vec<ExtensionArg>) -> Self {
         Self::of(vec![Effect::Extension {
             kind: kind.into(),
@@ -491,14 +456,9 @@ impl<M> Cmd<M> {
         Self::of_task(key.into(), TaskWork::Cancel)
     }
 
-    /// The effects of every group, in the order they were asked for.
+    /// The effects, in the order they were asked for.
     pub fn effects(&self) -> Vec<Effect> {
-        self.effects.iter().flatten().cloned().collect()
-    }
-
-    /// The effects as the groups the host judges, one per command.
-    pub fn effect_groups(&self) -> &[Vec<Effect>] {
-        &self.effects
+        self.effects.clone()
     }
 
     /// The keys of the tasks started or cancelled, in order.
@@ -506,15 +466,9 @@ impl<M> Cmd<M> {
         self.tasks.iter().map(|task| task.key.as_str())
     }
 
-    /// Keep only the commands (effect groups) `keep` accepts. The tasks stay.
-    pub fn retain_commands(mut self, mut keep: impl FnMut(&[Effect]) -> bool) -> Self {
-        self.effects.retain(|command| keep(command));
-        self
-    }
-
-    /// The effect groups without the tasks. A caller that cannot run tasks
-    /// drops them here, so it checks [`Cmd::task_keys`] first.
-    pub fn into_effects(self) -> Vec<Vec<Effect>> {
+    /// The effects without the tasks. A caller that cannot run tasks drops
+    /// them here, so it checks [`Cmd::task_keys`] first.
+    pub fn into_effects(self) -> Vec<Effect> {
         self.effects
     }
 
@@ -524,18 +478,14 @@ impl<M> Cmd<M> {
         std::mem::take(&mut self.tasks)
     }
 
-    /// Keep only the effects `keep` accepts. A group that loses all its
-    /// effects goes. The tasks stay.
-    pub fn retain_effects(mut self, mut keep: impl FnMut(&Effect) -> bool) -> Self {
-        for group in &mut self.effects {
-            group.retain(&mut keep);
-        }
-        self.effects.retain(|group| !group.is_empty());
+    /// Keep only the effects `keep` accepts. The tasks stay.
+    pub fn retain_effects(mut self, keep: impl FnMut(&Effect) -> bool) -> Self {
+        self.effects.retain(keep);
         self
     }
 
-    /// The effect groups and the tasks, in the order they were asked for.
-    pub fn into_parts(self) -> (Vec<Vec<Effect>>, Vec<TaskSpec<M>>) {
+    /// The effects and the tasks, in the order they were asked for.
+    pub fn into_parts(self) -> (Vec<Effect>, Vec<TaskSpec<M>>) {
         (self.effects, self.tasks)
     }
 }

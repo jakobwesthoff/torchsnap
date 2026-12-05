@@ -148,102 +148,46 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
     }
 }
 
-/// How many extension kinds the record of dropped commands names. The rest
-/// are counted.
-const MAX_KINDS_NAMED: usize = 8;
-
 /// The longest a gadget's extension kind runs in a record.
 const MAX_KIND_TEXT_BYTES: usize = 64;
 
 /// What a gadget's `gadget-events.update` or view call answered for an
-/// action or a shortcut: the effects of the gadget's own UI, one list per
-/// command. A command that holds an extension the host does not know, and
-/// that the gadget did not mark optional (the rule is
-/// [`torchsnap_gadget_ui::Effect::required_extension`], the host knows no
-/// extension), is dropped whole, and the other commands stay. The drops of
-/// one call are one warn record with their counts per extension kind. A
-/// gadget has no way to ask for the host's own share (quit, devtools).
+/// action or a shortcut: the effects of the gadget's own UI, in order. The
+/// host knows no extension, so every `extension` effect is dropped on its
+/// own and the others stay. The drops of one call are one warn record with
+/// their count and the first kind. A gadget has no way to ask for the host's
+/// own share (quit, devtools).
 ///
 /// `op` is the console operation of the call that answered. The record of
 /// the drops joins it, and the outcome carries it on for what the host
 /// writes about the effects later.
 pub(crate) fn outcome_of(
-    commands: Vec<Vec<torchsnap::gadget::ui_types::Effect>>,
+    wit_effects: Vec<torchsnap::gadget::ui_types::Effect>,
     console: &torchsnap_console::Log,
     op: Option<torchsnap_console::OpId>,
 ) -> native::NativeOutcome {
     let console = &console.with_op(op);
-    /// What one extension kind cost the call: commands and effects dropped.
-    struct Dropped {
-        kind: String,
-        commands: usize,
-        effects: usize,
-    }
-    let mut effects = Vec::new();
-    let mut dropped: Vec<Dropped> = Vec::new();
-    let mut by_kind: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for wit_command in commands {
-        let command: Vec<torchsnap_gadget_ui::Effect> =
-            wit_command.iter().cloned().map(Into::into).collect();
-        if let Some(kind) = command
-            .iter()
-            .find_map(|effect| effect.required_extension())
-        {
-            let at = *by_kind.entry(kind.to_owned()).or_insert_with(|| {
-                dropped.push(Dropped {
-                    kind: kind.to_owned(),
-                    commands: 0,
-                    effects: 0,
-                });
-                dropped.len() - 1
-            });
-            dropped[at].commands += 1;
-            dropped[at].effects += command.len();
-            continue;
+    let mut dropped_extensions = 0_u64;
+    let mut first_dropped_kind: Option<String> = None;
+    let mut effects = Vec::with_capacity(wit_effects.len());
+    for wit_effect in wit_effects {
+        match torchsnap_gadget_ui::Effect::from(wit_effect) {
+            torchsnap_gadget_ui::Effect::Extension { kind, .. } => {
+                dropped_extensions += 1;
+                first_dropped_kind.get_or_insert(kind);
+            }
+            effect => effects.push(effect),
         }
-        effects.extend(command);
     }
-    if !dropped.is_empty() {
-        let plural = |count: usize, word: &str| {
-            format!("{count} {word}{}", if count == 1 { "" } else { "s" })
-        };
-        // The kinds are the gadget's strings, so the record names the
-        // first few, each cut, and counts the rest.
-        let mut named: Vec<String> = dropped
-            .iter()
-            .take(MAX_KINDS_NAMED)
-            .map(|known| {
-                format!(
-                    "`{}` ({}, {})",
-                    torchsnap_console::cut_middle(known.kind.clone(), MAX_KIND_TEXT_BYTES),
-                    plural(known.commands, "command"),
-                    plural(known.effects, "effect")
-                )
-            })
-            .collect();
-        let rest = dropped.iter().skip(MAX_KINDS_NAMED);
-        let (more, more_commands, more_effects) =
-            rest.fold((0, 0, 0), |(kinds, commands, effects), known| {
-                (
-                    kinds + 1,
-                    commands + known.commands,
-                    effects + known.effects,
-                )
-            });
-        if more > 0 {
-            named.push(format!(
-                "and {more} more kinds ({}, {})",
-                plural(more_commands, "command"),
-                plural(more_effects, "effect")
-            ));
-        }
+    if let Some(kind) = first_dropped_kind {
+        // The kind is the gadget's string, so the record cuts it.
         torchsnap_console::record!(
             console,
             Warn,
             "gadget.effect",
-            count = dropped.iter().map(|known| known.commands).sum::<usize>() as u64;
-            "Dropped commands that ask for extensions this host does not know: {}",
-            named.join(", ")
+            count = dropped_extensions;
+            "Dropped {dropped_extensions} effect(s) that ask for extensions this host does not know, the first of kind `{}`",
+            torchsnap_console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
         );
     }
     native::NativeOutcome {

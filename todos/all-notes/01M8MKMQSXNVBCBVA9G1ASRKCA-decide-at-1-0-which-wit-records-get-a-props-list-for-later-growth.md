@@ -32,7 +32,3 @@ The idea stays for 1.0: when the packages freeze their shape, decide whether a p
 ## Revisit when
 
 The gadget packages are prepared for 1.0 (the readiness step for third-party gadgets).
-
-## Relations
-
-- Relates to: [Drop an unknown effect extension alone and send effects as one flat list](01M8MJE9TWBWNP3P38MYFD1TAX-drop-an-unknown-effect-extension-alone-and-send-effects-as-one-flat-list.md), the other growth mechanism of ADR 0026 (evolve the gadget interfaces additively)

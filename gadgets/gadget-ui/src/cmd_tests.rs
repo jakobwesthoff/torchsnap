@@ -74,8 +74,7 @@ fn each_constructor_yields_its_effect() {
     ];
     for (cmd, effect) in cases {
         assert_eq!(cmd.effects(), std::slice::from_ref(&effect), "{effect:?}");
-        assert_eq!(cmd.effect_groups(), [vec![effect.clone()]]);
-        assert_eq!(cmd.into_effects(), vec![vec![effect]]);
+        assert_eq!(cmd.into_effects(), vec![effect]);
     }
 }
 
@@ -160,88 +159,36 @@ fn cancel_names_a_key_and_starts_nothing() {
     assert_eq!(tasks[0].kind(), TaskKind::Cancel);
 }
 
-fn ext(args: Vec<ExtensionArg>) -> Effect {
-    Effect::Extension {
-        kind: "later".into(),
-        args,
-    }
-}
-
 #[test]
-fn an_extension_is_required_unless_it_is_marked_optional() {
-    let optional = |flag| vec![ExtensionArg::new("optional", ExtensionValue::Flag(flag))];
-    assert_eq!(ext(Vec::new()).required_extension(), Some("later"));
-    assert_eq!(ext(optional(false)).required_extension(), Some("later"));
-    assert_eq!(ext(optional(true)).required_extension(), None);
-    // The mark is a flag: the text "true" does not count.
-    let text = vec![ExtensionArg::new(
-        "optional",
-        ExtensionValue::Text("true".into()),
-    )];
-    assert_eq!(ext(text).required_extension(), Some("later"));
-    // Other arguments do not mark it.
-    let other = vec![ExtensionArg::new("n", ExtensionValue::Int(1))];
-    assert_eq!(ext(other).required_extension(), Some("later"));
-    assert_eq!(Effect::Dismiss.required_extension(), None);
-    assert_eq!(Effect::ShowMessage("m".into()).required_extension(), None);
-}
-
-#[test]
-fn retain_commands_keeps_the_commands_the_test_accepts_and_the_tasks() {
+fn retain_effects_keeps_the_effects_the_test_accepts_and_the_tasks() {
     let cmd = Cmd::<u8>::batch([
-        Cmd::from_effects(vec![Effect::Dismiss, ext(Vec::new())]),
-        Cmd::show_message("kept"),
+        Cmd::from_effects(vec![Effect::Dismiss, Effect::RerunQuery]),
+        Cmd::dismiss(),
         Cmd::task("k", async { 1_u8 }),
     ])
-    .retain_commands(|command| command.iter().all(|e| e.required_extension().is_none()));
-    assert_eq!(
-        cmd.effect_groups(),
-        [vec![Effect::ShowMessage("kept".into())]]
-    );
+    .retain_effects(|effect| matches!(effect, Effect::RerunQuery));
+    assert_eq!(cmd.effects(), [Effect::RerunQuery]);
     assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["k"]);
 }
 
 #[test]
-fn a_batch_keeps_its_commands_apart() {
-    let cmd = Cmd::<Never>::batch([
-        Cmd::from_effects(vec![Effect::Dismiss, Effect::RerunQuery]),
-        Cmd::none(),
-        Cmd::show_message("a"),
-    ]);
+fn a_batch_of_batches_keeps_every_effect_in_order() {
+    let inner = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::rerun_query()]);
+    let cmd = Cmd::batch([inner, Cmd::show_message("a")]);
     assert_eq!(
-        cmd.effect_groups(),
+        cmd.effects(),
         [
-            vec![Effect::Dismiss, Effect::RerunQuery],
-            vec![Effect::ShowMessage("a".into())],
+            Effect::Dismiss,
+            Effect::RerunQuery,
+            Effect::ShowMessage("a".into())
         ]
     );
 }
 
 #[test]
-fn a_batch_of_batches_keeps_every_command_apart() {
-    let inner = Cmd::<Never>::batch([Cmd::dismiss(), Cmd::rerun_query()]);
-    let cmd = Cmd::batch([inner, Cmd::show_message("a")]);
-    assert_eq!(cmd.effect_groups().len(), 3);
-}
-
-#[test]
-fn a_command_that_asks_for_nothing_has_no_group() {
-    assert!(Cmd::<Never>::none().effect_groups().is_empty());
-    assert!(
-        Cmd::<Never>::from_effects(Vec::new())
-            .effect_groups()
-            .is_empty()
-    );
-}
-
-#[test]
-fn retain_effects_drops_a_group_it_empties() {
-    let cmd = Cmd::<Never>::batch([
-        Cmd::from_effects(vec![Effect::Dismiss, Effect::RerunQuery]),
-        Cmd::dismiss(),
-    ])
-    .retain_effects(|effect| matches!(effect, Effect::RerunQuery));
-    assert_eq!(cmd.effect_groups(), [vec![Effect::RerunQuery]]);
+fn a_command_that_asks_for_nothing_has_no_effect() {
+    assert!(Cmd::<Never>::none().effects().is_empty());
+    assert!(Cmd::<Never>::from_effects(Vec::new()).effects().is_empty());
 }
 
 #[test]
@@ -351,7 +298,7 @@ fn from_effects_keeps_the_effects_in_order_and_has_no_task() {
 fn into_effects_drops_the_tasks() {
     let cmd = Cmd::batch([Cmd::dismiss(), Cmd::task("k", async { 1_u8 })]);
 
-    assert_eq!(cmd.into_effects(), vec![vec![Effect::Dismiss]]);
+    assert_eq!(cmd.into_effects(), vec![Effect::Dismiss]);
 }
 
 #[test]

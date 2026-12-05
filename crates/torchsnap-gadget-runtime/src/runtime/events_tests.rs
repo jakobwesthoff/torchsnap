@@ -49,7 +49,7 @@ fn event(event: Event) -> Queued {
 }
 
 fn effects_of(update: GadgetUpdate) -> Vec<Effect> {
-    update.effects.into_iter().flatten().collect()
+    update.effects
 }
 
 #[test]

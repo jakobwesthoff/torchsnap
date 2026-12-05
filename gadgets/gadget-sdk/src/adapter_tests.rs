@@ -222,7 +222,6 @@ fn effect_names(update: &GadgetUpdate) -> Vec<&'static str> {
     update
         .effects
         .iter()
-        .flatten()
         .map(|effect| match effect {
             WitEffect::Dismiss => "dismiss",
             WitEffect::ShowMessage(_) => "show-message",
@@ -436,7 +435,6 @@ fn a_settings_action_shows_one_message_and_a_blank_one_becomes_the_generic_failu
         result
             .effects
             .iter()
-            .flatten()
             .filter_map(|effect| match effect {
                 WitEffect::ShowMessage(text) => Some(text.as_str()),
                 _ => None,
@@ -592,7 +590,7 @@ fn an_event_of_a_batch_for_a_gadget_that_is_not_started_costs_only_itself() {
 #[test]
 fn a_lone_event_that_cannot_be_decoded_leaves_the_held_effects_for_the_next_update() {
     let _gadget = fresh();
-    runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::RerunQuery]]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
 
     gadget_events_update::<Probe>(crate::test_support::wire_update(vec![Wit::Action(
         "{not json".into(),
@@ -606,7 +604,7 @@ fn a_lone_event_that_cannot_be_decoded_leaves_the_held_effects_for_the_next_upda
 fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update() {
     let _gadget = fresh();
     runtime::stop();
-    runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::RerunQuery]]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
     assert!(
         gadget_events_update::<Probe>(crate::test_support::wire_update(vec![action(
             &Msg::Dismiss
@@ -620,9 +618,9 @@ fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update
 #[test]
 fn held_effects_do_not_become_the_effects_of_a_lone_settings_action() {
     let _gadget = fresh();
-    runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::ShowMessage(
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::ShowMessage(
         "held".into(),
-    )]]);
+    )]);
 
     let answer = update(vec![Wit::SettingsAction("quiet".into())]);
 
@@ -637,7 +635,7 @@ fn held_effects_do_not_become_the_effects_of_a_lone_settings_action() {
 #[test]
 fn held_effects_do_not_become_the_effects_of_a_lone_action_or_shortcut() {
     let _gadget = fresh();
-    runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::Dismiss]]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::Dismiss]);
     assert!(effect_names(&update(vec![action(&Msg::Settings)])).is_empty());
 
     assert!(effect_names(&update(vec![Wit::Shortcut("any".into())])).is_empty());
@@ -648,7 +646,7 @@ fn held_effects_do_not_become_the_effects_of_a_lone_action_or_shortcut() {
 #[test]
 fn held_effects_stay_with_the_events_of_a_batch() {
     let _gadget = fresh();
-    runtime::hold(vec![vec![torchsnap_gadget_ui::Effect::RerunQuery]]);
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RerunQuery]);
 
     let answer = update(vec![action(&Msg::Settings), action(&Msg::Settings)]);
 
@@ -675,62 +673,57 @@ fn wakes(response: &wit_query::QueryResponse) -> bool {
 
 without_views!(Probe);
 
-// ---- effects stay grouped by command --------------------------
+// ---- effects travel as one flat list --------------------------
 
 #[test]
-fn a_message_in_a_command_the_host_drops_does_not_take_the_first_slot() {
+fn the_first_message_of_a_settings_action_counts_beside_an_extension() {
     use torchsnap_gadget_ui::Effect;
-    let dropped = vec![
-        Effect::ShowMessage("lost".into()),
-        Effect::Extension {
-            kind: "later".into(),
-            args: Vec::new(),
-        },
+    let extension = Effect::Extension {
+        kind: "later".into(),
+        args: Vec::new(),
+    };
+    let effects = vec![
+        extension.clone(),
+        Effect::ShowMessage("   ".into()),
+        Effect::ShowMessage("second".into()),
     ];
-    let commands = vec![dropped.clone(), vec![Effect::ShowMessage("shown".into())]];
-    // The host drops the first command whole, so the second one holds the
-    // message the page shows.
     assert_eq!(
-        super::one_failure(commands),
-        [dropped, vec![Effect::ShowMessage("shown".into())]]
+        super::one_failure(effects),
+        [extension, Effect::ShowMessage(super::BLANK_FAILURE.into())]
     );
 }
 
 #[test]
-fn a_batched_command_keeps_its_parts_apart() {
+fn an_unknown_extension_travels_beside_the_effects_of_its_command_in_order() {
     let _gadget = fresh();
     let update = update(vec![action(&Msg::Pair)]);
-    assert_eq!(update.effects.len(), 2, "{:?}", update.effects);
     assert!(matches!(
-        update.effects[0].as_slice(),
-        [WitEffect::Extension(extension)] if extension.kind == "later"
-    ));
-    assert!(matches!(
-        update.effects[1].as_slice(),
-        [WitEffect::ShowMessage(text)] if text == "kept"
+        update.effects.as_slice(),
+        [WitEffect::Extension(extension), WitEffect::ShowMessage(text)]
+            if extension.kind == "later" && text == "kept"
     ));
 }
 
 #[test]
-fn a_two_event_batch_keeps_its_commands_apart() {
+fn the_effects_of_a_two_event_batch_follow_each_other() {
     let _gadget = fresh();
     let update = update(vec![
         action(&Msg::Show("a".into())),
         action(&Msg::Show("b".into())),
     ]);
-    assert_eq!(update.effects.len(), 2, "{:?}", update.effects);
+    assert_eq!(effect_names(&update), ["show-message", "show-message"]);
 }
 
 #[test]
-fn a_held_command_stays_one_group() {
+fn held_effects_leave_in_the_order_they_were_held() {
     let _gadget = fresh();
-    runtime::hold(vec![vec![
+    runtime::hold(vec![
         torchsnap_gadget_ui::Effect::RerunQuery,
         torchsnap_gadget_ui::Effect::ClearProblem,
-    ]]);
+    ]);
     let update = update(Vec::new());
     assert!(matches!(
         update.effects.as_slice(),
-        [group] if matches!(group.as_slice(), [WitEffect::RerunQuery, WitEffect::ClearProblem])
+        [WitEffect::RerunQuery, WitEffect::ClearProblem]
     ));
 }

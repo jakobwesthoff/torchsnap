@@ -31,7 +31,7 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`crates/torchsnap-gadget-runtime/src/published_catalog.rs`) |
 | Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` (the kit's) |
 | Icon | the `icon` object, such as `{"hero_icon": "bolt"}` | `Icon` (the kit's) |
-| Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
+| Effect | `ui-types.effect`, one flat list per answer | `Effect` (`torchsnap-gadget-ui`) |
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`crates/torchsnap-gadget-runtime/src/timer_set.rs`) |
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`) |
 | A gadget's answer to events | `gadget-events.gadget-update` | `GadgetUpdate` (generated bindings) |
@@ -291,12 +291,10 @@ variant effect {
 }
 ```
 
-A call answers with one list of effects per command (`list<list<effect>>`).
-The host judges a list as a whole: a list that holds an `extension` it
-does not know is dropped with every effect in it, unless the extension's
-`args` carry `optional: flag(true)`, and the other lists stay. The drops of
-one call are one warn record, with the counts per extension kind
-(`outcome_of` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
+A call answers with one flat list of effects (`list<effect>`). The host
+knows no `extension`, so it drops each one on its own and keeps the other
+effects. The drops of one call are one warn record, with the count and the
+first kind (`outcome_of` in `crates/torchsnap-gadget-runtime/src/bindings.rs`).
 
 `GadgetHost::execute` holds the effects of a result action against the
 result entry point (`apply_effects` in `crates/torchsnap-gadget-host/src/lib.rs`). It keeps
@@ -351,7 +349,7 @@ variant gadget-event {
 }
 
 record gadget-update {
-  effects: list<list<effect>>,       // one list per command
+  effects: list<effect>,             // in the order the gadget asked for them
   subscriptions: list<subscription>, // the gadget's subscriptions from now on
   wake: list<session-id>,
   wake-gadget: bool,                 // tasks are still ready: call update again

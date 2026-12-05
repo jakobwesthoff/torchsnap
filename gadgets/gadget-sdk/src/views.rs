@@ -225,8 +225,7 @@ pub(crate) fn forget_sessions() {
 pub(crate) struct Answer {
     /// `None` when the tree equals the one the host holds.
     pub(crate) tree: Option<TreeJson>,
-    /// One group per command the view put together.
-    pub(crate) effects: Vec<Vec<Effect>>,
+    pub(crate) effects: Vec<Effect>,
     pub(crate) subscriptions: Vec<wit::Subscription>,
     /// A `to_gadget` ran, so the host calls `gadget-events.update` next:
     /// that call polls the tasks it started and reports the gadget's
@@ -262,7 +261,7 @@ impl Answer {
 /// What a view's `Cmd` leaves for the host once the loop took out the
 /// `to_gadget` messages and the tasks.
 struct Split<M> {
-    effects: Vec<Vec<Effect>>,
+    effects: Vec<Effect>,
     to_gadget: Vec<String>,
     /// The view's own messages for after the `to_gadget` ones, as JSON.
     replies: Vec<String>,
@@ -280,22 +279,15 @@ fn split<M>(cmd: Cmd<M>) -> Split<M> {
             _ => None,
         })
     };
-    for command in all {
-        let mut kept = Vec::new();
-        for effect in command {
-            match effect {
-                Effect::Extension { kind, args } if kind == TO_GADGET => {
-                    to_gadget.extend(messages(args));
-                }
-                Effect::Extension { kind, args } if kind == TO_GADGET_REPLY => {
-                    replies.extend(messages(args));
-                }
-                other => kept.push(other),
+    for effect in all {
+        match effect {
+            Effect::Extension { kind, args } if kind == TO_GADGET => {
+                to_gadget.extend(messages(args));
             }
-        }
-        // A command that was only a message to the gadget leaves no group.
-        if !kept.is_empty() {
-            effects.push(kept);
+            Effect::Extension { kind, args } if kind == TO_GADGET_REPLY => {
+                replies.extend(messages(args));
+            }
+            other => effects.push(other),
         }
     }
     Split {
@@ -612,22 +604,12 @@ fn update_ask(state: &wit::HostState, query_changed: bool, select: Option<Select
     }
 }
 
-/// The target of the last `select` effect a call's commands asked for.
-fn selected_by(commands: &[Vec<Effect>]) -> Option<SelectTarget> {
-    // A command the host drops whole selects nothing.
-    commands
-        .iter()
-        .filter(|command| {
-            command
-                .iter()
-                .all(|effect| effect.required_extension().is_none())
-        })
-        .flatten()
-        .rev()
-        .find_map(|effect| match effect {
-            Effect::Select(target) => Some(target.clone()),
-            _ => None,
-        })
+/// The target of the last `select` effect a call asked for.
+fn selected_by(effects: &[Effect]) -> Option<SelectTarget> {
+    effects.iter().rev().find_map(|effect| match effect {
+        Effect::Select(target) => Some(target.clone()),
+        _ => None,
+    })
 }
 
 /// Open session `id` of the view `V`. `collections` are the excerpts the

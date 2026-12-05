@@ -18,6 +18,8 @@ Amended by [50. Send the gadget UI tree as strict JSON between an author crate a
 
 Amended by [56. Require api in a gadget manifest and judge it alone](0056-require-api-in-a-gadget-manifest-and-judge-it-alone.md)
 
+Amended by [59. Send effects as one flat list and drop an unknown extension effect alone](0059-send-effects-as-one-flat-list-and-drop-an-unknown-extension-effect-alone.md)
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

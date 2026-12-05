@@ -16,6 +16,8 @@ Amended by [17. Compile gadgets with Winch into a file-backed cache and instanti
 
 Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
+Amended by [59. Send effects as one flat list and drop an unknown extension effect alone](0059-send-effects-as-one-flat-list-and-drop-an-unknown-extension-effect-alone.md)
+
 ## Context
 
 The gadget API 0.10 had names and shapes that had to be settled before the first

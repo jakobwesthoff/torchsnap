@@ -6931,11 +6931,11 @@ fn setting_event() -> Queued {
     }
 }
 
-/// An update whose commands are `effects`, one command each.
+/// An update whose effects are `effects`.
 fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>) -> GuestUpdate {
     GuestUpdate {
         update: crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate {
-            effects: effects.into_iter().map(|effect| vec![effect]).collect(),
+            effects,
             subscriptions: Vec::new(),
             wake: Vec::new(),
             wake_gadget: false,
@@ -7575,10 +7575,10 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
     let update = ViewUpdate {
         render: None,
         images: Vec::new(),
-        effects: vec![vec![Wit::Extension(Extension {
+        effects: vec![Wit::Extension(Extension {
             kind: "later".into(),
             args: Vec::new(),
-        })]],
+        })],
         subscriptions: Vec::new(),
         wake: Vec::new(),
         wake_gadget: false,

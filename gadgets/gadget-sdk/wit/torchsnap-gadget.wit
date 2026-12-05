@@ -52,9 +52,8 @@ interface ui-types {
   }
 
   /// A kind this interface has no case for, with its arguments. A host
-  /// that does not know the kind drops the whole command (the list of
-  /// effects) the extension is in, unless `args` holds `optional:
-  /// flag(true)`: then only the extension goes.
+  /// that does not know the kind drops this effect and keeps the others of
+  /// the answer.
   record extension {
     kind: string,
     args: list<extension-arg>,
@@ -233,11 +232,9 @@ interface ui-types {
     render: option<tree>,
     /// Image bytes not sent before in this session.
     images: list<image-bytes>,
-    /// One list per command the view put together. The host judges a list
-    /// as a whole: it drops one that holds an `extension` it does not know
-    /// unless the extension's args carry `optional: flag(true)`, and keeps
-    /// the other lists.
-    effects: list<list<effect>>,
+    /// What the view asks of the host, in order. The host drops an
+    /// `extension` it does not know on its own and keeps the other effects.
+    effects: list<effect>,
     /// Everything the view listens to from now on.
     subscriptions: list<subscription>,
     /// Sessions of this gadget whose tasks were woken in this call. The
@@ -294,8 +291,9 @@ interface gadget-events {
   }
 
   record gadget-update {
-    /// One list per command, judged as in `view-update.effects`.
-    effects: list<list<effect>>,
+    /// What the gadget asks of the host, in order, judged as in
+    /// `view-update.effects`.
+    effects: list<effect>,
     /// The gadget's subscriptions from now on.
     subscriptions: list<subscription>,
     /// Sessions of this gadget whose tasks were woken in this call. Tasks

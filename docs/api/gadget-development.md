@@ -1719,14 +1719,13 @@ constructors on `Cmd` are `dismiss`, `close_view`, `open_view`,
 `open_settings`, `show_message`, `set_query`, `select`,
 `rerun_query`, `report_problem`, `clear_problem` and `extension`;
 `task`, `run` and `cancel` start and stop [tasks](#work-that-takes-time),
-and `Cmd::batch` puts several commands together, each keeping its effects
-as one list.
+and `Cmd::batch` puts several commands together, their effects in order.
 
-The host judges a command as a whole. A command that holds an `extension`
-the host does not know, unless the extension's arguments mark it
-`optional`, is dropped with every effect in it, and the other commands of
-the call stay. The host knows no extension. One warn record per call
-names the kinds dropped and how many commands and effects each cost.
+The host judges each effect on its own. It knows no `extension`, so it
+drops every one and keeps the other effects of the call. One warn record
+per call gives the count of the dropped effects and the first kind. A
+gadget that asks for `copy` and `dismiss` beside an extension still gets
+both.
 
 What the host honours depends on where the call came from (ADR 0044):
 
