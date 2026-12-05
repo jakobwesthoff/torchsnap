@@ -12,28 +12,35 @@
 //
 // What this file demonstrates:
 //
-// - Catalog entries via `entries()`
+// - One `Gadget` impl on the type that holds the gadget's
+//   state, wired with `define_gadget!`. `start` builds the value,
+//   the SDK keeps it while the gadget is enabled and hands it to
+//   every call, `stop` takes it back
+// - Catalog entries via `catalog()`
 // - Prefix-triggered results via `search()`
-// - Actions in fixed slots, each carrying a command of the
-//   gadget's own `Command` type, run via `execute()`
+// - Actions in fixed slots, each carrying a message of the
+//   gadget's own `Command` type, run via `update()`; the
+//   returned `Cmd` says what the launcher does next
 // - Structured logging with metadata
 // - Reading gadget settings via the `settings::get` host
 //   import and parsing the JSON-encoded values
-// - Reacting to user setting changes via the
-//   `on_setting_changed` lifecycle export
+// - Reacting to user setting changes via
+//   `GadgetEvent::Setting`
 // - A settings page declared in `manifest.toml`
 //   (`[[settings-page.section]]`, ADR 77) whose statistics
-//   block the gadget answers via the SDK's `Messaging` trait:
-//   the host sends `settings_stats` and the SDK decodes it
+//   block the gadget answers through `handle_message`: the
+//   host sends `settings_stats` and the SDK decodes it
 //   into a `Request` variant
 // - Per-gadget SQLite storage via the `sql_storage::connection` host
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
-//   and applies migrations before the guest's `enable()` runs
+//   and applies migrations before `start` runs
 // - Scheduled background tasks via `[[tasks]]` entries in
-//   `manifest.toml` and the `tasks::run-task` guest export.
-//   The host runs a per-gadget tokio scheduler that fires
-//   the export at the cron-scheduled time
+//   `manifest.toml`, which reach `update()` as
+//   `GadgetEvent::Scheduled`. The host runs a per-gadget tokio
+//   scheduler that fires them at the cron-scheduled time
+// - Tests on the host target with the SDK's `testing` feature:
+//   see the `tests` module at the bottom
 //
 // Optional capabilities (see usage snippets at the bottom of
 // this file):
@@ -45,26 +52,37 @@
 //   `manifest.toml`.
 // =========================================================
 
+use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 
+/// The gadget's state. This one keeps none: its data lives in the SQL
+/// table. A gadget with state puts it in fields here, and `start`
+/// builds it.
 struct TemplatePlugin;
-define_legacy_gadget!(TemplatePlugin);
 
-impl Lifecycle for TemplatePlugin {
-    fn enable() -> Result<(), String> {
+define_gadget!(TemplatePlugin);
+
+// =========================================================
+// The gadget
+// =========================================================
+
+impl Gadget for TemplatePlugin {
+    type Msg = Command;
+    const PREFIXES: &'static [&'static str] = &["tpl:"];
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         // Read each setting once at startup so internal state
         // matches whatever the user configured (or whatever
         // `manifest.toml`'s `[settings]` defaults set). For
-        // settings read frequently from a hot path, cache the
-        // parsed value in a `static` `AtomicBool` / `OnceLock`
-        // and refresh it from `on_setting_changed` below; this
-        // example just logs the values to keep the wiring
-        // visible.
+        // settings read frequently from a hot path, keep the
+        // parsed value in a field of the gadget and refresh it
+        // from `GadgetEvent::Setting`; this example just logs
+        // the values to keep the wiring visible.
         let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
         let verbose: bool = settings::get_or("verbose", false);
 
-        // Append a row recording this enable. The host
-        // initializes the database before enable() runs, so
+        // Append a row recording this start. The host
+        // initializes the database before `start` runs, so
         // sql_storage::connection() is always ready.
         {
             let db = sql_storage::connection();
@@ -75,55 +93,110 @@ impl Lifecycle for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        Ok(())
+        Ok((TemplatePlugin, Cmd::none()))
     }
 
-    fn disable() {
+    fn stop(self) {
         info!("Template gadget disabled");
     }
 
-    fn on_setting_changed(key: String, value: String) {
-        // The host coalesces rapid same-key writes (e.g. a
-        // slider being dragged) before this fires, so it is
-        // safe to react to every invocation — there is no
-        // need to debounce on the gadget side. Push the
-        // parsed value into your in-memory cache here so
-        // subsequent reads see the latest state. This example
-        // just logs the change.
-        info!(key = key, value = value; "Setting `{key}` changed");
-    }
-}
-
-// =========================================================
-// Scheduled background tasks
-//
-// Each `[[tasks]]` entry in `manifest.toml` declares a
-// task `id` and a 5-field POSIX cron expression. The host
-// fires `run_task(id)` at the cron-scheduled times. Match
-// on `task_id` and dispatch to whatever work the task is
-// supposed to do.
-//
-// Returning `Err(string)` is logged by the host but does
-// NOT auto-disable the gadget — scheduled tasks are
-// best-effort background work.
-// =========================================================
-
-impl TasksGuest for TemplatePlugin {
-    fn run_task(task_id: String) -> Result<(), String> {
-        match task_id.as_str() {
-            // The `heartbeat` task fires every 5 minutes per
-            // the manifest schedule. It records a row in the
-            // SQL table and logs the timestamp so gadget
-            // authors can see the scheduler firing in
-            // devtools.
-            "heartbeat" => {
-                let db = sql_storage::connection();
-                db.execute("INSERT INTO enable_log DEFAULT VALUES", &[])
-                    .map_err(|e| format!("insert: {e}"))?;
-                info!("Heartbeat fired");
-                Ok(())
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            // An action the user ran on one of the gadget's rows.
+            // `Cmd::dismiss()` hides the launcher; a failed action
+            // answers with `Cmd::show_message(text)`, which the
+            // launcher shows as the action's error.
+            GadgetEvent::Msg(Command::Demo) => {
+                info!("Executed the demo entry");
+                Cmd::dismiss()
             }
-            other => Err(format!("unknown task: {other}")),
+            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("open URL: {e}")),
+            },
+
+            // The host coalesces rapid same-key writes (e.g. a
+            // slider being dragged) before this fires, so it is
+            // safe to react to every change; there is no need to
+            // debounce on the gadget side. Push the parsed value
+            // into a field here so later calls see the latest
+            // state. This example just logs the change.
+            GadgetEvent::Setting { key, value } => {
+                info!(key = key, value = value.to_string(); "Setting `{key}` changed");
+                Cmd::none()
+            }
+
+            // Each `[[tasks]]` entry in `manifest.toml` declares a
+            // task `id` and a 5-field POSIX cron expression. The
+            // host delivers the task's `id` when it is due. A
+            // scheduled task is best-effort background work: it
+            // cannot ask the launcher for anything, and a failure
+            // belongs in the console, which does not disable the
+            // gadget.
+            GadgetEvent::Scheduled(task_id) => {
+                match task_id.as_str() {
+                    // The `heartbeat` task fires every 5 minutes per
+                    // the manifest schedule. It records a row in the
+                    // SQL table and logs the timestamp so gadget
+                    // authors can see the scheduler firing in
+                    // devtools.
+                    "heartbeat" => {
+                        let db = sql_storage::connection();
+                        match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
+                            Ok(_) => info!("Heartbeat fired"),
+                            Err(e) => error!("Heartbeat could not record its row: insert: {e}"),
+                        }
+                    }
+                    other => error!("unknown task: {other}"),
+                }
+                Cmd::none()
+            }
+
+            _ => Cmd::none(),
+        }
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        if query.is_empty() {
+            return (SearchResponse::nothing(), Cmd::none());
+        }
+
+        // Behind the "tpl:" prefix the gadget has the launcher to
+        // itself: whatever it returns is the whole result list.
+        if matched_prefix.is_some() {
+            return (
+                SearchResponse::results(vec![echo_entry(query)]),
+                Cmd::none(),
+            );
+        }
+
+        (SearchResponse::nothing(), Cmd::none())
+    }
+
+    fn catalog(&self) -> Vec<CatalogEntry<Command>> {
+        vec![CatalogEntry {
+            id: "template-demo".into(),
+            title: "Template Demo".into(),
+            subtitle: Some("Template WASM gadget demo".into()),
+            icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
+            keywords: vec!["template".into(), "demo".into()],
+            actions: Actions::new().primary("Open", Command::Demo),
+        }]
+    }
+
+    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
+        match messaging::decode_request::<Request>(method, payload)? {
+            Request::SettingsStats => {
+                let db = sql_storage::connection();
+                let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
+                    .map_err(|e| format!("query: {e}"))?;
+                let count = row.and_then(|r| r.integer(0)).unwrap_or(0);
+                messaging::to_response(&stats_rows(count))
+            }
         }
     }
 }
@@ -134,9 +207,9 @@ impl TasksGuest for TemplatePlugin {
 // The `stats` item of the settings page in `manifest.toml`
 // names the message `settings_stats`, which the host sends
 // when the page opens and when the user refreshes the block.
-// The SDK decodes each message into the `Request` enum below
-// before `handle` runs, and rejects an unknown method or a
-// payload that does not fit its variant. A `stats` item takes
+// `handle_message` decodes each message into the `Request` enum
+// below, and rejects an unknown method or a payload that does
+// not fit its variant. A `stats` item takes
 // `{"rows": [{"label": ..., "value": ...}]}`, an `action` item
 // `{}` or `{"message": ...}`; `Err(string)` shows as the
 // item's error.
@@ -148,22 +221,6 @@ impl TasksGuest for TemplatePlugin {
 enum Request {
     /// The rows of the Statistics block.
     SettingsStats,
-}
-
-impl Messaging for TemplatePlugin {
-    type Request = Request;
-
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
-        match request {
-            Request::SettingsStats => {
-                let db = sql_storage::connection();
-                let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
-                    .map_err(|e| format!("query: {e}"))?;
-                let count = row.and_then(|r| r.integer(0)).unwrap_or(0);
-                Ok(stats_rows(count))
-            }
-        }
-    }
 }
 
 /// The Statistics block: one row per figure, each value as the
@@ -179,7 +236,7 @@ fn stats_rows(log_rows: i64) -> serde_json::Value {
 // Every action carries a command: a value of `Command` that
 // says what running the action does. The SDK encodes it when
 // entries leave the gadget and hands the decoded value back to
-// `execute()` when the user runs the action. The slot an action
+// `update()` when the user runs the action. The slot an action
 // sits in (`primary`, `secondary`, `copy`, `reveal`, `delete`,
 // `open_settings`) decides how the user runs it: Enter,
 // Cmd+Enter, Cmd+C, and so on.
@@ -191,47 +248,6 @@ enum Command {
     Demo,
     /// Open a website, used by the website-metadata snippet.
     OpenUrl(String),
-}
-
-impl Search for TemplatePlugin {
-    type Command = Command;
-
-    fn entries() -> Vec<CatalogEntry<Command>> {
-        vec![CatalogEntry {
-            id: "template-demo".into(),
-            title: "Template Demo".into(),
-            subtitle: Some("Template WASM gadget demo".into()),
-            icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
-            keywords: vec!["template".into(), "demo".into()],
-            actions: Actions::new().primary("Open", Command::Demo),
-        }]
-    }
-
-    fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Command> {
-        if query.is_empty() {
-            return SearchResponse::nothing();
-        }
-
-        // Behind the "tpl:" prefix the gadget has the launcher to
-        // itself: whatever it returns is the whole result list.
-        if matched_prefix.is_some() {
-            return SearchResponse::results(vec![echo_entry(&query)]);
-        }
-
-        SearchResponse::nothing()
-    }
-
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        match command {
-            Command::Demo => {
-                info!("Executed the demo entry");
-            }
-            Command::OpenUrl(url) => {
-                opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
-            }
-        }
-        Ok(Cmd::dismiss())
-    }
 }
 
 /// The row the `tpl:` prefix shows for `query`.
@@ -325,7 +341,144 @@ fn website_metadata_demo(domain: &str) -> Option<Scored<Command>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use torchsnap_gadget_sdk::messaging;
+
+    use torchsnap_gadget_sdk::logging::Level;
+    use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
+
+    fn started() -> testing::TestGadget<TemplatePlugin> {
+        testing::start::<TemplatePlugin>().expect("the template starts")
+    }
+
+    /// The count the settings page shows under Statistics.
+    fn logged_rows(gadget: &mut testing::TestGadget<TemplatePlugin>) -> String {
+        let reply = testing::message(gadget, "settings_stats", "{}").expect("stats answer");
+        let value: serde_json::Value = serde_json::from_str(&reply).expect("JSON");
+        value["rows"][0]["value"]
+            .as_str()
+            .expect("a text value")
+            .to_owned()
+    }
+
+    fn records_at(level: Level) -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| record.level as u8 == level as u8)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    #[test]
+    fn starting_records_one_row_in_the_log_table() {
+        let mut gadget = started();
+        assert_eq!(logged_rows(&mut gadget), "1");
+    }
+
+    #[test]
+    fn the_heartbeat_task_records_another_row() {
+        let mut gadget = started();
+        let cmd = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
+        assert!(cmd.effects().is_empty());
+        assert_eq!(logged_rows(&mut gadget), "2");
+    }
+
+    #[test]
+    fn an_unknown_task_records_no_row_and_an_error() {
+        let mut gadget = started();
+        let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("nightly".into()));
+        assert_eq!(logged_rows(&mut gadget), "1");
+        let errors = records_at(Level::Error);
+        assert!(
+            errors.iter().any(|m| m.contains("unknown task: nightly")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn a_heartbeat_that_cannot_write_reports_an_error_and_does_not_panic() {
+        let mut gadget = started();
+        sql_storage::connection()
+            .execute("DROP TABLE enable_log", &[])
+            .expect("drops");
+        let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
+        let errors = records_at(Level::Error);
+        assert!(errors.iter().any(|m| m.contains("Heartbeat")), "{errors:?}");
+    }
+
+    #[test]
+    fn a_setting_change_is_logged_with_its_key() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Setting {
+                key: "greeting".into(),
+                value: serde_json::json!("Hi"),
+            },
+        );
+        assert!(cmd.effects().is_empty());
+        let infos = records_at(Level::Info);
+        assert!(
+            infos.iter().any(|m| m.contains("`greeting` changed")),
+            "{infos:?}"
+        );
+    }
+
+    #[test]
+    fn the_demo_catalog_entry_runs_and_dismisses() {
+        let mut gadget = started();
+        let entries = testing::with_gadget(&mut gadget, |template| template.catalog());
+        assert_eq!(entries[0].id, "template-demo");
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Demo));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    }
+
+    #[test]
+    fn opening_a_url_asks_the_opener_and_dismisses() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(
+            Fakes::current().opened(),
+            [Opened::Url("https://example.com".into())]
+        );
+    }
+
+    #[test]
+    fn a_failing_opener_shows_the_error_and_writes_no_record_of_its_own() {
+        let mut gadget = started();
+        Fakes::current().fail_opener(true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://example.com".into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => assert!(text.starts_with("open URL: "), "{text}"),
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert!(records_at(Level::Error).is_empty());
+    }
+
+    #[test]
+    fn behind_the_prefix_the_query_comes_back_as_one_row() {
+        let gadget = started();
+        let (response, _) = testing::search_with_prefix(&gadget, "tpl:", "hello");
+        assert_eq!(response.rows().len(), 1);
+        assert_eq!(response.rows()[0].item.title_text(), "hello");
+    }
+
+    #[test]
+    fn without_the_prefix_or_without_a_query_the_gadget_takes_no_part() {
+        let gadget = started();
+        assert!(testing::search(&gadget, "hello").0.is_nothing());
+        assert!(
+            testing::search_with_prefix(&gadget, "tpl:", "")
+                .0
+                .is_nothing()
+        );
+    }
 
     #[test]
     fn settings_stats_decodes_from_the_empty_payload_the_page_sends() {
@@ -352,30 +505,6 @@ mod tests {
         assert_eq!(
             entry.item.actions().primary,
             Some(Action::labeled("Run demo", Command::Demo))
-        );
-    }
-
-    #[test]
-    fn a_query_without_the_prefix_takes_no_part() {
-        assert!(
-            <TemplatePlugin as Search>::search("hello".into(), None)
-                .results
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn the_prefix_answers_the_echo_row() {
-        let response = <TemplatePlugin as Search>::search("hello".into(), Some("tpl:".into()));
-        assert_eq!(response.results.expect("rows").len(), 1);
-    }
-
-    #[test]
-    fn an_empty_query_takes_no_part() {
-        assert!(
-            <TemplatePlugin as Search>::search(String::new(), Some("tpl:".into()))
-                .results
-                .is_none()
         );
     }
 }
