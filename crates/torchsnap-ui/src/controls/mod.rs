@@ -30,7 +30,7 @@ pub mod tag;
 pub(crate) mod testing;
 
 pub use badge::{Badge, Tone};
-pub use button::{Button, ButtonSize, ButtonVariant};
+pub use button::{Button, ButtonVariant};
 pub use checkbox::Checkbox;
 pub use confirm_button::ConfirmButton;
 pub use copy_button::CopyButton;

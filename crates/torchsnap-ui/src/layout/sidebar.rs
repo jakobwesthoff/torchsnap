@@ -22,6 +22,7 @@ use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
 use crate::theme::{self, Palette};
+use crate::traits::Selectable;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
 /// The groups scroll when the parent is too short for them. Room for the
@@ -166,11 +167,6 @@ impl SidebarItem {
         self
     }
 
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
     /// Runs on a click, Enter or Space. The item does not select itself:
     /// the caller moves the selection.
     pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -184,8 +180,21 @@ fn list_accessible() -> Accessible {
     Accessible::new(Role::TabList)
 }
 
-fn item_accessible(label: &SharedString) -> Accessible {
-    Accessible::labelled(Role::Tab, label.clone())
+impl SidebarItem {
+    fn accessible(&self) -> Accessible {
+        Accessible::labelled(Role::Tab, self.label.clone()).selected(self.selected)
+    }
+}
+
+impl Selectable for SidebarItem {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
+    }
 }
 
 impl RenderOnce for Sidebar {
@@ -343,6 +352,7 @@ fn title_element(title: Text, palette: &Palette) -> AnyElement {
 impl RenderOnce for SidebarItem {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let accessible = self.accessible();
         let selector = format!("sidebar-item-{}", self.id);
         let label_selector = format!("sidebar-item-label-{}", self.id);
         // Without a handler the item still takes focus and shows the ring,
@@ -376,10 +386,9 @@ impl RenderOnce for SidebarItem {
             None => button,
         };
 
-        item_accessible(&self.label).apply(
+        accessible.apply(
             button
                 .debug_selector(move || selector)
-                .aria_selected(self.selected)
                 .flex()
                 .items_center()
                 .gap(px(8.))
@@ -585,9 +594,19 @@ mod tests {
     fn items_are_tabs_in_a_tab_list() {
         assert_eq!(list_accessible().role, Role::TabList);
         assert_eq!(
-            item_accessible(&"General".into()),
-            Accessible::labelled(Role::Tab, "General")
+            SidebarItem::new("general", "General").accessible(),
+            Accessible::labelled(Role::Tab, "General").selected(false)
         );
+    }
+
+    #[test]
+    fn the_selected_item_is_reported_selected() {
+        let item = SidebarItem::new("general", "General");
+        assert!(!item.is_selected());
+        assert_eq!(item.accessible().selected, Some(false));
+        let item = item.selected(true);
+        assert!(item.is_selected());
+        assert_eq!(item.accessible().selected, Some(true));
     }
 
     /// A sidebar of two items that records which one was activated.

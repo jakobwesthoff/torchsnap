@@ -10,6 +10,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px}
 use super::Story;
 use crate::controls::button::{Button, ButtonVariant};
 use crate::overlay::modal::Modal;
+use crate::prelude::*;
 use crate::theme;
 
 /// A stand-in for the window a modal covers: the modal fills its

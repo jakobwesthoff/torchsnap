@@ -10,7 +10,7 @@ use gpui::{AnyElement, App, IntoElement, Window};
 use super::Story;
 
 use crate::controls::badge::{Badge, Tone};
-use crate::controls::button::{Button, ButtonSize, ButtonVariant};
+use crate::controls::button::{Button, ButtonVariant};
 use crate::controls::checkbox::Checkbox;
 use crate::controls::confirm_button::ConfirmButton;
 use crate::controls::copy_button::CopyButton;
@@ -23,6 +23,7 @@ use crate::controls::shortcut_keys::ShortcutKeys;
 use crate::controls::switch::Switch;
 use crate::controls::tag::Tag;
 use crate::icon::Icon;
+use crate::prelude::*;
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-primary", "Install")
@@ -49,7 +50,7 @@ fn button_outline(_: &mut Window, _: &mut App) -> AnyElement {
 fn button_small(_: &mut Window, _: &mut App) -> AnyElement {
     Button::new("story-button-small", "Retry")
         .variant(ButtonVariant::Primary)
-        .size(ButtonSize::Small)
+        .small()
         .into_any_element()
 }
 

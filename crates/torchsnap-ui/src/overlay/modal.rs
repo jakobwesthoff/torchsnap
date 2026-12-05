@@ -267,6 +267,7 @@ mod tests {
     use super::*;
     use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
     use crate::controls::testing::{Count, click_selector, press};
+    use crate::traits::Disableable;
 
     /// A window root like the app's: Tab moves through the window, a
     /// button sits behind the modal, and the modal is its last child.

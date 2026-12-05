@@ -15,7 +15,8 @@ use gpui::{
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::{Button, ButtonSize, CopyButton};
+use torchsnap_ui::controls::{Button, CopyButton};
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::theme::{self, Palette};
 
@@ -478,7 +479,7 @@ fn record_row(
                         "Copied",
                     )
                     .icon()
-                    .size(ButtonSize::Small),
+                    .small(),
                 )
             }),
     );

@@ -13,6 +13,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Colors};
+use crate::traits::Disableable;
 
 use super::interaction::{Handler, interactive};
 
@@ -27,7 +28,6 @@ pub struct Checkbox {
     checked: bool,
     label: SharedString,
     accessible: Accessible,
-    disabled: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -45,15 +45,8 @@ impl Checkbox {
             checked,
             accessible: Accessible::labelled(Role::CheckBox, label.clone()),
             label,
-            disabled: false,
             on_change: None,
         }
-    }
-
-    /// A disabled checkbox takes no focus and reports no change.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 
     /// Receives the value the checkbox asks for, the opposite of the one
@@ -119,7 +112,15 @@ impl RenderOnce for Checkbox {
             .child(check_box)
             .child(self.label)
             .aria_toggled(Toggled::from(checked));
-        interactive(self.accessible.apply(row), self.disabled, handler, cx)
+        interactive(row, self.accessible, handler, cx)
+    }
+}
+
+/// A disabled checkbox takes no focus and reports no change.
+impl Disableable for Checkbox {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

@@ -23,6 +23,7 @@ use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use crate::app_state;

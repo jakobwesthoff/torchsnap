@@ -11,6 +11,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px}
 use super::Story;
 use crate::controls::{Button, ButtonVariant, Select, SelectOption};
 use crate::overlay::popover::Popover;
+use crate::prelude::*;
 use crate::theme;
 
 pub const STORIES: &[Story] = &[

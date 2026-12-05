@@ -15,6 +15,7 @@ use gpui::{
 use super::Handler;
 use crate::a11y::{Accessible, Role};
 use crate::theme;
+use crate::traits::Disableable;
 
 #[derive(IntoElement)]
 pub struct Row {
@@ -66,21 +67,28 @@ impl Row {
         self.on_label_click = Some(Rc::new(handler));
         self
     }
-
-    /// A disabled row ignores clicks on its label.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
 }
 
 /// The label and description are string children, which GPUI draws as
 /// text that assistive technology does not see. The group that holds them
 /// carries both as its name.
-fn text_accessible(label: &SharedString, description: Option<&SharedString>) -> Accessible {
+fn text_accessible(
+    label: &SharedString,
+    description: Option<&SharedString>,
+    disabled: bool,
+) -> Accessible {
     match description {
         Some(description) => Accessible::labelled(Role::Group, format!("{label}, {description}")),
         None => Accessible::labelled(Role::Group, label.clone()),
+    }
+    .disabled(disabled)
+}
+
+/// A disabled row ignores clicks on its label.
+impl Disableable for Row {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
     }
 }
 
@@ -96,7 +104,7 @@ impl RenderOnce for Row {
         // The label and description form one click target. The control
         // sits beside it, not inside, so a click on the control never
         // reaches the label's handler.
-        let text_name = text_accessible(&self.label, self.description.as_ref());
+        let text_name = text_accessible(&self.label, self.description.as_ref(), self.disabled);
         let mut text = text_name
             .apply(div().id((self.id.clone(), "label")))
             .flex()
@@ -156,16 +164,24 @@ mod tests {
         let label: SharedString = "Launch at login".into();
         let description: SharedString = "Starts Torchsnap with the Mac".into();
         assert_eq!(
-            text_accessible(&label, None),
+            text_accessible(&label, None, false),
             Accessible::labelled(Role::Group, "Launch at login")
         );
         assert_eq!(
-            text_accessible(&label, Some(&description)),
+            text_accessible(&label, Some(&description), false),
             Accessible::labelled(
                 Role::Group,
                 "Launch at login, Starts Torchsnap with the Mac"
             )
         );
+    }
+
+    #[test]
+    fn a_disabled_row_flags_its_label_group_disabled() {
+        let label: SharedString = "Launch at login".into();
+        assert!(!text_accessible(&label, None, false).disabled);
+        assert!(text_accessible(&label, None, true).disabled);
+        assert!(Row::new("row", "Launch at login").disabled(true).disabled);
     }
 
     fn control_stub() -> gpui::AnyElement {

@@ -14,6 +14,7 @@ use gpui::{
 use crate::a11y::{Accessible, Role};
 use crate::icon::Icon;
 use crate::theme;
+use crate::traits::{ControlSize, Disableable, Sizable};
 
 use super::interaction::{Handler, interactive};
 
@@ -31,13 +32,6 @@ pub enum ButtonVariant {
     Outline,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ButtonSize {
-    #[default]
-    Regular,
-    Small,
-}
-
 enum Content {
     Label(SharedString),
     Icon(Icon),
@@ -49,8 +43,7 @@ pub struct Button {
     content: Content,
     accessible: Accessible,
     variant: ButtonVariant,
-    size: ButtonSize,
-    disabled: bool,
+    size: ControlSize,
     focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
 }
@@ -62,10 +55,10 @@ impl Button {
     pub const SMALL_HEIGHT: f32 = 24.0;
 
     /// The height a button of `size` has.
-    pub fn height(size: ButtonSize) -> f32 {
+    pub fn height(size: ControlSize) -> f32 {
         match size {
-            ButtonSize::Regular => Self::HEIGHT,
-            ButtonSize::Small => Self::SMALL_HEIGHT,
+            ControlSize::Regular => Self::HEIGHT,
+            ControlSize::Small => Self::SMALL_HEIGHT,
         }
     }
 
@@ -114,8 +107,7 @@ impl Button {
             content,
             accessible,
             variant: ButtonVariant::default(),
-            size: ButtonSize::default(),
-            disabled: false,
+            size: ControlSize::default(),
             focus_handle: None,
             on_click: None,
         }
@@ -123,17 +115,6 @@ impl Button {
 
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
-        self
-    }
-
-    pub fn size(mut self, size: ButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A disabled button takes no focus and runs no handler.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -161,8 +142,8 @@ impl RenderOnce for Button {
         let palette = theme::palette(cx);
         let height = Button::height(self.size);
         let (text_size, line_height, padding) = match self.size {
-            ButtonSize::Regular => (14., 20., 12.),
-            ButtonSize::Small => (12., 16., 10.),
+            ControlSize::Regular => (14., 20., 12.),
+            ControlSize::Small => (12., 16., 10.),
         };
 
         // Colours at rest, hovered and pressed. An accent or error fill
@@ -217,18 +198,33 @@ impl RenderOnce for Button {
             Content::Label(label) => button = button.px(px(padding)).child(label),
             Content::Icon(icon) => button = button.w(px(height)).child(icon),
         }
-        if !self.disabled {
+        let disabled = self.accessible.disabled;
+        if !disabled {
             button = button
                 .hover(move |style| style.bg(hover))
                 .active(move |style| style.bg(pressed));
         }
-        let mut button = self.accessible.apply(button);
         // A disabled button takes no focus, so its handle stays unattached
         // and focusing it from code does nothing.
-        if let (Some(handle), false) = (&self.focus_handle, self.disabled) {
+        if let (Some(handle), false) = (&self.focus_handle, disabled) {
             button = button.track_focus(&handle.clone().tab_stop(true));
         }
-        interactive(button, self.disabled, self.on_click, cx)
+        interactive(button, self.accessible, self.on_click, cx)
+    }
+}
+
+/// A disabled button takes no focus and runs no handler.
+impl Disableable for Button {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
+    }
+}
+
+impl Sizable for Button {
+    fn with_size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
     }
 }
 
@@ -251,11 +247,7 @@ mod tests {
     #[gpui::test]
     fn each_size_takes_its_fixed_height(cx: &mut TestAppContext) {
         let regular = laid_out_height(cx, || Button::new("b", "Save").into_any_element());
-        let small = laid_out_height(cx, || {
-            Button::new("b", "Save")
-                .size(ButtonSize::Small)
-                .into_any_element()
-        });
+        let small = laid_out_height(cx, || Button::new("b", "Save").small().into_any_element());
         assert_eq!(regular, Button::HEIGHT);
         assert_eq!(small, Button::SMALL_HEIGHT);
     }

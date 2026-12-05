@@ -58,6 +58,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   titles, the hint line while a shortcut is recorded, the shortcut and
   launch at login error lines, the empty gadget list, the line beside
   the install file picker and the launcher's Escape key are read too.
+- Screen readers read a disabled control of the GPUI build as disabled:
+  button, switch, checkbox, filter pill, segmented control, select,
+  slider, drop zone, text field and the label of a settings row.
 - The GPUI developer console list is one tab stop with a keyboard
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and

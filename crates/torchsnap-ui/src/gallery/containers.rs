@@ -10,6 +10,7 @@ use super::{Story, sample_text};
 use crate::controls::disclosure::Disclosure;
 use crate::controls::drop_zone::DropZone;
 use crate::overlay::tooltip::Tooltip;
+use crate::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Disclosure", "closed", disclosure_closed).sized(360.0, 80.0),

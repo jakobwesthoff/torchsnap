@@ -18,6 +18,7 @@ use crate::shared::launcher_parts::mascot::MascotPlacement;
 use crate::shared::launcher_parts::{LauncherMascot, search_row};
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::list::{ListIcon, ListRow};
+use torchsnap_ui::prelude::*;
 
 /// The typed query, whose letters the results mark as matched.
 pub const QUERY: &str = "gho";

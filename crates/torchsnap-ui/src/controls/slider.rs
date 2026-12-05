@@ -19,6 +19,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme;
+use crate::traits::Disableable;
 
 use super::interaction::interactive;
 
@@ -117,7 +118,6 @@ pub struct Slider {
     step: f64,
     accessible: Accessible,
     format: Option<Formatter>,
-    disabled: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -140,7 +140,6 @@ impl Slider {
             step: 1.0,
             accessible: Accessible::labelled(Role::Slider, aria_label),
             format: None,
-            disabled: false,
             on_change: None,
         }
     }
@@ -152,11 +151,6 @@ impl Slider {
 
     pub fn format(mut self, format: impl Fn(f64) -> String + 'static) -> Self {
         self.format = Some(Rc::new(format));
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -241,9 +235,9 @@ impl RenderOnce for Slider {
             step,
             accessible,
             format,
-            disabled,
             on_change,
         } = self;
+        let disabled = accessible.disabled;
 
         // A value outside the range shows at the nearest end; one off the
         // grid shows where it is.
@@ -355,32 +349,31 @@ impl RenderOnce for Slider {
                     .child(thumb),
             );
 
-        let track =
-            interactive(accessible.apply(track), disabled, None, cx).when(!disabled, |track| {
-                let down_state = state.clone();
-                let key_on_change = on_change.clone();
-                track
-                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
-                        down_state.update(cx, |state, cx| {
-                            state.drag = Some(state.value_at(event.position.x, min, max, step));
-                            cx.notify();
-                        });
-                    })
-                    .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                        let modifiers = event.keystroke.modifiers;
-                        if modifiers.control || modifiers.alt || modifiers.platform {
-                            return;
-                        }
-                        let Some(target) = key_target(&event.keystroke.key, value, min, max, step)
-                        else {
-                            return;
-                        };
-                        cx.stop_propagation();
-                        if let (Some(on_change), true) = (&key_on_change, target != value) {
-                            on_change(&target, window, cx);
-                        }
-                    })
-            });
+        let track = interactive(track, accessible, None, cx).when(!disabled, |track| {
+            let down_state = state.clone();
+            let key_on_change = on_change.clone();
+            track
+                .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+                    down_state.update(cx, |state, cx| {
+                        state.drag = Some(state.value_at(event.position.x, min, max, step));
+                        cx.notify();
+                    });
+                })
+                .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if modifiers.control || modifiers.alt || modifiers.platform {
+                        return;
+                    }
+                    let Some(target) = key_target(&event.keystroke.key, value, min, max, step)
+                    else {
+                        return;
+                    };
+                    cx.stop_propagation();
+                    if let (Some(on_change), true) = (&key_on_change, target != value) {
+                        on_change(&target, window, cx);
+                    }
+                })
+        });
 
         div()
             .flex()
@@ -399,6 +392,14 @@ impl RenderOnce for Slider {
                     .whitespace_nowrap()
                     .child(text),
             )
+    }
+}
+
+/// A disabled slider takes no focus and reports no change.
+impl Disableable for Slider {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

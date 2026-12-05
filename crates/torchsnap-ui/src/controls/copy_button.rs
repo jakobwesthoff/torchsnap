@@ -16,11 +16,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Task, Window, div,
 };
 
-use super::button::{Button, ButtonSize, ButtonVariant};
+use super::button::{Button, ButtonVariant};
 use crate::assets::HeroIconAssets;
 use crate::icon::{Icon, IconTone};
 use crate::overlay::tooltip::Tooltip;
 use crate::scroll::child_id;
+use crate::traits::{ControlSize, Disableable, Sizable};
 
 /// How long "copied" shows.
 pub const COPIED_FOR: Duration = Duration::from_millis(1500);
@@ -38,7 +39,7 @@ pub struct CopyButton {
     text: SharedString,
     label: SharedString,
     copied_label: SharedString,
-    size: ButtonSize,
+    size: ControlSize,
     disabled: bool,
     icon: bool,
 }
@@ -60,7 +61,7 @@ impl CopyButton {
             text: text.into(),
             label: label.into(),
             copied_label: copied_label.into(),
-            size: ButtonSize::Small,
+            size: ControlSize::Small,
             disabled: false,
             icon: false,
         }
@@ -71,17 +72,6 @@ impl CopyButton {
     /// its tooltip.
     pub fn icon(mut self) -> Self {
         self.icon = true;
-        self
-    }
-
-    pub fn size(mut self, size: ButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A disabled button copies nothing.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 }
@@ -130,7 +120,7 @@ impl RenderOnce for CopyButton {
             Button::new(button_id, label.clone())
         }
         .variant(ButtonVariant::Quiet)
-        .size(self.size)
+        .with_size(self.size)
         .disabled(self.disabled)
         .on_click(on_click);
         let host = div().debug_selector(|| selector.into());
@@ -143,6 +133,21 @@ impl RenderOnce for CopyButton {
         } else {
             host.child(button).into_any_element()
         }
+    }
+}
+
+/// A disabled button copies nothing.
+impl Disableable for CopyButton {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl Sizable for CopyButton {
+    fn with_size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
     }
 }
 

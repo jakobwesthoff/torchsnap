@@ -30,6 +30,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, SearchRow};
 use torchsnap_ui::list::{ListIcon, ListRow};
 use torchsnap_ui::motion;
+use torchsnap_ui::prelude::*;
 
 use crate::app_state::AppState;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};

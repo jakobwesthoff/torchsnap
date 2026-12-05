@@ -13,9 +13,10 @@ use gpui::{
 };
 use torchsnap_core::gadget_install::InstallOrigin;
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
+use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use crate::models::install::InstallModel;
@@ -74,7 +75,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
             .child(
                 Button::new("install-pick", "Choose file...")
                     .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Small)
+                    .small()
                     .on_click(move |_, cx| pick_files(&installs, cx)),
             )
     };

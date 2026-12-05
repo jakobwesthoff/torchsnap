@@ -36,6 +36,7 @@ pub mod markdown;
 pub mod modal;
 pub mod scroll;
 pub mod select;
+pub mod shared_states;
 pub mod shortcut_recorder;
 pub mod slider;
 pub mod text_field;
@@ -109,6 +110,7 @@ pub const SOURCES: &[&[Story]] = &[
     list::STORIES,
     select::STORIES,
     text_field::STORIES,
+    shared_states::STORIES,
 ];
 
 /// Every registered story.
@@ -251,6 +253,7 @@ mod tests {
             "Select",
             "Popover",
             "Text field",
+            "Shared states",
         ] {
             assert!(groups.contains(&expected), "no story for {expected}");
         }

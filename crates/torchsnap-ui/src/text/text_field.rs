@@ -34,6 +34,7 @@ use crate::a11y::{Accessible, Role};
 use crate::actions::focus_ring;
 use crate::text::editor_state::EditorState;
 use crate::theme;
+use crate::traits::Disableable;
 
 // =========================================================
 // Actions and key bindings
@@ -328,10 +329,12 @@ impl TextField {
     /// the secret out.
     pub fn accessible(&self) -> Accessible {
         if self.masked {
-            return Accessible::labelled(Role::PasswordInput, self.aria_label.clone());
+            return Accessible::labelled(Role::PasswordInput, self.aria_label.clone())
+                .disabled(self.disabled);
         }
         let accessible = Accessible::labelled(Role::TextInput, self.aria_label.clone())
-            .valued(self.text().to_owned());
+            .valued(self.text().to_owned())
+            .disabled(self.disabled);
         if self.placeholder.is_empty() {
             accessible
         } else {
@@ -1771,6 +1774,17 @@ mod tests {
                 Some("Type to search")
             );
         });
+    }
+
+    #[gpui::test]
+    fn a_disabled_field_is_exposed_as_disabled(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        field.read_with(cx, |field, _| assert!(!field.accessible().disabled));
+        field.update(cx, |field, cx| field.set_disabled(true, cx));
+        field.read_with(cx, |field, _| assert!(field.accessible().disabled));
+        let (_, secret, cx) = masked(cx);
+        secret.update(cx, |field, cx| field.set_disabled(true, cx));
+        secret.read_with(cx, |field, _| assert!(field.accessible().disabled));
     }
 
     #[gpui::test]

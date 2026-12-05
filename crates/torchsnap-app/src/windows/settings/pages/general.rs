@@ -32,11 +32,12 @@ use torchsnap_core::settings::keys::{
 };
 use torchsnap_platform::{MainThreadPlatform, Opener, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonSize};
+use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use crate::app_state::{self, AppState};
@@ -367,7 +368,7 @@ impl Render for General {
             .child(selectable(
                 "general-show-welcome",
                 Button::new("general-show-welcome-button", "Show Welcome")
-                    .size(ButtonSize::Small)
+                    .small()
                     .on_click({
                         let host = host.clone();
                         move |_, cx| host.show_welcome(cx)
@@ -376,7 +377,7 @@ impl Render for General {
             .child(selectable(
                 "general-check-updates",
                 Button::new("general-check-updates-button", "Check for Updates")
-                    .size(ButtonSize::Small)
+                    .small()
                     .on_click(move |_, cx| host.check_for_updates(cx)),
             ));
         let updates = Section::new("general-updates")

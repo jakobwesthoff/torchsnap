@@ -14,6 +14,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Palette};
+use crate::traits::Disableable;
 
 use super::interaction::{Handler, interactive};
 
@@ -26,7 +27,6 @@ pub struct FilterPill {
     active: bool,
     count: Option<usize>,
     accessible: Accessible,
-    disabled: bool,
     tint: Option<Hsla>,
     on_change: Option<ChangeHandler>,
 }
@@ -92,7 +92,6 @@ impl FilterPill {
             label,
             active,
             count: None,
-            disabled: false,
             tint: None,
             on_change: None,
         }
@@ -110,11 +109,6 @@ impl FilterPill {
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
         self.accessible = self.accessible.valued(count.to_string());
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -180,7 +174,15 @@ impl RenderOnce for FilterPill {
         if let Some(count) = self.count {
             pill = pill.child(div().opacity(0.7).child(count.to_string()));
         }
-        interactive(self.accessible.apply(pill), self.disabled, handler, cx)
+        interactive(pill, self.accessible, handler, cx)
+    }
+}
+
+/// A disabled pill takes no focus and reports no change.
+impl Disableable for FilterPill {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

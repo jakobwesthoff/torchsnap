@@ -14,6 +14,7 @@ use gpui::{
 use crate::a11y::{Accessible, Role};
 use crate::roving::{self, Arrows};
 use crate::theme;
+use crate::traits::Disableable;
 
 use super::interaction::{Handler, interactive};
 
@@ -41,7 +42,6 @@ pub struct SegmentedControl {
     options: Vec<SegmentOption>,
     selected: SharedString,
     accessible: Accessible,
-    disabled: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -64,15 +64,8 @@ impl SegmentedControl {
             options,
             selected: selected.into(),
             accessible: Accessible::labelled(Role::RadioGroup, aria_label),
-            disabled: false,
             on_change: None,
         }
-    }
-
-    /// A disabled control takes no focus and reports no change.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 
     /// Receives the value of a segment the person chose. Choosing the
@@ -104,9 +97,9 @@ impl RenderOnce for SegmentedControl {
             options,
             selected,
             accessible,
-            disabled,
             on_change,
         } = self;
+        let disabled = accessible.disabled;
 
         // The group is one tab stop, on the shown segment (the first one
         // if none is shown). The arrow keys move focus to a neighbour and
@@ -148,9 +141,8 @@ impl RenderOnce for SegmentedControl {
                     .line_height(px(16.))
                     .whitespace_nowrap()
                     .aria_selected(is_selected);
-                let segment = segment_accessible(&option.label)
-                    .apply(segment)
-                    .child(option.label);
+                let segment_accessible = segment_accessible(&option.label).disabled(disabled);
+                let segment = segment.child(option.label);
                 let segment = if is_selected {
                     segment
                         .bg(palette.surface)
@@ -163,11 +155,11 @@ impl RenderOnce for SegmentedControl {
                         .hover(move |style| style.text_color(hover))
                 };
                 if disabled {
-                    return interactive(segment, true, None, cx);
+                    return interactive(segment, segment_accessible, None, cx);
                 }
                 let segment = segment.track_focus(&handles[index].clone().tab_stop(index == shown));
                 let keys = (handles.clone(), values.clone(), on_change.clone());
-                interactive(segment, false, handler, cx).on_key_down(
+                interactive(segment, segment_accessible, handler, cx).on_key_down(
                     move |event: &KeyDownEvent, window, cx| {
                         let (handles, values, on_change) = &keys;
                         let Some(next) = roving::target(
@@ -200,6 +192,14 @@ impl RenderOnce for SegmentedControl {
             .bg(palette.surface_active)
             .children(segments);
         accessible.apply(track)
+    }
+}
+
+/// A disabled control takes no focus and reports no change.
+impl Disableable for SegmentedControl {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

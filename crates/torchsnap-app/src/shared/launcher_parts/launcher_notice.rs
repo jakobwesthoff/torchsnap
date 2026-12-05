@@ -11,7 +11,8 @@ use std::rc::Rc;
 use gpui::{App, SharedString, Window, div, prelude::*, px, svg};
 
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::{Button, ButtonSize};
+use torchsnap_ui::controls::Button;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -49,11 +50,11 @@ impl LauncherNotice {
 impl RenderOnce for LauncherNotice {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let mut open = Button::new("gadget-notice-open", "Gadget settings").size(ButtonSize::Small);
+        let mut open = Button::new("gadget-notice-open", "Gadget settings").small();
         if let Some(handler) = self.on_open {
             open = open.on_click(move |window, cx| handler(window, cx));
         }
-        let mut dismiss = Button::new("gadget-notice-dismiss", "Dismiss").size(ButtonSize::Small);
+        let mut dismiss = Button::new("gadget-notice-dismiss", "Dismiss").small();
         if let Some(handler) = self.on_dismiss {
             dismiss = dismiss.on_click(move |window, cx| handler(window, cx));
         }

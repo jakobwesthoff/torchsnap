@@ -26,13 +26,14 @@ use serde_json::{Value, json};
 use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
-    Button, ButtonSize, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select,
-    SelectOption, Slider, Switch,
+    Button, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption,
+    Slider, Switch,
 };
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::stat_row::StatRow;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Theme};
 
@@ -847,7 +848,7 @@ impl PageView {
                     let open = self.open_link.clone();
                     let button = Button::new(self.element_id(pos, "link"), link.label.clone())
                         .variant(ButtonVariant::Quiet)
-                        .size(ButtonSize::Small)
+                        .small()
                         .on_click(move |_, cx| open(&url, cx));
                     note = note.child(selected_as(
                         format!("note-link-{}-{}", pos.0, pos.1),
@@ -929,7 +930,7 @@ impl PageView {
             if refresh {
                 let button = Button::new(self.element_id(pos, "refresh"), "Refresh")
                     .variant(ButtonVariant::Outline)
-                    .size(ButtonSize::Small)
+                    .small()
                     .disabled(block.loading || !enabled)
                     .on_click(move |_, cx| {
                         torchsnap_ui::released::ignore_released(
@@ -985,7 +986,7 @@ impl PageView {
             // The question the item asks is the label of the button that
             // confirms, since the control has no line of text of its own.
             Some(question) => ConfirmButton::new(id, caption, question.to_owned(), "Cancel")
-                .size(ButtonSize::Small)
+                .small()
                 .disabled(off)
                 .on_confirm(run)
                 .into_any_element(),
@@ -994,7 +995,7 @@ impl PageView {
                     ActionStyle::Normal => ButtonVariant::Outline,
                     ActionStyle::Destructive => ButtonVariant::Destructive,
                 })
-                .size(ButtonSize::Small)
+                .small()
                 .disabled(off)
                 .on_click(run)
                 .into_any_element(),

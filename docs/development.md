@@ -378,13 +378,23 @@ does today.
 
 - GPUI reports an element to the screen reader only when it has an id and
   a role. `Accessible` (`crates/torchsnap-ui/src/a11y.rs`) carries the
-  role, a label, a value, a description, a position in a set, the modal
-  and hidden flags and a placeholder, and `apply` sets them on an element.
+  role, a label, a value, a description, a position in a set, the modal,
+  hidden and disabled flags, the selected state and a placeholder, and
+  `apply` sets them on an element.
   `Accessible::new(role)` is for a control that a visible text names.
   `Accessible::labelled(role, label)` is for one that has no such text,
   and a control that repeats on a page, such as Undo or Uninstall, takes
   `Button::aria_label` with the thing it acts on. `Button::icon` requires
   the label.
+- The states that several controls share have one spelling, a trait of
+  `torchsnap_ui::prelude` that a caller imports with
+  `use torchsnap_ui::prelude::*;`: `Disableable::disabled`,
+  `Selectable::selected` and `Sizable::small` (`ControlSize`). A control
+  has no inherent method of that name. A control that holds an
+  `Accessible` keeps its disabled state in it, and `interactive`
+  (`controls/interaction.rs`) reads it from there to drop focus and
+  handlers and to flag the node disabled. `Icon::size` takes a pixel side
+  and is not part of `Sizable`.
 - A string child is drawn as text that the screen reader does not see.
   `a11y_text` (`crates/torchsnap-ui/src/a11y_text.rs`) makes a text node
   with an id (`text`), a heading with its level (`heading`,

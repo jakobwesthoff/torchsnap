@@ -25,8 +25,9 @@ use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
+use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
 use torchsnap_ui::keys::Combo;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::columns::widest;
 use torchsnap_ui::scroll::{
     ColumnHeader, ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent,
@@ -614,7 +615,7 @@ impl Render for ConsoleWindow {
             let this = this.clone();
             Button::new("console-copy-all", copy_label)
                 .variant(ButtonVariant::Quiet)
-                .size(ButtonSize::Small)
+                .small()
                 .on_click(move |_, cx| {
                     torchsnap_ui::released::ignore_released(
                         this.update(cx, |this, cx| this.copy_all(cx)),
@@ -625,7 +626,7 @@ impl Render for ConsoleWindow {
             let this = this.clone();
             Button::new("console-clear", "Clear")
                 .variant(ButtonVariant::Quiet)
-                .size(ButtonSize::Small)
+                .small()
                 .on_click(move |_, cx| {
                     torchsnap_ui::released::ignore_released(
                         this.update(cx, |this, cx| this.clear(cx)),
@@ -649,7 +650,7 @@ impl Render for ConsoleWindow {
             let model = model.clone();
             Button::new("console-operation", format!("operation #{op}  \u{d7}"))
                 .variant(ButtonVariant::Outline)
-                .size(ButtonSize::Small)
+                .small()
                 .on_click(move |_, cx| {
                     model.update(cx, |model, cx| model.set_operation(None, cx));
                 })
@@ -712,7 +713,7 @@ impl Render for ConsoleWindow {
                     Button::new("console-new-rows", format!("{} new", grouped(self.pending)))
                         .aria_label(new_rows_label(self.pending))
                         .variant(ButtonVariant::Primary)
-                        .size(ButtonSize::Small)
+                        .small()
                         .on_click(move |_, cx| {
                             list.update(cx, |list, cx| list.jump_to_tail(cx));
                         }),

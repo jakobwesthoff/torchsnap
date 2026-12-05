@@ -15,6 +15,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Palette};
+use crate::traits::Disableable;
 
 /// Receives the dropped paths in the order Finder lists them.
 type DropHandler = Rc<dyn Fn(&[PathBuf], &mut Window, &mut App)>;
@@ -53,12 +54,6 @@ impl DropZone {
         self.on_drop = Some(Rc::new(handler));
         self
     }
-
-    /// A disabled zone neither highlights nor takes drops.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
 }
 
 impl ParentElement for DropZone {
@@ -74,12 +69,17 @@ fn highlighted(mut style: StyleRefinement, palette: &Palette) -> StyleRefinement
     style
 }
 
+/// The zone is a group named by its label.
+fn zone_accessible(label: SharedString, disabled: bool) -> Accessible {
+    Accessible::labelled(Role::Group, label).disabled(disabled)
+}
+
 impl RenderOnce for DropZone {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let disabled = self.disabled;
 
-        let zone = Accessible::labelled(Role::Group, self.label)
+        let zone = zone_accessible(self.label, disabled)
             .apply(div().id(self.id))
             .flex()
             .flex_col()
@@ -105,6 +105,14 @@ impl RenderOnce for DropZone {
             }),
             None => zone,
         }
+    }
+}
+
+/// A disabled zone neither highlights nor takes drops.
+impl Disableable for DropZone {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
     }
 }
 
@@ -153,6 +161,16 @@ mod tests {
                 .child(div().h(px(40.)))
                 .into_any_element()
         }
+    }
+
+    #[test]
+    fn a_disabled_zone_is_a_group_that_is_disabled() {
+        let label: SharedString = "Install a gadget".into();
+        let open = zone_accessible(label.clone(), false);
+        assert_eq!(open.role, Role::Group);
+        assert!(!open.disabled);
+        assert!(zone_accessible(label, true).disabled);
+        assert!(DropZone::new("zone", "Install").disabled(true).disabled);
     }
 
     #[gpui::test]

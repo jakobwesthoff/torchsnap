@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use gpui::{App, Div, InteractiveElement, Stateful, StatefulInteractiveElement, Styled, Window};
 
+use crate::a11y::Accessible;
 use crate::actions::focus_ring;
 
 /// The callback of a control that reports an activation without a value.
@@ -19,16 +20,18 @@ pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 /// How much of a disabled control shows (`opacity-40` of the web build).
 pub(crate) const DISABLED_OPACITY: f32 = 0.4;
 
-/// Makes `element` a tab stop that runs `on_activate` on a click, Enter
-/// or Space. A disabled element is neither focusable nor clickable, so no
-/// handler can fire.
+/// Describes `element` to assistive technology as `accessible` and makes
+/// it a tab stop that runs `on_activate` on a click, Enter or Space. A
+/// disabled element (`accessible.disabled`) is neither focusable nor
+/// clickable, so no handler can fire.
 pub(crate) fn interactive(
     element: Stateful<Div>,
-    disabled: bool,
+    accessible: Accessible,
     on_activate: Option<Handler>,
     cx: &App,
 ) -> Stateful<Div> {
-    if disabled {
+    let element = accessible.apply(element);
+    if accessible.disabled {
         return element.opacity(DISABLED_OPACITY).cursor_not_allowed();
     }
     let element = element
@@ -39,5 +42,99 @@ pub(crate) fn interactive(
     match on_activate {
         Some(handler) => element.on_click(move |_, window, cx| handler(window, cx)),
         None => element,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        Button, Checkbox, FilterPill, SegmentOption, SegmentedControl, Select, Slider, Switch,
+    };
+    use crate::a11y::Accessible;
+    use crate::traits::Disableable;
+
+    /// The `Accessible` of each control that holds one, before and after
+    /// `disabled(true)`. `interactive` and the controls' own render paths
+    /// read the state from there.
+    fn states() -> Vec<(&'static str, Accessible, Accessible)> {
+        let options = || vec![SegmentOption::new("tree", "Tree")];
+        vec![
+            (
+                "button",
+                Button::new("b", "Save").accessible().clone(),
+                Button::new("b", "Save").disabled(true).accessible().clone(),
+            ),
+            (
+                "checkbox",
+                Checkbox::new("c", false, "Warnings").accessible().clone(),
+                Checkbox::new("c", false, "Warnings")
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+            (
+                "filter pill",
+                FilterPill::new("p", "Errors", false).accessible().clone(),
+                FilterPill::new("p", "Errors", false)
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+            (
+                "segmented control",
+                SegmentedControl::new("s", "View", options(), "tree")
+                    .accessible()
+                    .clone(),
+                SegmentedControl::new("s", "View", options(), "tree")
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+            (
+                "select",
+                Select::new("l", "Level", Vec::new(), None)
+                    .accessible()
+                    .clone(),
+                Select::new("l", "Level", Vec::new(), None)
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+            (
+                "slider",
+                Slider::new("v", 1.0, 0.0, 2.0, "Volume")
+                    .accessible()
+                    .clone(),
+                Slider::new("v", 1.0, 0.0, 2.0, "Volume")
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+            (
+                "switch",
+                Switch::new("w", false, "Enabled").accessible().clone(),
+                Switch::new("w", false, "Enabled")
+                    .disabled(true)
+                    .accessible()
+                    .clone(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_control_with_an_accessible_keeps_its_disabled_state_in_it() {
+        for (name, enabled, disabled) in states() {
+            assert!(!enabled.disabled, "{name} starts enabled");
+            assert!(disabled.disabled, "{name} is disabled after disabled(true)");
+            assert!(disabled.writes_node_flags(), "{name} writes its node flag");
+            assert_eq!(
+                Accessible {
+                    disabled: false,
+                    ..disabled
+                },
+                enabled,
+                "{name} changes nothing else"
+            );
+        }
     }
 }

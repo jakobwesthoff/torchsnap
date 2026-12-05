@@ -14,6 +14,7 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Theme};
+use crate::traits::Disableable;
 
 use super::interaction::{Handler, interactive};
 
@@ -84,7 +85,6 @@ pub struct Switch {
     id: ElementId,
     checked: bool,
     accessible: Accessible,
-    disabled: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -109,15 +109,8 @@ impl Switch {
             id: id.into(),
             checked,
             accessible: Accessible::labelled(Role::Switch, aria_label),
-            disabled: false,
             on_change: None,
         }
-    }
-
-    /// A disabled switch takes no focus and reports no change.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 
     /// Receives the value the switch asks for, the opposite of the one
@@ -180,7 +173,15 @@ impl RenderOnce for Switch {
             })
             .child(thumb)
             .aria_toggled(Toggled::from(checked));
-        interactive(self.accessible.apply(track), self.disabled, handler, cx)
+        interactive(track, self.accessible, handler, cx)
+    }
+}
+
+/// A disabled switch takes no focus and reports no change.
+impl Disableable for Switch {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

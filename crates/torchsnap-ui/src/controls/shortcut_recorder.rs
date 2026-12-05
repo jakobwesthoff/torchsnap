@@ -56,12 +56,13 @@ use gpui::{
 };
 
 use super::shortcut_combo::{Effect, HintKind, Input, Recorder};
-use super::{Button, ButtonSize, ShortcutKeys};
+use super::{Button, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
 use crate::keys::{Modifiers, caps_of_accelerator, spoken_combo};
 use crate::theme;
+use crate::traits::{Disableable, Sizable};
 
 /// What a recorder reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -352,7 +353,7 @@ impl Render for ShortcutRecorder {
                 Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
                 self.text.cancel.clone(),
             )
-            .size(ButtonSize::Small)
+            .small()
             .on_click(move |_, cx| {
                 crate::released::ignore_released(this.update(cx, |this, cx| this.cancel(cx)));
             });
@@ -368,7 +369,7 @@ impl Render for ShortcutRecorder {
                 self.text.change_button.clone(),
             )
             .aria_label(self.change_button_name())
-            .size(ButtonSize::Small)
+            .small()
             .disabled(self.disabled)
             .on_click(move |window, cx| {
                 crate::released::ignore_released(

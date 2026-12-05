@@ -15,6 +15,7 @@ use super::list_icon::ListIcon;
 use crate::a11y::{Accessible, Role};
 use crate::text::highlight::highlight_ranges;
 use crate::theme;
+use crate::traits::Selectable;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 type MouseMoveHandler = Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App)>;
@@ -74,11 +75,6 @@ impl ListRow {
         self
     }
 
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
     pub fn on_click(
         mut self,
         handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
@@ -105,7 +101,18 @@ impl ListRow {
             Some(subtitle) => format!("{}, {subtitle}", self.title),
             None => self.title.to_string(),
         };
-        Accessible::labelled(Role::ListBoxOption, label)
+        Accessible::labelled(Role::ListBoxOption, label).selected(self.selected)
+    }
+}
+
+impl Selectable for ListRow {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected
     }
 }
 
@@ -134,11 +141,9 @@ impl RenderOnce for ListRow {
                 .child(StyledText::new(subtitle).with_highlights(ranges))
         });
 
-        let selected = self.selected;
         let row = div().id(self.id.clone());
         accessible
             .apply(row)
-            .aria_selected(selected)
             .flex()
             .items_center()
             .gap(px(12.))
@@ -193,12 +198,22 @@ mod tests {
         assert_eq!(
             row.accessible(),
             Accessible::labelled(Role::ListBoxOption, "Safari, /Applications/Safari.app")
+                .selected(false)
         );
         let plain = ListRow::new("row", "Safari");
         assert_eq!(
             plain.accessible(),
-            Accessible::labelled(Role::ListBoxOption, "Safari")
+            Accessible::labelled(Role::ListBoxOption, "Safari").selected(false)
         );
+    }
+
+    #[test]
+    fn the_selected_row_is_reported_selected() {
+        let row = ListRow::new("row", "Safari");
+        assert!(!row.is_selected());
+        let row = row.selected(true);
+        assert!(row.is_selected());
+        assert_eq!(row.accessible().selected, Some(true));
     }
 
     #[gpui::test]

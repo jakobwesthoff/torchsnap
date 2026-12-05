@@ -27,6 +27,7 @@ use crate::actions::focus_ring;
 use crate::overlay::popover::Popover;
 use crate::scroll::{ScrollView, child_id};
 use crate::theme;
+use crate::traits::Disableable;
 
 use super::checkbox::check_box;
 use super::interaction::DISABLED_OPACITY;
@@ -184,7 +185,6 @@ pub struct Select {
     summary: Option<SharedString>,
     accessible: Accessible,
     width: f32,
-    disabled: bool,
     default_open: bool,
     on_change: Option<ChangeHandler>,
 }
@@ -250,7 +250,6 @@ impl Select {
             summary: None,
             accessible: Accessible::labelled(Role::ComboBox, aria_label),
             width: Self::DEFAULT_WIDTH,
-            disabled: false,
             default_open: false,
             on_change: None,
         }
@@ -273,12 +272,6 @@ impl Select {
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
-        self
-    }
-
-    /// A disabled select takes no focus and never opens.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
         self
     }
 
@@ -457,10 +450,10 @@ impl RenderOnce for Select {
             summary,
             accessible,
             width,
-            disabled,
             default_open,
             on_change,
         } = self;
+        let disabled = accessible.disabled;
 
         let state = window.use_keyed_state(child_id(&id, "state"), cx, {
             let initial = initial_highlight(&options, &selected);
@@ -774,6 +767,14 @@ mod logic_tests {
     fn the_list_opens_on_the_first_row_without_a_selection() {
         assert_eq!(initial_highlight(&options(), &[]), 0);
         assert_eq!(initial_highlight(&options(), &values(&["gone"])), 0);
+    }
+}
+
+/// A disabled select takes no focus and never opens.
+impl Disableable for Select {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.accessible.disabled = disabled;
+        self
     }
 }
 

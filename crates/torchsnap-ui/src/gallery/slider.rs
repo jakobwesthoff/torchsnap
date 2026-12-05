@@ -9,6 +9,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px}
 
 use super::Story;
 use crate::controls::slider::Slider;
+use crate::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Slider", "default", default),

@@ -18,6 +18,7 @@ use crate::layout::section::Section;
 use crate::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use crate::layout::stat_row::StatRow;
 use crate::layout::window_chrome::WindowChrome;
+use crate::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Banner", "error", banner_error).sized(480.0, 96.0),

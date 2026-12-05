@@ -30,12 +30,13 @@ use torchsnap_core::wasm::source::GadgetSourceKind;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::badge::{Badge, Tone};
-use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
+use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::overlay::tooltip::{Tooltip, TooltipButton};
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use crate::app_state;
@@ -521,7 +522,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                     Button::new(SharedString::from(format!("undo-{id}")), "Undo")
                         .aria_label(format!("Undo the change to {name}"))
                         .variant(ButtonVariant::Outline)
-                        .size(ButtonSize::Small)
+                        .small()
                         .on_click(move |_, cx| {
                             if let Some(installs) = &installs {
                                 installs.update(cx, |model, cx| model.undo(&id, cx));
@@ -543,7 +544,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                     Button::new(SharedString::from(format!("uninstall-{id}")), "Uninstall")
                         .aria_label(format!("Uninstall {name}"))
                         .variant(ButtonVariant::Quiet)
-                        .size(ButtonSize::Small)
+                        .small()
                         .on_click(move |_, cx| {
                             if let Some(installs) = &installs {
                                 installs.update(cx, |model, cx| model.uninstall(&id, cx));

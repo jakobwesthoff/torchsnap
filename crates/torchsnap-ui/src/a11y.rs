@@ -8,6 +8,8 @@
 
 use gpui::{SharedString, StatefulInteractiveElement};
 
+use crate::traits::{Disableable, Selectable};
+
 pub use gpui::Role;
 
 /// What a control tells assistive technology.
@@ -32,6 +34,11 @@ pub struct Accessible {
     pub hidden: bool,
     /// The hint a text input shows while it is empty.
     pub placeholder: Option<SharedString>,
+    /// The control takes no input. Set through [`Disableable`].
+    pub disabled: bool,
+    /// Whether the item is the current choice of its list, `None` for an
+    /// item that is not part of a choice. Set through [`Selectable`].
+    pub selected: Option<bool>,
 }
 
 impl Accessible {
@@ -46,6 +53,8 @@ impl Accessible {
             modal: false,
             hidden: false,
             placeholder: None,
+            disabled: false,
+            selected: None,
         }
     }
 
@@ -60,6 +69,8 @@ impl Accessible {
             modal: false,
             hidden: false,
             placeholder: None,
+            disabled: false,
+            selected: None,
         }
     }
 
@@ -96,6 +107,11 @@ impl Accessible {
         self
     }
 
+    /// Whether the element's node needs the flags GPUI has no setter for.
+    pub(crate) fn writes_node_flags(&self) -> bool {
+        self.modal || self.hidden || self.disabled
+    }
+
     /// Writes the flags GPUI has no setter for onto the element's node.
     fn write_node(&self, node: &mut gpui::accesskit::Node) {
         if self.modal {
@@ -103,6 +119,9 @@ impl Accessible {
         }
         if self.hidden {
             node.set_hidden();
+        }
+        if self.disabled {
+            node.set_disabled();
         }
     }
 
@@ -116,7 +135,7 @@ impl Accessible {
     /// placeholder are there on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
         let element = self.apply_properties(element);
-        if !(self.modal || self.hidden) {
+        if !self.writes_node_flags() {
             return element;
         }
         let flags = self.clone();
@@ -160,10 +179,32 @@ impl Accessible {
                 .aria_size_of_set(size),
             None => element,
         };
+        let element = match self.selected {
+            Some(selected) => element.aria_selected(selected),
+            None => element,
+        };
         match &self.placeholder {
             Some(placeholder) => element.aria_placeholder(placeholder.clone()),
             None => element,
         }
+    }
+}
+
+impl Disableable for Accessible {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl Selectable for Accessible {
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = Some(selected);
+        self
+    }
+
+    fn is_selected(&self) -> bool {
+        self.selected == Some(true)
     }
 }
 
@@ -173,6 +214,7 @@ mod tests {
 
     use super::*;
     use crate::test_support::laid_out_height;
+    use crate::traits::{Disableable, Selectable};
 
     #[test]
     fn a_labelled_control_carries_its_label() {
@@ -221,6 +263,50 @@ mod tests {
         let mut node = Node::new(Role::Group);
         Accessible::new(Role::Group).hidden().write_node(&mut node);
         assert!(node.is_hidden() && !node.is_modal());
+    }
+
+    #[test]
+    fn the_disabled_flag_is_written_onto_the_node() {
+        use gpui::accesskit::Node;
+        let mut node = Node::new(Role::Button);
+        Accessible::labelled(Role::Button, "Save").write_node(&mut node);
+        assert!(!node.is_disabled());
+        Accessible::labelled(Role::Button, "Save")
+            .disabled(true)
+            .write_node(&mut node);
+        assert!(node.is_disabled());
+    }
+
+    #[test]
+    fn a_flag_that_is_set_and_cleared_writes_nothing() {
+        let description = Accessible::new(Role::Button).disabled(true).disabled(false);
+        assert!(!description.writes_node_flags());
+        assert_eq!(description, Accessible::new(Role::Button));
+    }
+
+    #[test]
+    fn a_node_is_written_for_modal_hidden_or_disabled_only() {
+        assert!(!Accessible::new(Role::Group).writes_node_flags());
+        assert!(Accessible::new(Role::Dialog).modal().writes_node_flags());
+        assert!(Accessible::new(Role::Group).hidden().writes_node_flags());
+        assert!(
+            Accessible::new(Role::Button)
+                .disabled(true)
+                .writes_node_flags()
+        );
+    }
+
+    #[test]
+    fn a_selected_description_keeps_unset_apart_from_not_selected() {
+        let unset = Accessible::new(Role::Tab);
+        assert_eq!(unset.selected, None);
+        assert!(!unset.is_selected());
+        let chosen = Accessible::new(Role::Tab).selected(true);
+        assert_eq!(chosen.selected, Some(true));
+        assert!(chosen.is_selected());
+        let other = Accessible::new(Role::Tab).selected(false);
+        assert_eq!(other.selected, Some(false));
+        assert!(!other.is_selected());
     }
 
     #[test]

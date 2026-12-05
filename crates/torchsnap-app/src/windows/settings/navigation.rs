@@ -9,6 +9,7 @@ use gpui::{Context, Entity, Window};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
+use torchsnap_ui::prelude::*;
 
 use super::{Destination, Settings};
 use crate::models::gadgets::GadgetsModel;

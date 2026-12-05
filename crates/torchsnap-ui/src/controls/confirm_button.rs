@@ -12,9 +12,10 @@ use gpui::{
     RenderOnce, SharedString, Styled, Window, div, px,
 };
 
-use super::button::{Button, ButtonSize, ButtonVariant};
+use super::button::{Button, ButtonVariant};
 use super::interaction::Handler;
 use crate::a11y::{Accessible, Role};
+use crate::traits::{ControlSize, Disableable, Sizable};
 
 /// Which button of the other step takes focus when it appears.
 #[derive(Clone, Copy)]
@@ -41,7 +42,7 @@ pub struct ConfirmButton {
     label: SharedString,
     confirm_label: SharedString,
     cancel_label: SharedString,
-    size: ButtonSize,
+    size: ControlSize,
     disabled: bool,
     on_confirm: Option<Handler>,
 }
@@ -61,21 +62,10 @@ impl ConfirmButton {
             label: label.into(),
             confirm_label: confirm_label.into(),
             cancel_label: cancel_label.into(),
-            size: ButtonSize::default(),
+            size: ControlSize::default(),
             disabled: false,
             on_confirm: None,
         }
-    }
-
-    pub fn size(mut self, size: ButtonSize) -> Self {
-        self.size = size;
-        self
-    }
-
-    /// A disabled button cannot be armed and cannot confirm.
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 
     /// Runs when the person confirms, never on the first press.
@@ -133,7 +123,7 @@ impl RenderOnce for ConfirmButton {
         if !armed {
             let arm = Button::new((self.id.clone(), "arm"), self.label)
                 .variant(ButtonVariant::Outline)
-                .size(self.size)
+                .with_size(self.size)
                 .disabled(self.disabled)
                 .track_focus(&arm_handle)
                 .on_click(move |_, cx| set_armed(true, cx));
@@ -146,7 +136,7 @@ impl RenderOnce for ConfirmButton {
         let question = self.confirm_label.clone();
         let confirm = Button::new((self.id.clone(), "confirm"), self.confirm_label)
             .variant(ButtonVariant::Destructive)
-            .size(self.size)
+            .with_size(self.size)
             .disabled(self.disabled)
             .track_focus(&confirm_handle)
             .on_click({
@@ -160,7 +150,7 @@ impl RenderOnce for ConfirmButton {
             });
         let cancel = Button::new((self.id.clone(), "cancel"), self.cancel_label)
             .variant(ButtonVariant::Quiet)
-            .size(self.size)
+            .with_size(self.size)
             .on_click({
                 let set_armed = set_armed.clone();
                 move |_, cx| set_armed(false, cx)
@@ -185,6 +175,21 @@ impl RenderOnce for ConfirmButton {
                     .child(div().debug_selector(|| "confirm-no".into()).child(cancel)),
             )
             .into_any_element()
+    }
+}
+
+/// A disabled button cannot be armed and cannot confirm.
+impl Disableable for ConfirmButton {
+    fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+}
+
+impl Sizable for ConfirmButton {
+    fn with_size(mut self, size: ControlSize) -> Self {
+        self.size = size;
+        self
     }
 }
 
@@ -216,9 +221,9 @@ mod tests {
 
     #[gpui::test]
     fn both_steps_take_the_height_of_their_buttons(cx: &mut TestAppContext) {
-        for size in [ButtonSize::Regular, ButtonSize::Small] {
+        for size in [ControlSize::Regular, ControlSize::Small] {
             let (_, cx) = probe(cx, move || {
-                target(ConfirmButton::new("c", "Clear", "Confirm", "Cancel").size(size))
+                target(ConfirmButton::new("c", "Clear", "Confirm", "Cancel").with_size(size))
             });
             let rest = cx.debug_bounds("target").expect("laid out").size.height;
             assert_eq!(f32::from(rest), Button::height(size));

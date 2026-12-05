@@ -14,11 +14,12 @@ use torchsnap_core::gadget_install::permission_groups::{EntryTag, GroupEntry, Pe
 use torchsnap_core::gadget_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
+use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::tag::Tag;
 use torchsnap_ui::overlay::modal::Modal;
+use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
 use super::review::{Body, Identity, Notice, ReviewView, Reviewed, describe};
@@ -195,7 +196,7 @@ fn failure(
                     "Copy details",
                     "Copied",
                 )
-                .size(ButtonSize::Small),
+                .small(),
             ),
         )
         .into_any_element()
