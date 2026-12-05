@@ -7,5 +7,6 @@
 //!
 //! TODO: U5 fills this module.
 
+mod link_box;
 pub mod parse;
 pub mod view;

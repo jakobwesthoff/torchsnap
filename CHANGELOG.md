@@ -349,6 +349,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the focused link is tinted and the notes scroll to it. Assistive
   technology reads each link by its text, and each version's notes as a
   document named by the version.
+- The VoiceOver cursor sits on the text of a link in the release notes.
+  A link that wraps over two lines gets its first line. A link that takes
+  focus and is not fully in view scrolls its line to the top of the notes,
+  also when VoiceOver moves the focus, and a link already in view no longer
+  moves the notes.
 - While the gadget install review is open in the GPUI settings window,
   assistive technology reads the review as a modal dialog and cannot
   reach the sidebar and page behind it.

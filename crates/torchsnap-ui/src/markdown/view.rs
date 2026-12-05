@@ -16,11 +16,12 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontStyle, FontWeight, InteractiveElement,
-    InteractiveText, IntoElement, ParentElement, RenderOnce, ScrollAnchor, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, TextStyle,
-    UnderlineStyle, Window, div, px,
+    InteractiveText, IntoElement, ParentElement, RenderOnce, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window,
+    div, px,
 };
 
+use super::link_box::{link_box, scrolled_to, write_link_bounds};
 use super::parse::{Block, Document, Inline};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
@@ -129,7 +130,8 @@ impl MarkdownView {
     }
 
     /// The scroll handle of the `ScrollView` the text sits in. A link that
-    /// takes keyboard focus scrolls itself into view through it.
+    /// takes focus and is not fully in view scrolls its line to the top
+    /// through it.
     #[must_use]
     pub fn scroll(mut self, handle: &ScrollHandle) -> Self {
         self.scroll = Some(handle.clone());
@@ -177,7 +179,7 @@ fn code_accessible(code: &str) -> Accessible {
 struct LinkStops {
     /// One focus handle per link, in reading order.
     handles: Vec<FocusHandle>,
-    /// The link that had keyboard focus in the last frame.
+    /// The link that had focus in the last frame.
     focused: Option<usize>,
 }
 
@@ -291,10 +293,12 @@ impl Build {
     /// text holds a link, so plain paragraphs carry no click handling.
     ///
     /// A link is clicked with the pointer through the text itself. For the
-    /// keyboard each link also gets a focusable node of no size, in reading
-    /// order, that opens it on Enter or Space. The text shows which link
-    /// has focus. `expose` makes a run of plain text a node of its own;
-    /// a heading passes false as its own node already names the text.
+    /// keyboard each link also gets a focusable node, in reading order, that
+    /// opens it on Enter or Space. The node has no size in the layout and
+    /// takes the box of the link's text for assistive technology. The text
+    /// shows which link has focus. `expose` makes a run of plain text a
+    /// node of its own; a heading passes false as its own node already
+    /// names the text.
     fn text(
         &self,
         inlines: &[Inline],
@@ -334,59 +338,82 @@ impl Build {
 
         // A click or a tap that focuses a link needs no mark: the pointer
         // shows where it is. Only keyboard focus is shown.
-        let focused = handles
-            .iter()
-            .position(|handle| handle.is_focused(window))
-            .filter(|_| window.last_input_was_keyboard());
+        let focused_any = handles.iter().position(|handle| handle.is_focused(window));
+        let focused = focused_any.filter(|_| window.last_input_was_keyboard());
+        // Assistive technology focuses a link without a key press, so the
+        // scroll follows every change of focus, whatever the input was.
         let arrived = stops.update(cx, |stops, _| {
-            focused.is_some() && std::mem::replace(&mut stops.focused, focused) != focused
+            focused_any.is_some()
+                && std::mem::replace(&mut stops.focused, focused_any) != focused_any
         });
         if let Some(index) = focused {
             highlight_link(&mut styled, index, &self.theme.colors);
         }
-        let anchor = self.scroll.clone().map(ScrollAnchor::for_handle);
-        if let (true, Some(anchor)) = (arrived, &anchor) {
-            anchor.scroll_to(window, cx);
-        }
-        if focused.is_none() {
+        if focused_any.is_none() {
             stops.update(cx, |stops, _| stops.focused = None);
         }
 
         let StyledInlines {
             text, runs, links, ..
         } = styled;
+        let text = SharedString::from(text);
+        let styled_text = StyledText::new(text.clone()).with_runs(runs);
+        // The layout is shared with the text element, which fills it while
+        // the frame is prepainted: the nodes below read it after that, and
+        // so does the scroll that runs after the frame.
+        let layout = styled_text.layout().clone();
+        if let (Some(index), true, Some(scroll)) = (focused_any, arrived, self.scroll.clone()) {
+            let (layout, text, range) = (layout.clone(), text.clone(), links[index].0.clone());
+            window.on_next_frame(move |_, _| {
+                if let Some(link) = link_box(&layout, &text, &range) {
+                    scroll.set_offset(scrolled_to(scroll.offset(), scroll.bounds(), link));
+                }
+            });
+        }
+        let scale = window.scale_factor();
         let nodes: Vec<_> = links
             .iter()
             .zip(&handles)
             .enumerate()
             .map(|(index, ((range, url), handle))| {
                 let (on_open, url) = (self.on_open.clone(), url.clone());
-                link_accessible(&text[range.clone()])
-                    .apply(div().id((self.id.clone(), format!("link-{n}-{index}"))))
+                let (layout, text, range) = (layout.clone(), text.clone(), range.clone());
+                let node_text = text[range.clone()].to_owned();
+                let (on_action, action_url) = (on_open.clone(), url.clone());
+                // The node has no size in the layout. Assistive technology
+                // gets the box of the link's text instead, and a click it
+                // sends opens the link, as the layout bounds would aim at
+                // the block's top left corner.
+                link_accessible(&node_text)
+                    .apply_with_children(
+                        div().id((self.id.clone(), format!("link-{n}-{index}"))),
+                        move |builder| {
+                            write_link_bounds(builder.parent_node(), &layout, &text, &range, scale);
+                        },
+                    )
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_0()
                     .track_focus(&handle.clone().tab_stop(true))
                     .focusable()
+                    .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
+                        on_action(&action_url, window, cx);
+                    })
                     .on_click(move |_, window, cx| on_open(&url, window, cx))
             })
             .collect();
         let (ranges, urls): (Vec<_>, Vec<_>) = links.into_iter().unzip();
         let on_open = self.on_open.clone();
-        let body = InteractiveText::new(
-            (self.id.clone(), format!("text-{n}")),
-            StyledText::new(SharedString::from(text)).with_runs(runs),
-        )
-        .on_click(ranges, move |index, window, cx| {
-            on_open(&urls[index], window, cx);
-        });
+        let body = InteractiveText::new((self.id.clone(), format!("text-{n}")), styled_text)
+            .on_click(ranges, move |index, window, cx| {
+                on_open(&urls[index], window, cx);
+            });
         div()
             .id((self.id.clone(), format!("block-{n}")))
             .text_size(size.size)
             .line_height(size.line_height)
             .relative()
-            .anchor_scroll(anchor)
             .child(body)
             .children(nodes)
             .into_any_element()
@@ -720,5 +747,91 @@ mod tests {
             "the offset is {:?}",
             handle.offset()
         );
+    }
+
+    /// Draws `markdown` in a `ScrollView` 100 px high, as the update
+    /// window does, and returns the handle that scrolls it.
+    fn scrolled_notes<'a>(
+        cx: &'a mut TestAppContext,
+        markdown: &str,
+    ) -> (ScrollHandle, &'a mut gpui::VisualTestContext) {
+        use crate::scroll::ScrollView;
+        let handle = ScrollHandle::new();
+        let document = Rc::new(parse(markdown));
+        let tracked = handle.clone();
+        let (_, cx) = probe(cx, move || {
+            gpui::div()
+                .h(px(100.))
+                .child(ScrollView::new("notes-scroll").track(&tracked).child(
+                    MarkdownView::new("notes", document.clone(), |_, _, _| {}).scroll(&tracked),
+                ))
+                .into_any_element()
+        });
+        (handle, cx)
+    }
+
+    /// Lets the scroll that a focus asks for happen: it is set on the
+    /// frame after the focus and clamped on the one after that.
+    fn settle(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..3 {
+            cx.run_until_parked();
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+    }
+
+    #[gpui::test]
+    fn focusing_a_link_scrolls_its_line_not_its_paragraph(cx: &mut TestAppContext) {
+        // One paragraph, taller than the viewport, whose link is on the
+        // last line. The paragraph already sits at the top of the view.
+        let markdown = format!("{}[last](https://example.com/last)", "word ".repeat(600));
+        let (handle, cx) = scrolled_notes(cx, &markdown);
+        assert!(
+            f32::from(handle.max_offset().y) > 100.,
+            "the paragraph must be taller than the viewport"
+        );
+        focus_first_tab_stop(cx);
+        settle(cx);
+        assert!(
+            f32::from(handle.offset().y) < -100.0,
+            "the offset is {:?}",
+            handle.offset()
+        );
+    }
+
+    fn filler_then_link() -> String {
+        format!(
+            "{}[last](https://example.com/last)",
+            "filler line\n\n".repeat(30)
+        )
+    }
+
+    #[gpui::test]
+    fn a_link_focused_without_the_keyboard_still_scrolls(cx: &mut TestAppContext) {
+        let (handle, cx) = scrolled_notes(cx, &filler_then_link());
+        // Assistive technology focuses through `Window::focus`, which
+        // leaves the input modality where the last event put it.
+        cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+        settle(cx);
+        assert!(
+            f32::from(handle.offset().y) < -100.0,
+            "the offset is {:?}",
+            handle.offset()
+        );
+    }
+
+    #[gpui::test]
+    fn a_focused_link_that_is_in_view_does_not_scroll(cx: &mut TestAppContext) {
+        let markdown = format!(
+            "[first](https://example.com/first)\n\n{}",
+            "filler line\n\n".repeat(30)
+        );
+        let (handle, cx) = scrolled_notes(cx, &markdown);
+        cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+        cx.run_until_parked();
+        cx.update(|window, cx| window.focus_next(cx));
+        settle(cx);
+        assert_eq!(f32::from(handle.offset().y), 0.0);
     }
 }
