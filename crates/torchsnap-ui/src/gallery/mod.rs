@@ -36,6 +36,7 @@ pub mod containers;
 pub mod layout;
 pub mod list;
 pub mod list_states;
+pub mod loading;
 pub mod markdown;
 pub mod modal;
 pub mod scroll;
@@ -130,6 +131,7 @@ pub const SOURCES: &[&[Story]] = &[
     shortcut_recorder::STORIES,
     list::STORIES,
     list_states::STORIES,
+    loading::STORIES,
     select::STORIES,
     text_field::STORIES,
     shared_states::STORIES,

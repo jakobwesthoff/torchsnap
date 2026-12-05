@@ -16,10 +16,8 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::list::ListIcon;
+use crate::loading::SKELETON_OPACITY;
 use crate::theme;
-
-/// How strongly a skeleton's shapes show against the surface.
-const SKELETON_OPACITY: f32 = 0.15;
 
 /// A stand-in for a row of `height` points.
 #[derive(IntoElement)]
