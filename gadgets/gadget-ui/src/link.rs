@@ -69,6 +69,18 @@ fn is_host_label(label: &str) -> bool {
         && label
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && !is_ascii_only_punycode(label)
+}
+
+/// A label that starts with `xn--` and is empty after it or ends in a
+/// hyphen decodes to ASCII only, and an older UTS46 reads it as the text
+/// before the hyphen: `xn--apple-.com` as `apple.com`, `xn--2130706433-`
+/// as a number.
+fn is_ascii_only_punycode(label: &str) -> bool {
+    label
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("xn--"))
+        && (label.len() == 4 || label.ends_with('-'))
 }
 
 /// A label a URL parser takes for a number: decimal digits, or `0x` and

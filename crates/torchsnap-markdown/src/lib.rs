@@ -161,9 +161,20 @@ fn is_host_name(host: &str) -> bool {
             && label
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            && !is_ascii_only_punycode(label)
     });
     let last = name.rsplit('.').next().unwrap_or(name);
     labels_fit && (!is_numeric_label(last) || is_dotted_quad(name))
+}
+
+/// A label that starts with `xn--` and is empty after it or ends in a
+/// hyphen decodes to ASCII only, and an older UTS46 reads it as the text
+/// before the hyphen: `xn--apple-.com` as `apple.com`.
+fn is_ascii_only_punycode(label: &str) -> bool {
+    label
+        .get(..4)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("xn--"))
+        && (label.len() == 4 || label.ends_with('-'))
 }
 
 /// A label a URL parser takes for a number: decimal digits, or `0x` and
@@ -640,6 +651,12 @@ mod tests {
             "0.0.0.00",
             "example.123",
             "example.0x1f",
+            "xn--",
+            "XN--",
+            "xn--apple-.com",
+            "XN--2130706433-",
+            "example.xn--",
+            "a.xn--b-",
         ]
         .into_iter()
         .filter(|host| is_safe_link(&format!("https://{host}/")))
@@ -658,6 +675,7 @@ mod tests {
             "123.example.com",
             "a.0xg",
             "0x.example",
+            "xn--mnchen-3ya.de",
         ]
         .into_iter()
         .filter(|host| !is_safe_link(&format!("https://{host}:8080/")))

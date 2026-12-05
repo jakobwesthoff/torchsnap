@@ -104,7 +104,8 @@ a user-info part, a host that is not ASCII (an internationalised name
 only as punycode), a malformed or over-long host, a host whose last label
 is a number unless it is a dotted quad of four decimal parts of 0 to 255
 without leading zeros (`16843009`, `0x7f.1`, `127.1` and `0177.0.0.1` are
-refused), a port above 65 535,
+refused), a label that starts with `xn--` and is empty after it or ends
+in a hyphen (`xn--apple-.com`), a port above 65 535,
 whitespace, a control character, a backslash or more than 2 048 bytes is
 refused. The model crate holds the rule; the release notes'
 links use the same rule.

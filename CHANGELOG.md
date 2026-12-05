@@ -925,8 +925,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or no cause.
 - A link in a gadget view whose host is a number other than a plain
   dotted quad, such as `127.1`, `0x7f.1` or `2130706433`, keeps its text
-  without a target. A URL parser reads these as other addresses than the
-  footer's "Opens <host>" would show.
+  without a target, as does one with a label such as `xn--apple-.com`.
+  A URL parser reads these as other hosts than the footer's "Opens
+  <host>" would show.
 - The calculator's error, such as for `=s`, reads as a sentence in normal
   text behind a red error icon instead of a large red headline. Every
   gadget that shows an error with the SDK's `ui::content::error` gets the

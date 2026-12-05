@@ -30,6 +30,7 @@ pub(crate) const ACCEPTED: &[(&str, &str)] = &[
     ("https://123.example.com/", "123.example.com"),
     ("https://a.0xg/", "a.0xg"),
     ("https://0x.example/", "0x.example"),
+    ("https://xn--mnchen-3ya.de/", "xn--mnchen-3ya.de"),
 ];
 
 /// Hosts a URL parser reads as an IPv4 address other than the one the
@@ -54,6 +55,14 @@ pub(crate) const NUMERIC_HOSTS: &[&str] = &[
     "0.0.0.00",
     "example.123",
     "example.0x1f",
+    // Punycode labels that decode to ASCII only, which an older UTS46
+    // reads as the text before the trailing hyphen.
+    "xn--",
+    "XN--",
+    "xn--apple-.com",
+    "XN--2130706433-",
+    "example.xn--",
+    "a.xn--b-",
 ];
 
 /// Links the rule refuses, with the reason.
