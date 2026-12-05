@@ -10,27 +10,59 @@ use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, T
 /// A node that passed the validator, with its path from the root. `I`
 /// is the icon type: the validator produces [`crate::Icon`], core swaps
 /// it for its resolved icon with [`ValidNode::map_icons`].
+///
+/// Only this crate builds one, so a `ValidNode` outside it is always a
+/// tree the validator passed. The host reads it through the accessors
+/// and changes it only through the `map_` methods.
+///
+/// ```compile_fail
+/// // The fields are private, so even with a kind taken from a valid
+/// // tree no code outside the crate can put a node together.
+/// use torchsnap_gadget_ui::ui;
+/// let valid = ui::Content::from(ui::divider()).validate().expect("valid").value;
+/// let _forged = ui::ValidNode {
+///     key: None,
+///     path: "/".to_owned(),
+///     kind: valid.kind().clone(),
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidNode<I> {
-    pub key: Option<String>,
-    /// The parent's path plus this node's key, with `%`, `/` and `#`
-    /// escaped, or `#` and its child position: `/card/#0`. The root's
-    /// path is `/`. No two nodes of one tree share a path.
-    pub path: String,
-    pub kind: ValidKind<I>,
+    pub(crate) key: Option<String>,
+    pub(crate) path: String,
+    pub(crate) kind: ValidKind<I>,
 }
 
+/// What a valid node is. Outside the crate it is read with `..` in each
+/// pattern and never built: every variant is `#[non_exhaustive]`.
+///
+/// ```compile_fail
+/// // A variant marked `#[non_exhaustive]` cannot be built outside its
+/// // crate, so no text skips the validator's cleaning.
+/// use torchsnap_gadget_ui::ui::{self, TextStyle, Tone};
+/// let _forged: ui::ValidKind<()> = ui::ValidKind::Text {
+///     content: "\u{202e}unclean".to_owned(),
+///     style: TextStyle::Body,
+///     tone: Tone::Normal,
+///     highlights: Vec::new(),
+///     max_lines: None,
+/// };
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ValidKind<I> {
+    #[non_exhaustive]
     Stack {
         axis: Axis,
         gap: Gap,
         align: Align,
         children: Vec<ValidNode<I>>,
     },
+    #[non_exhaustive]
     Divider,
+    #[non_exhaustive]
     Spacer,
+    #[non_exhaustive]
     Text {
         content: String,
         style: TextStyle,
@@ -38,6 +70,7 @@ pub enum ValidKind<I> {
         highlights: Vec<u32>,
         max_lines: Option<u32>,
     },
+    #[non_exhaustive]
     Icon {
         /// `None` once an icon failed the host's gate: the node stays
         /// and draws nothing.
@@ -45,24 +78,36 @@ pub enum ValidKind<I> {
         size: IconSize,
         tone: Tone,
     },
-    Badge {
-        label: String,
-        tone: Tone,
-    },
-    Facts {
-        facts: Vec<(String, FactValue)>,
-    },
+    #[non_exhaustive]
+    Badge { label: String, tone: Tone },
+    #[non_exhaustive]
+    Facts { facts: Vec<(String, FactValue)> },
+    #[non_exhaustive]
     Progress {
         label: String,
         fraction: Option<f64>,
     },
-    Time {
-        unix_seconds: i64,
-        style: TimeStyle,
-    },
+    #[non_exhaustive]
+    Time { unix_seconds: i64, style: TimeStyle },
 }
 
 impl<I> ValidNode<I> {
+    /// The identity the gadget gave the node, after cleaning.
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// The parent's path plus this node's key, with `%`, `/` and `#`
+    /// escaped, or `#` and its child position: `/card/#0`. The root's
+    /// path is `/`. No two nodes of one tree share a path.
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn kind(&self) -> &ValidKind<I> {
+        &self.kind
+    }
+
     /// The same tree with every icon passed through `resolve`. An icon
     /// `resolve` returns `None` for is dropped; its node stays.
     pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidNode<J> {
@@ -116,6 +161,32 @@ impl<I> ValidNode<I> {
             key: self.key,
             path: self.path,
             kind,
+        }
+    }
+
+    /// The same tree with the highlight offsets of every text passed
+    /// through `convert`, which gets the text and its offsets. The
+    /// validator's offsets count UTF-16 units; a host that marks text by
+    /// another unit converts them here.
+    pub fn map_highlights(mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) -> Self {
+        self.convert_highlights(convert);
+        self
+    }
+
+    fn convert_highlights(&mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) {
+        match &mut self.kind {
+            ValidKind::Stack { children, .. } => {
+                for child in children {
+                    child.convert_highlights(convert);
+                }
+            }
+            ValidKind::Text {
+                content,
+                highlights,
+                ..
+            } => *highlights = convert(content, std::mem::take(highlights)),
+            // No other kind carries text offsets.
+            _ => {}
         }
     }
 }

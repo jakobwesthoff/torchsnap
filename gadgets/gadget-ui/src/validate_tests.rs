@@ -1080,3 +1080,45 @@ fn mapping_icons_drops_the_ones_the_resolver_refuses_and_keeps_the_nodes() {
     ));
     assert!(matches!(&kids[1].kind, ValidKind::Icon { icon: None, .. }));
 }
+
+#[test]
+fn mapping_highlights_rewrites_the_offsets_of_every_text_and_keeps_the_tree() {
+    let content: ui::Node<Never> = ui::vstack()
+        .child(ui::text("ab").highlights(vec![0, 1]))
+        .child(
+            ui::hstack()
+                .child(ui::badge("not a text"))
+                .child(ui::text("cde").key("deep").highlights(vec![2])),
+        )
+        .into();
+    let checked = accepted(&content.encode());
+    let before = checked.value.clone();
+    let mut seen = Vec::new();
+    let mapped = checked.value.map_highlights(&mut |text, offsets| {
+        seen.push((text.to_owned(), offsets.clone()));
+        offsets.into_iter().map(|offset| offset + 10).collect()
+    });
+
+    assert_eq!(
+        seen,
+        [("ab".to_owned(), vec![0, 1]), ("cde".to_owned(), vec![2])],
+        "each text once, depth first, with its own offsets"
+    );
+    let outer = children(&mapped);
+    let inner = children(&outer[1]);
+    let highlights = |node: &ValidNode<Icon>| match &node.kind {
+        ValidKind::Text { highlights, .. } => highlights.clone(),
+        other => panic!("expected a text, got {other:?}"),
+    };
+    assert_eq!(highlights(&outer[0]), [10, 11]);
+    assert_eq!(highlights(&inner[1]), [12]);
+    assert_eq!(
+        (inner[1].key(), inner[1].path()),
+        (Some("deep"), "/#1/deep")
+    );
+    assert_eq!(
+        inner[0],
+        children(&children(&before)[1])[0],
+        "a badge stays"
+    );
+}

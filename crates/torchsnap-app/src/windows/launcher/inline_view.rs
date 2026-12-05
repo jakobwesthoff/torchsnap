@@ -65,7 +65,7 @@ pub(super) fn label(view: &InlineView) -> String {
 }
 
 fn caption(node: &InlineContent) -> Option<&str> {
-    match &node.kind {
+    match node.kind() {
         ValidKind::Stack { children, .. } => children.iter().find_map(caption),
         ValidKind::Text {
             content,
@@ -170,7 +170,7 @@ pub(super) fn icons(node: &InlineContent) -> Vec<(&EntryIcon, IconSize)> {
 }
 
 fn collect_icons<'a>(node: &'a InlineContent, found: &mut Vec<(&'a EntryIcon, IconSize)>) {
-    match &node.kind {
+    match node.kind() {
         ValidKind::Stack { children, .. } => {
             for child in children {
                 collect_icons(child, found);
@@ -355,12 +355,13 @@ impl Drawer<'_> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        match &node.kind {
+        match node.kind() {
             ValidKind::Stack {
                 axis,
                 gap,
                 align,
                 children,
+                ..
             } => {
                 let children: Vec<AnyElement> = children
                     .iter()
@@ -382,30 +383,38 @@ impl Drawer<'_> {
                 }
                 .into_any_element()
             }
-            ValidKind::Divider => match parent_axis {
+            ValidKind::Divider { .. } => match parent_axis {
                 Axis::Vertical => div().w_full().h(px(HOST.divider)),
                 Axis::Horizontal => div().w(px(HOST.divider)).h(px(HOST.text_body)),
             }
             .flex_none()
             .bg(self.palette.border)
             .into_any_element(),
-            ValidKind::Spacer => div().flex_1().into_any_element(),
+            ValidKind::Spacer { .. } => div().flex_1().into_any_element(),
             ValidKind::Text {
                 content,
                 style,
                 tone,
                 highlights,
                 max_lines,
+                ..
             } => self.text(content, *style, *tone, highlights, *max_lines),
-            ValidKind::Icon { icon, size, tone } => self.icon(icon.as_ref(), *size, *tone),
-            ValidKind::Badge { label, tone } => Badge::new(child_id(node, "badge"), label.clone())
-                .tone(badge_tone(*tone))
-                .into_any_element(),
-            ValidKind::Facts { facts } => self.facts(node, facts, window, cx),
-            ValidKind::Progress { label, fraction } => self.progress(label, *fraction),
+            ValidKind::Icon {
+                icon, size, tone, ..
+            } => self.icon(icon.as_ref(), *size, *tone),
+            ValidKind::Badge { label, tone, .. } => {
+                Badge::new(child_id(node, "badge"), label.clone())
+                    .tone(badge_tone(*tone))
+                    .into_any_element()
+            }
+            ValidKind::Facts { facts, .. } => self.facts(node, facts, window, cx),
+            ValidKind::Progress {
+                label, fraction, ..
+            } => self.progress(label, *fraction),
             ValidKind::Time {
                 unix_seconds,
                 style,
+                ..
             } => self.time(node, "time", *unix_seconds, *style, window, cx),
             // A kind of a later vocabulary level that this launcher does
             // not draw: the validator already refused it for an inline.
@@ -579,7 +588,7 @@ impl Drawer<'_> {
     ) -> AnyElement {
         let id: ElementId = SharedString::from(format!(
             "inline-time:{}:{part}:{unix_seconds}:{style:?}",
-            node.path
+            node.path()
         ))
         .into();
         let source = Arc::clone(self.time_source);
@@ -600,44 +609,39 @@ impl Drawer<'_> {
 
 /// An id for a part of `node` that needs one, unique within the frame.
 fn child_id(node: &ValidNode<EntryIcon>, part: &str) -> ElementId {
-    SharedString::from(format!("inline:{}:{part}", node.path)).into()
+    SharedString::from(format!("inline:{}:{part}", node.path())).into()
 }
 
 #[cfg(test)]
 mod tests {
-    use torchsnap_gadget_ui::ui::Gap;
+    use torchsnap_gadget_ui::Icon;
+    use torchsnap_gadget_ui::ui::{self, Gap};
     use torchsnap_ui::theme::Colors;
 
     use super::*;
 
-    fn text(content: &str, tone: Tone) -> InlineContent {
-        ValidNode {
-            key: None,
-            path: "/t".into(),
-            kind: ValidKind::Text {
-                content: content.into(),
-                style: TextStyle::Body,
-                tone,
-                highlights: Vec::new(),
-                max_lines: None,
-            },
-        }
+    fn text(content: &str, tone: Tone) -> ui::Content {
+        ui::text(content).tone(tone).into()
     }
 
-    fn stack(children: Vec<InlineContent>) -> InlineContent {
-        ValidNode {
-            key: None,
-            path: "/".into(),
-            kind: ValidKind::Stack {
-                axis: Axis::Vertical,
-                gap: Gap::Medium,
-                align: Align::Start,
-                children,
-            },
-        }
+    fn stack(children: Vec<ui::Content>) -> ui::Content {
+        ui::vstack().gap(Gap::Medium).children(children).into()
     }
 
-    fn view(content: InlineContent) -> InlineView {
+    /// `content` as the host's validator passes it, with each icon
+    /// resolved by `resolve`.
+    fn valid(
+        content: ui::Content,
+        resolve: &mut impl FnMut(Icon) -> Option<EntryIcon>,
+    ) -> InlineContent {
+        content
+            .validate()
+            .expect("the content is valid")
+            .value
+            .map_icons(resolve)
+    }
+
+    fn view(content: ui::Content) -> InlineView {
         InlineView {
             owner: "calculator".into(),
             key: "result".into(),
@@ -645,7 +649,7 @@ mod tests {
             title: "4".into(),
             score: 1000,
             actions: Vec::new(),
-            content,
+            content: valid(content, &mut |_| None),
             refreshed: false,
         }
     }
@@ -719,28 +723,17 @@ mod tests {
 
     #[test]
     fn icons_are_found_depth_first_with_their_size() {
-        let icon = |name: &str, size| ValidNode {
-            key: None,
-            path: format!("/{name}"),
-            kind: ValidKind::Icon {
-                icon: Some(EntryIcon::HeroIcon(name.into())),
-                size,
-                tone: Tone::Normal,
-            },
-        };
-        let dropped = ValidNode {
-            key: None,
-            path: "/gone".into(),
-            kind: ValidKind::Icon {
-                icon: None,
-                size: IconSize::Small,
-                tone: Tone::Normal,
-            },
-        };
+        let icon = |name: &str| ui::icon(Icon::HeroIcon(name.into()));
         let content = stack(vec![
-            icon("a", IconSize::Small),
-            stack(vec![icon("b", IconSize::Regular), dropped]),
+            icon("a").small().into(),
+            stack(vec![icon("b").into(), icon("gone").small().into()]),
         ]);
+        // The resolver drops `gone` as the host drops an icon that fails
+        // its gate: the node stays and has no icon.
+        let content = valid(content, &mut |icon| match icon {
+            Icon::HeroIcon(name) if name != "gone" => Some(EntryIcon::HeroIcon(name)),
+            _ => None,
+        });
         let found: Vec<(String, f32)> = icons(&content)
             .into_iter()
             .map(|(icon, size)| (format!("{icon:?}"), icon_points(size)))

@@ -64,7 +64,7 @@ impl InlinePool {
 mod tests {
     use super::*;
     use crate::commands::types::EntryActions;
-    use torchsnap_gadget_ui::ui::{ValidKind, ValidNode};
+    use torchsnap_gadget_ui::ui;
 
     fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         InlineOffer {
@@ -73,11 +73,11 @@ mod tests {
             title: key.to_owned(),
             score,
             actions: EntryActions::new(),
-            content: ValidNode {
-                key: None,
-                path: "/".to_owned(),
-                kind: ValidKind::Divider,
-            },
+            content: ui::Content::from(ui::divider())
+                .validate()
+                .expect("a divider is valid")
+                .value
+                .map_icons(&mut |_| None),
         }
     }
 

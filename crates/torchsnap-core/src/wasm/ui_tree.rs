@@ -517,12 +517,13 @@ mod tests {
         );
         assert_eq!(entries[1].icon, None);
         assert_eq!(entries[2].icon, None);
-        let torchsnap_gadget_ui::ui::ValidKind::Stack { children, .. } = &offer.content.kind else {
+        let torchsnap_gadget_ui::ui::ValidKind::Stack { children, .. } = offer.content.kind()
+        else {
             panic!("expected a stack");
         };
         let icons: Vec<&Option<EntryIcon>> = children
             .iter()
-            .map(|child| match &child.kind {
+            .map(|child| match child.kind() {
                 torchsnap_gadget_ui::ui::ValidKind::Icon { icon, .. } => icon,
                 other => panic!("expected an icon, got {other:?}"),
             })
@@ -572,9 +573,9 @@ mod tests {
             Some(EntryIcon::AssetIcon("/cache/com.x.png".into()))
         );
         assert!(matches!(
-            offer.content.kind,
+            offer.content.kind(),
             torchsnap_gadget_ui::ui::ValidKind::Icon {
-                icon: Some(EntryIcon::AssetIcon(ref path)),
+                icon: Some(EntryIcon::AssetIcon(path)),
                 ..
             } if path == "/cache/com.y.png"
         ));

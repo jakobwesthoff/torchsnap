@@ -888,10 +888,10 @@ mod tests {
         let inline = inline_of(&gadget, "2<3");
 
         assert_eq!(inline.title, "true");
-        let ui::ValidKind::Stack { children, .. } = &inline.content.kind else {
+        let ui::ValidKind::Stack { children, .. } = inline.content.kind() else {
             panic!("the value and its expression stand in a stack");
         };
-        let ui::ValidKind::Text { tone, .. } = &children[0].kind else {
+        let ui::ValidKind::Text { tone, .. } = children[0].kind() else {
             panic!("the value is a text");
         };
         assert_eq!(*tone, ui::Tone::Accent);
@@ -901,10 +901,10 @@ mod tests {
     fn a_number_answers_in_the_normal_tone() {
         let gadget = started();
         let inline = inline_of(&gadget, "6*7");
-        let ui::ValidKind::Stack { children, .. } = &inline.content.kind else {
+        let ui::ValidKind::Stack { children, .. } = inline.content.kind() else {
             panic!("the value and its expression stand in a stack");
         };
-        let ui::ValidKind::Text { tone, .. } = &children[0].kind else {
+        let ui::ValidKind::Text { tone, .. } = children[0].kind() else {
             panic!("the value is a text");
         };
         assert_eq!(*tone, ui::Tone::Normal);

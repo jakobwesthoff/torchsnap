@@ -127,7 +127,7 @@ mod tests {
     }
 
     fn calculator() -> InlineView {
-        use torchsnap_gadget_ui::ui::{TextStyle, Tone, ValidKind, ValidNode};
+        use torchsnap_gadget_ui::ui;
         InlineView {
             owner: "apps".into(),
             key: "Safari".into(),
@@ -135,17 +135,11 @@ mod tests {
             title: "4".into(),
             score: 1000,
             actions: Vec::new(),
-            content: ValidNode {
-                key: None,
-                path: "/".into(),
-                kind: ValidKind::Text {
-                    content: "2+2".into(),
-                    style: TextStyle::Caption,
-                    tone: Tone::Muted,
-                    highlights: Vec::new(),
-                    max_lines: None,
-                },
-            },
+            content: ui::Content::from(ui::text("2+2").caption().muted())
+                .validate()
+                .expect("the content is valid")
+                .value
+                .map_icons(&mut |_| None),
             refreshed: false,
         }
     }

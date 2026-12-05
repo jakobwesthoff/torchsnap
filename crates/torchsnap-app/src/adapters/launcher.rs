@@ -26,11 +26,9 @@ use torchsnap_core::runtime;
 use torchsnap_core::sinks::{ResultSink, SinkClosed};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
-use torchsnap_gadget_ui::ui::ValidKind;
-
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, InlineContent, InlineView, LauncherPort, PostAction,
-    SearchHandle, SearchMessage, SearchSink, SourcedEntry,
+    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, PostAction, SearchHandle,
+    SearchMessage, SearchSink, SourcedEntry,
 };
 use crate::shared::gadget_icon;
 
@@ -368,8 +366,18 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     // The host keeps its own handle on the offer, so this copies it once,
     // for the launcher's own types.
     let offer = Arc::unwrap_or_clone(view.offer);
-    let mut content = offer.content.map_icons(&mut convert_icon);
-    highlights_to_char_indices(&mut content);
+    // The validator counts highlight offsets in UTF-16 units; the
+    // launcher highlights by char index, as it does for rows.
+    let content =
+        offer
+            .content
+            .map_icons(&mut convert_icon)
+            .map_highlights(&mut |text, offsets| {
+                utf16_to_char_indices(text, &offsets)
+                    .into_iter()
+                    .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
+                    .collect()
+            });
     InlineView {
         owner: offer.owner,
         key: offer.key,
@@ -386,28 +394,6 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
             .collect(),
         content,
         refreshed: view.refreshed,
-    }
-}
-
-/// Rewrites the UTF-16 highlight offsets of every text in `node` as char
-/// indices, the unit the launcher highlights rows by.
-fn highlights_to_char_indices(node: &mut InlineContent) {
-    match &mut node.kind {
-        ValidKind::Stack { children, .. } => {
-            children.iter_mut().for_each(highlights_to_char_indices);
-        }
-        ValidKind::Text {
-            content,
-            highlights,
-            ..
-        } => {
-            *highlights = utf16_to_char_indices(content, highlights)
-                .into_iter()
-                .map(|index| u32::try_from(index).unwrap_or(u32::MAX))
-                .collect();
-        }
-        // No other kind carries text offsets.
-        _ => {}
     }
 }
 
@@ -579,45 +565,28 @@ mod tests {
 
     // ---- inline views ----
 
-    use torchsnap_gadget_ui::ui::{Align, Axis, Gap, IconSize, TextStyle, Tone, ValidNode};
+    use torchsnap_gadget_ui::Icon as GadgetIcon;
+    use torchsnap_gadget_ui::ui::{self as gadget_ui, ValidKind, ValidNode};
 
-    fn text_node(content: &str, highlights: Vec<u32>) -> ValidNode<core_types::EntryIcon> {
-        ValidNode {
-            key: None,
-            path: "/0".into(),
-            kind: ValidKind::Text {
-                content: content.into(),
-                style: TextStyle::Body,
-                tone: Tone::Normal,
-                highlights,
-                max_lines: None,
-            },
-        }
+    /// `content` as the host's validator passes it, with its icons
+    /// resolved in order to `icons`.
+    fn valid(
+        content: impl Into<gadget_ui::Content>,
+        icons: Vec<core_types::EntryIcon>,
+    ) -> ValidNode<core_types::EntryIcon> {
+        let mut icons = icons.into_iter();
+        content
+            .into()
+            .validate()
+            .expect("the content is valid")
+            .value
+            .map_icons(&mut |_| icons.next())
     }
 
-    fn icon_node(icon: core_types::EntryIcon) -> ValidNode<core_types::EntryIcon> {
-        ValidNode {
-            key: Some("icon".into()),
-            path: "/icon".into(),
-            kind: ValidKind::Icon {
-                icon: Some(icon),
-                size: IconSize::Regular,
-                tone: Tone::Accent,
-            },
-        }
-    }
-
-    fn stack(children: Vec<ValidNode<core_types::EntryIcon>>) -> ValidNode<core_types::EntryIcon> {
-        ValidNode {
-            key: None,
-            path: "/".into(),
-            kind: ValidKind::Stack {
-                axis: Axis::Vertical,
-                gap: Gap::Medium,
-                align: Align::Start,
-                children,
-            },
-        }
+    /// A valid stack with one text, its UTF-16 offsets `highlights`.
+    fn stacked_text(content: &str, highlights: Vec<u32>) -> ValidNode<core_types::EntryIcon> {
+        let text = gadget_ui::text(content).highlights(highlights);
+        valid(gadget_ui::vstack().child(text), Vec::new())
     }
 
     fn core_inline(
@@ -647,7 +616,7 @@ mod tests {
     #[test]
     fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
         let Some(SearchMessage::Inline(Some(view))) =
-            convert_message(core_inline(7, stack(vec![text_node("2+2", vec![])])))
+            convert_message(core_inline(7, stacked_text("2+2", vec![])))
         else {
             panic!("an inline stays an inline");
         };
@@ -669,16 +638,16 @@ mod tests {
 
     #[test]
     fn the_highlights_of_an_inline_text_become_char_indices() {
-        let message = core_inline(1, stack(vec![text_node("🙂ab", vec![2, 3])]));
+        let message = core_inline(1, stacked_text("🙂ab", vec![2, 3]));
 
         let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
             panic!("an inline stays an inline");
         };
 
-        let ValidKind::Stack { children, .. } = &view.content.kind else {
+        let ValidKind::Stack { children, .. } = view.content.kind() else {
             panic!("the root stays a stack");
         };
-        let ValidKind::Text { highlights, .. } = &children[0].kind else {
+        let ValidKind::Text { highlights, .. } = children[0].kind() else {
             panic!("the child stays a text");
         };
         assert_eq!(highlights, &[1, 2]);
@@ -688,22 +657,29 @@ mod tests {
     fn an_inline_icon_the_launcher_cannot_draw_is_dropped_and_its_node_stays() {
         let message = core_inline(
             1,
-            stack(vec![
-                icon_node(core_types::EntryIcon::AppIcon("com.apple.Safari".into())),
-                icon_node(core_types::EntryIcon::Emoji("🧮".into())),
-            ]),
+            valid(
+                gadget_ui::vstack()
+                    .child(gadget_ui::icon(GadgetIcon::AppIcon(
+                        "com.apple.Safari".into(),
+                    )))
+                    .child(gadget_ui::icon(GadgetIcon::Emoji("🧮".into()))),
+                vec![
+                    core_types::EntryIcon::AppIcon("com.apple.Safari".into()),
+                    core_types::EntryIcon::Emoji("🧮".into()),
+                ],
+            ),
         );
 
         let Some(SearchMessage::Inline(Some(view))) = convert_message(message) else {
             panic!("an inline stays an inline");
         };
 
-        let ValidKind::Stack { children, .. } = &view.content.kind else {
+        let ValidKind::Stack { children, .. } = view.content.kind() else {
             panic!("the root stays a stack");
         };
         let icons: Vec<Option<EntryIcon>> = children
             .iter()
-            .map(|child| match &child.kind {
+            .map(|child| match child.kind() {
                 ValidKind::Icon { icon, .. } => icon.clone(),
                 other => panic!("an icon node stays one: {other:?}"),
             })
@@ -1402,7 +1378,7 @@ mod tests {
                 actions: EntryActions::new()
                     .primary("Run", "pass".to_owned())
                     .secondary("Break", "fail".to_owned()),
-                content: stack(vec![text_node("42", vec![])]),
+                content: stacked_text("42", vec![]),
             };
             Some(GadgetResponse::WithInline {
                 inline: core_types::InlineAnswer::Offer(Box::new(offer)),

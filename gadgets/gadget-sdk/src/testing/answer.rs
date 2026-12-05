@@ -82,7 +82,7 @@ pub fn content_text<I>(content: &ValidNode<I>) -> Vec<String> {
 }
 
 fn collect_text<I>(node: &ValidNode<I>, texts: &mut Vec<String>) {
-    match &node.kind {
+    match node.kind() {
         ValidKind::Stack { children, .. } => {
             for child in children {
                 collect_text(child, texts);
@@ -91,7 +91,7 @@ fn collect_text<I>(node: &ValidNode<I>, texts: &mut Vec<String>) {
         ValidKind::Text { content, .. } => texts.push(content.clone()),
         ValidKind::Badge { label, .. } => texts.push(label.clone()),
         ValidKind::Progress { label, .. } => texts.push(label.clone()),
-        ValidKind::Facts { facts } => {
+        ValidKind::Facts { facts, .. } => {
             for (label, value) in facts {
                 texts.push(label.clone());
                 if let FactValue::Text(value) = value {

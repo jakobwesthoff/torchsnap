@@ -6703,11 +6703,11 @@ mod host_services_tests {
             title: format!("{owner} says"),
             score,
             actions: EntryActions::new().primary("Run", format!("{owner}-run")),
-            content: torchsnap_gadget_ui::ui::ValidNode {
-                key: None,
-                path: "/".to_owned(),
-                kind: torchsnap_gadget_ui::ui::ValidKind::Divider,
-            },
+            content: torchsnap_gadget_ui::ui::Content::from(torchsnap_gadget_ui::ui::divider())
+                .validate()
+                .expect("a divider is valid")
+                .value
+                .map_icons(&mut |_| None),
         }
     }
 
