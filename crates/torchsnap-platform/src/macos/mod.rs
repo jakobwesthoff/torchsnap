@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
 pub mod opener;
+pub mod tray;
 pub mod window;
 
 use std::rc::Rc;
@@ -55,8 +56,7 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
     Ok(MainThreadPlatform {
         window: Rc::new(window::MacWindow::new(mtm)),
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
-        // TODO: the status item (F8c), reporting to `sinks.on_tray`.
-        tray: unsupported.clone(),
+        tray: Rc::new(tray::MacTray::new(mtm, sinks.on_tray.clone())),
         // TODO: the key event monitor (F8b).
         key_capture: unsupported,
     })

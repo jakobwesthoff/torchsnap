@@ -9,6 +9,7 @@ description = "Torchsnap's operating system services behind traits, with a macOS
 [dependencies]
 auto-launch = "0.6.0"
 global-hotkey = "0.8"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 log = "0.4"
 muda = "0.20.0"
 objc2 = "0.6"

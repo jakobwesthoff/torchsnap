@@ -18,6 +18,7 @@ impl Tray for Fake {
             if let TrayMenuItem::Item {
                 id: item_id,
                 label: item_label,
+                ..
             } = item
                 && item_id == id
             {

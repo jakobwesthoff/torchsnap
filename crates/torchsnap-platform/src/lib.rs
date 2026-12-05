@@ -262,7 +262,13 @@ pub trait Hotkeys {
 /// One entry of the tray menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayMenuItem {
-    Item { id: String, label: String },
+    /// `accelerator` is a key equivalent such as `CmdOrCtrl+Q`, drawn in
+    /// the menu and active while the menu is open.
+    Item {
+        id: String,
+        label: String,
+        accelerator: Option<String>,
+    },
     Separator,
 }
 

@@ -235,4 +235,26 @@ mod tests {
         );
         assert_eq!(fake.state().hotkeys, vec![binding("gadget.a")]);
     }
+
+    #[test]
+    fn tray_keeps_the_menu_and_relabels_and_hides_items() {
+        let fake = Fake::new();
+        let tray = fake.main_thread().tray;
+        let item = |id: &str, label: &str| TrayMenuItem::Item {
+            id: id.into(),
+            label: label.into(),
+            accelerator: Some("CmdOrCtrl+Q".into()),
+        };
+        tray.show(b"png", vec![item("quit", "Quit"), TrayMenuItem::Separator])
+            .expect("fake shows");
+        tray.set_label("quit", "Leave").expect("fake relabels");
+        tray.set_visible("quit", false).expect("fake hides");
+        assert_eq!(
+            fake.state().tray_menu,
+            vec![item("quit", "Leave"), TrayMenuItem::Separator]
+        );
+        assert!(fake.state().hidden_tray_items.contains("quit"));
+        tray.set_visible("quit", true).expect("fake shows again");
+        assert!(fake.state().hidden_tray_items.is_empty());
+    }
 }
