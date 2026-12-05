@@ -28,8 +28,9 @@ WEBSITE_REPO := "jakobwesthoff/torchsnap-web"
 
 # Signing identity, notarization key and updater key live outside the
 # repository. The file sets APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER,
-# APPLE_API_KEY, APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# APPLE_API_KEY, APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and the
+# updater key's password as TORCHSNAP_UPDATER_KEY_PASSWORD or, in older
+# files, TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 RELEASE_ENV := env('TORCHSNAP_RELEASE_ENV', env('HOME', '') / ".config/torchsnap/release.env")
 
 # Check that the app crate and its Cargo.lock entry carry the given release version
