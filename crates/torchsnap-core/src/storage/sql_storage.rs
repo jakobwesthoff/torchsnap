@@ -364,42 +364,8 @@ impl SqlStorage {
         migrations: &[&str],
         bounds: Option<&StatementBounds>,
     ) -> Result<Self> {
-        if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent).context("create database directory")?;
-        }
-
-        let mut conn =
-            Connection::open(&db_path).with_context(|| format!("open {}", db_path.display()))?;
-
-        configure_connection(&conn).context("configure database connection")?;
-
-        // Gadget databases and the host's own stores share this
-        // constructor, and no host store attaches databases or
-        // vacuums, so every connection is confined. It happens
-        // before the migrations because a gadget's migrations come
-        // from its manifest and are gadget SQL too.
-        confine_connection(&conn).context("confine database connection")?;
-
-        let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
-        let migrations = Migrations::new(migration_set);
-
-        let installed = bounds
-            .map(|bounds| InstalledBounds::install(&conn, bounds))
-            .transpose()
-            .context("bound the database migrations")?;
-        let migrated: Result<()> = migrations
-            .to_latest(&mut conn)
-            .context("run database migrations");
-        let migrated = match &installed {
-            Some(installed) => {
-                let migrated = installed.report(migrated);
-                installed.remove(&conn);
-                migrated
-            }
-            None => migrated,
-        };
-        migrated?;
-
+        let mut conn = open_confined(&db_path)?;
+        run_migrations(&mut conn, migrations, bounds, None)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -448,7 +414,7 @@ impl SqlStorage {
         bounds: &StatementBounds,
     ) -> Result<usize> {
         let conn = self.connection();
-        let guard = BoundsGuard::install(&conn, bounds)?;
+        let guard = BoundsGuard::install(&conn, bounds, None)?;
         let result = execute_on(&conn, sql, params);
         guard.report(result)
     }
@@ -462,7 +428,7 @@ impl SqlStorage {
         f: impl FnMut(&SqlRow) -> Result<T>,
     ) -> Result<Vec<T>> {
         let conn = self.connection();
-        let guard = BoundsGuard::install(&conn, bounds)?;
+        let guard = BoundsGuard::install(&conn, bounds, None)?;
         let result = query_map_on(&conn, sql, params, Some(bounds), f);
         guard.report(result)
     }
@@ -558,10 +524,59 @@ impl SqlTransaction<'_> {
 }
 
 // =========================================================
+// Opening and migrating
+// =========================================================
+
+/// Open (or create) the database at `db_path`, configured and confined.
+///
+/// Gadget databases and the host's own stores share this path, and no host
+/// store attaches databases or vacuums, so every connection is confined. It
+/// happens before the migrations because a gadget's migrations come from
+/// its manifest and are gadget SQL too.
+pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
+    if let Some(parent) = db_path.parent() {
+        std::fs::create_dir_all(parent).context("create database directory")?;
+    }
+    let conn = Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
+    configure_connection(&conn).context("configure database connection")?;
+    confine_connection(&conn).context("confine database connection")?;
+    Ok(conn)
+}
+
+/// Run the `migrations` that have not run yet, under `bounds` when given.
+/// `cut` ends them like the abort flag of `bounds` does; the worker of a
+/// gadget's database sets it when the start gave the migrations up.
+pub(super) fn run_migrations(
+    conn: &mut Connection,
+    migrations: &[&str],
+    bounds: Option<&StatementBounds>,
+    cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<()> {
+    let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
+    let migrations = Migrations::new(migration_set);
+
+    let installed = bounds
+        .map(|bounds| InstalledBounds::install(conn, bounds, cut))
+        .transpose()
+        .context("bound the database migrations")?;
+    let migrated: Result<()> = migrations
+        .to_latest(conn)
+        .context("run database migrations");
+    match &installed {
+        Some(installed) => {
+            let migrated = installed.report(migrated);
+            installed.remove(conn);
+            migrated
+        }
+        None => migrated,
+    }
+}
+
+// =========================================================
 // Statement execution
 // =========================================================
 
-fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<usize> {
+pub(super) fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<usize> {
     let (expanded_sql, flat_params) =
         expand_params(sql, params).context("expand the SQL parameters")?;
     let param_refs: Vec<&dyn rusqlite::types::ToSql> = flat_params
@@ -572,7 +587,7 @@ fn execute_on(conn: &Connection, sql: &str, params: &[SqlValue]) -> Result<usize
         .context("execute SQL statement")
 }
 
-fn query_map_on<T>(
+pub(super) fn query_map_on<T>(
     conn: &Connection,
     sql: &str,
     params: &[SqlValue],
@@ -637,7 +652,14 @@ struct InstalledBounds {
 }
 
 impl InstalledBounds {
-    fn install(conn: &Connection, bounds: &StatementBounds) -> Result<Self> {
+    /// Put `bounds` on `conn`. `cut` stops the statement like the abort
+    /// flag of `bounds` but is not reported as a turn-off: the worker of a
+    /// gadget's database sets it for a statement its caller gave up.
+    fn install(
+        conn: &Connection,
+        bounds: &StatementBounds,
+        cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Result<Self> {
         let max_length = i32::try_from(bounds.max_result_bytes).unwrap_or(i32::MAX);
         let previous_length_limit = conn
             .set_limit(Limit::SQLITE_LIMIT_LENGTH, max_length)
@@ -658,13 +680,16 @@ impl InstalledBounds {
         let flag = std::sync::Arc::clone(&interrupted);
         let abort = bounds.abort.clone();
         let watched = abort.clone();
+        let cut = cut.cloned();
         let installed = conn.progress_handler(
             PROGRESS_INTERVAL,
             Some(move || {
-                let aborted = watched
-                    .as_ref()
-                    .is_some_and(|abort| abort.load(std::sync::atomic::Ordering::SeqCst));
-                let past = aborted || std::time::Instant::now() >= deadline;
+                let raised = |flag: &Option<std::sync::Arc<std::sync::atomic::AtomicBool>>| {
+                    flag.as_ref()
+                        .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::SeqCst))
+                };
+                let past =
+                    raised(&watched) || raised(&cut) || std::time::Instant::now() >= deadline;
                 if past {
                     flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -721,20 +746,24 @@ impl InstalledBounds {
 
 /// [`InstalledBounds`] for the length of one statement on a connection
 /// that stays borrowed meanwhile.
-struct BoundsGuard<'conn> {
+pub(super) struct BoundsGuard<'conn> {
     conn: &'conn Connection,
     installed: InstalledBounds,
 }
 
 impl<'conn> BoundsGuard<'conn> {
-    fn install(conn: &'conn Connection, bounds: &StatementBounds) -> Result<Self> {
+    pub(super) fn install(
+        conn: &'conn Connection,
+        bounds: &StatementBounds,
+        cut: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Result<Self> {
         Ok(Self {
             conn,
-            installed: InstalledBounds::install(conn, bounds)?,
+            installed: InstalledBounds::install(conn, bounds, cut)?,
         })
     }
 
-    fn report<T>(&self, result: Result<T>) -> Result<T> {
+    pub(super) fn report<T>(&self, result: Result<T>) -> Result<T> {
         self.installed.report(result)
     }
 }

@@ -51,7 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A command's input, its wait and its output share the command's timeout,
   and the processes a command started end with its call. A gadget's SQL
   statement counts as the gadget's own time and is interrupted when that is
-  used up. A query returns at most 16 MiB of rows, a statement has at most
+  used up. A statement that still runs a quarter second after that, or
+  after the gadget was turned off, is given up: the call ends at once, the
+  gadget is turned off, and its database does not open again until that
+  statement has ended. A query returns at most 16 MiB of rows, a statement has at most
   256 columns, and a gadget cannot write or read a single value over 16 MiB.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too.

@@ -10,7 +10,9 @@
 // runs, and the migrations from the manifest's
 // `[storage.sql] migrations = [...]` list run then.
 // `sql::connection()` hands out lightweight handles backed
-// by that instance's `Arc<SqlStorage>`.
+// by that instance's `Arc<GuestDatabase>`, whose statements
+// run on a thread of their own. A statement that runs past
+// the call's limit is given up and ends the call with a trap.
 // =========================================================
 
 use std::path::PathBuf;
@@ -19,7 +21,7 @@ use std::sync::Arc;
 use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
 
-use crate::storage::{SqlStorage, SqlValue as HostSqlValue, StatementBounds};
+use crate::storage::{GuestDatabase, GuestSqlError, SqlValue as HostSqlValue, StatementBounds};
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -42,7 +44,7 @@ pub enum SqlConfig {
 
 /// Internal entry stored in the wasmtime `ResourceTable`.
 pub struct SqlHandleEntry {
-    storage: Arc<SqlStorage>,
+    storage: Arc<GuestDatabase>,
 }
 
 impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
@@ -75,27 +77,60 @@ pub(crate) const MAX_RESULT_BYTES: usize = torchsnap_gadget_ui::limits::SQL_RESU
 /// cannot reach.
 const NO_CALL_STATEMENT: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// The limits of one statement, and whether its deadline is the call's
+/// ceiling rather than the guest time the call has left.
+struct CallStatement {
+    bounds: StatementBounds,
+    ends_at_ceiling: bool,
+}
+
 impl GadgetState {
     /// The limits of a statement of the running call. SQL runs on the
     /// host's CPU for the guest, so a statement may use the guest time the
     /// call has left, and never more than the ceiling has left.
-    fn statement_bounds(&self) -> StatementBounds {
+    fn statement_bounds(&self) -> CallStatement {
         let now = std::time::Instant::now();
         let ceiling_left = self.budget.remaining_ceiling(now);
         let guest_left = self.budget.guest_time_left(now);
-        let left = match (ceiling_left, guest_left) {
-            (Some(ceiling), Some(guest)) => ceiling.min(guest),
-            _ => NO_CALL_STATEMENT,
+        let (left, ends_at_ceiling) = match (ceiling_left, guest_left) {
+            (Some(ceiling), Some(guest)) => (ceiling.min(guest), ceiling < guest),
+            _ => (NO_CALL_STATEMENT, false),
         };
-        StatementBounds {
-            deadline: now + left,
-            max_result_bytes: MAX_RESULT_BYTES,
-            abort: self.budget.abort_flag(),
+        CallStatement {
+            bounds: StatementBounds {
+                deadline: now + left,
+                max_result_bytes: MAX_RESULT_BYTES,
+                abort: self.budget.abort_flag(),
+            },
+            ends_at_ceiling,
         }
     }
 
-    /// The error text of a failed SQL call. The gadget gets it as it is and
-    /// the host records the same text.
+    /// What a failed SQL call gives the guest. A statement that was given
+    /// up ends the call with a trap, which `bound_hit` explains by the
+    /// budget: the gadget is turned off as for any call past its limit. Any
+    /// other failure reaches the gadget as text, and the host records the
+    /// same text.
+    fn sql_failure<T>(
+        &mut self,
+        call: &str,
+        statement: &CallStatement,
+        error: GuestSqlError,
+    ) -> wasmtime::Result<Result<T, String>> {
+        let message = format!("{call}: {error}");
+        self.log_cap_error("gadget.cap.sql", call, &message);
+        match error {
+            GuestSqlError::Abandoned { turned_off } => {
+                if !turned_off && statement.ends_at_ceiling {
+                    self.budget.mark_ceiling_reached();
+                }
+                Err(wasmtime::Trap::Interrupt.into())
+            }
+            GuestSqlError::Failed(_) | GuestSqlError::Unusable => Ok(Err(message)),
+        }
+    }
+
+    /// The error text of a SQL call refused before it reached the database.
     fn refused(&self, call: &str, message: String) -> String {
         self.log_cap_error("gadget.cap.sql", call, &message);
         message
@@ -108,18 +143,21 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         handle: Resource<SqlHandleEntry>,
         sql: String,
         params: Vec<bindings::torchsnap::host::sql_storage::SqlValue>,
-    ) -> Result<u64, String> {
-        let entry = self
-            .wasi_table
-            .get(&handle)
-            .map_err(|e| self.refused("execute", format!("resolve SQL handle: {e}")))?;
+    ) -> wasmtime::Result<Result<u64, String>> {
+        let storage = match self.wasi_table.get(&handle) {
+            Ok(entry) => Arc::clone(&entry.storage),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("execute", format!("resolve SQL handle: {e}"))
+                ));
+            }
+        };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-        let storage = Arc::clone(&entry.storage);
-        let bounds = self.statement_bounds();
-        let executed = storage
-            .execute_bounded(&sql, &native_params, &bounds)
-            .map(|n| n as u64);
-        executed.map_err(|e| self.refused("execute", format!("execute: {e:#}")))
+        let statement = self.statement_bounds();
+        match storage.execute(sql, native_params, statement.bounds.clone()) {
+            Ok(n) => Ok(Ok(n as u64)),
+            Err(error) => self.sql_failure("execute", &statement, error),
+        }
     }
 
     fn query(
@@ -127,24 +165,25 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         handle: Resource<SqlHandleEntry>,
         sql: String,
         params: Vec<bindings::torchsnap::host::sql_storage::SqlValue>,
-    ) -> Result<Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>, String> {
-        let entry = self
-            .wasi_table
-            .get(&handle)
-            .map_err(|e| self.refused("query", format!("resolve SQL handle: {e}")))?;
+    ) -> wasmtime::Result<Result<Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>, String>>
+    {
+        let storage = match self.wasi_table.get(&handle) {
+            Ok(entry) => Arc::clone(&entry.storage),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("query", format!("resolve SQL handle: {e}"))
+                ));
+            }
+        };
         let native_params: Vec<HostSqlValue> = params.into_iter().map(Into::into).collect();
-
-        let storage = Arc::clone(&entry.storage);
-        let bounds = self.statement_bounds();
-        let queried = storage.query_map_bounded(&sql, &native_params, &bounds, |row| {
-            Ok(row.columns().to_vec())
-        });
-        let rows = queried.map_err(|e| self.refused("query", format!("query: {e:#}")))?;
-
-        Ok(rows
-            .into_iter()
-            .map(|row| row.into_iter().map(Into::into).collect())
-            .collect())
+        let statement = self.statement_bounds();
+        match storage.query(sql, native_params, statement.bounds.clone()) {
+            Ok(rows) => Ok(Ok(rows
+                .into_iter()
+                .map(|row| row.into_iter().map(Into::into).collect())
+                .collect())),
+            Err(error) => self.sql_failure("query", &statement, error),
+        }
     }
 
     fn drop(&mut self, handle: Resource<SqlHandleEntry>) -> wasmtime::Result<()> {
@@ -199,7 +238,7 @@ mod tests {
 
     /// A gadget state whose only capability is SQL storage, the
     /// one capability these host imports read.
-    fn state_with_sql_storage(storage: Arc<SqlStorage>) -> GadgetState {
+    fn state_with_sql_storage(storage: Arc<GuestDatabase>) -> GadgetState {
         GadgetState {
             sql_storage: Some(storage),
             ..GadgetState::default_for_test()
@@ -219,14 +258,57 @@ mod tests {
         assert!(state.sql_handle_reps.is_empty());
     }
 
-    fn items_storage(dir: &tempfile::TempDir) -> Arc<SqlStorage> {
+    fn items_storage(dir: &tempfile::TempDir) -> Arc<GuestDatabase> {
         Arc::new(
-            SqlStorage::open(
-                dir.path().join("storage.sqlite3"),
-                &["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);"],
+            GuestDatabase::open(
+                &dir.path().join("storage.sqlite3"),
+                vec!["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL);".into()],
+                StatementBounds {
+                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+                    max_result_bytes: MAX_RESULT_BYTES,
+                    abort: None,
+                },
+                Arc::default(),
             )
             .expect("open database"),
         )
+    }
+
+    /// The SQL imports for tests whose statements end within their limits:
+    /// the outer `Result` is a trap, which they do not expect.
+    trait Untrapped {
+        fn execute_ok(
+            &mut self,
+            handle: Resource<SqlHandleEntry>,
+            sql: String,
+            params: Vec<Wit>,
+        ) -> Result<u64, String>;
+        fn query_ok(
+            &mut self,
+            handle: Resource<SqlHandleEntry>,
+            sql: String,
+            params: Vec<Wit>,
+        ) -> Result<Vec<Vec<Wit>>, String>;
+    }
+
+    impl Untrapped for GadgetState {
+        fn execute_ok(
+            &mut self,
+            handle: Resource<SqlHandleEntry>,
+            sql: String,
+            params: Vec<Wit>,
+        ) -> Result<u64, String> {
+            HostSqlHandle::execute(self, handle, sql, params).expect("the call does not trap")
+        }
+
+        fn query_ok(
+            &mut self,
+            handle: Resource<SqlHandleEntry>,
+            sql: String,
+            params: Vec<Wit>,
+        ) -> Result<Vec<Vec<Wit>>, String> {
+            HostSqlHandle::query(self, handle, sql, params).expect("the call does not trap")
+        }
     }
 
     /// `Resource` is consumed by every call, so tests keep the rep
@@ -237,7 +319,7 @@ mod tests {
 
     fn insert(state: &mut GadgetState, rep: u32, name: &str) {
         state
-            .execute(
+            .execute_ok(
                 handle(rep),
                 "INSERT INTO items (name) VALUES (?)".to_string(),
                 vec![Wit::Text(name.to_string())],
@@ -247,7 +329,7 @@ mod tests {
 
     fn names(state: &mut GadgetState, rep: u32) -> Vec<String> {
         state
-            .query(
+            .query_ok(
                 handle(rep),
                 "SELECT name FROM items ORDER BY name".to_string(),
                 vec![],
@@ -281,7 +363,7 @@ mod tests {
         state.budget.abort_handle().set();
 
         let err = state
-            .query(
+            .query_ok(
                 handle(rep),
                 "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
                  SELECT count(*) FROM c"
@@ -315,7 +397,7 @@ mod tests {
         let rep = state.connection().expect("a handle").rep();
 
         let err = state
-            .execute(handle(rep), attach_sql(&dir), vec![])
+            .execute_ok(handle(rep), attach_sql(&dir), vec![])
             .expect_err("SQLite runs the ATTACH");
         assert!(err.contains("not authorized"), "unexpected error: {err}");
         assert!(!dir.path().join("other.sqlite3").exists());
@@ -331,7 +413,7 @@ mod tests {
         let rep = state.connection().expect("a handle").rep();
 
         let err = state
-            .query(handle(rep), attach_sql(&dir), vec![])
+            .query_ok(handle(rep), attach_sql(&dir), vec![])
             .expect_err("SQLite runs the ATTACH");
         assert!(err.contains("not authorized"), "unexpected error: {err}");
         assert!(!dir.path().join("other.sqlite3").exists());
@@ -344,15 +426,15 @@ mod tests {
         let rep = state.connection().expect("a handle").rep();
 
         state
-            .execute(handle(rep), "BEGIN".to_string(), vec![])
+            .execute_ok(handle(rep), "BEGIN".to_string(), vec![])
             .expect("begin");
         insert(&mut state, rep, "before");
         state
-            .execute(handle(rep), attach_sql(&dir), vec![])
+            .execute_ok(handle(rep), attach_sql(&dir), vec![])
             .expect_err("SQLite runs the ATTACH");
         insert(&mut state, rep, "after");
         state
-            .execute(handle(rep), "COMMIT".to_string(), vec![])
+            .execute_ok(handle(rep), "COMMIT".to_string(), vec![])
             .expect("commit");
 
         assert_eq!(names(&mut state, rep), vec!["after", "before"]);
@@ -369,10 +451,10 @@ mod tests {
         let rep = state.connection().expect("a handle").rep();
 
         let executed = state
-            .execute(handle(rep), attach_sql(&dir), vec![])
+            .execute_ok(handle(rep), attach_sql(&dir), vec![])
             .expect_err("SQLite runs the ATTACH");
         let queried = state
-            .query(handle(rep), attach_sql(&dir), vec![])
+            .query_ok(handle(rep), attach_sql(&dir), vec![])
             .expect_err("SQLite runs the ATTACH");
 
         let records = failures(&collector, "gadget.cap.sql");
@@ -393,10 +475,10 @@ mod tests {
         state.console = collector.log().for_gadget("test-gadget");
 
         let executed = state
-            .execute(handle(9), "SELECT 1".to_string(), vec![])
+            .execute_ok(handle(9), "SELECT 1".to_string(), vec![])
             .expect_err("no such handle");
         let queried = state
-            .query(handle(9), "SELECT 1".to_string(), vec![])
+            .query_ok(handle(9), "SELECT 1".to_string(), vec![])
             .expect_err("no such handle");
 
         assert!(executed.starts_with("resolve SQL handle: "), "{executed}");
@@ -422,7 +504,7 @@ mod tests {
 
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = state.query(
+            let result = state.query_ok(
                 handle(rep),
                 "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
                  SELECT count(*) FROM c"
@@ -462,7 +544,7 @@ mod tests {
 
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = state.query(
+            let result = state.query_ok(
                 handle(rep),
                 "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
                  SELECT count(*) FROM c"
@@ -501,7 +583,7 @@ mod tests {
         let started = std::time::Instant::now();
 
         state
-            .query(
+            .query_ok(
                 handle(rep),
                 "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 3000000) \
                  SELECT count(*) FROM c"
@@ -534,7 +616,7 @@ mod tests {
 
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = state.execute(
+            let result = state.execute_ok(
                 handle(rep),
                 "INSERT INTO items (name) WITH RECURSIVE c(x) AS \
                  (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT 'n' || x FROM c"
@@ -557,6 +639,37 @@ mod tests {
         );
     }
 
+    /// A statement without a loop runs on past its deadline, as SQLite
+    /// never looks at the clock inside it. The call does not wait for it:
+    /// it traps, and the budget names the limit the call ran past.
+    #[test]
+    fn a_statement_past_its_deadline_traps_the_call() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        in_a_call_of(&mut state, std::time::Duration::from_millis(100));
+        let loop_free = format!(
+            "SELECT {}",
+            vec!["length(upper(hex(randomblob(4000000))))"; 150].join(" + ")
+        );
+        let started = std::time::Instant::now();
+
+        let trap = HostSqlHandle::query(&mut state, handle(rep), loop_free, vec![])
+            .map(|_| ())
+            .expect_err("the call traps");
+
+        let elapsed = started.elapsed();
+        assert_eq!(
+            trap.downcast_ref::<wasmtime::Trap>(),
+            Some(&wasmtime::Trap::Interrupt)
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "the call took {elapsed:?}"
+        );
+        assert!(!state.budget.aborted(), "the gadget was not turned off");
+    }
+
     #[test]
     fn rows_past_16_mib_stop_the_query() {
         let dir = tempfile::tempdir().expect("create temp dir");
@@ -565,7 +678,7 @@ mod tests {
         in_a_call_of(&mut state, std::time::Duration::from_secs(8));
 
         let message = state
-            .query(
+            .query_ok(
                 handle(rep),
                 "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 20) \
                  SELECT zeroblob(1000000) FROM c"

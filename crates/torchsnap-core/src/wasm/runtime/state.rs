@@ -50,7 +50,7 @@ pub struct GadgetState {
     /// the SQL cap by the bridge before the guest's `enable()` and closed
     /// in `clear_caps()`. Each instance has its own, so a transaction one
     /// instance left open never reaches the next.
-    pub(crate) sql_storage: Option<Arc<crate::storage::SqlStorage>>,
+    pub(crate) sql_storage: Option<Arc<crate::storage::GuestDatabase>>,
     /// WASM resource table handle reps for open SQL connections.
     /// Tracked here (not on caps) because this is wasmtime
     /// resource lifecycle, not a capability concern. Drained

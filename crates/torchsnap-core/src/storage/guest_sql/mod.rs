@@ -1,0 +1,476 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// A gadget's database on a thread of its own
+//
+// SQLite looks at its progress handler and at an interrupt only at the
+// bottom of a loop and when it returns a row. A statement without a loop,
+// or one long instruction, runs to its end whatever the deadline says. So
+// a gadget's connection lives on a worker thread, and the call that sends
+// it a statement waits for the answer only until the statement's deadline
+// or the gadget's abort, plus a short grace. A statement that is still
+// running then is given up: the call ends, the database is not used again,
+// and the worker ends when the statement does.
+//
+// A statement that SQLite stops within the grace (a loop past its
+// deadline) answers with its own error, and the connection stays usable.
+// =========================================================
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::{Duration, Instant};
+
+use anyhow::Context as _;
+use rusqlite::Connection;
+
+use super::SqlValue;
+use super::sql_storage::{
+    BoundsGuard, StatementBounds, execute_on, open_confined, query_map_on, run_migrations,
+};
+
+/// How long a caller waits past a statement's deadline, or past the abort,
+/// for the statement to answer: the progress handler stops a loop at its
+/// next look, which comes well within this.
+const GRACE: Duration = Duration::from_millis(250);
+
+/// How often a waiting caller looks at the abort flag.
+const POLL: Duration = Duration::from_millis(10);
+
+/// How long a statement the host itself sends (the rollback of a
+/// transaction the gadget left open) may run.
+const HOST_STATEMENT: Duration = Duration::from_secs(2);
+
+/// How long dropping a database waits for its worker to close the
+/// connection.
+const CLOSE_WAIT: Duration = Duration::from_millis(500);
+
+// =========================================================
+// Errors
+// =========================================================
+
+/// Why a statement of a gadget did not answer.
+#[derive(Debug)]
+pub enum GuestSqlError {
+    /// The statement failed. The gadget gets the text.
+    Failed(anyhow::Error),
+    /// The statement ran past its deadline, or past the gadget's abort when
+    /// `turned_off` is set, and was given up. The database is not used
+    /// again.
+    Abandoned { turned_off: bool },
+    /// The database was given up before, or its worker ended without an
+    /// answer.
+    Unusable,
+}
+
+impl std::fmt::Display for GuestSqlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Failed(error) => write!(f, "{error:#}"),
+            Self::Abandoned { turned_off: true } => {
+                f.write_str("the statement was stopped because the gadget was turned off")
+            }
+            Self::Abandoned { turned_off: false } => {
+                f.write_str("the statement ran past the call's time limit and was given up")
+            }
+            Self::Unusable => f.write_str("the gadget's database is no longer usable"),
+        }
+    }
+}
+
+impl GuestSqlError {
+    /// The error with its whole chain, for a caller that reports anyhow
+    /// errors.
+    pub fn into_anyhow(self) -> anyhow::Error {
+        match self {
+            Self::Failed(error) => error,
+            other => anyhow::anyhow!("{other}"),
+        }
+    }
+}
+
+// =========================================================
+// The worker's state, shared with the handle
+// =========================================================
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Worker {
+    Working,
+    /// A caller gave a statement up. The worker ends after it.
+    Abandoned,
+    Exited,
+}
+
+struct Shared {
+    worker: Mutex<Worker>,
+    /// Set when the worker ended without answering.
+    unusable: AtomicBool,
+    /// The workers of this gadget that were given up and still run. The
+    /// gadget's SQL cap refuses to open the database while one does, so a
+    /// gadget turned on again cannot add a second.
+    abandoned_alive: Arc<AtomicUsize>,
+    /// Set from the worker once the connection is open, so a caller that
+    /// gives the migrations up can interrupt them.
+    interrupt: Mutex<Option<rusqlite::InterruptHandle>>,
+}
+
+impl Shared {
+    fn worker(&self) -> std::sync::MutexGuard<'_, Worker> {
+        self.worker.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn given_up(&self) -> bool {
+        self.unusable.load(Ordering::SeqCst) || *self.worker() == Worker::Abandoned
+    }
+}
+
+/// Ends the worker's bookkeeping however the worker ends, a panic included:
+/// a given-up worker leaves the count of the ones still running.
+struct ExitMark(Arc<Shared>);
+
+impl Drop for ExitMark {
+    fn drop(&mut self) {
+        let mut worker = self.0.worker();
+        if *worker == Worker::Abandoned {
+            self.0.abandoned_alive.fetch_sub(1, Ordering::SeqCst);
+        }
+        *worker = Worker::Exited;
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut Connection) + Send>;
+
+// =========================================================
+// GuestDatabase
+// =========================================================
+
+/// A gadget's connection to its database, held by a worker thread.
+pub struct GuestDatabase {
+    jobs: Option<mpsc::Sender<Job>>,
+    shared: Arc<Shared>,
+    /// Disconnects when the worker has closed the connection and ended.
+    exited: Mutex<mpsc::Receiver<()>>,
+}
+
+impl GuestDatabase {
+    /// Opens the database at `db_path` on a new worker and runs the
+    /// `migrations` it has not run yet under `bounds`. A worker that is
+    /// given up counts in `abandoned_alive` until it ends.
+    pub fn open(
+        db_path: &Path,
+        migrations: Vec<String>,
+        bounds: StatementBounds,
+        abandoned_alive: Arc<AtomicUsize>,
+    ) -> Result<Self, GuestSqlError> {
+        let shared = Arc::new(Shared {
+            worker: Mutex::new(Worker::Working),
+            unusable: AtomicBool::new(false),
+            abandoned_alive,
+            interrupt: Mutex::new(None),
+        });
+        let (jobs, job_queue) = mpsc::channel::<Job>();
+        let (exit_signal, exited) = mpsc::channel::<()>();
+        let (reply, answer) = mpsc::channel();
+        let cut = Arc::new(AtomicBool::new(false));
+
+        let path = db_path.to_path_buf();
+        let worker_shared = Arc::clone(&shared);
+        let worker_bounds = bounds.clone();
+        let worker_cut = Arc::clone(&cut);
+        std::thread::Builder::new()
+            .name("torchsnap-sql".into())
+            .spawn(move || {
+                // Dropped last, after the connection: the handle's drop
+                // waits for the disconnect to know the file is closed.
+                let _exit_signal = exit_signal;
+                let _exit_mark = ExitMark(Arc::clone(&worker_shared));
+                let opened = open_and_migrate(
+                    &path,
+                    &migrations,
+                    &worker_bounds,
+                    &worker_cut,
+                    &worker_shared,
+                );
+                let mut conn = match opened {
+                    Ok(conn) => {
+                        crate::best_effort::discard(reply.send(Ok(())), "the opener gave up");
+                        conn
+                    }
+                    Err(error) => {
+                        crate::best_effort::discard(reply.send(Err(error)), "the opener gave up");
+                        return;
+                    }
+                };
+                serve(&mut conn, &job_queue, &worker_shared);
+            })
+            .map_err(|error| {
+                GuestSqlError::Failed(
+                    anyhow::Error::new(error).context("start the database's thread"),
+                )
+            })?;
+
+        let database = Self {
+            jobs: Some(jobs),
+            shared,
+            exited: Mutex::new(exited),
+        };
+        database.await_answer(&answer, &bounds, &cut)?;
+        Ok(database)
+    }
+
+    /// Runs a statement that changes data and returns the rows it changed.
+    pub fn execute(
+        &self,
+        sql: String,
+        params: Vec<SqlValue>,
+        bounds: StatementBounds,
+    ) -> Result<usize, GuestSqlError> {
+        self.run(bounds, move |conn, bounds, cut| {
+            let guard = BoundsGuard::install(conn, bounds, Some(cut))?;
+            let executed = execute_on(conn, &sql, &params);
+            guard.report(executed)
+        })
+    }
+
+    /// Runs a query and returns its rows.
+    pub fn query(
+        &self,
+        sql: String,
+        params: Vec<SqlValue>,
+        bounds: StatementBounds,
+    ) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
+        self.run(bounds, move |conn, bounds, cut| {
+            let guard = BoundsGuard::install(conn, bounds, Some(cut))?;
+            let queried = query_map_on(conn, &sql, &params, Some(bounds), |row| {
+                Ok(row.columns().to_vec())
+            });
+            guard.report(queried)
+        })
+    }
+
+    /// Rolls back a transaction the gadget began with its own `BEGIN` and
+    /// left open, and returns whether one was open. A database that was
+    /// given up has nothing to roll back here: its worker closes the
+    /// connection, and closing rolls back.
+    pub fn rollback_open_transaction(&self) -> Result<bool, GuestSqlError> {
+        if self.shared.given_up() {
+            return Ok(false);
+        }
+        let bounds = StatementBounds {
+            deadline: Instant::now() + HOST_STATEMENT,
+            max_result_bytes: 0,
+            abort: None,
+        };
+        self.run(bounds, |conn, _bounds, _cut| {
+            if conn.is_autocommit() {
+                return Ok(false);
+            }
+            conn.execute_batch("ROLLBACK")
+                .context("roll back the open transaction")?;
+            Ok(true)
+        })
+    }
+
+    /// Sends `work` to the worker and waits for its answer within `bounds`.
+    fn run<T: Send + 'static>(
+        &self,
+        bounds: StatementBounds,
+        work: impl FnOnce(&Connection, &StatementBounds, &Arc<AtomicBool>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<T, GuestSqlError> {
+        if self.shared.given_up() {
+            return Err(GuestSqlError::Unusable);
+        }
+        let jobs = self.jobs.as_ref().ok_or(GuestSqlError::Unusable)?;
+        let (reply, answer) = mpsc::channel();
+        let cut = Arc::new(AtomicBool::new(false));
+        let job_cut = Arc::clone(&cut);
+        let job_bounds = bounds.clone();
+        let job: Job = Box::new(move |conn: &mut Connection| {
+            let result = work(conn, &job_bounds, &job_cut);
+            crate::best_effort::discard(reply.send(result), "the caller gave the statement up");
+        });
+        if jobs.send(job).is_err() {
+            self.shared.unusable.store(true, Ordering::SeqCst);
+            return Err(GuestSqlError::Unusable);
+        }
+        self.await_answer(&answer, &bounds, &cut)
+    }
+
+    /// Waits for the answer of the job that `cut` belongs to, until the
+    /// deadline of `bounds` or its abort, plus the grace; then gives the
+    /// job up.
+    fn await_answer<T>(
+        &self,
+        answer: &mpsc::Receiver<anyhow::Result<T>>,
+        bounds: &StatementBounds,
+        cut: &Arc<AtomicBool>,
+    ) -> Result<T, GuestSqlError> {
+        let mut give_up_at = bounds.deadline + GRACE;
+        let mut turned_off = false;
+        loop {
+            let now = Instant::now();
+            let aborted = bounds
+                .abort
+                .as_ref()
+                .is_some_and(|abort| abort.load(Ordering::SeqCst));
+            if aborted && !turned_off {
+                turned_off = true;
+                give_up_at = give_up_at.min(now + GRACE);
+            }
+            if now >= give_up_at {
+                // An answer that came in the last step is taken: a write
+                // that committed is not reported as given up.
+                if let Ok(result) = answer.try_recv() {
+                    return result.map_err(GuestSqlError::Failed);
+                }
+                return Err(self.abandon(cut, turned_off));
+            }
+            match answer.recv_timeout(POLL.min(give_up_at - now)) {
+                Ok(result) => return result.map_err(GuestSqlError::Failed),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.shared.unusable.store(true, Ordering::SeqCst);
+                    return Err(GuestSqlError::Unusable);
+                }
+            }
+        }
+    }
+
+    /// Gives the running job up. The worker stops at its next look at
+    /// `cut` or the interrupt, and ends after the job.
+    fn abandon(&self, cut: &Arc<AtomicBool>, turned_off: bool) -> GuestSqlError {
+        {
+            let mut worker = self.shared.worker();
+            match *worker {
+                Worker::Working => {
+                    *worker = Worker::Abandoned;
+                    self.shared.abandoned_alive.fetch_add(1, Ordering::SeqCst);
+                }
+                Worker::Abandoned => {}
+                // The worker ended between the last look and now without an
+                // answer, so it failed.
+                Worker::Exited => {
+                    self.shared.unusable.store(true, Ordering::SeqCst);
+                    return GuestSqlError::Unusable;
+                }
+            }
+        }
+        // The flag first: SQLite forgets an interrupt that comes while no
+        // statement runs, between two statements of a migration for one,
+        // and the flag stops the next statement at its first look.
+        cut.store(true, Ordering::SeqCst);
+        if let Some(interrupt) = self
+            .shared
+            .interrupt
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+        {
+            interrupt.interrupt();
+        }
+        GuestSqlError::Abandoned { turned_off }
+    }
+
+    /// Sends `sql` to the worker without waiting for it, as a caller that
+    /// unwound would leave it.
+    #[cfg(test)]
+    pub(crate) fn start_unwaited(&self, sql: String) {
+        let job: Job = Box::new(move |conn: &mut Connection| {
+            crate::best_effort::discard(
+                conn.query_row(&sql, [], |_| Ok(())),
+                "nobody waits for the answer",
+            );
+        });
+        self.jobs
+            .as_ref()
+            .expect("the queue is open")
+            .send(job)
+            .expect("the worker runs");
+    }
+
+    /// Runs a job that panics on the worker.
+    #[cfg(test)]
+    pub(crate) fn run_panicking(&self) -> Result<(), GuestSqlError> {
+        self.run(
+            StatementBounds {
+                deadline: Instant::now() + HOST_STATEMENT,
+                max_result_bytes: 0,
+                abort: None,
+            },
+            |_conn, _bounds, _cut| -> anyhow::Result<()> { panic!("a job fails in the host") },
+        )
+    }
+
+    /// Waits until the worker has ended, for tests that watch a given-up
+    /// statement end.
+    #[cfg(test)]
+    pub(crate) fn wait_exited(&self, limit: Duration) -> bool {
+        matches!(
+            self.exited
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(limit),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        )
+    }
+}
+
+impl Drop for GuestDatabase {
+    fn drop(&mut self) {
+        // Closing the queue ends a worker that waits for a job.
+        drop(self.jobs.take());
+        if self.shared.given_up() {
+            return;
+        }
+        let exited = self
+            .exited
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .recv_timeout(CLOSE_WAIT);
+        if matches!(exited, Err(mpsc::RecvTimeoutError::Timeout)) {
+            log::warn!(
+                "a gadget's database did not close within {} ms; its thread is left to end",
+                CLOSE_WAIT.as_millis()
+            );
+        }
+    }
+}
+
+// =========================================================
+// The worker
+// =========================================================
+
+fn open_and_migrate(
+    path: &Path,
+    migrations: &[String],
+    bounds: &StatementBounds,
+    cut: &Arc<AtomicBool>,
+    shared: &Shared,
+) -> anyhow::Result<Connection> {
+    let mut conn = open_confined(path)?;
+    *shared
+        .interrupt
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(conn.get_interrupt_handle());
+    let migrations: Vec<&str> = migrations.iter().map(String::as_str).collect();
+    run_migrations(&mut conn, &migrations, Some(bounds), Some(cut))?;
+    Ok(conn)
+}
+
+/// Runs jobs until the queue closes or a job is given up. The connection
+/// closes when this returns, and an open transaction rolls back with it.
+fn serve(conn: &mut Connection, job_queue: &mpsc::Receiver<Job>, shared: &Shared) {
+    while let Ok(job) = job_queue.recv() {
+        job(conn);
+        if shared.given_up() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

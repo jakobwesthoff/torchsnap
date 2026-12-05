@@ -1561,6 +1561,13 @@ own compute (see [Limits](#limits)). Its bounds:
 - A statement is interrupted when the time the call has left, or the
   call's ceiling, is used up, and fails with "the statement ran past the
   call's time limit". Time waiting for a lock counts.
+- SQLite looks at the clock only at the end of a loop and when it returns
+  a row, so a statement without a loop is not interrupted. The host runs
+  the statement on a thread of the gadget's own and waits for it at most
+  250 ms past the time limit or past turning the gadget off. A statement
+  that runs longer is given up: the call ends with the time limit, the
+  gadget is turned off, and its database does not open again until the
+  given-up statement has ended.
 - A query whose result would take more than 16 MiB fails ("the result is
   larger than 16777216 bytes"), and a statement has at most 256 columns.
 - A gadget can neither write nor read a single value over 16 MiB, so a

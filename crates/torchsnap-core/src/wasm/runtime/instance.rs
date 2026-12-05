@@ -175,7 +175,7 @@ impl WasmGadgetInstance {
 
     /// Install this instance's connection to the gadget's database. Called
     /// by the bridge at `enable()`, before the guest's own `enable()`.
-    pub(crate) fn set_sql_storage(&self, storage: crate::storage::SqlStorage) {
+    pub(crate) fn set_sql_storage(&self, storage: crate::storage::GuestDatabase) {
         self.with_state_mut(|state| state.sql_storage = Some(std::sync::Arc::new(storage)));
     }
 

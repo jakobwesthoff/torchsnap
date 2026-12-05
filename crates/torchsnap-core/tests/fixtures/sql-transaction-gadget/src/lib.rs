@@ -107,9 +107,12 @@ impl SearchGuest for SqlTransactionPlugin {
 }
 
 impl MessagingGuest for SqlTransactionPlugin {
-    fn handle_message(method: String, _payload: String) -> Result<String, String> {
+    fn handle_message(method: String, payload: String) -> Result<String, String> {
         let db = connection();
         match method.as_str() {
+            // The payload is a query of the test's own, so a test can make
+            // the gadget run any statement within a call.
+            "run" => Ok(db.query(&payload, &[])?.len().to_string()),
             "begin" => {
                 db.execute("BEGIN", &[])?;
                 db.execute("ROLLBACK", &[])?;

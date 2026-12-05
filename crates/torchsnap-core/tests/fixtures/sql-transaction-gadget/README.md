@@ -14,6 +14,8 @@ and a failed enable.
   error of the `BEGIN`, such as "cannot start a transaction within a
   transaction".
 - `handle-message("count")` answers the number of rows in `items`.
+- `handle-message("run")` runs the payload as a query and answers the
+  number of rows it returned, or the error.
 
 ## Rebuilding
 

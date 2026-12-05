@@ -4883,6 +4883,17 @@ migrations = ["migrations/001_init.sql"]
         migration: String,
         limit: std::time::Duration,
     ) -> (WasmGadgetBridge, crate::console::Collector) {
+        sql_transaction_bridge_on(test_runtime(), app_data, migration, limit)
+    }
+
+    /// [`sql_transaction_bridge_migrating`] on `runtime`, for a test that
+    /// needs other limits for the gadget's calls.
+    fn sql_transaction_bridge_on(
+        runtime: Arc<WasmRuntime>,
+        app_data: &std::path::Path,
+        migration: String,
+        limit: std::time::Duration,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
         let source: Arc<dyn GadgetSource + Send + Sync> =
             Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -4894,7 +4905,7 @@ migrations = ["migrations/001_init.sql"]
         let (context, collector) = LogContext::test_context_collecting();
         let bridge = WasmGadgetBridge::new(
             source.manifest().clone(),
-            test_runtime(),
+            runtime,
             context,
             source,
             app_data,
@@ -5123,6 +5134,66 @@ migrations = ["migrations/001_init.sql"]
             .map(|record| (record.level, record.message.clone()))
             .collect();
         assert_eq!(records, [(Level::Error, message)]);
+    }
+
+    /// One row of a statement without a loop, so SQLite never looks at
+    /// its progress handler or an interrupt while it runs: `terms` calls
+    /// of about 10 ms each, `randomblob` keeping SQLite from computing one
+    /// call for all of them.
+    fn loop_free_statement(terms: usize) -> String {
+        format!(
+            "SELECT {}",
+            vec!["length(upper(hex(randomblob(4000000))))"; terms].join(" + ")
+        )
+    }
+
+    /// A statement that runs past its call's limit is given up when the
+    /// limit and a short grace have passed, and the call ends with a trap
+    /// that names the limit, whatever the statement does meanwhile. The
+    /// gadget is turned off like one whose call ran past its limit.
+    #[test]
+    fn a_statement_past_its_call_s_limit_ends_the_call_near_the_limit() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let runtime = WasmRuntime::with_limits(crate::wasm::runtime::limits::GuestLimits {
+            quick: std::time::Duration::from_millis(300),
+            long: std::time::Duration::from_millis(300),
+            ..Default::default()
+        })
+        .expect("runtime construction succeeds");
+        let migration = std::fs::read_to_string(
+            std::path::Path::new(FIXTURE_ROOT)
+                .join("sql-transaction-gadget/migrations/001_init.sql"),
+        )
+        .expect("read the migration");
+        let (bridge, _collector) = sql_transaction_bridge_on(
+            runtime,
+            tmp.path(),
+            migration,
+            std::time::Duration::from_secs(10),
+        );
+        bridge.enable().expect("the fixture enables");
+        let instance = bridge.current_instance().expect("the gadget runs");
+        let started = std::time::Instant::now();
+
+        let answer = bridge.guest_result(
+            &instance,
+            instance.handle_message("run", &loop_free_statement(400)),
+        );
+
+        let elapsed = started.elapsed();
+        let error = answer.expect_err("the call traps");
+        assert!(
+            elapsed < std::time::Duration::from_millis(1500),
+            "the call ended after {elapsed:?}, not near its 300 ms"
+        );
+        assert!(
+            format!("{error:#}").contains("ran longer than its time limit of 300 ms"),
+            "{error:#}"
+        );
+        assert!(
+            !bridge.instance_is_some(),
+            "the gadget whose statement was given up is turned off"
+        );
     }
 
     /// Construct a WASM bridge with a `[storage.sql]` block

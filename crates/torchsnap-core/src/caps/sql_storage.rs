@@ -17,11 +17,13 @@
 // =========================================================
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::storage::{SqlStorage, StatementBounds};
+use crate::storage::{GuestDatabase, StatementBounds};
 
 // =========================================================
 // SqlStorageConfig
@@ -44,6 +46,9 @@ pub struct SqlStorageCap {
     migrations: Vec<String>,
     /// How long the migrations of one `open` may run.
     migration_limit: Duration,
+    /// The workers of this gadget's database that a call gave up and that
+    /// still run their statement.
+    abandoned_alive: Arc<AtomicUsize>,
 }
 
 impl SqlStorageCap {
@@ -52,6 +57,7 @@ impl SqlStorageCap {
             db_path,
             migrations,
             migration_limit,
+            abandoned_alive: Arc::new(AtomicUsize::new(0)),
         }
     }
 
@@ -64,14 +70,26 @@ impl SqlStorageCap {
     /// needed, and runs the migrations it has not run yet. The migrations
     /// are gadget SQL, so they run under a guest statement's limits, with
     /// the migration limit as their deadline.
-    pub fn open(&self) -> Result<SqlStorage> {
-        let migrations: Vec<&str> = self.migrations.iter().map(String::as_str).collect();
+    ///
+    /// While a statement this gadget's database gave up still runs, the
+    /// database does not open: a gadget turned on again would otherwise add
+    /// a second such statement next to the first.
+    pub fn open(&self) -> Result<GuestDatabase> {
+        if self.abandoned_alive.load(Ordering::SeqCst) > 0 {
+            anyhow::bail!("the gadget's previous SQL statement is still ending");
+        }
         let bounds = StatementBounds {
             deadline: Instant::now() + self.migration_limit,
             max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
             abort: None,
         };
-        SqlStorage::open_bounded(self.db_path.clone(), &migrations, &bounds)
+        GuestDatabase::open(
+            &self.db_path,
+            self.migrations.clone(),
+            bounds,
+            Arc::clone(&self.abandoned_alive),
+        )
+        .map_err(crate::storage::GuestSqlError::into_anyhow)
     }
 }
 
@@ -81,6 +99,15 @@ mod tests {
     use tempfile::TempDir;
 
     const LIMIT: Duration = Duration::from_secs(10);
+
+    /// The bounds of a statement that has time enough.
+    fn roomy() -> StatementBounds {
+        StatementBounds {
+            deadline: Instant::now() + LIMIT,
+            max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+            abort: None,
+        }
+    }
 
     fn items_cap(dir: &TempDir) -> SqlStorageCap {
         SqlStorageCap::new(
@@ -120,11 +147,12 @@ mod tests {
         assert!(cap.db_path().exists());
         let affected = storage
             .execute(
-                "INSERT INTO items (id, name) VALUES (?1, ?2)",
-                &[
+                "INSERT INTO items (id, name) VALUES (?1, ?2)".into(),
+                vec![
                     crate::storage::SqlValue::Integer(1),
                     crate::storage::SqlValue::Text("hello".into()),
                 ],
+                roomy(),
             )
             .expect("the migration created the table");
         assert_eq!(affected, 1);
@@ -136,17 +164,55 @@ mod tests {
         let cap = items_cap(&tmp);
         cap.open()
             .expect("first open")
-            .execute("INSERT INTO items (id, name) VALUES (1, 'kept')", &[])
+            .execute(
+                "INSERT INTO items (id, name) VALUES (1, 'kept')".into(),
+                vec![],
+                roomy(),
+            )
             .expect("insert");
 
         // A `CREATE TABLE` that ran again would fail this open.
-        let names: Vec<String> = cap
+        let rows = cap
             .open()
             .expect("second open")
-            .query_map("SELECT name FROM items", &[], |row| row.get(0))
+            .query("SELECT name FROM items".into(), vec![], roomy())
             .expect("query");
 
-        assert_eq!(names, ["kept"]);
+        assert_eq!(rows, [[crate::storage::SqlValue::Text("kept".into())]]);
+    }
+
+    /// A gadget turned on again while a statement its last instance gave
+    /// up still runs would add a second one next to it.
+    #[test]
+    fn a_gadget_whose_given_up_statement_still_runs_cannot_open_its_database() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        let database = cap.open().expect("open");
+        let loop_free = format!(
+            "SELECT {}",
+            vec!["length(upper(hex(randomblob(4000000))))"; 150].join(" + ")
+        );
+        database
+            .query(
+                loop_free,
+                vec![],
+                StatementBounds {
+                    deadline: Instant::now() + Duration::from_millis(100),
+                    ..roomy()
+                },
+            )
+            .expect_err("the statement is given up");
+
+        let refused = cap
+            .open()
+            .map(|_| ())
+            .expect_err("the statement still runs");
+        assert_eq!(
+            format!("{refused:#}"),
+            "the gadget's previous SQL statement is still ending"
+        );
+        assert!(database.wait_exited(Duration::from_secs(60)));
+        cap.open().expect("the statement has ended");
     }
 
     #[test]

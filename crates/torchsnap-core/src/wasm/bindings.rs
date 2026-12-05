@@ -39,6 +39,10 @@ wasmtime::component::bindgen!({
     imports: {
         "torchsnap:host/sql-storage.connection": trappable,
         "torchsnap:host/opener": trappable,
+        // A statement that runs past its call's limit is given up, and the
+        // call ends with a trap like any call past its limit.
+        "torchsnap:host/sql-storage.[method]sql-handle.execute": trappable,
+        "torchsnap:host/sql-storage.[method]sql-handle.query": trappable,
     },
 });
 
