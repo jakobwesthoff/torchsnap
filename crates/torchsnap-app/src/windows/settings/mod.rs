@@ -195,6 +195,9 @@ impl Settings {
         let Some(reason) = model.enable_failure(id).map(str::to_owned) else {
             // A crashed gadget is off; its page says why until it is
             // turned on again.
+            if model.is_enabled(id, cx) {
+                return None;
+            }
             let cause = model.crash(id)?;
             return Some(Banner::new(
                 "crash",

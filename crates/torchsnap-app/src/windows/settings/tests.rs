@@ -306,10 +306,27 @@ fn no_card_shows_for_a_gadget_that_runs_or_on_other_pages(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_crash_note_of_a_gadget_that_is_switched_on_shows_no_banner(cx: &mut TestAppContext) {
+    let fake = app(cx, &[("calculator", "Calculator")]);
+    fake.set_crashes([("calculator", "call the gadget's search(): wasm trap")]);
+    let (_, mut cx) = open_at(cx, Some("calculator"));
+    cx.run_until_parked();
+
+    assert!(
+        cx.debug_bounds("gadget-banner").is_none(),
+        "the gadget was turned on again, so its crash is history"
+    );
+}
+
+#[gpui::test]
 fn the_page_of_a_crashed_gadget_says_why_it_was_turned_off_and_offers_no_retry(
     cx: &mut TestAppContext,
 ) {
-    let fake = app(cx, &[("calculator", "Calculator")]);
+    let fake = app_over(
+        cx,
+        &[("calculator", "Calculator")],
+        FakeSettings::new([("enabled.calculator", serde_json::json!(false))]),
+    );
     fake.set_crashes([("calculator", "call the gadget's search(): wasm trap")]);
     let (_, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
