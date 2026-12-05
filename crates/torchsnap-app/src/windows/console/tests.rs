@@ -697,7 +697,7 @@ fn the_table_has_the_keys_the_console_documents() {
 
 #[test]
 fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
-    let hints = keys::hints(true);
+    let hints = keys::hints(Some(&operation_record()));
     let hinted: Vec<String> = hints
         .iter()
         .flat_map(|hint| {
@@ -714,10 +714,36 @@ fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
     assert!(hints.iter().all(|hint| !hint.label.is_empty()));
 }
 
+/// A selected record the operation filter works on.
+fn operation_record() -> Record {
+    Arc::unwrap_or_clone(sourced(1, None, Some(5)))
+}
+
+#[test]
+fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
+    let labels = |record: Option<&Record>| -> Vec<&'static str> {
+        keys::hints(record).iter().map(|hint| hint.label).collect()
+    };
+    let plain = Arc::unwrap_or_clone(sourced(1, None, None));
+
+    assert!(!labels(None).contains(&"Only this operation"));
+    let without_operation = labels(Some(&plain));
+    assert!(
+        !without_operation.contains(&"Only this operation"),
+        "{without_operation:?}"
+    );
+    assert!(without_operation.contains(&"Only this source"));
+    assert!(without_operation.contains(&"Copy record"));
+    assert!(labels(Some(&operation_record())).contains(&"Only this operation"));
+}
+
 #[test]
 fn the_record_hints_show_only_while_a_record_is_selected() {
-    let without: Vec<&str> = keys::hints(false).iter().map(|hint| hint.label).collect();
-    let with: Vec<&str> = keys::hints(true).iter().map(|hint| hint.label).collect();
+    let without: Vec<&str> = keys::hints(None).iter().map(|hint| hint.label).collect();
+    let with: Vec<&str> = keys::hints(Some(&operation_record()))
+        .iter()
+        .map(|hint| hint.label)
+        .collect();
     assert_eq!(
         without,
         [
@@ -747,7 +773,7 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
 
 #[test]
 fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
-    let hints = keys::hints(true);
+    let hints = keys::hints(Some(&operation_record()));
     let select = hints
         .iter()
         .find(|hint| hint.label == "Select")
@@ -777,7 +803,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
 #[test]
 fn the_strip_is_a_status_that_lists_every_hint() {
     assert_eq!(
-        hints_accessible(&keys::hints(false)),
+        hints_accessible(&keys::hints(None)),
         Accessible::labelled(
             Role::Status,
             "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
@@ -816,7 +842,32 @@ fn the_strip_shows_the_record_hints_only_once_a_record_is_selected(cx: &mut Test
 
     assert!(hint_shown(visual, "Copy record"));
     assert!(hint_shown(visual, "Only this source"));
-    assert!(hint_shown(visual, "Only this operation"));
+    assert!(
+        !hint_shown(visual, "Only this operation"),
+        "the records have no operation"
+    );
+}
+
+#[gpui::test]
+fn the_operation_hint_follows_the_selected_records_operation(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(vec![sourced(1, None, None), sourced(2, None, Some(5))], 0);
+    visual.run_until_parked();
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert!(!hint_shown(visual, "Only this operation"), "record 1");
+
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert!(hint_shown(visual, "Only this operation"), "record 2");
+
+    visual.simulate_keystrokes("up");
+    visual.run_until_parked();
+    assert!(!hint_shown(visual, "Only this operation"), "record 1 again");
 }
 
 #[gpui::test]
@@ -855,7 +906,9 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    feed(&fake, 1, 3, visual);
+    // Only a record with an operation shows every hint of the table.
+    fake.send((1..=3).map(|seq| sourced(seq, None, Some(5))).collect(), 0);
+    visual.run_until_parked();
     focus_list(handle, visual);
     visual.simulate_keystrokes("down");
     visual.run_until_parked();

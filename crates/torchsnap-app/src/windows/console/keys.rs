@@ -7,6 +7,7 @@
 //! key bound.
 
 use gpui::KeyBinding;
+use torchsnap_core::console::Record;
 use torchsnap_ui::actions::focus_bindings;
 use torchsnap_ui::keys::{Combo, Modifiers};
 
@@ -19,10 +20,30 @@ use super::{
 /// Keys that share one hint, such as the two arrow keys of "Select".
 pub struct KeyGroup {
     pub label: &'static str,
-    /// The hint shows only while a record is selected, since the keys
-    /// act on that record.
-    pub needs_record: bool,
+    /// What the selection must offer for the hint to show.
+    pub needs: Needs,
     pub keys: Vec<ConsoleKey>,
+}
+
+/// What a hint requires of the selection, since its keys act on the
+/// selected record.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Needs {
+    Nothing,
+    Record,
+    /// A selected record that belongs to an operation. Without one the
+    /// operation filter has nothing to filter by and its key does nothing.
+    Operation,
+}
+
+impl Needs {
+    fn met_by(self, selected: Option<&Record>) -> bool {
+        match self {
+            Needs::Nothing => true,
+            Needs::Record => selected.is_some(),
+            Needs::Operation => selected.is_some_and(|record| record.op.is_some()),
+        }
+    }
 }
 
 /// One key and the action it runs.
@@ -89,7 +110,7 @@ pub fn table() -> Vec<KeyGroup> {
     vec![
         KeyGroup {
             label: "Select",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![
                 plain("ArrowUp", Command::SelectPrevious),
                 plain("ArrowDown", Command::SelectNext),
@@ -97,7 +118,7 @@ pub fn table() -> Vec<KeyGroup> {
         },
         KeyGroup {
             label: "Page",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![
                 plain("PageUp", Command::SelectPagePrevious),
                 plain("PageDown", Command::SelectPageNext),
@@ -105,7 +126,7 @@ pub fn table() -> Vec<KeyGroup> {
         },
         KeyGroup {
             label: "First or last",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![
                 plain("Home", Command::SelectFirst),
                 plain("End", Command::SelectLast),
@@ -113,32 +134,32 @@ pub fn table() -> Vec<KeyGroup> {
         },
         KeyGroup {
             label: "Only this source",
-            needs_record: true,
+            needs: Needs::Record,
             keys: vec![plain("S", Command::FilterBySource)],
         },
         KeyGroup {
             label: "Only this operation",
-            needs_record: true,
+            needs: Needs::Operation,
             keys: vec![plain("O", Command::FilterByOperation)],
         },
         KeyGroup {
             label: "Copy record",
-            needs_record: true,
+            needs: Needs::Record,
             keys: vec![plain("C", Command::CopyRecord)],
         },
         KeyGroup {
             label: "Fit source column",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![plain("W", Command::FitSourceColumn)],
         },
         KeyGroup {
             label: "Clear",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![with_command("K", Command::Clear)],
         },
         KeyGroup {
             label: "Filter",
-            needs_record: false,
+            needs: Needs::Nothing,
             keys: vec![with_command("F", Command::FocusFilter)],
         },
     ]
@@ -165,12 +186,12 @@ pub struct Hint {
     pub label: &'static str,
 }
 
-/// The hints for the current state, in table order.
-pub fn hints(record_selected: bool) -> Vec<Hint> {
+/// The hints for the selected record, if any, in table order.
+pub fn hints(selected: Option<&Record>) -> Vec<Hint> {
     table()
         .into_iter()
         .enumerate()
-        .filter(|(_, group)| record_selected || !group.needs_record)
+        .filter(|(_, group)| group.needs.met_by(selected))
         .map(|(index, group)| Hint {
             index,
             combos: group.keys.into_iter().map(|key| key.combo).collect(),

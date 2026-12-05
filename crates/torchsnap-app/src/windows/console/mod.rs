@@ -844,7 +844,7 @@ impl Render for ConsoleWindow {
                     .children(new_pill),
             )
             .child(hint_strip(
-                keys::hints(self.model.read(cx).selected_record().is_some()),
+                keys::hints(self.model.read(cx).selected_record().as_deref()),
                 &palette,
             ))
     }

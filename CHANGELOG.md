@@ -367,6 +367,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   control server was binding its own. An instance that starts while the
   previous one still runs no longer goes without a control server when
   the previous one binds its socket again at that moment.
+- The developer console lists the hint "Only this operation" only for a
+  selected record that has an operation, since the key does nothing for
+  one without.
 - The welcome and the developer console windows keep their keys when the
   control that has keyboard focus goes away, such as the console's
   operation chip after it is pressed: focus returns to the window, so Tab
