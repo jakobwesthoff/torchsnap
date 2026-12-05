@@ -172,7 +172,7 @@ pub enum DiagnosticKind {
     /// screen reader says nothing for it.
     UnlabelledIcon,
     /// An author's check only: the content above a view's split is
-    /// estimated taller than half the launcher's room, so the list pane
+    /// estimated taller than half the view's area, so the list pane
     /// shows few rows, or the content is clipped on a small screen.
     TallAboveSplit,
     /// A scroll, code or markdown node has the key path of an earlier one,

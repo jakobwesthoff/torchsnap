@@ -685,12 +685,12 @@ fn warn_unkeyed_state(checked: &mut crate::Checked<crate::valid_view::ValidView<
 }
 
 /// An author's check: a warning when what stands above a view's split is
-/// estimated taller than half the launcher's room. The list pane keeps one
+/// estimated taller than half the view's area. The list pane keeps one
 /// row at least and the content above is clipped to the rest, so a tall
 /// header leaves a list of few rows.
 fn warn_tall_above_split(checked: &mut crate::Checked<crate::valid_view::ValidView<Icon>>) {
     use crate::layout::{
-        CONTENT_ROOM, HOST, INLINE_MAX_HEIGHT, INLINE_MIN_HEIGHT, estimate_valid_height,
+        AREA_ESTIMATE, HOST, INLINE_MAX_HEIGHT, INLINE_MIN_HEIGHT, estimate_valid_height,
     };
     let view = &checked.value;
     let Some(split) = view.split() else {
@@ -705,13 +705,13 @@ fn warn_tall_above_split(checked: &mut crate::Checked<crate::valid_view::ValidVi
         height += (estimate_valid_height(inline.content(), &HOST) + 2.0 * HOST.frame_padding_y)
             .clamp(INLINE_MIN_HEIGHT, INLINE_MAX_HEIGHT);
     }
-    if height > CONTENT_ROOM / 2.0 {
+    if height > AREA_ESTIMATE / 2.0 {
         let path = split.path().to_owned();
         checked.diagnostics.push(crate::Diagnostic {
             kind: crate::DiagnosticKind::TallAboveSplit,
             path,
             detail: format!(
-                "the content above the split is about {height} points tall, over half of the launcher's {CONTENT_ROOM}, so its list shows few rows"
+                "the content above the split is about {height} points tall, over half of the view's area of about {AREA_ESTIMATE}, so its list shows few rows"
             ),
         });
     }

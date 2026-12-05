@@ -423,7 +423,7 @@ impl CollectionGeometry {
         (index - section.first) % self.layout.columns()
     }
 
-    /// Repeat `step` while the page has room for another row. Each step
+    /// Repeat `step` while the page has height left for another row. Each step
     /// costs one row height, and a step into another titled section also
     /// its header. The first step always runs, so a page key moves at
     /// least as far as an arrow key.
@@ -433,7 +433,7 @@ impl CollectionGeometry {
         }
         let column = self.column(index);
         let mut at = index;
-        let mut room = height;
+        let mut left = height;
         let mut moved = false;
         loop {
             let next = match step(self, at, column) {
@@ -452,10 +452,10 @@ impl CollectionGeometry {
                     from.header
                 };
             }
-            if moved && cost > room {
+            if moved && cost > left {
                 break;
             }
-            room -= cost;
+            left -= cost;
             at = next;
             moved = true;
         }
@@ -521,26 +521,5 @@ impl CollectionGeometry {
         let columns = self.layout.columns();
         let last_row_first = section.first + (section.rows - 1) * columns;
         (last_row_first + column).min(section.end() - 1)
-    }
-}
-
-/// How a split below other content shares the room: the list pane keeps
-/// at least one row (or cell row) of its class, and the content above
-/// gets the rest, clipped when it is taller. A room below one row goes to
-/// the pane alone.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SplitRoom {
-    pub above: f32,
-    pub pane: f32,
-}
-
-/// The share of `room` for content `above` points tall and for the split
-/// below it, whose list lays out as `layout`.
-pub fn split_room(room: f32, above: f32, layout: LayoutGeometry) -> SplitRoom {
-    let floor = layout.row_height().min(room);
-    let pane = (room - above).max(floor);
-    SplitRoom {
-        above: room - pane,
-        pane,
     }
 }

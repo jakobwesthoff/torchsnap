@@ -36,8 +36,14 @@ use syn::{
     ImplItemFn, ItemConst, ItemFn, ItemImpl, ItemMod, ItemStatic, Lit, Macro, TraitItemConst, UnOp,
 };
 
-/// The crates whose sources the rules read.
-const SCANNED_CRATES: &[&str] = &["torchsnap-app", "torchsnap-ui"];
+/// The source directories the rules read, below the workspace root: the app,
+/// the ui crate and the vocabulary crate whose geometry the host lays views
+/// out by.
+const SCANNED_DIRS: &[&str] = &[
+    "crates/torchsnap-app/src",
+    "crates/torchsnap-ui/src",
+    "gadgets/gadget-ui/src",
+];
 
 /// The calls whose argument is a size or an offset.
 const SIZE_METHODS: &[&str] = &[
@@ -275,7 +281,8 @@ fn findings_of(file: &syn::File) -> Vec<Finding> {
 /// One thing the rules let stand.
 struct Allowed {
     rule: &'static str,
-    /// A file below `crates/`, or a directory when it ends in `/`.
+    /// A file below `crates/` (or below the workspace root for `gadgets/`), or
+    /// a directory when it ends in `/`.
     file: &'static str,
     /// The function or name the entry covers; `*` covers the file.
     what: &'static str,
@@ -336,16 +343,30 @@ const ALLOWED: &[Allowed] = &[
         waits_for: &[],
     },
     Allowed {
+        rule: "G3",
+        file: "gadgets/gadget-ui/src/layout.rs",
+        what: "estimate_height",
+        reason: "the author's rough estimate of a view's height, which the model crate makes without a layout engine; the host measures the real one",
+        waits_for: &[],
+    },
+    Allowed {
+        rule: "G3",
+        file: "gadgets/gadget-ui/src/layout.rs",
+        what: "fit",
+        reason: "the author's rough estimate of an inline frame's height, see estimate_height",
+        waits_for: &[],
+    },
+    Allowed {
         rule: "G2",
         file: "torchsnap-app/src/file_log.rs",
-        what: "*",
+        what: "has_room",
         reason: "not geometry: the room a log stack has for another file",
         waits_for: &[],
     },
     Allowed {
         rule: "G2",
         file: "torchsnap-ui/src/layout/sidebar.rs",
-        what: "*",
+        what: "BOTTOM_ROOM",
         reason: "a design token: the space under the last item of the scroll",
         waits_for: &[],
     },
@@ -435,9 +456,8 @@ fn covers(entry: &Allowed, file: &str, finding: &Finding) -> bool {
 /// Every finding of the scanned crates, with its file below `crates/`.
 fn all_findings() -> Vec<(String, Finding)> {
     let mut all = Vec::new();
-    for name in SCANNED_CRATES {
-        let src = crate_dir(name).join("src");
-        for file in rust_files(&src) {
+    for dir in SCANNED_DIRS {
+        for file in rust_files(&workspace_root().join(dir)) {
             if is_test_file_name(&file) {
                 continue;
             }
@@ -451,7 +471,9 @@ fn all_findings() -> Vec<(String, Finding)> {
 }
 
 fn relative_to_crates(file: &Path) -> String {
-    file.strip_prefix(workspace_root().join("crates"))
+    let root = workspace_root();
+    file.strip_prefix(root.join("crates"))
+        .or_else(|_| file.strip_prefix(&root))
         .unwrap_or(file)
         .to_string_lossy()
         .into_owned()
@@ -470,6 +492,16 @@ fn geometry_is_laid_out_not_computed_beyond_the_allowlist() {
         })
         .collect();
     assert!(unlisted.is_empty(), "{unlisted:#?}");
+}
+
+#[test]
+fn every_scanned_directory_holds_rust_files() {
+    for dir in SCANNED_DIRS {
+        assert!(
+            !rust_files(&workspace_root().join(dir)).is_empty(),
+            "{dir} holds no Rust file"
+        );
+    }
 }
 
 #[test]

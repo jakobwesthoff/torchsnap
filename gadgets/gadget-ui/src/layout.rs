@@ -17,9 +17,10 @@ pub const INLINE_MIN_HEIGHT: f32 = 56.0;
 /// is taller is clipped.
 pub const INLINE_MAX_HEIGHT: f32 = 140.0;
 
-/// The most height the launcher gives a view's content: 8 rows of 56
-/// points. A small work area gives less.
-pub const CONTENT_ROOM: f32 = 448.0;
+/// The height of a view's area on a tall work area: 8 rows of 56 points. A
+/// small work area gives less. Authors' checks measure against it; the host
+/// lays the real view out.
+pub const AREA_ESTIMATE: f32 = 448.0;
 
 /// The height of one row of a view's list.
 pub const ROW_HEIGHT: f32 = 56.0;
@@ -272,7 +273,7 @@ pub struct Fit {
     /// The content and the frame's padding.
     pub natural: f32,
     /// The height the frame takes: `natural` kept between the minimum
-    /// and the room.
+    /// and the height given.
     pub frame: f32,
     /// Points of content clipped at the bottom.
     pub cut: f32,
@@ -280,12 +281,12 @@ pub struct Fit {
     pub padded: f32,
 }
 
-/// Report what `room` points of height do to `content`. The estimate
+/// Report what `height` points of height do to `content`. The estimate
 /// counts a text as `max_lines` lines or one; text that wraps is taller
 /// on screen, so this is an author's rough check, not the host's height.
-pub fn fit(content: &Content, room: f32) -> Fit {
+pub fn fit(content: &Content, height: f32) -> Fit {
     let natural = estimate_height(content, &HOST) + 2.0 * HOST.frame_padding_y;
-    let frame = natural.min(room).max(INLINE_MIN_HEIGHT);
+    let frame = natural.min(height).max(INLINE_MIN_HEIGHT);
     Fit {
         natural,
         frame,
