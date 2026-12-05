@@ -19,6 +19,8 @@ pub mod gadgets;
 pub mod host_services;
 pub mod install;
 pub mod launcher;
+#[cfg(test)]
+mod launcher_window_tests;
 pub mod maintenance;
 #[cfg(test)]
 mod recording_source;

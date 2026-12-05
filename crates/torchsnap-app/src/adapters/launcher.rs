@@ -718,7 +718,7 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use torchsnap_core::commands::types::ViewRequest;
 
@@ -2188,6 +2188,641 @@ mod tests {
                 window.visible
             ),
             (100, 60, Some("l120"), 110..118)
+        );
+    }
+
+    // ---------------------------------------------------------
+    // The port over a real host with native views
+    // ---------------------------------------------------------
+
+    use torchsnap_core::views::{ErasedUi, ViewHost};
+
+    /// What the view code of the test gadgets heard, in order. The lane
+    /// runs the code on its own thread, so a test waits for a line.
+    #[derive(Default)]
+    pub(crate) struct Heard {
+        lines: std::sync::Mutex<Vec<String>>,
+        heard: std::sync::Condvar,
+    }
+
+    impl Heard {
+        fn note(&self, line: impl Into<String>) {
+            self.lines
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push(line.into());
+            self.heard.notify_all();
+        }
+
+        fn lines(&self) -> Vec<String> {
+            self.lines
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .clone()
+        }
+
+        /// Whether the view code hears `line` within ten seconds.
+        pub(crate) fn hears(&self, line: &str) -> bool {
+            let (_lines, wait) = self
+                .heard
+                .wait_timeout_while(
+                    self.lines
+                        .lock()
+                        .expect("no test thread panics while holding the lock"),
+                    std::time::Duration::from_secs(10),
+                    |lines| !lines.iter().any(|heard| heard == line),
+                )
+                .expect("no test thread panics while holding the lock");
+            !wait.timed_out()
+        }
+    }
+
+    /// A list of two items behind the prefix `ii `, narrowed by the query.
+    /// Running an item says so in `Heard`.
+    struct ItemsView {
+        query: String,
+    }
+
+    impl torchsnap_gadget_ui::View for ItemsView {
+        const NAME: &'static str = "items";
+        const PREFIX: Option<&'static str> = Some("ii ");
+        const RECORD_FRECENCY: bool = true;
+        type Context = Heard;
+        type Msg = String;
+
+        fn open(
+            heard: &Heard,
+            request: torchsnap_gadget_ui::OpenRequest,
+        ) -> Result<(Self, torchsnap_gadget_ui::Cmd<String>), String> {
+            heard.note(format!("open:{}", request.query));
+            Ok((
+                ItemsView {
+                    query: request.query,
+                },
+                torchsnap_gadget_ui::Cmd::none(),
+            ))
+        }
+
+        fn update(
+            &mut self,
+            heard: &Heard,
+            event: torchsnap_gadget_ui::Event<String>,
+        ) -> torchsnap_gadget_ui::Cmd<String> {
+            match event {
+                torchsnap_gadget_ui::Event::Query(query) => {
+                    heard.note(format!("query:{query}"));
+                    self.query = query;
+                }
+                torchsnap_gadget_ui::Event::Msg(message) => heard.note(format!("msg:{message}")),
+                _ => {}
+            }
+            torchsnap_gadget_ui::Cmd::none()
+        }
+
+        fn view(&self) -> gadget_ui::Node<String> {
+            let shown: Vec<&str> = ["milk", "bread"]
+                .into_iter()
+                .filter(|item| item.contains(&self.query))
+                .collect();
+            gadget_ui::list("Items")
+                .items(
+                    &shown,
+                    |item| *item,
+                    |item| gadget_ui::item(*item, *item).primary("Run", format!("run {item}")),
+                )
+                .empty(gadget_ui::empty("No items"))
+                .into()
+        }
+
+        fn close(self, heard: &Heard) {
+            heard.note("close");
+        }
+    }
+
+    /// A view behind the prefix `dd ` that is one markdown document with a
+    /// single https link.
+    struct DocsView;
+
+    impl torchsnap_gadget_ui::View for DocsView {
+        const NAME: &'static str = "docs";
+        const PREFIX: Option<&'static str> = Some("dd ");
+        type Context = ();
+        type Msg = ();
+
+        fn open(
+            _context: &(),
+            _request: torchsnap_gadget_ui::OpenRequest,
+        ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
+            Ok((DocsView, torchsnap_gadget_ui::Cmd::none()))
+        }
+
+        fn update(
+            &mut self,
+            _context: &(),
+            _event: torchsnap_gadget_ui::Event<()>,
+        ) -> torchsnap_gadget_ui::Cmd<()> {
+            torchsnap_gadget_ui::Cmd::none()
+        }
+
+        fn view(&self) -> gadget_ui::Node<()> {
+            gadget_ui::markdown("[docs](https://example.com/docs)")
+                .key("md")
+                .into()
+        }
+    }
+
+    /// A native gadget that runs one view and claims `search_prefixes` for
+    /// its search.
+    struct ViewGadget {
+        ui: Arc<dyn ErasedUi>,
+        search_prefixes: Vec<String>,
+    }
+
+    impl ErasedSearch for ViewGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::dismiss())
+        }
+    }
+
+    impl Gadget for ViewGadget {
+        fn id(&self) -> &str {
+            "views"
+        }
+
+        fn ui(&self) -> Option<Arc<dyn ErasedUi>> {
+            Some(Arc::clone(&self.ui))
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(self.search_prefixes.as_slice())
+        }
+    }
+
+    /// A launcher over the gadget `views` that runs the items view, and
+    /// what the view's code hears.
+    pub(crate) fn launcher_with_items() -> (CoreLauncher, Arc<Heard>, tempfile::TempDir) {
+        let heard = Arc::new(Heard::default());
+        let gadget = ViewGadget {
+            ui: Arc::new(ViewHost::<ItemsView>::new(Arc::clone(&heard))),
+            search_prefixes: vec!["ss ".to_owned()],
+        };
+        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+        let (launcher, dir) = launcher_over("views", gadget, "x", Arc::new(searched));
+        (launcher, heard, dir)
+    }
+
+    /// A launcher over the gadget `views` that runs the docs view.
+    pub(crate) fn launcher_with_docs() -> (CoreLauncher, tempfile::TempDir) {
+        let gadget = ViewGadget {
+            ui: Arc::new(ViewHost::<DocsView>::new(Arc::new(()))),
+            search_prefixes: Vec::new(),
+        };
+        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+        launcher_over("views", gadget, "x", Arc::new(searched))
+    }
+
+    fn view_request(gadget: &str, view: &str, query: &str) -> OpenViewRequest {
+        OpenViewRequest {
+            gadget: gadget.into(),
+            view: view.into(),
+            argument: None,
+            query: query.into(),
+            stamp: None,
+            rebuild: false,
+            remembered: None,
+        }
+    }
+
+    type ViewMessages = std::sync::mpsc::Receiver<ViewMessage>;
+
+    /// Opens `view` of the gadget `views` and returns the session with the
+    /// receiver of its messages.
+    fn open_view_of(
+        launcher: &CoreLauncher,
+        view: &str,
+        query: &str,
+    ) -> (ViewSession, ViewMessages) {
+        let (sender, messages) = std::sync::mpsc::channel();
+        let session = launcher
+            .open_view(
+                view_request("views", view, query),
+                Box::new(move |message| {
+                    torchsnap_core::best_effort::discard(
+                        sender.send(message),
+                        "a finished test stops listening",
+                    );
+                }),
+            )
+            .expect("the running gadget opens its view");
+        (session, messages)
+    }
+
+    /// The next message of a session. The host sends from its own threads,
+    /// so the test waits on the channel, for ten seconds at most.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test waits for a host thread, which no GPUI executor drives"
+    )]
+    fn next_view_message(messages: &ViewMessages) -> ViewMessage {
+        messages
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("a message comes")
+    }
+
+    /// The next message, which must be an update: its version, tree, entry
+    /// and the number of the last input it covers.
+    fn next_update_of(messages: &ViewMessages) -> (u64, Option<Arc<ViewTree>>, ViewEntry, u64) {
+        match next_view_message(messages) {
+            ViewMessage::Update {
+                version,
+                tree,
+                entry,
+                covered,
+                ..
+            } => (version, tree, entry, covered),
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    /// Where the item `key` of a tree's list stands.
+    fn path_of_item(tree: &ViewTree, key: &str) -> String {
+        tree.collection()
+            .expect("a list")
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .find(|item| item.key() == key)
+            .unwrap_or_else(|| panic!("the list holds {key}"))
+            .path()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_query_goes_to_plain_a_gadgets_search_or_a_gadgets_view_by_its_prefix() {
+        let (launcher, _heard, _dir) = launcher_with_items();
+
+        assert_eq!(launcher.route("milk"), Route::Plain);
+        assert_eq!(
+            launcher.route("ss milk"),
+            Route::Search {
+                gadget: "views".into(),
+                prefix: "ss ".into()
+            }
+        );
+        assert_eq!(
+            launcher.route("ii milk"),
+            Route::View {
+                gadget: "views".into(),
+                view: "items".into(),
+                prefix: "ii ".into()
+            }
+        );
+    }
+
+    #[test]
+    fn the_prefix_of_a_view_is_known_by_gadget_and_view_name() {
+        let (launcher, _heard, _dir) = launcher_with_items();
+
+        assert_eq!(
+            launcher.view_prefix("views", "items").as_deref(),
+            Some("ii ")
+        );
+        assert_eq!(launcher.view_prefix("views", "nope"), None);
+        assert_eq!(launcher.view_prefix("ghost", "items"), None);
+    }
+
+    #[test]
+    fn a_view_the_gadget_does_not_run_or_a_gadget_that_is_not_there_opens_nothing() {
+        let (launcher, _heard, _dir) = launcher_with_items();
+        let sink = || -> ViewSink { Box::new(|_| {}) };
+
+        assert_eq!(
+            launcher.open_view(view_request("views", "nope", ""), sink()),
+            Err(ViewRefused::NoSuchView)
+        );
+        assert_eq!(
+            launcher.open_view(view_request("ghost", "items", ""), sink()),
+            Err(ViewRefused::Closed)
+        );
+    }
+
+    #[test]
+    fn an_opened_view_sends_its_first_tree_as_the_open_the_user_asked_for() {
+        let (launcher, heard, _dir) = launcher_with_items();
+
+        let (session, messages) = open_view_of(&launcher, "items", "m");
+
+        assert_eq!(session.gadget, "views");
+        let (version, tree, entry, _) = next_update_of(&messages);
+        assert_eq!(entry, ViewEntry::OpenUser);
+        assert!(version >= 1);
+        path_of_item(&tree.expect("the first tree"), "milk");
+        assert_eq!(heard.lines(), ["open:m"]);
+    }
+
+    #[test]
+    fn an_input_reaches_the_view_and_its_answer_is_an_update() {
+        let (launcher, heard, _dir) = launcher_with_items();
+        let (session, messages) = open_view_of(&launcher, "items", "");
+        next_update_of(&messages);
+
+        let seq = launcher
+            .send(&session, ViewInput::Query("br".into()), None)
+            .expect("the open session takes the input");
+
+        let (_, tree, entry, covered) = next_update_of(&messages);
+        assert_eq!(entry, ViewEntry::Update);
+        assert_eq!(covered, seq);
+        path_of_item(&tree.expect("the list narrowed"), "bread");
+        assert!(heard.hears("query:br"));
+    }
+
+    #[test]
+    fn an_input_for_a_session_the_host_does_not_hold_is_dropped() {
+        let (launcher, _heard, _dir) = launcher_with_items();
+        let query = || ViewInput::Query("m".into());
+        let unknown_session = ViewSession {
+            gadget: "views".into(),
+            id: 99,
+        };
+        let unknown_gadget = ViewSession {
+            gadget: "ghost".into(),
+            id: 1,
+        };
+
+        assert_eq!(launcher.send(&unknown_session, query(), None), None);
+        assert_eq!(launcher.send(&unknown_gadget, query(), None), None);
+    }
+
+    #[test]
+    fn the_window_the_list_needs_makes_the_view_answer_again() {
+        let (launcher, _heard, _dir) = launcher_with_items();
+        let (session, messages) = open_view_of(&launcher, "items", "");
+        next_update_of(&messages);
+
+        launcher.collection_window(
+            &session,
+            ViewWindow {
+                start: 0,
+                count: 50,
+                selected: None,
+                visible: 0..8,
+            },
+        );
+
+        next_update_of(&messages);
+    }
+
+    #[test]
+    fn a_closed_session_takes_no_more_input() {
+        let (launcher, heard, _dir) = launcher_with_items();
+        let (session, messages) = open_view_of(&launcher, "items", "");
+        next_update_of(&messages);
+        assert!(
+            launcher
+                .send(&session, ViewInput::Query("m".into()), None)
+                .is_some()
+        );
+
+        launcher.close(&session);
+
+        assert_eq!(
+            launcher.send(&session, ViewInput::Query("m".into()), None),
+            None
+        );
+        assert!(heard.hears("close"));
+    }
+
+    #[test]
+    fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
+        use torchsnap_core::network::website_metadata::favicon_url::host_favicon_url;
+        use torchsnap_core::storage::StorageKey;
+        let (launcher, _heard, _dir) = launcher_with_items();
+        let url = "https://cdn.example.com/a.svg";
+        let key = StorageKey::new(url).to_string();
+        launcher.favicons.learn_website(&key, url);
+
+        assert_eq!(
+            launcher.decode_source("views", &asset(&host_favicon_url(&key, "svg"))),
+            runtime::DecodeSource::Website("cdn.example.com".to_owned())
+        );
+        assert_eq!(
+            launcher.decode_source("views", &EntryIcon::Emoji("x".into())),
+            runtime::DecodeSource::Gadget("views".to_owned())
+        );
+    }
+
+    #[test]
+    fn every_call_of_a_view_reaches_the_launcher_under_its_own_entry() {
+        for (core, ui) in [
+            (core_views::UpdateEntry::OpenUser, ViewEntry::OpenUser),
+            (core_views::UpdateEntry::Rebuild, ViewEntry::Rebuild),
+            (core_views::UpdateEntry::Update, ViewEntry::Update),
+        ] {
+            let mut message = update(4, false);
+            if let core_views::ViewMessage::Update { entry, .. } = &mut message {
+                *entry = core;
+            }
+
+            let ViewMessage::Update { entry, .. } = convert_view_message(message) else {
+                panic!("an update");
+            };
+
+            assert_eq!(entry, ui);
+        }
+    }
+
+    // ---------------------------------------------------------
+    // Searches through the port
+    // ---------------------------------------------------------
+
+    type SearchMessages = std::sync::mpsc::Receiver<SearchMessage>;
+
+    /// The messages of a search up to its `Done`. The host sends from its
+    /// own threads, so the test waits on the channel, for ten seconds at
+    /// most.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test waits for a host thread, which no GPUI executor drives"
+    )]
+    fn messages_until_done(received: &SearchMessages) -> Vec<SearchMessage> {
+        let mut messages = Vec::new();
+        loop {
+            let message = received
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the search ends");
+            let done = message == SearchMessage::Done;
+            messages.push(message);
+            if done {
+                return messages;
+            }
+        }
+    }
+
+    fn search_into_channel(launcher: &CoreLauncher, query: &str) -> (SearchHandle, SearchMessages) {
+        let (sender, received) = std::sync::mpsc::channel();
+        let handle = launcher.search(
+            query.to_owned(),
+            Box::new(move |message| {
+                torchsnap_core::best_effort::discard(
+                    sender.send(message),
+                    "a finished test stops listening",
+                );
+            }),
+        );
+        (handle, received)
+    }
+
+    #[test]
+    fn a_search_hands_its_batches_and_its_end_to_the_sink_in_the_launchers_terms() {
+        let (launcher, _dir) = launcher_after_a_search();
+
+        let (_handle, received) = search_into_channel(&launcher, "run");
+        let messages = messages_until_done(&received);
+
+        let titles: Vec<&str> = messages
+            .iter()
+            .filter_map(|message| match message {
+                SearchMessage::Results { entries, .. } => Some(entries),
+                _ => None,
+            })
+            .flatten()
+            .map(|entry| entry.title.as_str())
+            .collect();
+        assert!(titles.contains(&"Run pass"), "{messages:?}");
+        assert_eq!(messages.last(), Some(&SearchMessage::Done));
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test waits for a host thread, which no GPUI executor drives"
+    )]
+    fn a_search_on_screen_hears_of_a_withdrawn_inline_view() {
+        let (launcher, _serial, _ran, _dir) = launcher_with_an_inline();
+        let (_handle, received) = search_into_channel(&launcher, "x");
+        messages_until_done(&received);
+
+        launcher
+            .host
+            .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
+
+        assert_eq!(
+            received
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the host withdraws the view of the gadget that went off"),
+            SearchMessage::Inline(None)
+        );
+    }
+
+    #[test]
+    fn a_dropped_search_hears_nothing_more_of_the_host() {
+        let (launcher, _serial, _ran, _dir) = launcher_with_an_inline();
+        let (handle, received) = search_into_channel(&launcher, "x");
+        messages_until_done(&received);
+
+        drop(handle);
+        launcher
+            .host
+            .handle_setting_changed("enabled.inline-gadget", serde_json::json!(false));
+
+        assert_eq!(received.try_recv().ok(), None);
+    }
+
+    /// A gadget that answers every search with one result, and holds the
+    /// search a test armed the gate for until the test lets it go.
+    struct GatedGadget {
+        gate: Arc<std::sync::Mutex<Option<Gate>>>,
+    }
+
+    /// Tells the test the search entered, and waits for its release.
+    struct Gate {
+        entered: std::sync::mpsc::Sender<()>,
+        release: std::sync::mpsc::Receiver<()>,
+    }
+
+    impl ErasedSearch for GatedGadget {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the test waits for a host thread, which no GPUI executor drives"
+        )]
+        fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+            let gate = self
+                .gate
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .take();
+            if let Some(gate) = gate {
+                torchsnap_core::best_effort::discard(gate.entered.send(()), "the test listens");
+                gate.release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the test releases the search");
+            }
+            Some(GadgetResponse::Results(vec![
+                torchsnap_core::commands::types::ScoredEntry {
+                    id: "answer".into(),
+                    title: "Answer".into(),
+                    subtitle: None,
+                    icon: None,
+                    score: 10,
+                    title_positions: torchsnap_core::unicode::Utf16Positions::empty(),
+                    subtitle_positions: torchsnap_core::unicode::Utf16Positions::empty(),
+                    actions: EntryActions::new(),
+                },
+            ]))
+        }
+
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::dismiss())
+        }
+    }
+
+    impl Gadget for GatedGadget {
+        fn id(&self) -> &str {
+            "gated"
+        }
+    }
+
+    #[test]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test waits for a host thread, which no GPUI executor drives"
+    )]
+    fn what_a_dropped_search_still_gets_answered_does_not_reach_its_sink() {
+        let gate = Arc::new(std::sync::Mutex::new(None));
+        let gadget = GatedGadget {
+            gate: Arc::clone(&gate),
+        };
+        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+        let (launcher, _dir) = launcher_over("gated", gadget, "x", Arc::new(searched));
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let (release_tx, release) = std::sync::mpsc::channel();
+        *gate.lock().expect("not poisoned") = Some(Gate {
+            entered: entered_tx,
+            release,
+        });
+        let (handle, dropped) = search_into_channel(&launcher, "q");
+        entered
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the search reaches the gadget");
+
+        drop(handle);
+        release_tx.send(()).expect("the gadget waits");
+        // A later search ends after the earlier one's answer was sent on.
+        let (_later, later_received) = search_into_channel(&launcher, "q2");
+        messages_until_done(&later_received);
+
+        let after_the_drop: Vec<SearchMessage> = dropped.try_iter().collect();
+        assert!(
+            !after_the_drop.contains(&SearchMessage::Done),
+            "{after_the_drop:?}"
+        );
+        assert!(
+            after_the_drop.iter().all(|message| !matches!(
+                message,
+                SearchMessage::Results { source, .. } if source == "gated"
+            )),
+            "{after_the_drop:?}"
         );
     }
 }
