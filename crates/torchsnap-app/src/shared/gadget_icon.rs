@@ -393,9 +393,7 @@ mod tests {
         assert!(decode_image(&over, 36).is_none());
     }
 
-    /// An SVG icon whose `<image>` names the PNG at `href`. A control with
-    /// the same picture as a data URL proves the SVG draws when nothing
-    /// is refused.
+    /// An SVG icon whose `<image>` names `href`.
     fn svg_icon_naming(href: &str) -> Vec<u8> {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image x="0" y="0" width="16" height="16" href="{href}"/></svg>"#
@@ -410,21 +408,17 @@ mod tests {
     }
 
     #[test]
-    fn an_svg_icon_file_naming_a_local_png_draws_nothing_of_it() {
-        let png = encoded(8, 8, image::ImageFormat::Png);
-        let control = svg_icon_naming(&format!("data:image/png;base64,{}", base64_of(&png)));
-        let control = decode_image(&control, 16).expect("the control icon decodes");
-        assert!(has_ink(&control), "the control does not draw");
+    fn an_svg_icon_of_shapes_draws_and_one_naming_a_local_png_shows_the_fallback() {
+        let shapes = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>"#;
+        let drawn = decode_image(shapes, 16).expect("a rect icon decodes");
+        assert!(has_ink(&drawn), "the control does not draw");
 
+        let png = encoded(8, 8, image::ImageFormat::Png);
         let dir = tempfile::tempdir().expect("a temp dir");
         let foreign = dir.path().join("foreign.png");
         std::fs::write(&foreign, &png).expect("the temp dir is writable");
         let icon = svg_icon_naming(&foreign.to_string_lossy());
-        let drawn = decode_image(&icon, 16);
-        assert!(
-            !drawn.is_some_and(|image| has_ink(&image)),
-            "the file was drawn"
-        );
+        assert!(decode_image(&icon, 16).is_none(), "the file was drawn");
     }
 
     #[test]
@@ -437,10 +431,6 @@ mod tests {
         let url = format!("data:image/svg+xml;base64,{}", base64_of(&svg));
 
         let bytes = data_url_bytes(&url).expect("the data URL decodes");
-        let drawn = decode_image(&bytes, 16);
-        assert!(
-            !drawn.is_some_and(|image| has_ink(&image)),
-            "the file was drawn"
-        );
+        assert!(decode_image(&bytes, 16).is_none(), "the file was drawn");
     }
 }

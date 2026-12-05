@@ -59,32 +59,35 @@ pub fn rgba_from_render_image(image: &RenderImage) -> Option<RgbaImage> {
 /// lack (BMP, TIFF, PNM). Only the first frame of a GIF is drawn. Runs on a
 /// background thread.
 ///
-/// For pictures from outside the app: an SVG is rendered at most
-/// [`MAX_UNTRUSTED_RASTER_SIDE`] pixels square. See [`decode_trusted_square`]
-/// for a picture the app ships.
+/// For pictures from outside the app. An SVG is rebuilt from the subset
+/// `svg_policy` allows and rendered at most [`MAX_UNTRUSTED_RASTER_SIDE`]
+/// pixels square. See [`decode_trusted_square`] for a picture the app ships.
 pub fn decode_square(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
-    decode(format, bytes, pixel_size, MAX_UNTRUSTED_RASTER_SIDE)
+    match format {
+        ImageFormat::Svg => rasterise_untrusted_svg(bytes, pixel_size),
+        other => decode_raster(other, bytes, pixel_size),
+    }
 }
 
-/// [`decode_square`] for a picture the app ships: an SVG may be rendered up
-/// to [`MAX_RASTER_SIDE`] pixels square. The SVG still passes every check
-/// of an SVG from outside the app.
+/// [`decode_square`] for a picture the app ships. An SVG is rendered as it
+/// is, up to [`MAX_RASTER_SIDE`] pixels square, without the checks of an SVG
+/// from outside the app: not even a compressed or entity-declaring document
+/// is refused. The `'static` bound lets only data compiled into the app
+/// (`include_bytes!`) reach this function.
 pub fn decode_trusted_square(
     format: ImageFormat,
-    bytes: &[u8],
+    bytes: &'static [u8],
     pixel_size: u32,
 ) -> Option<RenderImage> {
-    decode(format, bytes, pixel_size, MAX_RASTER_SIDE)
+    match format {
+        ImageFormat::Svg => rasterise_trusted_svg(bytes, pixel_size),
+        other => decode_raster(other, bytes, pixel_size),
+    }
 }
 
-fn decode(
-    format: ImageFormat,
-    bytes: &[u8],
-    pixel_size: u32,
-    max_svg_side: u32,
-) -> Option<RenderImage> {
+fn decode_raster(format: ImageFormat, bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
     let format = match format {
-        ImageFormat::Svg => return rasterise_svg(bytes, pixel_size, max_svg_side),
+        ImageFormat::Svg => return None,
         ImageFormat::Png => image::ImageFormat::Png,
         ImageFormat::Webp => image::ImageFormat::WebP,
         ImageFormat::Ico => image::ImageFormat::Ico,
@@ -109,30 +112,25 @@ fn decode(
 }
 
 // =========================================================
-// SVG from outside the app
+// SVG
 // =========================================================
 //
-// A picture's SVG can come from a plug-in or from a website, so it is
-// rasterised here with options the app owns instead of through GPUI's
-// `SvgRenderer`, whose usvg options cannot be changed by a caller and
-// whose image resolver reads any file an `<image href>` names. The
-// rules below keep an SVG to what it draws itself.
+// An SVG can come from a plug-in or from a website, so it is rasterised
+// here with options the app owns instead of through GPUI's `SvgRenderer`,
+// whose usvg options cannot be changed by a caller and whose image
+// resolver reads any file an `<image href>` names.
 
-/// The longest side of a raster picture embedded in an SVG as a data
-/// URL. The header is read before any pixel is decoded.
-const MAX_EMBEDDED_EDGE: u32 = 1024;
-
-/// The most XML nodes a document may have. usvg's own limit is a
-/// million elements.
+/// The most XML nodes a document may have. This is the first guard; the
+/// allowlist has its own, lower caps.
 const MAX_SVG_NODES: u32 = 100_000;
 
 /// The longest side of a pixmap, the clamp GPUI's renderer applies to
 /// protect the texture allocation. It holds for SVG the app ships.
 const MAX_RASTER_SIDE: u32 = 8192;
 
-/// The longest side an SVG from outside the app is rendered at. Layers
-/// of a drawing grow with the square of the side, and icons are drawn at
-/// a fraction of this.
+/// The longest side an SVG from outside the app is rendered at. Layers of
+/// a drawing grow with the square of the side, and icons are drawn at a
+/// fraction of this.
 const MAX_UNTRUSTED_RASTER_SIDE: u32 = 512;
 
 /// The side a square of `pixel_size` is rendered at, at most `max_side`.
@@ -140,94 +138,27 @@ fn clamped_side(pixel_size: u32, max_side: u32) -> u32 {
     pixel_size.min(max_side)
 }
 
-/// Resolves the data URL of an `<image>`: a PNG, JPEG or WebP of at
-/// most [`MAX_EMBEDDED_EDGE`] per side.
-///
-/// A GIF is refused because resvg sizes its decode by the first frame
-/// while the `image` crate reports the logical screen, so the header
-/// check would not bound it. A nested SVG is refused because it would
-/// be parsed with these options again, entities and all.
-fn embedded_raster(
-    mime: &str,
-    data: Arc<Vec<u8>>,
-    _options: &resvg::usvg::Options,
-) -> Option<resvg::usvg::ImageKind> {
-    use resvg::usvg::ImageKind;
-
-    let format = match mime {
-        "image/png" => image::ImageFormat::Png,
-        "image/jpeg" | "image/jpg" => image::ImageFormat::Jpeg,
-        "image/webp" => image::ImageFormat::WebP,
-        _ => return None,
-    };
-    // The format comes from the mime type and not from the content, so a
-    // picture that is something else than it says fails here.
-    let (width, height) =
-        image::ImageReader::with_format(std::io::Cursor::new(data.as_slice()), format)
-            .into_dimensions()
-            .inspect_err(|error| {
-                log::debug!("an embedded SVG image has no readable header: {error}")
-            })
-            .ok()?;
-    if width > MAX_EMBEDDED_EDGE || height > MAX_EMBEDDED_EDGE {
-        log::warn!("an embedded SVG image of {width}x{height} pixels is over the limit");
-        return None;
-    }
-    Some(match format {
-        image::ImageFormat::Png => ImageKind::PNG(data),
-        image::ImageFormat::Jpeg => ImageKind::JPEG(data),
-        _ => ImageKind::WEBP(data),
-    })
-}
-
-/// The usvg options for an SVG from outside the app: no `<image href>`
-/// names a path, and the system fonts load at the first text.
+/// The usvg options of the app: no `<image href>` resolves, whatever it
+/// names. The allowlist leaves no `<image>` in a document from outside, so
+/// this is a second guard there and the only one for the app's own SVG.
 fn svg_options() -> resvg::usvg::Options<'static> {
-    use resvg::usvg::{self, fontdb};
-    use std::sync::LazyLock;
+    use resvg::usvg;
 
-    static SYSTEM_FONTS: LazyLock<Arc<fontdb::Database>> = LazyLock::new(|| {
-        let mut fonts = fontdb::Database::new();
-        fonts.load_system_fonts();
-        Arc::new(fonts)
-    });
-
-    let select_font = usvg::FontResolver::default_font_selector();
     usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(embedded_raster),
-            resolve_string: Box::new(|href, _| {
-                log::debug!("an SVG image names '{href}', which is not drawn");
-                None
-            }),
-        },
-        font_resolver: usvg::FontResolver {
-            select_font: Box::new(move |font, fonts| {
-                if fonts.is_empty() {
-                    *fonts = SYSTEM_FONTS.clone();
-                }
-                select_font(font, fonts)
-            }),
-            select_fallback: usvg::FontResolver::default_fallback_selector(),
+            resolve_data: Box::new(|_, _, _| None),
+            resolve_string: Box::new(|_, _| None),
         },
         ..usvg::Options::default()
     }
 }
 
-/// Parses an SVG from outside the app, refusing what costs more than
-/// the picture is worth:
-///
-/// - gzip data, which usvg expands without a limit (the UTF-8 check
-///   would refuse it too, but names no reason);
-/// - a declared entity, which roxmltree expands without a limit at the
-///   top level of the document (a plain `<!DOCTYPE>` still parses);
-/// - more than [`MAX_SVG_NODES`] nodes, and whatever [`svg_policy`]
-///   refuses: styles with combinators, markers, and documents that
-///   expand to too much once `<use>` and references are followed;
-/// - a pattern or a filter anywhere, because resvg allocates a
-///   pattern's tile and a filter's region at their own size times the
-///   scale, with no clamp, so a tiny document can ask for gigabytes.
-fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
+/// Parses an SVG from outside the app: refuses gzip data, text that is no
+/// UTF-8, a declared entity (which roxmltree expands without a limit at the
+/// top level of the document; a plain `<!DOCTYPE>` still parses) and more
+/// than [`MAX_SVG_NODES`] nodes, then hands the document to
+/// [`svg_policy::sanitize`] and parses what comes back.
+fn parse_untrusted_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
     use resvg::usvg;
 
     if bytes.starts_with(&[0x1f, 0x8b]) {
@@ -246,30 +177,34 @@ fn parse_svg(bytes: &[u8]) -> Result<resvg::usvg::Tree, Refusal> {
         },
     )
     .map_err(|error| Refusal::Unparsable(error.to_string()))?;
-    svg_policy::check(&document)?;
-    let tree = usvg::Tree::from_xmltree(&document, &svg_options())
-        .map_err(|error| Refusal::Unparsable(error.to_string()))?;
-    if !tree.patterns().is_empty() {
-        return Err(Refusal::Pattern);
-    }
-    if !tree.filters().is_empty() {
-        return Err(Refusal::Filter);
-    }
-    Ok(tree)
+    let clean = svg_policy::sanitize(&document)?;
+    usvg::Tree::from_str(&clean, &svg_options())
+        .map_err(|error| Refusal::Unparsable(error.to_string()))
 }
 
-/// Rasterises an SVG from outside the app to `pixel_size` square. The
-/// scaling and the colour conversion are those of GPUI's renderer, so a
-/// picture looks like any other SVG the app draws.
-fn rasterise_svg(bytes: &[u8], pixel_size: u32, max_side: u32) -> Option<RenderImage> {
-    let tree = parse_svg(bytes)
+fn rasterise_untrusted_svg(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
+    let tree = parse_untrusted_svg(bytes)
         .inspect_err(|refusal| log::warn!("an SVG image is not drawn: {refusal}"))
         .ok()?;
+    render_tree(&tree, pixel_size, MAX_UNTRUSTED_RASTER_SIDE)
+}
+
+fn rasterise_trusted_svg(bytes: &'static [u8], pixel_size: u32) -> Option<RenderImage> {
+    let tree = resvg::usvg::Tree::from_data(bytes, &svg_options())
+        .inspect_err(|error| log::warn!("an SVG of the app does not parse: {error}"))
+        .ok()?;
+    render_tree(&tree, pixel_size, MAX_RASTER_SIDE)
+}
+
+/// Rasterises `tree` to `pixel_size` square, at most `max_side`. The
+/// scaling and the colour conversion are those of GPUI's renderer, so a
+/// picture looks like any other SVG the app draws.
+fn render_tree(tree: &resvg::usvg::Tree, pixel_size: u32, max_side: u32) -> Option<RenderImage> {
     let side = clamped_side(pixel_size, max_side);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(side, side)?;
     let tree_size = tree.size();
     resvg::render(
-        &tree,
+        tree,
         resvg::tiny_skia::Transform::from_scale(
             side as f32 / tree_size.width(),
             side as f32 / tree_size.height(),
@@ -618,8 +553,8 @@ mod tests {
     }
 
     #[test]
-    fn an_embedded_png_data_url_still_draws() {
-        assert!(draws(&image_svg(&data_url("image/png", &png(8, 8)))));
+    fn an_image_element_with_a_png_data_url_draws_nothing() {
+        assert!(!draws(&image_svg(&data_url("image/png", &png(8, 8)))));
     }
 
     #[test]
@@ -704,32 +639,6 @@ mod tests {
     }
 
     #[test]
-    fn an_embedded_raster_at_the_cap_draws() {
-        assert!(draws(&image_svg(&data_url("image/png", &png(1024, 1024)))));
-    }
-
-    #[test]
-    fn an_embedded_raster_wider_than_the_cap_draws_nothing() {
-        assert!(!draws(&image_svg(&data_url("image/png", &png(2000, 1)))));
-    }
-
-    #[test]
-    fn an_embedded_raster_taller_than_the_cap_draws_nothing() {
-        assert!(!draws(&image_svg(&data_url("image/png", &png(1, 2000)))));
-    }
-
-    #[test]
-    fn the_embedded_rasters_of_the_other_formats_draw() {
-        for (mime, format) in [
-            ("image/jpeg", image::ImageFormat::Jpeg),
-            ("image/webp", image::ImageFormat::WebP),
-        ] {
-            let bytes = encode(format, 8, 8);
-            assert!(draws(&image_svg(&data_url(mime, &bytes))), "{mime}");
-        }
-    }
-
-    #[test]
     fn a_gzip_compressed_svg_is_refused() {
         use std::io::Write as _;
         assert!(draws(SQUARE), "the control does not draw");
@@ -764,55 +673,6 @@ mod tests {
         assert!(!draws(&crowded));
     }
 
-    /// A pattern whose tile is ten times the drawn size: resvg would
-    /// allocate the tile at that size.
-    fn pattern_svg(fill_shape: &str) -> String {
-        format!(
-            r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><defs><pattern id="p" patternUnits="userSpaceOnUse" width="160" height="160"><rect width="160" height="160" fill="#000"/></pattern><pattern id="q" patternUnits="userSpaceOnUse" width="4" height="4"><rect width="4" height="4" fill="url(#p)"/></pattern></defs>{fill_shape}</svg>"##
-        )
-    }
-
-    #[test]
-    fn an_svg_with_a_pattern_fill_is_refused() {
-        let plain = r##"<rect width="16" height="16" fill="#000"/>"##;
-        assert!(draws(&pattern_svg(plain)), "the control does not draw");
-        assert!(!draws(&pattern_svg(
-            r#"<rect width="16" height="16" fill="url(#p)"/>"#
-        )));
-    }
-
-    #[test]
-    fn an_svg_with_a_pattern_nested_in_a_pattern_is_refused() {
-        assert!(!draws(&pattern_svg(
-            r#"<rect width="16" height="16" fill="url(#q)"/>"#
-        )));
-    }
-
-    #[test]
-    fn an_svg_with_pattern_filled_text_is_refused() {
-        let text = |fill: &str| {
-            format!(
-                r#"<text x="0" y="14" font-size="16" font-family="Helvetica" fill="{fill}">M</text>"#
-            )
-        };
-        assert!(
-            draws(&pattern_svg(&text("#000"))),
-            "the control does not draw"
-        );
-        assert!(!draws(&pattern_svg(&text("url(#p)"))));
-    }
-
-    #[test]
-    fn text_draws_in_a_system_font() {
-        for family in ["Helvetica, sans-serif", "system-ui"] {
-            let svg = format!(
-                r##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><text x="2" y="48" font-size="48" font-family="{family}" fill="#000">M</text></svg>"##
-            );
-            let image = render_svg(&svg, 64).expect("the SVG parses");
-            assert!(has_ink(&image), "{family}");
-        }
-    }
-
     /// The bytes GPUI's own renderer gives for `svg` at `side` px.
     fn gpui_reference(svg: &[u8], side: u32) -> RenderImage {
         use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
@@ -828,13 +688,17 @@ mod tests {
     #[test]
     fn the_pixels_equal_the_pixels_of_the_gpui_renderer() {
         let translucent = br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="#3070b0" fill-opacity="0.4"/><rect width="5" height="5" fill="#ff8000" opacity="0.5"/></svg>"##;
-        let emblem: &[u8] = include_bytes!("../../../assets/snappy-emblem-feathered.svg");
-        for (svg, side) in [(translucent.as_slice(), 37), (emblem, 96)] {
-            let ours = decode_square(ImageFormat::Svg, svg, side).expect("renders");
-            let theirs = gpui_reference(svg, side);
-            assert_eq!(ours.size(0), theirs.size(0));
-            assert_eq!(ours.as_bytes(0), theirs.as_bytes(0), "{side} px");
-        }
+        let emblem: &'static [u8] = include_bytes!("../../../assets/snappy-emblem-feathered.svg");
+
+        let ours = decode_square(ImageFormat::Svg, translucent, 37).expect("renders");
+        let theirs = gpui_reference(translucent, 37);
+        assert_eq!(ours.size(0), theirs.size(0));
+        assert_eq!(ours.as_bytes(0), theirs.as_bytes(0), "translucent shapes");
+
+        let ours = decode_trusted_square(ImageFormat::Svg, emblem, 96).expect("renders");
+        let theirs = gpui_reference(emblem, 96);
+        assert_eq!(ours.size(0), theirs.size(0));
+        assert_eq!(ours.as_bytes(0), theirs.as_bytes(0), "the emblem");
     }
 
     #[test]
@@ -909,12 +773,14 @@ mod tests {
     }
 
     #[test]
-    fn a_style_in_a_foreign_namespace_is_checked_too() {
+    fn a_style_in_a_foreign_namespace_is_left_out_and_the_icon_draws() {
+        // usvg reads such an element as a style sheet; the rebuilt
+        // document does not have it.
         let body = format!(
             r#"<x:style xmlns:x="http://example.org/x">g g{{fill:#000}}</x:style>{}"#,
             nested_groups(3, BLACK_RECT)
         );
-        assert!(!draws(&svg16(&body)));
+        assert!(draws(&svg16(&body)));
     }
 
     #[test]
@@ -930,12 +796,12 @@ mod tests {
     }
 
     #[test]
-    fn a_style_of_plain_class_rules_still_draws() {
+    fn a_style_of_plain_class_rules_is_refused() {
         let body = format!(
             r##"<style>{}</style><rect class="c0" width="16" height="16"/>"##,
             class_rules(256)
         );
-        assert!(draws(&svg16(&body)));
+        assert!(!draws(&svg16(&body)));
     }
 
     #[test]
@@ -968,15 +834,15 @@ mod tests {
     }
 
     #[test]
-    fn a_use_of_a_symbol_still_draws() {
+    fn a_use_of_a_group_is_refused() {
         let used = r##"<defs><g id="a"><rect width="16" height="16"/></g></defs><use href="#a"/>"##;
-        assert!(draws(&svg16(used)));
+        assert!(!draws(&svg16(used)));
     }
 
     #[test]
-    fn a_use_that_references_its_own_ancestor_does_not_hang_and_still_draws() {
+    fn a_use_that_references_its_own_ancestor_is_refused() {
         let cycle = r##"<g id="a"><rect width="16" height="16"/><use href="#a"/></g>"##;
-        assert!(draws(&svg16(cycle)));
+        assert!(!draws(&svg16(cycle)));
     }
 
     /// 100 copies of a path with a `d` of about 100 KB: 10 MB once the
@@ -1009,30 +875,6 @@ mod tests {
             ));
         }
         body.push_str(r##"</defs><use href="#l5"/>"##);
-        assert!(!draws(&svg16(&body)));
-    }
-
-    fn text_elements(count: usize) -> String {
-        r##"<text x="0" y="12" font-size="12" font-family="Helvetica" fill="#000">M</text>"##
-            .repeat(count)
-    }
-
-    #[test]
-    fn sixty_four_text_elements_still_draw() {
-        assert!(draws(&svg16(&text_elements(64))));
-    }
-
-    #[test]
-    fn more_than_sixty_four_text_elements_are_refused() {
-        assert!(!draws(&svg16(&text_elements(65))));
-    }
-
-    #[test]
-    fn more_than_2048_characters_of_text_are_refused() {
-        let body = format!(
-            r##"<text x="0" y="12" font-size="1" font-family="Helvetica" fill="#000">{}</text>"##,
-            "M".repeat(2049)
-        );
         assert!(!draws(&svg16(&body)));
     }
 
@@ -1094,16 +936,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pattern_on_a_stroke_or_in_a_mask_is_refused() {
-        let stroke =
-            r#"<rect width="16" height="16" fill="none" stroke="url(#p)" stroke-width="4"/>"#;
-        let mask = r##"<mask id="m"><rect width="16" height="16" fill="url(#p)"/></mask><rect width="16" height="16" mask="url(#m)"/>"##;
-        for body in [stroke, mask] {
-            assert!(!draws(&pattern_svg(body)), "{body}");
-        }
-    }
-
-    #[test]
     fn a_refusal_names_its_reason() {
         use std::io::Write as _;
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -1112,27 +944,18 @@ mod tests {
             .expect("writing to memory cannot fail");
         let gzipped = encoder.finish().expect("finishing in memory cannot fail");
 
-        let reason = |bytes: &[u8]| parse_svg(bytes).err();
+        let reason = |bytes: &[u8]| parse_untrusted_svg(bytes).err();
         assert_eq!(reason(&gzipped), Some(Refusal::Compressed));
         assert_eq!(reason(&[0xff, 0xfe, 0x3c]), Some(Refusal::NotUtf8));
         let entity = format!(r#"<!DOCTYPE svg [<!ENTITY a "x">]>{SQUARE}"#);
         assert_eq!(reason(entity.as_bytes()), Some(Refusal::Entity));
         assert!(matches!(reason(b"<svg"), Some(Refusal::Unparsable(_))));
-        let pattern = pattern_svg(r#"<rect width="16" height="16" fill="url(#p)"/>"#);
-        assert_eq!(reason(pattern.as_bytes()), Some(Refusal::Pattern));
-        let filter = svg16(
-            r#"<filter id="f"><feFlood/></filter><rect width="16" height="16" filter="url(#f)"/>"#,
-        );
-        assert_eq!(reason(filter.as_bytes()), Some(Refusal::Filter));
+        let crowded = format!("<svg {SVG_HEAD}>{}</svg>", "<g/>".repeat(100_001));
+        assert!(matches!(
+            reason(crowded.as_bytes()),
+            Some(Refusal::Unparsable(_))
+        ));
         assert_eq!(reason(SQUARE.as_bytes()), None);
-    }
-
-    #[test]
-    fn the_system_fonts_load_only_for_a_document_with_text() {
-        let plain = parse_svg(SQUARE.as_bytes()).expect("parses");
-        assert!(plain.fontdb().is_empty());
-        let texted = parse_svg(svg16(&text_elements(1)).as_bytes()).expect("parses");
-        assert!(!texted.fontdb().is_empty());
     }
 
     #[test]
@@ -1140,5 +963,235 @@ mod tests {
         let image =
             decode_trusted_square(ImageFormat::Svg, SQUARE.as_bytes(), 1024).expect("renders");
         assert_eq!(image.size(0).width.0, 1024);
+    }
+
+    // =========================================================
+    // The allowlist: what the denylist design let through
+    // =========================================================
+
+    fn white_mask(id: &str, rects: usize) -> String {
+        format!(
+            r##"<mask id="{id}">{}</mask>"##,
+            r##"<rect width="16" height="16" fill="#fff"/>"##.repeat(rects)
+        )
+    }
+
+    /// 100 copies of a path with a `d` of about 100 KB, reached through
+    /// `<use href=" #id">`: usvg reads the id through the space, the old
+    /// check did not, so the copies were never charged.
+    #[test]
+    fn a_use_href_with_a_space_is_refused() {
+        let data = format!("M1 1 {}", "L2 2 L1 1 ".repeat(10_000));
+        let mut body =
+            format!(r##"<defs><path id="l0" d="{data}" fill="none" stroke="#000"/></defs>"##);
+        body.push_str(r##"<defs><g id="l1">"##);
+        body.push_str(&r##"<use href=" #l0"/>"##.repeat(10));
+        body.push_str(r##"</g><g id="l2">"##);
+        body.push_str(&r##"<use href=" #l1"/>"##.repeat(10));
+        body.push_str(r##"</g></defs><use href=" #l2"/>"##);
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// usvg reads the quoted id `m)x`; the old check cut the url at the
+    /// first `)` and looked for `m`, so the mask was never charged.
+    #[test]
+    fn a_quoted_url_with_a_parenthesis_in_its_id_is_refused() {
+        let body = format!(
+            r##"<defs>{}</defs>{}"##,
+            white_mask("m)x", 1000),
+            r##"<rect width="16" height="16" mask="url('#m)x')"/>"##.repeat(300)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// `inherit` copies the parent's `url(#m)` to 300 children; the old
+    /// check charged the mask once.
+    #[test]
+    fn a_mask_that_children_inherit_is_refused() {
+        let body = format!(
+            r##"<defs>{}</defs><g mask="url(#m)">{}</g>"##,
+            white_mask("m", 1000),
+            r##"<rect width="16" height="16" mask="inherit"/>"##.repeat(300)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// usvg keeps the first id for `<use>` and the last for `url(#id)`;
+    /// the old check kept the first, a group with nothing in it.
+    #[test]
+    fn a_duplicate_id_that_hides_a_heavy_mask_is_refused() {
+        let body = format!(
+            r##"<g id="m"/><defs>{}</defs>{}"##,
+            white_mask("m", 1000),
+            r##"<rect width="16" height="16" mask="url(#m)"/>"##.repeat(300)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// A rule bypass, not a cost bypass: the combinator rule sits between
+    /// two strings that hold a comment marker, so the old scan took it for
+    /// a comment. (At the depth where matching blows up the old code would
+    /// not return, so the fixture stays small.)
+    #[test]
+    fn a_combinator_hidden_between_css_strings_is_refused() {
+        let body = format!(
+            r##"<style>.a{{b:"/*"}} g g g g g g g g{{fill:red}} .c{{d:"*/"}}</style>{}"##,
+            nested_groups(12, BLACK_RECT)
+        );
+        assert!(!draws(&svg16(&body)));
+    }
+
+    /// A filter three masks deep is not in `Tree::filters()`; it still
+    /// draws.
+    #[test]
+    fn a_filter_three_masks_deep_is_refused() {
+        let body = r##"<defs>
+            <mask id="m1" mask="url(#m2)"><rect width="16" height="16" fill="#fff"/></mask>
+            <mask id="m2" mask="url(#m3)"><rect width="16" height="16" fill="#fff"/></mask>
+            <mask id="m3"><filter id="f"><feFlood flood-color="#fff"/></filter><rect width="16" height="16" fill="#fff" filter="url(#f)"/></mask>
+        </defs><rect width="16" height="16" mask="url(#m1)"/>"##;
+        assert!(!draws(&svg16(body)));
+    }
+
+    fn gradient(id: &str, stops: usize) -> String {
+        format!(
+            r##"<linearGradient id="{id}">{}</linearGradient>"##,
+            r##"<stop offset="0" stop-color="#000"/>"##.repeat(stops)
+        )
+    }
+
+    #[test]
+    fn a_gradient_with_more_than_64_stops_is_refused() {
+        let body = format!(
+            r##"{}<rect width="16" height="16" fill="url(#g)"/>"##,
+            gradient("g", 65)
+        );
+        assert!(!draws(&svg16(&body)));
+        let body = format!(
+            r##"{}<rect width="16" height="16" fill="url(#g)"/>"##,
+            gradient("g", 64)
+        );
+        assert!(draws(&svg16(&body)));
+    }
+
+    #[test]
+    fn shapes_times_stops_over_the_paint_budget_are_refused() {
+        let shapes = |count: usize| {
+            svg16(&format!(
+                r##"{}{}"##,
+                gradient("g", 64),
+                r##"<rect width="16" height="16" fill="url(#g)"/>"##.repeat(count)
+            ))
+        };
+        assert!(draws(&shapes(512)), "512 shapes x 2 x 64 is the budget");
+        assert!(!draws(&shapes(513)));
+    }
+
+    #[test]
+    fn more_than_5000_elements_are_refused() {
+        let shapes = |count: usize| svg16(&r##"<rect width="1" height="1"/>"##.repeat(count));
+        assert!(draws(&shapes(4_999)), "the svg element counts as one");
+        assert!(!draws(&shapes(5_000)));
+    }
+
+    #[test]
+    fn more_than_256_elements_with_an_opacity_are_refused() {
+        let faded =
+            |count: usize| svg16(&r##"<rect width="16" height="16" opacity=".5"/>"##.repeat(count));
+        assert!(draws(&faded(256)));
+        assert!(!draws(&faded(257)));
+    }
+
+    #[test]
+    fn more_than_8_nested_elements_with_an_opacity_are_refused() {
+        let nested = |depth: usize| {
+            svg16(&format!(
+                "{}{BLACK_RECT}{}",
+                r#"<g opacity=".9">"#.repeat(depth),
+                "</g>".repeat(depth)
+            ))
+        };
+        assert!(draws(&nested(8)));
+        assert!(!draws(&nested(9)));
+    }
+
+    #[test]
+    fn more_than_16384_path_tokens_are_refused() {
+        // `M0 0` is 3 tokens and each ` L16 0 L16 16` 6 more; the path
+        // encloses a triangle, so it leaves ink when it is drawn.
+        let path = |repeats: usize| {
+            let data = format!("M0 0{}", " L16 0 L16 16".repeat(repeats));
+            svg16(&format!(r##"<path d="{data}" fill="#000"/>"##))
+        };
+        assert!(draws(&path(2730)), "16383 tokens");
+        assert!(!draws(&path(2731)), "16389 tokens");
+    }
+
+    #[test]
+    fn more_than_a_mebibyte_of_attribute_values_is_refused() {
+        let padded = |bytes: usize| {
+            svg16(&format!(
+                r##"<rect width="16" height="16" transform="{}translate(0)"/>"##,
+                " ".repeat(bytes)
+            ))
+        };
+        assert!(draws(&padded(1024 * 1024 - 1024)));
+        assert!(!draws(&padded(1024 * 1024 + 1024)));
+    }
+
+    #[test]
+    fn what_the_allowlist_leaves_out_is_refused() {
+        let bodies = [
+            r##"<defs><g id="a"><rect width="16" height="16"/></g></defs><use href="#a"/>"##,
+            r##"<defs><clipPath id="c"><rect width="8" height="8"/></clipPath></defs><rect width="16" height="16" clip-path="url(#c)"/>"##,
+            r##"<defs><symbol id="s"><rect width="16" height="16"/></symbol></defs><use href="#s"/>"##,
+            r##"<style>.a{fill:#000}</style><rect class="a" width="16" height="16"/>"##,
+            r##"<rect width="16" height="16" style="fill:url(#g)"/>"##,
+            r##"<text x="0" y="12" font-size="12">M</text><rect width="16" height="16"/>"##,
+            r##"<rect width="16" height="16" stroke="#000" stroke-dasharray="2 2"/>"##,
+            r##"<foreignObject width="16" height="16"/><rect width="16" height="16"/>"##,
+            r##"<switch><rect width="16" height="16"/></switch>"##,
+            r##"<defs><pattern id="p" width="4" height="4"><rect width="4" height="4"/></pattern></defs><rect width="16" height="16" fill="url(#p)"/>"##,
+            r##"<filter id="f"><feFlood/></filter><rect width="16" height="16" filter="url(#f)"/>"##,
+            r##"<image width="16" height="16" href="data:image/png;base64,AAAA"/>"##,
+        ];
+        for body in bodies {
+            assert!(!draws(&svg16(body)), "{body}");
+        }
+    }
+
+    // =========================================================
+    // Icons as editors and icon sets write them
+    // =========================================================
+
+    #[test]
+    fn the_bundled_gadget_icon_renders_like_the_trusted_path() {
+        let icon: &'static [u8] = include_bytes!("../../../gadgets/zerotier/assets/icon.svg");
+        for side in [24, 72] {
+            let allowed = decode_square(ImageFormat::Svg, icon, side).expect("the icon is allowed");
+            let trusted =
+                decode_trusted_square(ImageFormat::Svg, icon, side).expect("the icon renders");
+            assert_eq!(allowed.as_bytes(0), trusted.as_bytes(0), "{side} px");
+            assert!(has_ink(&rgba_from_render_image(&allowed).expect("a frame")));
+        }
+    }
+
+    #[test]
+    fn icons_in_the_styles_of_common_tools_draw() {
+        let icons = [
+            // A Heroicons solid icon.
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" data-slot="icon"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z" clip-rule="evenodd"/></svg>"##,
+            // Illustrator's root attributes, with a style that holds one
+            // inert property.
+            r##"<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 24 24" style="enable-background:new 0 0 24 24;" xml:space="preserve"><g><path fill="#FF0000" d="M2 2h20v20H2z"/></g></svg>"##,
+            // Inkscape: a title, metadata, a foreign element and style
+            // attributes with properties of its own.
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" viewBox="0 0 24 24"><title>x</title><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></metadata><sodipodi:namedview/><g inkscape:label="Layer" style="display:inline"><path d="M2 2h20v20H2z" style="fill:#00f;stroke:#000;stroke-dasharray:none;-inkscape-stroke:none;font-size:12px"/></g></svg>"##,
+            // A gradient with the stops of another one.
+            r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24"><defs><linearGradient id="a"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient><linearGradient id="b" xlink:href="#a" x1="0" y1="0" x2="1" y2="1"/></defs><rect width="24" height="24" fill="url(#b)"/></svg>"##,
+        ];
+        for icon in icons {
+            assert!(draws(icon), "{icon}");
+        }
     }
 }
