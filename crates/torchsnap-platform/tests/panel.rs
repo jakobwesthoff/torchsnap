@@ -690,44 +690,36 @@ mod checks {
 // =========================================================
 
 #[cfg(target_os = "macos")]
+mod harness;
+
+#[cfg(target_os = "macos")]
 fn main() {
     use std::panic::{AssertUnwindSafe, catch_unwind};
 
     use objc2::MainThreadMarker;
 
-    let mtm = MainThreadMarker::new().expect("a harness-less test runs on the main thread");
-
-    let mut filters = Vec::new();
-    let mut skips = Vec::new();
-    let mut ignored_only = false;
-    let mut include_ignored = false;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--ignored" => ignored_only = true,
-            "--include-ignored" => include_ignored = true,
-            "--skip" => skips.extend(args.next()),
-            // Flags with a separate value that cargo may pass on.
-            "--test-threads" | "--format" | "--color" | "--logfile" | "-Z" => {
-                args.next();
-            }
-            flag if flag.starts_with('-') => {}
-            filter => filters.push(filter.to_owned()),
-        }
+    let args = harness::Args::parse();
+    if args.list {
+        args.print_list(
+            checks::CHECKS
+                .iter()
+                .map(|check| (check.name, check.manual.is_some())),
+        );
+        return;
     }
+
+    let mtm = MainThreadMarker::new().expect("a harness-less test runs on the main thread");
 
     let manual_allowed = std::env::var("TORCHSNAP_MANUAL_WINDOW").is_ok_and(|value| value == "1");
     let mut failed = Vec::new();
     let mut ran = 0;
     for check in checks::CHECKS {
-        let selected = (filters.is_empty() || filters.iter().any(|f| check.name.contains(f)))
-            && !skips.iter().any(|s| check.name.contains(s.as_str()));
-        if !selected {
+        if !args.selects(check.name) {
             continue;
         }
         let wanted = match check.manual {
-            None => !ignored_only,
-            Some(_) => ignored_only || include_ignored,
+            None => !args.ignored_only,
+            Some(_) => args.ignored_only || args.include_ignored,
         };
         if !wanted {
             say!("test {} ... ignored", check.name);

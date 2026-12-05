@@ -10,8 +10,17 @@
 //! center, so a post reaches every observer still alive: the libtest
 //! harness would run them in parallel and break the exact counts. This file
 //! has its own `main` (`harness = false`) and runs them one after the
-//! other, each dropping its `MacAppearance` before the next. Nothing is
-//! drawn and no run loop turns.
+//! other, each dropping its `MacAppearance` before the next, as one test
+//! of the listing nextest reads. Nothing is drawn and no run loop turns.
+
+// This file has no ignored test, so it never reads `include_ignored`.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+mod harness;
+
+/// The one test this file lists.
+#[cfg(target_os = "macos")]
+const TEST: &str = "watch_reduce_motion_follows_the_workspace_notification";
 
 #[cfg(target_os = "macos")]
 fn main() {
@@ -43,6 +52,15 @@ fn main() {
             seen.fetch_add(1, Ordering::SeqCst);
         });
         (calls, watcher)
+    }
+
+    let args = harness::Args::parse();
+    if args.list {
+        args.print_list([(TEST, false)]);
+        return;
+    }
+    if args.ignored_only || !args.selects(TEST) {
+        return;
     }
 
     // A post reaches the watcher once.
