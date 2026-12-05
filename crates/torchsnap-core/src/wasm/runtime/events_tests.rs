@@ -13,9 +13,9 @@
 
 use std::sync::Arc;
 
+use crate::test_support::quiet_console;
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
-use crate::wasm::logging::channel::LogContext;
 
 use super::WasmRuntime;
 use super::instance::{WasmGadgetInstance, is_guest_call_failure};
@@ -36,7 +36,7 @@ fn enabled(wasm: &[u8]) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
         .instantiate(
             "fixture",
             &component,
-            &LogContext::test_context(),
+            &quiet_console(),
             state.caps().clone(),
         )
         .expect("instantiate the fixture");

@@ -12,7 +12,7 @@
 //! driven directly instead.
 
 use super::*;
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::runtime::WasmRuntime;
 use crate::wasm::runtime::lane::{Event, Queued};
 use crate::wasm::runtime::requests::Stamp;
@@ -42,7 +42,7 @@ fn test_bridge(fixture: &str, app_data_dir: &std::path::Path) -> anyhow::Result<
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data_dir,
         test_caps(),
@@ -67,7 +67,7 @@ fn test_bridge_with_caps(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data_dir,
         caps,
@@ -149,7 +149,7 @@ fn settings_page_comes_from_the_manifest() {
     let bridge = WasmGadgetBridge::new(
         manifest.clone(),
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp.path(),
         test_caps(),
@@ -176,7 +176,7 @@ fn bridge_with_manifest_extra(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data_dir,
         test_caps(),
@@ -201,7 +201,7 @@ fn bridge_declaring_api(
     .expect("manifest with an api parses");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -297,7 +297,7 @@ fn a_component_for_an_older_api_without_an_api_field_gets_the_same_message() {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("old-api-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         test_runtime(),
@@ -440,12 +440,12 @@ impl crate::gadgets::GadgetEffectSink for RecordingSink {
 }
 
 fn async_bridge(dir: &std::path::Path) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
-    async_bridge_in(dir, LogContext::test_context())
+    async_bridge_in(dir, quiet_console())
 }
 
 fn async_bridge_in(
     dir: &std::path::Path,
-    context: LogContext,
+    context: Log,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let (bridge, receiver) = async_bridge_edited(dir, context, |_| {});
     // The fixture's boot task asks for a refresh with the first update;
@@ -622,7 +622,7 @@ fn a_described_prefix_under_a_bundled_one_is_refused_for_a_gadget_that_does_not_
 /// gadget did while it started is taken from the receiver.
 fn async_bridge_edited(
     dir: &std::path::Path,
-    context: LogContext,
+    context: Log,
     edit: impl FnOnce(&mut crate::wasm::manifest::Manifest),
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let notifier = crate::settings::notifier::SettingsNotifier::new();
@@ -661,7 +661,7 @@ fn async_bridge_edited(
 fn requests_bridge(
     fixture: &str,
     dir: &std::path::Path,
-    context: LogContext,
+    context: Log,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let caps = Arc::new(crate::caps::ProvisionedCaps {
         http: Some(Arc::new(crate::caps::HttpCap::open_to_private_addresses(
@@ -685,11 +685,7 @@ fn requests_bridge(
 #[test]
 fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) = requests_bridge(
-        "sdk-requests-gadget",
-        tmp.path(),
-        LogContext::test_context(),
-    );
+    let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
     let stamp = crate::gadgets::UserStamp {
         value: 9,
         user_event_at: std::time::Instant::now(),
@@ -718,8 +714,7 @@ fn effect_warnings(collector: &crate::console::Collector) -> Vec<String> {
 #[test]
 fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) =
-        requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
     let reply = Gadget::settings_action(&bridge, "problem").expect("the action runs");
 
@@ -735,8 +730,7 @@ fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
 #[test]
 fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) =
-        requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
     let reply = Gadget::settings_action(&bridge, "clear-problem").expect("the action runs");
 
@@ -752,8 +746,7 @@ fn a_settings_action_that_clears_a_problem_hands_it_to_the_host() {
 #[test]
 fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, receiver) =
-        requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+    let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), quiet_console());
 
     Gadget::settings_action(&bridge, "refresh").expect("the action runs");
 
@@ -767,7 +760,7 @@ fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
 #[test]
 fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), context);
 
     let reply = Gadget::settings_action(&bridge, "dismiss").expect("the action runs");
@@ -782,7 +775,7 @@ fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() 
 #[test]
 fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let (bridge, _receiver) = requests_bridge("requests-gadget", tmp.path(), context);
 
     let reply = Gadget::settings_action(&bridge, "two-messages").expect("the action runs");
@@ -832,7 +825,7 @@ fn stats_wait_behind_the_setting_change_queued_before_them() {
 #[test]
 fn the_effects_held_from_start_arrive_with_the_first_update() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (_bridge, receiver) = async_bridge_edited(tmp.path(), LogContext::test_context(), |_| {});
+    let (_bridge, receiver) = async_bridge_edited(tmp.path(), quiet_console(), |_| {});
 
     let (gadget, stamp, effects) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
@@ -886,7 +879,7 @@ fn test_bridge_collecting(
             .expect("open the fixture"),
     );
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -1043,7 +1036,7 @@ fn a_first_update_that_asks_to_be_called_again_gets_that_call() {
 #[test]
 fn the_described_prefixes_are_the_ones_the_host_routes_by() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _receiver) = async_bridge_edited(tmp.path(), LogContext::test_context(), |_| {});
+    let (bridge, _receiver) = async_bridge_edited(tmp.path(), quiet_console(), |_| {});
 
     assert_eq!(&*Gadget::search_prefixes(&bridge), ["as:"]);
 }
@@ -1732,7 +1725,7 @@ fn views_bridge_under(
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp,
         test_caps(),
@@ -1936,7 +1929,7 @@ fn a_gadget_that_turns_off_keeps_no_timer_running() {
 #[test]
 fn the_seventeenth_timer_of_a_gadget_is_warned_about_by_key() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let (bridge, _receiver) = async_bridge_in(tmp.path(), context);
 
     do_mode(&bridge, "timers:17");
@@ -2010,7 +2003,7 @@ fn bridge_with_manifest(
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         dir,
         test_caps(),
@@ -2160,7 +2153,7 @@ pub(super) fn collecting_bridge_with(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
         .expect("bridge construction");
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -2767,7 +2760,7 @@ icon = "heroicons:x-mark"
     let result = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data.path(),
         test_caps(),
@@ -3058,7 +3051,7 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -3112,7 +3105,7 @@ fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     collector.set_enabled(false);
     collector.set_file_level(Level::Debug);
     let seen: Arc<Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
@@ -3158,7 +3151,7 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_t
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     collector.set_enabled(false);
     let seen: Arc<Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
     let sink = Arc::clone(&seen);
@@ -3325,7 +3318,7 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp,
         test_caps(),
@@ -3375,7 +3368,7 @@ fn cutting_bridge_under(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(manifest, runtime, context, source, tmp, test_caps())
         .expect("bridge")
         .with_teardown_times(
@@ -3495,7 +3488,7 @@ fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, crate::console::C
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
         .expect("bridge");
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -4662,7 +4655,7 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -4692,7 +4685,7 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -4784,7 +4777,7 @@ fn a_fire_on_a_gadget_without_a_lane_ends_the_scheduler() {
 #[test]
 fn a_due_task_reaches_the_gadget_as_an_event_and_writes_its_record() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = async_bridge_in(tmp.path(), context).0;
 
     assert!(fire_task(&bridge.slot, "cleanup").is_continue());
@@ -4893,7 +4886,7 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
@@ -4998,7 +4991,7 @@ migrations = ["migrations/001_init.sql"]
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data.path(),
         caps,
@@ -5079,7 +5072,7 @@ fn sql_transaction_bridge_on(
         vec![migration],
         limit,
     ))));
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         runtime,
@@ -5547,7 +5540,7 @@ migrations = ["migrations/001_init.sql"]
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data_dir,
         test_caps(),
@@ -5664,7 +5657,7 @@ cron = "*/5 * * * *"
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         app_data.path(),
         test_caps(),
@@ -5729,7 +5722,7 @@ fn migrating_bridge(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let timers = Arc::new(HandTimers::default());
     let bridge = WasmGadgetBridge::new(
         manifest,
@@ -6005,7 +5998,7 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp.path(),
         test_caps_with_sql(Some(Arc::clone(&storage))),
@@ -6185,7 +6178,7 @@ fn the_scheduler_ends_at_a_fire_that_finds_the_gadget_without_a_lane() {
 #[test]
 fn the_scheduler_keeps_firing_while_the_gadget_has_a_lane() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let (bridge, _applied) = async_bridge_in(tmp.path(), context);
     let shutdown = Arc::new(AtomicBool::new(false));
     let looping = crate::runtime::spawn(scheduler_loop(

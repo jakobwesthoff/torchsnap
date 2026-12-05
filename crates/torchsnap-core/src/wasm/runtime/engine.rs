@@ -10,15 +10,12 @@
 //
 // - `compile(wasm_bytes)` → `Component`
 // - `deserialize_component(path)` → `Component`
-// - `instantiate(gadget_id, component, &LogContext)`
+// - `instantiate(gadget_id, component, &Log)`
 //   → `WasmGadgetInstance`
 //
-// Logging plumbing is deliberately not stored on the runtime.
-// Callers thread a `LogContext` into `instantiate` so
-// `GadgetState` can route guest log items and the
-// per-instance `Logger` can be built. Span creation around
-// `acquire` and `instantiate` is the orchestrator's
-// responsibility — see `CachedComponent`.
+// The console handle is not stored on the runtime. Callers
+// pass it to `instantiate` so `GadgetState` can write the
+// gadget's records through it.
 // =========================================================
 
 use std::sync::Arc;
@@ -29,8 +26,8 @@ use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, Strategy, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 
+use crate::console::Log;
 use crate::wasm::bindings;
-use crate::wasm::logging::channel::LogContext;
 
 use super::CompileFailed;
 use super::epoch::{CallTiming, EpochTicker, Verdict};
@@ -190,16 +187,15 @@ impl WasmRuntime {
     /// construction is just map inserts (no WASM compilation)
     /// and this method is not in a hot path.
     ///
-    /// No span is started here — orchestrators create their
-    /// own (`CachedComponent::instantiate` wraps this call in
-    /// an `instantiate` child of the `init` span). Tests that
-    /// hit this directly need no logging context other than
-    /// what `LogContext::test_context()` provides.
+    /// Timing the call is the orchestrator's job
+    /// (`CachedComponent::instantiate` wraps it in an
+    /// operation). Tests that call this directly pass the
+    /// handle of a collector that is off.
     pub fn instantiate(
         &self,
         gadget_id: &str,
         component: &Component,
-        log_ctx: &LogContext,
+        log: &Log,
         caps: Arc<crate::caps::ProvisionedCaps>,
     ) -> anyhow::Result<WasmGadgetInstance> {
         let mut linker = Linker::<GadgetState>::new(&self.engine);
@@ -227,7 +223,7 @@ impl WasmRuntime {
         let state = GadgetState::new(
             gadget_id.to_string(),
             wasi,
-            log_ctx.console.for_gadget(gadget_id),
+            log.for_gadget(gadget_id),
             caps,
             &self.limits,
         );
@@ -247,7 +243,7 @@ impl WasmRuntime {
         // Instantiating runs guest code, which the deadline bounds too. No
         // instance exists yet to put a note on the card, so a slow start is
         // reported in the console only.
-        let console = log_ctx.console.for_gadget(gadget_id);
+        let console = log.for_gadget(gadget_id);
         let mut running = self
             .timing
             .begin_instantiation(&mut store, Arc::new(SlowReport::new(console.clone())));

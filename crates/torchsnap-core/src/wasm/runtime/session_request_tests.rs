@@ -25,9 +25,9 @@ use torchsnap_gadget_ui::Effect;
 use crate::caps::HttpCap;
 use crate::console::Collector;
 use crate::gadgets::UserStamp;
+use crate::test_support::quiet_console;
 use crate::views::{OpenView, SessionId, UiEvent, ViewMessage, ViewSessions, ViewSink};
 use crate::wasm::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, ViewTrees};
-use crate::wasm::logging::channel::LogContext;
 
 use super::WasmRuntime;
 use super::clock::Clock;
@@ -132,7 +132,7 @@ fn rig() -> Rig {
             .instantiate(
                 "async-view-gadget",
                 &component,
-                &LogContext::test_context(),
+                &quiet_console(),
                 state.caps().clone(),
             )
             .expect("instantiate the fixture"),
@@ -700,12 +700,7 @@ fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<d
     let state = GadgetState::default_for_test();
     let instance = Arc::new(
         runtime
-            .instantiate(
-                name,
-                &component,
-                &LogContext::test_context(),
-                state.caps().clone(),
-            )
+            .instantiate(name, &component, &quiet_console(), state.caps().clone())
             .expect("instantiate the fixture"),
     );
     let clock = FakeClock::new();

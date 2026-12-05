@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::console::{Collector, Log};
 use crate::wasm::runtime::clock::Clock;
 
 /// Makes a directory read-only so files in it cannot be deleted, and
@@ -61,4 +62,17 @@ impl Clock for FakeClock {
 pub(crate) fn stack_serial() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The console handle of a collector that is off, for tests that
+/// do not read the records back.
+pub(crate) fn quiet_console() -> Log {
+    Collector::new(false).log()
+}
+
+/// The console handle of a collector that is on, and the collector to
+/// read the records back from.
+pub(crate) fn collecting_console() -> (Log, Collector) {
+    let collector = Collector::new(true);
+    (collector.log(), collector)
 }

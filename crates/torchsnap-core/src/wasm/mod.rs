@@ -24,7 +24,6 @@ pub mod discovery;
 pub(crate) mod guest_lane;
 pub mod interface_gate;
 pub(crate) mod judge;
-pub mod logging;
 pub mod manifest;
 pub(crate) mod native_ui;
 pub mod path_safety;

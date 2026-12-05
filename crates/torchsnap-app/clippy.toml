@@ -28,5 +28,4 @@ disallowed-types = [
     { path = "torchsnap_core::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_core::network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_core::network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::wasm::logging::channel::LoggingSystem", reason = "a core handle; only adapters/ may name it" },
 ]

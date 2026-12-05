@@ -12,7 +12,7 @@ use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
 use crate::settings::notifier::SettingsNotifier;
 use crate::settings::{FileSettingsStore, SettingsStore};
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
 use crate::wasm::source::GadgetSourceKind;
 use crate::wasm::source_registry::new_registry;
@@ -130,7 +130,7 @@ fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoa
         bundled,
         crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
         &mut fixture.host,
-        Box::leak(Box::new(LogContext::test_context())),
+        Box::leak(Box::new(quiet_console())),
         Box::leak(Box::new(new_registry())),
         fixture.dir.path(),
         &fixture.context,
@@ -403,7 +403,7 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -432,7 +432,7 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -452,7 +452,7 @@ fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &registry,
         fixture.dir.path(),
         None,
@@ -483,7 +483,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     }
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -519,7 +519,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         Some(&resources),
@@ -543,7 +543,7 @@ fn a_broken_gadget_does_not_stop_the_others() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -567,7 +567,7 @@ fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_lin
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -605,7 +605,7 @@ fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -638,7 +638,7 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -687,7 +687,7 @@ fn failure_of_minimal_gadget_replacing(
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -766,7 +766,7 @@ fn failure_of_minimal_gadget_with(extra: &str) -> crate::gadget_host::LoadFailur
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -811,7 +811,7 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &LogContext::test_context(),
+        &quiet_console(),
         &new_registry(),
         fixture.dir.path(),
         Some(&resources),
@@ -846,11 +846,11 @@ fn written(collector: &crate::console::Collector) -> Vec<Arc<Record>> {
 fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path() {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &log_ctx,
+        &log,
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -884,11 +884,11 @@ fn a_broken_gadget_writes_one_error_record_naming_its_path() {
     let broken = fixture.dir.path().join("gadgets/broken");
     std::fs::create_dir_all(&broken).expect("create broken dir");
     std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &log_ctx,
+        &log,
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -934,11 +934,11 @@ fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
     let text = text.replace("[gadget]\n", "[gadget]\nauthor = \"Jane\"\n")
         + "\n[frontend]\nlauncher-bundle = \"x.js\"\n";
     std::fs::write(&manifest, text).expect("write manifest");
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &log_ctx,
+        &log,
         &new_registry(),
         fixture.dir.path(),
         None,
@@ -980,11 +980,11 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
     let resources = fixture.dir.path().join("resources");
     install_minimal(&resources, "minimal-gadget");
     install_minimal(fixture.dir.path(), "minimal-gadget-copy");
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
 
     load_wasm_gadgets(
         &mut fixture.host,
-        &log_ctx,
+        &log,
         &new_registry(),
         fixture.dir.path(),
         Some(&resources),

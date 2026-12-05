@@ -210,10 +210,8 @@ producer of records.
   a record of its own for a search only when it failed or warned.
 - `Record::target` holds dotted names for records written through the
   handle and module paths for records from the `log` macros.
-- The span functions go away. The host-side span registry stays as unused
-  code until its todo
-  `01KWFZ4KKAQ7SPWNM2NCKET1GN-remove-the-unused-span-registry-from-the-gadget-logging-module.md`
-  removes it.
+- The span functions go away, and with them the host-side span registry
+  and the rest of the old logging module (channel, ring buffer).
 - The four todos about the React console's log stream (an item lost
   between history and subscription, a leaked subscription, an inverted
   source filter, a banner over the last rows) become tests of the

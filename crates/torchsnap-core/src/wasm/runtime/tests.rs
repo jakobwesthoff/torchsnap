@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use wasmtime::component::Component;
 
 use super::*;
+use crate::test_support::{collecting_console, quiet_console};
 use crate::wasm::bindings;
-use crate::wasm::logging::channel::LogContext;
 
 /// Bytes of the committed `minimal-gadget` fixture. The
 /// fixture is a standalone `wasm32-wasip2` crate under
@@ -26,7 +26,7 @@ const OLD_API_GADGET_WASM: &[u8] =
 
 /// Construct a bare `WasmRuntime` for tests. Engine-only
 /// — logging plumbing flows through `instantiate` via the
-/// `LogContext` argument, not through the runtime.
+/// `Log` argument, not through the runtime.
 fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new().expect("WasmRuntime::new should succeed with default config")
 }
@@ -49,12 +49,7 @@ fn compile_then_instantiate_succeeds() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate(
-            "minimal",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("minimal", &component, &quiet_console(), test_caps())
         .expect("instantiate");
     instance.enable().expect("guest enable no-op");
 }
@@ -66,12 +61,7 @@ fn a_gadget_store_holds_no_fiber() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let instance = runtime
-        .instantiate(
-            "minimal",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("minimal", &component, &quiet_console(), test_caps())
         .expect("instantiate");
     let mut store = instance.store.lock().expect("store not poisoned");
     let no_op = wasmtime::Func::wrap(&mut *store, || {});
@@ -118,12 +108,7 @@ fn a_failed_instantiation_keeps_the_linker_error_below_its_own_context() {
         .expect("the old-API fixture compiles");
 
     let error = runtime
-        .instantiate(
-            "old-api",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("old-api", &component, &quiet_console(), test_caps())
         .err()
         .expect("the linker lacks the 0.1.0 import");
 
@@ -157,20 +142,10 @@ fn instances_are_independent() {
     let component = compile_minimal(&runtime);
 
     let first = runtime
-        .instantiate(
-            "minimal",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("minimal", &component, &quiet_console(), test_caps())
         .expect("first");
     let second = runtime
-        .instantiate(
-            "minimal",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("minimal", &component, &quiet_console(), test_caps())
         .expect("second");
 
     first.clear_caps();
@@ -186,9 +161,9 @@ use crate::console::{Level, Origin, Value};
 fn collecting_instance() -> (WasmGadgetInstance, crate::console::Collector) {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
     let instance = runtime
-        .instantiate("minimal", &component, &log_ctx, test_caps())
+        .instantiate("minimal", &component, &log, test_caps())
         .expect("instantiate");
     (instance, collector)
 }
@@ -277,12 +252,12 @@ fn a_successful_search_writes_no_record() {
 fn nothing_is_written_while_the_collector_is_off() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
-    let log_ctx = LogContext::test_context();
+    let log = quiet_console();
     let instance = runtime
-        .instantiate("minimal", &component, &log_ctx, test_caps())
+        .instantiate("minimal", &component, &log, test_caps())
         .expect("instantiate");
     instance.enable().expect("enable");
-    assert_eq!(log_ctx.console.collector().len(), 0);
+    assert_eq!(log.collector().len(), 0);
 }
 
 /// Bytes of the committed `website-metadata-gadget` fixture.
@@ -318,12 +293,7 @@ fn compile_opener_http_fixture(
         .compile(OPENER_HTTP_GADGET_WASM)
         .expect("compile opener-http fixture");
     let instance = runtime
-        .instantiate(
-            "opener-http-gadget",
-            &component,
-            &LogContext::test_context(),
-            caps,
-        )
+        .instantiate("opener-http-gadget", &component, &quiet_console(), caps)
         .expect("instantiate opener-http fixture");
     (runtime, instance)
 }
@@ -422,12 +392,7 @@ fn opener_http_fixture_with_slow_opener(
         ..test_caps_inner()
     });
     let instance = runtime
-        .instantiate(
-            "opener-http-gadget",
-            &component,
-            &LogContext::test_context(),
-            caps,
-        )
+        .instantiate("opener-http-gadget", &component, &quiet_console(), caps)
         .expect("instantiate opener-http fixture");
     (runtime, instance)
 }
@@ -523,7 +488,7 @@ fn compile_website_metadata_fixture(
         .instantiate(
             "website-metadata-gadget",
             &component,
-            &LogContext::test_context(),
+            &quiet_console(),
             caps,
         )
         .expect("instantiate website-metadata fixture");
@@ -1009,12 +974,7 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
         .compile(ASSETS_GADGET_WASM)
         .expect("compile assets fixture");
     let instance = runtime
-        .instantiate(
-            "assets-gadget",
-            &component,
-            &LogContext::test_context(),
-            test_caps(),
-        )
+        .instantiate("assets-gadget", &component, &quiet_console(), test_caps())
         .expect("instantiate assets fixture");
     (runtime, instance)
 }

@@ -18,7 +18,7 @@ use super::tests::{
 };
 use super::*;
 use crate::console::Level;
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::collecting_console;
 use crate::wasm::runtime::WasmRuntime;
 use crate::wasm::source::DirectorySource;
 
@@ -47,7 +47,7 @@ fn hostile_bridge(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),

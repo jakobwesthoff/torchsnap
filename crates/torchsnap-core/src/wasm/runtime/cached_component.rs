@@ -35,7 +35,6 @@ use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
-use crate::wasm::logging::channel::LogContext;
 use crate::wasm::source::GadgetSource;
 
 /// Disk-backed compiled component with lazy acquire/release.
@@ -45,7 +44,7 @@ use crate::wasm::source::GadgetSource;
 /// on the first `acquire()` call.
 pub struct CachedComponent {
     runtime: Arc<WasmRuntime>,
-    log_ctx: LogContext,
+    log: Log,
     source: Arc<dyn GadgetSource + Send + Sync>,
     /// Cached at construction so the manifest is not re-walked
     /// on every call.
@@ -79,16 +78,16 @@ impl CachedComponent {
     /// directory is `<gadget_data>/compile-cache/`.
     pub fn new(
         runtime: Arc<WasmRuntime>,
-        log_ctx: LogContext,
+        log: Log,
         source: Arc<dyn GadgetSource + Send + Sync>,
         gadget_data: PathBuf,
     ) -> Self {
         let gadget_id = source.manifest().gadget.id.as_str().to_string();
-        let console = log_ctx.console.for_gadget(&gadget_id);
+        let console = log.for_gadget(&gadget_id);
         let cache_dir = gadget_data.join("compile-cache");
         Self {
             runtime,
-            log_ctx,
+            log,
             source,
             gadget_id,
             console,
@@ -179,7 +178,7 @@ impl CachedComponent {
 
         op.try_time("instantiate", || {
             self.runtime
-                .instantiate(&self.gadget_id, component, &self.log_ctx, caps)
+                .instantiate(&self.gadget_id, component, &self.log, caps)
         })
     }
 

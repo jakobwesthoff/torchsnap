@@ -412,7 +412,7 @@ fn a_view_with_all_its_images_has_no_images_missing_prop() {
 
 // ---- view calls through built fixtures ---------------------
 
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::collecting_console;
 use crate::wasm::runtime::WasmRuntime;
 
 const MINIMAL: &[u8] = include_bytes!("../../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
@@ -431,7 +431,7 @@ fn enabled(
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
     let component = runtime.compile(wasm).expect("compile the fixture");
     let state = GadgetState::default_for_test();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let instance = runtime
         .instantiate("fixture", &component, &context, state.caps().clone())
         .expect("instantiate the fixture");

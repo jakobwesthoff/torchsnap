@@ -32,7 +32,6 @@ use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
-use super::logging::channel::LogContext;
 use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
@@ -885,7 +884,7 @@ impl WasmGadgetBridge {
     pub fn new(
         manifest: Manifest,
         runtime: Arc<WasmRuntime>,
-        log_ctx: LogContext,
+        log: Log,
         source: Arc<dyn GadgetSource + Send + Sync>,
         app_data_dir: &std::path::Path,
         caps: Arc<crate::caps::ProvisionedCaps>,
@@ -893,7 +892,7 @@ impl WasmGadgetBridge {
         use anyhow::Context;
 
         let gadget_id = manifest.gadget.id.as_str().to_string();
-        let console = log_ctx.console.for_gadget(&gadget_id);
+        let console = log.for_gadget(&gadget_id);
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
 
@@ -926,8 +925,7 @@ impl WasmGadgetBridge {
             },
         };
 
-        let cached =
-            CachedComponent::new(runtime, log_ctx, Arc::clone(&source), gadget_data.clone());
+        let cached = CachedComponent::new(runtime, log, Arc::clone(&source), gadget_data.clone());
 
         let app_icon_resolver = caps
             .icon_cache

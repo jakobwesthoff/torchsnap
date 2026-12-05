@@ -144,7 +144,7 @@ pub fn register_builtin_gadgets(
 
 pub fn load_wasm_gadgets(
     host: &mut crate::gadget_host::GadgetHost,
-    log_ctx: &crate::wasm::logging::channel::LogContext,
+    console: &crate::console::Log,
     source_registry: &crate::wasm::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
@@ -152,7 +152,6 @@ pub fn load_wasm_gadgets(
 ) -> anyhow::Result<usize> {
     let runtime: Arc<crate::wasm::runtime::WasmRuntime> =
         crate::wasm::runtime::WasmRuntime::new().context("create the WASM runtime")?;
-    let console = &log_ctx.console;
 
     let roots = crate::wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
 
@@ -166,7 +165,7 @@ pub fn load_wasm_gadgets(
         BundledGadgets::embedded(),
         runtime,
         host,
-        log_ctx,
+        console,
         source_registry,
         app_data_dir,
         prov_ctx,
@@ -397,7 +396,7 @@ struct GadgetLoadContext<'a> {
     bundled_ids: Vec<String>,
     runtime: Arc<crate::wasm::runtime::WasmRuntime>,
     host: &'a mut crate::gadget_host::GadgetHost,
-    log_ctx: &'a crate::wasm::logging::channel::LogContext,
+    console: &'a crate::console::Log,
     source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::gadget_host::ProvisioningContext,
@@ -408,7 +407,7 @@ impl<'a> GadgetLoadContext<'a> {
         bundled: BundledGadgets,
         runtime: Arc<crate::wasm::runtime::WasmRuntime>,
         host: &'a mut crate::gadget_host::GadgetHost,
-        log_ctx: &'a crate::wasm::logging::channel::LogContext,
+        console: &'a crate::console::Log,
         source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
         app_data_dir: &'a std::path::Path,
         prov_ctx: &'a crate::gadget_host::ProvisioningContext,
@@ -418,7 +417,7 @@ impl<'a> GadgetLoadContext<'a> {
             bundled_ids: bundled.gadgets,
             runtime,
             host,
-            log_ctx,
+            console,
             source_registry,
             app_data_dir,
             prov_ctx,
@@ -440,7 +439,7 @@ fn load_single_wasm_gadget(
             .with_context(|| format!("read the capability requests of `{gadget_id}`"))?;
 
     let runtime = Arc::clone(&ctx.runtime);
-    let log_ctx = ctx.log_ctx.clone();
+    let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
 
     let prefix_context = prefix_context_for(ctx, source_kind, &gadget_id);
@@ -455,7 +454,7 @@ fn load_single_wasm_gadget(
                 crate::wasm::bridge::WasmGadgetBridge::new(
                     manifest,
                     runtime,
-                    log_ctx,
+                    console,
                     Arc::clone(&source),
                     app_data_dir,
                     caps,

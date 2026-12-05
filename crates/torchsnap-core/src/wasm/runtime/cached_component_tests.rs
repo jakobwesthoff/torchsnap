@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::{collecting_console, quiet_console};
 
 fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new().expect("WasmRuntime::new")
@@ -61,12 +61,7 @@ fn new_is_cheap_no_disk_io() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    let cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        gadget_data.clone(),
-    );
+    let cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data.clone());
 
     assert!(cached.component.is_none());
     assert!(cached.resolved.is_none());
@@ -82,12 +77,7 @@ fn acquire_compiles_and_writes_cache_file() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        gadget_data.clone(),
-    );
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data.clone());
     cached.acquire().expect("first acquire");
 
     let cache_dir = gadget_data.join("compile-cache");
@@ -114,12 +104,7 @@ fn acquire_creates_cache_dir_if_absent() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("deep/nested/gadget-home/test");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        gadget_data.clone(),
-    );
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data.clone());
     cached.acquire().expect("acquire");
 
     assert!(gadget_data.join("compile-cache").exists());
@@ -146,7 +131,7 @@ fn acquire_from_existing_cache_skips_recompile() {
     // First construction + acquire: populates cache.
     let mut first = CachedComponent::new(
         Arc::clone(&runtime),
-        LogContext::test_context(),
+        quiet_console(),
         Arc::clone(&source),
         gadget_data.clone(),
     );
@@ -165,7 +150,7 @@ fn acquire_from_existing_cache_skips_recompile() {
         .expect("mtime");
 
     // Second construction + acquire: should hit cache.
-    let mut second = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut second = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     second.acquire().expect("second acquire (cache hit)");
 
     let mtime_after = std::fs::metadata(&cwasm_path)
@@ -188,7 +173,7 @@ fn corrupt_cache_file_triggers_recompile() {
     // First acquire to get the correct filename.
     let mut cached = CachedComponent::new(
         Arc::clone(&runtime),
-        LogContext::test_context(),
+        quiet_console(),
         Arc::clone(&source),
         gadget_data.clone(),
     );
@@ -204,7 +189,7 @@ fn corrupt_cache_file_triggers_recompile() {
     std::fs::write(&cache_path, b"garbage").expect("corrupt file");
 
     // New construction should detect corruption and recompile.
-    let mut fresh = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut fresh = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     fresh.acquire().expect("acquire after corruption");
 
     // File should now be valid again.
@@ -226,7 +211,7 @@ fn stale_entries_from_old_engine_pruned() {
     let stale = cache_dir.join("deadbeef.0000000000000000.cwasm");
     std::fs::write(&stale, b"old").expect("write stale");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     cached.acquire().expect("acquire");
 
     assert!(!stale.exists(), "stale entry should have been pruned");
@@ -244,7 +229,7 @@ fn unrelated_files_not_deleted() {
     let unrelated = cache_dir.join("notes.txt");
     std::fs::write(&unrelated, b"keep me").expect("write");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     cached.acquire().expect("acquire");
 
     assert!(unrelated.exists(), "non-.cwasm files should be left alone");
@@ -259,7 +244,7 @@ fn release_drops_component() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     cached.acquire().expect("acquire");
     assert!(cached.component.is_some());
 
@@ -275,7 +260,7 @@ fn acquire_after_release_reloads_from_disk() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     cached.acquire().expect("first acquire");
     cached.release();
     cached.acquire().expect("re-acquire after release");
@@ -288,12 +273,8 @@ fn release_after_release_is_idempotent() {
     let source = minimal_source();
     let tmp = tempfile::TempDir::new().expect("tempdir");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        tmp.path().to_path_buf(),
-    );
+    let mut cached =
+        CachedComponent::new(runtime, quiet_console(), source, tmp.path().to_path_buf());
     cached.acquire().expect("acquire");
     cached.release();
     cached.release(); // should not panic
@@ -305,12 +286,8 @@ fn acquire_twice_is_idempotent() {
     let source = minimal_source();
     let tmp = tempfile::TempDir::new().expect("tempdir");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        tmp.path().to_path_buf(),
-    );
+    let mut cached =
+        CachedComponent::new(runtime, quiet_console(), source, tmp.path().to_path_buf());
     cached.acquire().expect("first");
     cached.acquire().expect("second");
 }
@@ -322,7 +299,7 @@ fn acquire_after_release_with_deleted_cache_file_fails() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     cached.acquire().expect("first acquire");
 
     let cache_path = cached
@@ -348,12 +325,8 @@ fn instantiate_produces_working_instance() {
     let source = minimal_source();
     let tmp = tempfile::TempDir::new().expect("tempdir");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        tmp.path().to_path_buf(),
-    );
+    let mut cached =
+        CachedComponent::new(runtime, quiet_console(), source, tmp.path().to_path_buf());
     let instance = cached.instantiate(test_caps()).expect("instantiate");
     instance.enable().expect("guest enable");
 }
@@ -371,9 +344,9 @@ fn collecting_component(
     runtime: Arc<WasmRuntime>,
     gadget_data: std::path::PathBuf,
 ) -> (CachedComponent, Collector) {
-    let (log_ctx, collector) = LogContext::test_context_collecting();
+    let (log, collector) = collecting_console();
     (
-        CachedComponent::new(runtime, log_ctx, minimal_source(), gadget_data),
+        CachedComponent::new(runtime, log, minimal_source(), gadget_data),
         collector,
     )
 }
@@ -398,7 +371,7 @@ fn field<'a>(record: &'a Record, key: &str) -> Option<&'a Value> {
 fn warm_cache(runtime: &Arc<WasmRuntime>, gadget_data: &std::path::Path) -> PathBuf {
     let mut warmup = CachedComponent::new(
         Arc::clone(runtime),
-        LogContext::test_context(),
+        quiet_console(),
         minimal_source(),
         gadget_data.to_path_buf(),
     );
@@ -568,7 +541,7 @@ fn a_corrupt_cache_and_a_failing_recompile_say_the_gadget_could_not_be_compiled(
     std::fs::write(cache_dir.join(cache_filename(&runtime, &wasm)), b"garbage")
         .expect("corrupt cache file");
 
-    let mut cached = CachedComponent::new(runtime, LogContext::test_context(), source, gadget_data);
+    let mut cached = CachedComponent::new(runtime, quiet_console(), source, gadget_data);
     let error = cached
         .instantiate(test_caps())
         .err()
@@ -591,7 +564,7 @@ fn an_invalid_component_without_a_cache_says_the_gadget_could_not_be_compiled() 
     let source = invalid_component_source(tmp.path());
     let mut cached = CachedComponent::new(
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp.path().join("gadget-home/invalid"),
     );
@@ -610,7 +583,7 @@ fn the_line_for_an_invalid_component_names_the_compile_step_and_wasmtimes_outer_
     let source = invalid_component_source(tmp.path());
     let mut cached = CachedComponent::new(
         test_runtime(),
-        LogContext::test_context(),
+        quiet_console(),
         source,
         tmp.path().join("gadget-home/invalid"),
     );
@@ -630,12 +603,8 @@ fn instantiate_after_release_reacquires() {
     let source = minimal_source();
     let tmp = tempfile::TempDir::new().expect("tempdir");
 
-    let mut cached = CachedComponent::new(
-        runtime,
-        LogContext::test_context(),
-        source,
-        tmp.path().to_path_buf(),
-    );
+    let mut cached =
+        CachedComponent::new(runtime, quiet_console(), source, tmp.path().to_path_buf());
     cached.acquire().expect("acquire");
     cached.release();
 

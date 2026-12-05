@@ -16,10 +16,10 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
+use crate::test_support::quiet_console;
 use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
-use crate::wasm::logging::channel::LogContext;
 
 use super::WasmRuntime;
 use super::clock::Clock;
@@ -63,7 +63,7 @@ fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
         .instantiate(
             "async-gadget",
             &component,
-            &LogContext::test_context(),
+            &quiet_console(),
             state.caps().clone(),
         )
         .expect("instantiate the async fixture");

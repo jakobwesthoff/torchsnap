@@ -9,7 +9,7 @@
 //
 //   WasmRuntime (one per app, stateless service)
 //    ├── compile(wasm_bytes) → Component
-//    └── instantiate(gadget_id, &component, &LogContext)
+//    └── instantiate(gadget_id, &component, &Log)
 //                                   → WasmGadgetInstance
 //
 //   CachedComponent (one per gadget, owned by bridge)

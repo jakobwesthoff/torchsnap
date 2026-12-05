@@ -104,7 +104,7 @@ build does not), then a scan for colour literals, then
   The app also disallows `torchsnap_core::runtime::block_on` and the
   core handle types (`GadgetHost`, `FileSettingsStore`,
   `SettingsNotifier`, `FrecencyStore`, `IconCache`,
-  `WebsiteMetadataService`, `FaviconStore`, `LoggingSystem`). Only
+  `WebsiteMetadataService`, `FaviconStore`). Only
   `adapters/` names them, through one `#![expect]` in `adapters/mod.rs`.
 - `unwrap_used` is denied in platform, markdown, ui and app
   (`[lints.clippy]` in their manifests). Use `expect()` with the reason

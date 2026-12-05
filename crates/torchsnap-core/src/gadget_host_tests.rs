@@ -213,7 +213,7 @@ fn catalog_fixture(dir: &std::path::Path) -> crate::wasm::bridge::WasmGadgetBrid
     let bridge = crate::wasm::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
         crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
-        crate::wasm::logging::channel::LogContext::test_context(),
+        crate::test_support::quiet_console(),
         source,
         dir,
         no_caps(),

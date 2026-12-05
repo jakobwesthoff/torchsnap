@@ -13,7 +13,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::wasm::logging::channel::LogContext;
+use crate::test_support::{collecting_console, quiet_console};
 
 use super::WasmRuntime;
 use super::instance::{GuestCallFailed, WasmGadgetInstance, is_guest_call_failure};
@@ -36,12 +36,7 @@ fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance)
         .expect("compile the bounds fixture");
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
-        .instantiate(
-            "bounds-gadget",
-            &component,
-            &LogContext::test_context(),
-            caps,
-        )
+        .instantiate("bounds-gadget", &component, &quiet_console(), caps)
         .expect("instantiate the bounds fixture");
     (runtime, instance)
 }
@@ -410,12 +405,8 @@ fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
         .expect("compile the bounds fixture");
     let caps = GadgetState::default_for_test().caps().clone();
 
-    let Err(error) = runtime.instantiate(
-        "bounds-gadget",
-        &component,
-        &LogContext::test_context(),
-        caps,
-    ) else {
+    let Err(error) = runtime.instantiate("bounds-gadget", &component, &quiet_console(), caps)
+    else {
         panic!("one page of memory cannot hold the fixture");
     };
 
@@ -441,12 +432,7 @@ fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
 
     let error = answers_within_ten_seconds(move || {
         runtime
-            .instantiate(
-                "loop-at-start",
-                &component,
-                &LogContext::test_context(),
-                caps,
-            )
+            .instantiate("loop-at-start", &component, &quiet_console(), caps)
             .map(|_| ())
     })
     .expect_err("the start function never returns");
@@ -683,7 +669,7 @@ fn instance_recorded_with(
     let component = runtime
         .compile(BOUNDS_GADGET_WASM)
         .expect("compile the bounds fixture");
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
     let instance = runtime
         .instantiate("bounds-gadget", &component, &context, caps)
         .expect("instantiate the bounds fixture");
@@ -821,7 +807,7 @@ fn a_start_past_its_slow_time_is_reported() {
         .compile(LOOP_AT_START_WASM)
         .expect("compile the looping component");
     let caps = GadgetState::default_for_test().caps().clone();
-    let (context, collector) = LogContext::test_context_collecting();
+    let (context, collector) = collecting_console();
 
     answers_within_ten_seconds(move || {
         runtime

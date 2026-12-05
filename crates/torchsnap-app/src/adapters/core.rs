@@ -29,7 +29,6 @@ use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
-use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
 use torchsnap_platform::{Platform, ResourceName, Resources};
@@ -62,10 +61,9 @@ pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
 /// How many host events a model may fall behind before it resyncs.
 const HOST_EVENT_CAPACITY: usize = 16;
 
-/// Keeps the tokio runtime and the logging system alive for the process.
+/// Keeps the tokio runtime alive for the process.
 struct CoreRuntime {
     _runtime: tokio::runtime::Runtime,
-    _logging: Arc<LoggingSystem>,
 }
 
 impl Global for CoreRuntime {}
@@ -331,7 +329,6 @@ pub fn start(
             .context("start the website metadata service")?,
     );
     metadata_service.start_retention();
-    let logging = Arc::new(LoggingSystem::start());
 
     let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
     // Each gadget slot takes the console handle when the gadget is
@@ -355,7 +352,7 @@ pub fn start(
     let source_registry = wasm::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
-        &logging.context().with_console(collector.log()),
+        &collector.log(),
         &source_registry,
         &app_data_dir,
         resource_dir.as_deref(),
@@ -380,7 +377,6 @@ pub fn start(
 
     cx.set_global(CoreRuntime {
         _runtime: tokio_runtime,
-        _logging: logging,
     });
     let console: Arc<dyn ConsolePort> = match cx.try_global::<ConsoleHandle>() {
         Some(handle) => handle.0.clone(),

@@ -42,6 +42,7 @@ use torchsnap_core::caps::{
     CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, OpenerPermissions,
     ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
+use torchsnap_core::console::Collector;
 use torchsnap_core::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
 use torchsnap_core::host::{HostError, OpenLimit};
@@ -51,7 +52,6 @@ use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::settings::{FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore};
 use torchsnap_core::wasm::bridge::WasmGadgetBridge;
-use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::wasm::manifest::Manifest;
 use torchsnap_core::wasm::runtime::WasmRuntime;
 use torchsnap_core::wasm::source::{ArchiveSource, DirectorySource, GadgetSource};
@@ -338,7 +338,7 @@ fn enabled_bridge(
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::new().expect("the runtime builds"),
-        LoggingSystem::start().context(),
+        Collector::new(false).log(),
         source,
         data,
         caps,
@@ -1172,10 +1172,9 @@ mod awake_with_a_backend {
 
     use torchsnap_core::caps::CommandCap;
     use torchsnap_core::commands::types::Effect;
-    use torchsnap_core::console::{Collector, Level};
+    use torchsnap_core::console::{Collector, Level, Log};
     use torchsnap_core::gadgets::{GadgetEffectSink, UserStamp};
     use torchsnap_core::paths::{GadgetPaths, PlatformPaths};
-    use torchsnap_core::wasm::logging::channel::LogContext;
 
     use super::*;
 
@@ -1305,7 +1304,7 @@ end if";
         data: &Path,
         store: &Arc<dyn SettingsStore>,
         caps: Arc<ProvisionedCaps>,
-        log: LogContext,
+        log: Log,
         sink: Arc<dyn GadgetEffectSink>,
     ) -> (WasmGadgetBridge, Crashes) {
         let manifest = source.manifest().clone();
@@ -1362,7 +1361,7 @@ end if";
         );
         let caps = caps_with_a_backend(&source, data.path(), &store, root.path(), programs.path());
         let console = Collector::new(true);
-        let log = LoggingSystem::start().context().with_console(console.log());
+        let log = console.log();
         let (sender, applied) = std::sync::mpsc::channel();
         let (bridge, crashes) = enabled_awake(
             source,
