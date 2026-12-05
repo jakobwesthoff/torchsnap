@@ -21,8 +21,11 @@ clients.
 
 The socket is located in the Torchsnap application data directory:
 `~/Library/Application Support/app.torchsnap/control.sock`. Torchsnap has
-platform code for macOS only. Under a test profile the socket moves to a
-short `/tmp` directory (see "Test instances").
+platform code for macOS only. Under a test profile, or when the data
+directory path is too long for a socket address (a user name of more than
+17 bytes), the socket is in a `ts-<hash>/` directory below the user's
+temporary directory, which `getconf DARWIN_USER_TEMP_DIR` prints (see
+"Test instances").
 
 The socket file has mode `0600`, read and write for your user only, from
 the moment it appears at this path, whatever the umask. The server
@@ -263,7 +266,7 @@ them apart.
 | `version` | string | The app version |
 | `gitHash` | string | The short git hash the app was built from |
 | `dataDir` | string | The app data folder |
-| `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances") it is in a short `/tmp/torchsnap-<uid>-<hash>/` directory |
+| `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances"), or for a data folder path too long for a socket address, it is in a `ts-<hash>/` directory below the user's temporary directory |
 | `trayId` | string | The tray icon's id, `<pid>-<n>` with the process id and a per-process counter, or `null` until the tray is shown |
 | `display` | null | Always `null` in this build |
 
@@ -485,7 +488,7 @@ profile, so it never touches the profile of the person running the test:
 
 | Variable | Effect |
 |----------|--------|
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint go to `/tmp/torchsnap-<uid>-<hash>/`, because a socket path is limited to 104 bytes and a temporary profile path is longer. Two profiles never share an endpoint, so their instances run side by side |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint go to `ts-<hash>/` below the user's temporary directory (`getconf DARWIN_USER_TEMP_DIR`, the hash is FNV-1a of the profile path), because a socket path is limited to 104 bytes and a temporary profile path is longer. Two profiles never share an endpoint, so their instances run side by side |
 | `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is

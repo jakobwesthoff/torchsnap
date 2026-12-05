@@ -512,6 +512,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   trigger the app's own binding for the combination just recorded.
 - Cmd+W closes the open Settings window and Cmd+M minimizes it. Both
   keys did nothing there.
+- The fallback directory of the control socket and the single-instance
+  endpoint (a test profile, or a user name of more than 17 bytes) is
+  `ts-<hash>/` below the user's temporary directory instead of a
+  guessable name in the shared `/tmp`. Another account can no longer keep
+  Torchsnap from starting by creating that directory, or point its sockets
+  elsewhere with a symbolic link. A directory that is a link, belongs to
+  another user or lets others in is refused. The control server prepares
+  its directory again before it binds a socket file that went missing, and
+  a second start sends its arguments only to a primary of its own user.
+  The control socket of a test profile moves with it (`info.socketPath`
+  reports the path); an instance of an older build and one of this build do
+  not see each other's endpoint.
 
 ## [0.16.0] - 2026-11-06
 

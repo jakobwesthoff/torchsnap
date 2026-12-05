@@ -41,12 +41,23 @@ registered.
 
 Isolation. `TORCHSNAP_PROFILE_DIR` (absolute) moves every directory of
 `AppDirs` below it. With it set, the control and single-instance sockets
-live in `/tmp/torchsnap-<uid>-<hash>/`, the hash being FNV-1a of the
-profile path; without it they stay in the data directory unless that path
-plus the control server's private directory would exceed 103 bytes. The
-platform crate owns the rule for both sockets. `TORCHSNAP_TEST_INSTANCE`
-turns the control channel on and registers no global shortcut, and the
-app refuses it without a profile override before it opens the settings.
+live in `ts-<hash>/` below the user's temporary directory (the system's
+`_CS_DARWIN_USER_TEMP_DIR`, which only that user can enter), the hash
+being FNV-1a of the profile path. Without it they stay in the data
+directory unless that path plus the control server's private directory
+would exceed 103 bytes; then they move to the same kind of directory,
+hashed from the data directory path. One profile's sockets share the
+temporary-directory choice: it is made once, from the longest socket. When
+the system names no user temporary directory, or its path leaves no room,
+both sockets use `/tmp/torchsnap-<uid>-<hash>/`. The platform crate owns
+the rule for both sockets. A short directory that exists is used only when
+it is a real directory, not a symbolic link, owned by the user, with no
+group or other access. The control server prepares its directory again
+before it binds a socket file that went missing. A process that forwards a
+launch to the primary sends nothing when the primary's user is not its
+own. `TORCHSNAP_TEST_INSTANCE` turns the control channel on and registers
+no global shortcut, and the app refuses it without a profile override
+before it opens the settings.
 
 Socket lifetime. A starting server binds over a socket that still answers,
 since the single-instance guard has already made this process the primary.
