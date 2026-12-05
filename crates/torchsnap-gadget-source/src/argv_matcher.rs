@@ -37,7 +37,7 @@ use regex::Regex;
 use thiserror::Error;
 
 use super::path_safety::{self, PathError};
-use crate::paths::{PathResolver, ResolveError};
+use torchsnap_base::paths::{PathResolver, ResolveError};
 use torchsnap_gadget_manifest::{ArgvConstraint, CommandPermissionDef};
 
 // =========================================================

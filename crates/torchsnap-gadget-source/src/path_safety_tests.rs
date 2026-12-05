@@ -395,7 +395,7 @@ fn a_root_that_cannot_be_canonicalized_keeps_the_io_error_as_its_source() {
         "root path `/this/does/not/exist/anywhere` could not be canonicalized"
     );
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         "root path `/this/does/not/exist/anywhere` could not be canonicalized: \
              No such file or directory (os error 2)"
     );
@@ -406,7 +406,7 @@ fn a_candidate_that_cannot_be_canonicalized_keeps_the_io_error_as_its_source() {
     let error = PathError::CandidateCanonicalize(std::io::Error::from_raw_os_error(13));
 
     assert_eq!(error.to_string(), "candidate path canonicalization failed");
-    let source = crate::error::find_source::<std::io::Error>(&error)
+    let source = torchsnap_base::error::find_source::<std::io::Error>(&error)
         .expect("the io error is a source of the path error");
     assert_eq!(source.raw_os_error(), Some(13));
 }

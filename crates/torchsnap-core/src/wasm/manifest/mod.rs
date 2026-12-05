@@ -23,11 +23,6 @@ pub use torchsnap_gadget_manifest::{
 
 pub mod prefix_rules;
 
-/// Manifest and `.torchsnap` archive builders for tests. Public with the
-/// `test-support` feature so the install tests of other crates can use them.
-#[cfg(any(test, feature = "test-support"))]
-pub mod test_helpers;
-
 /// The error of a failed gadget load that tells where in the manifest
 /// the problem sits, if the chain holds one. Its own message names the
 /// location and its sources hold the cause, so the whole of it, not the

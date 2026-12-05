@@ -6,8 +6,8 @@ use super::*;
 use std::fs;
 use tempfile::TempDir;
 
-use crate::paths::{GadgetPaths, PlatformPaths};
 use std::sync::Arc;
+use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 
 fn ctx_with(gadget_archive: PathBuf, gadget_data: PathBuf) -> GadgetPaths {
     GadgetPaths {
@@ -547,7 +547,7 @@ fn a_compile_error_keeps_its_cause_out_of_its_own_message() {
         "rule 2 argv[1] regex `(` failed to compile"
     );
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         format!("rule 2 argv[1] regex `(` failed to compile: {regex_error}")
     );
 }
@@ -567,7 +567,7 @@ fn a_glob_compile_error_keeps_its_cause_out_of_its_own_message() {
         "rule 0 env `X` glob `[` failed to compile"
     );
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         format!("rule 0 env `X` glob `[` failed to compile: {glob_error}")
     );
 }
@@ -582,7 +582,7 @@ fn an_unknown_variable_in_a_rule_keeps_the_resolve_error_as_its_source() {
 
     assert_eq!(error.to_string(), "rule 1 cwd");
     assert_eq!(
-        crate::error::Chain(&error).to_string(),
+        torchsnap_base::error::Chain(&error).to_string(),
         "rule 1 cwd: unknown variable `${nope}`"
     );
 }

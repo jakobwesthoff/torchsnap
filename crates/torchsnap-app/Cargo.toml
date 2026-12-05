@@ -70,6 +70,7 @@ tempfile = "3"
 minisign = "0.10.0"
 tar = { version = "0.4.46", default-features = false }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
+torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 syn = { version = "2", features = ["full", "visit"] }
 proc-macro2 = { version = "1.0.107", features = ["span-locations"] }
 

@@ -11,8 +11,8 @@ use serde_json::json;
 use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource};
-use torchsnap_core::wasm::manifest::test_helpers::archive_with_manifest;
 use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
     Manifest::parse(&format!(

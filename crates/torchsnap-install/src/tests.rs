@@ -4,10 +4,10 @@
 
 use super::*;
 use crate::registered::Registration;
-use torchsnap_core::wasm::manifest::test_helpers::{
+use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_source::test_helpers::{
     archive_with_manifest, write_archive_without_manifest,
 };
-use torchsnap_gadget_manifest::Manifest;
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
     let root = tempfile::tempdir().expect("create temp app data dir");
@@ -222,7 +222,7 @@ fn install_rejects_a_name_that_looks_like_an_installed_gadget_and_publishes_noth
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
         "#;
-    let (_second, renamed) = torchsnap_core::wasm::manifest::test_helpers::write_archive(
+    let (_second, renamed) = torchsnap_gadget_source::test_helpers::write_archive(
         manifest,
         &[("gadget.wasm", b"fake wasm")],
     );

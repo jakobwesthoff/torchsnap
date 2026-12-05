@@ -16,6 +16,7 @@ use torchsnap_base::fs_read;
 pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
 pub use torchsnap_console as console;
 pub use torchsnap_console::record;
+pub use torchsnap_gadget_source as gadget_source;
 use torchsnap_host_api::inline_pool;
 pub use torchsnap_host_api::{
     commands, entry_store, frecency, gadget_contract, gadget_name, gadget_status, host, shortcuts,
@@ -29,7 +30,6 @@ pub use torchsnap_storage as storage;
 pub mod caps;
 pub mod gadget_host;
 pub mod gadget_loader;
-pub mod gadget_source;
 pub mod gadgets;
 pub mod mascot;
 pub mod platform;

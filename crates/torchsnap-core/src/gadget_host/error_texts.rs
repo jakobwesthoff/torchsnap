@@ -12,7 +12,7 @@
 use torchsnap_gadget_manifest::Manifest;
 
 use super::LoadFailure;
-use crate::wasm::manifest::test_helpers::minimal;
+use torchsnap_gadget_source::test_helpers::minimal;
 
 /// The text the install review shows for a manifest that fails to
 /// parse: the whole chain on one line.

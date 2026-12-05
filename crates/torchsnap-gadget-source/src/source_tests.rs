@@ -384,9 +384,7 @@ fn open_nonexistent_directory() {
 // with ArchiveSource.
 // =====================================================
 
-use crate::wasm::manifest::test_helpers::{
-    write_archive, write_archive_declaring, write_archive_without_manifest,
-};
+use crate::test_helpers::{write_archive, write_archive_declaring, write_archive_without_manifest};
 
 // Each failing step of opening a gadget names itself as an
 // imperative context above the cause; logs and copied details show

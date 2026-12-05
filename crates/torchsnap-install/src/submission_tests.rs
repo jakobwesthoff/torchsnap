@@ -13,7 +13,7 @@ use crate::paths::InstallPaths;
 use crate::queue::{QueueContext, RequestStateView};
 use crate::registered::RegisteredGadgets;
 use crate::staging::StagingArea;
-use torchsnap_core::wasm::manifest::test_helpers::archive_with_manifest;
+use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 
 struct TestQueue {
     _root: tempfile::TempDir,

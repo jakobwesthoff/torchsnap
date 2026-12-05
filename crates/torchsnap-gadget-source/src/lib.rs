@@ -21,3 +21,5 @@ pub mod discovery;
 pub mod path_safety;
 pub mod source;
 pub mod source_registry;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_helpers;

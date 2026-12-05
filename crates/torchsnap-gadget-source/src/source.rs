@@ -27,14 +27,14 @@ use std::sync::Mutex;
 
 use anyhow::Context as _;
 
-use crate::fs_read::{self, FileReadError};
+use torchsnap_base::fs_read::{self, FileReadError};
 
 use super::path_safety::{self, PathError};
 use torchsnap_gadget_manifest::Manifest;
 
 /// The lexical guard for every gadget-relative path, shared with the
 /// manifest checks (`torchsnap_gadget_manifest::gadget_path`).
-pub(crate) use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
+pub use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 
 // =========================================================
 // GadgetSourceKind
@@ -80,7 +80,7 @@ impl GadgetSourceKind {
     /// with the app: a native or system gadget, or a development gadget
     /// whose id `gadgets/bundled.toml` lists (`bundled_dev_ids`). A gadget
     /// of the user's directory is somebody else's, whatever its id.
-    pub(crate) fn ships_with_app(self, gadget_id: &str, bundled_dev_ids: &[String]) -> bool {
+    pub fn ships_with_app(self, gadget_id: &str, bundled_dev_ids: &[String]) -> bool {
         match self {
             GadgetSourceKind::Builtin | GadgetSourceKind::System => true,
             GadgetSourceKind::Dev => bundled_dev_ids.iter().any(|id| id == gadget_id),

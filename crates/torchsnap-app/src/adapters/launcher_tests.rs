@@ -673,7 +673,7 @@ fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
 #[test]
 fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking() {
     use torchsnap_core::gadget_source::source::ArchiveSource;
-    use torchsnap_core::wasm::manifest::test_helpers::write_archive_declaring;
+    use torchsnap_gadget_source::test_helpers::write_archive_declaring;
 
     let fixture = fixture(&[]);
     let png = encoded(8, image::ImageFormat::Png);

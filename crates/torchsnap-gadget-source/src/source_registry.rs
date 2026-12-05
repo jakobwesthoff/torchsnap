@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
-use crate::gadget_source::source::GadgetSource;
+use crate::source::GadgetSource;
 
 // =========================================================
 // Gadget Source Registry

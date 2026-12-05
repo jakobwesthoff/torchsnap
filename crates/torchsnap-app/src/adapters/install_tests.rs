@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::wasm::manifest::Manifest;
-use torchsnap_core::wasm::manifest::test_helpers::archive_with_manifest;
+use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 use torchsnap_install::InstallOrigin;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::queue::RequestStateView;

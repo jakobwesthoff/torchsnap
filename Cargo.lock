@@ -7430,6 +7430,7 @@ dependencies = [
  "torchsnap-console",
  "torchsnap-control",
  "torchsnap-core",
+ "torchsnap-gadget-source",
  "torchsnap-gadget-ui",
  "torchsnap-install",
  "torchsnap-markdown",
@@ -7504,7 +7505,6 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
- "regex",
  "reqwest",
  "rusqlite",
  "serde",
@@ -7517,6 +7517,7 @@ dependencies = [
  "torchsnap-console",
  "torchsnap-control",
  "torchsnap-gadget-manifest",
+ "torchsnap-gadget-source",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-host-api",
@@ -7533,7 +7534,6 @@ dependencies = [
  "wasmtime-wasi",
  "wasmtime-wasi-io",
  "wit-parser",
- "zip",
 ]
 
 [[package]]
@@ -7551,6 +7551,25 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "unicode-normalization",
  "url",
+]
+
+[[package]]
+name = "torchsnap-gadget-source"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "globset",
+ "libc",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "torchsnap-base",
+ "torchsnap-gadget-manifest",
+ "torchsnap-gadget-sql",
+ "torchsnap-test-support",
+ "zip",
 ]
 
 [[package]]
@@ -7641,6 +7660,7 @@ dependencies = [
  "tokio",
  "torchsnap-core",
  "torchsnap-gadget-manifest",
+ "torchsnap-gadget-source",
  "torchsnap-settings",
  "torchsnap-test-support",
  "ulid",

@@ -5,8 +5,8 @@
 //! `[gadget] level`, the order in which the header is judged, and the
 //! refused `[gadget] prefixes` key behind it.
 
-use super::test_helpers::minimal;
 use super::*;
+use torchsnap_gadget_source::test_helpers::minimal;
 
 /// The `api` of a host one minor ahead of this one.
 fn newer() -> String {

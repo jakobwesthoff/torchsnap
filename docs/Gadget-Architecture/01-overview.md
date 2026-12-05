@@ -145,7 +145,7 @@ that differs from the live contract.
 
 Gadgets ship as `.torchsnap` zip archives, or live as plain
 directories during development. Discovery
-(`crates/torchsnap-core/src/gadget_source/discovery.rs`) walks three precedence-ordered
+(`crates/torchsnap-gadget-source/src/gadget_source/discovery.rs`) walks three precedence-ordered
 roots:
 
 1. **System** (`<resource_dir>/gadgets/`). Populated from

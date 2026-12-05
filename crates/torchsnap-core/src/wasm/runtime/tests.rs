@@ -720,7 +720,7 @@ version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
 "#;
-    let (dir, path) = crate::wasm::manifest::test_helpers::write_archive(
+    let (dir, path) = torchsnap_gadget_source::test_helpers::write_archive(
         manifest,
         &[("gadget.wasm", b"wasm"), ("damaged.txt", b"hello")],
     );
