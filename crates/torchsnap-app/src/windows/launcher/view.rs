@@ -463,6 +463,12 @@ pub(super) fn end_line(reason: ViewEnd, name: &str, crash_noticed: bool) -> Opti
     }
 }
 
+/// Whether a view of `activation` stands on a level of the stack: one an
+/// action of the list or another view opened.
+fn stacks(activation: &Activation) -> bool {
+    matches!(activation, Activation::Action | Activation::FromView)
+}
+
 // =========================================================
 // The launcher's side
 // =========================================================
@@ -593,8 +599,21 @@ impl Launcher {
                     ViewRefused::NoSuchView => format!("{name}: this view is not available"),
                     _ => format!("{name}: the view could not open"),
                 };
-                self.footer_line = Some(FooterLine::error(line));
-                cx.notify();
+                if rebuild || stacks(&activation) {
+                    // The level below shows instead, as for a view that
+                    // fails once open.
+                    self.go_back(window, cx);
+                }
+                // A refusal can come within a key press, Escape's rebuild,
+                // and the footer clears itself once the key's action ran:
+                // the line is set after that.
+                cx.spawn(async move |this, cx| {
+                    torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                        this.footer_line = Some(FooterLine::error(line));
+                        cx.notify();
+                    }));
+                })
+                .detach();
                 return;
             }
         };
@@ -953,14 +972,18 @@ impl Launcher {
                 self.apply_view_effects(id, effects, stamp, answers_input, window, cx);
             }
             ViewMessage::Failed { reason, .. } => {
-                let rebuild = self.view.as_ref().is_some_and(|open| open.rebuild);
-                // Nothing opened; the field keeps its text.
+                let back = self
+                    .view
+                    .as_ref()
+                    .is_some_and(|open| open.rebuild || stacks(&open.activation));
+                // Nothing opened. A view typed or a shortcut asked for
+                // leaves the field its text.
                 self.view = None;
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let line = FooterLine::error(format!("{name}: {reason}"));
-                if rebuild {
-                    // The level the stack went back to cannot show: one
-                    // more level back.
+                if back {
+                    // The level the view would have covered, or that a
+                    // rebuild could not show, gives way to the one below.
                     self.go_back(window, cx);
                 }
                 self.footer_line = Some(line);

@@ -58,6 +58,8 @@ struct PortState {
     sinks: HashMap<u64, ViewSink>,
     /// The sessions opened and not closed yet.
     live: Vec<u64>,
+    /// Refuses every open from now on, as a gadget that stopped running.
+    refusing: bool,
     /// The stamp of each `send`, in order: its value, or `None`.
     stamps: Vec<Option<u64>>,
     routes_asked: usize,
@@ -184,6 +186,9 @@ impl LauncherPort for ViewPort {
             return Err(ViewRefused::NoSuchView);
         }
         let mut state = self.state();
+        if state.refusing {
+            return Err(ViewRefused::Closed);
+        }
         if self.one_live_session && !state.live.is_empty() {
             return Err(ViewRefused::AlreadyOpen);
         }
@@ -1304,6 +1309,26 @@ fn a_rebuild_that_fails_goes_one_more_level_back_with_the_gadgets_reason(cx: &mu
 }
 
 #[gpui::test]
+fn a_rebuild_the_host_refuses_goes_one_more_level_back(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
+    port.state().refusing = true;
+    port.searches();
+
+    escape(cx);
+
+    assert_eq!(field(&launcher, cx), "a", "back at the result list");
+    assert_eq!(port.searches(), ["a"]);
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some("calculator: the view could not open".to_owned())
+    );
+}
+
+#[gpui::test]
 fn a_full_stack_replaces_its_top_and_a_dismiss_clears_it(cx: &mut TestAppContext) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
@@ -2204,19 +2229,63 @@ fn an_open_settings_opens_the_gadgets_section(cx: &mut TestAppContext) {
     );
 }
 
+/// After a view an action of the list asked for did not come up: the list
+/// is back with its query, its rows and its selected row, and no level is
+/// left to go back to.
+fn assert_back_on_the_list(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
+    assert_eq!(field(launcher, cx), "a");
+    launcher.read_with(cx, |launcher, _| {
+        assert!(launcher.view.is_none());
+        assert!(launcher.stack.is_empty());
+        assert_eq!(launcher.results.entries().len(), 3);
+        assert_eq!(
+            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            Some("beta")
+        );
+    });
+}
+
 #[gpui::test]
 fn an_open_view_of_a_view_the_gadget_lacks_says_it_is_not_available(cx: &mut TestAppContext) {
     let port = Arc::new(ViewPort {
         missing: vec!["history".into()],
-        ..ViewPort::default()
+        ..Arc::into_inner(stack_port()).expect("the only handle")
     });
     let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    cx.simulate_keystrokes("down");
     open_from(&launcher, request("history", ""), OpenOrigin::Results, cx);
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.footer_text()),
         Some("calculator: this view is not available".to_owned())
     );
-    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+    assert_back_on_the_list(&launcher, cx);
+}
+
+#[gpui::test]
+fn an_open_view_that_fails_in_the_gadget_goes_back_to_the_list_and_says_why(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "a", cx);
+    cx.simulate_keystrokes("down");
+    open_from(&launcher, request("history", ""), OpenOrigin::Results, cx);
+
+    port.deliver(
+        1,
+        ViewMessage::Failed {
+            session: 1,
+            reason: "no history".into(),
+        },
+    );
+    cx.run_until_parked();
+
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some("calculator: no history".to_owned())
+    );
+    assert_back_on_the_list(&launcher, cx);
 }
 
 /// The launcher as the app shows it, with `port` behind it.
