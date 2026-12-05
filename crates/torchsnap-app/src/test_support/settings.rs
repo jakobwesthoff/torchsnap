@@ -254,7 +254,7 @@ impl SettingsPort for FakeSettings {
 /// A settings model over `fake`, its writes on GPUI's test executor, for
 /// tests of views that read settings.
 pub fn settings_model(fake: Arc<FakeSettings>, cx: &mut App) -> Entity<SettingsModel> {
-    settings_model_on(fake, BlockingPool::TestExecutor, cx)
+    settings_model_on(fake, BlockingPool::TEST_EXECUTOR, cx)
 }
 
 /// [`settings_model`] or [`settings_model_held`], for a test helper that
@@ -265,13 +265,13 @@ pub type MakeSettings = fn(Arc<FakeSettings>, &mut App) -> Entity<SettingsModel>
 /// [`run_held_writes`] runs them, for a view test that looks at the view
 /// while a write runs.
 pub fn settings_model_held(fake: Arc<FakeSettings>, cx: &mut App) -> Entity<SettingsModel> {
-    settings_model_on(fake, BlockingPool::Deferred, cx)
+    settings_model_on(fake, BlockingPool::DEFERRED, cx)
 }
 
 /// Runs the writes that models of [`settings_model_held`] hold. The
 /// caller then lets the executor run, so the models see the results.
 pub fn run_held_writes() {
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
 }
 
 fn settings_model_on(

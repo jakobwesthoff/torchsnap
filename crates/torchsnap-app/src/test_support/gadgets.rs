@@ -351,7 +351,7 @@ pub fn gadgets_model(
     cx: &mut App,
 ) -> Entity<GadgetsModel> {
     let port: Arc<dyn GadgetsPort> = fake;
-    cx.new(|cx| GadgetsModel::with_pool(port, settings, BlockingPool::TestExecutor, cx))
+    cx.new(|cx| GadgetsModel::with_pool(port, settings, BlockingPool::TEST_EXECUTOR, cx))
 }
 
 /// Installs the app state with models over fakes whose gadget list is

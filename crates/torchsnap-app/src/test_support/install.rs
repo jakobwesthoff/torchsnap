@@ -155,7 +155,7 @@ impl FakeInstall {
 /// for tests of views that read it.
 pub fn install_model(fake: Arc<FakeInstall>, cx: &mut App) -> Entity<InstallModel> {
     let port: Arc<dyn InstallPort> = fake;
-    cx.new(|cx| InstallModel::with_pool(port, BlockingPool::TestExecutor, cx))
+    cx.new(|cx| InstallModel::with_pool(port, BlockingPool::TEST_EXECUTOR, cx))
 }
 
 impl InstallPort for FakeInstall {

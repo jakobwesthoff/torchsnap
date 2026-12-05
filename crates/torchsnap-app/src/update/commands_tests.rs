@@ -31,7 +31,7 @@ fn rig(phase: Phase, cx: &mut TestAppContext) -> Arc<FakeUpdate> {
     let port: Arc<dyn crate::ports::update::UpdatePort> = fake.clone();
     cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
-        super::super::init_with(port, settings, BlockingPool::TestExecutor, |_| {}, cx);
+        super::super::init_with(port, settings, BlockingPool::TEST_EXECUTOR, |_| {}, cx);
     });
     fake
 }

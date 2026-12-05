@@ -98,8 +98,8 @@ impl LauncherJobs {
     #[must_use]
     pub fn on_test_executor(self) -> Self {
         Self {
-            pool: BlockingPool::TestExecutor,
-            decode_pool: BlockingPool::TestExecutor,
+            pool: BlockingPool::TEST_EXECUTOR,
+            decode_pool: BlockingPool::TEST_EXECUTOR,
             ..self
         }
     }

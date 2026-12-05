@@ -33,9 +33,10 @@ fn rig(settings: &[(&'static str, serde_json::Value)], cx: &mut TestAppContext) 
     let notified = Rc::new(Cell::new(0));
     let counter = notified.clone();
     cx.update(|cx| {
-        let settings = cx.new(|cx| SettingsModel::with_pool(store, BlockingPool::TestExecutor, cx));
+        let settings =
+            cx.new(|cx| SettingsModel::with_pool(store, BlockingPool::TEST_EXECUTOR, cx));
         let model = cx.new(|cx| {
-            GadgetsModel::with_pool(port, settings.clone(), BlockingPool::TestExecutor, cx)
+            GadgetsModel::with_pool(port, settings.clone(), BlockingPool::TEST_EXECUTOR, cx)
         });
         let _observer = cx.observe(&model, move |_, _| counter.set(counter.get() + 1));
         Rig {
@@ -380,7 +381,7 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAppContext) {
-    let rig = rig_on(BlockingPool::Failing, BlockingPool::TestExecutor, cx);
+    let rig = rig_on(BlockingPool::FAILING, BlockingPool::TEST_EXECUTOR, cx);
     rig.model
         .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
     cx.executor().advance_clock(MIN_RETRY_DISPLAY);
@@ -604,8 +605,8 @@ use std::time::Duration;
 use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER, MAX_PENDING};
 use torchsnap_core::runtime::IMAGE_DECODE_THREAD;
 
-use crate::bridge::call::PrivatePool;
 use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
+use crate::test_support::pools::PrivatePool;
 
 /// A rig whose retries run on `pool` and whose icon reads run on
 /// `decode_pool`.
@@ -620,7 +621,8 @@ fn rig_on(pool: BlockingPool, decode_pool: BlockingPool, cx: &mut TestAppContext
     let notified = Rc::new(Cell::new(0));
     let counter = notified.clone();
     cx.update(|cx| {
-        let settings = cx.new(|cx| SettingsModel::with_pool(store, BlockingPool::TestExecutor, cx));
+        let settings =
+            cx.new(|cx| SettingsModel::with_pool(store, BlockingPool::TEST_EXECUTOR, cx));
         let model =
             cx.new(|cx| GadgetsModel::with_pools(port, settings.clone(), pool, decode_pool, cx));
         let _observer = cx.observe(&model, move |_, _| counter.set(counter.get() + 1));
@@ -687,11 +689,7 @@ async fn a_queued_icon_read_falls_back_at_the_deadline_and_is_asked_for_again(
 ) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     for id in ["clipboard-manager", "app-launcher", "bangs"] {
         rig.gadgets.script_icon(id, png(64));
     }
@@ -754,11 +752,7 @@ async fn a_full_image_pool_is_asked_again_after_the_retry_delay(cx: &mut TestApp
                 .expect("the pool has room")
         })
         .collect();
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     rig.gadgets.script_icon("clipboard-manager", png(64));
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
@@ -791,7 +785,7 @@ async fn a_full_image_pool_is_asked_again_after_the_retry_delay(cx: &mut TestApp
 
 #[gpui::test]
 async fn an_undecodable_icon_is_not_asked_for_again(cx: &mut TestAppContext) {
-    let rig = rig_on(BlockingPool::TestExecutor, BlockingPool::TestExecutor, cx);
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, BlockingPool::TEST_EXECUTOR, cx);
     rig.gadgets
         .script_icon("clipboard-manager", b"not a picture".to_vec());
     rig.model.update(cx, |model, _| {
@@ -818,11 +812,7 @@ async fn an_undecodable_icon_is_not_asked_for_again(cx: &mut TestAppContext) {
 async fn a_decode_that_started_and_did_not_end_is_not_asked_for_again(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     rig.gadgets.script_icon("clipboard-manager", png(64));
     let (gate, arrivals) = Gate::new();
     rig.gadgets.hold_icon_reads(gate.clone());
@@ -855,7 +845,7 @@ async fn a_decode_that_started_and_did_not_end_is_not_asked_for_again(cx: &mut T
 
 #[gpui::test]
 async fn a_panicked_icon_read_is_not_asked_for_again(cx: &mut TestAppContext) {
-    let rig = rig_on(BlockingPool::TestExecutor, BlockingPool::Core, cx);
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, BlockingPool::Core, cx);
     cx.executor().allow_parking();
     rig.gadgets.script_icon("clipboard-manager", png(64));
     rig.gadgets.panic_on_icon_reads();
@@ -886,11 +876,7 @@ async fn two_sizes_of_one_icon_are_not_submitted_together_and_a_hang_marks_all_s
 ) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     rig.gadgets.script_icon("clipboard-manager", png(64));
     let (gate, arrivals) = Gate::new();
     rig.gadgets.hold_icon_reads(gate.clone());
@@ -936,11 +922,7 @@ async fn an_icon_queued_behind_a_hung_decode_loads_once_the_hung_ones_deadline_p
 ) {
     cx.executor().allow_parking();
     let (private, clock) = PrivatePool::on_manual_clock(1);
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     for id in ["clipboard-manager", "app-launcher"] {
         rig.gadgets.script_icon(id, png(64));
     }
@@ -982,11 +964,7 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
 ) {
     cx.executor().allow_parking();
     let (private, clock) = PrivatePool::on_manual_clock(1);
-    let rig = rig_on(
-        BlockingPool::TestExecutor,
-        BlockingPool::ImageDecodeOn(private),
-        cx,
-    );
+    let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
     for id in ["clipboard-manager", "app-launcher"] {
         rig.gadgets.script_icon(id, png(64));
     }

@@ -147,7 +147,7 @@ pub fn call_image_decode<T: Send + 'static>(
 /// Where a model runs its blocking port calls. Models keep one, so their
 /// tests can run the calls on GPUI's test executor, whose scheduling the
 /// test controls, instead of on real threads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Default)]
 pub enum BlockingPool {
     /// Core's blocking pool, through [`call_blocking`].
     #[default]
@@ -155,122 +155,85 @@ pub enum BlockingPool {
     /// The shared pool for decoding pictures that a gadget or a website
     /// supplied, through [`call_image_decode`].
     ImageDecode,
-    /// A pool of the test's own, so a test that hangs its threads
-    /// disturbs no other test.
-    #[cfg(any(test, feature = "test-support"))]
-    ImageDecodeOn(PrivatePool),
-    /// GPUI's background executor: deterministic under `#[gpui::test]`.
-    #[cfg(any(test, feature = "test-support"))]
-    TestExecutor,
-    /// A pool that loses every job: `run` answers
-    /// `Err(BridgeError::TaskFailed)` at once and never runs the job, so a
-    /// test reaches a model's branch for a job that did not finish
-    /// without a thread or a panic.
-    #[cfg(any(test, feature = "test-support"))]
-    Failing,
-    /// A pool that keeps every job until [`run_deferred_jobs`] runs it, and
-    /// runs it even when its task was dropped meanwhile, as core's pool
-    /// does with a job that no thread has taken yet. A test uses it to
-    /// run a job after the code that started it moved on.
-    #[cfg(any(test, feature = "test-support"))]
-    Deferred,
+    /// Jobs that a runner of the caller's starts. The runner decides where
+    /// and when they run, so a test can hold, lose or count them.
+    Runner(&'static dyn JobRunner),
 }
 
-/// A leaked [`ImagePool`] that a test owns.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Debug, Clone, Copy)]
-pub struct PrivatePool(&'static ImagePool);
+/// Where a [`JobRunner`] put a job.
+pub enum Dispatch {
+    /// Nowhere yet: the caller's background executor runs the job as the
+    /// one task its caller awaits. GPUI's `Task` cannot be mapped, so a
+    /// runner that starts a task of its own forces a second task that
+    /// awaits the result, and one more executor turn between the job and
+    /// the model that sees its result. A test that steps the executor by
+    /// hand needs the single task.
+    Inline(Box<dyn FnOnce() + Send>),
+    /// On a task of the runner's own. Dropping it cancels a job that has
+    /// not started.
+    Task(Task<()>),
+}
 
-#[cfg(any(test, feature = "test-support"))]
-impl PrivatePool {
-    /// Blocks the test thread until the pool holds no job, so every job
-    /// that was queued has run or been cancelled. Panics after thirty
-    /// seconds.
-    pub fn wait_idle(&self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while self.0.pending() > 0 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the pool still holds {} jobs",
-                self.0.pending()
-            );
-            std::thread::yield_now();
+/// Starts the jobs of a [`BlockingPool::Runner`].
+///
+/// A job carries its own result back to its caller, so a runner only
+/// decides where the job runs. A job it drops unrun answers its caller with
+/// [`BridgeError::TaskFailed`].
+pub trait JobRunner: std::fmt::Debug + Sync {
+    /// Places `job`.
+    fn dispatch(&self, cx: &App, job: Box<dyn FnOnce() + Send>) -> Dispatch;
+
+    /// The image pool this runner stands for. The jobs of such a runner go
+    /// through [`call_image_decode`], the body of the shared pool, and never
+    /// through [`dispatch`](Self::dispatch).
+    fn image_pool(&self) -> Option<&'static ImagePool> {
+        None
+    }
+
+    /// Told once per job that is asked of this runner, before it is placed.
+    /// A runner that counts the jobs of the one it wraps uses it.
+    fn job_asked(&self) {}
+
+    /// See [`BlockingPool::places_freed`]. `None` for a runner that
+    /// refuses nothing for want of a place.
+    fn places_freed(&self) -> Option<tokio::sync::watch::Receiver<u64>> {
+        None
+    }
+
+    /// See [`BlockingPool::check_overdue`].
+    fn check_overdue(&self) {}
+}
+
+/// Runs `f` through `runner`, answering with its result.
+#[expect(
+    clippy::map_err_ignore,
+    reason = "a lost job is reported as `TaskFailed`; the end only says whether it panicked or was cancelled"
+)]
+fn call_on_runner<T: Send + 'static>(
+    cx: &App,
+    runner: &'static dyn JobRunner,
+    source: Option<DecodeSource>,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> DecodeJob<T> {
+    runner.job_asked();
+    if let Some(pool) = runner.image_pool() {
+        return call_image_decode(cx, pool, source, f);
+    }
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    // A waiter that gave up has dropped the receiver, and the job ran all
+    // the same.
+    let job: Box<dyn FnOnce() + Send> = Box::new(move || drop(sender.send(f())));
+    match runner.dispatch(cx, job) {
+        Dispatch::Inline(job) => DecodeJob::untracked(cx.background_executor().spawn(async move {
+            job();
+            receiver.await.map_err(|_| BridgeError::TaskFailed)
+        })),
+        Dispatch::Task(started) => {
+            DecodeJob::untracked(cx.background_executor().spawn(async move {
+                let _started = started;
+                receiver.await.map_err(|_| BridgeError::TaskFailed)
+            }))
         }
-    }
-
-    /// The pool itself, to put jobs on it directly.
-    pub fn pool(&self) -> &'static ImagePool {
-        self.0
-    }
-
-    /// A new pool of `threads` threads that lives to the end of the process
-    /// and counts a job as hanging as soon as it runs.
-    pub fn new(threads: usize) -> Self {
-        Self::with_start_grace(threads, std::time::Duration::ZERO)
-    }
-
-    /// A new pool whose jobs count as hanging after `grace`.
-    pub fn with_start_grace(threads: usize, grace: std::time::Duration) -> Self {
-        Self::from_pool(ImagePool::new(threads).with_start_grace(grace))
-    }
-
-    /// A new pool of `threads` threads whose clock the test moves by hand,
-    /// and whose jobs count as hanging for a waiter as soon as they run.
-    pub fn on_manual_clock(threads: usize) -> (Self, ManualClock) {
-        let clock = ManualClock(std::sync::Arc::new(std::sync::Mutex::new(
-            std::time::Instant::now(),
-        )));
-        let read = clock.clone();
-        let pool = ImagePool::new(threads)
-            .with_start_grace(std::time::Duration::ZERO)
-            .with_clock(std::sync::Arc::new(move || read.now()));
-        (Self::from_pool(pool), clock)
-    }
-
-    fn from_pool(pool: ImagePool) -> Self {
-        Self(Box::leak(Box::new(pool)))
-    }
-}
-
-/// The time of a [`PrivatePool::on_manual_clock`] pool.
-#[cfg(any(test, feature = "test-support"))]
-#[derive(Clone)]
-pub struct ManualClock(std::sync::Arc<std::sync::Mutex<std::time::Instant>>);
-
-#[cfg(any(test, feature = "test-support"))]
-impl ManualClock {
-    pub fn advance(&self, by: std::time::Duration) {
-        *self.0.lock().expect("no panic holds the clock") += by;
-    }
-
-    fn now(&self) -> std::time::Instant {
-        *self.0.lock().expect("no panic holds the clock")
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl PartialEq for PrivatePool {
-    fn eq(&self, other: &Self) -> bool {
-        std::ptr::eq(self.0, other.0)
-    }
-}
-
-#[cfg(any(test, feature = "test-support"))]
-impl Eq for PrivatePool {}
-
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static DEFERRED_JOBS: std::cell::RefCell<Vec<Box<dyn FnOnce()>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Runs, on the calling thread, the jobs the [`BlockingPool::Deferred`]
-/// pool holds.
-#[cfg(any(test, feature = "test-support"))]
-pub fn run_deferred_jobs() {
-    let jobs = DEFERRED_JOBS.with(|jobs| std::mem::take(&mut *jobs.borrow_mut()));
-    for job in jobs {
-        job();
     }
 }
 
@@ -286,9 +249,8 @@ impl BlockingPool {
     ) -> DecodeJob<T> {
         match self {
             Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), Some(source), f),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, Some(source), f),
-            other => DecodeJob::untracked(other.run(cx, f)),
+            Self::Runner(runner) => call_on_runner(cx, runner, Some(source), f),
+            Self::Core => DecodeJob::untracked(call_blocking(cx, f)),
         }
     }
 
@@ -318,9 +280,8 @@ impl BlockingPool {
     pub fn places_freed(self) -> Option<tokio::sync::watch::Receiver<u64>> {
         match self {
             Self::ImageDecode => Some(ImagePool::shared().places_freed()),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => Some(pool.places_freed()),
-            _ => None,
+            Self::Runner(runner) => runner.places_freed(),
+            Self::Core => None,
         }
     }
 
@@ -330,9 +291,8 @@ impl BlockingPool {
     pub fn check_overdue(self) {
         match self {
             Self::ImageDecode => ImagePool::shared().check_overdue(),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => pool.check_overdue(),
-            _ => {}
+            Self::Runner(runner) => runner.check_overdue(),
+            Self::Core => {}
         }
     }
 
@@ -344,35 +304,7 @@ impl BlockingPool {
         match self {
             Self::Core => call_blocking(cx, f),
             Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), None, f).into_task(),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => {
-                call_image_decode(cx, pool, None, f).into_task()
-            }
-            #[cfg(any(test, feature = "test-support"))]
-            Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
-            #[cfg(any(test, feature = "test-support"))]
-            Self::Deferred => {
-                let (sender, receiver) = futures::channel::oneshot::channel();
-                DEFERRED_JOBS.with(|jobs| {
-                    jobs.borrow_mut().push(Box::new(move || {
-                        // A dropped task has no receiver; the job ran
-                        // all the same.
-                        drop(sender.send(f()));
-                    }));
-                });
-                cx.background_executor().spawn(async move {
-                    match receiver.await {
-                        Ok(output) => Ok(output),
-                        Err(futures::channel::oneshot::Canceled) => Err(BridgeError::TaskFailed),
-                    }
-                })
-            }
-            #[cfg(any(test, feature = "test-support"))]
-            Self::Failing => {
-                drop(f);
-                cx.background_executor()
-                    .spawn(async { Err(BridgeError::TaskFailed) })
-            }
+            Self::Runner(runner) => call_on_runner(cx, runner, None, f).into_task(),
         }
     }
 }

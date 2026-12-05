@@ -68,7 +68,13 @@ fn model_over(
     let port: Arc<dyn UpdatePort> = fake.clone();
     cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
-        init_with(port, settings, BlockingPool::TestExecutor, on_installed, cx)
+        init_with(
+            port,
+            settings,
+            BlockingPool::TEST_EXECUTOR,
+            on_installed,
+            cx,
+        )
     })
 }
 

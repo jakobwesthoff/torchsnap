@@ -39,7 +39,7 @@ impl PoolOverride {
     /// Calls run on GPUI's test executor.
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_executor() -> Self {
-        Self(BlockingPool::TestExecutor)
+        Self(BlockingPool::TEST_EXECUTOR)
     }
 }
 
@@ -74,7 +74,7 @@ impl LoginItemModel {
     /// A model whose calls run on GPUI's test executor.
     #[cfg(any(test, feature = "test-support"))]
     pub fn on_test_executor(port: Arc<dyn LoginItem>, cx: &mut Context<Self>) -> Self {
-        Self::with_pool(port, BlockingPool::TestExecutor, cx)
+        Self::with_pool(port, BlockingPool::TEST_EXECUTOR, cx)
     }
 
     /// Whether launch at login is on, or about to be.

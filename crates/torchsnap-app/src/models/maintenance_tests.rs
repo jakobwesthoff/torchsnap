@@ -121,7 +121,7 @@ fn model(stores: &MaintenanceStores) -> MaintenanceModel {
     MaintenanceModel::with_pool(
         stores.frecency.clone(),
         stores.metadata.clone(),
-        BlockingPool::TestExecutor,
+        BlockingPool::TEST_EXECUTOR,
         || NOW,
     )
 }
@@ -135,7 +135,7 @@ async fn a_job_the_pool_lost_fails_with_its_sentence_and_the_background_task_tex
     let model = MaintenanceModel::with_pool(
         stores.frecency.clone(),
         stores.metadata.clone(),
-        BlockingPool::Failing,
+        BlockingPool::FAILING,
         || NOW,
     );
 

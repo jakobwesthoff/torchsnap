@@ -54,7 +54,7 @@ impl OpenerJobs {
     /// Jobs on GPUI's test executor.
     #[cfg(any(test, feature = "test-support"))]
     pub fn on_test_executor(opener: Arc<dyn Opener>) -> Self {
-        Self::with_pool(opener, BlockingPool::TestExecutor)
+        Self::with_pool(opener, BlockingPool::TEST_EXECUTOR)
     }
 
     /// Opens `url` in the handler the system names.

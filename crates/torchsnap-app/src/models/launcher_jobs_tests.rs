@@ -10,9 +10,9 @@ use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER};
 use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
 
 use super::*;
-use crate::bridge::call::PrivatePool;
 use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
 use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
+use crate::test_support::pools::PrivatePool;
 
 /// A port whose calls would fail the test if they ran.
 struct Unreachable;
@@ -99,7 +99,7 @@ fn a_port_without_windowed_lists_ignores_the_window_a_view_asks_for() {
 }
 
 fn lost_jobs() -> LauncherJobs {
-    LauncherJobs::with_pool(Arc::new(Unreachable), BlockingPool::Failing)
+    LauncherJobs::with_pool(Arc::new(Unreachable), BlockingPool::FAILING)
 }
 
 #[gpui::test]
@@ -353,11 +353,7 @@ async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContex
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
-    let jobs = LauncherJobs::with_pools(
-        port,
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
-    );
+    let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
     let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
     arrivals.wait(2);
@@ -385,11 +381,7 @@ async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut
     cx.executor().allow_parking();
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
-    let jobs = LauncherJobs::with_pools(
-        port,
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
-    );
+    let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, PrivatePool::new(2).blocking());
     let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
     arrivals.wait(2);
@@ -416,12 +408,8 @@ async fn an_icon_queued_behind_hung_decodes_falls_back_at_the_deadline_and_never
     let port = HungIcons::new(gate.clone());
     let private = PrivatePool::new(2);
     // A deadline real time cannot reach: the test moves the clock.
-    let jobs = LauncherJobs::with_pools(
-        port.clone(),
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(private),
-    )
-    .with_icon_deadline(Duration::from_secs(3600));
+    let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
+        .with_icon_deadline(Duration::from_secs(3600));
     let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
     arrivals.wait(2);
@@ -450,11 +438,7 @@ async fn dropping_the_task_of_a_queued_icon_cancels_its_decode(cx: &mut TestAppC
     let (gate, arrivals) = Gate::new();
     let port = HungIcons::new(gate.clone());
     let private = PrivatePool::new(2);
-    let jobs = LauncherJobs::with_pools(
-        port.clone(),
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(private),
-    );
+    let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
     let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
     let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
     arrivals.wait(2);
@@ -480,11 +464,7 @@ async fn a_full_image_pool_answers_with_no_icon_at_once(cx: &mut TestAppContext)
     let port = HungIcons::new(gate);
     let private = PrivatePool::new(2);
     let held = fill(private, &hold);
-    let jobs = LauncherJobs::with_pools(
-        port.clone(),
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(private),
-    );
+    let jobs = LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking());
 
     let image = cx.update(|cx| jobs.icon("g1", request(1), 36, cx)).await;
 
@@ -505,12 +485,8 @@ async fn an_icon_that_started_a_moment_before_the_deadline_is_asked_for_again(
     let port = HungIcons::new(gate.clone());
     // A pool that needs an hour of running to call a job hanging.
     let private = PrivatePool::with_start_grace(2, Duration::from_secs(3600));
-    let jobs = LauncherJobs::with_pools(
-        port,
-        BlockingPool::Core,
-        BlockingPool::ImageDecodeOn(private),
-    )
-    .with_icon_deadline(Duration::from_secs(3600));
+    let jobs = LauncherJobs::with_pools(port, BlockingPool::Core, private.blocking())
+        .with_icon_deadline(Duration::from_secs(3600));
     let slow = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
     arrivals.wait(1);
 
@@ -631,12 +607,8 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
     });
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let jobs = |deadline: u64| {
-        LauncherJobs::with_pools(
-            port.clone(),
-            BlockingPool::Core,
-            BlockingPool::ImageDecodeOn(private),
-        )
-        .with_icon_deadline(Duration::from_secs(deadline))
+        LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
+            .with_icon_deadline(Duration::from_secs(deadline))
     };
     let (jobs_a, jobs_b) = (jobs(10), jobs(3600));
     let hung = cx.update(|cx| jobs_a.icon("gadget-a", icon("hang/1.png"), 36, cx));
@@ -681,12 +653,8 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     });
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let jobs = |deadline: u64| {
-        LauncherJobs::with_pools(
-            port.clone(),
-            BlockingPool::Core,
-            BlockingPool::ImageDecodeOn(private),
-        )
-        .with_icon_deadline(Duration::from_secs(deadline))
+        LauncherJobs::with_pools(port.clone(), BlockingPool::Core, private.blocking())
+            .with_icon_deadline(Duration::from_secs(deadline))
     };
     let (jobs_long, jobs_short) = (jobs(3600), jobs(10));
     let hung = cx.update(|cx| jobs_long.icon("gadget-a", icon("hang/1.png"), 36, cx));

@@ -5,7 +5,8 @@
 use gpui::TestAppContext;
 
 use super::*;
-use crate::bridge::call::{DecodeJob, PrivatePool};
+use crate::bridge::call::DecodeJob;
+use crate::test_support::pools::PrivatePool;
 
 #[gpui::test]
 async fn a_job_that_ended_as_the_deadline_fired_gives_its_answer(cx: &mut TestAppContext) {

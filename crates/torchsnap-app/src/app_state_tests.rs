@@ -49,12 +49,12 @@ fn rig(cx: &mut TestAppContext) -> Rig {
             counter.set(counter.get() + 1);
         }));
         let settings =
-            cx.new(|cx| SettingsModel::with_pool(settings_port, BlockingPool::TestExecutor, cx));
+            cx.new(|cx| SettingsModel::with_pool(settings_port, BlockingPool::TEST_EXECUTOR, cx));
         let gadgets = cx.new(|cx| {
             GadgetsModel::with_pool(
                 gadgets_port,
                 settings.clone(),
-                BlockingPool::TestExecutor,
+                BlockingPool::TEST_EXECUTOR,
                 cx,
             )
         });

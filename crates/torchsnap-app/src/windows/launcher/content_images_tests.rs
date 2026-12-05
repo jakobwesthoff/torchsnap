@@ -10,6 +10,7 @@ use torchsnap_ui::image::Fit;
 use super::*;
 use crate::test_support::gate::FullImagePool;
 use crate::test_support::mock_launcher::MockLauncher;
+use crate::test_support::pools::{Counting, counted_executor_jobs};
 
 /// A PNG of `side` by `side` pixels.
 fn png(side: u32) -> Arc<[u8]> {
@@ -30,6 +31,11 @@ fn port() -> Arc<MockLauncher> {
 /// Jobs that decode on the test's executor, whose order the test runs.
 fn jobs() -> LauncherJobs {
     LauncherJobs::new(port()).on_test_executor()
+}
+
+/// [`jobs`] with a count of the decodes asked of the pool.
+fn counted_jobs() -> (LauncherJobs, &'static Counting) {
+    counted_executor_jobs(port())
 }
 
 /// The picture under `key` in a box of 8 by 6 pixels.
@@ -116,10 +122,6 @@ fn settle_decodes(entity: &Entity<ContentImages>, cx: &mut VisualTestContext) {
     }
 }
 
-fn started(entity: &Entity<ContentImages>, cx: &mut VisualTestContext) -> usize {
-    cx.read_entity(entity, |images, _| images.started)
-}
-
 #[gpui::test]
 fn a_picture_the_view_holds_decodes_and_shows_once_ready(cx: &mut TestAppContext) {
     let (entity, cx) = mount(cx, ContentImages::new(jobs()));
@@ -134,7 +136,8 @@ fn a_picture_the_view_holds_decodes_and_shows_once_ready(cx: &mut TestAppContext
 
 #[gpui::test]
 fn the_same_bytes_in_a_later_update_decode_once(cx: &mut TestAppContext) {
-    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
     let photo = png(8);
     frame(
         &entity,
@@ -146,7 +149,7 @@ fn the_same_bytes_in_a_later_update_decode_once(cx: &mut TestAppContext) {
     // The next update's map is a new one that holds the same bytes.
     let later = images(&[("photo", &photo)]);
     frame(&entity, "notes", &later, &[request("photo")], cx);
-    assert_eq!(started(&entity, cx), 1);
+    assert_eq!(decodes.dispatched(), 1);
     assert_eq!(
         shown(&entity, "notes", &later, &request("photo"), cx),
         Some("ready")
@@ -155,7 +158,8 @@ fn the_same_bytes_in_a_later_update_decode_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn bytes_that_are_no_picture_fail_once_with_a_warning(cx: &mut TestAppContext) {
-    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
     let junk: Arc<[u8]> = Arc::from(&b"no picture"[..]);
     let held = images(&[("junk", &junk)]);
     let records = crate::test_support::log_capture::logged_during(|| {
@@ -166,7 +170,7 @@ fn bytes_that_are_no_picture_fail_once_with_a_warning(cx: &mut TestAppContext) {
         shown(&entity, "notes", &held, &request("junk"), cx),
         Some("failed")
     );
-    assert_eq!(started(&entity, cx), 1);
+    assert_eq!(decodes.dispatched(), 1);
     let warnings: Vec<&str> = records
         .iter()
         .filter(|record| record.level == log::Level::Warn)
@@ -182,9 +186,10 @@ fn bytes_that_are_no_picture_fail_once_with_a_warning(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppContext) {
+    let (jobs, decodes) = counted_jobs();
     // An 8 by 8 picture fits the 8 by 6 box as 6 by 6, 144 bytes: one
     // per gadget fits 200 bytes.
-    let content = ContentImages::with_limits(jobs(), 200, GADGET_PIXELS_PER_SECOND);
+    let content = ContentImages::with_limits(jobs, 200, GADGET_PIXELS_PER_SECOND);
     let (entity, cx) = mount(cx, content);
     let (first, second, other) = (png(8), png(8), png(8));
     let notes = images(&[("first", &first), ("second", &second)]);
@@ -194,10 +199,10 @@ fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppC
     frame(&entity, "notes", &notes, &[request("second")], cx);
 
     frame(&entity, "photos", &photos, &[request("other")], cx);
-    assert_eq!(started(&entity, cx), 3, "the other gadget's picture stayed");
+    assert_eq!(decodes.dispatched(), 3, "the other gadget's picture stayed");
     frame(&entity, "notes", &notes, &[request("first")], cx);
     assert_eq!(
-        started(&entity, cx),
+        decodes.dispatched(),
         4,
         "the first picture of notes was evicted"
     );
@@ -205,22 +210,23 @@ fn one_gadget_filling_its_pictures_bytes_keeps_another_gadgets(cx: &mut TestAppC
 
 #[gpui::test]
 fn a_decode_past_the_seconds_pixels_waits_for_the_next_second(cx: &mut TestAppContext) {
+    let (jobs, decodes) = counted_jobs();
     // Each box is 48 pixels; a second holds one decode.
-    let content = ContentImages::with_limits(jobs(), GADGET_CACHE_BYTES, 48);
+    let content = ContentImages::with_limits(jobs, GADGET_CACHE_BYTES, 48);
     let (entity, cx) = mount(cx, content);
     let (first, second) = (png(8), png(8));
     let held = images(&[("first", &first), ("second", &second)]);
     let both = [request("first"), request("second")];
     frame(&entity, "notes", &held, &both, cx);
-    assert_eq!(started(&entity, cx), 1);
+    assert_eq!(decodes.dispatched(), 1);
 
     cx.executor().advance_clock(Duration::from_millis(999));
     frame(&entity, "notes", &held, &both, cx);
-    assert_eq!(started(&entity, cx), 1, "the second is not over");
+    assert_eq!(decodes.dispatched(), 1, "the second is not over");
 
     cx.executor().advance_clock(Duration::from_millis(1));
     frame(&entity, "notes", &held, &both, cx);
-    assert_eq!(started(&entity, cx), 2);
+    assert_eq!(decodes.dispatched(), 2);
     assert_eq!(
         shown(&entity, "notes", &held, &request("second"), cx),
         Some("ready")
@@ -233,14 +239,15 @@ async fn a_refused_picture_is_asked_for_again_once_a_place_frees(cx: &mut TestAp
     // A pool of the test's own whose every place a held job takes, so
     // it refuses the picture.
     let full = FullImagePool::new();
-    let (entity, cx) = mount(cx, ContentImages::new(full.jobs(port())));
+    let (jobs, decodes) = full.counted_jobs(port());
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
     let photo = png(8);
     let held = images(&[("photo", &photo)]);
     frame(&entity, "notes", &held, &[request("photo")], cx);
-    assert_eq!(started(&entity, cx), 1);
+    assert_eq!(decodes.dispatched(), 1);
     frame(&entity, "notes", &held, &[request("photo")], cx);
     assert_eq!(
-        started(&entity, cx),
+        decodes.dispatched(),
         1,
         "a refused picture waits for a place"
     );
@@ -248,7 +255,7 @@ async fn a_refused_picture_is_asked_for_again_once_a_place_frees(cx: &mut TestAp
     full.release().await;
     settle_decodes(&entity, cx);
     frame(&entity, "notes", &held, &[request("photo")], cx);
-    assert_eq!(started(&entity, cx), 2, "a freed place asks it again");
+    assert_eq!(decodes.dispatched(), 2, "a freed place asks it again");
     settle_decodes(&entity, cx);
     assert_eq!(
         shown(&entity, "notes", &held, &request("photo"), cx),
@@ -260,7 +267,8 @@ async fn a_refused_picture_is_asked_for_again_once_a_place_frees(cx: &mut TestAp
 fn a_request_for_bytes_the_view_lacks_is_skipped_and_the_frames_others_decode(
     cx: &mut TestAppContext,
 ) {
-    let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+    let (jobs, decodes) = counted_jobs();
+    let (entity, cx) = mount(cx, ContentImages::new(jobs));
     let photo = png(8);
     let held = images(&[("photo", &photo)]);
     frame(
@@ -270,7 +278,7 @@ fn a_request_for_bytes_the_view_lacks_is_skipped_and_the_frames_others_decode(
         &[request("absent"), request("photo")],
         cx,
     );
-    assert_eq!(started(&entity, cx), 1, "only the held picture decodes");
+    assert_eq!(decodes.dispatched(), 1, "only the held picture decodes");
     assert_eq!(shown(&entity, "notes", &held, &request("absent"), cx), None);
     assert_eq!(
         shown(&entity, "notes", &held, &request("photo"), cx),

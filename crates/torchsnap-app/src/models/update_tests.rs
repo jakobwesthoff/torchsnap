@@ -44,8 +44,9 @@ fn rig(phase: Phase, cx: &mut TestAppContext) -> Rig {
     let fake_settings = settings.clone();
     let (model, subscriptions) = cx.update(|cx| {
         let settings_model = settings_model(fake_settings, cx);
-        let model = cx
-            .new(|cx| UpdateModel::with_pool(port, settings_model, BlockingPool::TestExecutor, cx));
+        let model = cx.new(|cx| {
+            UpdateModel::with_pool(port, settings_model, BlockingPool::TEST_EXECUTOR, cx)
+        });
         let counter = notified.clone();
         let sink = events.clone();
         let subscriptions = vec![

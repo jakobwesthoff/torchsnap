@@ -100,7 +100,7 @@ impl Arrivals {
 pub struct FullImagePool {
     gate: Arc<Gate>,
     held: Vec<torchsnap_core::image_pool::PoolJob<()>>,
-    pool: crate::bridge::call::PrivatePool,
+    pool: crate::test_support::pools::PrivatePool,
 }
 
 impl Default for FullImagePool {
@@ -117,7 +117,7 @@ impl FullImagePool {
     /// A pool of two threads that holds `count` jobs: with two, the next
     /// job waits in the queue, and with every place taken it is refused.
     pub fn holding(count: usize) -> Self {
-        let pool = crate::bridge::call::PrivatePool::new(2);
+        let pool = crate::test_support::pools::PrivatePool::new(2);
         let (gate, _arrivals) = Gate::new();
         let held = (0..count)
             .map(|_| {
@@ -138,8 +138,26 @@ impl FullImagePool {
         crate::models::launcher_jobs::LauncherJobs::with_pools(
             port,
             crate::bridge::call::BlockingPool::Core,
-            crate::bridge::call::BlockingPool::ImageDecodeOn(self.pool),
+            self.pool.blocking(),
         )
+    }
+
+    /// [`jobs`](Self::jobs) with a count of the decodes asked of the pool,
+    /// the refused ones included.
+    pub fn counted_jobs(
+        &self,
+        port: Arc<dyn crate::ports::launcher::LauncherPort>,
+    ) -> (
+        crate::models::launcher_jobs::LauncherJobs,
+        &'static crate::test_support::pools::Counting,
+    ) {
+        let decodes = crate::test_support::pools::Counting::leak(self.pool.runner());
+        let jobs = crate::models::launcher_jobs::LauncherJobs::with_pools(
+            port,
+            crate::bridge::call::BlockingPool::Core,
+            decodes.blocking(),
+        );
+        (jobs, decodes)
     }
 
     /// Ends the held jobs and waits until they are gone.

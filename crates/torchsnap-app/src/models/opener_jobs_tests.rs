@@ -16,7 +16,7 @@ use super::*;
 use crate::test_support::probe_opener::ProbeOpener;
 
 fn on_test_executor(fake: &Fake) -> OpenerJobs {
-    OpenerJobs::with_pool(fake.platform().opener, BlockingPool::TestExecutor)
+    OpenerJobs::with_pool(fake.platform().opener, BlockingPool::TEST_EXECUTOR)
 }
 
 #[gpui::test]
@@ -126,7 +126,7 @@ async fn a_refusing_opener_answers_with_its_error_and_logs_it(cx: &mut TestAppCo
 #[gpui::test]
 async fn a_lost_job_never_calls_the_opener_and_is_logged(cx: &mut TestAppContext) {
     let fake = Fake::new();
-    let jobs = OpenerJobs::with_pool(fake.platform().opener, BlockingPool::Failing);
+    let jobs = OpenerJobs::with_pool(fake.platform().opener, BlockingPool::FAILING);
 
     let mut task = None;
     let records = crate::test_support::log_capture::logged_during(|| {
@@ -221,11 +221,11 @@ async fn assert_waits_at_most_open_wait(
     open: impl FnOnce(&OpenerJobs, &App) -> Task<Result<(), SharedError>>,
 ) {
     let recorder = Arc::new(LimitRecorder::default());
-    let jobs = OpenerJobs::with_pool(recorder.clone(), BlockingPool::Deferred);
+    let jobs = OpenerJobs::with_pool(recorder.clone(), BlockingPool::DEFERRED);
 
     let task = cx.update(|cx| open(&jobs, cx));
     let started = Instant::now();
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     let ended = Instant::now();
 
     assert_eq!(task.await, Ok(()));

@@ -136,7 +136,7 @@ pub fn maintenance_model(
     cx: &mut App,
 ) -> Entity<MaintenanceModel> {
     let (frecency, metadata) = (stores.frecency.clone(), stores.metadata.clone());
-    cx.new(|_| MaintenanceModel::with_pool(frecency, metadata, BlockingPool::TestExecutor, now_ms))
+    cx.new(|_| MaintenanceModel::with_pool(frecency, metadata, BlockingPool::TEST_EXECUTOR, now_ms))
 }
 
 /// Keeps the stores of [`install_stores`] alive with the app.

@@ -112,9 +112,6 @@ pub(super) struct ContentImages {
     drawn: (String, Vec<ImageRequest>),
     /// The pictures the session held when the caches were last pruned.
     pruned_for: Option<ViewImages>,
-    /// How many decodes started, for tests.
-    #[cfg(test)]
-    started: usize,
 }
 
 impl ContentImages {
@@ -137,8 +134,6 @@ impl ContentImages {
             next_second: None,
             drawn: (String::new(), Vec::new()),
             pruned_for: None,
-            #[cfg(test)]
-            started: 0,
         }
     }
 
@@ -291,10 +286,6 @@ impl ContentImages {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(test)]
-        {
-            self.started += 1;
-        }
         // A refused decode asked again is still marked loading.
         if let Some(cache) = self.caches.get_mut(owner)
             && cache.peek(&key.cached()).is_none()

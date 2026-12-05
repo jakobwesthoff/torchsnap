@@ -23,7 +23,7 @@ struct Rig {
 }
 
 fn rig(fake: Arc<FakeInstall>, cx: &mut TestAppContext) -> Rig {
-    rig_on(fake, BlockingPool::TestExecutor, cx)
+    rig_on(fake, BlockingPool::TEST_EXECUTOR, cx)
 }
 
 fn rig_on(fake: Arc<FakeInstall>, pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
@@ -278,7 +278,7 @@ fn an_undo_goes_to_the_port_and_a_failure_shows(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_job_the_pool_lost_shows_its_sentence_and_the_background_task_text(cx: &mut TestAppContext) {
-    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::FAILING, cx);
 
     rig.model
         .update(cx, |model, cx| model.uninstall("weather", cx));
@@ -299,7 +299,7 @@ fn an_uninstall_of_a_failed_load_the_pool_lost_shows_its_sentence_and_can_be_tri
     cx: &mut TestAppContext,
 ) {
     use crate::test_support::install::unloaded_archive;
-    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::FAILING, cx);
     let path = unloaded_archive("weather");
 
     rig.model
@@ -324,7 +324,7 @@ fn an_uninstall_of_a_failed_load_the_pool_lost_shows_its_sentence_and_can_be_tri
 fn a_restart_the_pool_lost_shows_its_sentence_and_the_background_task_text(
     cx: &mut TestAppContext,
 ) {
-    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+    let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::FAILING, cx);
 
     rig.model.update(cx, |model, cx| model.restart(cx));
     cx.run_until_parked();

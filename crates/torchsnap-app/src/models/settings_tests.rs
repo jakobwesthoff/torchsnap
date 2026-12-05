@@ -22,7 +22,7 @@ struct Rig {
 }
 
 fn rig(fake: &Arc<FakeSettings>, cx: &mut TestAppContext) -> Rig {
-    rig_on(fake, BlockingPool::TestExecutor, cx)
+    rig_on(fake, BlockingPool::TEST_EXECUTOR, cx)
 }
 
 fn rig_on(fake: &Arc<FakeSettings>, pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
@@ -280,7 +280,7 @@ fn an_announcement_under_a_tag_the_model_never_issued_is_a_change_from_elsewhere
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!(1), cx);
         model.flush(cx);
@@ -294,7 +294,7 @@ fn an_announcement_under_a_tag_the_model_never_issued_is_a_change_from_elsewhere
         !pending_is_empty(&rig, cx),
         "our own write is still awaited"
     );
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     assert!(pending_is_empty(&rig, cx));
 }
@@ -450,7 +450,7 @@ fn a_lag_clears_what_the_running_drain_awaits(cx: &mut TestAppContext) {
 fn a_lag_before_the_drains_job_wrote_reverts_the_value_until_the_echo(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     // The job runs only when the test says so, after the lag.
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!(1), cx);
         model.flush(cx);
@@ -459,7 +459,7 @@ fn a_lag_before_the_drains_job_wrote_reverts_the_value_until_the_echo(cx: &mut T
     cx.run_until_parked();
     assert_eq!(rig.raw("k", cx), None, "the reload read a store without it");
 
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
 
     assert_eq!(rig.raw("k", cx), Some(json!(1)));
@@ -571,7 +571,7 @@ fn a_failed_save_keeps_the_mirror_and_emits_the_event_only(cx: &mut TestAppConte
 #[gpui::test]
 fn a_write_the_pool_lost_fails_with_the_background_task_text(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("frecency.enabled", json!(true))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
 
     rig.model
         .update(cx, |model, cx| model.set::<FrecencyEnabled>(false, cx));
@@ -830,13 +830,13 @@ fn save_state(rig: &Rig, cx: &mut TestAppContext) -> SaveState {
 
 /// A failed save of `a`, its drain run on the `Deferred` pool.
 fn failed_on_deferred(fake: &Arc<FakeSettings>, cx: &mut TestAppContext) -> Rig {
-    let rig = rig_on(fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(fake, BlockingPool::DEFERRED, cx);
     fake.fail_saves();
     rig.model.update(cx, |model, cx| {
         model.set_raw("a", json!(1), cx);
         model.flush(cx);
     });
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     rig
 }
@@ -858,7 +858,7 @@ fn a_retry_runs_until_its_write_ends_and_counts_when_it_fails(cx: &mut TestAppCo
         assert!(running.retrying, "attempt {attempt} runs");
         assert_eq!(message(&running), message(&failed), "the failure stays");
 
-        crate::bridge::call::run_deferred_jobs();
+        crate::test_support::pools::run_deferred_jobs();
         cx.run_until_parked();
         let after = save_state(&rig, cx);
         assert!(!after.retrying, "attempt {attempt} ended");
@@ -875,7 +875,7 @@ fn a_retry_that_succeeds_ends_without_counting(cx: &mut TestAppContext) {
 
     rig.model.update(cx, |model, cx| model.retry_save(cx));
     assert!(save_state(&rig, cx).retrying);
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
 
     assert_eq!(save_state(&rig, cx), SaveState::default());
@@ -893,13 +893,13 @@ fn a_retry_pressed_during_a_drain_runs_through_the_attempt_after_it(cx: &mut Tes
     assert!(save_state(&rig, cx).retrying);
 
     // The running drain fails, and the Retry's own attempt starts.
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     let between = save_state(&rig, cx);
     assert!(between.retrying, "the Retry's attempt has not run");
     assert_eq!(between.alerts, 0);
 
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     let after = save_state(&rig, cx);
     assert!(!after.retrying);
@@ -919,7 +919,7 @@ fn a_retry_pressed_during_a_drain_that_succeeds_ends_with_it(cx: &mut TestAppCon
     });
     assert!(save_state(&rig, cx).retrying);
 
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
 
     assert_eq!(save_state(&rig, cx), SaveState::default());
@@ -954,7 +954,7 @@ fn a_retry_tells_the_observers_that_it_runs_and_that_it_ended(cx: &mut TestAppCo
 
     rig.model.update(cx, |model, cx| model.retry_save(cx));
     cx.run_until_parked();
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
 
     // The failure is the same as before, so only the Retry's own state
@@ -1116,13 +1116,13 @@ fn a_drain_that_fails_while_a_retry_waits_is_not_announced_on_its_own(cx: &mut T
     });
 
     // The running drain fails while the Retry waits for its own attempt.
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     let between = save_state(&rig, cx);
     assert!(between.retrying);
     assert_eq!(between.alerts, 0, "the Retry's end is announced instead");
 
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
     assert_eq!(alerts(&rig, cx), 1, "the failed Retry");
 }
@@ -1218,14 +1218,14 @@ fn a_drain_that_runs_after_the_quit_does_not_write_over_it(cx: &mut TestAppConte
     // The job runs after the quit even though the model dropped the
     // task that awaits it, as core's pool runs a job it has not
     // started yet.
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!("v1"), cx);
         model.flush(cx);
         model.set_raw("k", json!("v2"), cx);
         model.flush_blocking().expect("saves");
     });
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     cx.run_until_parked();
 
     assert_eq!(fake.stored("k"), Some(json!("v2")));
@@ -1239,7 +1239,7 @@ fn a_drain_that_runs_after_the_quit_does_not_write_over_it(cx: &mut TestAppConte
 #[gpui::test]
 fn the_quit_writes_the_values_of_a_lost_drain_that_has_not_ended_yet(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!(1), cx);
         model.flush(cx);
@@ -1289,7 +1289,7 @@ fn drain_whose_job_ran(rig: &Rig, key: &str, value: Value, cx: &mut TestAppConte
         model.set_raw(key, value, cx);
         model.flush(cx);
     });
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
 }
 
 fn quit(rig: &Rig, cx: &mut TestAppContext) -> Result<(), PortError> {
@@ -1299,7 +1299,7 @@ fn quit(rig: &Rig, cx: &mut TestAppContext) -> Result<(), PortError> {
 #[gpui::test]
 fn a_quit_after_the_drain_saved_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     fake.foreign_change("k", json!("B"));
 
@@ -1315,7 +1315,7 @@ fn a_quit_after_the_drain_saved_keeps_a_write_from_elsewhere(cx: &mut TestAppCon
 #[gpui::test]
 fn a_quit_after_the_drain_saved_writes_only_the_queue(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     rig.set_raw("c", json!(1), cx);
 
@@ -1331,7 +1331,7 @@ fn a_quit_after_the_drain_saved_writes_only_the_queue(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_quit_after_the_drain_saved_still_awaits_the_echo_of_its_values(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     fake.foreign_change("k", json!("B"));
     rig.set_raw("k", json!("C"), cx);
@@ -1360,7 +1360,7 @@ fn a_quit_after_the_drain_saved_still_awaits_the_echo_of_its_values(cx: &mut Tes
 #[gpui::test]
 fn a_quit_after_a_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     fake.fail_saves();
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     fake.heal_saves();
@@ -1375,7 +1375,7 @@ fn a_quit_after_a_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestAppConte
 #[gpui::test]
 fn a_quit_after_a_failed_save_saves_the_store_again(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     fake.fail_saves();
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     fake.heal_saves();
@@ -1394,7 +1394,7 @@ fn a_quit_after_a_failed_save_saves_the_store_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_quit_after_a_second_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     fake.fail_saves();
     drain_whose_job_ran(&rig, "a", json!(1), cx);
     cx.run_until_parked();
@@ -1413,14 +1413,14 @@ fn a_quit_after_a_second_failed_save_keeps_a_write_from_elsewhere(cx: &mut TestA
 #[gpui::test]
 fn a_quit_after_a_retry_that_saved_writes_nothing_more(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     fake.fail_saves();
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     cx.run_until_parked();
     assert!(rig.failure(cx).is_some());
     fake.heal_saves();
     rig.model.update(cx, |model, cx| model.retry_save(cx));
-    crate::bridge::call::run_deferred_jobs();
+    crate::test_support::pools::run_deferred_jobs();
     let before = fake.writes().len();
 
     quit(&rig, cx).expect("saves");
@@ -1432,7 +1432,7 @@ fn a_quit_after_a_retry_that_saved_writes_nothing_more(cx: &mut TestAppContext) 
 #[gpui::test]
 fn a_quit_while_the_next_drain_has_not_run_writes_its_values(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k1", json!(1), cx);
     cx.run_until_parked();
     rig.model.update(cx, |model, cx| {
@@ -1452,7 +1452,7 @@ fn a_quit_while_the_next_drain_has_not_run_writes_its_values(cx: &mut TestAppCon
 #[gpui::test]
 fn the_late_job_of_an_earlier_drain_does_not_vouch_for_the_running_one(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k1", json!(1), cx);
     cx.run_until_parked();
     rig.model.update(cx, |model, cx| {
@@ -1473,7 +1473,7 @@ fn the_late_job_of_an_earlier_drain_does_not_vouch_for_the_running_one(cx: &mut 
 #[gpui::test]
 fn a_second_quit_after_a_failed_one_still_saves(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_ran(&rig, "k", json!("A"), cx);
     cx.run_until_parked();
     fake.fail_saves();
@@ -1590,7 +1590,7 @@ fn a_retry_during_a_drain_that_succeeds_makes_no_extra_write(cx: &mut TestAppCon
 #[gpui::test]
 fn the_values_of_a_lost_drain_are_written_by_the_next_blocking_flush(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.set_raw("k", json!(1), cx);
     settle(cx);
     assert!(fake.writes().is_empty(), "the job never reached the store");
@@ -1606,7 +1606,7 @@ fn the_values_of_a_lost_drain_are_written_by_the_next_blocking_flush(cx: &mut Te
 #[gpui::test]
 fn a_newer_value_of_ours_replaces_the_lost_one(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.set_raw("k", json!("v1"), cx);
     settle(cx);
 
@@ -1621,7 +1621,7 @@ fn a_newer_value_of_ours_replaces_the_lost_one(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_change_from_elsewhere_wins_over_the_value_of_a_lost_drain(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.set_raw("k", json!(1), cx);
     settle(cx);
 
@@ -1638,7 +1638,7 @@ fn a_change_from_elsewhere_wins_over_the_value_of_a_lost_drain(cx: &mut TestAppC
 #[gpui::test]
 fn a_reload_drops_the_values_of_a_lost_drain_and_the_store_wins(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.set_raw("k", json!(1), cx);
     settle(cx);
 
@@ -1655,7 +1655,7 @@ fn a_reload_drops_the_values_of_a_lost_drain_and_the_store_wins(cx: &mut TestApp
 #[gpui::test]
 fn the_restart_after_a_lost_drain_carries_its_values(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("a", json!(1), cx);
         let (batch, tag) = model.take_queue();
@@ -1699,7 +1699,7 @@ fn a_quit_keeps_a_newer_write_from_elsewhere_over_the_value_of_a_lost_drain(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     // Stored by the update machine, say; its announcement has not
     // reached the model.
@@ -1714,7 +1714,7 @@ fn a_quit_keeps_a_newer_write_from_elsewhere_over_the_value_of_a_lost_drain(
 #[gpui::test]
 fn a_quit_writes_the_value_of_a_lost_drain_the_store_never_got(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
 
     quit(&rig, cx).expect("saves");
@@ -1725,7 +1725,7 @@ fn a_quit_writes_the_value_of_a_lost_drain_the_store_never_got(cx: &mut TestAppC
 #[gpui::test]
 fn a_quit_accepts_a_lost_drain_whose_value_the_store_holds_already(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     // The job set the value and died in the save.
     fake.set_silently("k", json!("A"));
@@ -1739,7 +1739,7 @@ fn a_quit_accepts_a_lost_drain_whose_value_the_store_holds_already(cx: &mut Test
 #[gpui::test]
 fn a_quit_judges_each_key_of_a_lost_drain_on_its_own(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("a", json!("O")), ("b", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.set_raw("a", json!("A"), cx);
     rig.set_raw("b", json!("B"), cx);
     settle(cx);
@@ -1754,7 +1754,7 @@ fn a_quit_judges_each_key_of_a_lost_drain_on_its_own(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_quit_keeps_a_value_from_elsewhere_over_the_lost_removal_of_a_key(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("X"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", Value::Null, cx);
     fake.set_silently("k", json!("Y"));
 
@@ -1767,7 +1767,7 @@ fn a_quit_keeps_a_value_from_elsewhere_over_the_lost_removal_of_a_key(cx: &mut T
 #[gpui::test]
 fn a_quit_keeps_a_removal_from_elsewhere_over_the_value_of_a_lost_drain(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("X"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     fake.remove_silently("k");
 
@@ -1782,7 +1782,7 @@ fn a_value_set_again_after_a_lost_drain_gets_the_baseline_of_its_own_drain(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     fake.set_silently("k", json!("B"));
     // A newer change of the user replaces the lost value; its drain
@@ -1797,7 +1797,7 @@ fn a_value_set_again_after_a_lost_drain_gets_the_baseline_of_its_own_drain(
 #[gpui::test]
 fn a_lost_value_keeps_its_baseline_when_a_later_drain_carries_it_again(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     fake.set_silently("k", json!("B"));
     // Another key's change starts a drain that carries k = A again
@@ -1819,7 +1819,7 @@ fn drain_whose_job_died_in_the_write(rig: &Rig, fake: &FakeSettings, cx: &mut Te
         model.set_raw("k", json!("A"), cx);
         model.flush(cx);
     });
-    let ran = std::panic::catch_unwind(crate::bridge::call::run_deferred_jobs);
+    let ran = std::panic::catch_unwind(crate::test_support::pools::run_deferred_jobs);
     assert!(ran.is_err(), "the job panics");
 }
 
@@ -1828,7 +1828,7 @@ fn a_quit_keeps_a_newer_write_from_elsewhere_over_a_job_that_died_in_the_write(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_died_in_the_write(&rig, &fake, cx);
     fake.set_silently("k", json!("B"));
 
@@ -1841,7 +1841,7 @@ fn a_quit_keeps_a_newer_write_from_elsewhere_over_a_job_that_died_in_the_write(
 #[gpui::test]
 fn a_quit_writes_the_value_of_a_job_that_died_before_the_store_got_it(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_died_in_the_write(&rig, &fake, cx);
 
     quit(&rig, cx).expect("saves");
@@ -1854,7 +1854,7 @@ fn a_quit_saves_the_store_after_a_job_died_in_the_write_when_every_value_is_stal
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     drain_whose_job_died_in_the_write(&rig, &fake, cx);
     fake.set_silently("k", json!("B"));
 
@@ -1870,13 +1870,13 @@ fn a_quit_writes_again_the_value_of_a_job_that_died_after_the_store_got_it(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    let rig = rig_on(&fake, BlockingPool::DEFERRED, cx);
     fake.after_next_write(|_| panic!("the job dies in the save"));
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!("A"), cx);
         model.flush(cx);
     });
-    let ran = std::panic::catch_unwind(crate::bridge::call::run_deferred_jobs);
+    let ran = std::panic::catch_unwind(crate::test_support::pools::run_deferred_jobs);
     assert!(ran.is_err(), "the job panics");
 
     quit(&rig, cx).expect("saves");
@@ -1941,7 +1941,7 @@ fn a_quit_keeps_a_write_from_elsewhere_over_a_lost_value_a_waiting_job_carries(
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("m", json!(1), cx);
@@ -1962,7 +1962,7 @@ fn a_quit_writes_a_fresh_value_whose_job_has_not_run_over_a_write_from_elsewhere
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!("A"), cx);
         model.flush(cx);
@@ -1982,7 +1982,7 @@ fn a_quit_right_after_a_drain_carried_a_lost_value_keeps_the_write_from_elsewher
     cx: &mut TestAppContext,
 ) {
     let fake = FakeSettings::new([("k", json!("O"))]);
-    let rig = rig_on(&fake, BlockingPool::Failing, cx);
+    let rig = rig_on(&fake, BlockingPool::FAILING, cx);
     lose_drain(&rig, "k", json!("A"), cx);
     fake.set_silently("k", json!("B"));
 
