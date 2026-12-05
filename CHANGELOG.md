@@ -202,6 +202,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only while it is shown, where 0.16.0 always listed it, with `visible`
   false while it was hidden. Every `title` is empty, where 0.16.0 gave
   the window's title, and `visible` is true for every listed window.
+- A refused command call tells a gadget which argument (by number) or that
+  its working directory is refused, without quoting the value, and the
+  record of a command that ran no longer names the command. The values reach
+  neither the developer console message nor `torchsnap.log`.
 - The Control API and Developer console switches are on the Developer page
   of Settings, no longer in the Advanced section of General, which is gone.
 - Key caps, code in the update notes and the Developer Tools console are

@@ -474,7 +474,7 @@ impl WasmGadgetInstance {
             Err(error) => Err(error),
         };
         match &outcome {
-            Ok(_) => op.finish(format!("{} ran \"{command}\"", self.gadget_name())),
+            Ok(_) => op.finish(format!("{} ran a command", self.gadget_name())),
             Err(error) => op.fail(
                 format!("{} could not run a command", self.gadget_name()),
                 error,

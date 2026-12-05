@@ -15,7 +15,9 @@ use super::record::{
 
 /// The keys whose value the file never shows. A search query, a command
 /// and the arguments of a command hold what a person typed; the key stays
-/// so a reader sees that a value was there.
+/// so a reader sees that a value was there. Only the value under the key is
+/// replaced: a value nested in another one (a text that holds a command,
+/// a list that holds an argument) is written as it is.
 pub const HIDDEN_FIELDS: [&str; 3] = ["query", "command", "argv"];
 
 /// What the file shows instead of a hidden value.
@@ -40,6 +42,17 @@ pub(super) fn field_cap(origin: Origin, key: &str) -> usize {
         TRAP_FIELD_BYTES
     } else {
         FILE_FIELD_BYTES
+    }
+}
+
+/// The words a line uses for its own parts. A gadget's key with one of them
+/// would forge a duration or a stack, so a trailing `_` tells them apart.
+fn reserved(origin: Origin, key: String) -> String {
+    let lower = key.to_ascii_lowercase();
+    if origin == Origin::Guest && matches!(lower.as_str(), "stack" | "duration") {
+        format!("{key}_")
+    } else {
+        key
     }
 }
 
@@ -90,7 +103,7 @@ pub fn file_fields(origin: Origin, fields: &[(String, Value)]) -> Vec<(String, S
         .iter()
         .take(MAX_FIELDS)
         .map(|(key, value)| {
-            let key = file_key(key);
+            let key = reserved(origin, file_key(key));
             // The check runs on the cleaned key, so what a reader sees as
             // `query=` is always hidden.
             if is_hidden(&key) {
@@ -275,6 +288,23 @@ mod tests {
         assert_eq!(file_fields(Origin::Host, &fields).len(), MAX_FIELDS);
         let long = vec![text(&"k".repeat(200), "v")];
         assert_eq!(file_fields(Origin::Guest, &long)[0].0.len(), MAX_KEY_BYTES);
+    }
+
+    #[test]
+    fn a_gadget_cannot_name_a_field_stack_or_duration() {
+        let fields = vec![
+            text("stack", "forged"),
+            text("Duration", "1s"),
+            text("stacks", "ok"),
+        ];
+
+        let guest = file_fields(Origin::Guest, &fields);
+
+        assert_eq!(guest[0].0, "stack_");
+        assert_eq!(guest[1].0, "Duration_");
+        assert_eq!(guest[2].0, "stacks", "only the exact words are reserved");
+        let host = file_fields(Origin::Host, &fields);
+        assert_eq!(host[0].0, "stack", "the host's own keys are its own");
     }
 
     #[test]

@@ -76,6 +76,12 @@ Core builds one file copy of each record and the app formats it.
   its arguments), and a file users attach to bug reports must not. The key
   stays, so a reader sees that a value was there. The fail messages of
   search, execute and the command audit carry none of the three.
+- Hiding a key does not reach what a text quotes. A panic message of the
+  host can quote up to 256 bytes of a string it sliced, and the trap text of
+  a gadget up to 4 KiB of its own output. Both can hold what a person
+  typed, and the key rule cannot see it. A message names what a gadget
+  chose by position, not by value: the denials of a command call name an
+  argument by its number and a working directory without its path.
 - A per-gadget limit of 600 lines and 320 KiB per fixed window of 60 s,
   counted apart for two classes: what the gadget writes (guest), and the
   host records of its capability calls (target starting with

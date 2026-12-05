@@ -16,7 +16,6 @@ use std::sync::Arc;
 
 use crate::caps::{CommandCapError, CommandOptions, CommandResult};
 use crate::console::{Level, Log, Value};
-use crate::error::Chain;
 use crate::wasm::bindings;
 
 use super::super::GadgetState;
@@ -125,7 +124,7 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
             }),
         };
 
-        let chain = outcome.as_ref().err().map(|error| Chain(error).to_string());
+        let chain = outcome.as_ref().err().map(CommandCapError::log_text);
         emit_command_audit(&console, &binary, &argv_clone, &wit_outcome, chain, started);
 
         outcome.map(|r| r.into()).map_err(|e| e.into())

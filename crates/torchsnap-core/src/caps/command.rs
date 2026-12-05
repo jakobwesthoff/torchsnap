@@ -116,6 +116,28 @@ impl CommandCapError {
         }
     }
 
+    /// The text the host's audit record carries, which also reaches the log
+    /// file: what `Chain` prints, without the chain of a path error, whose
+    /// text names the path a gadget chose.
+    pub fn log_text(&self) -> String {
+        match self {
+            Self::PermissionDenied { message, source } | Self::SpawnFailed { message, source } => {
+                let prefix = if matches!(self, Self::PermissionDenied { .. }) {
+                    "permission denied"
+                } else {
+                    "spawn failed"
+                };
+                match source {
+                    Some(source) if !source.is::<crate::wasm::path_safety::PathError>() => {
+                        format!("{prefix}: {message}: {}", Chain(source.as_ref()))
+                    }
+                    _ => format!("{prefix}: {message}"),
+                }
+            }
+            Self::Timeout | Self::OutputTooLarge(..) => self.to_string(),
+        }
+    }
+
     /// The text of the WIT variant's payload: the message and the outer
     /// message of its source, which is what a gadget saw before the
     /// source was kept. The chain below goes to the host's log only.
@@ -314,10 +336,17 @@ impl CommandCap {
         // Every check that can deny the call runs before anything is
         // created on disk.
         for value in argv_matcher::path_under_arguments(rule, &options.args) {
+            // The message names the argument by its position: its value is
+            // what the gadget chose, and the message reaches the log file.
+            let position = options
+                .args
+                .iter()
+                .position(|argument| argument == value)
+                .map_or(0, |index| index + 1);
             self.writable
                 .deny_touching(std::path::Path::new(value), Scope::Argument)
                 .map_err(|reason| {
-                    CommandCapError::denied(format!("argument \"{value}\" {reason}"))
+                    CommandCapError::denied(format!("argument {position} {reason}"))
                 })?;
         }
         let env_overrides = check_env_overrides(rule, &options.env, &self.writable)?;
@@ -620,9 +649,7 @@ fn check_guest_cwd(
         .components()
         .any(|component| component == std::path::Component::ParentDir)
     {
-        return Err(CommandCapError::denied(format!(
-            "working directory \"{guest}\" contains \"..\""
-        )));
+        return Err(CommandCapError::denied("working directory contains \"..\""));
     }
 
     let canonical = match path_safety::canonical_under_root(requested, root) {
@@ -633,7 +660,7 @@ fn check_guest_cwd(
             | PathError::EscapesRoot { .. }),
         ) => {
             return Err(CommandCapError::denied_by(
-                format!("working directory \"{guest}\" is not inside the rule's cwd"),
+                "working directory is not inside the rule's cwd",
                 e,
             ));
         }
@@ -643,7 +670,7 @@ fn check_guest_cwd(
             | PathError::CandidateCanonicalize(_)),
         ) => {
             return Err(CommandCapError::spawn_failed_by(
-                format!("resolve working directory \"{guest}\""),
+                "resolve working directory",
                 e,
             ));
         }
@@ -651,20 +678,14 @@ fn check_guest_cwd(
 
     writable
         .deny_touching(&canonical, Scope::Configuration)
-        .map_err(|reason| {
-            CommandCapError::denied(format!("working directory \"{guest}\" {reason}"))
-        })?;
+        .map_err(|reason| CommandCapError::denied(format!("working directory {reason}")))?;
 
     match std::fs::metadata(&canonical) {
         Ok(meta) if meta.is_dir() => Ok(Some(canonical)),
-        Ok(_) => Err(CommandCapError::spawn_failed(format!(
-            "working directory \"{}\" is not a directory",
-            canonical.display()
-        ))),
-        Err(e) => Err(CommandCapError::spawn_failed_by(
-            format!("working directory \"{}\"", canonical.display()),
-            e,
+        Ok(_) => Err(CommandCapError::spawn_failed(
+            "working directory is not a directory",
         )),
+        Err(e) => Err(CommandCapError::spawn_failed_by("working directory", e)),
     }
 }
 
@@ -2885,14 +2906,91 @@ end if";
         );
         match WitCommandError::from(error) {
             WitCommandError::PermissionDenied(message) => assert!(
-                message.starts_with(&format!(
-                    "working directory \"{}\" is not inside the rule's cwd: ",
-                    elsewhere.display()
-                )),
+                message.starts_with("working directory is not inside the rule's cwd: "),
                 "{message}"
             ),
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
+    }
+
+    /// What a gadget chose must not reach the log file through the text of
+    /// a denial, which the host's audit record carries. The gadget's own
+    /// text may hold the path error, which names the path the gadget chose.
+    fn assert_names_no_guest_text(error: &CommandCapError, secret: &str) {
+        let text = error.log_text();
+        assert!(!text.contains(secret), "{text}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_denied_argument_is_named_by_its_position_and_not_its_value() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let app_data = app_data(root.path());
+        std::fs::create_dir_all(root.path().join("projects")).expect("projects");
+        let cap = broad_cap(root.path());
+        let mut opts = with_cwd(&root.path().join("projects"));
+        opts.args = vec![
+            app_data
+                .join("gadget-home/w/SECRET-sql")
+                .display()
+                .to_string(),
+        ];
+
+        let error = cap.run("/bin/pwd", opts).expect_err("denied");
+
+        assert_names_no_guest_text(&error, "SECRET-sql");
+        assert!(!error.guest_message().contains("SECRET-sql"));
+        assert!(
+            error
+                .guest_message()
+                .starts_with("argument 1 lies in or contains")
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_working_directory_outside_the_rule_root_is_not_quoted_in_either_text() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        projects(root.path());
+        let elsewhere = root.path().join("elsewhere-SECRET");
+        std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+        let elsewhere = std::fs::canonicalize(&elsewhere).expect("canonical");
+        let cap = pwd_cap(root.path(), Some("${home}/projects"));
+
+        let error = cap
+            .run("/bin/pwd", with_cwd(&elsewhere))
+            .expect_err("outside the root");
+
+        assert_names_no_guest_text(&error, "elsewhere-SECRET");
+        assert!(
+            error
+                .guest_message()
+                .starts_with("working directory is not inside the rule's cwd"),
+            "{}",
+            error.guest_message()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_working_directory_with_dotdot_or_under_a_missing_root_is_not_quoted() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        projects(root.path());
+        let cap = pwd_cap(root.path(), Some("${home}/projects"));
+        let dotdot = format!("{}/home/projects/../SECRET-dd", root.path().display());
+
+        let error = cap
+            .run("/bin/pwd", with_cwd(std::path::Path::new(&dotdot)))
+            .expect_err("dotdot");
+
+        assert_names_no_guest_text(&error, "SECRET-dd");
+
+        let missing = tempfile::TempDir::new().expect("tempdir");
+        let cap = pwd_cap(missing.path(), Some("${home}/projects"));
+        let guest = missing.path().join("home/projects/SECRET-repo");
+
+        let error = cap
+            .run("/bin/pwd", with_cwd(&guest))
+            .expect_err("the rule root does not exist");
+
+        assert_names_no_guest_text(&error, "SECRET-repo");
     }
 
     /// The io cause of a root that cannot be canonicalized is part of
@@ -2913,9 +3011,8 @@ end if";
             WitCommandError::SpawnFailed(message) => assert_eq!(
                 message,
                 format!(
-                    "resolve working directory \"{}\": root path `{}` could not be \
+                    "resolve working directory: root path `{}` could not be \
                      canonicalized: No such file or directory (os error 2)",
-                    guest_cwd.display(),
                     missing_root.display()
                 )
             ),

@@ -1497,6 +1497,51 @@ migrations = ["migrations/001_init.sql"]
 
     /// ADR 0101: with the console off, the trap's backtrace still reaches
     /// the log file, and what the person typed does not.
+    /// The finish of a successful execute is an info record. At the level of
+    /// info the file takes it, and it must not say what the person typed.
+    #[test]
+    fn an_execute_that_works_names_no_command_in_the_file_at_level_info() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        collector.set_enabled(false);
+        collector.set_file_level(Level::Info);
+        let seen: Arc<Mutex<Vec<crate::console::FileRecord>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        assert!(collector.set_file_mirror(move |record| {
+            sink.lock().expect("never poisoned").push(record.clone());
+        }));
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge");
+
+        bridge
+            .ensure_instance()
+            .expect("instantiate")
+            .execute("secret-command")
+            .expect("the minimal gadget executes");
+
+        let records = seen.lock().expect("never poisoned").clone();
+        let record = records
+            .iter()
+            .find(|record| record.target == "gadget.execute")
+            .expect("the finish reaches the file at level info");
+        assert_eq!(record.level, Level::Info);
+        assert!(
+            !format!("{records:?}").contains("secret-command"),
+            "{records:?}"
+        );
+    }
+
     #[test]
     fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_the_command() {
         let tmp = tempfile::tempdir().expect("tempdir");
