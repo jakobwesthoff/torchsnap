@@ -11,10 +11,13 @@
 //! gadget and counts them for the restart prompt.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_core::gadget_install::{InstallRequestView, PendingGadget, QueueArrival};
+use torchsnap_core::gadget_install::{
+    InstallOrigin, InstallRequestView, PendingGadget, QueueArrival,
+};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -28,6 +31,19 @@ use crate::ports::install::{InstallChange, InstallPort};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InstallRequestArrived;
 
+/// "Restart now" left its marker and started the helper that opens the
+/// app again once this process has exited. The app quits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RestartStarted;
+
+/// What a drop or a pick that holds a file of another kind says.
+const ARCHIVES_ONLY: &str = "Only .torchsnap files can be installed as gadgets.";
+
+fn is_archive(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("torchsnap"))
+}
+
 pub struct InstallModel {
     port: Arc<dyn InstallPort>,
     requests: Vec<InstallRequestView>,
@@ -35,11 +51,13 @@ pub struct InstallModel {
     arrival: QueueArrival,
     /// Why the last uninstall or undo failed, until dismissed.
     error: Option<PortError>,
+    restarting: bool,
     pool: BlockingPool,
     _pump: Task<()>,
 }
 
 impl EventEmitter<InstallRequestArrived> for InstallModel {}
+impl EventEmitter<RestartStarted> for InstallModel {}
 
 impl InstallModel {
     pub fn new(port: Arc<dyn InstallPort>, cx: &mut Context<Self>) -> Self {
@@ -64,6 +82,7 @@ impl InstallModel {
             port,
             arrival: QueueArrival::new(),
             error: None,
+            restarting: false,
             pool,
             _pump,
         }
@@ -78,6 +97,23 @@ impl InstallModel {
     /// The changes that apply after a restart, keyed by gadget id.
     pub fn pending(&self) -> &HashMap<String, PendingGadget> {
         &self.pending
+    }
+
+    /// The port the model works through, for callers that cannot reach
+    /// the model from the thread they run on.
+    pub fn port(&self) -> Arc<dyn InstallPort> {
+        Arc::clone(&self.port)
+    }
+
+    /// The request the review shows: the first of the queue, since one
+    /// review is open at a time.
+    pub fn under_review(&self) -> Option<&InstallRequestView> {
+        self.requests.first()
+    }
+
+    /// Whether "Restart now" is on its way.
+    pub fn is_restarting(&self) -> bool {
+        self.restarting
     }
 
     pub fn error(&self) -> Option<&PortError> {
@@ -105,6 +141,99 @@ impl InstallModel {
         });
     }
 
+    /// Queues archives the user picked or dropped in the settings
+    /// window. A file of another kind among them rejects the whole
+    /// batch with a banner: a half-accepted drop would hide which file
+    /// was left out.
+    pub fn submit_picked(
+        &mut self,
+        paths: Vec<PathBuf>,
+        origin: InstallOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        if !paths.iter().all(|path| is_archive(path)) {
+            self.error = Some(PortError::new(ARCHIVES_ONLY));
+            cx.notify();
+            return;
+        }
+        self.submit_opened(paths, origin, cx);
+    }
+
+    /// Queues what the system or a second launch handed over. Core
+    /// ignores what is no archive and logs it: the person opened a file
+    /// in Finder and has no window to show a banner in.
+    pub fn submit_opened(
+        &mut self,
+        paths: Vec<PathBuf>,
+        origin: InstallOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        let port = self.port.clone();
+        self.spawn_job("The archive was not queued", cx, move || {
+            port.submit(&paths, origin);
+            Ok(())
+        });
+    }
+
+    /// Installs the ready request `id`. A refusal ends as a failed
+    /// request in the queue, which the review shows with its reason.
+    pub fn confirm(&mut self, id: &str, cx: &mut Context<Self>) {
+        let (port, id) = (self.port.clone(), id.to_owned());
+        let job = self.pool.run(cx, move || port.confirm(&id));
+        cx.spawn(async move |_, _| match job.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => log::warn!("the install was refused: {error}"),
+            Err(error) => log::warn!("the install did not run: {error}"),
+        })
+        .detach();
+    }
+
+    /// Drops the request `id` without installing it.
+    pub fn dismiss(&mut self, id: &str, cx: &mut Context<Self>) {
+        let (port, id) = (self.port.clone(), id.to_owned());
+        self.spawn_job("The request was not dismissed", cx, move || {
+            port.dismiss(&id)
+        });
+    }
+
+    /// Restarts the app to apply the pending gadget changes. The app
+    /// quits through [`RestartStarted`] once the port started the
+    /// restart.
+    pub fn restart(&mut self, cx: &mut Context<Self>) {
+        if self.restarting {
+            return;
+        }
+        self.restarting = true;
+        cx.notify();
+        let port = self.port.clone();
+        let job = self.pool.run(cx, move || port.restart_to_apply());
+        cx.spawn(async move |this, cx| {
+            let outcome = match job.await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    Err(PortError::new("Torchsnap did not restart").with_detail(error.to_string()))
+                }
+            };
+            this.update(cx, |this, cx| match outcome {
+                Ok(()) => cx.emit(RestartStarted),
+                Err(error) => {
+                    log::warn!("the restart failed: {error}");
+                    this.restarting = false;
+                    this.error = Some(error);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn run(
         &mut self,
         id: &str,
@@ -114,7 +243,18 @@ impl InstallModel {
     ) {
         let port = self.port.clone();
         let gadget = id.to_owned();
-        let job = self.pool.run(cx, move || call(port.as_ref(), &gadget));
+        self.spawn_job(failure, cx, move || call(port.as_ref(), &gadget));
+    }
+
+    /// Runs `call` on the blocking pool and shows its failure as the
+    /// model's error.
+    fn spawn_job(
+        &mut self,
+        failure: &'static str,
+        cx: &mut Context<Self>,
+        call: impl FnOnce() -> Result<(), PortError> + Send + 'static,
+    ) {
+        let job = self.pool.run(cx, call);
         cx.spawn(async move |this, cx| {
             let error = match job.await {
                 Ok(Ok(())) => return,
@@ -156,9 +296,11 @@ impl InstallModel {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::path::PathBuf;
     use std::rc::Rc;
 
     use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
+    use torchsnap_core::gadget_install::InstallOrigin;
     use torchsnap_core::gadget_install::pending::PendingKind;
 
     use super::*;
@@ -341,5 +483,179 @@ mod tests {
         fake.set_queue(vec![request("r1")]);
         cx.run_until_parked();
         assert_eq!(fake.listening(), 0);
+    }
+
+    fn calls_with_prefix(rig: &Rig, prefix: &str) -> Vec<String> {
+        rig.fake
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with(prefix))
+            .collect()
+    }
+
+    #[gpui::test]
+    fn picked_archives_go_to_the_port_with_their_origin(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.model.update(cx, |model, cx| {
+            model.submit_picked(
+                vec![
+                    PathBuf::from("/d/a.torchsnap"),
+                    PathBuf::from("/d/b.TORCHSNAP"),
+                ],
+                InstallOrigin::SettingsDrop,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            calls_with_prefix(&rig, "submit"),
+            ["submit SettingsDrop /d/a.torchsnap /d/b.TORCHSNAP"]
+        );
+        assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_drop_with_a_file_that_is_no_archive_is_rejected_whole(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.model.update(cx, |model, cx| {
+            model.submit_picked(
+                vec![
+                    PathBuf::from("/d/a.torchsnap"),
+                    PathBuf::from("/d/notes.txt"),
+                ],
+                InstallOrigin::SettingsDrop,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert!(
+            calls_with_prefix(&rig, "submit").is_empty(),
+            "nothing queued"
+        );
+        let message = rig
+            .model
+            .read_with(cx, |model, _| model.error().map(|e| e.message.clone()));
+        assert_eq!(
+            message.as_deref(),
+            Some("Only .torchsnap files can be installed as gadgets.")
+        );
+    }
+
+    #[gpui::test]
+    fn an_empty_drop_does_nothing(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.model.update(cx, |model, cx| {
+            model.submit_picked(Vec::new(), InstallOrigin::SettingsDrop, cx)
+        });
+        cx.run_until_parked();
+        assert!(rig.fake.calls().is_empty());
+        assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn opened_files_are_queued_and_other_paths_are_left_to_the_port(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.model.update(cx, |model, cx| {
+            model.submit_opened(
+                vec![
+                    PathBuf::from("/d/a.torchsnap"),
+                    PathBuf::from("/d/notes.txt"),
+                ],
+                InstallOrigin::OsOpenFile,
+                cx,
+            );
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            calls_with_prefix(&rig, "submit"),
+            ["submit OsOpenFile /d/a.torchsnap /d/notes.txt"]
+        );
+        assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn confirming_and_dismissing_go_to_the_port(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(vec![request("r1")], []), cx);
+        rig.model.update(cx, |model, cx| model.confirm("r1", cx));
+        rig.model.update(cx, |model, cx| model.dismiss("r2", cx));
+        cx.run_until_parked();
+        // The calls run side by side on the pool, so their order is open.
+        let mut calls = rig.fake.calls();
+        calls.sort();
+        assert_eq!(calls, ["confirm r1", "dismiss r2"]);
+    }
+
+    #[gpui::test]
+    fn a_refused_confirm_leaves_no_banner_because_the_request_shows_it(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(vec![request("r1")], []), cx);
+        rig.fake
+            .script_failure("confirm", PortError::new("The gadget was not installed"));
+        rig.model.update(cx, |model, cx| model.confirm("r1", cx));
+        cx.run_until_parked();
+        assert!(rig.model.read_with(cx, |model, _| model.error().is_none()));
+    }
+
+    #[gpui::test]
+    fn a_restart_asks_the_port_and_then_announces_that_the_app_should_quit(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        let quits = Rc::new(Cell::new(0));
+        let counter = quits.clone();
+        let _quit = cx.update(|cx| {
+            cx.subscribe(&rig.model, move |_, _: &RestartStarted, _| {
+                counter.set(counter.get() + 1);
+            })
+        });
+        rig.model.update(cx, |model, cx| model.restart(cx));
+        assert!(rig.model.read_with(cx, |model, _| model.is_restarting()));
+        cx.run_until_parked();
+        assert_eq!(rig.fake.calls(), ["restart "]);
+        assert_eq!(quits.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_failed_restart_shows_its_reason_and_allows_another_try(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.fake.script_failure(
+            "restart",
+            PortError::new("Torchsnap did not restart").with_detail("not in an app bundle"),
+        );
+        rig.model.update(cx, |model, cx| model.restart(cx));
+        cx.run_until_parked();
+        let (message, restarting) = rig.model.read_with(cx, |model, _| {
+            (
+                model.error().map(|e| e.message.clone()),
+                model.is_restarting(),
+            )
+        });
+        assert_eq!(message.as_deref(), Some("Torchsnap did not restart"));
+        assert!(!restarting);
+    }
+
+    #[gpui::test]
+    fn a_second_restart_press_while_one_runs_is_ignored(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(Vec::new(), []), cx);
+        rig.model.update(cx, |model, cx| {
+            model.restart(cx);
+            model.restart(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(calls_with_prefix(&rig, "restart"), ["restart "]);
+    }
+
+    #[gpui::test]
+    fn the_request_under_review_is_the_first_of_the_queue(cx: &mut TestAppContext) {
+        let rig = rig(FakeInstall::new(vec![request("r1"), request("r2")], []), cx);
+        let first = rig
+            .model
+            .read_with(cx, |model, _| model.under_review().map(|r| r.id.clone()));
+        assert_eq!(first.as_deref(), Some("r1"));
+        rig.fake.set_queue(vec![request("r2")]);
+        cx.run_until_parked();
+        let first = rig
+            .model
+            .read_with(cx, |model, _| model.under_review().map(|r| r.id.clone()));
+        assert_eq!(first.as_deref(), Some("r2"));
     }
 }
