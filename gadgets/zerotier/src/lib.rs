@@ -879,6 +879,76 @@ mod tests {
         assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
     }
 
+    /// The command behind the Forget action of the row titled `title`.
+    fn forget_command_of(gadget: &testing::TestGadget<ZeroTierPlugin>, query: &str) -> Command {
+        let (response, _) = testing::search(gadget, query);
+        response
+            .rows()
+            .iter()
+            .find_map(|row| {
+                row.item
+                    .actions()
+                    .delete
+                    .as_ref()
+                    .map(|a| a.command.clone())
+            })
+            .expect("a row with a Forget action")
+    }
+
+    #[test]
+    fn a_search_about_zerotier_retries_auth_once_the_interval_has_passed() {
+        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
+            fakes.set_setting("manualToken", "\"secret\"");
+        })
+        .expect("starts");
+        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+
+        // The daemon comes up. A search inside the interval does not ask
+        // it, one after the interval does.
+        let fakes = Fakes::current();
+        fakes.respond_http(
+            STATUS_URL,
+            answer(200, r#"{"address":"abcdef1234","online":true}"#),
+        );
+        fakes.respond_http(NETWORK_URL, answer(200, &joined_networks()));
+        let _ = titles(&gadget, "zerotier");
+        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+
+        testing::with_gadget(&mut gadget, |zerotier| {
+            let past = Instant::now()
+                .checked_sub(AUTH_RETRY_INTERVAL * 2)
+                .expect("the clock has run for more than the interval");
+            zerotier.runtime.borrow_mut().last_auth_attempt = Some(past);
+        });
+        assert!(
+            titles(&gadget, "zerotier").is_empty(),
+            "no failure entry once the daemon accepts the token"
+        );
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Disconnect ZeroTier Network"]
+        );
+    }
+
+    #[test]
+    fn forgetting_a_joined_network_from_its_row_leaves_it_and_drops_the_history_row() {
+        let mut gadget = start_validated();
+        let command = forget_command_of(&gadget, "home");
+        assert_eq!(command, Command::Forget(JOINED_ID.into()));
+        let remembered = history::list_all(&history::connection()).expect("history reads");
+        assert!(remembered.iter().any(|row| row.id == JOINED_ID));
+
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(command));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        let requests = Fakes::current().http_requests();
+        let leave = requests.last().expect("a request");
+        assert_eq!(leave.url, format!("{NETWORK_URL}/{JOINED_ID}"));
+        assert!(matches!(leave.method, HttpMethod::Delete), "{leave:?}");
+        let remembered = history::list_all(&history::connection()).expect("history reads");
+        assert!(remembered.iter().all(|row| row.id != JOINED_ID));
+    }
+
     #[test]
     fn a_file_outside_the_granted_token_paths_is_not_readable() {
         let _gadget = start_without_token();
