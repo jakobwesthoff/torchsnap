@@ -657,7 +657,7 @@ mod tests {
     ) {
         let rig = rig(&[], cx);
         rig.gadgets
-            .script_icon("clipboard-manager", b"<svg/>".to_vec());
+            .script_icon("clipboard-manager", b"not an image".to_vec());
         icon_image(&rig, "clipboard-manager", 36, cx);
         cx.run_until_parked();
 

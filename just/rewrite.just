@@ -15,12 +15,21 @@ test-workspace:
 check-workspace:
     cargo check --workspace --all-targets
 
-# Lint the root workspace (clippy, then the colour-literal scan)
-lint-workspace: lint-workspace-clippy lint-workspace-colours
+# Lint the root workspace (clippy in debug and release, then the colour-literal scan)
+lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours
 
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
     cargo clippy --workspace --all-targets -- -D warnings
+
+# The release profile compiles without `debug_assertions`, so code under
+# `#[cfg(not(debug_assertions))]` is only checked here, and an import used
+# only under `cfg(debug_assertions)` is unused in a release build. Library
+# and binary targets are enough: test targets build in the debug profile.
+
+# Lint the library and binary targets of the root workspace in the release profile
+lint-workspace-release:
+    cargo clippy --workspace --release -- -D warnings
 
 # Colours come from `Theme`, so a literal anywhere else in the GPUI
 # crates is a colour the light and dark appearances cannot both get

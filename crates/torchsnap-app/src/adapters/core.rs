@@ -322,6 +322,7 @@ pub fn start(
         services,
         Arc::clone(&settings),
         metadata_service.favicon_store(),
+        Arc::clone(&source_registry),
     ));
     // The set of gadgets is final once the host started: the registry
     // snapshot stays right for the whole process.

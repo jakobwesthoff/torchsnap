@@ -57,12 +57,12 @@ fn run_child(dir: &Path, mode: &str) -> Output {
 
 #[test]
 fn a_panic_leaves_a_crash_report_and_still_prints_the_default_message() {
-    let dir = tempdir();
+    let scratch = tempfile::tempdir().expect("the temp directory is writable");
+    let dir = scratch.path();
 
-    let output = run_child(&dir, "worker");
+    let output = run_child(dir, "worker");
 
-    let report =
-        std::fs::read_to_string(crash::crash_file(&dir)).expect("the hook wrote crash.log");
+    let report = std::fs::read_to_string(crash::crash_file(dir)).expect("the hook wrote crash.log");
     assert!(report.starts_with("Torchsnap "), "{report}");
     assert!(report.contains("\nthread: crash-test-worker\n"), "{report}");
     assert!(
@@ -83,7 +83,8 @@ fn a_panic_leaves_a_crash_report_and_still_prints_the_default_message() {
 
 #[test]
 fn the_last_panic_wins_and_the_directory_is_created() {
-    let dir = tempdir().join("not-yet-there");
+    let scratch = tempfile::tempdir().expect("the temp directory is writable");
+    let dir = scratch.path().join("not-yet-there");
 
     run_child(&dir, "main");
 
@@ -94,17 +95,4 @@ fn the_last_panic_wins_and_the_directory_is_created() {
         "{report}"
     );
     assert!(!report.contains("the first line"), "{report}");
-}
-
-fn tempdir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "torchsnap-crash-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("the clock is after the epoch")
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).expect("the temp directory is writable");
-    dir
 }

@@ -62,7 +62,9 @@ Other rules the test checks:
 ## Lints
 
 `just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
-warnings`, then a scan for colour literals.
+warnings`, then `cargo clippy --workspace --release -- -D warnings` (a
+release build has no `debug_assertions`, so it can warn where a debug
+build does not), then a scan for colour literals.
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate

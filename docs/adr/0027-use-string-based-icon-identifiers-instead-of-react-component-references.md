@@ -8,6 +8,8 @@ Accepted
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
+Amended by [76. Embed Inter and the Heroicons and resolve shipped files by name](0076-embed-inter-and-the-heroicons-and-resolve-shipped-files-by-name.md)
+
 ## Context
 
 The frontend plugin registry, settings sidebar, and settings section headers

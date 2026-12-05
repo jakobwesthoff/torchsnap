@@ -23,6 +23,7 @@ use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+use crate::shared::gadget_icon;
 
 /// The native gadgets Settings list. The commands and system-commands
 /// gadgets have no metadata: they are internal and always on.
@@ -116,11 +117,21 @@ impl MessageSink for DiscardSink {
     }
 }
 
-/// The bytes of the image file `source`'s manifest names as its icon.
+/// The bytes of the image `source`'s manifest names as its icon: a file
+/// of the gadget, or the payload of a `data:` URL.
 fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
     let GadgetIcon::Asset(path) = &source.manifest().gadget.icon else {
         return None;
     };
+    if path.starts_with("emoji:") {
+        return None;
+    }
+    if path.starts_with("data:") {
+        return gadget_icon::data_url_bytes(path).or_else(|| {
+            log::warn!("the icon of the gadget is no base64 image data URL within the size limit");
+            None
+        });
+    }
     source
         .read_file(path)
         .inspect_err(|error| log::warn!("reading the icon file {path} failed: {error:#}"))
@@ -306,6 +317,32 @@ mod tests {
     #[test]
     fn a_heroicon_has_no_image_file() {
         let dir = gadget_dir("heroicons:cube", &[("assets/icon.webp", b"picture")]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), None);
+    }
+
+    #[test]
+    fn a_data_url_icon_gives_the_bytes_of_its_payload() {
+        // The payload carries `/` and `+`, which the manifest's path check
+        // must let through.
+        let dir = gadget_dir("data:image/png;base64,//+/cGljdHVyZQ==", &[]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(
+            icon_bytes(&source),
+            Some(vec![255, 255, 191, 112, 105, 99, 116, 117, 114, 101])
+        );
+    }
+
+    #[test]
+    fn a_data_url_that_is_no_image_gives_none() {
+        let dir = gadget_dir("data:text/plain;base64,cGljdHVyZQ==", &[]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), None);
+    }
+
+    #[test]
+    fn an_emoji_icon_has_no_image_file() {
+        let dir = gadget_dir("emoji:🧮", &[("emoji:🧮", b"picture")]);
         let source = DirectorySource::open(dir.path()).expect("the gadget opens");
         assert_eq!(icon_bytes(&source), None);
     }

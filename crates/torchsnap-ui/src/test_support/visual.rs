@@ -174,50 +174,42 @@ mod tests {
         })
     }
 
-    fn references_with(test: &str, files: &[&str]) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "torchsnap-visual-tests-{}-{test}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("the scratch directory can be created");
+    /// A reference directory holding empty files of these names, removed when the test ends.
+    fn references_with(files: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("the scratch directory can be created");
         for file in files {
-            std::fs::write(dir.join(file), b"").expect("the scratch file can be written");
+            std::fs::write(dir.path().join(file), b"").expect("the scratch file can be written");
         }
         dir
     }
 
     #[test]
     fn a_story_expects_a_light_and_a_dark_reference() {
-        let dir = references_with(
-            "complete",
-            &["badge-neutral-light.png", "badge-neutral-dark.png"],
-        );
+        let dir = references_with(&["badge-neutral-light.png", "badge-neutral-dark.png"]);
         assert_eq!(
-            stale_references(&dir, &[story("Badge", "neutral")]),
+            stale_references(dir.path(), &[story("Badge", "neutral")]),
             Vec::<String>::new()
         );
     }
 
     #[test]
     fn references_of_removed_stories_are_stale() {
-        let dir = references_with(
-            "stale",
-            &[
-                "badge-neutral-light.png",
-                "badge-neutral-dark.png",
-                "tag-neutral-light.png",
-                "notes.txt",
-            ],
-        );
+        let dir = references_with(&[
+            "badge-neutral-light.png",
+            "badge-neutral-dark.png",
+            "tag-neutral-light.png",
+            "notes.txt",
+        ]);
         assert_eq!(
-            stale_references(&dir, &[story("Badge", "neutral")]),
+            stale_references(dir.path(), &[story("Badge", "neutral")]),
             ["tag-neutral-light"]
         );
     }
 
     #[test]
     fn a_missing_reference_directory_has_no_stale_references() {
-        let dir = std::env::temp_dir().join("torchsnap-visual-tests-absent");
+        let scratch = tempfile::tempdir().expect("the scratch directory can be created");
+        let dir = scratch.path().join("absent");
         assert_eq!(
             stale_references(&dir, &[story("Badge", "neutral")]),
             Vec::<String>::new()

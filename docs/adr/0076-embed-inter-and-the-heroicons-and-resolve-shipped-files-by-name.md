@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amends [27. Use string-based icon identifiers instead of React component references](0027-use-string-based-icon-identifiers-instead-of-react-component-references.md)
+
 Amended by [92. Ship the mascots as one stored zip archive](0092-ship-the-mascots-as-one-stored-zip-archive.md)
 
 ## Context
@@ -41,6 +43,10 @@ machine that built it, which `tools/verify-bundle --check-paths` rejects
 - The mascot export is read from the resolver's directories. The app reads
   `mascots.json` and `mascot-groups.json` from `mascot/derived/` and the WebP
   files from `mascot/images/`.
+
+Gadget icons resolve every prefix of ADR 27: `heroicons:` to an embedded
+Heroicon, `emoji:` to the character, `data:` to the inline image and
+`asset:` to an image file of the archive.
 
 ## Consequences
 

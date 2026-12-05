@@ -8,7 +8,7 @@
 //! second time. While the console setting is off the note waits and no
 //! marker is written (O20).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use futures::executor::block_on;
@@ -43,19 +43,6 @@ fn crash_in(dir: &Path) {
     assert!(crash::crash_file(dir).exists(), "{status:?}");
 }
 
-fn tempdir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "torchsnap-console-note-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("the clock is after the epoch")
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).expect("the temp directory is writable");
-    dir
-}
-
 fn crash_rows(collector: &Collector) -> usize {
     collector
         .records()
@@ -66,7 +53,8 @@ fn crash_rows(collector: &Collector) -> usize {
 
 #[test]
 fn the_next_console_shows_the_crash_once_and_marks_it_seen() {
-    let dir = tempdir();
+    let scratch = tempfile::tempdir().expect("the temp directory is writable");
+    let dir = scratch.path().to_path_buf();
     crash_in(&dir);
 
     let first = CoreConsole::new(Collector::new(true), dir.clone());
@@ -82,7 +70,8 @@ fn the_next_console_shows_the_crash_once_and_marks_it_seen() {
 
 #[test]
 fn with_the_console_off_the_note_waits_and_no_marker_is_written() {
-    let dir = tempdir();
+    let scratch = tempfile::tempdir().expect("the temp directory is writable");
+    let dir = scratch.path().to_path_buf();
     crash_in(&dir);
 
     let off = CoreConsole::new(Collector::new(false), dir.clone());
