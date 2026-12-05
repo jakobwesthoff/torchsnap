@@ -217,7 +217,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_lifecycle()
             .call_disable(&mut *call)
             .map_err(into_anyhow)
-            .context("calling gadget disable()");
+            .context("call the gadget's disable()");
         drop(call);
         match &result {
             Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
@@ -242,7 +242,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_lifecycle()
             .call_on_setting_changed(&mut *call, key, value)
             .map_err(into_anyhow)
-            .context("calling gadget on_setting_changed()");
+            .context("call the gadget's on_setting_changed()");
         drop(call);
         match &result {
             Ok(()) => op.finish_at(
@@ -272,7 +272,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_lifecycle()
             .call_shortcut_pressed(&mut *call, id)
             .map_err(into_anyhow)
-            .context("calling gadget shortcut_pressed()");
+            .context("call the gadget's shortcut_pressed()");
         drop(call);
 
         let outcome = match result {
@@ -318,7 +318,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_tasks()
             .call_run_task(&mut *call, task_id)
             .map_err(into_anyhow)
-            .context("calling gadget run_task()");
+            .context("call the gadget's run_task()");
         drop(call);
         let subject = format!("{} task \"{task_id}\"", self.gadget_name());
         match &result {
@@ -352,7 +352,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_messaging()
             .call_handle_message(&mut *call, method, payload)
             .map_err(into_anyhow)
-            .context("calling gadget handle_message()");
+            .context("call the gadget's handle_message()");
         drop(call);
         match &result {
             Ok(Ok(_)) => op.finish_at(
@@ -380,7 +380,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_search()
             .call_entries(&mut *call)
             .map_err(into_anyhow)
-            .context("calling gadget entries()");
+            .context("call the gadget's entries()");
         drop(call);
         match wit_entries {
             Ok(wit_entries) => {
@@ -445,7 +445,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_search()
             .call_search(&mut *call, query, matched_prefix)
             .map_err(into_anyhow)
-            .context("calling gadget search()");
+            .context("call the gadget's search()");
         drop(call);
         match response {
             Ok(response) => {
@@ -474,7 +474,7 @@ impl WasmGadgetInstance {
             .torchsnap_gadget_search()
             .call_execute(&mut *call, command)
             .map_err(into_anyhow)
-            .context("calling gadget execute()");
+            .context("call the gadget's execute()");
         drop(call);
 
         let outcome = match result {
@@ -511,7 +511,7 @@ fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
     let root_cause = error.root_cause().to_string();
     into_anyhow(error)
         .context(GadgetMessage(root_cause))
-        .context("calling gadget enable()")
+        .context("call the gadget's enable()")
 }
 
 #[cfg(test)]
@@ -544,7 +544,7 @@ mod tests {
             Some("wasm trap: wasm `unreachable` instruction executed")
         );
         let chain = format!("{error:#}");
-        assert!(chain.starts_with("calling gadget enable(): "), "{chain}");
+        assert!(chain.starts_with("call the gadget's enable(): "), "{chain}");
         assert!(chain.contains("wasm backtrace"), "{chain}");
         assert!(
             chain.contains("`unreachable` instruction executed"),

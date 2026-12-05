@@ -1442,6 +1442,33 @@ migrations = ["migrations/001_init.sql"]
         assert!(format!("{error:#}").starts_with("gadget enable() returned error: "));
     }
 
+    /// The launcher footer shows this error as `Display` words it: the
+    /// whole chain. A trap keeps its reason, the `unreachable`
+    /// instruction a guest panic executes, after wasmtime's backtrace.
+    /// The panic message itself goes to the guest's stderr and is not
+    /// part of the chain.
+    #[test]
+    fn a_trap_during_execute_gives_the_footer_its_step_and_its_reason() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("trapping-execute-gadget", tmp.path()).expect("bridge");
+
+        let error = bridge
+            .ensure_instance()
+            .expect("instantiate")
+            .execute("anything")
+            .expect_err("the fixture's execute traps");
+
+        let footer = format!("{error:#}");
+        assert!(
+            footer.starts_with("call the gadget's execute(): "),
+            "{footer}"
+        );
+        assert!(
+            footer.ends_with("wasm trap: wasm `unreachable` instruction executed"),
+            "{footer}"
+        );
+    }
+
     #[test]
     fn instance_drop_releases_memory() {
         // After `take_instance` and every local clone are

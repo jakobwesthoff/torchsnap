@@ -217,12 +217,12 @@ mod tests {
         let trap = wasmtime::Error::msg("wasm trap: out of bounds")
             .context("while calling a guest export");
 
-        let error = into_anyhow(trap).context("calling gadget disable()");
+        let error = into_anyhow(trap).context("call the gadget's disable()");
 
-        assert_eq!(error.to_string(), "calling gadget disable()");
+        assert_eq!(error.to_string(), "call the gadget's disable()");
         assert_eq!(
             format!("{error:#}"),
-            "calling gadget disable(): while calling a guest export: wasm trap: out of bounds"
+            "call the gadget's disable(): while calling a guest export: wasm trap: out of bounds"
         );
         assert_eq!(error.root_cause().to_string(), "wasm trap: out of bounds");
     }

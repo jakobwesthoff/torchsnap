@@ -14,8 +14,6 @@ Jakob's binding decision (asqr, 2026-11-16): user-visible error texts (system co
 ## What remains
 
 - Capability errors are not logged with their chain on the host side: the WIT conversions have no console access. A small follow-up if wanted.
-- The eight `calling gadget X()` contexts in `wasm/runtime/instance.rs` keep a gerund where the rule asks for an imperative. They also end up in the launcher footer for a trap during `execute`, as `calling gadget execute(): <wasmtime outer>: <trap>`; before the refactor the footer showed only wasmtime's outer message (the backtrace header), so the trap reason is new text. Decide whether the footer keeps it, then word the contexts to match. `CoreLauncher::execute` now has a test (a gadget that returns an error shows its whole chain in the footer), but none for a trap: that needs a WASM gadget whose `execute` traps, and the fixtures hold none.
-- `.context("open a SQL handle")` in `wasm/runtime/host/sql.rs` reaches the launcher the same way when a gadget exhausts the resource table (a host function error is a trap), so it follows the footer decision above.
 - Four contexts keep the pre-refactor user-visible wording on purpose and are not a rule violation: `could not start <tool>` in `macos/bundle.rs` (codesign, osascript), `could not start open` in `macos/opener.rs`, and the `could not create`, `could not write` and `could not remove` lines of `macos/login_item.rs` (Jakob's decision of 2026-11-16 above).
 - The lints do not see an `Option` dropped with `.ok()` or a result moved into a binding (`let _name = ...`). The six `.ok()` sites of 2026-11-17 were read: the unreadable icon source time is now logged, the others carry a reason or are the intended drop. A reviewer keeps checking new ones by eye (`rg '\.ok\(\)'`).
 - `PortError` keeps its `detail` text next to the new `cause`, so the text is made where the error is produced and not where the view draws. Moving it to the view needs the 23 `with_detail` literal sites to change with it.
@@ -24,6 +22,7 @@ Jakob's binding decision (asqr, 2026-11-16): user-visible error texts (system co
 
 ## Decisions
 
+- 2026-11-17, Jakob: the launcher footer keeps the trap reason of a gadget that crashes during an action, an accepted exception to the rule above. Its text is `call the gadget's execute(): <wasmtime backtrace>: wasm trap: wasm \`unreachable\` instruction executed`, pinned by `a_trap_during_execute_gives_the_footer_its_step_and_its_reason` with the `trapping-execute-gadget` fixture. The nine contexts in `wasm/runtime/instance.rs` and `open a SQL handle` are imperative.
 - 2026-11-17, Jakob: Settings shows only the OS reason for a refused shortcut; the chain stays in logs and copied details.
 
 ## Relations
