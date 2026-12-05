@@ -198,6 +198,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             images: &self.images,
             requests: &requests,
             code_lists: None,
+            fact_cells: false,
         };
         let content = drawer.node(&self.content, Axis::Vertical, window, cx);
         let drawn = requests.take();

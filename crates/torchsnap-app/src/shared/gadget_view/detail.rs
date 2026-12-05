@@ -22,11 +22,11 @@ use torchsnap_gadget_ui::ui::{
     Axis, Share, ValidCollection, ValidDetail, ValidKind, ValidNode, ValidPane, ValidSplit,
 };
 use torchsnap_ui::layout::detail_pane::DetailPane;
-use torchsnap_ui::layout::split_pane::SplitShare;
+use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
 use torchsnap_ui::loading::Loading;
 
 use super::collection::{held, shown};
-use super::content::Drawer;
+use super::content::{Drawer, facts_grid_height};
 use super::{SurfaceStop, ViewSurface};
 
 /// Room between a pane's edge and its content, as the display nodes have.
@@ -46,10 +46,11 @@ struct Tail {
     height: f32,
 }
 
-/// The tail of `content`: the root is a vertical stack whose last child is
+/// The tail of `content` in a pane whose content is `inner_width` points
+/// wide: the root is a vertical stack whose last child is
 /// facts, optionally after a divider, and something stands before them.
 /// Any other detail has none and is drawn as one.
-fn tail<I>(content: &ValidNode<I>) -> Option<Tail> {
+fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> {
     let ValidKind::Stack {
         axis: Axis::Vertical,
         gap,
@@ -73,7 +74,10 @@ fn tail<I>(content: &ValidNode<I>) -> Option<Tail> {
     let tail_children = &children[start..];
     let heights: f32 = tail_children
         .iter()
-        .map(|child| estimate_valid_height(child, &HOST))
+        .map(|child| match child.kind() {
+            ValidKind::Facts { facts, .. } => facts_grid_height(facts.len(), inner_width),
+            _ => estimate_valid_height(child, &HOST),
+        })
         .sum();
     let gaps = tail_children.len().saturating_sub(1) as f32 * gap.points();
     Some(Tail {
@@ -111,7 +115,13 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         cx: &mut App,
     ) -> AnyElement {
         match split.second() {
-            ValidPane::Detail(detail) => self.detail(detail, drawer, window, cx),
+            ValidPane::Detail(detail) => {
+                // The second pane is what the first and the divider leave.
+                let pane = self.list_width * (1.0 - split_share(split.share()).fraction())
+                    - SplitPane::DIVIDER;
+                let inner = pane - 2.0 * DetailPane::BORDER - 2.0 * PANE_PADDING;
+                self.detail(detail, inner, drawer, window, cx)
+            }
             ValidPane::Content(node) => {
                 // The pane is a stop of Tab and scrolls like a detail, also
                 // from the field with Ctrl+D and Ctrl+U.
@@ -161,11 +171,12 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         }
     }
 
-    /// The detail pane: the detail when it belongs to the selected item,
-    /// else the loading text; the list's empty state when it shows none.
+    /// The detail pane, whose content is `inner_width` points wide: the
+    /// detail when it belongs to the selected item, else the loading state; the list's empty state when it shows none.
     fn detail(
         &self,
         detail: &ValidDetail<I>,
+        inner_width: f32,
         drawer: &Drawer<'_, I>,
         window: &mut Window,
         cx: &mut App,
@@ -234,7 +245,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 let keyed = drawer
                     .keyed(SharedString::from(format!("{}:detail:{item}", self.state)))
                     .collecting_code(&code_lists);
-                let pane = match tail(node) {
+                let pane = match tail(node, inner_width) {
                     Some(tail) => {
                         // The body is drawn for the room the tail leaves,
                         // so a picture or a text that takes the room it is
@@ -248,7 +259,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                             .max(HOST.text_body);
                         let keyed = keyed.with_room(room);
                         let (body, facts) = keyed
-                            .stack_parts(node, tail.start, window, cx)
+                            .stack_parts(&keyed.with_fact_cells(), node, tail.start, window, cx)
                             .expect("a tail exists only in a vertical stack");
                         pane.footer(
                             div()

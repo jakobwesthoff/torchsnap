@@ -1,0 +1,58 @@
+# 129. Show a detail's facts at the bottom of its pane and its loading state after a debounce
+
+Date: 2026-11-23
+
+## Status
+
+Accepted
+
+Amends [125. Draw large collections, grids, details and images in launcher
+views](0125-draw-large-collections-grids-details-and-images-in-launcher-views.md)
+(a detail pane keeps its facts at the bottom and draws its loading state
+after a debounce; a pending image draws a loading box)
+
+## Context
+
+ADR 125 draws the detail of the selected item in the second pane of a
+split and, while the view has not answered the selection, a loading line.
+
+## Decision
+
+Facts at the bottom:
+
+- A detail whose root is a vertical stack that ends in facts, with a divider
+  before them or without, and has at least one node before that, is drawn
+  in two parts. The facts, and the divider before them, form a footer of
+  the pane at its natural height. The nodes before them take the rest of
+  the height and scroll when they are taller. The stack's gap lies between
+  the two parts. A detail of another shape is drawn as one piece.
+- The facts of the footer are cells of a small label over its value, 128
+  points wide with 24 points between cells of a row and 12 between rows.
+  Cells wrap into further rows when they do not fit the width of the
+  pane.
+- A text, code or image in the body takes the room the body has. Code
+  that is taller scrolls inside itself. Ctrl+D and Ctrl+U scroll the pane
+  when it overflows, else the code in it.
+
+Loading state:
+
+- One component in `torchsnap-ui` draws every loading state of a view.
+  It draws nothing until the wait has lasted 150 ms, and the wait starts
+  when the state is first drawn.
+- The detail pane draws it as an outline of the coming detail: lines of
+  text above and facts below. A pending image draws it as a tinted box.
+  An image the decode refused, or one that has no source in the tree,
+  keeps a still tinted box.
+- A shimmer, one highlight band across the whole state, runs while it
+  shows. Under the system's Reduce Motion setting no band is drawn and
+  no frame is asked for.
+- The clipboard history sends no detail while the preview of a copied
+  image is made, so the host draws the loading state. The launcher's busy
+  indicator and list stand-ins keep their look and share only the
+  skeleton's opacity with the component.
+
+## Consequences
+
+- A detail that ends in facts shows no scrollbar when its content fits.
+- `with_detail(list, None)` and a detail for another item than the
+  selected one draw the loading state after 150 ms, not at once.

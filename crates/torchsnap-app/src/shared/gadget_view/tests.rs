@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use gpui::{IntoElement, TestAppContext};
+use gpui::{IntoElement, TestAppContext, px};
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::ui::geometry::LayoutGeometry;
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
@@ -21,7 +21,10 @@ use torchsnap_ui::list::{ListIcon, RowHeight, SectionHeader};
 use torchsnap_ui::theme::{Colors, Metrics};
 
 use super::collection::{ShownRows, ShownSection, built, geometry, shown};
-use super::content::{Speech, badge_tone, speech, text_colour, text_size, tone_colour};
+use super::content::{
+    FACT_CELL_GAP, FACT_CELL_WIDTH, FACT_ROW_GAP, Speech, badge_tone, fact_columns,
+    facts_grid_height, speech, text_colour, text_size, tone_colour,
+};
 use super::*;
 
 /// `node` as the host's validator passes a view, every message its own
@@ -1415,7 +1418,7 @@ const DETAIL_ROOM: f32 = 400.0;
 
 /// What the clipboard history sends for its details: a body, a divider and
 /// the facts, in a stack.
-fn detail_with_facts(body: ui::Node<String>) -> Arc<ValidView<String>> {
+fn detail_with_facts(body: ui::Node<String>, facts: &[(String, String)]) -> Arc<ValidView<String>> {
     let notes = ["a"];
     let detail = ui::detail(
         "a",
@@ -1424,9 +1427,7 @@ fn detail_with_facts(body: ui::Node<String>) -> Arc<ValidView<String>> {
             .gap(Gap::Medium)
             .child(body)
             .child(ui::divider())
-            .child(
-                ui::facts([("Type", "Text"), ("Copied", "just now"), ("Size", "5 B")]).key("facts"),
-            ),
+            .child(ui::facts(facts.iter().cloned()).key("facts")),
     );
     let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
     Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50))
@@ -1437,21 +1438,48 @@ fn detail_room(
     cx: &mut TestAppContext,
     body: ui::Node<String>,
 ) -> (&mut gpui::VisualTestContext, DetailScroll) {
+    detail_room_of(cx, body, &three_facts(), LIST_WIDTH)
+}
+
+fn three_facts() -> Vec<(String, String)> {
+    [("Type", "Text"), ("Copied", "just now"), ("Size", "5 B")]
+        .into_iter()
+        .map(|(label, value)| (label.to_owned(), value.to_owned()))
+        .collect()
+}
+
+/// [`detail_room`] with the facts `facts` and a surface `width` wide.
+/// The surface width of the test with a pane narrower than a fact's cell.
+const NARROW: f32 = 200.0;
+
+fn detail_room_of<'a>(
+    cx: &'a mut TestAppContext,
+    body: ui::Node<String>,
+    facts: &[(String, String)],
+    width: f32,
+) -> (&'a mut gpui::VisualTestContext, DetailScroll) {
     cx.update(torchsnap_ui::theme::init);
-    let view = detail_with_facts(body);
+    let view = detail_with_facts(body, facts);
     let scroll = DetailScroll::default();
     let owner = scroll.clone();
     let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
-        ViewSurface::new(
-            Arc::clone(&view),
-            HashMap::new(),
-            Arc::new(SystemClock),
-            DETAIL_ROOM,
-        )
-        .session(1)
-        .selected(Some(SurfaceStop::Item(0)))
-        .detail_scroll(owner.clone())
-        .into_any_element()
+        // The probe is 680 wide; a narrower surface sits in a parent of
+        // its own width, as the launcher's card is as wide as its list.
+        gpui::div()
+            .w(px(width))
+            .child(
+                ViewSurface::new(
+                    Arc::clone(&view),
+                    HashMap::new(),
+                    Arc::new(SystemClock),
+                    DETAIL_ROOM,
+                )
+                .session(1)
+                .list_width(width)
+                .selected(Some(SurfaceStop::Item(0)))
+                .detail_scroll(owner.clone()),
+            )
+            .into_any_element()
     });
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
@@ -1495,7 +1523,7 @@ fn the_facts_of_a_detail_sit_at_the_bottom_of_the_pane(cx: &mut TestAppContext) 
         );
         assert_eq!(
             f32::from(facts.size.height),
-            3.0 * HOST.fact_row,
+            facts_grid_height(3, 373.0),
             "{name}: the facts take their natural height"
         );
     }
@@ -1684,4 +1712,84 @@ fn moving_the_selection_restarts_the_wait_also_while_the_view_sends_no_detail(
     );
     pass(cx, std::time::Duration::from_millis(50));
     assert!(cx.debug_bounds("loading-ghost").is_some());
+}
+
+// ----- the facts area: a label over its value, in cells that wrap ------------------
+
+fn facts_of(count: usize) -> Vec<(String, String)> {
+    (0..count)
+        .map(|n| (format!("Label {n}"), format!("Value {n}")))
+        .collect()
+}
+
+fn fact(cx: &mut gpui::VisualTestContext, index: usize) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = format!("view-fact:/#1/body/facts:{index}").leak();
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("fact {index} is drawn"))
+}
+
+#[test]
+fn facts_fill_columns_of_cells_that_fit_the_width() {
+    assert_eq!(fact_columns(373.0), 2);
+    assert_eq!(fact_columns(152.0 * 3.0 - 24.0), 3);
+    assert_eq!(fact_columns(128.0), 1);
+    assert_eq!(fact_columns(40.0), 1, "a pane narrower than a cell has one");
+}
+
+#[test]
+fn the_height_of_the_facts_is_their_rows_of_a_label_over_a_value() {
+    let cell = HOST.text_caption + FACT_CELL_GAP + HOST.text_body;
+    assert_eq!(facts_grid_height(3, 373.0), 2.0 * cell + FACT_ROW_GAP);
+    assert_eq!(facts_grid_height(2, 373.0), cell);
+    assert_eq!(facts_grid_height(0, 373.0), 0.0);
+}
+
+#[gpui::test]
+fn a_fact_stands_as_its_label_over_its_value_and_facts_wrap_into_rows(cx: &mut TestAppContext) {
+    let (cx, _) = detail_room(cx, code_of("hello"));
+    let (first, second, third) = (fact(cx, 0), fact(cx, 1), fact(cx, 2));
+    assert_eq!(first.top(), second.top(), "two cells share a row");
+    assert!(second.left() > first.right(), "the cells have a gap");
+    assert_eq!(
+        first.left(),
+        third.left(),
+        "the row wraps to the first column"
+    );
+    assert_eq!(
+        f32::from(third.top() - first.bottom()),
+        FACT_ROW_GAP,
+        "{first:?} {third:?}"
+    );
+    assert_eq!(f32::from(first.size.width), FACT_CELL_WIDTH);
+    assert_eq!(
+        f32::from(first.size.height),
+        HOST.text_caption + FACT_CELL_GAP + HOST.text_body
+    );
+}
+
+#[gpui::test]
+fn many_facts_take_more_rows_and_the_body_gives_them_the_room(cx: &mut TestAppContext) {
+    let (cx, scroll) = detail_room_of(cx, code_of("hello"), &facts_of(9), LIST_WIDTH);
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let last = fact(cx, 8);
+    assert_eq!(
+        f32::from(last.bottom()),
+        f32::from(pane.bottom()) - DetailPane::BORDER - detail::PANE_PADDING,
+        "the last row ends at the pane's padding"
+    );
+    let handle = scroll.borrow().handle.clone().expect("the pane's scroll");
+    assert!(!torchsnap_ui::layout::detail_pane::overflows(&handle));
+}
+
+#[gpui::test]
+fn a_pane_narrower_than_a_cell_stacks_the_facts_in_one_column(cx: &mut TestAppContext) {
+    let (cx, _) = detail_room_of(cx, code_of("hello"), &three_facts(), NARROW);
+    let pane = cx.debug_bounds("view-split-second").expect("the pane");
+    let (first, second) = (fact(cx, 0), fact(cx, 1));
+    assert_eq!(first.left(), second.left());
+    assert!(second.top() > first.bottom());
+    assert!(
+        first.right() <= pane.right() - px(detail::PANE_PADDING),
+        "{first:?} in {pane:?}"
+    );
 }

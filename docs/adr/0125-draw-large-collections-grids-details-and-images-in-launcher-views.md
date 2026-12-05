@@ -22,6 +22,9 @@ untrusted image decodes on a pool of their own](0102-run-gadget-and-untrusted-in
 Amends [110. Rasterise untrusted SVG with host-owned options](0110-rasterise-untrusted-svg-with-host-owned-options.md)
 (the image pool is three threads wide)
 
+Amended by [129. Show a detail's facts at the bottom of its pane and its
+loading state after a debounce](0129-show-a-detail-s-facts-at-the-bottom-of-its-pane-and-its-loading-state-after-a-debounce.md)
+
 ## Context
 
 ADR 124 runs launcher views as gadget sessions and draws their trees.

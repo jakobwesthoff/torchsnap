@@ -1106,10 +1106,11 @@ keywords), and adds each emoji's frecency score to its match score.
 `ui::with_detail(list, detail)` puts the list on the left, in two fifths
 of the width, and the detail of its selected item on the right.
 `ui::detail(for_key, content)` is the detail of one item. The host shows
-it only while that item is selected, and its own "Loading" while the
-selection has moved on and the view has not answered. `with_detail(list,
-None)` shows "Loading" always. A view loads its detail by subscribing to
-the selection:
+it only while that item is selected. While the selection has moved on and
+the view has not answered, and always for `with_detail(list, None)`, the
+host draws its loading state, an outline of a detail, once the wait has
+lasted 150 ms; an answer that comes sooner shows no loading state. A view
+loads its detail by subscribing to the selection:
 
 ```rust
 fn subscriptions(&self) -> Sub<Msg> {
@@ -1156,8 +1157,10 @@ content or the collection's detail.
   keeps the facts at the bottom of the pane at their own height. The
   nodes before them take the rest of the height, and a text, code or
   picture among them takes the room it is given without scrolling the
-  pane. The stack's gap lies between the two parts. A detail of another
-  shape is drawn as one piece that scrolls.
+  pane. The stack's gap lies between the two parts. The facts of the
+  bottom part are cells of a small label over its value, side by side,
+  and wrap into more rows when they do not fit the width. A detail of
+  another shape is drawn as one piece that scrolls.
 - Ctrl+D and Ctrl+U scroll a detail that holds more than it shows by
   half a pane, from the search field, and the footer shows "⌃D ⌃U
   Scroll". Tab reaches the detail, and with focus in it Up and Down

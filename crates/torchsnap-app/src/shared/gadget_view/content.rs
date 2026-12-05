@@ -49,6 +49,32 @@ use torchsnap_ui::theme::{Metrics, Palette, TextSize};
 /// The gap between a fact's label and its value.
 const FACT_GAP: f32 = 8.0;
 
+/// The width of one fact in the facts area of a detail pane.
+pub(super) const FACT_CELL_WIDTH: f32 = 128.0;
+/// The space between two facts of a row.
+pub(super) const FACT_COLUMN_GAP: f32 = 24.0;
+/// The space between two rows of facts.
+pub(super) const FACT_ROW_GAP: f32 = 12.0;
+/// The space between a fact's label and its value.
+pub(super) const FACT_CELL_GAP: f32 = 2.0;
+
+/// How many facts stand side by side in a row `width` points wide: as
+/// many cells as fit with their gaps, at least one.
+pub(super) fn fact_columns(width: f32) -> usize {
+    (((width + FACT_COLUMN_GAP) / (FACT_CELL_WIDTH + FACT_COLUMN_GAP)).floor() as usize).max(1)
+}
+
+/// The height of `count` facts in rows `width` points wide: each row is a
+/// caption line over a body line.
+pub(super) fn facts_grid_height(count: usize, width: f32) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    let rows = count.div_ceil(fact_columns(width)) as f32;
+    let cell = HOST.text_caption + FACT_CELL_GAP + HOST.text_body;
+    rows * cell + (rows - 1.0) * FACT_ROW_GAP
+}
+
 // =========================================================
 // Sizes and colours
 // =========================================================
@@ -305,6 +331,10 @@ pub(super) struct Drawer<'a, I> {
     /// pane whose owner scrolls its detail from outside. `None` collects
     /// nothing.
     pub(super) code_lists: Option<&'a RefCell<Vec<gpui::Entity<VirtualList>>>>,
+    /// Draws facts as cells of a label over a value that wrap into rows,
+    /// as the facts area of a detail pane has them, in place of one line
+    /// per fact.
+    pub(super) fact_cells: bool,
 }
 
 /// What a markdown link's click or key press runs, with the link's address.
@@ -330,6 +360,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             images: self.images,
             requests: self.requests,
             code_lists: self.code_lists,
+            fact_cells: self.fact_cells,
         }
     }
 
@@ -337,6 +368,13 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
     pub(super) fn with_room(&self, room: f32) -> Drawer<'a, I> {
         let mut drawer = self.keyed(self.state.clone());
         drawer.room = room;
+        drawer
+    }
+
+    /// The same drawer drawing facts as cells, see [`Drawer::fact_cells`].
+    pub(super) fn with_fact_cells(&self) -> Drawer<'a, I> {
+        let mut drawer = self.keyed(self.state.clone());
+        drawer.fact_cells = true;
         drawer
     }
 
@@ -519,11 +557,13 @@ impl<I: Eq + Hash> Drawer<'_, I> {
     }
 
     /// The vertical stack `node` drawn as two stacks with its own gap and
-    /// alignment: its children before `split_at`, and the rest. `None` for
+    /// alignment: its children before `split_at` drawn by `self`, and the
+    /// rest drawn by `tail_drawer`. `None` for
     /// any other node. The stack itself has no node of its own in the
     /// accessibility tree, so nothing is lost by drawing it in two parts.
     pub(super) fn stack_parts(
         &self,
+        tail_drawer: &Drawer<'_, I>,
         node: &ValidNode<I>,
         split_at: usize,
         window: &mut Window,
@@ -542,7 +582,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         let (head, tail) = children.split_at(split_at.min(children.len()));
         Some((
             self.stack(Axis::Vertical, *gap, *align, head, window, cx),
-            self.stack(Axis::Vertical, *gap, *align, tail, window, cx),
+            tail_drawer.stack(Axis::Vertical, *gap, *align, tail, window, cx),
         ))
     }
 
@@ -888,6 +928,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        if self.fact_cells {
+            return self.fact_cells_area(node, facts, window, cx);
+        }
         let body = text_size(TextStyle::Body, &self.metrics);
         let spoken = match speech(node, self.time_source.now()) {
             Speech::Facts(spoken) if self.spoken => spoken,
@@ -949,6 +992,95 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             .flex()
             .flex_col()
             .children(rows)
+            .into_any_element()
+    }
+
+    /// The facts of a detail pane: each a small label over its value in a
+    /// cell of a fixed width, the cells side by side and wrapping into
+    /// rows when they do not fit the width.
+    fn fact_cells_area(
+        &self,
+        node: &ValidNode<I>,
+        facts: &[(String, FactValue)],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let body = text_size(TextStyle::Body, &self.metrics);
+        let caption = text_size(TextStyle::Caption, &self.metrics);
+        let spoken = match speech(node, self.time_source.now()) {
+            Speech::Facts(spoken) if self.spoken => spoken,
+            _ => Vec::new(),
+        };
+        let path = node.path().to_owned();
+        let cells: Vec<AnyElement> = facts
+            .iter()
+            .enumerate()
+            .map(|(index, (label, value))| {
+                let value = match value {
+                    FactValue::Text(text) => div()
+                        .min_w_0()
+                        .truncate()
+                        .child(SharedString::from(text.clone()))
+                        .into_any_element(),
+                    FactValue::Time {
+                        unix_seconds,
+                        style,
+                    } => self.time(
+                        node,
+                        &format!("fact-{index}"),
+                        *unix_seconds,
+                        *style,
+                        window,
+                        cx,
+                    ),
+                };
+                let path = path.clone();
+                let cell = div()
+                    .id(child_id(node, &format!("fact-row-{index}")))
+                    .debug_selector(move || format!("view-fact:{path}:{index}"))
+                    .w(px(FACT_CELL_WIDTH))
+                    .max_w_full()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .gap(px(FACT_CELL_GAP))
+                    .child(
+                        div()
+                            .h(caption.line_height)
+                            .text_size(caption.size)
+                            .line_height(caption.line_height)
+                            .text_color(self.palette.text_secondary)
+                            .truncate()
+                            .child(SharedString::from(label.clone())),
+                    )
+                    .child(
+                        div()
+                            .h(body.line_height)
+                            .text_size(body.size)
+                            .line_height(body.line_height)
+                            .text_color(self.palette.text_primary)
+                            .child(value),
+                    );
+                // A spoken fact is one node with its label and value; the
+                // texts inside are not read again.
+                match spoken.get(index) {
+                    Some(said) => Accessible::labelled(Role::Label, said.clone())
+                        .apply(cell)
+                        .into_any_element(),
+                    None => cell.into_any_element(),
+                }
+            })
+            .collect();
+        let path = node.path().to_owned();
+        div()
+            .debug_selector(move || format!("view-facts:{path}"))
+            .w_full()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_x(px(FACT_COLUMN_GAP))
+            .gap_y(px(FACT_ROW_GAP))
+            .children(cells)
             .into_any_element()
     }
 

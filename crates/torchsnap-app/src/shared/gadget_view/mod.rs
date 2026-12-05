@@ -578,6 +578,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             images: &self.images,
             requests: &requests,
             code_lists: None,
+            fact_cells: false,
         };
         // The display nodes stand inset from the window's edge, where the
         // inline frame's content and the status line start; the rows and

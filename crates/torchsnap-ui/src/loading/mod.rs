@@ -32,6 +32,13 @@ pub const LOADING_AFTER: Duration = Duration::from_millis(150);
 /// How strongly a skeleton's shapes show against the surface.
 pub const SKELETON_OPACITY: f32 = 0.15;
 
+/// The width of one fact of the ghost, and the space between two.
+const CELL_WIDTH: f32 = 96.0;
+const CELL_GAP: f32 = 24.0;
+/// The widths of a fact's label bar and value bar.
+const LABEL_WIDTH: f32 = 36.0;
+const VALUE_WIDTH: f32 = 80.0;
+
 /// What the loading state looks like.
 #[derive(Clone)]
 enum Shape {
@@ -200,11 +207,11 @@ impl Render for Wait {
                 shimmer::band(left - offset, width, highlight)
             })
         };
-        let shape = |share: f32, height: f32, offset: f32| {
+        let shape = |width: gpui::Length, height: f32, offset: f32| {
             div()
                 .relative()
                 .overflow_hidden()
-                .w(relative(share))
+                .w(width)
                 .h(px(height))
                 .rounded(px(3.))
                 .bg(tint)
@@ -219,30 +226,28 @@ impl Render for Wait {
             ),
             Shape::Ghost => {
                 // The outline of a detail: lines of text, and the facts at
-                // the bottom as a label over a value.
+                // the bottom as cells of a label over a value.
                 let lines = [1.0, 0.92, 0.78, 0.86, 0.4];
-                let facts = [(0.12, 0.28), (0.15, 0.4), (0.1, 0.3)];
                 Accessible::announcement("Loading").apply(
                     root.debug_selector(|| "loading-ghost".into())
                         .flex()
                         .flex_col()
                         .child(
+                            div().flex_1().flex().flex_col().gap(px(10.)).children(
+                                lines.map(|share| shape(relative(share).into(), 12., 0.)),
+                            ),
+                        )
+                        .child(div().flex().gap(px(CELL_GAP)).children((0..3).map(|cell| {
+                            let offset = cell as f32 * (CELL_WIDTH + CELL_GAP);
                             div()
-                                .flex_1()
+                                .flex_none()
+                                .w(px(CELL_WIDTH))
                                 .flex()
                                 .flex_col()
-                                .gap(px(10.))
-                                .children(lines.map(|share| shape(share, 12., 0.))),
-                        )
-                        .child(div().flex().flex_col().gap(px(10.)).children(facts.map(
-                            |(label, value)| {
-                                div()
-                                    .flex()
-                                    .gap(px(12.))
-                                    .child(shape(label, 10., 0.))
-                                    .child(shape(value, 10., label * total + 12.))
-                            },
-                        ))),
+                                .gap(px(4.))
+                                .child(shape(px(LABEL_WIDTH).into(), 10., offset))
+                                .child(shape(px(VALUE_WIDTH).into(), 12., offset))
+                        }))),
                 )
             }
         }
@@ -276,7 +281,7 @@ mod tests {
             theme::window_root(cx).child(
                 div()
                     .debug_selector(|| "parent".into())
-                    .w(px(200.))
+                    .w(px(360.))
                     .h(px(220.))
                     .when_some((!self.arrived).then_some(wait), |parent, wait| {
                         parent.child(wait.elapsed(self.elapsed))
@@ -514,6 +519,36 @@ mod tests {
                 .all(|bar| bar.size.height < parent.size.height / 2.0),
             "a shape is as big as the ghost: {bars:?}"
         );
+    }
+
+    #[gpui::test]
+    fn the_ghosts_facts_are_cells_of_a_label_bar_over_a_value_bar(cx: &mut TestAppContext) {
+        let (_, _, cx) = open(cx, true, LOADING_AFTER);
+        let parent = cx.debug_bounds("parent").expect("the parent is laid out");
+        let lower: Vec<_> = quads(cx)
+            .into_iter()
+            .filter(|quad| !quad.gradient && quad.bounds.origin.y > parent.center().y)
+            .map(|quad| quad.bounds)
+            .collect();
+        let mut columns: Vec<i32> = lower
+            .iter()
+            .map(|bar| f32::from(bar.origin.x).round() as i32)
+            .collect();
+        columns.sort_unstable();
+        columns.dedup();
+        assert_eq!(columns.len(), 3, "three cells side by side: {lower:?}");
+        for column in columns {
+            let mut cell: Vec<_> = lower
+                .iter()
+                .filter(|bar| f32::from(bar.origin.x).round() as i32 == column)
+                .collect();
+            cell.sort_by(|a, b| a.origin.y.partial_cmp(&b.origin.y).expect("finite"));
+            assert_eq!(cell.len(), 2, "a label bar over a value bar: {cell:?}");
+            assert!(
+                cell[0].size.width < cell[1].size.width,
+                "the label bar is shorter than the value bar: {cell:?}"
+            );
+        }
     }
 
     #[gpui::test]

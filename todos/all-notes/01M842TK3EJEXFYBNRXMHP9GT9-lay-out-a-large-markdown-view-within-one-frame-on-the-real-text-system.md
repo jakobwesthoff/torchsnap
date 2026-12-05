@@ -40,6 +40,4 @@ The harness (232 lines, an ignored test `shared::gadget_view::appcheck::measure_
 
 Before choosing, measure scroll and hover frames with the same harness, and check whether the markdown element is rebuilt per frame (caching its laid-out blocks may already remove the repeat cost).
 
-## Relations
-
-- Relates to: [Build one generic loading component and use it for the detail pane and image placeholders](01M80785QD4ZK0B20FKB8HPE7S-build-one-generic-loading-component-and-use-it-for-the-detail-pane-and.md)
+`torchsnap-ui` has a generic loading component, `loading::Loading`, which draws nothing until a wait has lasted 150 ms and then a tinted box or the outline of a detail with a shimmer.
