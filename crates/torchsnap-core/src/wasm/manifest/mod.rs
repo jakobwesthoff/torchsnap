@@ -993,9 +993,6 @@ mod tests {
     // Every gadget in the repository parses
     // =====================================================
 
-    /// The gadgets under `gadgets/` and the command test fixture are
-    /// what real manifests look like, so a parser rule that rejects one
-    /// of them breaks a shipped or a template gadget.
     /// A gadget that runs `/bin/echo` with one argument and `/bin/sh -c
     /// <script>`.
     const COMMAND_RULES_MANIFEST: &str = r#"
@@ -1019,6 +1016,9 @@ argv = [
 ]
 "#;
 
+    /// The gadgets under `gadgets/` are what real manifests look like; a
+    /// hand-written manifest with two command rules stands in for the
+    /// command rules no bundled gadget declares.
     #[test]
     fn every_gadget_manifest_parses() {
         let manifests = [
