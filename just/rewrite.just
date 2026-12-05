@@ -65,10 +65,11 @@ lint-workspace-colours:
         *) exit 2 ;;
     esac
 
-# The `test-support` features of `torchsnap-core` and `torchsnap-storage`
-# build test seams into code that guards the gadget sandbox (a filesystem
-# cap that reads below a test root, a command cap with a test's search
-# path, a plain connection past the guards of a gadget's database), so
+# The `test-support` features of `torchsnap-core`, `torchsnap-storage` and
+# `torchsnap-settings` build test seams into code that guards the gadget
+# sandbox (a filesystem cap that reads below a test root, a command cap
+# with a test's search path, a plain connection past the guards of a
+# gadget's database, a settings store that never touches the disk), so
 # only dev-dependencies may turn them on. `cargo tree` without dev edges
 # resolves features the way a build of the app does, here for every target
 # and with every feature of the other members on, so no feature of theirs
@@ -79,7 +80,7 @@ lint-workspace-colours:
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    for crate in torchsnap-core torchsnap-storage; do
+    for crate in torchsnap-core torchsnap-storage torchsnap-settings; do
         tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
         first="$(sed -n 1p <<<"$tree")"
         case "$first" in

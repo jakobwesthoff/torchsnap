@@ -84,11 +84,11 @@ fn a_failed_save_names_the_file_and_keeps_the_io_error() {
     let SettingsStoreError::Save { path: failed, .. } = &error;
     assert_eq!(failed, &path);
     assert!(
-        crate::error::find_source::<std::io::Error>(&error).is_some(),
+        torchsnap_base::error::find_source::<std::io::Error>(&error).is_some(),
         "{}",
-        crate::error::Chain(&error)
+        torchsnap_base::error::Chain(&error)
     );
-    let text = crate::error::Chain(&error).to_string();
+    let text = torchsnap_base::error::Chain(&error).to_string();
     assert!(
         text.starts_with(&format!(
             "save the settings to {}: move the temporary file into place at {}: ",

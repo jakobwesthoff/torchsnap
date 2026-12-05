@@ -61,7 +61,7 @@ Source files:
   `record!` macro and `Operation`.
 - `crates/torchsnap-console/src/log_crate.rs`: the entry for the
   `log` crate.
-- `crates/torchsnap-core/src/settings/console_start.rs`: building the collector
+- `crates/torchsnap-settings/src/console_start.rs`: building the collector
   from the setting.
 - `crates/torchsnap-console/src/view.rs`: rows, filters, counts and
   copy texts of the console, without a UI toolkit.

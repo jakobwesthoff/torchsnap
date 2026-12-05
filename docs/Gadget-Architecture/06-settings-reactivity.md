@@ -3,7 +3,7 @@
 ## Overview
 
 Settings are persisted in `settings.json`, held in memory by a
-`SettingsStore` (`crates/torchsnap-core/src/settings/store.rs`;
+`SettingsStore` (`crates/torchsnap-settings/src/store.rs`;
 `FileSettingsStore` is the implementation). Writes come from the
 settings model of the app. The store announces each written key through
 `SettingsStore::notify`, and `spawn_settings_dispatch`
@@ -32,7 +32,7 @@ enabled-state writes. Only the host acts on that key.
 ### Typed host keys
 
 The host's own top-level keys are declared once in
-`crates/torchsnap-core/src/settings/keys.rs`, each with its type and the
+`crates/torchsnap-settings/src/keys.rs`, each with its type and the
 value it has while unset. Gadget keys (`gadgets.<id>.*`, `enabled.<id>`)
 are not in that table. The host reads and writes them as raw JSON.
 
@@ -149,7 +149,7 @@ Changes submitted through a slot never overlap each other; the startup
 
 ## CoalescingDispatcher (ADR 0026, ADR 0067)
 
-`crates/torchsnap-core/src/settings/coalescing_dispatcher.rs`. One per gadget slot.
+`crates/torchsnap-settings/src/coalescing_dispatcher.rs`. One per gadget slot.
 One mutex holds the queue and a `draining` flag:
 
 - The queue: `enqueue(key, value)` does
@@ -227,7 +227,7 @@ relative keys.
   `CoalescingDispatcher` has already collapsed rapid same-key
   writes.
 
-`GadgetSettings` (`crates/torchsnap-core/src/settings/mod.rs`) carries the
+`GadgetSettings` (`crates/torchsnap-settings/src/lib.rs`) carries the
 store plus a `gadgets.<id>.` prefix. `get_raw(key)` returns the
 raw JSON-encoded string for the WIT crossing; guests cannot escape
 their bucket regardless of the key string they pass.
@@ -325,7 +325,7 @@ existing user values.
 
 ## SettingsWatch (non-gadget only)
 
-`crates/torchsnap-core/src/settings/notifier.rs` keeps `SettingsWatch<T>`, a typed
+`crates/torchsnap-settings/src/notifier.rs` keeps `SettingsWatch<T>`, a typed
 wrapper over `tokio::sync::watch::Receiver<Value>`. Subscribers obtain
 one via `SettingsNotifier::watch_with_initial(key, initial)` and call
 `.get()`, `.changed().await`, or `.blocking_changed()`.

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::settings::FileSettingsStore;
+use crate::FileSettingsStore;
 
 fn store_with(value: Option<bool>) -> (tempfile::TempDir, FileSettingsStore) {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -51,7 +51,7 @@ fn with_the_setting_off_or_unset_nothing_is_collected() {
     }
 }
 
-use crate::console::Level as FileLevel;
+use torchsnap_console::Level as FileLevel;
 
 #[test]
 fn the_stored_log_file_level_is_the_collectors_and_warn_without_one() {

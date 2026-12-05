@@ -20,7 +20,7 @@ use anyhow::Context;
 use serde_json::Value;
 use tokio::sync::broadcast;
 
-use crate::error::Cause;
+use torchsnap_base::error::Cause;
 
 /// How many unread changes a subscriber may fall behind before it
 /// loses the oldest ones.
@@ -328,7 +328,7 @@ impl SettingsStore for FileSettingsStore {
     fn notify(&self, key: &str) {
         let value = self.get(key).unwrap_or(Value::Null);
         // No subscriber is not an error.
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.changes.send(SettingChange {
                 key: key.to_string(),
                 value,

@@ -150,7 +150,7 @@ impl FileLevel {
     }
 }
 
-impl From<FileLevel> for crate::console::Level {
+impl From<FileLevel> for torchsnap_console::Level {
     fn from(level: FileLevel) -> Self {
         match level {
             FileLevel::Error => Self::Error,
@@ -162,9 +162,9 @@ impl From<FileLevel> for crate::console::Level {
     }
 }
 
-impl From<crate::console::Level> for FileLevel {
-    fn from(level: crate::console::Level) -> Self {
-        use crate::console::Level;
+impl From<torchsnap_console::Level> for FileLevel {
+    fn from(level: torchsnap_console::Level) -> Self {
+        use torchsnap_console::Level;
         match level {
             Level::Error => Self::Error,
             Level::Warn => Self::Warn,

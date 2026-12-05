@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::settings::{FileSettingsStore, SettingsStore};
+use crate::{FileSettingsStore, SettingsStore};
 
 #[test]
 fn a_missing_or_null_value_reads_as_the_default() {
@@ -96,7 +96,7 @@ fn an_escape_mode_nobody_knows_reads_as_clear_and_is_reported() {
 
 #[test]
 fn a_console_level_becomes_the_file_level_of_the_same_name() {
-    use crate::console::Level;
+    use torchsnap_console::Level;
     // Each pair is spelled out: the console orders its levels from the
     // most to the least verbose, `FileLevel::ALL` the other way round.
     let pairs = [
@@ -113,7 +113,7 @@ fn a_console_level_becomes_the_file_level_of_the_same_name() {
 
 #[test]
 fn the_levels_map_onto_the_consoles_in_the_same_order() {
-    use crate::console::Level;
+    use torchsnap_console::Level;
     let mapped = FileLevel::ALL.map(Level::from);
     assert_eq!(
         mapped,

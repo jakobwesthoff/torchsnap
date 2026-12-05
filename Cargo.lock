@@ -7525,6 +7525,7 @@ dependencies = [
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-markdown",
+ "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
  "ulid",
@@ -7604,6 +7605,7 @@ dependencies = [
  "tokio",
  "torchsnap-core",
  "torchsnap-gadget-manifest",
+ "torchsnap-settings",
  "torchsnap-test-support",
  "ulid",
  "url",
@@ -7641,6 +7643,24 @@ dependencies = [
  "torchsnap-test-support",
  "tray-icon",
  "zip",
+]
+
+[[package]]
+name = "torchsnap-settings"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-console",
+ "torchsnap-gadget-manifest",
+ "torchsnap-test-support",
 ]
 
 [[package]]

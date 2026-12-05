@@ -11,8 +11,7 @@ license = "MPL-2.0"
 [features]
 # Builders for manifests and `.torchsnap` archives, a filesystem cap that
 # reads below a test root (`FilesystemCap::below_root`) and a command cap
-# with a test's search path (`CommandCap::with_search_path`) and an
-# in-memory settings store (`settings::memory::MemorySettings`), for the
+# with a test's search path (`CommandCap::with_search_path`), for the
 # tests of crates that depend on this one and for this crate's own
 # integration tests. Only dev-dependencies may enable it.
 test-support = []
@@ -47,6 +46,7 @@ toml = "1.1.2"
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-storage = { path = "../torchsnap-storage" }
+torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.11.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
@@ -74,6 +74,7 @@ libc = "0.2.186"
 httpmock = "0.9"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-control = { path = "../torchsnap-control" }
+torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 wit-parser = "=0.263.0"

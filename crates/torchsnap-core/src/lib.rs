@@ -16,6 +16,7 @@ use torchsnap_base::fs_read;
 pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
 pub use torchsnap_console as console;
 pub use torchsnap_console::record;
+pub use torchsnap_settings as settings;
 pub use torchsnap_storage as storage;
 
 pub mod caps;
@@ -36,7 +37,6 @@ pub(crate) mod inline_pool;
 pub mod mascot;
 pub mod network;
 pub mod platform;
-pub mod settings;
 pub mod shortcuts;
 pub mod sinks;
 #[cfg(test)]
