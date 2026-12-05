@@ -379,12 +379,16 @@ pub struct HotkeyBinding {
 /// Global shortcuts. Presses leave through [`PlatformSinks::on_hotkey`].
 pub trait Hotkeys {
     /// Replaces every registration. Returns the keys the OS refused, with
-    /// the reason.
+    /// the reason. While paused the OS is not asked: the set registers on
+    /// [`Hotkeys::resume`], which reports the refusals.
     fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError>;
     /// Unregisters everything until [`Hotkeys::resume`], so the shortcut
     /// recorder can capture a combination that is registered.
     fn pause(&self) -> PlatformResult<()>;
-    fn resume(&self) -> PlatformResult<()>;
+    /// Registers the set again, one key at a time. Returns the keys the OS
+    /// refused, with the reason. A refused key stays in the set, so the
+    /// next `resume` tries it again.
+    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>>;
 }
 
 /// One entry of the tray menu.

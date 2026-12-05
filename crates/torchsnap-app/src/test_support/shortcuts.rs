@@ -23,6 +23,8 @@ struct State {
     problems: BTreeMap<String, ShortcutProblem>,
     /// How many times `problems` was called.
     reads: usize,
+    /// How many times `reregister` was called.
+    reregisters: usize,
     after_next_read: Option<Hook>,
     subscribers: Vec<mpsc::UnboundedSender<()>>,
 }
@@ -95,6 +97,11 @@ impl FakeShortcuts {
         self.lock().reads
     }
 
+    /// How many times the host was asked to register the shortcuts again.
+    pub fn reregisters(&self) -> usize {
+        self.lock().reregisters
+    }
+
     /// How many subscribers still listen.
     pub fn listening(&self) -> usize {
         self.lock()
@@ -122,6 +129,10 @@ impl ShortcutsPort for FakeShortcuts {
         let (sender, receiver) = mpsc::unbounded();
         self.lock().subscribers.push(sender);
         receiver.boxed()
+    }
+
+    fn reregister(&self) {
+        self.lock().reregisters += 1;
     }
 }
 

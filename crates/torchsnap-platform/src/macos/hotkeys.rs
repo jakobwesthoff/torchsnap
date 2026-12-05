@@ -83,8 +83,8 @@ impl Hotkeys for MacHotkeys {
         self.ledger.borrow_mut().pause()
     }
 
-    fn resume(&self) -> PlatformResult<()> {
-        self.ledger.borrow_mut().resume()
+    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>> {
+        Ok(self.ledger.borrow_mut().resume())
     }
 }
 

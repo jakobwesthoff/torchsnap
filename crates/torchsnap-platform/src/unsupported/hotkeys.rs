@@ -27,7 +27,7 @@ impl Hotkeys for Unsupported {
             operation: "Hotkeys::pause",
         })
     }
-    fn resume(&self) -> PlatformResult<()> {
+    fn resume(&self) -> PlatformResult<BTreeMap<String, PlatformError>> {
         Err(PlatformError::Unsupported {
             operation: "Hotkeys::resume",
         })

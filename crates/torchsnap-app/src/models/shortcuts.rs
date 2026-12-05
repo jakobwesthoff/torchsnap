@@ -32,6 +32,12 @@ impl ShortcutsModel {
         }
     }
 
+    /// The port the model reads, for code that asks the host to register
+    /// the shortcuts again.
+    pub fn port(&self) -> Arc<dyn ShortcutsPort> {
+        Arc::clone(&self.port)
+    }
+
     /// Why the shortcut stored under `settings_key` is not registered.
     /// `None` while it works.
     pub fn problem(&self, settings_key: &str) -> Option<&ShortcutProblem> {

@@ -347,6 +347,49 @@ mod tests {
     }
 
     #[test]
+    fn a_replace_while_paused_is_live_and_judged_only_after_the_resume() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.b".into(), "taken".into());
+        let binding = |key: &str| HotkeyBinding {
+            key: key.into(),
+            accelerator: "Alt+KeyA".parse::<HotKey>().expect("accelerator parses"),
+        };
+        let hotkeys = fake.main_thread().hotkeys;
+        hotkeys.pause().expect("fake pauses");
+
+        let refused = hotkeys.replace(vec![binding("gadget.a"), binding("gadget.b")]);
+
+        assert!(refused.is_empty(), "the OS is not asked while paused");
+        assert!(fake.state().live_hotkeys().is_empty());
+
+        let refused = hotkeys.resume().expect("fake resumes");
+
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["gadget.b"]);
+        assert!(matches!(
+            refused["gadget.b"],
+            PlatformError::Failed {
+                operation: "Hotkeys::resume",
+                ..
+            }
+        ));
+        assert_eq!(fake.state().live_hotkeys(), [binding("gadget.a")]);
+    }
+
+    #[test]
+    fn a_resume_without_a_pause_refuses_nothing() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.b".into(), "taken".into());
+
+        let refused = fake.main_thread().hotkeys.resume().expect("fake resumes");
+
+        assert!(refused.is_empty());
+    }
+
+    #[test]
     fn tray_keeps_the_menu_and_relabels_and_hides_items() {
         let fake = Fake::new();
         let tray = fake.main_thread().tray;

@@ -317,6 +317,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report lists the panics that came before it.
 - A gadget call that never returns now leaves a "still running" line in
   `torchsnap.log` after 5 s, also with the developer console off.
+- A shortcut that macOS refuses when a shortcut recording ends no longer
+  disables the shortcuts after it, and Settings shows the reason next to
+  the refused shortcut. Each shortcut registers on its own, in the order
+  of the list.
 - Cmd+Backspace in the launcher runs the Delete action of the selected
   entry. The text field's own Cmd+Backspace took the key and deleted
   the query text instead, whether or not the entry had a delete action.

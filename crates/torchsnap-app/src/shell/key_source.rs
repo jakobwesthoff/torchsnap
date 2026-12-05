@@ -5,23 +5,37 @@
 //! The shortcut recorder's key source over the platform services.
 
 use std::rc::Rc;
+use std::sync::Arc;
 use torchsnap_core::error::Chain;
 
 use torchsnap_platform::macos::key_capture::accelerator_name;
 use torchsnap_platform::{Hotkeys, KeyCapture};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 
+use crate::ports::shortcuts::ShortcutsPort;
+
 /// Joins the two platform services a recording uses. A recording is
 /// bracketed by `pause_hotkeys` and `resume_hotkeys`, so those also start and
-/// stop the key capture.
+/// stop the key capture. The shortcuts port is how a shortcut the OS refuses
+/// when the recording ends reaches Settings: the host registers the
+/// shortcuts again and shows the refusal.
 pub struct PlatformKeySource {
     capture: Rc<dyn KeyCapture>,
     hotkeys: Rc<dyn Hotkeys>,
+    shortcuts: Arc<dyn ShortcutsPort>,
 }
 
 impl PlatformKeySource {
-    pub fn new(capture: Rc<dyn KeyCapture>, hotkeys: Rc<dyn Hotkeys>) -> Self {
-        Self { capture, hotkeys }
+    pub fn new(
+        capture: Rc<dyn KeyCapture>,
+        hotkeys: Rc<dyn Hotkeys>,
+        shortcuts: Arc<dyn ShortcutsPort>,
+    ) -> Self {
+        Self {
+            capture,
+            hotkeys,
+            shortcuts,
+        }
     }
 }
 
@@ -55,25 +69,51 @@ impl KeySource for PlatformKeySource {
     /// recording never leaves the launcher shortcut dead.
     fn resume_hotkeys(&self) {
         self.capture.end();
-        if let Err(error) = self.hotkeys.resume() {
-            log::warn!(
-                "cannot resume the global shortcuts after recording: {}",
-                Chain(&error)
-            );
+        match self.hotkeys.resume() {
+            Ok(refused) if refused.is_empty() => {}
+            Ok(refused) => {
+                for (key, error) in &refused {
+                    log::warn!(
+                        "cannot register the global shortcut {key} after recording: {}",
+                        Chain(error)
+                    );
+                }
+                self.shortcuts.reregister();
+            }
+            Err(error) => {
+                log::warn!(
+                    "cannot resume the global shortcuts after recording: {}",
+                    Chain(&error)
+                );
+                self.shortcuts.reregister();
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use torchsnap_platform::KeyCode;
     use torchsnap_platform::fake::Fake;
+    use torchsnap_platform::{HotkeyBinding, KeyCode};
+
+    use crate::test_support::shortcuts::FakeShortcuts;
 
     use super::*;
 
     fn source(fake: &Fake) -> PlatformKeySource {
+        source_with(fake, FakeShortcuts::new([]))
+    }
+
+    fn source_with(fake: &Fake, shortcuts: Arc<FakeShortcuts>) -> PlatformKeySource {
         let platform = fake.main_thread();
-        PlatformKeySource::new(platform.key_capture, platform.hotkeys)
+        PlatformKeySource::new(platform.key_capture, platform.hotkeys, shortcuts)
+    }
+
+    fn binding(key: &str, accelerator: &str) -> HotkeyBinding {
+        HotkeyBinding {
+            key: key.into(),
+            accelerator: accelerator.parse().expect("accelerator parses"),
+        }
     }
 
     #[test]
@@ -158,5 +198,56 @@ mod tests {
         source(&fake).pause_hotkeys();
         assert!(fake.state().hotkeys_paused);
         assert_eq!(fake.state().captured_key, None);
+    }
+
+    #[test]
+    fn a_shortcut_the_os_refuses_after_recording_asks_the_host_to_register_again() {
+        let fake = Fake::new();
+        fake.state()
+            .refused_hotkeys
+            .insert("gadget.bad".into(), "taken".into());
+        let shortcuts = FakeShortcuts::new([]);
+        let source = source_with(&fake, Arc::clone(&shortcuts));
+        source.pause_hotkeys();
+        fake.main_thread().hotkeys.replace(vec![
+            binding("launcher", "Alt+KeyA"),
+            binding("gadget.bad", "Alt+KeyB"),
+        ]);
+
+        source.resume_hotkeys();
+
+        assert_eq!(shortcuts.reregisters(), 1);
+        assert_eq!(
+            fake.state().live_hotkeys(),
+            [binding("launcher", "Alt+KeyA")]
+        );
+    }
+
+    #[test]
+    fn a_resume_without_a_refusal_leaves_the_host_alone() {
+        let fake = Fake::new();
+        let shortcuts = FakeShortcuts::new([]);
+        let source = source_with(&fake, Arc::clone(&shortcuts));
+        source.pause_hotkeys();
+        fake.main_thread()
+            .hotkeys
+            .replace(vec![binding("launcher", "Alt+KeyA")]);
+
+        source.resume_hotkeys();
+
+        assert_eq!(shortcuts.reregisters(), 0);
+    }
+
+    #[test]
+    fn a_failing_resume_asks_the_host_to_register_again() {
+        let fake = Fake::new();
+        fake.fail("Hotkeys::resume");
+        let shortcuts = FakeShortcuts::new([]);
+        let source = source_with(&fake, Arc::clone(&shortcuts));
+        source.pause_hotkeys();
+
+        source.resume_hotkeys();
+
+        assert_eq!(shortcuts.reregisters(), 1);
     }
 }

@@ -105,8 +105,13 @@ impl Welcome {
         let model = cx.new(|cx| WelcomeModel::new(port, login_item, stored_checks, cx));
 
         let keys = MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
-        let key_source = Rc::new(PlatformKeySource::new(keys.key_capture, keys.hotkeys));
         let shortcuts_model = shortcuts::model(cx);
+        let shortcuts_port = shortcuts_model.read(cx).port();
+        let key_source = Rc::new(PlatformKeySource::new(
+            keys.key_capture,
+            keys.hotkeys,
+            shortcuts_port,
+        ));
         let spec = ShortcutSpec {
             id: "welcome-shortcut".into(),
             label: "Global Shortcut".into(),

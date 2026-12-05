@@ -47,6 +47,10 @@ impl ShortcutsPort for CoreShortcuts {
     fn changes(&self) -> BoxStream<'static, ()> {
         problem_changes(&self.events)
     }
+
+    fn reregister(&self) {
+        self.host.notify_shortcut_change();
+    }
 }
 
 /// The events that affect the problems, as one item each. `subscribe`

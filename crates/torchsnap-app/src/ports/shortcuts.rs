@@ -22,4 +22,8 @@ pub trait ShortcutsPort: Send + Sync + 'static {
     /// Callers subscribe before their first `problems` call: a change
     /// announced between the two is then on the stream instead of lost.
     fn changes(&self) -> BoxStream<'static, ()>;
+
+    /// Asks the host to register the shortcuts again and judge them anew.
+    /// The outcome arrives through `changes`.
+    fn reregister(&self);
 }

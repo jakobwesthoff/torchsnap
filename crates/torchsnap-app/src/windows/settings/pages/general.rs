@@ -143,6 +143,7 @@ impl Services {
             MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
         let login_item = platform.login_item;
         let opener = OpenerJobs::new(platform.opener, cx);
+        let shortcuts = shortcuts::model(cx);
         Self {
             login: cx.new(|cx| LoginItemModel::new(login_item, cx)),
             opener,
@@ -150,10 +151,11 @@ impl Services {
             keys: Rc::new(PlatformKeySource::new(
                 main_thread.key_capture,
                 main_thread.hotkeys,
+                shortcuts.read(cx).port(),
             )),
             host: wiring(cx),
             settings: app_state::models(cx).settings,
-            shortcuts: shortcuts::model(cx),
+            shortcuts,
         }
     }
 }

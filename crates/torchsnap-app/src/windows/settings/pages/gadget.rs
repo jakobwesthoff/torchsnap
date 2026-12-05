@@ -142,30 +142,39 @@ fn shortcut_spec(gadget: &str, item: &Item) -> Option<ShortcutSpec> {
     })
 }
 
+/// The recorder's key source over the main thread's services. It reaches
+/// the shortcuts model, which exists once the app has started.
+fn key_source(cx: &App) -> Rc<dyn KeySource> {
+    let main_thread = MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
+    Rc::new(PlatformKeySource::new(
+        main_thread.key_capture,
+        main_thread.hotkeys,
+        shortcuts::model(cx).read(cx).port(),
+    ))
+}
+
 /// Draws a `shortcut` item as the shared shortcut section, which records
 /// the keys and shows why the host could not register them. The item's
 /// row already shows the label, so the section only uses it as the
 /// recorder's accessible name.
 fn shortcut_renderer(gadget: String, cx: &mut App) -> ShortcutRenderer {
     let models = app_state::models(cx);
-    let keys: Rc<dyn KeySource> = {
-        let main_thread =
-            MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
-        Rc::new(PlatformKeySource::new(
-            main_thread.key_capture,
-            main_thread.hotkeys,
-        ))
-    };
-
     Rc::new(move |item: &Item, window: &mut Window, cx: &mut App| {
         let Item::Shortcut { key, .. } = item else {
             return div().into_any_element();
         };
         let id = SharedString::from(format!("gadget-shortcut-{gadget}-{key}"));
         let spec = shortcut_spec(&gadget, item).expect("matched as a shortcut item above");
-        let (keys, settings) = (keys.clone(), models.settings.clone());
+        let settings = models.settings.clone();
         let section = window.use_keyed_state(id.clone(), cx, move |window, cx| {
-            ShortcutSection::new(spec, keys, settings, shortcuts::model(cx), window, cx)
+            ShortcutSection::new(
+                spec,
+                key_source(cx),
+                settings,
+                shortcuts::model(cx),
+                window,
+                cx,
+            )
         });
 
         // The recorder is told once per change: telling it on every frame
