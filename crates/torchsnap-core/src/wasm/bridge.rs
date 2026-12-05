@@ -2344,12 +2344,24 @@ mod tests {
     fn stats_wait_behind_the_setting_change_queued_before_them() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, _receiver) = async_bridge(tmp.path());
+        let bridge = Arc::new(bridge);
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+        // The lane starts nothing while the change and the stats call are
+        // queued, so a stats call that skips the queue answers before the
+        // change.
+        lane.hold();
+        Gadget::setting_changed(&*bridge, "volume", serde_json::json!(7));
 
-        // No wait for the lane to go idle: the stats call has to queue
-        // behind the change.
-        Gadget::setting_changed(&bridge, "volume", serde_json::json!(7));
-        let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+        let asking = Arc::clone(&bridge);
+        let stats = std::thread::spawn(move || Gadget::stats(&*asking, "log"));
+        lane.wait_pending(2);
+        lane.open();
 
+        let rows = stats
+            .join()
+            .expect("the stats thread ends")
+            .expect("the fixture answers stats");
         let logged: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
         assert_eq!(logged, ["setting volume=7"]);
     }

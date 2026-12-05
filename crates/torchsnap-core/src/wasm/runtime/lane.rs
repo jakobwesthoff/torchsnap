@@ -265,6 +265,13 @@ impl<T: LaneTarget> GadgetLane<T> {
         self.shared.start_drain(&mut state);
     }
 
+    /// Stops the lane from starting calls again until `open`, so a test
+    /// decides what is queued behind a call that does not run yet.
+    #[cfg(test)]
+    pub(crate) fn hold(&self) {
+        self.shared.lock().opened = false;
+    }
+
     /// Queues an event and returns at once. Never waits for the guest.
     pub(crate) fn enqueue(&self, queued: Queued) {
         self.shared.push(|state| match queued.event {
@@ -355,7 +362,7 @@ impl<T: LaneTarget> GadgetLane<T> {
 
     /// How many jobs wait in the queue.
     #[cfg(test)]
-    fn wait_pending(&self, count: usize) {
+    pub(crate) fn wait_pending(&self, count: usize) {
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut state = self.shared.lock();
         while state.pending.len() < count {
