@@ -752,3 +752,49 @@ fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppConte
     assert_eq!(before.size.height, after.size.height);
     assert_eq!(before.bottom(), after.bottom());
 }
+
+#[gpui::test]
+fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    visual.run_until_parked();
+
+    let palette = visual.update(|_, cx| torchsnap_ui::theme::palette(cx));
+    let shown = |visual: &mut VisualTestContext, level: Level| {
+        handle
+            .read_with(visual, |window, cx| {
+                window.model.read(cx).view().level_shown(level)
+            })
+            .expect("alive")
+    };
+    let dots: Vec<_> = visual.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .into_iter()
+            .filter(|quad| quad.bounds.size.width.0 == FilterPill::DOT * scale)
+            .filter_map(|quad| quad.background.as_solid())
+            .collect()
+    });
+
+    for level in [
+        Level::Error,
+        Level::Warn,
+        Level::Info,
+        Level::Debug,
+        Level::Trace,
+    ] {
+        // A pill that is off keeps its dot, dimmed.
+        let colour = rows::level_color(&palette, level);
+        let expected = if shown(visual, level) {
+            colour
+        } else {
+            colour.opacity(0.4)
+        };
+        assert!(
+            dots.contains(&expected),
+            "no dot in the colour of {level:?}; the dots are {dots:?}"
+        );
+    }
+}

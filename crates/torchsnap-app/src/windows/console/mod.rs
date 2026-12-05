@@ -506,6 +506,7 @@ impl Render for ConsoleWindow {
                 label,
                 view.level_shown(level),
             )
+            .tint(rows::level_color(&palette, level))
             .count(view.level_count(level))
             .on_change(move |shown, _, cx| {
                 let shown = *shown;

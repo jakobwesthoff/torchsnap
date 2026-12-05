@@ -35,8 +35,9 @@ pub(super) fn row(model: &Entity<ConsoleModel>, index: usize, cx: &mut App) -> A
     }
 }
 
-/// The text colour of a level, which also paints the row's left edge.
-fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
+/// The text colour of a level, which also paints the row's left edge and
+/// tints the level's filter pill.
+pub(super) fn level_color(palette: &Palette, level: Level) -> gpui::Hsla {
     match level {
         Level::Error => palette.log_error,
         Level::Warn => palette.log_warn,

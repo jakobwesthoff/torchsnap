@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
   Clear".
+- The level filter pills of the GPUI developer console carry their
+  level's colour: a dot, the border and the fill are red for Error,
+  amber for Warn, blue for Info and grey for Debug and Trace, the same
+  colours the rows use. The label stays in the normal text colour so it
+  reads in both appearances, and an off pill keeps a dimmed dot.
 - Debug builds of the GPUI app write gadget log records of level info
   and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
   while the developer console is off. Nothing is collected for the
