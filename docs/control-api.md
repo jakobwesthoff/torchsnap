@@ -222,8 +222,9 @@ echo '{"jsonrpc":"2.0","id":1,"method":"status"}' | socat - UNIX-CONNECT:"$SOCK"
 
 ### `windows`
 
-List Torchsnap's open windows: the launcher (`main`) and whichever of
-the settings, developer tools, update and welcome windows are open.
+List Torchsnap's open windows: the launcher (`main`) while it is shown
+and whichever of the settings, developer tools, update and welcome
+windows are open.
 
 **Parameters:** none
 
@@ -233,20 +234,20 @@ window:
 | Field | Type | Description |
 |-------|------|-------------|
 | `label` | string | The window's label: `main`, `settings`, `devtools`, `update` or `welcome` |
-| `title` | string | The window title (empty for the launcher) |
-| `visible` | boolean | Whether the window is visible |
+| `title` | string | Always empty |
+| `visible` | boolean | Always `true`, as only open windows are listed |
 | `focused` | boolean | Whether the window has keyboard focus |
 
-The settings, developer tools, update and welcome windows exist only
-while they are open. The launcher is listed only while it is shown, and
-every window has an empty `title`.
+A window exists only while it is open, so a hidden launcher is not
+listed, and neither is a launcher that is fading out after a dismiss. A
+script that waits for the launcher polls until `main` appears.
 
 **Example:**
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"windows"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"windows":[
-#    {"label":"main","title":"","visible":false,"focused":false},
-#    {"label":"settings","title":"Torchsnap Settings","visible":true,"focused":true}]}}
+#    {"label":"main","title":"","visible":true,"focused":false},
+#    {"label":"settings","title":"","visible":true,"focused":true}]}}
 ```
 
 ---

@@ -181,6 +181,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Control API in the GPUI build: `windows` lists the launcher (`main`)
+  only while it is shown, where 0.16.0 always listed it, with `visible`
+  false while it was hidden. Every `title` is empty, where 0.16.0 gave
+  the window's title, and `visible` is true for every listed window.
 - Key caps, code in the update notes and the Developer Tools console are
   set in Geist Mono, which the app embeds, instead of the system font
   Menlo. The licence text ships as `licenses/GeistMono-OFL.txt`.
