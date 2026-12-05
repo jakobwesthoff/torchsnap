@@ -473,16 +473,15 @@ fn build_scored_entry(
     let title_highlights = char_positions_to_utf16(&title, title_char_positions);
     let subtitle_highlights = char_positions_to_utf16(&subtitle, subtitle_char_positions);
 
-    // The picker grid runs the `copy` slot on Enter and on click.
+    // Copying is what a user picks an emoji for, so Enter copies it;
+    // the copy key does the same.
     ui::item(entry.emoji.as_str(), title)
         .subtitle(subtitle)
         .icon(Icon::Emoji(entry.emoji.clone()))
         .title_highlights(title_highlights)
         .subtitle_highlights(subtitle_highlights)
-        .copy(Action::labeled(
-            "Copy to Clipboard",
-            Command::Copy(entry.emoji.clone()),
-        ))
+        .primary("Copy to Clipboard", Command::Copy(entry.emoji.clone()))
+        .copy(Action::new(Command::Copy(entry.emoji.clone())))
         .scored(score)
 }
 
@@ -710,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn emoji_rows_copy_the_emoji() {
+    fn emoji_rows_copy_the_emoji_on_enter_and_on_the_copy_key() {
         let data = parse_emoji_data();
         let crab = data
             .iter()
@@ -723,13 +722,14 @@ mod tests {
         assert_eq!(scored.item.subtitle_text(), Some(crab.label.as_str()));
         let actions = scored.item.actions();
         assert_eq!(
-            actions.copy,
+            actions.primary,
             Some(Action::labeled(
                 "Copy to Clipboard",
                 Command::Copy("🦀".into())
             ))
         );
-        assert_eq!(actions.iter().count(), 1);
+        assert_eq!(actions.copy, Some(Action::new(Command::Copy("🦀".into()))));
+        assert_eq!(actions.iter().count(), 2);
     }
 
     fn shortcodes_for(data: &[EmojiData], label: &str) -> Vec<String> {
