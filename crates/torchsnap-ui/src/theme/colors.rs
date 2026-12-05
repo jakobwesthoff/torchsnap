@@ -57,6 +57,13 @@ pub struct Colors {
     /// not mistaken for the selected one.
     pub row_hover: Hsla,
 
+    /// Background of the selected entry of a sidebar, painted over
+    /// `surface_inset`.
+    pub sidebar_selection: Hsla,
+    /// Background of a sidebar entry under the pointer, painted over
+    /// `surface_inset`.
+    pub sidebar_hover: Hsla,
+
     // Status and interaction, without a token in `theme.css`
     pub error: Hsla,
     pub warning: Hsla,
@@ -107,6 +114,8 @@ impl Colors {
             accent_muted: rgb(0xff8904).into(),
             selection: rgba(0xff69001a).into(),
             row_hover: rgb(0xf3f4f6).into(),
+            sidebar_selection: rgba(0xff690038).into(),
+            sidebar_hover: rgba(0x0000000f).into(),
 
             error: rgb(0xe7000b).into(),
             warning: rgb(0xfe9a00).into(),
@@ -148,6 +157,8 @@ impl Colors {
             accent_muted: rgb(0xff8904).into(),
             selection: rgb(0x2a2a2c).into(),
             row_hover: rgb(0x242426).into(),
+            sidebar_selection: rgba(0xff690047).into(),
+            sidebar_hover: rgba(0xffffff12).into(),
 
             error: rgb(0xfb2c36).into(),
             warning: rgb(0xfe9a00).into(),
@@ -261,6 +272,52 @@ mod tests {
         ]
     }
 
+    /// The selected sidebar entry and the one under the pointer must show
+    /// against the sidebar's fill. A fill cannot reach the 3:1 of WCAG
+    /// 1.4.11 there (that needs a fill darker than #767676 in light and
+    /// lighter than #7c7c7e in dark), so the floors are what the colours
+    /// reach, and the selected label also changes weight and colour.
+    #[test]
+    fn the_sidebar_states_show_against_the_sidebar_fill() {
+        for (theme, colors, selected_floor) in [
+            ("light", Colors::light(), 1.2),
+            ("dark", Colors::dark(), 1.4),
+        ] {
+            let selected = ratio(colors.sidebar_selection, colors.surface_inset);
+            let hover = ratio(colors.sidebar_hover, colors.surface_inset);
+            assert!(
+                selected >= selected_floor,
+                "{theme} selected: {selected:.2} < {selected_floor}"
+            );
+            assert!(hover >= 1.1, "{theme} hover: {hover:.2} < 1.1");
+            assert!(
+                hover < selected,
+                "{theme}: hover {hover:.2} is not below selected {selected:.2}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_sidebar_labels_keep_their_text_contrast_on_every_state() {
+        for (theme, colors) in both() {
+            let inset = gpui::Rgba::from(colors.surface_inset);
+            let selected = Hsla::from(over(colors.sidebar_selection, inset));
+            let hovered = Hsla::from(over(colors.sidebar_hover, inset));
+            for (name, fg, bg) in [
+                ("text_primary on selected", colors.text_primary, selected),
+                ("text_secondary on hover", colors.text_secondary, hovered),
+                (
+                    "text_secondary on the sidebar",
+                    colors.text_secondary,
+                    colors.surface_inset,
+                ),
+            ] {
+                let measured = ratio(fg, bg);
+                assert!(measured >= 4.5, "{theme} {name}: {measured:.2} < 4.5");
+            }
+        }
+    }
+
     #[test]
     fn the_decided_colours_are_in_place() {
         let (light, dark) = (Colors::light(), Colors::dark());
@@ -271,6 +328,10 @@ mod tests {
         assert_eq!(light.focus_ring, hex(0x9c3900));
         assert_eq!(dark.placeholder, hex(0x818490));
         assert_eq!(dark.focus_ring, hex(0xffb86a));
+        assert_eq!(light.sidebar_selection, Hsla::from(rgba(0xff690038)));
+        assert_eq!(light.sidebar_hover, Hsla::from(rgba(0x0000000f)));
+        assert_eq!(dark.sidebar_selection, Hsla::from(rgba(0xff690047)));
+        assert_eq!(dark.sidebar_hover, Hsla::from(rgba(0xffffff12)));
     }
 
     /// The pairs that must reach their floor on the window surface: text
