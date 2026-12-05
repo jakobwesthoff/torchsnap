@@ -13,12 +13,16 @@
 //! overlay. While it has focus it sits in the modal key context, so Escape
 //! is [`Cancel`] and runs its `dismiss` command. An overlay without one
 //! still takes Escape, so the window behind does not close under it. The
-//! overlay binds no other key: Tab and the arrows go on to the owner, whose
-//! keyboard reaches only the overlay's stops while it shows
-//! (`keyboard::Keyboard::stops`). GPUI's Tab walks every focus handle of
-//! the window, so the stops behind the scrim take none while the overlay
-//! shows (`Context::behind_overlay`). The owner takes Escape with the
-//! focus outside the dialog.
+//! overlay binds no arrow key: they go on to the owner, whose keyboard
+//! reaches only the overlay's stops while it shows
+//! (`keyboard::Keyboard::stops`). The dialog is a [`FocusTrap`], so Tab
+//! and Shift+Tab with the focus in it wrap within its stops, as in the
+//! host's own modal, instead of walking on to the field and the footer of
+//! the window, unless the owner moves Tab itself
+//! ([`TreeOwner::moves_tab_itself`]). GPUI's Tab walks every focus handle of the window, so the
+//! stops behind the scrim take none while the overlay shows
+//! (`Context::behind_overlay`). The owner takes Escape with the focus
+//! outside the dialog.
 
 use std::rc::Rc;
 
@@ -33,7 +37,23 @@ use super::{Context, OVERLAY_DIALOG_SELECTOR, OVERLAY_SCRIM_SELECTOR, TreeOwner,
 use crate::a11y::{Accessible, Role};
 use crate::actions::Cancel;
 use crate::overlay::focus_return;
+use crate::overlay::focus_trap::FocusTrap;
 use crate::overlay::modal::{self, MODAL_CONTEXT};
+
+/// `dialog` with the focus handle of `trap`, and its Tab handling unless
+/// the owner moves Tab itself, whose own handlers on an ancestor the trap
+/// would otherwise shadow.
+fn keep_tab<A: 'static, E: InteractiveElement>(
+    dialog: E,
+    trap: &FocusTrap,
+    owner: &Rc<dyn TreeOwner<A>>,
+) -> E {
+    if owner.moves_tab_itself() {
+        dialog.track_focus(trap.handle())
+    } else {
+        trap.attach(dialog)
+    }
+}
 
 pub(super) fn render<A: Clone + 'static>(
     props: &OverlayProps<A, Primitive<A>>,
@@ -42,10 +62,11 @@ pub(super) fn render<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let focus = window
-        .use_keyed_state(context.part("focus"), cx, |_, cx| cx.focus_handle())
+    let trap = window
+        .use_keyed_state(context.part("focus"), cx, |_, cx| FocusTrap::new(cx))
         .read(cx)
         .clone();
+    let focus = trap.handle().clone();
     // Read before focus moves in below, so the slot holds the opener.
     focus_return::remember_opener(context.part("focus-return"), window, cx);
     let opened = window.use_keyed_state(context.part("opened"), cx, |_, _| false);
@@ -75,17 +96,19 @@ pub(super) fn render<A: Clone + 'static>(
     let dialog = Accessible::labelled(Role::Dialog, props.label.to_string())
         .modal()
         .apply(
-            modal::frame(div(), cx)
-                .id(context.part("dialog"))
-                .debug_selector(|| OVERLAY_DIALOG_SELECTOR.into())
-                .track_focus(&focus)
-                .key_context(MODAL_CONTEXT)
-                .on_action(move |_: &Cancel, window, cx| {
-                    if let Some(command) = &dismiss {
-                        owner.dismiss(&path, command, window, cx);
-                    }
-                })
-                .child(child),
+            keep_tab(
+                modal::frame(div(), cx).id(context.part("dialog")),
+                &trap,
+                &owner,
+            )
+            .debug_selector(|| OVERLAY_DIALOG_SELECTOR.into())
+            .key_context(MODAL_CONTEXT)
+            .on_action(move |_: &Cancel, window, cx| {
+                if let Some(command) = &dismiss {
+                    owner.dismiss(&path, command, window, cx);
+                }
+            })
+            .child(child),
         );
 
     let scrim = modal::scrim(div().id(context.id()), cx)

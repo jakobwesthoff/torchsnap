@@ -7197,6 +7197,81 @@ fn escape_after_the_focused_buttons_of_a_views_overlay_went_dismisses_it(cx: &mu
     assert_back_in_the_view(&launcher, cx);
 }
 
+/// The stops of the view that have the focus after each of `steps`
+/// presses of `key`; `None` is a press that left the view's stops for the
+/// field or the footer.
+fn walk_with(
+    launcher: &Entity<Launcher>,
+    key: &str,
+    steps: usize,
+    cx: &mut VisualTestContext,
+) -> Vec<Option<String>> {
+    (0..steps)
+        .map(|_| {
+            press_and_draw(cx, key);
+            focused_stop(launcher, cx)
+        })
+        .collect()
+}
+
+/// Tab and Shift+Tab walk the stops of a view's overlay in a ring and
+/// reach nothing else: not the field, not the footer, not the list behind
+/// the scrim.
+fn assert_overlay_keeps_tab(overlay: Tree, stops: usize, cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(1, 1, Some(notes_under(Some(overlay))), None, None, 0),
+    );
+    settle(cx);
+
+    for key in ["tab", "shift-tab"] {
+        let walk = walk_with(&launcher, key, stops * 2 + 1, cx);
+        assert!(
+            walk.iter().all(Option::is_some),
+            "{key} left the overlay's stops: {walk:?}"
+        );
+        // `notes_under` puts the overlay second in the root column.
+        assert!(
+            walk.iter()
+                .flatten()
+                .all(|path| path.starts_with("view:1/#0/#1/")),
+            "{key} reached the list behind the scrim: {walk:?}"
+        );
+        assert_eq!(
+            walk[..=stops],
+            walk[stops..],
+            "{key} did not wrap within the overlay: {walk:?}"
+        );
+        let distinct: std::collections::HashSet<_> = walk.iter().collect();
+        assert_eq!(distinct.len(), stops, "{key} skipped a stop: {walk:?}");
+    }
+}
+
+/// The kit's dialog is one stop, its buttons in a tabgroup: Tab stays on
+/// it instead of going on to the field.
+#[gpui::test]
+fn tab_stays_on_the_buttons_of_a_views_kit_dialog(cx: &mut TestAppContext) {
+    assert_overlay_keeps_tab(delete_note_dialog(Some("Keep Note")), 1, cx);
+}
+
+/// An overlay of three lone buttons has three stops: from the last Tab
+/// goes to the first and Shift+Tab from the first to the last.
+#[gpui::test]
+fn tab_wraps_from_the_last_stop_of_a_views_overlay_to_its_first(cx: &mut TestAppContext) {
+    let buttons = Tree::from(OverlayProps {
+        label: Line::sanitized("Pick one"),
+        dismiss: Some("keep".to_owned()),
+        child: Tree::from(DivProps {
+            children: vec![tool("a"), tool("b"), tool("c")],
+            ..DivProps::default()
+        }),
+    });
+    assert_overlay_keeps_tab(buttons, 3, cx);
+}
+
 /// GPUI's test platform builds no accessibility tree; the card's wrapper
 /// says what it hides. The overlay's dialog is drawn deferred, so it sits
 /// beside the card for assistive technology, outside what is hidden.

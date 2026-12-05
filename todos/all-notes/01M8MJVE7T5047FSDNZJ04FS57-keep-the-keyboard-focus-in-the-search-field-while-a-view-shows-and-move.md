@@ -32,7 +32,7 @@ Who uses more than one stop today: the built-in clipboard view has a list and a 
 
 The user's case is "Tab takes me from the list to the detail, to a button, to a link". That case is real for third-party views and should stay. What is not needed is that the operating system's focus moves for it. The field already acts as a combobox whose active option the host announces (`TextField::set_active_option`, `OpenedView::active_option`), which is the pattern for exactly this: focus stays, the active item moves.
 
-The cost of the second model is the one-frame lag (a redraw per focus change, a stale key context in between), the `Option<&Window>` in every selection read, focus handles that must be withheld behind an overlay, two walks that must agree, focus that must be returned from three places, and a class of bugs like `01M8HBA9Q9FFPHB80778Z6V6B9` (Tab leaves a view's overlay), which exists because GPUI's Tab and the host's stop list are two authorities.
+The cost of the second model is the one-frame lag (a redraw per focus change, a stale key context in between), the `Option<&Window>` in every selection read, focus handles that must be withheld behind an overlay, two walks that must agree, focus that must be returned from three places, and a class of bugs like "Tab leaves a view's overlay" (fixed in round 93 by making the overlay's dialog a `FocusTrap`), which came from GPUI's Tab and the host's stop list being two authorities.
 
 ## Proposal
 
@@ -84,7 +84,7 @@ decide about dropping real focus.
 - The smaller alternative (the launcher handles `FocusNext`/`FocusPrev`
   over `Keyboard::stops()` and focuses the reported handle) already
   removes the class of bugs that comes from two authorities over Tab,
-  such as `01M8HBA9Q9FFPHB80778Z6V6B9`, and keeps both points above.
+  such as Tab leaving a view's overlay, and keeps both points above.
   The `Option<&Window>` parameter could then go by storing the focused
   stop in `Keyboard` when the launcher moves it (and on a click via
   `pointed`), instead of asking the window: that is most of the lag and
@@ -94,5 +94,5 @@ decide about dropping real focus.
 
 - Verdict: refine. Effort: medium for the smaller step; the full current-stop model is large.
 - Holds (82 lines of the focus names, 18 `Option<&Window>` signatures). The views: Fable drops real focus for a current stop; Opus does the smaller step first. Opus's view is stronger: the planned `input` primitive needs real focus for IME, and VoiceOver announces a focused button or link, which an active descendant may not.
-- Do the smaller step: the launcher handles Tab over `Keyboard::stops()` and focuses the reported handle, and stores the focused stop in `Keyboard` so the `Option<&Window>` reads go. This also fixes the queued Tab-in-overlay bug `01M8HBA9Q9`; take that todo into this step instead of fixing it apart.
+- Do the smaller step: the launcher handles Tab over `Keyboard::stops()` and focuses the reported handle, and stores the focused stop in `Keyboard` so the `Option<&Window>` reads go. The Tab-in-overlay bug is already fixed apart from this step: a view's overlay dialog is a `FocusTrap` (`primitive/overlay.rs`), except where the `TreeOwner` moves Tab itself (`moves_tab_itself`, the host's confirmation). This step can drop that trap with the rest of the real-focus walk.
 - With 01M8MJVMAQ (same `Keyboard`).

@@ -1295,6 +1295,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Tab and Shift+Tab stay inside the dialog of a gadget's view while it
+  shows. They used to walk on to the search field, the footer and the
+  controls behind the dialog, and Return then acted on whatever had
+  taken the focus.
+
 - A command that exits with its output still unread no longer reports
   `output-incomplete` with a short or empty output when the machine
   stalls for about the half second the app waits for the pipes to close.

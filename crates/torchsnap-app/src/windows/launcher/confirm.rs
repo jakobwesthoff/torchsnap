@@ -317,6 +317,11 @@ impl TreeOwner<Answer> for ConfirmOwner {
     fn modal_area(&self) -> Option<ModalArea> {
         self.card
     }
+
+    // The wrapper around the dialog handles Tab (see `confirmation_dialog`).
+    fn moves_tab_itself(&self) -> bool {
+        true
+    }
 }
 
 impl Launcher {

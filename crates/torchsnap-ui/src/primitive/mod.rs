@@ -137,6 +137,14 @@ pub trait TreeOwner<A> {
     fn modal_area(&self) -> Option<ModalArea> {
         None
     }
+
+    /// Whether the owner moves Tab and Shift+Tab itself while an overlay
+    /// of this tree shows, such as the host's confirmation, which selects
+    /// one of two buttons as data. When it does not, the overlay's dialog
+    /// keeps both keys inside its own stops.
+    fn moves_tab_itself(&self) -> bool {
+        false
+    }
 }
 
 /// Where the pixels of an `image` or of a picture icon are, as the owner
