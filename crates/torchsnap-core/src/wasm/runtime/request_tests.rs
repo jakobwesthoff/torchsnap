@@ -16,7 +16,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
-use crate::network::Http;
 use crate::wasm::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::wasm::bindings::torchsnap::gadget::ui_types::Effect;
@@ -296,10 +295,7 @@ fn an_http_start_for_an_origin_off_the_grant_is_rejected_and_makes_no_request() 
         then.status(200);
     });
     let rig = rig_with(|caps| {
-        caps.http = Some(Arc::new(HttpCap::with_client(
-            vec!["https://granted.test".into()],
-            Arc::new(Http::new()),
-        )));
+        caps.http = Some(Arc::new(HttpCap::new(vec!["https://granted.test".into()])));
     });
 
     rig.act(&format!("http:{}", server.url("/page")));
@@ -309,6 +305,33 @@ fn an_http_start_for_an_origin_off_the_grant_is_rejected_and_makes_no_request() 
     assert!(log[0].starts_with("http error"), "{log:?}");
     assert!(log[0].contains("127.0.0.1"), "{log:?}");
     assert_eq!(page.calls(), 0, "the refused request reached the server");
+}
+
+#[test]
+fn a_request_redirected_off_the_grant_fails_with_permission_denied() {
+    let granted = httpmock::MockServer::start();
+    let other = httpmock::MockServer::start();
+    let _hop = granted.mock(|when, then| {
+        when.method(httpmock::Method::GET).path("/start");
+        then.status(302).header("location", other.url("/x"));
+    });
+    let target = other.mock(|when, then| {
+        when.method(httpmock::Method::GET).path("/x");
+        then.status(200);
+    });
+    let rig = rig_with(|caps| {
+        caps.http = Some(Arc::new(HttpCap::new(vec![granted.base_url()])));
+    });
+
+    rig.act(&format!("http:{}", granted.url("/start")));
+    rig.deliver(rig.next_completion());
+
+    let log = rig.log();
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].starts_with("http error"), "{log:?}");
+    assert!(log[0].contains("PermissionDenied"), "{log:?}");
+    assert!(log[0].contains(&other.base_url()), "{log:?}");
+    assert_eq!(target.calls(), 0, "the refused hop reached its server");
 }
 
 #[test]
@@ -347,10 +370,7 @@ fn a_granted_http_request_completes_and_its_status_reaches_the_gadget() {
         then.status(204);
     });
     let rig = rig_with(|caps| {
-        caps.http = Some(Arc::new(HttpCap::with_client(
-            vec!["*".into()],
-            Arc::new(Http::new()),
-        )));
+        caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
     });
 
     rig.act(&format!("http:{}", server.url("/page")));
@@ -414,10 +434,7 @@ fn a_granted_metadata_lookup_completes() {
 
 fn rig_with_open_http() -> Rig {
     rig_with(|caps| {
-        caps.http = Some(Arc::new(HttpCap::with_client(
-            vec!["*".into()],
-            Arc::new(Http::new()),
-        )));
+        caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
     })
 }
 

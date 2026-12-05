@@ -5,17 +5,21 @@
 // =========================================================
 // HttpCap
 //
-// Permissioned HTTP client capability. Origin checking is
-// internal — a wildcard `"*"` entry permits any origin, and
-// the check short-circuits before URL parsing.
+// Permissioned HTTP client capability. The gadget's grant is
+// checked for the request URL and again for every redirect
+// hop, by the same `Grant::check_hop`, so a server on a
+// granted origin cannot send the request somewhere else. A
+// wildcard `"*"` entry permits any http or https origin.
 //
 // Two clients are maintained: a default one and a lazily
 // initialized insecure-TLS variant for `insecure_tls`
-// requests.
+// requests. Both carry the hop check.
 // =========================================================
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+
+use url::Url;
 
 use crate::error::Cause;
 use crate::network::Http;
@@ -98,6 +102,13 @@ impl HttpCapError {
     }
 
     fn from_request_error(e: anyhow::Error) -> Self {
+        // A redirect the grant refused ends the request with the refusal
+        // as a source; it decides the kind before any text does.
+        let root: &(dyn std::error::Error + 'static) = e.as_ref();
+        if let Some(refusal) = crate::error::find_source::<Refusal>(root) {
+            return refusal.clone().into();
+        }
+
         if let Some(re) = e.downcast_ref::<reqwest::Error>()
             && re.is_timeout()
         {
@@ -148,6 +159,62 @@ pub struct HttpPermissions {
 }
 
 // =========================================================
+// Grant
+// =========================================================
+
+/// What a gadget's `[permissions.http]` lets a request reach, checked
+/// for the request URL and for every redirect hop.
+struct Grant {
+    /// The entries as the manifest parser normalised them:
+    /// `scheme://host[:port]` origins, or `"*"`.
+    origins: Vec<String>,
+    /// `"*"` is among the entries.
+    any_origin: bool,
+}
+
+/// Why the grant refuses a URL. A refused redirect ends the request with
+/// the refusal among the sources of its error, where `from_request_error`
+/// finds it again.
+#[derive(Debug, Clone, thiserror::Error)]
+enum Refusal {
+    #[error("origin not permitted: {0}")]
+    Origin(String),
+}
+
+impl From<Refusal> for HttpCapError {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::Origin(origin) => Self::PermissionDenied(origin),
+        }
+    }
+}
+
+impl Grant {
+    fn new(origins: Vec<String>) -> Self {
+        let any_origin = origins.iter().any(|origin| origin == "*");
+        Self {
+            origins,
+            any_origin,
+        }
+    }
+
+    /// Checks one URL a request is about to go to.
+    fn check_hop(&self, url: &Url) -> Result<(), Refusal> {
+        let origin = url.origin().ascii_serialization();
+        // Only an http or https URL with a host reaches a server through
+        // this client; `"*"` stands for any such origin and nothing else,
+        // so `data:`, `file:` or `ftp:` are refused under it too.
+        let reaches_a_server = matches!(url.scheme(), "http" | "https") && url.host().is_some();
+        let listed = self.any_origin || self.origins.contains(&origin);
+        if reaches_a_server && listed {
+            Ok(())
+        } else {
+            Err(Refusal::Origin(origin))
+        }
+    }
+}
+
+// =========================================================
 // HttpCap
 // =========================================================
 
@@ -175,26 +242,40 @@ fn awaited_timeout(guest_ms: Option<u32>, default: Duration) -> Duration {
 }
 
 pub struct HttpCap {
-    origins: Vec<String>,
+    grant: Arc<Grant>,
     client: Arc<Http>,
     /// The timeout of an awaited request without a guest value.
     awaited_default_timeout: Duration,
     insecure_client: Arc<OnceLock<Arc<Http>>>,
     /// Builds the client for `insecure_tls` requests on first use. A
     /// field so that a test can make the build fail.
-    insecure_builder: fn() -> anyhow::Result<Http>,
+    insecure_builder: fn(&Arc<Grant>) -> anyhow::Result<Http>,
+}
+
+/// A client that follows a redirect only to a URL `grant` permits.
+fn build_client(grant: &Arc<Grant>, accept_invalid_certs: bool) -> anyhow::Result<Http> {
+    let grant = Arc::clone(grant);
+    Http::builder()
+        .accept_invalid_certs(accept_invalid_certs)
+        .redirect_check(Arc::new(move |next, _answered_by| {
+            grant.check_hop(next).map_err(Cause::from)
+        }))
+        .build()
 }
 
 /// The client for requests that accept invalid certificates.
-fn build_insecure_client() -> anyhow::Result<Http> {
-    Http::builder().accept_invalid_certs(true).build()
+fn build_insecure_client(grant: &Arc<Grant>) -> anyhow::Result<Http> {
+    build_client(grant, true)
 }
 
 impl HttpCap {
     pub fn new(origins: Vec<String>) -> Self {
+        let grant = Arc::new(Grant::new(origins));
+        let client =
+            build_client(&grant, false).expect("the gadget HTTP client configuration is valid");
         Self {
-            origins,
-            client: Arc::new(Http::new()),
+            grant,
+            client: Arc::new(client),
             awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
@@ -207,27 +288,11 @@ impl HttpCap {
         if let Some(client) = self.insecure_client.get() {
             return Ok(Arc::clone(client));
         }
-        let built = (self.insecure_builder)().map_err(|error| HttpCapError::Other(error.into()))?;
+        let built = (self.insecure_builder)(&self.grant)
+            .map_err(|error| HttpCapError::Other(error.into()))?;
         Ok(Arc::clone(
             self.insecure_client.get_or_init(|| Arc::new(built)),
         ))
-    }
-
-    /// Construct with a pre-built client. Used when the default
-    /// client configuration is not appropriate (e.g., tests that
-    /// need a client pointing at a mock server).
-    // Alternate constructor exercised by this crate's tests (here and in
-    // `wasm::runtime::mod` tests) to point the client at a mock server;
-    // no non-test caller needs a pre-built client.
-    #[allow(dead_code)]
-    pub fn with_client(origins: Vec<String>, client: Arc<Http>) -> Self {
-        Self {
-            origins,
-            client,
-            awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
-            insecure_client: Arc::new(OnceLock::new()),
-            insecure_builder: build_insecure_client,
-        }
     }
 
     /// Replaces the timeout of an awaited request without a guest value,
@@ -278,7 +343,8 @@ impl HttpCap {
         request: HttpRequest,
         timeout_of: impl FnOnce(Option<u32>) -> Option<Duration>,
     ) -> Result<crate::network::RequestBuilder, HttpCapError> {
-        check_origin(&self.origins, &request.url)?;
+        let url = Url::parse(&request.url).map_err(HttpCapError::InvalidUrl)?;
+        self.grant.check_hop(&url)?;
 
         let method = to_reqwest_method(request.method)?;
 
@@ -288,7 +354,8 @@ impl HttpCap {
             Arc::clone(&self.client)
         };
 
-        let mut builder = client.request(method, &request.url);
+        // The URL as checked is the URL sent.
+        let mut builder = client.request(method, url.as_str());
         for (k, v) in &request.headers {
             builder = builder.header(k, v);
         }
@@ -300,19 +367,6 @@ impl HttpCap {
         }
         builder = builder.max_size(effective_max_body(request.max_body_size));
         Ok(builder)
-    }
-}
-
-fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
-    if allowed.iter().any(|o| o == "*") {
-        return Ok(());
-    }
-    let parsed = url::Url::parse(url).map_err(HttpCapError::InvalidUrl)?;
-    let origin = parsed.origin().ascii_serialization();
-    if allowed.iter().any(|o| o == &origin) {
-        Ok(())
-    } else {
-        Err(HttpCapError::PermissionDenied(origin))
     }
 }
 
@@ -351,6 +405,13 @@ mod tests {
 
     fn cap_with_origins(origins: &[&str]) -> HttpCap {
         HttpCap::new(origins.iter().map(|s| s.to_string()).collect())
+    }
+
+    /// What `prepare` does with a request URL before anything else: parse
+    /// it, then check it against the grant.
+    fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
+        let url = Url::parse(url).map_err(HttpCapError::InvalidUrl)?;
+        Ok(Grant::new(allowed.to_vec()).check_hop(&url)?)
     }
 
     // ─── Origin checking ─────────────────────────────────────
@@ -412,11 +473,6 @@ mod tests {
     fn unparseable_url_returns_invalid_url() {
         let err = check_origin(&["https://example.com".into()], "not-a-url").unwrap_err();
         assert!(matches!(err, HttpCapError::InvalidUrl(_)));
-    }
-
-    #[test]
-    fn wildcard_short_circuits_before_url_parse() {
-        assert!(check_origin(&["*".into()], "not-a-url").is_ok());
     }
 
     // ─── Method conversion ───────────────────────────────────
@@ -501,7 +557,7 @@ mod tests {
     #[test]
     fn new_creates_with_origins() {
         let cap = cap_with_origins(&["https://example.com"]);
-        assert_eq!(cap.origins, vec!["https://example.com".to_string()]);
+        assert_eq!(cap.grant.origins, vec!["https://example.com".to_string()]);
     }
 
     // ─── Insecure client lazy init ───────────────────────────
@@ -509,7 +565,7 @@ mod tests {
     #[test]
     fn an_insecure_client_that_cannot_be_built_is_a_transport_error_not_a_panic() {
         let mut cap = cap_with_origins(&["*"]);
-        cap.insecure_builder = || Err(anyhow::anyhow!("no TLS backend available"));
+        cap.insecure_builder = |_| Err(anyhow::anyhow!("no TLS backend available"));
 
         let error = cap
             .fetch(HttpRequest {
@@ -549,8 +605,7 @@ mod tests {
             then.status(200).body("ok");
         });
 
-        let client = Arc::new(Http::new());
-        let cap = HttpCap::with_client(vec!["*".into()], client);
+        let cap = HttpCap::new(vec!["*".into()]);
 
         assert!(cap.insecure_client.get().is_none());
 
@@ -582,8 +637,7 @@ mod tests {
             then.status(200).body("ok");
         });
 
-        let client = Arc::new(Http::new());
-        let cap = HttpCap::with_client(vec!["*".into()], client);
+        let cap = HttpCap::new(vec!["*".into()]);
 
         crate::best_effort::discard(
             cap.fetch(HttpRequest {
@@ -617,8 +671,7 @@ mod tests {
                 .delay(std::time::Duration::from_secs(5));
         });
 
-        let client = Arc::new(Http::new());
-        let cap = HttpCap::with_client(vec!["*".into()], client);
+        let cap = HttpCap::new(vec!["*".into()]);
 
         let result = cap.fetch(HttpRequest {
             url: server.url("/slow"),
@@ -648,8 +701,7 @@ mod tests {
             then.status(200).body(&large_body);
         });
 
-        let client = Arc::new(Http::new());
-        let cap = HttpCap::with_client(vec!["*".into()], client);
+        let cap = HttpCap::new(vec!["*".into()]);
 
         let result = cap.fetch(HttpRequest {
             url: server.url("/large"),
@@ -697,7 +749,7 @@ mod tests {
             when.method(GET).path("/body");
             then.status(200).body(vec![b'x'; len]);
         });
-        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        let cap = HttpCap::new(vec!["*".into()]);
         cap.fetch(HttpRequest {
             url: server.url("/body"),
             method: HttpMethod::Get,
@@ -736,7 +788,7 @@ mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
             listener.local_addr().expect("local address").port()
         };
-        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        let cap = HttpCap::new(vec!["*".into()]);
         let request = HttpRequest {
             url: format!("http://127.0.0.1:{port}/"),
             method: HttpMethod::Get,
@@ -813,7 +865,7 @@ mod tests {
         raw.extend_from_slice(&[b'x'; 300]);
         raw.extend_from_slice(b"\r\n0\r\n\r\n");
         let url = serve_raw_once(raw);
-        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        let cap = HttpCap::new(vec!["*".into()]);
 
         let error = cap
             .fetch(get(url, Some(100)))
@@ -836,7 +888,7 @@ mod tests {
         let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
         raw.extend_from_slice(b"hello");
         let url = serve_raw_once(raw);
-        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        let cap = HttpCap::new(vec!["*".into()]);
 
         let error = cap.fetch(get(url, None)).expect_err("the body is cut off");
 
@@ -891,10 +943,7 @@ mod tests {
     // ─── The awaited twin ────────────────────────────────────
 
     fn awaiting_cap(origins: &[&str]) -> HttpCap {
-        HttpCap::with_client(
-            origins.iter().map(|s| s.to_string()).collect(),
-            Arc::new(Http::new()),
-        )
+        cap_with_origins(origins)
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1098,6 +1147,168 @@ mod tests {
             .await;
 
         assert!(matches!(result, Err(HttpCapError::Timeout)), "{result:?}");
+    }
+
+    // ─── Redirect hops ───────────────────────────────────────
+
+    /// Answers `path` on `server` with a `302` to `location`.
+    fn redirect<'a>(
+        server: &'a httpmock::MockServer,
+        path: &str,
+        location: &str,
+    ) -> httpmock::Mock<'a> {
+        server.mock(|when, then| {
+            when.method(httpmock::Method::GET).path(path);
+            then.status(302).header("location", location);
+        })
+    }
+
+    /// Answers `path` on `server` with a `200`.
+    fn page<'a>(server: &'a httpmock::MockServer, path: &str) -> httpmock::Mock<'a> {
+        server.mock(|when, then| {
+            when.method(httpmock::Method::GET).path(path);
+            then.status(200);
+        })
+    }
+
+    /// A gadget granted only server A asks A, which redirects to server
+    /// B. Returns the outcome, B's origin and how often B was asked.
+    fn redirect_off_the_list(
+        insecure_tls: bool,
+    ) -> (Result<HttpResponse, HttpCapError>, String, usize) {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let _hop = redirect(&a, "/start", &b.url("/x"));
+        let target = page(&b, "/x");
+        let mut request = get(a.url("/start"), None);
+        request.insecure_tls = insecure_tls;
+
+        let result = HttpCap::new(vec![a.base_url()]).fetch(request);
+
+        (result, b.base_url(), target.calls())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_to_an_origin_off_the_list_is_refused_and_never_requested() {
+        let (result, b_origin, b_calls) = redirect_off_the_list(false);
+
+        match result {
+            Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, b_origin),
+            other => panic!("expected PermissionDenied for B, got {other:?}"),
+        }
+        assert_eq!(b_calls, 0, "the refused hop reached its server");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_refusal_holds_on_the_insecure_tls_client() {
+        let (result, b_origin, b_calls) = redirect_off_the_list(true);
+
+        match result {
+            Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, b_origin),
+            other => panic!("expected PermissionDenied for B, got {other:?}"),
+        }
+        assert_eq!(b_calls, 0, "the refused hop reached its server");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_refusal_reaches_the_guest_as_permission_denied_with_the_hop_origin() {
+        use crate::wasm::bindings::torchsnap::host::http_types::HttpError as Wit;
+
+        let (result, b_origin, _) = redirect_off_the_list(false);
+
+        match result.map_err(Wit::from) {
+            Err(Wit::PermissionDenied(message)) => assert_eq!(message, b_origin),
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_within_the_list_is_followed() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let _hop = redirect(&a, "/start", &b.url("/x"));
+        let target = page(&b, "/x");
+
+        let response = HttpCap::new(vec![a.base_url(), b.base_url()])
+            .fetch(get(a.url("/start"), None))
+            .expect("both hops are granted");
+
+        assert_eq!(response.status, 200);
+        assert_eq!(target.calls(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_to_another_scheme_is_refused_by_origin() {
+        let a = httpmock::MockServer::start();
+        let b = httpmock::MockServer::start();
+        let https_b = format!("https://127.0.0.1:{}", b.port());
+        let _hop = redirect(&a, "/start", &format!("{https_b}/x"));
+
+        let result = HttpCap::new(vec![a.base_url()]).fetch(get(a.url("/start"), None));
+
+        match result {
+            Err(HttpCapError::PermissionDenied(origin)) => assert_eq!(origin, https_b),
+            other => panic!("expected PermissionDenied for {https_b}, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_redirect_limit_stays_ten_hops() {
+        let server = httpmock::MockServer::start();
+        let _hops: Vec<_> = (0..11)
+            .map(|hop| {
+                redirect(
+                    &server,
+                    &format!("/r{hop}"),
+                    &server.url(format!("/r{}", hop + 1)),
+                )
+            })
+            .collect();
+        let last = page(&server, "/r11");
+        let cap = HttpCap::new(vec![server.base_url()]);
+
+        let error = cap
+            .fetch(get(server.url("/r0"), None))
+            .expect_err("eleven redirects are one too many");
+        let chain = crate::error::Chain(&error).to_string();
+        assert!(chain.contains("too many redirects"), "{chain}");
+        assert_eq!(last.calls(), 0, "the eleventh hop was followed");
+
+        let response = cap
+            .fetch(get(server.url("/r1"), None))
+            .expect("ten redirects are followed");
+        assert_eq!(response.status, 200);
+        assert_eq!(last.calls(), 1);
+    }
+
+    #[test]
+    fn an_unparseable_url_is_refused_at_start_also_under_the_wildcard() {
+        let started = HttpCap::new(vec!["*".into()]).start(get("not-a-url".into(), None));
+
+        assert!(
+            matches!(started, Err(HttpCapError::InvalidUrl(_))),
+            "an unparseable URL must fail the start"
+        );
+    }
+
+    #[test]
+    fn a_url_without_http_or_a_host_is_refused_at_start_also_under_the_wildcard() {
+        let cap = HttpCap::new(vec!["*".into()]);
+        let cases = [
+            ("ftp://example.com/", "ftp://example.com"),
+            ("data:text/plain,x", "null"),
+            ("mailto:someone@example.com", "null"),
+            ("file:///etc/passwd", "null"),
+        ];
+        for (url, refused) in cases {
+            match cap.start(get(url.into(), None)) {
+                Err(HttpCapError::PermissionDenied(origin)) => {
+                    assert_eq!(origin, refused, "{url}");
+                }
+                Err(other) => panic!("{url}: expected PermissionDenied, got {other:?}"),
+                Ok(_) => panic!("{url}: the start must fail"),
+            }
+        }
     }
 
     #[test]

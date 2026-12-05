@@ -2190,10 +2190,7 @@ mod tests {
             website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(Arc::new(
                 service,
             )))),
-            http: Some(Arc::new(crate::caps::HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(crate::network::Http::new()),
-            ))),
+            http: Some(Arc::new(crate::caps::HttpCap::new(vec!["*".into()]))),
             ..test_caps_inner()
         });
         let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
@@ -2219,10 +2216,7 @@ mod tests {
         context: LogContext,
     ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
         let caps = Arc::new(crate::caps::ProvisionedCaps {
-            http: Some(Arc::new(crate::caps::HttpCap::with_client(
-                vec!["*".into()],
-                Arc::new(crate::network::Http::new()),
-            ))),
+            http: Some(Arc::new(crate::caps::HttpCap::new(vec!["*".into()]))),
             ..test_caps_inner()
         });
         let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(

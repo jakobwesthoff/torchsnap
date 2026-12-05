@@ -655,6 +655,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`). A gadget build from before a WIT
   change no longer fails the gate after a rebase. `just coverage` does the
   same.
+- A gadget request with `origins = ["*"]` and a URL Torchsnap cannot
+  parse fails at start with `invalid-url`, and one with a scheme other
+  than `http` or `https` fails at start with `permission-denied`.
 
 ### Removed
 
@@ -1122,6 +1125,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   GHSA-5m8g-xhq4-4h93, GHSA-f8mm-ggr3-89wh, GHSA-hj27-mpw9-ff4c,
   GHSA-rc4p-x33f-vpr2, GHSA-wvgq-g5hf-6gm6, GHSA-xrvr-8678-5wp8 (fixed in
   49.0.6) and GHSA-f2pq-268w-886c (fixed in 49.0.7).
+- A gadget's HTTP request that is redirected to an origin its manifest
+  does not list fails with `permission-denied` naming that origin. Before,
+  Torchsnap followed the redirect.
 
 ## [0.16.0] - 2026-11-06
 

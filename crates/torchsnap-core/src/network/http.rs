@@ -26,9 +26,12 @@
 // resources when WASM gadget support is added.
 // =========================================================
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+
+use crate::error::Cause;
 
 // =========================================================
 // Default Configuration
@@ -86,6 +89,7 @@ impl Http {
             max_size: DEFAULT_MAX_SIZE,
             user_agent: DEFAULT_USER_AGENT.to_string(),
             accept_invalid_certs: false,
+            redirect_check: None,
         }
     }
 
@@ -135,12 +139,19 @@ impl Http {
 // HttpBuilder — construct Http with custom defaults
 // =========================================================
 
+/// Decides whether a redirect is followed: called with the URL it leads
+/// to and the URL that answered with it. An error ends the request and
+/// stays among the sources of its error.
+pub(crate) type HopCheck =
+    Arc<dyn Fn(&url::Url, Option<&url::Url>) -> Result<(), Cause> + Send + Sync>;
+
 /// Builder for configuring an `Http` client before use.
 pub struct HttpBuilder {
     timeout: Duration,
     max_size: u64,
     user_agent: String,
     accept_invalid_certs: bool,
+    redirect_check: Option<HopCheck>,
 }
 
 impl HttpBuilder {
@@ -179,14 +190,31 @@ impl HttpBuilder {
         self
     }
 
+    /// Check every redirect with `check` before it is followed. reqwest's
+    /// own limit of 10 redirects still applies to the ones it lets pass.
+    pub(crate) fn redirect_check(mut self, check: HopCheck) -> Self {
+        self.redirect_check = Some(check);
+        self
+    }
+
     /// Build the `Http` client. Fails if the underlying reqwest
     /// client cannot be constructed (e.g. invalid TLS config).
     pub fn build(self) -> Result<Http> {
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .user_agent(&self.user_agent)
-            .danger_accept_invalid_certs(self.accept_invalid_certs)
-            .build()
-            .context("build HTTP client")?;
+            .danger_accept_invalid_certs(self.accept_invalid_certs);
+
+        if let Some(check) = self.redirect_check {
+            let limit = reqwest::redirect::Policy::default();
+            builder = builder.redirect(reqwest::redirect::Policy::custom(
+                move |attempt| match check(attempt.url(), attempt.previous().last()) {
+                    Ok(()) => limit.redirect(attempt),
+                    Err(refusal) => attempt.error(refusal),
+                },
+            ));
+        }
+
+        let client = builder.build().context("build HTTP client")?;
 
         Ok(Http {
             client,
