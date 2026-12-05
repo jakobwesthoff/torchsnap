@@ -224,6 +224,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Installing a gadget refuses an archive that holds a file declaring more
+  than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
+  file. Before, the file was refused only when the gadget read it.
 - The selected entry of a sidebar (the settings window's page list) has an
   orange tinted rounded background in the light theme and a brown one in the
   dark theme, and its label is medium weight. The entry under the pointer

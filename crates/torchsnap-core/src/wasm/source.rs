@@ -75,8 +75,10 @@ pub enum GadgetSourceKind {
 // A zip entry declares its own uncompressed size. The `zip` crate
 // enforces that size but does not bound it: a header may claim
 // gigabytes, and a deflate stream of a few kilobytes can expand to
-// them. Install caps only the compressed archive, so every read of a
-// decompressed file carries its own cap.
+// them. Install refuses an archive with an entry that declares more
+// than its cap (`ArchiveSource::check_entries_within_caps`), and every
+// read of a decompressed file still carries its own cap, for archives
+// installed earlier and for directory sources.
 // =========================================================
 
 /// Largest WASM component read from an archive.
@@ -84,7 +86,7 @@ pub(crate) const MAX_WASM_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Largest file read from an archive through [`GadgetSource::read_file`]:
 /// assets, migrations and data files.
-const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_ASSET_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Largest `manifest.toml` of an archive.
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
@@ -598,6 +600,39 @@ impl ArchiveSource {
     /// never gets installed.
     pub fn check_wasm_within_cap(&self) -> anyhow::Result<()> {
         self.check_within(&self.manifest.gadget.wasm, MAX_WASM_BYTES)
+    }
+
+    /// Refuse an archive that holds an entry declaring more than its cap:
+    /// [`MAX_WASM_BYTES`] for the component, [`MAX_ASSET_BYTES`] for every
+    /// other file. Install runs this on the staged copy, so no gadget gets
+    /// installed that can only fail when it reads that entry.
+    ///
+    /// The `zip` crate stops reading an entry at the size it declares, so
+    /// an entry cannot inflate past the declared size and the declared sizes
+    /// are enough to judge it. Only the central directory is read, nothing
+    /// is inflated. A header that declares more than the file holds is
+    /// refused too: it is a malformed archive.
+    pub fn check_entries_within_caps(&self) -> anyhow::Result<()> {
+        let component = validate_gadget_path(&self.manifest.gadget.wasm)?;
+        let component = component.to_string_lossy();
+        let archive = self.archive.lock().expect("archive mutex not poisoned");
+
+        for index in 0..archive.len() {
+            let entry = archive
+                .by_index_data(index)
+                .context("read the archive's file list")?;
+            if entry.is_dir() {
+                continue;
+            }
+            let name = entry.name().context("read the archive's file list")?;
+            let cap = if name == component.as_ref() {
+                MAX_WASM_BYTES
+            } else {
+                MAX_ASSET_BYTES
+            };
+            ensure_within_cap(&name, entry.size(), cap)?;
+        }
+        Ok(())
     }
 
     fn check_within(&self, path: &str, cap: u64) -> anyhow::Result<()> {
@@ -1895,6 +1930,126 @@ mod tests {
                 "gadget file `over.bin` exceeds the {MAX_ASSET_BYTES}-byte decompressed size limit"
             )
         );
+    }
+
+    fn declared_entries_error(path: &std::path::Path) -> String {
+        let source = ArchiveSource::open(path).expect("open");
+        format!(
+            "{:#}",
+            source
+                .check_entries_within_caps()
+                .expect_err("an entry over its cap")
+        )
+    }
+
+    #[test]
+    fn an_asset_that_expands_past_the_asset_cap_is_refused_by_name_at_install() {
+        let over_cap = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_dir, path) = write_archive(
+            MINIMAL_MANIFEST,
+            &[("gadget.wasm", b"wasm"), ("over.bin", &over_cap)],
+        );
+
+        assert_eq!(
+            declared_entries_error(&path),
+            format!(
+                "gadget file `over.bin` exceeds the {MAX_ASSET_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    #[test]
+    fn an_asset_at_the_asset_cap_passes_the_install_check() {
+        let at_cap = vec![0u8; MAX_ASSET_BYTES as usize];
+        let (_dir, path) = write_archive(
+            MINIMAL_MANIFEST,
+            &[("gadget.wasm", b"wasm"), ("at.bin", &at_cap)],
+        );
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source
+            .check_entries_within_caps()
+            .expect("an asset at the cap is fine");
+    }
+
+    #[test]
+    fn a_header_that_declares_more_than_the_cap_is_refused_at_install() {
+        let (_dir, path) =
+            write_archive_declaring(MINIMAL_MANIFEST, "big.bin", b"0123456789", u64::MAX);
+
+        assert_eq!(
+            declared_entries_error(&path),
+            format!(
+                "gadget file `big.bin` exceeds the {MAX_ASSET_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    #[test]
+    fn a_component_between_the_asset_cap_and_the_wasm_cap_passes_the_install_check() {
+        let wasm = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[("gadget.wasm", &wasm)]);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source
+            .check_entries_within_caps()
+            .expect("the component has the larger cap");
+    }
+
+    #[test]
+    fn a_component_named_through_a_dot_segment_keeps_the_wasm_cap() {
+        let manifest = MINIMAL_MANIFEST.replace("\"gadget.wasm\"", "\"./gadget.wasm\"");
+        let wasm = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_dir, path) = write_archive(&manifest, &[("gadget.wasm", &wasm)]);
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source
+            .check_entries_within_caps()
+            .expect("the manifest's spelling does not change the cap");
+    }
+
+    #[test]
+    fn a_component_declaring_more_than_the_wasm_cap_is_refused_at_install() {
+        let manifest_wasm = "gadget.wasm";
+        let (_dir, path) = write_archive_declaring(
+            MINIMAL_MANIFEST,
+            manifest_wasm,
+            b"0123456789",
+            MAX_WASM_BYTES + 1,
+        );
+
+        assert_eq!(
+            declared_entries_error(&path),
+            format!(
+                "gadget file `gadget.wasm` exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    #[test]
+    fn a_directory_entry_is_ignored_by_the_install_check() {
+        use std::io::Write as _;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buf);
+            let options = zip::write::SimpleFileOptions::default();
+            writer.start_file("manifest.toml", options).expect("start");
+            writer
+                .write_all(MINIMAL_MANIFEST.as_bytes())
+                .expect("write");
+            writer.add_directory("assets/", options).expect("directory");
+            writer.start_file("gadget.wasm", options).expect("start");
+            writer.write_all(b"wasm").expect("write");
+            writer.finish().expect("finish");
+        }
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("gadget.torchsnap");
+        std::fs::write(&path, buf.into_inner()).expect("write archive");
+        let source = ArchiveSource::open(&path).expect("open");
+
+        source
+            .check_entries_within_caps()
+            .expect("a directory has no size");
     }
 
     #[test]

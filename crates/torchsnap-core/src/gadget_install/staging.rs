@@ -61,8 +61,9 @@ impl StagingArea {
     }
 
     /// Copy `source` into the staging directory, parse the copy and check
-    /// that its WASM component is present and within its size limit. On any
-    /// failure the partial copy is removed.
+    /// that no entry declares more than its size limit and that the WASM
+    /// component is present and within its limit. On any failure the
+    /// partial copy is removed.
     pub fn stage(&self, source: &Path) -> anyhow::Result<StagedArchive> {
         std::fs::create_dir_all(&self.dir).context("create the install staging directory")?;
         let staged_path = self.dir.join(format!(
@@ -73,6 +74,11 @@ impl StagingArea {
         let result = self.copy_capped(source, &staged_path).and_then(|()| {
             let archive =
                 ArchiveSource::open(&staged_path).context("open the staged gadget archive")?;
+            // The header walk comes first: it refuses a component that
+            // declares more than its cap before the check below inflates it.
+            archive
+                .check_entries_within_caps()
+                .context("check the staged gadget entries")?;
             archive
                 .check_wasm_within_cap()
                 .context("check the staged gadget component")?;
@@ -143,9 +149,10 @@ impl StagedArchive {
 mod tests {
     use super::*;
     use crate::wasm::manifest::test_helpers::{
-        archive_with_manifest, write_archive, write_archive_without_manifest,
+        archive_with_manifest, write_archive, write_archive_declaring,
+        write_archive_without_manifest,
     };
-    use crate::wasm::source::MAX_WASM_BYTES;
+    use crate::wasm::source::{MAX_ASSET_BYTES, MAX_WASM_BYTES};
 
     fn gadget_manifest(id: &str) -> String {
         format!(
@@ -239,6 +246,52 @@ mod tests {
             format!("{error:#}").contains(&format!(
                 "exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
             )),
+            "{error:#}"
+        );
+        assert!(staged_files(&area).is_empty());
+    }
+
+    #[test]
+    fn an_oversized_asset_is_rejected_at_staging_without_leftovers() {
+        let (_root, area) = staging();
+        let asset = vec![0u8; MAX_ASSET_BYTES as usize + 1];
+        let (_src, archive) = write_archive(
+            &gadget_manifest("weather"),
+            &[("gadget.wasm", b"wasm"), ("data/over.bin", &asset)],
+        );
+
+        let error = area
+            .stage(&archive)
+            .expect_err("an oversized asset must be rejected");
+
+        assert_eq!(
+            format!("{error:#}"),
+            format!(
+                "check the staged gadget entries: gadget file `data/over.bin` exceeds the \
+                 {MAX_ASSET_BYTES}-byte decompressed size limit"
+            )
+        );
+        assert!(staged_files(&area).is_empty());
+    }
+
+    /// The entry walk runs before the component is inflated: the entries
+    /// context, not the component's, names the refusal.
+    #[test]
+    fn a_component_declaring_more_than_the_wasm_cap_is_refused_by_its_header() {
+        let (_root, area) = staging();
+        let (_src, archive) = write_archive_declaring(
+            &gadget_manifest("weather"),
+            "gadget.wasm",
+            b"wasm",
+            MAX_WASM_BYTES + 1,
+        );
+
+        let error = area
+            .stage(&archive)
+            .expect_err("an oversized component header must be rejected");
+
+        assert!(
+            format!("{error:#}").starts_with("check the staged gadget entries: "),
             "{error:#}"
         );
         assert!(staged_files(&area).is_empty());
