@@ -10,6 +10,7 @@
 
 pub mod compile_cache;
 pub mod log_capture;
+#[cfg(unix)]
 mod read_only_dir;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};

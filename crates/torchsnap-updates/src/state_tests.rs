@@ -2099,6 +2099,7 @@ fn an_install_that_stopped_unexpectedly_is_in_the_thread_of_its_update() {
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_skip_that_cannot_be_saved_warns_in_the_thread_of_the_skipped_update() {
     let rig = rig();
@@ -2117,6 +2118,7 @@ fn a_skip_that_cannot_be_saved_warns_in_the_thread_of_the_skipped_update() {
     assert_eq!(records[0].threads, ["update:0.12.0"]);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_last_check_that_cannot_be_saved_warns_in_no_thread() {
     let rig = rig();
