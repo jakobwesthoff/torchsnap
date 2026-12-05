@@ -11,8 +11,9 @@ use torchsnap_ui::actions::focus_bindings;
 use torchsnap_ui::keys::{Combo, Modifiers};
 
 use super::{
-    CONTEXT, Clear, CopyRecord, FilterByOperation, FilterBySource, FocusFilter, LIST_CONTEXT,
-    SelectFirst, SelectLast, SelectNext, SelectPageNext, SelectPagePrevious, SelectPrevious,
+    CONTEXT, Clear, CopyRecord, FilterByOperation, FilterBySource, FitSourceColumn, FocusFilter,
+    LIST_CONTEXT, SelectFirst, SelectLast, SelectNext, SelectPageNext, SelectPagePrevious,
+    SelectPrevious,
 };
 
 /// Keys that share one hint, such as the two arrow keys of "Select".
@@ -45,6 +46,7 @@ enum Command {
     FilterBySource,
     FilterByOperation,
     CopyRecord,
+    FitSourceColumn,
 }
 
 impl Command {
@@ -63,6 +65,7 @@ impl Command {
             Command::FilterBySource => KeyBinding::new(keystroke, FilterBySource, list),
             Command::FilterByOperation => KeyBinding::new(keystroke, FilterByOperation, list),
             Command::CopyRecord => KeyBinding::new(keystroke, CopyRecord, list),
+            Command::FitSourceColumn => KeyBinding::new(keystroke, FitSourceColumn, list),
         }
     }
 }
@@ -122,6 +125,11 @@ pub fn table() -> Vec<KeyGroup> {
             label: "Copy record",
             needs_record: true,
             keys: vec![plain("C", Command::CopyRecord)],
+        },
+        KeyGroup {
+            label: "Fit source column",
+            needs_record: false,
+            keys: vec![plain("W", Command::FitSourceColumn)],
         },
         KeyGroup {
             label: "Clear",

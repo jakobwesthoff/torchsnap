@@ -340,9 +340,10 @@ impl Render for ColumnDrag {
 /// edge of each [`Resize::Drag`] column. Dragging the handle changes the
 /// column's width, a double click fits it to its content.
 ///
-/// The handles take no focus and are hidden from assistive technology:
-/// resizing is a pointer action, and the header is one group named "Column
-/// headers".
+/// The handles take no focus, and pressing one leaves the focus where it
+/// was. They are hidden from assistive technology: the pointer action has a
+/// keyboard counterpart in [`ColumnLayout::fit`], which the owner binds to a
+/// key. The header is one group named "Column headers".
 #[derive(IntoElement)]
 pub struct ColumnHeader {
     layout: Entity<ColumnLayout>,
@@ -446,7 +447,11 @@ impl ColumnHeader {
                     .bg(hairline)
                     .hover(move |style| style.bg(hairline_hover)),
             )
-            .on_mouse_down(MouseButton::Left, move |event, _, cx| {
+            .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+                // A press on a focusable ancestor would move the focus to
+                // it. Resizing a column must leave the focus on the list
+                // the keys act on.
+                window.prevent_default();
                 layout.update(cx, |layout, cx| {
                     match event.click_count {
                         1 => layout.begin_drag(id, event.position.x),
@@ -859,6 +864,53 @@ mod tests {
         );
         assert_eq!(width(&layouts[0], cx, "source"), Some(px(60.)));
         assert!(!cx.update(|_, cx| layouts[0].read(cx).is_dragged("source")));
+    }
+
+    #[gpui::test]
+    fn pressing_a_handle_leaves_the_focus_where_it_was(cx: &mut TestAppContext) {
+        // The window root takes focus on a press anywhere inside it, as the
+        // console's does, while the focus sits on a list below the header.
+        struct Focused {
+            layout: Entity<ColumnLayout>,
+            root: gpui::FocusHandle,
+            list: gpui::FocusHandle,
+        }
+        impl Render for Focused {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .id("root")
+                    .w(px(600.))
+                    .track_focus(&self.root)
+                    .child(ColumnHeader::new(self.layout.clone(), INSETS))
+                    .child(
+                        div()
+                            .id("list")
+                            .h(px(40.))
+                            .track_focus(&self.list)
+                            .child("rows"),
+                    )
+            }
+        }
+        let layout = cx.new(|_| layout());
+        let (owner, cx) = cx.add_window_view(|_, cx| Focused {
+            layout: layout.clone(),
+            root: cx.focus_handle(),
+            list: cx.focus_handle(),
+        });
+        cx.run_until_parked();
+        let list = owner.read_with(cx, |owner, _| owner.list.clone());
+        cx.update(|window, cx| window.focus(&list, cx));
+
+        let at = handle(cx).center();
+        // GPUI hit-tests a press against the hover state of the last move.
+        cx.simulate_mouse_move(at, None, Modifiers::default());
+        for clicks in [1, 2] {
+            mouse_down(cx, at, clicks);
+            assert!(
+                cx.update(|window, _| list.is_focused(window)),
+                "the focus left the list after press {clicks}"
+            );
+        }
     }
 
     #[gpui::test]

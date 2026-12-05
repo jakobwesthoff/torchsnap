@@ -671,7 +671,7 @@ fn the_table_has_the_keys_the_console_documents() {
     let mut keystrokes = table_keystrokes();
     keystrokes.sort();
     let mut expected = [
-        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "c", "cmd-k", "cmd-f",
+        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "c", "w", "cmd-k", "cmd-f",
     ];
     expected.sort();
     assert_eq!(keystrokes, expected);
@@ -702,7 +702,14 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
     let with: Vec<&str> = keys::hints(true).iter().map(|hint| hint.label).collect();
     assert_eq!(
         without,
-        ["Select", "Page", "First or last", "Clear", "Filter"]
+        [
+            "Select",
+            "Page",
+            "First or last",
+            "Fit source column",
+            "Clear",
+            "Filter"
+        ]
     );
     assert_eq!(
         with,
@@ -713,6 +720,7 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
             "Only this source",
             "Only this operation",
             "Copy record",
+            "Fit source column",
             "Clear",
             "Filter"
         ]
@@ -729,6 +737,14 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
     assert_eq!(
         hint_accessible(select),
         Accessible::labelled(Role::Group, "Up Arrow and Down Arrow, Select")
+    );
+    let fit = hints
+        .iter()
+        .find(|hint| hint.label == "Fit source column")
+        .expect("hint");
+    assert_eq!(
+        hint_accessible(fit),
+        Accessible::labelled(Role::Group, "W, Fit source column")
     );
     let clear = hints
         .iter()
@@ -747,7 +763,8 @@ fn the_strip_is_a_status_that_lists_every_hint() {
         Accessible::labelled(
             Role::Status,
             "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
-             Home and End, First or last. Command K, Clear. Command F, Filter"
+             Home and End, First or last. W, Fit source column. \
+             Command K, Clear. Command F, Filter"
         )
     );
 }
@@ -772,6 +789,7 @@ fn the_strip_shows_the_record_hints_only_once_a_record_is_selected(cx: &mut Test
     assert!(hint_shown(visual, "Select"));
     assert!(hint_shown(visual, "Clear"));
     assert!(hint_shown(visual, "Filter"));
+    assert!(hint_shown(visual, "Fit source column"));
     assert!(!hint_shown(visual, "Copy record"));
 
     focus_list(handle, visual);
@@ -1440,6 +1458,118 @@ fn a_double_click_on_the_handle_returns_the_column_to_its_content_width(cx: &mut
     }
     visual.update(|window, _| window.refresh());
     visual.run_until_parked();
+    assert_eq!(source_width(visual), measured);
+}
+
+#[gpui::test]
+fn after_a_drag_of_the_handle_the_list_keys_still_work(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    assert_eq!(selected(handle, visual), Some(1));
+    drag_source_handle_by(visual, 40.0);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the drag took the focus off the list"
+    );
+}
+
+#[gpui::test]
+fn pressing_w_fits_the_dragged_source_column(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let measured = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    assert_eq!(source_width(visual), measured + 40.0);
+    visual.simulate_keystrokes("w");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(source_width(visual), measured);
+    assert_eq!(
+        f32::from(cell(visual, "console-source", 2).size.width),
+        measured,
+        "every row follows"
+    );
+}
+
+#[gpui::test]
+fn w_fits_without_a_selected_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    visual.simulate_resize(gpui::size(gpui::px(900.), gpui::px(500.)));
+    fake.send(vec![rich(1), rich(2)], 0);
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(selected(handle, visual), None);
+
+    let measured = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    assert_eq!(source_width(visual), measured + 40.0);
+    visual.simulate_keystrokes("w");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(source_width(visual), measured);
+}
+
+#[gpui::test]
+fn w_without_a_drag_changes_nothing(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    let revisions = |visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, cx| {
+                (
+                    window.columns.read(cx).is_dragged("source"),
+                    window.applied_revision,
+                    window.columns.read(cx).revision(),
+                )
+            })
+            .expect("alive")
+    };
+    let before = revisions(visual);
+    assert!(!before.0, "nothing was dragged");
+    visual.simulate_keystrokes("w");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    assert_eq!(revisions(visual), before);
+}
+
+#[gpui::test]
+fn w_typed_into_the_filter_does_not_fit_the_column(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    drag_source_handle_by(visual, 40.0);
+    visual.simulate_keystrokes("cmd-f");
+    visual.simulate_input("w");
+    visual.run_until_parked();
+    let (text, dragged) = handle
+        .read_with(visual, |window, cx| {
+            (
+                window.model.read(cx).view().text().to_owned(),
+                window.columns.read(cx).is_dragged("source"),
+            )
+        })
+        .expect("alive");
+    assert_eq!(text, "w", "the letter went into the filter");
+    assert!(dragged, "the column kept its dragged width");
+}
+
+#[gpui::test]
+fn a_dragged_width_does_not_outlive_its_window(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 900.0);
+    let measured = source_width(visual);
+    drag_source_handle_by(visual, 40.0);
+    cx.update(|cx| registry::force_close(WindowId::Console, cx));
+    cx.run_until_parked();
+
+    let (handle, visual) = console_with_rich_rows(cx, 900.0);
+    let dragged = handle
+        .read_with(visual, |window, cx| {
+            window.columns.read(cx).is_dragged("source")
+        })
+        .expect("alive");
+    assert!(!dragged);
     assert_eq!(source_width(visual), measured);
 }
 

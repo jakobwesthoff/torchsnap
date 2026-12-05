@@ -76,6 +76,8 @@ actions!(
         FilterByOperation,
         /// Copies the selected record's line.
         CopyRecord,
+        /// Returns the Source column to the width of its content.
+        FitSourceColumn,
     ]
 );
 
@@ -90,7 +92,7 @@ const TOOLBAR_HEIGHT: f32 = 40.0;
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
 
-/// The lines the hint strip reserves. All eight hints of a selected record
+/// The lines the hint strip reserves. All nine hints of a selected record
 /// fit on two lines at the window's minimum width, and a window wider than
 /// that leaves the second line empty, which keeps the list from moving
 /// when the record hints come and go.
@@ -794,6 +796,9 @@ impl Render for ConsoleWindow {
                             .on_action(cx.listener(|this, _: &CopyRecord, _, cx| {
                                 this.copy_selected(cx);
                             }))
+                            .on_action(cx.listener(|this, _: &FitSourceColumn, _, cx| {
+                                this.fit_source_column(cx);
+                            }))
                             .child(self.list.clone()),
                     )
                     .children(empty)
@@ -807,6 +812,19 @@ impl Render for ConsoleWindow {
 }
 
 impl ConsoleWindow {
+    /// The keyboard counterpart of a double click on the Source column's
+    /// header handle. The layout notifies only when a width changed, which
+    /// is what makes the window lay the rows out again.
+    fn fit_source_column(&mut self, cx: &mut Context<Self>) {
+        self.columns.update(cx, |columns, cx| {
+            let revision = columns.revision();
+            columns.fit("source");
+            if columns.revision() != revision {
+                cx.notify();
+            }
+        });
+    }
+
     /// Sizes the columns from what they hold, in the font the rows use: the
     /// widest clock, level and source name, and each column's title. The
     /// rows are laid out again when a width changed, since the message

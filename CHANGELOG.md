@@ -63,7 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   moves it. PgUp and PgDn move by the rows in view.
 - A strip under the GPUI developer console list shows its keys as key
   caps with a label each: Up and Down, PgUp and PgDn, Home and End,
-  Command K to clear and Command F to filter. While a record is
+  W to fit the Source column, Command K to clear and Command F to
+  filter. While a record is
   selected it adds `s`, `o` and `c`. The strip and the key bindings come
   from one table, and screen readers read each hint as "Command K,
   Clear". A hint that does not fit the window's width wraps whole onto a
@@ -87,8 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A header above the GPUI developer console's list names its columns
   (Time, Level, Source, Message). Dragging the right edge of Source
   changes its width for every record, up to 40 % of the window, and a
-  double click on that edge fits it to the longest source name again. The
-  width lasts while the window is open.
+  double click on that edge, or `w` while the list has focus, fits it to
+  the longest source name again. The width lasts while the window is
+  open. Pressing the edge leaves the keyboard focus where it was, so the
+  list keys keep working after a drag.
 - The closed source filter of the GPUI developer console reads "All
   sources" while every source is shown, the source's name while one is,
   and "N sources" otherwise.
