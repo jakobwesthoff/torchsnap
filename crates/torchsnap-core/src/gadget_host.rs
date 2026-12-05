@@ -2806,6 +2806,10 @@ pub(super) mod tests {
         // Recording gadget with one-shot gates
         // ---------------------------------------------------
 
+        /// How long a test waits at a gate before it fails instead of
+        /// hanging the whole test binary.
+        const GATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
         /// Held by the gadget: the first call through it reports that
         /// it started and waits until the test releases it. Later calls
         /// pass straight through, so a test never waits on a call it
@@ -2823,7 +2827,9 @@ pub(super) mod tests {
 
         impl GateControl {
             fn wait_until_started(&self) {
-                self.started.recv().expect("the gated call starts");
+                self.started
+                    .recv_timeout(GATE_TIMEOUT)
+                    .expect("the gated call did not start within 10 s");
             }
 
             fn release(&self) {
@@ -2850,7 +2856,9 @@ pub(super) mod tests {
             let gate = gate.lock().expect("not poisoned").take();
             if let Some(gate) = gate {
                 gate.started.send(()).expect("the test waits for the start");
-                gate.release.recv().expect("the test releases the gate");
+                gate.release
+                    .recv_timeout(GATE_TIMEOUT)
+                    .expect("the test did not release the gate within 10 s");
             }
         }
 

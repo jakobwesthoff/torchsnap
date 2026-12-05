@@ -243,6 +243,11 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// How long a test waits at a gate before it fails instead of
+    /// hanging the whole test binary.
+    const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
     use super::*;
     use crate::commands::types::PostAction;
@@ -316,8 +321,8 @@ mod tests {
                 release
                     .lock()
                     .expect("not poisoned")
-                    .recv()
-                    .expect("test releases enable");
+                    .recv_timeout(GATE_TIMEOUT)
+                    .expect("the test did not release the gated enable within 10 s");
             }
             match self.enable_error.lock().expect("not poisoned").clone() {
                 Some(reason) if self.own_message => Err(anyhow::Error::new(GadgetMessage(reason))
@@ -403,7 +408,9 @@ mod tests {
             );
             std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
         };
-        started.recv().expect("enable starts");
+        started
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("the gated enable did not start within 10 s");
         let while_running = failure_of(&failures);
         release.send(()).expect("enable waits");
         worker.join().expect("enable finishes");
@@ -430,7 +437,9 @@ mod tests {
             );
             std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
         };
-        started.recv().expect("enable starts");
+        started
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("the gated enable did not start within 10 s");
         apply_enabled_setting(
             &*gadget,
             &active,
@@ -794,7 +803,9 @@ mod tests {
                 start_gadget(&*gadget, &active, &running, &EnableFailures::default())
             })
         };
-        started.recv().expect("enable starts");
+        started
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("the gated enable did not start within 10 s");
         active.store(false, Ordering::SeqCst);
         release.send(()).expect("enable waits");
         worker.join().expect("enable finishes");
