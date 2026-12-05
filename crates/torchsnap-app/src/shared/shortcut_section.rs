@@ -82,8 +82,9 @@ impl ShortcutSection {
             settings_key,
         } = spec;
         let stored = stored_combo(settings.read(cx), &settings_key);
-        let recorder =
-            cx.new(|cx| ShortcutRecorder::new(id.clone(), stored, key_source, window, cx));
+        let recorder = cx.new(|cx| {
+            ShortcutRecorder::new(id.clone(), stored, key_source, window, cx).label(label.clone())
+        });
 
         let _subscriptions = vec![
             cx.subscribe(&recorder, |this, _, event: &ShortcutRecorderEvent, cx| {
@@ -373,6 +374,19 @@ mod tests {
     // =========================================================
     // Showing and writing the combo
     // =========================================================
+
+    #[gpui::test]
+    fn the_change_button_names_the_shortcut_of_its_row(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(&[(KEY, json!("Control+Alt+Space"))], &[], cx);
+        let name = cx.update(|_, cx| {
+            let recorder = rig.section.read(cx).recorder.clone();
+            recorder.read(cx).change_button_name()
+        });
+        assert_eq!(
+            name,
+            "Change shortcut: Open clipboard, now Control Option Space"
+        );
+    }
 
     #[gpui::test]
     fn the_stored_combo_shows_as_key_caps(cx: &mut TestAppContext) {

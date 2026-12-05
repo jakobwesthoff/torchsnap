@@ -133,6 +133,48 @@ fn is_open(cx: &mut TestAppContext) -> bool {
 }
 
 // =========================================================
+// Keyboard
+// =========================================================
+
+/// Presses and releases `key`. A focused button clicks on the release.
+fn press(cx: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent { keystroke });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn return_walks_forward_through_the_pages(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    // Each page change leaves focus on the forward button, so Return
+    // always means "next" without a Tab in between.
+    for expected in [2, 3, 4] {
+        press(&mut cx, "enter");
+        assert_eq!(page(handle, &mut cx), expected);
+    }
+    press(&mut cx, "enter");
+    assert_eq!(page(handle, &mut cx), 4, "the last page has no forward");
+}
+
+#[gpui::test]
+fn escape_closes_nothing_because_the_welcome_cannot_be_closed_before_it_finished(
+    cx: &mut TestAppContext,
+) {
+    app(&[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(4, handle, &mut cx);
+    press(&mut cx, "escape");
+    assert!(cx.update(|_, cx| registry::is_open(WindowId::Welcome, cx)));
+    assert_eq!(page(handle, &mut cx), 4);
+}
+
+// =========================================================
 // Pages
 // =========================================================
 

@@ -587,6 +587,23 @@ fn a_failure_is_an_alert_that_carries_its_reason() {
     );
 }
 
+#[test]
+fn the_header_is_a_status_that_says_the_phase_and_its_explanation() {
+    assert_eq!(
+        body::header_accessible(&Phase::Checking),
+        Accessible::labelled(Role::Status, "Checking for updates...")
+    );
+    assert_eq!(
+        body::header_accessible(&Phase::UpToDate {
+            installed: "0.16.0".into()
+        }),
+        Accessible::labelled(
+            Role::Status,
+            "You're up to date. Torchsnap 0.16.0 is the newest version."
+        )
+    );
+}
+
 #[gpui::test]
 fn the_failure_view_tabs_through_its_copy_button_and_both_buttons(cx: &mut TestAppContext) {
     app(failed(FailedStep::Check, "no network"), cx);

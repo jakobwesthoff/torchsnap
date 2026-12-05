@@ -80,6 +80,9 @@ pub struct Welcome {
     settings: Entity<SettingsModel>,
     shortcut: Entity<ShortcutSection>,
     focus: FocusHandle,
+    /// The forward button, which holds focus so Return advances.
+    forward_focus: FocusHandle,
+    shown_page: Page,
     /// Snappy at the size of the last page, `None` when the export is
     /// missing or does not decode.
     mascot: Option<Arc<RenderImage>>,
@@ -108,7 +111,14 @@ impl Welcome {
             .new(|cx| ShortcutSection::new(spec, key_source, section, shortcuts_model, window, cx));
 
         let subscriptions = vec![
-            cx.observe(&model, |_, _, cx| cx.notify()),
+            cx.observe_in(&model, window, |this, model, window, cx| {
+                let page = model.read(cx).page();
+                if page != this.shown_page {
+                    this.shown_page = page;
+                    this.focus_forward(window, cx);
+                }
+                cx.notify();
+            }),
             // The last page shows the shortcut as stored.
             cx.observe(&settings, |_, _, cx| cx.notify()),
             cx.observe_window_appearance(window, |_, window, cx| {
@@ -119,7 +129,9 @@ impl Welcome {
         // Without a focused element Tab and the keymap have no window to
         // reach.
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        let forward_focus = cx.focus_handle();
+        window.focus(&forward_focus, cx);
+        let shown_page = model.read(cx).page();
 
         let mascot = load_mascot(DONE_MASCOT_SIZE, window, cx);
         Self {
@@ -127,6 +139,8 @@ impl Welcome {
             settings,
             shortcut,
             focus,
+            forward_focus,
+            shown_page,
             mascot,
             _subscriptions: subscriptions,
         }
@@ -140,6 +154,17 @@ impl Welcome {
             .and_then(|value| value.as_str())
             .map(caps_of_accelerator)
             .unwrap_or_default()
+    }
+
+    /// Moves focus to the forward button, so Return goes to the next
+    /// page. The last page has none, and the window root takes focus.
+    fn focus_forward(&self, window: &mut Window, cx: &mut App) {
+        let handle = if self.shown_page.forward_label().is_some() {
+            &self.forward_focus
+        } else {
+            &self.focus
+        };
+        window.focus(handle, cx);
     }
 
     fn move_focus_action(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,7 +217,8 @@ impl Render for Welcome {
             .pl(px(left))
             .children((page != Page::Welcome).then(|| self.back_button()))
             .child(self.page_area(page, cx))
-            .child(dots(page, cx));
+            .child(dots(page, cx))
+            .child(page_status(page));
 
         let root = div()
             .key_context(CONTEXT)
@@ -242,11 +268,13 @@ impl Welcome {
         };
         let forward = page.forward_label().map(|label| {
             let model = self.model.clone();
+            let focus = self.forward_focus.clone();
             div()
                 .debug_selector(|| "welcome-forward".into())
                 .mt(px(24.))
                 .child(
                     Button::new("welcome-forward-button", label)
+                        .track_focus(&focus)
                         .variant(ButtonVariant::Primary)
                         .on_click(move |_, cx| {
                             model.update(cx, |model, cx| model.forward(cx));
@@ -522,4 +550,16 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
             )
             .apply(dots)
         })
+}
+
+/// A node without size that says which page is showing. It is new with
+/// every page, so a reader announces it as a change. GPUI at the pin has
+/// no live region, so `Role::Status` is the closest announcement.
+fn page_status(page: Page) -> impl IntoElement {
+    Accessible::labelled(Role::Status, pages::announcement(page)).apply(
+        div()
+            .id(ElementId::from(("welcome-page-status", page.number())))
+            .size(px(0.))
+            .overflow_hidden(),
+    )
 }
