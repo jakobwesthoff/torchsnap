@@ -323,8 +323,8 @@ the app's main thread, so the answer can take up to two seconds.
 | `searching` | boolean | The last search started has not finished |
 | `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`) |
 | `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
-| `inlineView` | null | Always `null`: no window draws gadget views (ADR 0078) |
-| `inlineViewSelected` | boolean | Always `false` |
+| `inlineView` | object or null | The view above the results: `gadgetId` (the gadget that drew it), `view` (its key) and `title`; `null` when no gadget shows one for this query |
+| `inlineViewSelected` | boolean | The inline view holds the selection |
 | `gadgetView` | null | Always `null` |
 | `contentVisible` | boolean | The launcher is visible and has drawn a frame since it was last shown |
 | `inputFocused` | boolean | The launcher is visible, its window is the active window and the search input has focus |

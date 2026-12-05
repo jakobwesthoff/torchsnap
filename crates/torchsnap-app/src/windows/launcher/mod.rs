@@ -24,7 +24,7 @@ use gpui::{
     ScrollEvent, Subscription, Task, Window, div, prelude::*, px,
 };
 
-use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
+use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -613,8 +613,9 @@ impl Launcher {
     }
 
     /// The control channel's view of the launcher, in the terms of the
-    /// 0.16 frontend (`src/launcher/snapshot.ts` at `548d921b`). Gadget views do not
-    /// exist here, so their fields stay empty.
+    /// 0.16 frontend (`src/launcher/snapshot.ts` at `548d921b`). The inline
+    /// view is reported by its gadget, key and title; full gadget views do
+    /// not exist here, so `gadget_view` stays empty.
     pub fn snapshot(&self, visible: bool, window: &Window, cx: &App) -> LauncherSnapshot {
         let input_focused =
             visible && window.is_window_active() && self.input.focus_handle(cx).is_focused(window);
@@ -646,13 +647,21 @@ impl Launcher {
             })
             .collect();
         let selected = self.list.selected();
+        // A stale view belongs to the previous query and cannot be
+        // selected, so the snapshot leaves it out.
+        let inline_view = self.live_inline().map(|view| SnapshotView {
+            gadget_id: view.owner.clone(),
+            view: view.key.clone(),
+            title: Some(view.title.clone()),
+        });
         LauncherSnapshot {
             query: self.input.read(cx).text().to_string(),
             searching: self.searching,
-            selected_index: (selected < results.len()).then_some(selected),
+            selected_index: (self.stop == Stop::Row && selected < results.len())
+                .then_some(selected),
             results,
-            inline_view: None,
-            inline_view_selected: false,
+            inline_view,
+            inline_view_selected: self.selected_inline().is_some(),
             gadget_view: None,
             content_visible: visible && self.rendered_since_show,
             input_focused,

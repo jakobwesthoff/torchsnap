@@ -48,5 +48,36 @@ pub struct SnapshotEntry {
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotView {
     pub gadget_id: String,
+    /// The view's name, or for an inline view its key.
     pub view: String,
+    /// What the launcher names the view by: an inline view's title. A host
+    /// that reports none leaves it out.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_view_reports_its_title_in_camel_case() {
+        let view = SnapshotView {
+            gadget_id: "calculator".into(),
+            view: "result".into(),
+            title: Some("4".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&view).expect("a view serializes"),
+            serde_json::json!({"gadgetId": "calculator", "view": "result", "title": "4"})
+        );
+    }
+
+    #[test]
+    fn a_view_from_a_host_that_sends_no_title_reads_as_none() {
+        let view: SnapshotView =
+            serde_json::from_value(serde_json::json!({"gadgetId": "g", "view": "v"}))
+                .expect("a view without a title deserializes");
+        assert_eq!(view.title, None);
+    }
 }

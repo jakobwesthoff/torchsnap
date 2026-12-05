@@ -1042,3 +1042,49 @@ fn a_notes_time_does_not_clear_a_line_that_came_after_it(cx: &mut TestAppContext
     cx.run_until_parked();
     assert_eq!(footer_of(&launcher, cx), None);
 }
+
+// =========================================================
+// The control channel
+// =========================================================
+
+fn snapshot_of(
+    launcher: &Entity<Launcher>,
+    cx: &mut VisualTestContext,
+) -> torchsnap_core::control::snapshot::LauncherSnapshot {
+    launcher.read_with(cx, |launcher, cx| launcher.snapshot_with(true, true, cx))
+}
+
+#[gpui::test]
+fn the_snapshot_reports_the_view_its_title_and_whether_it_is_selected(cx: &mut TestAppContext) {
+    use torchsnap_core::control::snapshot::SnapshotView;
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    let view = Some(SnapshotView {
+        gadget_id: "calculator".into(),
+        view: "result".into(),
+        title: Some("4".into()),
+    });
+
+    let on_view = snapshot_of(&launcher, cx);
+    assert_eq!(on_view.inline_view, view);
+    assert!(on_view.inline_view_selected);
+    assert_eq!(on_view.selected_index, None, "no row is selected");
+
+    cx.simulate_keystrokes("down");
+    let on_row = snapshot_of(&launcher, cx);
+    assert_eq!(on_row.inline_view, view);
+    assert!(!on_row.inline_view_selected);
+    assert_eq!(on_row.selected_index, Some(0));
+}
+
+#[gpui::test]
+fn the_snapshot_reports_no_stale_view(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
+    type_query(&launcher, "ab", cx);
+
+    let snapshot = snapshot_of(&launcher, cx);
+
+    assert_eq!(snapshot.inline_view, None);
+    assert!(!snapshot.inline_view_selected);
+}

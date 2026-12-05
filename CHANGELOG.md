@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer a search with a view above the results without being named. The
   install review and the gadget's card list it under "Shows content in
   the launcher".
+- The control channel's `snapshot` reports the gadget view above the
+  results as `inlineView` with its gadget, key and title, and
+  `inlineViewSelected` says whether it holds the selection.
 - When Torchsnap refuses a gadget's view above the results, because it
   breaks a rule such as a blank title, the launcher's footer says so under
   the gadget's name for four seconds or until the next key, at most once
