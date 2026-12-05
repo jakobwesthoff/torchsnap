@@ -20,8 +20,6 @@ use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::{Action, Actions, Icon, Primitive, Slot};
 
-use crate::commands::types::EntryIcon;
-
 /// A view's tree as the host took it.
 #[derive(Debug, Clone)]
 pub struct ViewTree {
@@ -38,7 +36,7 @@ pub struct ViewTree {
     /// The picture icons the tree shows that passed the host's gate, with
     /// what the launcher draws for each. An icon missing here draws
     /// nothing.
-    pub icons: HashMap<Icon, EntryIcon>,
+    pub icons: HashMap<Icon, Icon>,
     /// The lists and grids of the tree, in tree order.
     pub collections: Vec<CollectionEntry>,
 }
@@ -60,7 +58,7 @@ impl ViewTree {
     pub fn from_checked(
         tree: Primitive<String>,
         markdown: impl FnOnce(&[(String, &str)]) -> ParsedMarkdown,
-        icons: impl FnOnce(&[&Icon]) -> HashMap<Icon, EntryIcon>,
+        icons: impl FnOnce(&[&Icon]) -> HashMap<Icon, Icon>,
     ) -> Self {
         // The index borrows the tree, so every table is owned before the
         // tree moves into the view.

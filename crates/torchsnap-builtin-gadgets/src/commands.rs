@@ -12,11 +12,12 @@
 // =========================================================
 
 use std::sync::LazyLock;
+use torchsnap_ui_kit::Icon;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::gadget_contract::{Gadget, Search};
 
 /// The name no WASM gadget may take: the host's own commands (Quit,
@@ -65,7 +66,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "quit".into(),
                 title: "Quit Torchsnap".into(),
                 subtitle: Some("Exit the application".into()),
-                icon: Some(EntryIcon::HeroIcon("x-circle".into())),
+                icon: Some(Icon::HeroIcon("x-circle".into())),
                 keywords: vec!["exit".into(), "close".into()],
                 actions: EntryActions::new().primary("Quit", Command::Quit),
             },
@@ -73,7 +74,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "settings".into(),
                 title: "Settings".into(),
                 subtitle: Some("Open Torchsnap preferences".into()),
-                icon: Some(EntryIcon::HeroIcon("cog-6-tooth".into())),
+                icon: Some(Icon::HeroIcon("cog-6-tooth".into())),
                 keywords: vec!["preferences".into(), "config".into(), "options".into()],
                 actions: EntryActions::new().primary("Open", Command::ShowSettings),
             },
@@ -81,7 +82,7 @@ impl Search for BuiltInCommandsGadget {
                 id: "devtools".into(),
                 title: "Developer Tools".into(),
                 subtitle: Some("Open Torchsnap developer tools".into()),
-                icon: Some(EntryIcon::HeroIcon("wrench-screwdriver".into())),
+                icon: Some(Icon::HeroIcon("wrench-screwdriver".into())),
                 keywords: vec![
                     "debug".into(),
                     "console".into(),

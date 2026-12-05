@@ -19,11 +19,11 @@
 
 use gpui::{Context, InteractiveElement, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
+use torchsnap_ui_kit::Slot;
 
 use super::results::{self, PageTarget};
 use super::session;
 use super::{Launcher, Stop};
-use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots::{self, ALL_SLOTS};
 use crate::views::activation::UserActivation;
 pub use crate::views::keyboard::ViewSelectionMove;
@@ -74,7 +74,7 @@ pub struct MoveSelection(pub ViewSelectionMove);
 /// the launcher's key rule matches.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
-pub struct RunSlot(pub ActionSlot);
+pub struct RunSlot(pub Slot);
 
 pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
 
@@ -95,9 +95,9 @@ pub(crate) const LEFT_RIGHT_TAKEN: &str = torchsnap_ui::text::text_field::LEFT_R
 /// launcher, so it never reaches the search input; every other slot key
 /// requires the selected entry to fill the slot, so an empty slot leaves
 /// its key to the input.
-fn slot_binding_context(slot: ActionSlot) -> String {
+fn slot_binding_context(slot: Slot) -> String {
     match slot {
-        ActionSlot::Primary => format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}"),
+        Slot::Primary => format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}"),
         _ => format!("{LAUNCHER_CONTEXT} && {}", slots::slot_context_key(slot)),
     }
 }
@@ -169,7 +169,7 @@ pub fn bindings() -> Vec<KeyBinding> {
 /// but an action does not tell whether its key repeats, and a held slot
 /// key runs its slot once per press (`key_rule`).
 fn open_settings_slot_unbinding() -> KeyBinding {
-    let slot = ActionSlot::OpenSettings;
+    let slot = Slot::OpenSettings;
     let filled = format!("!!{}", slots::slot_context_key(slot));
     KeyBinding::new(
         &slots::slot_key(slot)
@@ -199,7 +199,7 @@ fn slot_keys() -> Vec<KeyBinding> {
 
 /// The slot whose key `keystroke` is, if the key context on the focus
 /// path, `contexts` from the root down, holds for it.
-fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext]) -> Option<ActionSlot> {
+fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext]) -> Option<Slot> {
     slot_keys().iter().find_map(|key| {
         let typed = key.match_keystrokes(std::slice::from_ref(keystroke)) == Some(false);
         let enabled = key
@@ -369,7 +369,7 @@ impl Launcher {
         }
     }
 
-    fn run_slot_key(&mut self, slot: ActionSlot, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_slot_key(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         if self.view.is_some() {
             // The key press is the user's input that runs the view's action.
             let stamp = session::interaction(cx).bump();

@@ -3,40 +3,38 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_ui_kit::Slot;
 
 #[test]
 fn labels_fall_back_to_slot_default_then_title() {
     let title = "Safari";
     assert_eq!(
-        action_label(&Action::labeled(ActionSlot::Primary, "Open"), title),
+        action_label(&Action::labeled(Slot::Primary, "Open"), title),
         "Open"
     );
+    assert_eq!(action_label(&Action::unlabeled(Slot::Copy), title), "Copy");
     assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::Copy), title),
-        "Copy"
-    );
-    assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::Reveal), title),
+        action_label(&Action::unlabeled(Slot::Reveal), title),
         "Reveal in Finder"
     );
     assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::Delete), title),
+        action_label(&Action::unlabeled(Slot::Delete), title),
         "Delete"
     );
     assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::OpenSettings), title),
+        action_label(&Action::unlabeled(Slot::OpenSettings), title),
         "Open settings"
     );
     assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::Primary), title),
+        action_label(&Action::unlabeled(Slot::Primary), title),
         "Safari"
     );
     assert_eq!(
-        action_label(&Action::unlabeled(ActionSlot::Secondary), title),
+        action_label(&Action::unlabeled(Slot::Secondary), title),
         "Safari"
     );
     assert_eq!(
-        action_label(&Action::labeled(ActionSlot::Copy, "Copy path"), title),
+        action_label(&Action::labeled(Slot::Copy, "Copy path"), title),
         "Copy path"
     );
 }
@@ -44,9 +42,9 @@ fn labels_fall_back_to_slot_default_then_title() {
 #[test]
 fn footer_puts_primary_left_and_keeps_host_order_on_the_right() {
     let actions = [
-        Action::unlabeled(ActionSlot::Copy),
-        Action::labeled(ActionSlot::Secondary, "Reveal in Finder"),
-        Action::labeled(ActionSlot::Primary, "Open"),
+        Action::unlabeled(Slot::Copy),
+        Action::labeled(Slot::Secondary, "Reveal in Finder"),
+        Action::labeled(Slot::Primary, "Open"),
     ];
     let footer = FooterState::for_entry(&actions, "Safari");
     assert_eq!(
@@ -65,20 +63,20 @@ fn footer_puts_primary_left_and_keeps_host_order_on_the_right() {
 #[test]
 fn footer_without_actions_is_empty() {
     assert!(FooterState::for_entry(&[], "x").is_empty());
-    let only_hint = FooterState::for_entry(&[Action::unlabeled(ActionSlot::Copy)], "x");
+    let only_hint = FooterState::for_entry(&[Action::unlabeled(Slot::Copy)], "x");
     assert!(only_hint.primary.is_none());
     assert!(!only_hint.is_empty());
 }
 
 #[test]
 fn key_caps_use_macos_glyphs_in_menu_order() {
-    assert_eq!(slot_key(ActionSlot::Primary).caps(), ["↵"]);
-    assert_eq!(slot_key(ActionSlot::Secondary).caps(), ["⌘", "↵"]);
-    assert_eq!(slot_key(ActionSlot::Copy).caps(), ["⌘", "C"]);
+    assert_eq!(slot_key(Slot::Primary).caps(), ["↵"]);
+    assert_eq!(slot_key(Slot::Secondary).caps(), ["⌘", "↵"]);
+    assert_eq!(slot_key(Slot::Copy).caps(), ["⌘", "C"]);
     // Declared as Cmd+Shift, shown as ⇧⌘.
-    assert_eq!(slot_key(ActionSlot::Reveal).caps(), ["⇧", "⌘", "R"]);
-    assert_eq!(slot_key(ActionSlot::Delete).caps(), ["⌘", "⌫"]);
-    assert_eq!(slot_key(ActionSlot::OpenSettings).caps(), ["⌘", ","]);
+    assert_eq!(slot_key(Slot::Reveal).caps(), ["⇧", "⌘", "R"]);
+    assert_eq!(slot_key(Slot::Delete).caps(), ["⌘", "⌫"]);
+    assert_eq!(slot_key(Slot::OpenSettings).caps(), ["⌘", ","]);
 }
 
 #[test]

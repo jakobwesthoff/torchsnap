@@ -25,6 +25,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+use torchsnap_ui_kit::Icon;
 
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
@@ -33,7 +34,7 @@ use anyhow::Context;
 
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_caps::{CapRequest, ProvisionedCaps};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -271,8 +272,8 @@ impl Search for SystemPreferencesGadget {
                 icon: Some(
                     pane.icon_path
                         .as_ref()
-                        .map(|p| EntryIcon::AssetIcon(p.clone()))
-                        .unwrap_or_else(|| EntryIcon::HeroIcon("cog-6-tooth".into())),
+                        .map(|p| Icon::AssetIcon(p.clone()))
+                        .unwrap_or_else(|| Icon::HeroIcon("cog-6-tooth".into())),
                 ),
                 keywords: vec!["settings".into(), "preferences".into(), "system".into()],
                 actions: pane_actions(&pane.id),

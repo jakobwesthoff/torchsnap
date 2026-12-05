@@ -133,7 +133,6 @@ impl ViewInfo {
 /// query to follow and no launcher to act on, so the host honours only
 /// what it can do there.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Surface {
     /// The launcher's window, in place of the result list.
     #[default]
@@ -211,7 +210,6 @@ impl<M> Event<M> {
 
 /// What happened while the view was open.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum Event<M> {
     /// The launcher's text after the prefix. The host sends only the
     /// newest of several that wait.

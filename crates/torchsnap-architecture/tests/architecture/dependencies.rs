@@ -697,6 +697,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-images",
             "torchsnap-settings",
             "torchsnap-storage",
+            "torchsnap-ui-kit",
         ],
     ),
     (

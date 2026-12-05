@@ -162,7 +162,6 @@ fn icon_value(icon: &Icon) -> &str {
         | Icon::AssetIcon(value)
         | Icon::Emoji(value)
         | Icon::AppIcon(value) => value,
-        _ => "",
     }
 }
 

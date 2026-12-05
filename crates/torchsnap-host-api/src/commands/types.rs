@@ -10,11 +10,12 @@
 // `torchsnap-app` turns it into its own launcher types.
 // =========================================================
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::frecency::FrecencyTarget;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 // =========================================================
 // What a native gadget answers to an executed action
@@ -107,53 +108,6 @@ impl NativeOutcome {
 // `String`s; native gadgets use their own type through
 // `gadgets::Search`, which encodes it to a `String`.
 // =========================================================
-
-/// The slots of an entry's actions, in the order the launcher
-/// lists them. The launcher maps each slot
-/// to its key binding and default label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Slot {
-    Primary,
-    Secondary,
-    Copy,
-    Reveal,
-    Delete,
-    OpenSettings,
-}
-
-/// The model crate names the same six slots.
-impl From<Slot> for torchsnap_ui_kit::Slot {
-    fn from(slot: Slot) -> Self {
-        match slot {
-            Slot::Primary => Self::Primary,
-            Slot::Secondary => Self::Secondary,
-            Slot::Copy => Self::Copy,
-            Slot::Reveal => Self::Reveal,
-            Slot::Delete => Self::Delete,
-            Slot::OpenSettings => Self::OpenSettings,
-        }
-    }
-}
-
-/// The host's slot for one the model crate names; a slot a later model
-/// crate adds has none.
-impl TryFrom<torchsnap_ui_kit::Slot> for Slot {
-    type Error = torchsnap_ui_kit::Slot;
-
-    fn try_from(slot: torchsnap_ui_kit::Slot) -> Result<Self, Self::Error> {
-        use torchsnap_ui_kit::Slot as Model;
-        Ok(match slot {
-            Model::Primary => Self::Primary,
-            Model::Secondary => Self::Secondary,
-            Model::Copy => Self::Copy,
-            Model::Reveal => Self::Reveal,
-            Model::Delete => Self::Delete,
-            Model::OpenSettings => Self::OpenSettings,
-            other => return Err(other),
-        })
-    }
-}
 
 /// One action: what the launcher shows and what running it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -317,7 +271,7 @@ impl<C> EntryActions<C> {
 /// gadget's label. Commands never leave the host.
 #[derive(Serialize)]
 struct SlotLabel<'a> {
-    slot: Slot,
+    slot: &'static str,
     label: Option<&'a str>,
 }
 
@@ -325,7 +279,7 @@ struct SlotLabel<'a> {
 impl<C> Serialize for EntryActions<C> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.iter().map(|(slot, action)| SlotLabel {
-            slot,
+            slot: slot.wire_name(),
             label: action.label.as_deref(),
         }))
     }
@@ -339,30 +293,9 @@ impl<C> Serialize for EntryActions<C> {
 /// picture; a bigger file is refused instead of decoded.
 pub const MAX_ICON_FILE_BYTES: usize = 1024 * 1024;
 
-/// The longest `EntryIcon::DataUrl` the host passes on: a base64 payload
+/// The longest `Icon::DataUrl` the host passes on: a base64 payload
 /// of [`MAX_ICON_FILE_BYTES`] plus its header.
 pub const MAX_DATA_URL_BYTES: usize = MAX_ICON_FILE_BYTES / 3 * 4 + 4 + 256;
-
-/// Icon specification for result entries. The launcher resolves
-/// these to actual rendered elements.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
-#[serde(tag = "type", content = "value", rename_all = "camelCase")]
-pub enum EntryIcon {
-    /// Name of a Heroicon (e.g. "x-circle", "cog-6-tooth").
-    HeroIcon(String),
-    /// Base64-encoded data URL for inline images.
-    /// Not currently constructed but available for future gadgets.
-    #[allow(dead_code)]
-    DataUrl(String),
-    /// Absolute filesystem path to a cached image file.
-    AssetIcon(String),
-    /// A Unicode emoji character rendered as text in the icon slot.
-    Emoji(String),
-    /// Platform-native application identifier (on macOS a bundle
-    /// identifier). Rewritten to `AssetIcon` — or dropped — by the
-    /// WASM response pass before entries reach the launcher.
-    AppIcon(String),
-}
 
 /// A pre-scored result returned by a gadget's `search()` method.
 ///
@@ -375,7 +308,7 @@ pub struct ScoredEntry<C = String> {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
+    pub icon: Option<Icon>,
     pub score: u32,
     pub title_positions: Utf16Positions,
     pub subtitle_positions: Utf16Positions,
@@ -419,7 +352,7 @@ pub struct CatalogEntry<C = String> {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
+    pub icon: Option<Icon>,
     /// Additional match targets beyond the title. These are used
     /// for scoring but their match positions are not highlighted.
     pub keywords: Vec<String>,
@@ -535,7 +468,7 @@ pub struct InlineOffer {
     /// The picture icons the content shows that passed the host's gate,
     /// with what the launcher draws for each. An icon missing here draws
     /// nothing.
-    pub icons: std::collections::HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
+    pub icons: std::collections::HashMap<Icon, Icon>,
     /// The parsed markdown of the content, by node path. A search has no
     /// session that could open a link, so every link keeps its text and
     /// has no target.

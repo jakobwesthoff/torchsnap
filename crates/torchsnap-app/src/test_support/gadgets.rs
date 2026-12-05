@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
+use torchsnap_ui_kit::Slot;
 
 use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
@@ -25,7 +26,7 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::ports::launcher::{ActionSlot, OpenRefused, ViewMessage, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, ViewMessage, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
 
@@ -555,7 +556,7 @@ impl GadgetsPort for FakeGadgets {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         _activation: UserActivation,
     ) -> bool {
         let mut state = self.lock();

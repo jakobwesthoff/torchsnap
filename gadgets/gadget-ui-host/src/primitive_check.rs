@@ -694,7 +694,6 @@ fn icon_text_bytes(icon: &Icon) -> usize {
         | Icon::AssetIcon(value)
         | Icon::Emoji(value)
         | Icon::AppIcon(value) => value.len(),
-        _ => 0,
     }
 }
 

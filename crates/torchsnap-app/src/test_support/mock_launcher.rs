@@ -18,15 +18,16 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use crate::test_support::ids::gid;
 
 use torchsnap_platform::{OpenLimit, Platform};
 
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, IconFormat, LauncherPort, OpenRefused,
-    OpenViewRequest, PostAction, Route, SearchHandle, SearchMessage, SearchSink, SourcedEntry,
-    ViewExcerpt, ViewInput, ViewMessage, ViewSession, ViewSink,
+    Action, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenViewRequest, PostAction, Route,
+    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewExcerpt, ViewInput, ViewMessage,
+    ViewSession, ViewSink,
 };
 
 /// Folders the app catalog lists, one level deep.
@@ -47,7 +48,7 @@ struct CatalogItem {
     id: String,
     title: String,
     subtitle: Option<String>,
-    icon: EntryIcon,
+    icon: Icon,
     actions: Vec<Action>,
 }
 
@@ -66,7 +67,7 @@ pub enum ViewCall {
         session: ViewSession,
         version: u64,
         path: String,
-        slot: ActionSlot,
+        slot: Slot,
     },
     Painted(ViewSession, u64),
     /// The launcher asked for an excerpt of the view's long list or grid.
@@ -176,10 +177,10 @@ fn apps() -> Vec<CatalogItem> {
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 subtitle: Some(path_text.clone()),
-                icon: EntryIcon::AssetIcon(path_text.clone()),
+                icon: Icon::AssetIcon(path_text.clone()),
                 actions: vec![
-                    Action::labeled(ActionSlot::Primary, "Open"),
-                    Action::labeled(ActionSlot::Secondary, "Reveal in Finder"),
+                    Action::labeled(Slot::Primary, "Open"),
+                    Action::labeled(Slot::Secondary, "Reveal in Finder"),
                 ],
             }
         })
@@ -196,7 +197,7 @@ fn commands() -> Vec<CatalogItem> {
             id: id.into(),
             title: title.into(),
             subtitle: Some(subtitle.into()),
-            icon: EntryIcon::HeroIcon(icon.into()),
+            icon: Icon::HeroIcon(icon.into()),
             actions,
         };
     let home = std::env::var("HOME").unwrap_or_default();
@@ -206,14 +207,14 @@ fn commands() -> Vec<CatalogItem> {
             "Quit Torchsnap",
             "Torchsnap",
             "power",
-            vec![Action::labeled(ActionSlot::Primary, "Quit")],
+            vec![Action::labeled(Slot::Primary, "Quit")],
         ),
         command(
             "settings",
             "Torchsnap Settings",
             "Torchsnap",
             "cog-6-tooth",
-            vec![Action::labeled(ActionSlot::Primary, "Open")],
+            vec![Action::labeled(Slot::Primary, "Open")],
         ),
         command(
             "downloads",
@@ -221,11 +222,11 @@ fn commands() -> Vec<CatalogItem> {
             &format!("{home}/Downloads"),
             "folder",
             vec![
-                Action::labeled(ActionSlot::Primary, "Open"),
-                Action::unlabeled(ActionSlot::Copy),
-                Action::unlabeled(ActionSlot::Reveal),
-                Action::labeled(ActionSlot::Delete, "Move to Trash"),
-                Action::unlabeled(ActionSlot::OpenSettings),
+                Action::labeled(Slot::Primary, "Open"),
+                Action::unlabeled(Slot::Copy),
+                Action::unlabeled(Slot::Reveal),
+                Action::labeled(Slot::Delete, "Move to Trash"),
+                Action::unlabeled(Slot::OpenSettings),
             ],
         ),
         CatalogItem {
@@ -233,8 +234,8 @@ fn commands() -> Vec<CatalogItem> {
             id: "fire".into(),
             title: "fire".into(),
             subtitle: Some("Emoji".into()),
-            icon: EntryIcon::Emoji("🔥".into()),
-            actions: vec![Action::labeled(ActionSlot::Primary, "Copy emoji")],
+            icon: Icon::Emoji("🔥".into()),
+            actions: vec![Action::labeled(Slot::Primary, "Copy emoji")],
         },
     ]
 }
@@ -312,13 +313,13 @@ fn web_search_entry(query: &str) -> SourcedEntry {
         id: ItemId::new(format!("web:{query}")),
         title: format!("Search the web for \u{201c}{query}\u{201d}"),
         subtitle: Some("DuckDuckGo".into()),
-        icon: Some(EntryIcon::HeroIcon("globe-alt".into())),
+        icon: Some(Icon::HeroIcon("globe-alt".into())),
         score: 1,
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
         actions: vec![
-            Action::labeled(ActionSlot::Primary, "Search"),
-            Action::labeled(ActionSlot::Copy, "Copy query"),
+            Action::labeled(Slot::Primary, "Search"),
+            Action::labeled(Slot::Copy, "Copy query"),
         ],
     }
 }
@@ -369,16 +370,16 @@ impl LauncherPort for MockLauncher {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         _stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         if let Some(query) = entry.item.as_str().strip_prefix("web:") {
             return match slot {
-                ActionSlot::Primary => {
+                Slot::Primary => {
                     let url = format!("https://duckduckgo.com/?q={}", url_encode(query));
                     self.dismiss_after(self.platform.opener.open_url(&url, &OpenLimit::none()))
                 }
-                ActionSlot::Copy => self.dismiss_after(self.platform.clipboard.write_text(query)),
+                Slot::Copy => self.dismiss_after(self.platform.clipboard.write_text(query)),
                 _ => Err(SharedError::msg("this entry has no such action")),
             };
         }
@@ -386,43 +387,43 @@ impl LauncherPort for MockLauncher {
             .find(entry.gadget.as_str(), entry.item.as_str())
             .ok_or_else(|| SharedError::msg("the entry is no longer available"))?;
         match (item.source, item.id.as_str(), slot) {
-            ("app-launcher", path, ActionSlot::Primary) => self.dismiss_after(
+            ("app-launcher", path, Slot::Primary) => self.dismiss_after(
                 self.platform
                     .opener
                     .open_path(Path::new(path), &OpenLimit::none()),
             ),
-            ("app-launcher", path, ActionSlot::Secondary) => self.dismiss_after(
+            ("app-launcher", path, Slot::Secondary) => self.dismiss_after(
                 self.platform
                     .opener
                     .reveal_path(Path::new(path), &OpenLimit::none()),
             ),
-            ("torchsnap", "quit", ActionSlot::Primary) => Ok(PostAction::Quit),
+            ("torchsnap", "quit", Slot::Primary) => Ok(PostAction::Quit),
             ("torchsnap", "settings", _) => {
                 Err(SharedError::msg("the GPUI launcher has no settings window"))
             }
-            ("torchsnap", "downloads", ActionSlot::Primary) => {
+            ("torchsnap", "downloads", Slot::Primary) => {
                 self.dismiss_after(self.platform.opener.open_path(
                     Path::new(item.subtitle.as_deref().unwrap_or_default()),
                     &OpenLimit::none(),
                 ))
             }
-            ("torchsnap", "downloads", ActionSlot::Copy) => self.dismiss_after(
+            ("torchsnap", "downloads", Slot::Copy) => self.dismiss_after(
                 self.platform
                     .clipboard
                     .write_text(item.subtitle.as_deref().unwrap_or_default()),
             ),
-            ("torchsnap", "downloads", ActionSlot::Reveal) => {
+            ("torchsnap", "downloads", Slot::Reveal) => {
                 self.dismiss_after(self.platform.opener.reveal_path(
                     Path::new(item.subtitle.as_deref().unwrap_or_default()),
                     &OpenLimit::none(),
                 ))
             }
             // Stands for a host action that leaves the launcher open.
-            ("torchsnap", "downloads", ActionSlot::OpenSettings) => Ok(PostAction::KeepOpen),
-            ("torchsnap", "downloads", ActionSlot::Delete) => {
+            ("torchsnap", "downloads", Slot::OpenSettings) => Ok(PostAction::KeepOpen),
+            ("torchsnap", "downloads", Slot::Delete) => {
                 Err(SharedError::msg("the mock backend does not delete folders"))
             }
-            ("emoji-picker", _, ActionSlot::Primary) => {
+            ("emoji-picker", _, Slot::Primary) => {
                 self.dismiss_after(self.platform.clipboard.write_text("🔥"))
             }
             _ => Err(SharedError::msg(
@@ -438,14 +439,14 @@ impl LauncherPort for MockLauncher {
         _owner: &GadgetId,
         _key: &str,
         _serial: u64,
-        _slot: ActionSlot,
+        _slot: Slot,
         _stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         Err(SharedError::msg("the mock backend shows no inline view"))
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        let EntryIcon::AssetIcon(path) = icon else {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+        let Icon::AssetIcon(path) = icon else {
             return None;
         };
         let path = std::path::Path::new(path);
@@ -516,7 +517,7 @@ impl LauncherPort for MockLauncher {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         _activation: crate::views::activation::UserActivation,
     ) -> bool {
         let mut views = self.views();

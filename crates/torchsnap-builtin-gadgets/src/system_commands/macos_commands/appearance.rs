@@ -12,7 +12,8 @@
 
 use crate::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use std::sync::Arc;
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
+use torchsnap_host_api::commands::types::{CatalogEntry, NativeOutcome};
+use torchsnap_ui_kit::Icon;
 
 use crate::platform::scripts::ScriptRunner;
 
@@ -36,7 +37,7 @@ impl SystemCommand for ToggleAppearance {
             id: self.id().into(),
             title: "Toggle Dark / Light Mode".into(),
             subtitle: Some("Switch system appearance between dark and light".into()),
-            icon: Some(EntryIcon::HeroIcon("moon".into())),
+            icon: Some(Icon::HeroIcon("moon".into())),
             keywords: vec![
                 "dark mode".into(),
                 "dark".into(),

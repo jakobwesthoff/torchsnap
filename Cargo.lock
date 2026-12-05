@@ -7865,6 +7865,7 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
  "url",
 ]
 

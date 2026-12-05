@@ -226,8 +226,6 @@ where
                 TaskWork::Message(work) => self.start_message_task(session, key, work),
                 TaskWork::Run(work) => self.start_run_task(session, key, work),
                 TaskWork::Cancel => forget_task(&self.tasks, session, &key),
-                // A kind a later model crate adds has no meaning here.
-                _ => {}
             }
         }
     }
@@ -639,9 +637,6 @@ fn render<V: View>(
             },
             SubEntry::Selection => ViewSubscription::Selection,
             SubEntry::Setting(key) => ViewSubscription::Setting(key),
-            // A kind a later model crate adds: the host drops it with a
-            // warning.
-            _ => ViewSubscription::Extension("unknown".into()),
         })
         .collect();
     let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());

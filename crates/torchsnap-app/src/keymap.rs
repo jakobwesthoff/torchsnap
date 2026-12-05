@@ -10,11 +10,11 @@
 //! from the binding.
 
 use gpui::{App, KeyBinding};
+use torchsnap_ui_kit::Slot;
 
 use torchsnap_ui::text::text_field;
 
 use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
-use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots;
 use crate::windows;
 
@@ -53,7 +53,7 @@ pub fn text_field_bindings() -> Vec<KeyBinding> {
     let without_delete_slot = format!(
         "{} && !{}",
         text_field::CONTEXT,
-        slots::slot_context_key(ActionSlot::Delete)
+        slots::slot_context_key(Slot::Delete)
     );
     // While a launcher view's detail overflows, Ctrl+U scrolls it.
     let without_detail_scroll = format!(

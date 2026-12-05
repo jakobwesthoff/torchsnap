@@ -124,21 +124,6 @@ fn marking_each_slot_destructive_touches_that_slot_only() {
 }
 
 #[test]
-fn each_slot_converts_to_the_model_slot_of_the_same_name() {
-    use torchsnap_ui_kit::Slot as Model;
-    for (slot, model) in [
-        (Slot::Primary, Model::Primary),
-        (Slot::Secondary, Model::Secondary),
-        (Slot::Copy, Model::Copy),
-        (Slot::Reveal, Model::Reveal),
-        (Slot::Delete, Model::Delete),
-        (Slot::OpenSettings, Model::OpenSettings),
-    ] {
-        assert_eq!(Model::from(slot), model, "{slot:?}");
-    }
-}
-
-#[test]
 fn try_map_fails_when_one_command_fails() {
     let result = all_slots().try_map(|n| if n == 4 { Err("bad") } else { Ok(n) });
     assert_eq!(result, Err("bad"));

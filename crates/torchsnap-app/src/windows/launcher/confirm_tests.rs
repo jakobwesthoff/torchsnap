@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_ui_kit::Slot;
 
 fn delete_of(title: &str) -> Confirmation {
     Confirmation {
-        slot: ActionSlot::Delete,
+        slot: Slot::Delete,
         label: "Delete".into(),
         title: title.into(),
         target: ConfirmTarget::ViewActionable {

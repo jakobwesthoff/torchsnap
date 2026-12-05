@@ -31,7 +31,7 @@ use super::actions::{CONTENT_FOCUS, SCROLLER_FOCUS};
 use super::results::PAGE_SIZE;
 use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
-use crate::ports::launcher::{ActionSlot, ViewTree};
+use crate::ports::launcher::ViewTree;
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
@@ -267,10 +267,7 @@ impl Launcher {
     pub(super) fn icon_pictures(
         &self,
         icons: &[(torchsnap_ui_kit::Icon, f32)],
-        entries: &std::collections::HashMap<
-            torchsnap_ui_kit::Icon,
-            crate::ports::launcher::EntryIcon,
-        >,
+        entries: &std::collections::HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>,
         window: &Window,
     ) -> IconPictures {
         let scale = window.scale_factor();
@@ -320,7 +317,7 @@ impl Launcher {
                     Some(link.host().to_owned())
                 });
             state.primary = link.map(|host| slots::Hint {
-                combo: slots::slot_key(ActionSlot::Primary),
+                combo: slots::slot_key(Slot::Primary),
                 also: None,
                 label: format!("Opens {}", elided_host(&host)),
             });

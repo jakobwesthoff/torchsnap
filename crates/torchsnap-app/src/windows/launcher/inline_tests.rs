@@ -15,6 +15,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
 use torchsnap_ui_kit::Primitive;
@@ -39,9 +40,9 @@ use crate::shared::launcher_parts::slots::ALL_SLOTS;
 struct InlinePort {
     sinks: Mutex<Vec<SearchSink>>,
     /// The rows that ran, by id and slot.
-    rows: Mutex<Vec<(String, ActionSlot)>>,
+    rows: Mutex<Vec<(String, Slot)>>,
     /// The inline actions that ran, by owner, key, serial and slot.
-    inlines: Mutex<Vec<(String, String, u64, ActionSlot)>>,
+    inlines: Mutex<Vec<(String, String, u64, Slot)>>,
 }
 
 impl LauncherPort for InlinePort {
@@ -56,7 +57,7 @@ impl LauncherPort for InlinePort {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         self.rows
@@ -71,7 +72,7 @@ impl LauncherPort for InlinePort {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         self.inlines
@@ -91,7 +92,7 @@ impl LauncherPort for InlinePort {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -118,7 +119,7 @@ impl LauncherPort for InlinePort {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -130,11 +131,11 @@ impl LauncherPort for InlinePort {
 }
 
 impl InlinePort {
-    fn rows_run(&self) -> Vec<(String, ActionSlot)> {
+    fn rows_run(&self) -> Vec<(String, Slot)> {
         std::mem::take(&mut *self.rows.lock().expect("not poisoned"))
     }
 
-    fn inlines_run(&self) -> Vec<(String, String, u64, ActionSlot)> {
+    fn inlines_run(&self) -> Vec<(String, String, u64, Slot)> {
         std::mem::take(&mut *self.inlines.lock().expect("not poisoned"))
     }
 }
@@ -145,7 +146,7 @@ impl InlinePort {
 
 /// A row of source "test" that fills `slots`. Scores fall with the index,
 /// so the list keeps the given order.
-fn row(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
+fn row(index: usize, title: &str, slots: &[Slot]) -> SourcedEntry {
     SourcedEntry {
         source: gid("test"),
         id: title.into(),
@@ -161,7 +162,7 @@ fn row(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
 
 fn rows(count: usize) -> Vec<SourcedEntry> {
     (0..count)
-        .map(|index| row(index, &format!("row{index:02}"), &[ActionSlot::Primary]))
+        .map(|index| row(index, &format!("row{index:02}"), &[Slot::Primary]))
         .collect()
 }
 
@@ -227,7 +228,7 @@ fn value(title: &str, caption: &str) -> Tree {
 
 /// The calculator's answer `4` to `2+2`, shown as `serial`, with the
 /// slots `slots`.
-fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
+fn answer(key: &str, serial: u64, slots: &[Slot]) -> InlineView {
     InlineView {
         owner: gid("calculator"),
         key: key.into(),
@@ -246,7 +247,7 @@ fn answer(key: &str, serial: u64, slots: &[ActionSlot]) -> InlineView {
 /// An inline of the package picture `pic.png` keyed `pic` above a note
 /// keyed `note`, with the bytes and the host's parse that come with it.
 fn picture_inline(png: Vec<u8>) -> InlineView {
-    let mut view = answer("picture", 1, &[ActionSlot::Primary]);
+    let mut view = answer("picture", 1, &[Slot::Primary]);
     let picture = Tree::from(ImageProps {
         source: ImageSource::Asset("pic.png".into()),
         alt: Alt::Text(torchsnap_ui_kit::text::Line::sanitized("A red picture")),
@@ -272,10 +273,10 @@ fn picture_inline(png: Vec<u8>) -> InlineView {
 }
 
 fn calculator(serial: u64) -> InlineView {
-    let mut view = answer("result", serial, &[ActionSlot::Primary]);
+    let mut view = answer("result", serial, &[Slot::Primary]);
     view.actions = vec![
-        Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
-        Action::unlabeled(ActionSlot::Copy),
+        Action::labeled(Slot::Primary, "Copy to Clipboard"),
+        Action::unlabeled(Slot::Copy),
     ];
     view
 }
@@ -383,7 +384,7 @@ fn the_selection_starts_on_the_inline_view_and_enter_runs_it(cx: &mut TestAppCon
             "calculator".to_owned(),
             "result".to_owned(),
             7,
-            ActionSlot::Primary
+            Slot::Primary
         )]
     );
     assert!(port.rows_run().is_empty());
@@ -860,7 +861,7 @@ fn the_pointer_selects_the_view_and_a_click_runs_its_primary_slot(cx: &mut TestA
             "calculator".to_owned(),
             "result".to_owned(),
             4,
-            ActionSlot::Primary
+            Slot::Primary
         )]
     );
 }
@@ -955,12 +956,12 @@ fn each_slot_key_runs_the_views_slot_while_it_is_selected(cx: &mut TestAppContex
     let (_launcher, cx) = answered(&port, rows(1), Some(answer("result", 3, &ALL_SLOTS)), cx);
 
     let keys = [
-        ("enter", ActionSlot::Primary),
-        ("cmd-enter", ActionSlot::Secondary),
-        ("cmd-c", ActionSlot::Copy),
-        ("cmd-shift-r", ActionSlot::Reveal),
-        ("cmd-backspace", ActionSlot::Delete),
-        ("cmd-,", ActionSlot::OpenSettings),
+        ("enter", Slot::Primary),
+        ("cmd-enter", Slot::Secondary),
+        ("cmd-c", Slot::Copy),
+        ("cmd-shift-r", Slot::Reveal),
+        ("cmd-backspace", Slot::Delete),
+        ("cmd-,", Slot::OpenSettings),
     ];
     for (key, slot) in keys {
         cx.simulate_keystrokes(key);
@@ -980,7 +981,7 @@ fn a_slot_the_view_leaves_empty_runs_nothing(cx: &mut TestAppContext) {
     let (_launcher, cx) = answered(
         &port,
         vec![row(0, "copyable", &ALL_SLOTS)],
-        Some(answer("result", 1, &[ActionSlot::Primary])),
+        Some(answer("result", 1, &[Slot::Primary])),
         cx,
     );
 
@@ -1012,8 +1013,8 @@ fn after_down_the_slot_keys_run_the_row(cx: &mut TestAppContext) {
     assert_eq!(
         port.rows_run(),
         [
-            ("copyable".to_owned(), ActionSlot::Copy),
-            ("copyable".to_owned(), ActionSlot::Primary)
+            ("copyable".to_owned(), Slot::Copy),
+            ("copyable".to_owned(), Slot::Primary)
         ]
     );
 }
@@ -1035,7 +1036,7 @@ fn a_failing_view_action_names_the_view_in_the_footer(cx: &mut TestAppContext) {
     let (launcher, cx) = answered(
         &port,
         rows(1),
-        Some(answer("failing", 1, &[ActionSlot::Primary])),
+        Some(answer("failing", 1, &[Slot::Primary])),
         cx,
     );
 
@@ -1052,7 +1053,7 @@ fn a_view_an_inline_action_opens_belongs_to_the_inlines_owner(cx: &mut TestAppCo
     let (launcher, cx) = answered(
         &port,
         rows(1),
-        Some(answer("opening", 1, &[ActionSlot::Primary])),
+        Some(answer("opening", 1, &[Slot::Primary])),
         cx,
     );
 
@@ -1223,7 +1224,7 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
 /// The height of a frame drawn for `content`, alone in the list.
 fn drawn_frame(content: Tree, cx: &mut TestAppContext) -> f32 {
     let port = Arc::new(InlinePort::default());
-    let mut view = answer("result", 1, &[ActionSlot::Primary]);
+    let mut view = answer("result", 1, &[Slot::Primary]);
     view.content = content;
     let (_launcher, cx) = answered(&port, Vec::new(), Some(view), cx);
     frame_height(cx)
@@ -1271,7 +1272,7 @@ fn max_lines_keeps_a_long_text_to_its_lines(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_launcher_measures_the_frame_it_drew(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());
-    let mut view = answer("result", 1, &[ActionSlot::Primary]);
+    let mut view = answer("result", 1, &[Slot::Primary]);
     view.content = text(LONG);
     let (launcher, cx) = answered(&port, rows(3), Some(view), cx);
     let drawn = frame_height(cx);
@@ -1293,7 +1294,7 @@ fn frame_and_content(
     cx: &mut TestAppContext,
 ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
     let port = Arc::new(InlinePort::default());
-    let mut view = answer("result", 1, &[ActionSlot::Primary]);
+    let mut view = answer("result", 1, &[Slot::Primary]);
     let mut holder = column(vec![content], 0.0, Align::Stretch);
     if let Primitive::Div(holder) = &mut holder {
         holder.key = Some("content".into());
@@ -1423,7 +1424,7 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
             "calculator".to_owned(),
             "result".to_owned(),
             2,
-            ActionSlot::Primary
+            Slot::Primary
         )]
     );
 }
@@ -1600,7 +1601,7 @@ fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    assert_eq!(port.rows_run(), [("row00".to_owned(), ActionSlot::Primary)]);
+    assert_eq!(port.rows_run(), [("row00".to_owned(), Slot::Primary)]);
 }
 
 // =========================================================
@@ -1772,7 +1773,7 @@ fn pictures_inline(files: &[&str], images: &[(&str, &[u8])]) -> InlineView {
     use torchsnap_ui_kit::primitives::Sizing;
     use torchsnap_ui_kit::{Dimensions, Size};
 
-    let mut view = answer("pictures", 1, &[ActionSlot::Primary]);
+    let mut view = answer("pictures", 1, &[Slot::Primary]);
     let cell = |file: &str| {
         Tree::from(DivProps {
             sizing: Sizing {

@@ -20,6 +20,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_ui_kit::Slot;
 
 use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
@@ -39,7 +40,7 @@ use super::view_stack::{OpenOrigin, RequestedView};
 use super::{
     CHANGE_DELAY, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
 };
-use crate::ports::launcher::{Action, ActionSlot};
+use crate::ports::launcher::Action;
 use crate::ports::launcher::{
     EndReason, OpenRefused, OpenViewRequest, RememberedItem, Route, ViewImages, ViewInput,
     ViewMessage, ViewSession, ViewTree,
@@ -455,12 +456,10 @@ impl OpenedView {
 fn port_actions(actions: &torchsnap_ui_kit::Actions<String>) -> Vec<Action> {
     actions
         .iter()
-        .filter_map(|(slot, action)| {
-            Some(Action {
-                slot: ActionSlot::try_from(slot).ok()?,
-                label: action.label.clone(),
-                destructive: action.destructive,
-            })
+        .map(|(slot, action)| Action {
+            slot,
+            label: action.label.clone(),
+            destructive: action.destructive,
         })
         .collect()
 }
@@ -927,7 +926,7 @@ impl Launcher {
         session: u64,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1379,7 +1378,7 @@ impl Launcher {
     /// selection still resting reaches the view before the action.
     pub(super) fn run_view_slot(
         &mut self,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
         window: Option<&Window>,
         cx: &mut Context<Self>,
@@ -1408,13 +1407,13 @@ impl Launcher {
         &mut self,
         (version, tree): (u64, &ViewTree),
         host: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
         window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
-        let Some((action, entry)) = tree.actions.action(host, slot.into()) else {
+        let Some((action, entry)) = tree.actions.action(host, slot) else {
             return;
         };
         let Some(open) = &mut self.view else {
@@ -1492,7 +1491,7 @@ impl Launcher {
     /// a newer one was painted.
     fn confirm_view_action(
         &mut self,
-        slot: ActionSlot,
+        slot: Slot,
         (version, path): (u64, String),
         activation: UserActivation,
         cx: &mut Context<Self>,
@@ -1510,7 +1509,7 @@ impl Launcher {
         let version = open
             .painted
             .as_ref()
-            .filter(|(_, tree)| tree.actions.action(&path, slot.into()).is_some())
+            .filter(|(_, tree)| tree.actions.action(&path, slot).is_some())
             .map_or(version, |(painted, _)| *painted);
         let ran =
             session::session(cx)

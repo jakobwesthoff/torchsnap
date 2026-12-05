@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
 use crate::test_support::screenshots::{check_both, references};
@@ -42,8 +43,8 @@ use super::session::LauncherWindow;
 use super::{Launcher, WINDOW_WIDTH, unplaced_window_height};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, IconBytes, InlineView, LauncherPort, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
+    Action, IconBytes, InlineView, LauncherPort, SearchHandle, SearchMessage, SearchSink,
+    SourcedEntry, UpdateEntry, ViewMessage, ViewTree,
 };
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
@@ -70,7 +71,7 @@ impl LauncherPort for FixtureBackend {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
@@ -81,15 +82,15 @@ impl LauncherPort for FixtureBackend {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
         match icon {
-            EntryIcon::AssetIcon(path) if path == GRADIENT_ICON => Some(IconBytes {
+            Icon::AssetIcon(path) if path == GRADIENT_ICON => Some(IconBytes {
                 format: crate::ports::launcher::IconFormat::Png,
                 bytes: gradient_png(),
             }),
@@ -120,7 +121,7 @@ impl LauncherPort for FixtureBackend {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -151,7 +152,7 @@ impl LauncherPort for InlineFixtureBackend {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
@@ -162,13 +163,13 @@ impl LauncherPort for InlineFixtureBackend {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -195,7 +196,7 @@ impl LauncherPort for InlineFixtureBackend {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -291,8 +292,8 @@ fn fixture_view(title: &str, content: Tree) -> InlineView {
         title: title.into(),
         score: 1000,
         actions: vec![
-            Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
-            Action::unlabeled(ActionSlot::Copy),
+            Action::labeled(Slot::Primary, "Copy to Clipboard"),
+            Action::unlabeled(Slot::Copy),
         ],
         content,
         icons: HashMap::new(),
@@ -416,7 +417,7 @@ impl LauncherPort for ViewFixtureBackend {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
@@ -427,13 +428,13 @@ impl LauncherPort for ViewFixtureBackend {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -480,7 +481,7 @@ impl LauncherPort for ViewFixtureBackend {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -1397,7 +1398,7 @@ fn fixture_entries() -> Vec<SourcedEntry> {
         id: (*title).into(),
         title: (*title).into(),
         subtitle: Some((*subtitle).into()),
-        icon: Some(EntryIcon::HeroIcon((*icon).into())),
+        icon: Some(Icon::HeroIcon((*icon).into())),
         score: 1000 - index as u32,
         title_positions: vec![0, 1],
         subtitle_positions: Vec::new(),
@@ -1418,24 +1419,24 @@ fn icon_kind_entries() -> Vec<SourcedEntry> {
         (
             "Calculator",
             "A Heroicon",
-            EntryIcon::HeroIcon("calculator".into()),
+            Icon::HeroIcon("calculator".into()),
         ),
-        ("Calendar", "An emoji", EntryIcon::Emoji("📅".into())),
+        ("Calendar", "An emoji", Icon::Emoji("📅".into())),
         (
             "Camera roll",
             "A picture",
-            EntryIcon::AssetIcon(GRADIENT_ICON.into()),
+            Icon::AssetIcon(GRADIENT_ICON.into()),
         ),
         (
             "Cache cleaner",
             "A picture that does not load",
-            EntryIcon::AssetIcon("missing.png".into()),
+            Icon::AssetIcon("missing.png".into()),
         ),
         (
             "Captain's log of the long voyage around the cape, with every stop and every storm on the way",
             "A title and a subtitle too long for the row: both end in an ellipsis where the row ends, \
              and neither wraps onto a second line",
-            EntryIcon::HeroIcon("book-open".into()),
+            Icon::HeroIcon("book-open".into()),
         ),
     ];
     rows.into_iter()
@@ -1449,7 +1450,7 @@ fn icon_kind_entries() -> Vec<SourcedEntry> {
             score: 1000 - index as u32,
             title_positions: vec![0, 1],
             subtitle_positions: Vec::new(),
-            actions: vec![Action::unlabeled(ActionSlot::Primary)],
+            actions: vec![Action::unlabeled(Slot::Primary)],
         })
         .collect()
 }
@@ -1554,11 +1555,11 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
                 id: "empty-trash".into(),
                 title: "Empty Trash".into(),
                 subtitle: Some("System command".into()),
-                icon: Some(EntryIcon::HeroIcon("trash".into())),
+                icon: Some(Icon::HeroIcon("trash".into())),
                 score: 1000,
                 title_positions: (0..5).collect(),
                 subtitle_positions: Vec::new(),
-                actions: vec![Action::labeled(ActionSlot::Primary, "Empty").destructive()],
+                actions: vec![Action::labeled(Slot::Primary, "Empty").destructive()],
             };
             cx.set_global(
                 LauncherWindow::new(

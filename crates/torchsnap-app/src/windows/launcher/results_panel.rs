@@ -9,6 +9,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui::flex::v_flex;
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
     App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderImage,
@@ -19,13 +20,11 @@ use torchsnap_ui::assets::FALLBACK_ICON_NAME;
 use torchsnap_ui::scroll::scrollbar::Metrics;
 use torchsnap_ui::scroll::{ScrollSource, Scrollbar};
 use torchsnap_ui::theme;
-use torchsnap_ui_kit::Icon as RowIcon;
 
 use super::inline_owner::InlineOwner;
 use super::inline_view::{self, InlineFrame};
 use super::results::{Hovered, ROW_HEIGHT};
 use super::{FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, session};
-use crate::ports::launcher::{ActionSlot, EntryIcon};
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
 use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
 use crate::views::owner;
@@ -149,7 +148,7 @@ impl Launcher {
                         }
                     }))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.run(Runnable::row(&clicked), ActionSlot::Primary, window, cx);
+                        this.run(Runnable::row(&clicked), Slot::Primary, window, cx);
                     }))
             })
             .collect();
@@ -250,7 +249,7 @@ impl Launcher {
                 }
             }))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.run(clicked.clone(), ActionSlot::Primary, window, cx);
+                this.run(clicked.clone(), Slot::Primary, window, cx);
             }))
     }
 
@@ -320,19 +319,19 @@ impl Launcher {
     /// the placeholder of a picture on its way.
     pub(super) fn row_icon(
         &self,
-        icon: Option<&EntryIcon>,
+        icon: Option<&Icon>,
         icon_pixels: u32,
-    ) -> (RowIcon, Option<Arc<RenderImage>>) {
-        let fallback = || (RowIcon::HeroIcon(FALLBACK_ICON_NAME.to_owned()), None);
+    ) -> (Icon, Option<Arc<RenderImage>>) {
+        let fallback = || (Icon::HeroIcon(FALLBACK_ICON_NAME.to_owned()), None);
         let (asset, drawn) = match icon {
             None => return fallback(),
-            Some(EntryIcon::HeroIcon(name)) => return (RowIcon::HeroIcon(name.clone()), None),
-            Some(EntryIcon::Emoji(emoji)) => return (RowIcon::Emoji(emoji.clone()), None),
+            Some(Icon::HeroIcon(name)) => return (Icon::HeroIcon(name.clone()), None),
+            Some(Icon::Emoji(emoji)) => return (Icon::Emoji(emoji.clone()), None),
             // The host rewrites an app icon into an asset icon before the
             // launcher gets it.
-            Some(EntryIcon::AppIcon(_)) => return fallback(),
-            Some(asset @ EntryIcon::AssetIcon(path)) => (asset, RowIcon::AssetIcon(path.clone())),
-            Some(asset @ EntryIcon::DataUrl(url)) => (asset, RowIcon::DataUrl(url.clone())),
+            Some(Icon::AppIcon(_)) => return fallback(),
+            Some(asset @ Icon::AssetIcon(path)) => (asset, Icon::AssetIcon(path.clone())),
+            Some(asset @ Icon::DataUrl(url)) => (asset, Icon::DataUrl(url.clone())),
         };
         let key = IconKey::new(asset.clone(), icon_pixels);
         match self.icons.peek(&key) {

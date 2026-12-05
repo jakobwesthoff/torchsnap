@@ -116,6 +116,13 @@ own list in the related todo.
   rehearse-update`), and once from a folder the user may not write, which
   must show the download offer.
 
+- Compile the macOS code that naming step N1d (2026-12-01) changed by
+  reading only, `EntryIcon` to the kit's `Icon` and its imports:
+  `crates/torchsnap-builtin-gadgets/src/system_commands/macos_commands/`
+  `appearance.rs`, `power.rs`, `utilities.rs`, and the macOS-only test
+  `app_icons_come_from_the_workspace` in
+  `crates/torchsnap-app/src/test_support/mock_launcher_tests.rs`.
+
 ## Done when
 
 - Every item above is done on the Mac and its result recorded here or in

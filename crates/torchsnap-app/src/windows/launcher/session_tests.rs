@@ -4,12 +4,11 @@
 
 use gpui::{AppContext as _, TestAppContext};
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use super::super::mascot_lifecycle::{self, PreparedMascot};
 use super::*;
-use crate::ports::launcher::{
-    ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
-};
+use crate::ports::launcher::{IconBytes, PostAction, SearchHandle, SearchSink};
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use torchsnap_platform::MainThreadPlatform;
@@ -30,7 +29,7 @@ impl LauncherPort for EmptyPort {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
@@ -41,12 +40,12 @@ impl LauncherPort for EmptyPort {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -73,7 +72,7 @@ impl LauncherPort for EmptyPort {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false

@@ -18,6 +18,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui_kit::Slot;
 
 use futures::StreamExt as _;
 use gpui::{
@@ -35,9 +36,7 @@ use torchsnap_ui::theme;
 use super::{Message, PageView, Pos, note_under, selected_as};
 use crate::interaction::InteractionCounter;
 use crate::ports::gadgets::GadgetsPort;
-use crate::ports::launcher::{
-    ActionSlot, EndReason, OpenRefused, ViewMessage, ViewSession, ViewTree,
-};
+use crate::ports::launcher::{EndReason, OpenRefused, ViewMessage, ViewSession, ViewTree};
 use crate::views::activation::UserActivation;
 use crate::views::keyboard::{ViewKeyboard, ViewSelectionMove};
 use crate::views::owner::{FramePictures, IconPictures, Selection, ViewHandler, ViewOwner};
@@ -266,14 +265,7 @@ impl PageView {
 
     /// The user ran `slot` of the actionable at the renderer's `path` of
     /// the tree `version`: by click, or by Return on the focused stop.
-    fn run_view_slot(
-        &mut self,
-        pos: Pos,
-        version: u64,
-        path: &str,
-        slot: ActionSlot,
-        cx: &mut App,
-    ) {
+    fn run_view_slot(&mut self, pos: Pos, version: u64, path: &str, slot: Slot, cx: &mut App) {
         let Some(block) = self.views.get(&pos) else {
             return;
         };
@@ -331,7 +323,7 @@ impl PageView {
         let Some(current) = block.keyboard.current(Some(window)) else {
             return;
         };
-        self.run_view_slot(pos, version, &current.path, ActionSlot::Primary, cx);
+        self.run_view_slot(pos, version, &current.path, Slot::Primary, cx);
     }
 
     fn move_view_selection(
@@ -497,7 +489,7 @@ impl ViewHandler for PageHandler {
         _session: u64,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         _window: &mut Window,
         cx: &mut App,
     ) {

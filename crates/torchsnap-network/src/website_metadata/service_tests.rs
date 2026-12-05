@@ -18,6 +18,7 @@ use tempfile::TempDir;
 
 use super::{LookupError, LookupMode, LookupResult, WebsiteMetadataService};
 use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_ui_kit::Icon;
 
 // =========================================================
 // Test harness
@@ -601,8 +602,7 @@ async fn a_cached_favicon_tells_the_store_its_website() {
     else {
         panic!("the cached row was not found");
     };
-    let torchsnap_host_api::commands::types::EntryIcon::AssetIcon(favicon_url) = metadata.favicon
-    else {
+    let Icon::AssetIcon(favicon_url) = metadata.favicon else {
         panic!("the row has no stored favicon");
     };
     let (key, _extension) =
@@ -928,10 +928,7 @@ async fn the_favicon_is_stored_once_the_pool_is_back_and_the_kept_result_expired
         other => panic!("expected the metadata, got {other:?}"),
     };
     assert!(
-        matches!(
-            meta.favicon,
-            torchsnap_host_api::commands::types::EntryIcon::AssetIcon(_)
-        ),
+        matches!(meta.favicon, Icon::AssetIcon(_)),
         "the favicon was not stored after the pool recovered"
     );
     let row = super::cache::lookup(&env.service.db, domain, 30).expect("the result is cached");

@@ -6,6 +6,7 @@ use crate::test_support::ids::{address, gid};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::TestAppContext;
 use torchsnap_core::image_pool::{DecodeSource, HUNG_THRESHOLD};
@@ -27,7 +28,7 @@ impl LauncherPort for Unreachable {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
@@ -38,13 +39,13 @@ impl LauncherPort for Unreachable {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         unreachable!("a lost job never runs")
     }
 
@@ -71,7 +72,7 @@ impl LauncherPort for Unreachable {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -110,7 +111,7 @@ async fn a_lost_action_answers_with_the_failure_the_footer_shows(cx: &mut TestAp
         .update(|cx| {
             lost_jobs().execute(
                 &address("source", "entry"),
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
             )
@@ -129,7 +130,7 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
                 &gid("calculator"),
                 "result",
                 1,
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
             )
@@ -155,7 +156,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
                 &gid("calculator"),
                 "result",
                 1,
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
             )
@@ -169,7 +170,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
 
 #[gpui::test]
 async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
 
     let image = cx
         .update(|cx| lost_jobs().icon(&gid("g"), icon, 32, cx))
@@ -210,7 +211,7 @@ impl LauncherPort for HungIcons {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
@@ -223,7 +224,7 @@ impl LauncherPort for HungIcons {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
@@ -231,7 +232,7 @@ impl LauncherPort for HungIcons {
         Ok(PostAction::Dismiss)
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
         self.icon_reads.fetch_add(1, Ordering::SeqCst);
         *self.icon_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
@@ -245,8 +246,8 @@ impl LauncherPort for HungIcons {
         None
     }
 
-    fn is_host_icon(&self, icon: &EntryIcon) -> bool {
-        matches!(icon, EntryIcon::AssetIcon(path) if path.starts_with("host"))
+    fn is_host_icon(&self, icon: &Icon) -> bool {
+        matches!(icon, Icon::AssetIcon(path) if path.starts_with("host"))
     }
 
     // A test port opens no view.
@@ -272,7 +273,7 @@ impl LauncherPort for HungIcons {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -295,12 +296,12 @@ fn png(edge: u32) -> Vec<u8> {
     bytes
 }
 
-fn request(n: u32) -> EntryIcon {
-    EntryIcon::AssetIcon(format!("icon-{n}.png"))
+fn request(n: u32) -> Icon {
+    Icon::AssetIcon(format!("icon-{n}.png"))
 }
 
-fn icon(path: &str) -> EntryIcon {
-    EntryIcon::AssetIcon(path.into())
+fn icon(path: &str) -> Icon {
+    Icon::AssetIcon(path.into())
 }
 
 /// Holds the threads of `pool` and the room it has left, so that no
@@ -332,7 +333,7 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
         .update(|cx| {
             jobs.execute(
                 &address("source", "entry"),
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
             )
@@ -364,7 +365,7 @@ async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContex
         .update(|cx| {
             jobs.execute(
                 &address("source", "entry"),
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp(),
                 cx,
             )
@@ -388,14 +389,7 @@ async fn an_installed_app_icon_still_loads_while_two_image_decodes_hang(cx: &mut
     arrivals.wait(2);
 
     let app_icon = cx
-        .update(|cx| {
-            jobs.icon(
-                &gid("g"),
-                EntryIcon::AssetIcon("host/app.png".into()),
-                36,
-                cx,
-            )
-        })
+        .update(|cx| jobs.icon(&gid("g"), Icon::AssetIcon("host/app.png".into()), 36, cx))
         .await;
 
     assert!(
@@ -530,7 +524,7 @@ impl LauncherPort for SomeHung {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
@@ -541,14 +535,14 @@ impl LauncherPort for SomeHung {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
-        let EntryIcon::AssetIcon(path) = icon else {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
+        let Icon::AssetIcon(path) = icon else {
             return None;
         };
         if path.starts_with("hang") {
@@ -586,7 +580,7 @@ impl LauncherPort for SomeHung {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false

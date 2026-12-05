@@ -12,8 +12,9 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use torchsnap_ui_kit::{Icon, Slot};
 
-use torchsnap_core::commands::types::{self as core_types, Effect, EntryIcon, ResultSource};
+use torchsnap_core::commands::types::{self as core_types, Effect, ResultSource};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
@@ -30,9 +31,9 @@ use torchsnap_core::{image_pool, runtime};
 use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
 
 use crate::ports::launcher::{
-    Action, ActionSlot, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route,
-    SearchHandle, SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewExcerpt, ViewInput,
-    ViewMessage, ViewSession, ViewSink,
+    Action, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route, SearchHandle,
+    SearchMessage, SearchSink, SourcedEntry, ViewAsk, ViewExcerpt, ViewInput, ViewMessage,
+    ViewSession, ViewSink,
 };
 use crate::shared::gadget_icon;
 
@@ -101,7 +102,7 @@ impl LauncherPort for CoreLauncher {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
@@ -116,7 +117,7 @@ impl LauncherPort for CoreLauncher {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
@@ -133,15 +134,15 @@ impl LauncherPort for CoreLauncher {
         convert_effects(&effects).map_err(SharedError::msg)
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
         icon_bytes_of(icon, &self.favicons, &self.registry)
     }
 
-    fn is_host_icon(&self, icon: &EntryIcon) -> bool {
-        matches!(icon, EntryIcon::AssetIcon(path) if is_below(Path::new(path), self.icon_cache.root()))
+    fn is_host_icon(&self, icon: &Icon) -> bool {
+        matches!(icon, Icon::AssetIcon(path) if is_below(Path::new(path), self.icon_cache.root()))
     }
 
-    fn decode_source(&self, owner: &GadgetId, icon: &EntryIcon) -> image_pool::DecodeSource {
+    fn decode_source(&self, owner: &GadgetId, icon: &Icon) -> image_pool::DecodeSource {
         favicon_source(icon, &self.favicons)
             .unwrap_or_else(|| image_pool::DecodeSource::Gadget(owner.clone()))
     }
@@ -187,7 +188,7 @@ impl LauncherPort for CoreLauncher {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
         self.host.activate_view(
@@ -263,8 +264,8 @@ impl LauncherPort for CoreLauncher {
 /// favicons it serves and whichever gadget shows them. A favicon the store
 /// has not learned in this process takes the share of its stored file.
 /// `None` for any other icon.
-fn favicon_source(icon: &EntryIcon, favicons: &FaviconStore) -> Option<image_pool::DecodeSource> {
-    let EntryIcon::AssetIcon(path) = icon else {
+fn favicon_source(icon: &Icon, favicons: &FaviconStore) -> Option<image_pool::DecodeSource> {
+    let Icon::AssetIcon(path) = icon else {
         return None;
     };
     let stored = path.strip_prefix(HOST_FAVICON_SCHEME)?;
@@ -297,13 +298,13 @@ fn is_below(path: &Path, root: &Path) -> bool {
 /// `None` when there is none, with a log record when the file is there
 /// but refused.
 fn icon_bytes_of(
-    icon: &EntryIcon,
+    icon: &Icon,
     favicons: &FaviconStore,
     registry: &GadgetSourceRegistry,
 ) -> Option<IconBytes> {
     let bytes = match icon {
-        EntryIcon::DataUrl(url) => gadget_icon::data_url_bytes(url),
-        EntryIcon::AssetIcon(path) => {
+        Icon::DataUrl(url) => gadget_icon::data_url_bytes(url),
+        Icon::AssetIcon(path) => {
             if path.starts_with(HOST_FAVICON_SCHEME) {
                 read_limited(&resolve_favicon(favicons, path)?)
             } else if let Some(rest) = path.strip_prefix(GADGET_ASSET_SCHEME) {
@@ -314,7 +315,7 @@ fn icon_bytes_of(
                 read_limited(path)
             }
         }
-        EntryIcon::HeroIcon(_) | EntryIcon::Emoji(_) | EntryIcon::AppIcon(_) => None,
+        Icon::HeroIcon(_) | Icon::Emoji(_) | Icon::AppIcon(_) => None,
     }?;
     gadget_icon::checked_icon(&bytes)
 }

@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_ui_kit::Slot;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -24,7 +25,7 @@ use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 
 use super::PortError;
-use crate::ports::launcher::{ActionSlot, OpenRefused, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
 
 /// How Settings present one gadget. Fixed for the process: the host's
@@ -141,7 +142,7 @@ pub trait GadgetsPort: Send + Sync + 'static {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
     ) -> bool;
 

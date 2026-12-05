@@ -93,7 +93,6 @@ impl<C> From<C> for Action<C> {
 
 /// The slots of [`Actions`], in the order the launcher lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Slot {
     Primary,
     Secondary,

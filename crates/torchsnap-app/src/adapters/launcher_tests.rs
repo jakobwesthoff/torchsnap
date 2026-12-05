@@ -4,6 +4,7 @@
 
 use crate::test_support::ids::{address, gid};
 use std::sync::LazyLock;
+use torchsnap_ui_kit::Slot;
 
 use super::*;
 use crate::ports::launcher::ViewTree;
@@ -14,13 +15,13 @@ use torchsnap_core::wasm::manifest::ItemId;
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
     let actions = core_types::EntryActions::new()
         .primary("Empty", "empty".to_owned())
-        .destructive(ActionSlot::Primary)
+        .destructive(Slot::Primary)
         .secondary("Show", "show".to_owned());
     assert_eq!(
         convert_actions(&actions),
         [
-            crate::ports::launcher::Action::labeled(ActionSlot::Primary, "Empty").destructive(),
-            crate::ports::launcher::Action::labeled(ActionSlot::Secondary, "Show"),
+            crate::ports::launcher::Action::labeled(Slot::Primary, "Empty").destructive(),
+            crate::ports::launcher::Action::labeled(Slot::Secondary, "Show"),
         ]
     );
 }
@@ -67,9 +68,9 @@ fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
 fn icons_that_are_no_favicon_decode_in_their_gadgets_share() {
     let fixture = fixture(&[]);
     for other in [
-        EntryIcon::AssetIcon("torchsnap-gadget://calculator/icon.png".into()),
-        EntryIcon::DataUrl("data:image/png;base64,AAAA".to_owned()),
-        EntryIcon::HeroIcon("star".to_owned()),
+        Icon::AssetIcon("torchsnap-gadget://calculator/icon.png".into()),
+        Icon::DataUrl("data:image/png;base64,AAAA".to_owned()),
+        Icon::HeroIcon("star".to_owned()),
     ] {
         assert_eq!(favicon_source(&other, &fixture.favicons), None, "{other:?}");
     }
@@ -198,8 +199,8 @@ fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
     assert_eq!(
         view.actions,
         [
-            crate::ports::launcher::Action::labeled(ActionSlot::Primary, "Copy to Clipboard"),
-            crate::ports::launcher::Action::unlabeled(ActionSlot::Copy),
+            crate::ports::launcher::Action::labeled(Slot::Primary, "Copy to Clipboard"),
+            crate::ports::launcher::Action::unlabeled(Slot::Copy),
         ]
     );
 }
@@ -438,20 +439,16 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
     }
 }
 
-fn asset(path: &str) -> EntryIcon {
-    EntryIcon::AssetIcon(path.into())
+fn asset(path: &str) -> Icon {
+    Icon::AssetIcon(path.into())
 }
 
 #[test]
 fn a_data_url_icon_gives_its_image() {
     let fixture = fixture(&[]);
     let url = data_url(&encoded(8, image::ImageFormat::Png));
-    let icon = icon_bytes_of(
-        &EntryIcon::DataUrl(url),
-        &fixture.favicons,
-        &fixture.registry,
-    )
-    .expect("the image is read");
+    let icon = icon_bytes_of(&Icon::DataUrl(url), &fixture.favicons, &fixture.registry)
+        .expect("the image is read");
     assert_eq!(icon.format, crate::ports::launcher::IconFormat::Png);
 }
 
@@ -464,7 +461,7 @@ fn a_data_url_icon_that_is_no_image_of_a_known_format_gives_none() {
         "data:text/plain;base64,AAAA".to_owned(),
         "data:image/png;base64,!!".to_owned(),
     ] {
-        let icon = EntryIcon::DataUrl(url);
+        let icon = Icon::DataUrl(url);
         assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
     }
 }
@@ -696,11 +693,7 @@ fn an_svg_data_url_icon_and_an_svg_gadget_file_are_read() {
         "data:image/svg+xml,{}",
         "%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%2F%3E"
     );
-    let data = icon_bytes_of(
-        &EntryIcon::DataUrl(url),
-        &fixture.favicons,
-        &fixture.registry,
-    );
+    let data = icon_bytes_of(&Icon::DataUrl(url), &fixture.favicons, &fixture.registry);
     assert_eq!(
         data.map(|icon| icon.format),
         Some(crate::ports::launcher::IconFormat::Svg)
@@ -726,10 +719,7 @@ fn an_absolute_path_reads_the_cached_file_and_other_urls_give_none() {
 #[test]
 fn heroicons_and_emoji_have_no_file() {
     let fixture = fixture(&[]);
-    for icon in [
-        EntryIcon::HeroIcon("cube".into()),
-        EntryIcon::Emoji("🧮".into()),
-    ] {
+    for icon in [Icon::HeroIcon("cube".into()), Icon::Emoji("🧮".into())] {
         assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
     }
 }
@@ -958,7 +948,7 @@ fn an_inline_action_runs_the_command_of_the_view_on_screen() {
             &gid("inline-gadget"),
             "answer",
             serial,
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect("the action passes");
@@ -976,7 +966,7 @@ fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open(
             &gid("inline-gadget"),
             "answer",
             serial + 1,
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect("a stale view is not an error");
@@ -994,7 +984,7 @@ fn a_failing_inline_action_gives_the_footer_the_gadgets_error() {
             &gid("inline-gadget"),
             "answer",
             serial,
-            ActionSlot::Secondary,
+            Slot::Secondary,
             crate::test_support::interaction::stamp(),
         )
         .expect_err("the action fails");
@@ -1009,7 +999,7 @@ fn an_action_that_passes_reports_what_the_launcher_does_next() {
     let post_action = launcher
         .execute(
             &address("command-gadget", "pass"),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect("the action passes");
@@ -1027,7 +1017,7 @@ fn a_failing_action_gives_the_footer_the_whole_chain_of_the_gadgets_error() {
     let error = launcher
         .execute(
             &address("command-gadget", "fail"),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect_err("the action fails");
@@ -1048,7 +1038,7 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
     // reports it and goes on without an action.
     let outcome = launcher.execute(
         &address("no-such-gadget", "pass"),
-        ActionSlot::Primary,
+        Slot::Primary,
         crate::test_support::interaction::stamp(),
     );
 
@@ -1103,19 +1093,19 @@ fn a_dot_or_dot_dot_segment_leaves_the_host_icons() {
 fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
     let (launcher, dir) = launcher_after_a_search();
     let root = dir.path().join("icons");
-    let below = EntryIcon::AssetIcon(
+    let below = Icon::AssetIcon(
         root.join("app-launcher/ab/abcdef.webp")
             .display()
             .to_string(),
     );
-    let sibling = EntryIcon::AssetIcon(format!("{}-evil/x.webp", root.display()));
-    let dotted = EntryIcon::AssetIcon(root.join("../x.webp").display().to_string());
+    let sibling = Icon::AssetIcon(format!("{}-evil/x.webp", root.display()));
+    let dotted = Icon::AssetIcon(root.join("../x.webp").display().to_string());
 
     assert!(launcher.is_host_icon(&below));
     assert!(!launcher.is_host_icon(&sibling));
     assert!(!launcher.is_host_icon(&dotted));
-    assert!(!launcher.is_host_icon(&EntryIcon::DataUrl("data:,x".into())));
-    assert!(!launcher.is_host_icon(&EntryIcon::HeroIcon("bolt".into())));
+    assert!(!launcher.is_host_icon(&Icon::DataUrl("data:,x".into())));
+    assert!(!launcher.is_host_icon(&Icon::HeroIcon("bolt".into())));
 }
 
 // ---- views ----
@@ -1802,7 +1792,7 @@ fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
         image_pool::DecodeSource::Website("cdn.example.com".to_owned())
     );
     assert_eq!(
-        launcher.decode_source(&gid("views"), &EntryIcon::Emoji("x".into())),
+        launcher.decode_source(&gid("views"), &Icon::Emoji("x".into())),
         image_pool::DecodeSource::Gadget(gid("views"))
     );
 }

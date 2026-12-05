@@ -3,16 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::TestAppContext;
+use torchsnap_ui_kit::Slot;
 
 use super::*;
-use crate::ports::launcher::{Action, ActionSlot};
+use crate::ports::launcher::Action;
 use torchsnap_ui::test_support::{laid_out_height, probe};
 
 fn state() -> FooterState {
     FooterState::for_entry(
         &[
-            Action::labeled(ActionSlot::Primary, "Open"),
-            Action::unlabeled(ActionSlot::Reveal),
+            Action::labeled(Slot::Primary, "Open"),
+            Action::unlabeled(Slot::Reveal),
         ],
         "Safari",
     )

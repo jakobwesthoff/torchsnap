@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_ui_kit::Icon;
 
 use super::*;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
@@ -86,7 +87,7 @@ fn rows_become_entries_with_every_field_and_the_commands_untouched() {
     assert_eq!(entries[0].id, "b");
     assert_eq!(entries[0].title, "Beta");
     assert_eq!(entries[0].subtitle.as_deref(), Some("Second"));
-    assert_eq!(entries[0].icon, Some(EntryIcon::HeroIcon("bolt".into())));
+    assert_eq!(entries[0].icon, Some(Icon::HeroIcon("bolt".into())));
     assert_eq!(entries[0].score, 900);
     assert_eq!(entries[0].title_positions.0, vec![0, 2]);
     assert_eq!(entries[0].subtitle_positions.0, vec![1]);
@@ -392,7 +393,7 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     };
     assert_eq!(
         entries[0].icon,
-        Some(EntryIcon::AssetIcon(
+        Some(Icon::AssetIcon(
             "torchsnap-gadget://localhost/calc/assets/a.png".into()
         ))
     );
@@ -400,7 +401,7 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     assert_eq!(entries[2].icon, None);
     assert_eq!(
         offer.icons.get(&Icon::AssetIcon("assets/b.png".into())),
-        Some(&EntryIcon::AssetIcon(
+        Some(&Icon::AssetIcon(
             "torchsnap-gadget://localhost/calc/assets/b.png".into()
         ))
     );
@@ -441,11 +442,11 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     };
     assert_eq!(
         entries[0].icon,
-        Some(EntryIcon::AssetIcon("/cache/com.x.png".into()))
+        Some(Icon::AssetIcon("/cache/com.x.png".into()))
     );
     assert_eq!(
         offer.icons.get(&Icon::AppIcon("com.y".into())),
-        Some(&EntryIcon::AssetIcon("/cache/com.y.png".into()))
+        Some(&Icon::AssetIcon("/cache/com.y.png".into()))
     );
 }
 
@@ -512,7 +513,7 @@ fn a_view_s_tables_are_taken_by_path_from_its_tree() {
     );
     assert_eq!(
         view.icons.get(&Icon::AssetIcon("assets/i.png".into())),
-        Some(&EntryIcon::AssetIcon(
+        Some(&Icon::AssetIcon(
             "torchsnap-gadget://localhost/calc/assets/i.png".into()
         ))
     );

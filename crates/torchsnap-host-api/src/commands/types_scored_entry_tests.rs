@@ -4,13 +4,14 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_ui_kit::Icon;
 
 fn sample_scored_entry() -> ScoredEntry {
     ScoredEntry {
         id: ItemId::new("test-id"),
         title: "Test Title".to_string(),
         subtitle: Some("A subtitle".to_string()),
-        icon: Some(EntryIcon::HeroIcon("star".to_string())),
+        icon: Some(Icon::HeroIcon("star".to_string())),
         score: 42,
         title_positions: Utf16Positions(vec![0, 1, 2]),
         subtitle_positions: Utf16Positions::empty(),
@@ -52,14 +53,6 @@ fn the_inline_and_note_messages_never_serialize() {
     };
     assert!(serde_json::to_value(&note).is_err());
     assert!(serde_json::to_value(SearchMessage::Inline(None)).is_err());
-}
-
-#[test]
-fn slots_serialize_in_camel_case() {
-    let json = serde_json::to_value([Slot::Primary, Slot::OpenSettings]).expect("serialize");
-    assert_eq!(json, serde_json::json!(["primary", "openSettings"]));
-    let slot: Slot = serde_json::from_str("\"openSettings\"").expect("deserialize");
-    assert_eq!(slot, Slot::OpenSettings);
 }
 
 #[test]

@@ -5,6 +5,7 @@
 use super::*;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_ui_kit::Icon;
 
 use std::sync::Arc;
 
@@ -357,14 +358,14 @@ fn only_an_asset_icon_is_a_favicon_reference_for_the_gadget() {
     };
 
     assert_eq!(
-        favicon_of(hit(EntryIcon::AssetIcon("torchsnap-favicon://a".into()))).as_deref(),
+        favicon_of(hit(Icon::AssetIcon("torchsnap-favicon://a".into()))).as_deref(),
         Some("torchsnap-favicon://a")
     );
     for stand_in in [
-        EntryIcon::HeroIcon("globe-alt".into()),
-        EntryIcon::DataUrl("data:image/png;base64,AA".into()),
-        EntryIcon::Emoji("x".into()),
-        EntryIcon::AppIcon("com.example.app".into()),
+        Icon::HeroIcon("globe-alt".into()),
+        Icon::DataUrl("data:image/png;base64,AA".into()),
+        Icon::Emoji("x".into()),
+        Icon::AppIcon("com.example.app".into()),
     ] {
         assert_eq!(favicon_of(hit(stand_in.clone())), None, "{stand_in:?}");
     }

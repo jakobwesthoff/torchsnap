@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 /// An icon, of a row or of an `icon` primitive.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
 pub enum Icon {
     HeroIcon(String),
     DataUrl(String),

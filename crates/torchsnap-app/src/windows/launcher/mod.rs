@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, Pixels,
@@ -43,8 +44,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::{SaveState, SettingsModel};
 use crate::ports::launcher::{
-    Action, ActionSlot, EntryIcon, InlineView, LauncherPort, PostAction, SearchHandle,
-    SearchMessage, SourcedEntry,
+    Action, InlineView, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{IconCache, IconKey};
 use crate::shared::launcher_parts::mascot;
@@ -438,13 +438,13 @@ impl Focusable for Launcher {
 }
 
 /// The icon in the control channel's `<kind>:<value>` form.
-fn snapshot_icon(icon: &EntryIcon) -> String {
+fn snapshot_icon(icon: &Icon) -> String {
     match icon {
-        EntryIcon::HeroIcon(name) => format!("heroicon:{name}"),
-        EntryIcon::AssetIcon(path) => format!("asset:{path}"),
-        EntryIcon::Emoji(emoji) => format!("emoji:{emoji}"),
-        EntryIcon::DataUrl(url) => url.clone(),
-        EntryIcon::AppIcon(identifier) => format!("app-icon:{identifier}"),
+        Icon::HeroIcon(name) => format!("heroicon:{name}"),
+        Icon::AssetIcon(path) => format!("asset:{path}"),
+        Icon::Emoji(emoji) => format!("emoji:{emoji}"),
+        Icon::DataUrl(url) => url.clone(),
+        Icon::AppIcon(identifier) => format!("app-icon:{identifier}"),
     }
 }
 
@@ -1045,7 +1045,7 @@ impl Launcher {
 
     // ---- running actions ----
 
-    fn run_slot(&mut self, slot: ActionSlot, window: &mut Window, cx: &mut Context<Self>) {
+    fn run_slot(&mut self, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         let Some(target) = self.selected_runnable() else {
             return;
         };
@@ -1071,13 +1071,7 @@ impl Launcher {
     /// Runs `slot` of `target`, unless it changed just now or a
     /// confirmation waits. A destructive action of a row asks first while
     /// the user has that on.
-    fn run(
-        &mut self,
-        target: Runnable,
-        slot: ActionSlot,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn run(&mut self, target: Runnable, slot: Slot, window: &mut Window, cx: &mut Context<Self>) {
         // While a confirmation waits its buttons answer; no key or click
         // below it runs anything.
         if self.confirm.is_some() {
@@ -1156,7 +1150,7 @@ impl Launcher {
     fn execute(
         &mut self,
         target: Runnable,
-        slot: ActionSlot,
+        slot: Slot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1746,7 +1740,7 @@ impl Launcher {
         // view's tree, at the sizes they are drawn.
         let scale = window.scale_factor();
         let tree_assets = |icons: &[(torchsnap_ui_kit::Icon, f32)],
-                           entries: &HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
+                           entries: &HashMap<torchsnap_ui_kit::Icon, Icon>,
                            owner: &GadgetId| {
             icons
                 .iter()
@@ -1766,9 +1760,9 @@ impl Launcher {
                 .unwrap_or_default()
         });
         let inline = inline.chain(view);
-        let assets: Vec<(EntryIcon, u32, GadgetId)> = inline
+        let assets: Vec<(Icon, u32, GadgetId)> = inline
             .chain(rows)
-            .filter(|(icon, _, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
+            .filter(|(icon, _, _)| matches!(icon, Icon::AssetIcon(_) | Icon::DataUrl(_)))
             .collect();
         let mut in_view = HashSet::new();
         for (asset, pixel_size, owner) in assets {

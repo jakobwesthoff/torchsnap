@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use torchsnap_core::wasm::manifest::ItemId;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_core::error::SharedError;
@@ -37,8 +38,8 @@ use super::super::session::LauncherWindow;
 use super::*;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    ActionSlot, EntryIcon, IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle,
-    SearchMessage, SearchSink, SourcedEntry, UpdateEntry, ViewExcerpt, ViewSink,
+    IconBytes, LauncherPort, OpenRefused, PostAction, SearchHandle, SearchMessage, SearchSink,
+    SourcedEntry, UpdateEntry, ViewExcerpt, ViewSink,
 };
 use crate::test_support::mock_launcher::ViewCall;
 
@@ -139,12 +140,7 @@ impl LauncherPort for ViewPort {
         SearchHandle::new(|| {})
     }
 
-    fn execute(
-        &self,
-        _: &EntryRef,
-        _: ActionSlot,
-        _: UserStamp,
-    ) -> Result<PostAction, SharedError> {
+    fn execute(&self, _: &EntryRef, _: Slot, _: UserStamp) -> Result<PostAction, SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -153,13 +149,13 @@ impl LauncherPort for ViewPort {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: UserStamp,
     ) -> Result<PostAction, SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -241,7 +237,7 @@ impl LauncherPort for ViewPort {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
     ) -> bool {
         let mut state = self.state();
@@ -1390,7 +1386,7 @@ fn rows(titles: &[&str]) -> Vec<SourcedEntry> {
             score: 1000 - index as u32,
             title_positions: Vec::new(),
             subtitle_positions: Vec::new(),
-            actions: vec![Action::unlabeled(ActionSlot::Primary)],
+            actions: vec![Action::unlabeled(Slot::Primary)],
         })
         .collect()
 }
@@ -2059,7 +2055,7 @@ fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.run_until_parked();
 }
 
-fn activations(calls: &[ViewCall]) -> Vec<(u64, String, ActionSlot)> {
+fn activations(calls: &[ViewCall]) -> Vec<(u64, String, Slot)> {
     calls
         .iter()
         .filter_map(|call| match call {
@@ -2083,7 +2079,7 @@ fn click(
     cx: &mut VisualTestContext,
 ) {
     launcher.update_in(cx, |launcher, window, cx| {
-        launcher.click_view_actionable(session, version, path, ActionSlot::Primary, window, cx);
+        launcher.click_view_actionable(session, version, path, Slot::Primary, window, cx);
     });
     cx.run_until_parked();
 }
@@ -2166,8 +2162,8 @@ fn enter_runs_the_selected_actionables_primary_of_the_painted_tree(cx: &mut Test
     assert_eq!(
         activations(&port.calls()),
         [
-            (1, fruit_row("result"), ActionSlot::Primary),
-            (1, fruit_row("apple"), ActionSlot::Primary),
+            (1, fruit_row("result"), Slot::Primary),
+            (1, fruit_row("apple"), Slot::Primary),
         ]
     );
 }
@@ -2182,7 +2178,7 @@ fn a_slot_key_runs_the_actionables_slot_and_falls_through_when_it_lacks_it(
     press(cx, "down down cmd-backspace");
     assert_eq!(
         activations(&port.calls()),
-        [(1, fruit_row("cherry"), ActionSlot::Delete)]
+        [(1, fruit_row("cherry"), Slot::Delete)]
     );
     assert_eq!(field(&launcher, cx), "=", "the key did not reach the field");
 
@@ -2401,7 +2397,7 @@ fn a_click_on_an_actionable_selects_it_and_runs_its_primary(cx: &mut TestAppCont
     assert_eq!(selected(&launcher, cx).as_deref(), Some("cherry"));
     assert_eq!(
         activations(&port.calls()),
-        [(1, fruit_row("cherry"), ActionSlot::Primary)]
+        [(1, fruit_row("cherry"), Slot::Primary)]
     );
     assert!(
         latest(&launcher, cx) > before,
@@ -2749,7 +2745,7 @@ fn a_select_in_the_tree_that_answered_the_typing_runs_at_once(cx: &mut TestAppCo
     press(cx, "enter");
     assert_eq!(
         activations(&port.calls()),
-        [(2, fruit_row("cherry"), ActionSlot::Primary)]
+        [(2, fruit_row("cherry"), Slot::Primary)]
     );
 }
 
@@ -3702,7 +3698,7 @@ fn with_confirmations_off_a_destructive_slot_runs_at_once(cx: &mut TestAppContex
 
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Delete)]
+        [(1, book_row("dune"), Slot::Delete)]
     );
     assert!(!waiting(&launcher, cx));
 }
@@ -3785,7 +3781,7 @@ fn return_runs_the_actionables_action_in_the_painted_tree_with_a_fresh_stamp(
 
     assert_eq!(
         activations(&port.calls()),
-        [(2, book_row("dune"), ActionSlot::Delete)],
+        [(2, book_row("dune"), Slot::Delete)],
         "the host dropped the table of the version the overlay opened on"
     );
     assert!(
@@ -4062,7 +4058,7 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
         launcher.apply_view_message(1, changed, window, cx);
         let painted = launcher.view.as_ref().and_then(|open| open.painted.clone());
         assert_eq!(painted.map(|(version, _)| version), Some(1), "no frame yet");
-        launcher.click_view_actionable(1, 1, "view:1/books/dune", ActionSlot::Primary, window, cx);
+        launcher.click_view_actionable(1, 1, "view:1/books/dune", Slot::Primary, window, cx);
         assert!(launcher.confirm.is_some(), "the question opened");
     });
     for _ in 0..2 {
@@ -4154,7 +4150,7 @@ fn a_click_on_the_confirmations_buttons_answers_it(cx: &mut TestAppContext) {
     assert!(!waiting(&launcher, cx));
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Delete)]
+        [(1, book_row("dune"), Slot::Delete)]
     );
 }
 
@@ -5092,7 +5088,7 @@ impl LauncherPort for DefaultViewHooks {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.0.execute(entry, slot, stamp)
@@ -5103,13 +5099,13 @@ impl LauncherPort for DefaultViewHooks {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.0.execute_inline(owner, key, serial, slot, stamp)
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
         self.0.icon_bytes(icon)
     }
 
@@ -5143,7 +5139,7 @@ impl LauncherPort for DefaultViewHooks {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
     ) -> bool {
         self.0.activate(session, version, path, slot, activation)
@@ -5249,7 +5245,7 @@ fn link_view_asking(
         let tree = link_view("4");
         let path = "/#0/#0/fruit/result";
         launcher.confirm = Some(Confirmation {
-            slot: ActionSlot::Delete,
+            slot: Slot::Delete,
             label: "Delete".into(),
             title: "4".into(),
             target: ConfirmTarget::ViewActionable {
@@ -5913,7 +5909,7 @@ fn return_on_a_focused_stop_runs_its_selected_actionable(cx: &mut TestAppContext
     press(cx, "down enter");
     assert_eq!(
         activations(&port.calls()),
-        [(1, "/#0/#1/rows/r1".to_owned(), ActionSlot::Primary)],
+        [(1, "/#0/#1/rows/r1".to_owned(), Slot::Primary)],
         "the focused list's row ran"
     );
 
@@ -5921,7 +5917,7 @@ fn return_on_a_focused_stop_runs_its_selected_actionable(cx: &mut TestAppContext
     press(cx, "enter");
     assert_eq!(
         activations(&port.calls()),
-        [(1, "/#0/tools/#0/a".to_owned(), ActionSlot::Primary)],
+        [(1, "/#0/tools/#0/a".to_owned(), Slot::Primary)],
         "from the field, the active stop's member"
     );
 }
@@ -5937,7 +5933,7 @@ fn a_click_on_a_row_selects_it_and_runs_its_primary(cx: &mut TestAppContext) {
 
     assert_eq!(
         activations(&port.calls()),
-        [(1, "/#0/#1/rows/r2".to_owned(), ActionSlot::Primary)]
+        [(1, "/#0/#1/rows/r2".to_owned(), Slot::Primary)]
     );
     assert_eq!(selected_in(&launcher, ROWS, cx).as_deref(), Some("r2"));
 }
@@ -6207,7 +6203,7 @@ fn return_under_a_gadgets_kit_dialog_runs_its_confirm_button(cx: &mut TestAppCon
     let ran = activations(&port.calls());
     assert_eq!(ran.len(), 1, "one button ran: {ran:?}");
     assert!(ran[0].1.ends_with("/confirm"), "Return ran {:?}", ran[0].1);
-    assert_eq!(ran[0].2, ActionSlot::Primary);
+    assert_eq!(ran[0].2, Slot::Primary);
 }
 
 // =========================================================
@@ -6347,13 +6343,13 @@ fn a_held_return_runs_the_selected_actionable_once(cx: &mut TestAppContext) {
 
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Primary)]
+        [(1, book_row("dune"), Slot::Primary)]
     );
 
     press_and_release(cx, "enter");
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Primary)],
+        [(1, book_row("dune"), Slot::Primary)],
         "the next press runs it again"
     );
 }
@@ -6371,14 +6367,14 @@ fn with_confirmations_off_a_held_cmd_backspace_deletes_one_book(cx: &mut TestApp
 
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Delete)]
+        [(1, book_row("dune"), Slot::Delete)]
     );
     assert!(!waiting(&launcher, cx));
 
     press_and_release(cx, "cmd-backspace");
     assert_eq!(
         activations(&port.calls()),
-        [(1, book_row("dune"), ActionSlot::Delete)],
+        [(1, book_row("dune"), Slot::Delete)],
         "the next press deletes again"
     );
 }
@@ -6699,7 +6695,7 @@ fn a_link_inside_an_actionable_opens_through_the_host_and_a_click_beside_it_runs
     let calls = port.calls();
     assert_eq!(
         activations(&calls),
-        [(1, "/#0/docs".to_owned(), ActionSlot::Primary)]
+        [(1, "/#0/docs".to_owned(), Slot::Primary)]
     );
     assert!(opened_links(&calls).is_empty(), "the click opens no link");
 }
@@ -7042,7 +7038,7 @@ fn the_delete_key_runs_on_the_row_of_the_focused_second_list(cx: &mut TestAppCon
     tab(cx);
     press(cx, "down");
     assert!(
-        context_has(cx, slots::slot_context_key(ActionSlot::Delete)),
+        context_has(cx, slots::slot_context_key(Slot::Delete)),
         "the focused row fills Delete, the active one does not"
     );
 
@@ -7050,7 +7046,7 @@ fn the_delete_key_runs_on_the_row_of_the_focused_second_list(cx: &mut TestAppCon
 
     assert_eq!(
         activations(&port.calls()),
-        [(1, "/#0/#1/right/r1".to_owned(), ActionSlot::Delete)]
+        [(1, "/#0/#1/right/r1".to_owned(), Slot::Delete)]
     );
     assert_eq!(selected_in(&launcher, RIGHT, cx).as_deref(), Some("r1"));
 }
@@ -7523,7 +7519,7 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
     });
     assert!(footer.primary.is_none(), "the footer offers nothing to run");
     assert!(
-        !context_has(cx, slots::slot_context_key(ActionSlot::Delete)),
+        !context_has(cx, slots::slot_context_key(Slot::Delete)),
         "Cmd+Backspace stays with the field"
     );
 
@@ -7532,7 +7528,7 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
     press(cx, "down enter");
     assert_eq!(
         activations(&port.calls()),
-        [(1, "/notes/on".to_owned(), ActionSlot::Primary)]
+        [(1, "/notes/on".to_owned(), Slot::Primary)]
     );
 
     // The key goes on to the field, which deletes the prefix.

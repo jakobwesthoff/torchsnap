@@ -4,6 +4,7 @@
 
 use crate::test_support::ids::{address, gid};
 use torchsnap_platform::fake::Fake;
+use torchsnap_ui_kit::Slot;
 
 use super::*;
 
@@ -69,7 +70,7 @@ fn failing_actions_report_a_message() {
     let error = backend
         .execute(
             &address("torchsnap", "settings"),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect_err("no settings window");
@@ -77,7 +78,7 @@ fn failing_actions_report_a_message() {
     assert_eq!(
         backend.execute(
             &address("torchsnap", "quit"),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp()
         ),
         Ok(PostAction::Quit)
@@ -86,7 +87,7 @@ fn failing_actions_report_a_message() {
         backend
             .execute(
                 &address("nobody", "nothing"),
-                ActionSlot::Primary,
+                Slot::Primary,
                 crate::test_support::interaction::stamp()
             )
             .is_err()
@@ -102,7 +103,7 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
     let error = backend
         .execute(
             &address("web-search", "web:rust"),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
         .expect_err("the opener fails");
@@ -121,7 +122,7 @@ fn app_icons_come_from_the_workspace() {
     let platform =
         torchsnap_platform::macos::platform(&torchsnap_platform::PlatformSinks::discard());
     let backend = MockLauncher::new(platform);
-    let icon = EntryIcon::AssetIcon("/System/Applications/Calculator.app".into());
+    let icon = Icon::AssetIcon("/System/Applications/Calculator.app".into());
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
     assert_eq!(bytes.format, IconFormat::Png);
     assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());

@@ -177,8 +177,6 @@ pub(crate) fn spawn_tasks<M: 'static>(owner: Owner, tasks: Vec<TaskSpec<M>>) {
                 });
             }
             TaskWork::Cancel => cancel_key(owner, &key),
-            // A case the model crate adds later has no meaning here.
-            _ => {}
         }
     }
 }

@@ -56,13 +56,6 @@ fn encode_effect(effect: Effect) -> wit::Effect {
             kind,
             args: args.into_iter().map(encode_arg).collect(),
         }),
-        // An effect a later model crate adds that this SDK does not know
-        // goes across as an extension of its name, which the host drops
-        // with a warn record that names it.
-        other => wit::Effect::Extension(wit::Extension {
-            kind: other.name().to_owned(),
-            args: Vec::new(),
-        }),
     }
 }
 
@@ -77,13 +70,6 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
             }),
             SubEntry::Selection => wit::Subscription::Selection,
             SubEntry::Setting(key) => wit::Subscription::Setting(key),
-            // A kind a later model crate adds, which this SDK cannot name:
-            // the host drops an extension it does not know, with a warn
-            // record.
-            _ => wit::Subscription::Extension(wit::Extension {
-                kind: "unknown".to_owned(),
-                args: Vec::new(),
-            }),
         })
         .collect()
 }

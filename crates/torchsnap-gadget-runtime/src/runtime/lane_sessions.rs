@@ -23,7 +23,7 @@ use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Surface;
 use torchsnap_gadget_ui::limits::MAX_LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
-use torchsnap_ui_kit::Slot as ActionSlot;
+use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
@@ -115,7 +115,7 @@ struct Subscribed {
     settings: BTreeSet<String>,
 }
 
-struct Slot {
+struct SessionSlot {
     phase: Phase,
     /// The view the session shows.
     view: String,
@@ -300,7 +300,7 @@ impl ExcerptState {
     }
 }
 
-impl Slot {
+impl SessionSlot {
     /// The session ends: its timers stop, and neither a setting change
     /// nor a held message reaches it any more.
     fn unsubscribe(&mut self) {
@@ -401,7 +401,7 @@ pub(super) struct Finished {
 
 #[cfg_attr(test, derive(Default))]
 pub(super) struct Sessions {
-    slots: BTreeMap<SessionId, Slot>,
+    slots: BTreeMap<SessionId, SessionSlot>,
     timers: SessionTimers,
     /// Sessions whose view heard `open` but not `close`, as the lane closed
     /// before it could tell them. Filled by `close_all` and by an orphaned
@@ -476,7 +476,7 @@ impl Sessions {
         }
         self.slots.insert(
             id,
-            Slot {
+            SessionSlot {
                 view: request.view.clone(),
                 surface,
                 tables: ActionTables::default(),
@@ -651,7 +651,7 @@ impl Sessions {
         id: SessionId,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Option<Activated> {
         let session = self.slots.get(&id)?;
@@ -862,7 +862,7 @@ impl Sessions {
         !held.is_empty()
     }
 
-    fn has_work(slot: &Slot) -> bool {
+    fn has_work(slot: &SessionSlot) -> bool {
         match slot.phase {
             Phase::Opening(_) | Phase::Closing => true,
             Phase::Open => {
@@ -1288,7 +1288,7 @@ impl Sessions {
     pub(super) fn force_open_for_test(&mut self, id: SessionId, sink: ViewSink) {
         self.slots.insert(
             id,
-            Slot {
+            SessionSlot {
                 phase: Phase::Open,
                 view: "forced".into(),
                 surface: Surface::Launcher,
@@ -1318,7 +1318,7 @@ const RUNAWAY_OWN_WAKES: u32 = 200;
 
 /// Counts the calls in a row whose result named the session itself, and
 /// words the record once, at the 200th.
-fn note_own_wake(slot: &mut Slot, named_itself: bool) -> Option<String> {
+fn note_own_wake(slot: &mut SessionSlot, named_itself: bool) -> Option<String> {
     if !named_itself {
         slot.own_wake_run = 0;
         return None;
@@ -1330,14 +1330,14 @@ fn note_own_wake(slot: &mut Slot, named_itself: bool) -> Option<String> {
 }
 
 /// The session ended: the target hears of it once.
-fn mark_closed(marks: &mut Vec<Mark>, id: SessionId, slot: &mut Slot) {
+fn mark_closed(marks: &mut Vec<Mark>, id: SessionId, slot: &mut SessionSlot) {
     if !std::mem::replace(&mut slot.marked_closed, true) {
         marks.push(Mark::Closed(id));
     }
 }
 
 /// `slot` leaves the table after the last call of its session returned.
-fn forget(marks: &mut Vec<Mark>, id: SessionId, slot: Slot) {
+fn forget(marks: &mut Vec<Mark>, id: SessionId, slot: SessionSlot) {
     if !slot.marked_closed {
         marks.push(Mark::Closed(id));
     }
@@ -1350,7 +1350,7 @@ fn forget(marks: &mut Vec<Mark>, id: SessionId, slot: Slot) {
 fn subscribe(
     timers: &SessionTimers,
     id: SessionId,
-    slot: &mut Slot,
+    slot: &mut SessionSlot,
     reply: &torchsnap_host_api::views::SessionReply,
 ) -> Vec<String> {
     let set = slot
@@ -1551,7 +1551,7 @@ struct Answered {
 /// The `Update` of a call whose reply arrived for an open session.
 fn publish(
     id: SessionId,
-    slot: &mut Slot,
+    slot: &mut SessionSlot,
     reply: torchsnap_host_api::views::SessionReply,
     entry: UpdateEntry,
     answered: Answered,

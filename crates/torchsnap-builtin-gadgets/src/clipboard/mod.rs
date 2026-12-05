@@ -39,6 +39,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
+use torchsnap_ui_kit::Icon;
 
 use anyhow::{Context, Result};
 use clipboard_rs::{ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown};
@@ -47,7 +48,7 @@ use torchsnap_gadget_ui::View;
 
 use crate::platform::clipboard::ClipboardPlatform;
 use torchsnap_caps::{CapRequest, ProvisionedCaps};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::views::{ErasedUi, ViewHost};
 use torchsnap_settings::SettingsInit;
 
@@ -505,7 +506,7 @@ impl Search for ClipboardGadget {
             id: "clipboard-history".into(),
             title: "Clipboard History".into(),
             subtitle: Some("Browse and paste from clipboard history".into()),
-            icon: Some(EntryIcon::HeroIcon("clipboard-document-list".into())),
+            icon: Some(Icon::HeroIcon("clipboard-document-list".into())),
             keywords: vec![
                 "clipboard".into(),
                 "paste".into(),

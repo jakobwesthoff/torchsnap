@@ -29,8 +29,8 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Rows of a query answer | a tree `{"items": [...]}` in `query-response.results` | `ScoredEntry` |
 | Inline view | an inline tree in `query-response.inline` | `InlineTree`, then `InlineOffer`, `InlineAnswer` |
 | Catalog | a tree `{"items": [...]}` passed to `catalog.publish`, which answers with a `publish-outcome` | `CatalogEntry` in `PublishedCatalog` (`crates/torchsnap-gadget-runtime/src/published_catalog.rs`) |
-| Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` |
-| Icon | the `icon` object, such as `{"hero_icon": "bolt"}` | `EntryIcon` |
+| Action, action slots | the `actions` object of an item and of an inline view, one `{command, label, destructive}` object per slot | `Action<C>`, `EntryActions<C>`, `Slot` (the kit's) |
+| Icon | the `icon` object, such as `{"hero_icon": "bolt"}` | `Icon` (the kit's) |
 | Effect | `ui-types.effect`, one list of effects per command | `Effect` (`torchsnap-gadget-ui`) |
 | Subscription | `ui-types.subscription` | read by `TimerSet` (`crates/torchsnap-gadget-runtime/src/timer_set.rs`) |
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`) |
@@ -137,7 +137,7 @@ An `icon` is an object with one entry: `hero_icon` (a Heroicons name),
 root, or a favicon reference the website-metadata service returned), `emoji`
 (one emoji drawn as text) or `app_icon` (a platform application identifier,
 such as a macOS bundle id), with the value as a string. The SDK's `Icon` has
-the same five cases, and the host maps them to `EntryIcon`. A favicon
+the same five cases, and the host uses the kit's `Icon` itself. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
 `torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0096).

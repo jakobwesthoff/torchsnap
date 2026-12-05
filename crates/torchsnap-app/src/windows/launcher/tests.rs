@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
@@ -29,7 +30,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 /// the query, and records what `execute` was asked to run.
 pub(super) struct TestBackend {
     entries: Vec<SourcedEntry>,
-    executed: Mutex<Vec<(String, ActionSlot)>>,
+    executed: Mutex<Vec<(String, Slot)>>,
     /// The numbers of the interactions that ran the actions.
     stamps: Mutex<Vec<u64>>,
 }
@@ -53,7 +54,7 @@ impl LauncherPort for TestBackend {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         let item_id = entry.item.as_str();
@@ -85,13 +86,13 @@ impl LauncherPort for TestBackend {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -118,7 +119,7 @@ impl LauncherPort for TestBackend {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -131,7 +132,7 @@ impl LauncherPort for TestBackend {
 
 /// An entry titled `title` (also its id) that fills `slots`. Scores
 /// fall with the index, so the list keeps the given order.
-pub(super) fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
+pub(super) fn entry(index: usize, title: &str, slots: &[Slot]) -> SourcedEntry {
     SourcedEntry {
         source: gid("test"),
         id: title.into(),
@@ -145,7 +146,7 @@ pub(super) fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedE
     }
 }
 
-fn entries(titles: &[(&str, &[ActionSlot])]) -> Vec<SourcedEntry> {
+fn entries(titles: &[(&str, &[Slot])]) -> Vec<SourcedEntry> {
     titles
         .iter()
         .enumerate()
@@ -210,7 +211,7 @@ pub(super) fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut Visua
     cx.run_until_parked();
 }
 
-pub(super) fn executed(backend: &TestBackend) -> Vec<(String, ActionSlot)> {
+pub(super) fn executed(backend: &TestBackend) -> Vec<(String, Slot)> {
     std::mem::take(
         &mut *backend
             .executed
@@ -290,12 +291,12 @@ fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
     type_query(&launcher, "app", cx);
 
     let keys = [
-        ("enter", ActionSlot::Primary),
-        ("cmd-enter", ActionSlot::Secondary),
-        ("cmd-c", ActionSlot::Copy),
-        ("cmd-shift-r", ActionSlot::Reveal),
-        ("cmd-backspace", ActionSlot::Delete),
-        ("cmd-,", ActionSlot::OpenSettings),
+        ("enter", Slot::Primary),
+        ("cmd-enter", Slot::Secondary),
+        ("cmd-c", Slot::Copy),
+        ("cmd-shift-r", Slot::Reveal),
+        ("cmd-backspace", Slot::Delete),
+        ("cmd-,", Slot::OpenSettings),
     ];
     for (key, slot) in keys {
         cx.simulate_keystrokes(key);
@@ -334,12 +335,12 @@ fn a_held_slot_key_runs_its_slot_once_per_press(cx: &mut TestAppContext) {
     type_query(&launcher, "app", cx);
 
     let keys = [
-        ("enter", ActionSlot::Primary),
-        ("cmd-enter", ActionSlot::Secondary),
-        ("cmd-c", ActionSlot::Copy),
-        ("cmd-shift-r", ActionSlot::Reveal),
-        ("cmd-backspace", ActionSlot::Delete),
-        ("cmd-,", ActionSlot::OpenSettings),
+        ("enter", Slot::Primary),
+        ("cmd-enter", Slot::Secondary),
+        ("cmd-c", Slot::Copy),
+        ("cmd-shift-r", Slot::Reveal),
+        ("cmd-backspace", Slot::Delete),
+        ("cmd-,", Slot::OpenSettings),
     ];
     for (key, slot) in keys {
         for press in 0..2 {
@@ -366,8 +367,8 @@ fn a_held_slot_key_runs_its_slot_once_per_press(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_comma_runs_the_open_settings_slot_and_else_opens_the_settings(cx: &mut TestAppContext) {
     let backend = backend(entries(&[
-        ("app", &[ActionSlot::Primary, ActionSlot::OpenSettings]),
-        ("plain", &[ActionSlot::Primary]),
+        ("app", &[Slot::Primary, Slot::OpenSettings]),
+        ("plain", &[Slot::Primary]),
     ]));
     let (launcher, cx) = launcher(backend.clone(), cx);
     let opened: Rc<std::cell::RefCell<Vec<OpenRequest>>> = Rc::default();
@@ -391,7 +392,7 @@ fn cmd_comma_runs_the_open_settings_slot_and_else_opens_the_settings(cx: &mut Te
         key_up(cx, "cmd-,");
         assert_eq!(
             executed(&backend),
-            [("app".to_owned(), ActionSlot::OpenSettings)],
+            [("app".to_owned(), Slot::OpenSettings)],
             "press {press}"
         );
     }
@@ -408,7 +409,7 @@ fn cmd_comma_runs_the_open_settings_slot_and_else_opens_the_settings(cx: &mut Te
 /// Backspace while the selected entry has no delete slot.
 #[gpui::test]
 fn a_held_key_of_the_field_still_repeats(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("app", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("app", &[Slot::Primary])]));
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "app", cx);
 
@@ -428,7 +429,7 @@ fn a_held_key_of_the_field_still_repeats(cx: &mut TestAppContext) {
 /// other key does.
 #[gpui::test]
 fn a_slot_key_clears_the_footer_line(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("app", &[ActionSlot::Copy])]));
+    let backend = backend(entries(&[("app", &[Slot::Copy])]));
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "app", cx);
     launcher.update(cx, |launcher, _| {
@@ -437,13 +438,13 @@ fn a_slot_key_clears_the_footer_line(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("cmd-c");
 
-    assert_eq!(executed(&backend), [("app".to_owned(), ActionSlot::Copy)]);
+    assert_eq!(executed(&backend), [("app".to_owned(), Slot::Copy)]);
     launcher.read_with(cx, |launcher, _| assert_eq!(launcher.footer_line, None));
 }
 
 #[gpui::test]
 fn slot_keys_do_nothing_for_empty_slots(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("app", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("app", &[Slot::Primary])]));
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "app", cx);
 
@@ -469,7 +470,7 @@ fn the_query_field_edits_by_word_and_undoes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_backspace_deletes_the_entry_only_when_it_has_a_delete_slot(cx: &mut TestAppContext) {
     let backend = backend(entries(&[
-        ("with delete", &[ActionSlot::Delete]),
+        ("with delete", &[Slot::Delete]),
         ("without delete", &[]),
     ]));
     let (launcher, cx) = launcher(backend.clone(), cx);
@@ -478,7 +479,7 @@ fn cmd_backspace_deletes_the_entry_only_when_it_has_a_delete_slot(cx: &mut TestA
     cx.simulate_keystrokes("cmd-backspace");
     assert_eq!(
         executed(&backend),
-        [("with delete".to_owned(), ActionSlot::Delete)]
+        [("with delete".to_owned(), Slot::Delete)]
     );
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(launcher.query, "with delete");
@@ -500,14 +501,14 @@ fn cmd_backspace_runs_the_delete_slot_with_the_keys_bound_as_the_app_starts(
     cx: &mut TestAppContext,
 ) {
     bind_keys_as_the_app_starts(cx);
-    let backend = backend(entries(&[("with delete", &[ActionSlot::Delete])]));
+    let backend = backend(entries(&[("with delete", &[Slot::Delete])]));
     let (launcher, cx) = launcher(backend.clone(), cx);
 
     type_query(&launcher, "with delete", cx);
     cx.simulate_keystrokes("cmd-backspace");
     assert_eq!(
         executed(&backend),
-        [("with delete".to_owned(), ActionSlot::Delete)]
+        [("with delete".to_owned(), Slot::Delete)]
     );
     launcher.read_with(cx, |launcher, _| {
         assert_eq!(launcher.query, "with delete");
@@ -545,7 +546,7 @@ fn the_launcher_binds_no_text_field_key_itself() {
 fn catalog_entry(index: usize, source: &str, id: &str) -> SourcedEntry {
     SourcedEntry {
         source: gid(source),
-        ..entry(index, id, &[ActionSlot::Primary])
+        ..entry(index, id, &[Slot::Primary])
     }
 }
 
@@ -620,7 +621,7 @@ fn the_filtered_entry_is_the_one_the_core_ships() {
 #[gpui::test]
 fn arrow_and_page_keys_move_the_selection(cx: &mut TestAppContext) {
     let titles: Vec<String> = (0..20).map(|index| format!("app{index:02}")).collect();
-    let list: Vec<(&str, &[ActionSlot])> = titles
+    let list: Vec<(&str, &[Slot])> = titles
         .iter()
         .map(|title| (title.as_str(), &[][..]))
         .collect();
@@ -706,8 +707,8 @@ fn escape_on_an_empty_query_dismisses_the_launcher(cx: &mut TestAppContext) {
 #[gpui::test]
 fn an_action_error_shows_until_the_next_key(cx: &mut TestAppContext) {
     let backend = backend(entries(&[
-        ("failing", &[ActionSlot::Primary]),
-        ("other", &[ActionSlot::Primary]),
+        ("failing", &[Slot::Primary]),
+        ("other", &[Slot::Primary]),
     ]));
     let (launcher, cx) = launcher(backend, cx);
     type_query(&launcher, "i", cx);
@@ -725,7 +726,7 @@ fn an_action_error_shows_until_the_next_key(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_lone_modifier_keeps_the_action_error(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("failing", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("failing", &[Slot::Primary])]));
     let (launcher, cx) = launcher(backend, cx);
     type_query(&launcher, "i", cx);
     cx.simulate_keystrokes("enter");
@@ -749,7 +750,7 @@ fn a_lone_modifier_keeps_the_action_error(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_entry_that_asks_for_a_view_opens_it_and_says_so_when_it_cannot(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("view of things", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("view of things", &[Slot::Primary])]));
     let (launcher, cx) = launcher(backend, cx);
     type_query(&launcher, "view", cx);
 
@@ -773,7 +774,7 @@ fn row_point(index: usize) -> gpui::Point<gpui::Pixels> {
 #[gpui::test]
 fn the_pointer_selects_the_row_it_arrives_on_and_no_key_is_undone(cx: &mut TestAppContext) {
     let titles = ["row a", "row b", "row c"];
-    let list: Vec<(&str, &[ActionSlot])> = titles.iter().map(|title| (*title, &[][..])).collect();
+    let list: Vec<(&str, &[Slot])> = titles.iter().map(|title| (*title, &[][..])).collect();
     let (launcher, cx) = launcher(backend(entries(&list)), cx);
     type_query(&launcher, "row", cx);
     let none = gpui::Modifiers::none();
@@ -795,7 +796,7 @@ fn the_pointer_selects_the_row_it_arrives_on_and_no_key_is_undone(cx: &mut TestA
 
 #[gpui::test]
 fn a_click_on_a_row_leaves_the_focus_in_the_query_field(cx: &mut TestAppContext) {
-    let primary: &[ActionSlot] = &[ActionSlot::Primary];
+    let primary: &[Slot] = &[Slot::Primary];
     let backend = backend(entries(&[("row a", primary), ("row b", primary)]));
     let (launcher, cx) = launcher(backend.clone(), cx);
     type_query(&launcher, "row", cx);
@@ -808,7 +809,7 @@ fn a_click_on_a_row_leaves_the_focus_in_the_query_field(cx: &mut TestAppContext)
         .lock()
         .expect("no test thread panics while holding the lock")
         .clone();
-    assert_eq!(executed, [("row b".to_owned(), ActionSlot::Primary)]);
+    assert_eq!(executed, [("row b".to_owned(), Slot::Primary)]);
     let on_the_query = launcher.update_in(cx, |launcher, window, cx| {
         launcher.input.focus_handle(cx).is_focused(window)
     });
@@ -1656,7 +1657,7 @@ impl LauncherPort for TwoGadgetBackend {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
@@ -1667,13 +1668,13 @@ impl LauncherPort for TwoGadgetBackend {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -1700,7 +1701,7 @@ impl LauncherPort for TwoGadgetBackend {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -1725,7 +1726,7 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
     let entries: Vec<SourcedEntry> = titles
         .iter()
         .enumerate()
-        .map(|(index, title)| entry(index, title, &[ActionSlot::Primary]))
+        .map(|(index, title)| entry(index, title, &[Slot::Primary]))
         .collect();
     let (launcher, cx) = cx.add_window_view(|window, cx| {
         cx.bind_keys(crate::keymap::all_bindings());
@@ -1790,10 +1791,10 @@ fn window_height_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> 
 #[gpui::test]
 fn the_card_follows_the_results_inside_a_window_of_one_height(cx: &mut TestAppContext) {
     let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
-    let mut list: Vec<(&str, &[ActionSlot])> = vec![
+    let mut list: Vec<(&str, &[Slot])> = vec![
         ("bare one", &[]),
         ("bare two", &[]),
-        ("bare three", &[ActionSlot::Copy]),
+        ("bare three", &[Slot::Copy]),
     ];
     list.extend(titles.iter().map(|title| (title.as_str(), &[][..])));
     let (launcher, cx) = launcher(backend(entries(&list)), cx);
@@ -1825,10 +1826,7 @@ fn the_card_follows_the_results_inside_a_window_of_one_height(cx: &mut TestAppCo
 #[gpui::test]
 fn the_card_draws_at_the_top_of_the_window_whatever_its_height(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(
-        backend(entries(&[
-            ("app one", &[ActionSlot::Copy]),
-            ("app two", &[]),
-        ])),
+        backend(entries(&[("app one", &[Slot::Copy]), ("app two", &[])])),
         cx,
     );
     for (query, height) in [
@@ -1866,10 +1864,7 @@ fn a_wrapped_footer_stays_inside_the_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_placed_frame_does_not_follow_the_content(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(
-        backend(entries(&[
-            ("app one", &[ActionSlot::Copy]),
-            ("app two", &[]),
-        ])),
+        backend(entries(&[("app one", &[Slot::Copy]), ("app two", &[])])),
         cx,
     );
     let empty = place_on(&launcher, 1080.0, cx);
@@ -1933,7 +1928,7 @@ fn visible_rows(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Rang
 #[gpui::test]
 fn a_small_work_area_caps_the_rows_and_the_rest_scrolls(cx: &mut TestAppContext) {
     let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
-    let list: Vec<(&str, &[ActionSlot])> = titles
+    let list: Vec<(&str, &[Slot])> = titles
         .iter()
         .map(|title| (title.as_str(), &[][..]))
         .collect();
@@ -1967,7 +1962,7 @@ fn a_small_work_area_caps_the_rows_and_the_rest_scrolls(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_roomy_work_area_keeps_eight_rows(cx: &mut TestAppContext) {
     let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
-    let list: Vec<(&str, &[ActionSlot])> = titles
+    let list: Vec<(&str, &[Slot])> = titles
         .iter()
         .map(|title| (title.as_str(), &[][..]))
         .collect();
@@ -1988,7 +1983,7 @@ fn a_work_area_below_one_row_still_shows_one(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_shrinking_work_area_keeps_the_selection_in_view(cx: &mut TestAppContext) {
     let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
-    let list: Vec<(&str, &[ActionSlot])> = titles
+    let list: Vec<(&str, &[Slot])> = titles
         .iter()
         .map(|title| (title.as_str(), &[][..]))
         .collect();
@@ -2005,7 +2000,7 @@ fn a_shrinking_work_area_keeps_the_selection_in_view(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
-    let (launcher, cx) = launcher(backend(entries(&[("app", &[ActionSlot::Copy])])), cx);
+    let (launcher, cx) = launcher(backend(entries(&[("app", &[Slot::Copy])])), cx);
     let notifications = Rc::new(Cell::new(0));
     let _counting = cx.update(|_, cx| {
         let notifications = notifications.clone();
@@ -2019,7 +2014,7 @@ fn the_content_observer_does_not_notify_again(cx: &mut TestAppContext) {
         launcher.query = "app".into();
         launcher
             .results
-            .apply_batch("test".into(), entries(&[("app", &[ActionSlot::Copy])]));
+            .apply_batch("test".into(), entries(&[("app", &[Slot::Copy])]));
         cx.notify();
     });
     cx.run_until_parked();
@@ -2044,7 +2039,7 @@ fn show_mascot_info(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
 
 #[gpui::test]
 fn the_mascot_info_covers_the_card_and_wraps_a_long_text(cx: &mut TestAppContext) {
-    let (launcher, cx) = launcher(backend(entries(&[("app", &[ActionSlot::Copy])])), cx);
+    let (launcher, cx) = launcher(backend(entries(&[("app", &[Slot::Copy])])), cx);
     // `text-sm`: 14 px text on 20 px lines.
     let line = 20.0;
     for query in ["", "app"] {
@@ -2111,7 +2106,7 @@ fn icons_are_decoded_at_the_side_a_row_draws_them(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_row_shows_its_asset_icon_s_picture_once_it_is_decoded(cx: &mut TestAppContext) {
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
     let picture = Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
         image::RgbaImage::new(1, 1),
     )]));
@@ -2140,7 +2135,7 @@ fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppC
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
     let fallback =
         torchsnap_ui_kit::Icon::HeroIcon(torchsnap_ui::assets::FALLBACK_ICON_NAME.into());
-    let failed = EntryIcon::AssetIcon("broken.png".into());
+    let failed = Icon::AssetIcon("broken.png".into());
     launcher.update_in(cx, |launcher, window, cx| {
         let pixels = icon_pixel_size(window);
         let key = IconKey::new(failed.clone(), pixels);
@@ -2148,7 +2143,7 @@ fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppC
         launcher.icons.finish(key, None, window, cx);
         for icon in [
             None,
-            Some(EntryIcon::AppIcon("com.example.app".into())),
+            Some(Icon::AppIcon("com.example.app".into())),
             Some(failed.clone()),
         ] {
             let (drawn, picture) = launcher.row_icon(icon.as_ref(), pixels);
@@ -2160,7 +2155,7 @@ fn a_row_without_a_picture_to_show_shows_the_fallback_heroicon(cx: &mut TestAppC
 
 #[gpui::test]
 fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2186,7 +2181,7 @@ fn icons_are_requested_on_a_change_and_not_by_render(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
-    let icon = EntryIcon::DataUrl("data:image/png;base64,AAAA".into());
+    let icon = Icon::DataUrl("data:image/png;base64,AAAA".into());
     let mut with_icon = entry(0, "app", &[]);
     with_icon.icon = Some(icon.clone());
     let (launcher, cx) = launcher(backend(Vec::new()), cx);
@@ -2223,7 +2218,7 @@ fn interactions(cx: &mut TestAppContext) -> crate::interaction::InteractionCount
 
 #[gpui::test]
 fn an_action_runs_with_the_number_of_its_own_interaction(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("alpha", &[Slot::Primary])]));
     let counter = interactions(cx);
     let (launcher, vcx) = launcher(backend.clone(), cx);
     type_query(&launcher, "a", vcx);
@@ -2241,7 +2236,7 @@ fn an_action_runs_with_the_number_of_its_own_interaction(cx: &mut TestAppContext
 /// a test keeps from happening until the user did something else.
 #[gpui::test]
 fn an_action_keeps_the_number_of_its_key_press_while_the_user_goes_on(cx: &mut TestAppContext) {
-    let backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+    let backend = backend(entries(&[("alpha", &[Slot::Primary])]));
     let counter = interactions(cx);
     let (launcher, vcx) = launcher(backend.clone(), cx);
     type_query(&launcher, "a", vcx);
@@ -2638,7 +2633,7 @@ fn window_of(
 #[gpui::test]
 fn a_successful_action_dismisses_the_launcher_and_empties_it(cx: &mut TestAppContext) {
     let (handle, _fake) = open_launcher(
-        backend(entries(&[("dismissing entry", &[ActionSlot::Primary])])),
+        backend(entries(&[("dismissing entry", &[Slot::Primary])])),
         cx,
     );
     let (launcher, mut window) = window_of(handle, cx);
@@ -2655,8 +2650,7 @@ fn a_successful_action_dismisses_the_launcher_and_empties_it(cx: &mut TestAppCon
 
 #[gpui::test]
 fn hiding_clears_the_footer_error(cx: &mut TestAppContext) {
-    let (handle, _fake) =
-        open_launcher(backend(entries(&[("failing", &[ActionSlot::Primary])])), cx);
+    let (handle, _fake) = open_launcher(backend(entries(&[("failing", &[Slot::Primary])])), cx);
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "failing", &mut window);
     window.simulate_keystrokes("enter");
@@ -2700,7 +2694,7 @@ impl LauncherPort for HeldSearches {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         self.executed
@@ -2713,13 +2707,13 @@ impl LauncherPort for HeldSearches {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, torchsnap_core::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         None
     }
 
@@ -2746,7 +2740,7 @@ impl LauncherPort for HeldSearches {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -2784,10 +2778,7 @@ pub(super) fn launcher_with_rows<'a>(
         port,
         SearchMessage::Results {
             source: "test".into(),
-            entries: entries(&[
-                ("alpha", &[ActionSlot::Primary]),
-                ("beta", &[ActionSlot::Primary]),
-            ]),
+            entries: entries(&[("alpha", &[Slot::Primary]), ("beta", &[Slot::Primary])]),
         },
         cx,
     );
@@ -2837,7 +2828,7 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
         &port,
         SearchMessage::Refreshed {
             source: "test".into(),
-            entries: entries(&[("alpha", &[ActionSlot::Primary]), ("delta", &[])]),
+            entries: entries(&[("alpha", &[Slot::Primary]), ("delta", &[])]),
         },
         vcx,
     );
@@ -2854,7 +2845,7 @@ fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &m
         &port,
         SearchMessage::Refreshed {
             source: "test".into(),
-            entries: entries(&[("aardvark", &[ActionSlot::Primary]), ("beta", &[])]),
+            entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
     );
@@ -2878,7 +2869,7 @@ fn the_action_runs_once_the_changed_row_has_been_there_for_400_ms(cx: &mut TestA
         &port,
         SearchMessage::Refreshed {
             source: "test".into(),
-            entries: entries(&[("aardvark", &[ActionSlot::Primary]), ("beta", &[])]),
+            entries: entries(&[("aardvark", &[Slot::Primary]), ("beta", &[])]),
         },
         vcx,
     );
@@ -2908,8 +2899,8 @@ fn a_refresh_that_leaves_the_selected_row_as_it_was_does_not_hold_the_action_bac
         SearchMessage::Refreshed {
             source: "test".into(),
             entries: entries(&[
-                ("alpha", &[ActionSlot::Primary]),
-                ("beta", &[ActionSlot::Primary]),
+                ("alpha", &[Slot::Primary]),
+                ("beta", &[Slot::Primary]),
                 ("alphabet", &[]),
             ]),
         },
@@ -2931,8 +2922,8 @@ fn a_new_action_slot_on_the_selected_row_counts_as_a_changed_row(cx: &mut TestAp
         SearchMessage::Refreshed {
             source: "test".into(),
             entries: entries(&[
-                ("alpha", &[ActionSlot::Primary, ActionSlot::Copy]),
-                ("beta", &[ActionSlot::Primary]),
+                ("alpha", &[Slot::Primary, Slot::Copy]),
+                ("beta", &[Slot::Primary]),
             ]),
         },
         vcx,
@@ -3026,7 +3017,7 @@ fn status_reports_a_hidden_and_a_shown_launcher(cx: &mut TestAppContext) {
 fn the_snapshot_reports_query_results_and_selection(cx: &mut TestAppContext) {
     let (handle, _fake) = open_launcher(
         backend(entries(&[
-            ("alpha one", &[ActionSlot::Primary]),
+            ("alpha one", &[Slot::Primary]),
             ("alpha two", &[]),
         ])),
         cx,
@@ -3053,14 +3044,14 @@ fn the_snapshot_reports_query_results_and_selection(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext) {
     let mut with_icons = entries(&[
-        ("alpha app", &[ActionSlot::Primary, ActionSlot::Reveal]),
+        ("alpha app", &[Slot::Primary, Slot::Reveal]),
         ("alpha cog", &[]),
         ("alpha mood", &[]),
         ("alpha plain", &[]),
     ]);
-    with_icons[0].icon = Some(EntryIcon::AssetIcon("/cache/icons/alpha.webp".into()));
-    with_icons[1].icon = Some(EntryIcon::HeroIcon("cog-6-tooth".into()));
-    with_icons[2].icon = Some(EntryIcon::Emoji("x".into()));
+    with_icons[0].icon = Some(Icon::AssetIcon("/cache/icons/alpha.webp".into()));
+    with_icons[1].icon = Some(Icon::HeroIcon("cog-6-tooth".into()));
+    with_icons[2].icon = Some(Icon::Emoji("x".into()));
     let (_window, _fake) = open_launcher(backend(with_icons), cx);
 
     cx.update(|cx| session::set_query("alpha".into(), cx));
@@ -3273,7 +3264,7 @@ fn a_dismissed_launcher_shown_during_the_fade_out_opens_empty(cx: &mut TestAppCo
 
 #[gpui::test]
 fn a_launcher_that_fades_out_runs_no_action_and_takes_no_input(cx: &mut TestAppContext) {
-    let test_backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+    let test_backend = backend(entries(&[("alpha", &[Slot::Primary])]));
     let (handle, _fake) = open_launcher(test_backend.clone(), cx);
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);

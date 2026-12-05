@@ -19,15 +19,16 @@
 // =========================================================
 
 use std::sync::{Arc, RwLock};
+use torchsnap_ui_kit::Icon;
 
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::Refusal;
 use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
-use super::ui_tree::{entry_actions, entry_icon};
+use super::ui_tree::entry_actions;
 use torchsnap_console::{Level, Log, OpId};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryIcon};
+use torchsnap_host_api::commands::types::CatalogEntry;
 
 /// The target of every record about a gadget's catalog.
 const TARGET: &str = "gadget.catalog";
@@ -79,7 +80,7 @@ pub fn catalog_entries_from_tree(tree: &TreeJson) -> Result<Vec<CatalogEntry>, R
                 id: ItemId::from(item.key),
                 title: item.title,
                 subtitle: item.subtitle,
-                icon: item.icon.and_then(entry_icon),
+                icon: item.icon,
                 keywords: item.keywords,
                 actions: entry_actions(item.actions),
             }
@@ -164,9 +165,10 @@ impl PublishedCatalog {
 
         let mut entries = raw.to_vec();
         let warnings = resolve(&mut entries);
-        let missed_an_app_icon = raw.iter().zip(&entries).any(|(sent, read)| {
-            matches!(sent.icon, Some(EntryIcon::AppIcon(_))) && read.icon.is_none()
-        });
+        let missed_an_app_icon = raw
+            .iter()
+            .zip(&entries)
+            .any(|(sent, read)| matches!(sent.icon, Some(Icon::AppIcon(_))) && read.icon.is_none());
         let resolved: Arc<[CatalogEntry]> = Arc::from(entries);
 
         // Two readers that resolved the same list at once both store it;

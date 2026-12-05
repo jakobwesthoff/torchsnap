@@ -30,7 +30,7 @@ use torchsnap_ui_kit::{Actions, Icon, InlineTree, Primitive};
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_host_api::commands::types::{
-    Action, EntryActions, EntryIcon, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
+    Action, EntryActions, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
 use torchsnap_host_api::views::{ParsedMarkdown, ViewTree};
 use torchsnap_images::icons::ResolveAppIcon;
@@ -55,20 +55,6 @@ pub(crate) struct Converted {
     pub ui_records: Vec<String>,
 }
 
-/// The host's own form of `icon`. An icon this host does not know, which a
-/// model crate newer than the host's could add, has no form: the node or row
-/// it belonged to stays without one.
-pub(crate) fn entry_icon(icon: Icon) -> Option<EntryIcon> {
-    Some(match icon {
-        Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
-        Icon::DataUrl(data) => EntryIcon::DataUrl(data),
-        Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
-        Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
-        Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
-        _ => return None,
-    })
-}
-
 /// Run an icon through the gate every icon of a gadget passes: relative
 /// asset paths become the gadget's asset URL, app icons go through the
 /// resolver, and anything else is dropped with a warning. The node or row
@@ -78,8 +64,8 @@ fn gate_icon(
     gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
-) -> Option<EntryIcon> {
-    let mut slot = entry_icon(icon);
+) -> Option<Icon> {
+    let mut slot = Some(icon);
     resolve_entry_icon(&mut slot, gadget_id, app_icons, warnings);
     slot
 }
@@ -93,9 +79,9 @@ struct Gate<'a> {
 }
 
 impl torchsnap_gadget_ui_host::model::Resolve for Gate<'_> {
-    type Icon = EntryIcon;
+    type Icon = Icon;
 
-    fn icon(&mut self, icon: Icon) -> Option<EntryIcon> {
+    fn icon(&mut self, icon: Icon) -> Option<Icon> {
         gate_icon(icon, self.gadget_id, self.app_icons, self.warnings)
     }
 }
@@ -108,7 +94,7 @@ fn gate_icons(
     gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
-) -> HashMap<Icon, EntryIcon> {
+) -> HashMap<Icon, Icon> {
     let mut gated = HashMap::new();
     for icon in icons {
         if gated.contains_key(*icon) {

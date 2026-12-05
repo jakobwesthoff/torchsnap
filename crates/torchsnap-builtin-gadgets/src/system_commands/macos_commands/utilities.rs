@@ -9,10 +9,11 @@
 // =========================================================
 
 use std::process::Command;
+use torchsnap_ui_kit::{Icon, Slot};
 
 use crate::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use std::sync::Arc;
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryIcon, NativeOutcome, Slot};
+use torchsnap_host_api::commands::types::{CatalogEntry, NativeOutcome};
 
 use crate::platform::scripts::ScriptRunner;
 
@@ -38,7 +39,7 @@ impl SystemCommand for EmptyTrash {
             id: self.id().into(),
             title: "Empty Trash".into(),
             subtitle: Some("Permanently delete all items in the Trash".into()),
-            icon: Some(EntryIcon::HeroIcon("trash".into())),
+            icon: Some(Icon::HeroIcon("trash".into())),
             keywords: vec![
                 "trash".into(),
                 "empty".into(),
@@ -76,7 +77,7 @@ impl SystemCommand for StartScreenSaver {
             id: self.id().into(),
             title: "Start Screen Saver".into(),
             subtitle: Some("Activate the screen saver".into()),
-            icon: Some(EntryIcon::HeroIcon("tv".into())),
+            icon: Some(Icon::HeroIcon("tv".into())),
             keywords: vec!["screensaver".into(), "screen saver".into()],
             actions: run_on_enter(self.id(), "Start"),
         }
@@ -112,7 +113,7 @@ impl SystemCommand for EjectDisc {
             id: self.id().into(),
             title: "Eject Disc".into(),
             subtitle: Some("Eject the optical disc".into()),
-            icon: Some(EntryIcon::HeroIcon("arrow-up-on-square".into())),
+            icon: Some(Icon::HeroIcon("arrow-up-on-square".into())),
             keywords: vec![
                 "eject".into(),
                 "disc".into(),

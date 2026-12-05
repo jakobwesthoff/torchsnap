@@ -5,6 +5,7 @@
 use super::*;
 use crate::runtime::clock::Clock as _;
 use torchsnap_host_api::views::SessionReply;
+use torchsnap_ui_kit::Slot;
 
 fn quiet() -> ViewSink {
     tokio::sync::mpsc::unbounded_channel().0
@@ -312,7 +313,7 @@ fn an_activation_queues_the_action_as_a_stamped_barrier() {
     let (inline, item, _) = paths();
 
     let activated = sessions
-        .activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(5))
+        .activate(SessionId(1), 1, &item, Slot::Primary, stamp(5))
         .expect("the item's action");
     assert_eq!(
         activated,
@@ -323,7 +324,7 @@ fn an_activation_queues_the_action_as_a_stamped_barrier() {
         }
     );
     let inline_run = sessions
-        .activate(SessionId(1), 1, &inline, ActionSlot::Primary, stamp(6))
+        .activate(SessionId(1), 1, &inline, Slot::Primary, stamp(6))
         .expect("the action beside the list");
     assert_eq!(inline_run.item_key, None, "outside a row it names no item");
 
@@ -354,7 +355,7 @@ fn an_action_after_the_list_runs_at_its_path_and_names_no_item() {
     let (_, _, help) = paths();
 
     let activated = sessions
-        .activate(SessionId(1), 1, &help, ActionSlot::Primary, stamp(1))
+        .activate(SessionId(1), 1, &help, Slot::Primary, stamp(1))
         .expect("the action after the list");
     assert_eq!(activated.item_key, None);
 }
@@ -425,16 +426,16 @@ fn an_activation_of_a_version_no_longer_held_is_dropped() {
     let (_, item, _) = paths();
 
     assert_eq!(
-        sessions.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+        sessions.activate(SessionId(1), 1, &item, Slot::Primary, stamp(1)),
         None
     );
     assert!(
         sessions
-            .activate(SessionId(1), 2, &item, ActionSlot::Primary, stamp(2))
+            .activate(SessionId(1), 2, &item, Slot::Primary, stamp(2))
             .is_some()
     );
     assert_eq!(
-        sessions.activate(SessionId(1), 3, &item, ActionSlot::Primary, stamp(3)),
+        sessions.activate(SessionId(1), 3, &item, Slot::Primary, stamp(3)),
         None,
         "a version not sent yet"
     );
@@ -451,18 +452,18 @@ fn a_burst_of_trees_before_a_paint_keeps_the_painted_table() {
 
     assert!(
         sessions
-            .activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1))
+            .activate(SessionId(1), 1, &item, Slot::Primary, stamp(1))
             .is_some(),
         "the painted version stays"
     );
     assert!(
         sessions
-            .activate(SessionId(1), 11, &item, ActionSlot::Primary, stamp(2))
+            .activate(SessionId(1), 11, &item, Slot::Primary, stamp(2))
             .is_some(),
         "the newest stays"
     );
     assert_eq!(
-        sessions.activate(SessionId(1), 2, &item, ActionSlot::Primary, stamp(3)),
+        sessions.activate(SessionId(1), 2, &item, Slot::Primary, stamp(3)),
         None,
         "the oldest unpainted one went"
     );
@@ -476,7 +477,7 @@ fn an_activation_of_a_closed_or_opening_session_is_dropped() {
     let mut sessions = with_tree("a");
     sessions.close(SessionId(1));
     assert_eq!(
-        sessions.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+        sessions.activate(SessionId(1), 1, &item, Slot::Primary, stamp(1)),
         None
     );
 
@@ -485,7 +486,7 @@ fn an_activation_of_a_closed_or_opening_session_is_dropped() {
         .open(SessionId(1), request(), quiet())
         .expect("opens");
     assert_eq!(
-        opening.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1)),
+        opening.activate(SessionId(1), 1, &item, Slot::Primary, stamp(1)),
         None
     );
 }
@@ -496,16 +497,16 @@ fn an_activation_of_an_absent_path_or_slot_is_dropped() {
     let (inline, item, _) = paths();
 
     assert_eq!(
-        sessions.activate(SessionId(1), 1, "/nowhere", ActionSlot::Primary, stamp(1)),
+        sessions.activate(SessionId(1), 1, "/nowhere", Slot::Primary, stamp(1)),
         None
     );
     assert_eq!(
-        sessions.activate(SessionId(1), 1, &inline, ActionSlot::Delete, stamp(1)),
+        sessions.activate(SessionId(1), 1, &inline, Slot::Delete, stamp(1)),
         None,
         "the inline has no delete action"
     );
     assert_eq!(
-        sessions.activate(SessionId(7), 1, &item, ActionSlot::Primary, stamp(1)),
+        sessions.activate(SessionId(7), 1, &item, Slot::Primary, stamp(1)),
         None,
         "a made-up session"
     );
@@ -516,8 +517,8 @@ fn two_gadgets_with_the_same_path_run_their_own_commands() {
     let (_, item, _) = paths();
     let mut first = with_tree("first");
     let mut second = with_tree("second");
-    first.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1));
-    second.activate(SessionId(1), 1, &item, ActionSlot::Primary, stamp(1));
+    first.activate(SessionId(1), 1, &item, Slot::Primary, stamp(1));
+    second.activate(SessionId(1), 1, &item, Slot::Primary, stamp(1));
 
     let command = |sessions: &mut Sessions| match sessions.take_work(SessionId(1)) {
         Some(SessionWork::Update { events, .. }) => {

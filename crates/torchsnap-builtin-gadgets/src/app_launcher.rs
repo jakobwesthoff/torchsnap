@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::Instant;
+use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
 
@@ -40,7 +41,7 @@ use torchsnap_base::time::now_unix_seconds;
 use torchsnap_caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
+use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
@@ -508,8 +509,8 @@ impl Search for AppLauncherGadget {
                 icon: Some(
                     app.icon_path
                         .as_ref()
-                        .map(|p| EntryIcon::AssetIcon(p.clone()))
-                        .unwrap_or_else(|| EntryIcon::HeroIcon("rocket-launch".into())),
+                        .map(|p| Icon::AssetIcon(p.clone()))
+                        .unwrap_or_else(|| Icon::HeroIcon("rocket-launch".into())),
                 ),
                 keywords: vec![],
                 actions: app_actions(&app.id),

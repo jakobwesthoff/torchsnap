@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use torchsnap_ui_kit::Slot;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -26,7 +27,7 @@ use crate::ports::PortError;
 use crate::ports::gadgets::{
     GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
 };
-use crate::ports::launcher::{ActionSlot, OpenRefused, ViewSession, ViewSink};
+use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
 use torchsnap_core::views::{OpenView, SessionId};
@@ -256,7 +257,7 @@ impl GadgetsPort for CoreGadgets {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
     ) -> bool {
         self.host.activate_view(

@@ -327,17 +327,17 @@ pub fn resolve_catalog_entries_asset_icons(
 }
 
 pub(crate) fn resolve_entry_icon(
-    slot: &mut Option<native::EntryIcon>,
+    slot: &mut Option<torchsnap_ui_kit::Icon>,
     gadget_id: &GadgetId,
     app_icons: Option<&dyn ResolveAppIcon>,
     warnings: &mut Vec<String>,
 ) {
-    if let Some(native::EntryIcon::AppIcon(identifier)) = slot.as_ref() {
+    if let Some(torchsnap_ui_kit::Icon::AppIcon(identifier)) = slot.as_ref() {
         // Cloned so the identifier is still available for the warning
         // message after `slot` is reassigned below.
         let identifier = identifier.clone();
         match app_icons.and_then(|r| r.resolve(gadget_id, &identifier)) {
-            Some(cached_path) => *slot = Some(native::EntryIcon::AssetIcon(cached_path)),
+            Some(cached_path) => *slot = Some(torchsnap_ui_kit::Icon::AssetIcon(cached_path)),
             None if app_icons.is_none() => {
                 warnings.push(format!(
                     "AppIcon `{identifier}` requires the `app-icons` permission; \
@@ -356,7 +356,7 @@ pub(crate) fn resolve_entry_icon(
     }
 
     // A payload over the limit never reaches the icon cache.
-    if let Some(native::EntryIcon::DataUrl(url)) = slot.as_ref()
+    if let Some(torchsnap_ui_kit::Icon::DataUrl(url)) = slot.as_ref()
         && url.len() > native::MAX_DATA_URL_BYTES
     {
         warnings.push("a data URL icon over the size limit is dropped".to_owned());
@@ -365,7 +365,7 @@ pub(crate) fn resolve_entry_icon(
     }
 
     let path = match slot.as_mut() {
-        Some(native::EntryIcon::AssetIcon(path)) => path,
+        Some(torchsnap_ui_kit::Icon::AssetIcon(path)) => path,
         _ => return,
     };
     match classify_gadget_asset_path(path) {

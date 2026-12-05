@@ -26,6 +26,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
@@ -41,7 +42,7 @@ use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
-    ScoredEntry, SearchMessage, Slot, SourcedEntry,
+    ScoredEntry, SearchMessage, SourcedEntry,
 };
 use torchsnap_host_api::entry_store::{
     EntryStore, InlineUnresolved, SearchGeneration, SearchOrder,
@@ -2320,7 +2321,7 @@ impl GadgetHost {
         let Some(sessions) = self.sessions_of(gadget) else {
             return false;
         };
-        let Some(activated) = sessions.activate(session, version, path, slot.into(), stamp) else {
+        let Some(activated) = sessions.activate(session, version, path, slot, stamp) else {
             return false;
         };
         let views = self

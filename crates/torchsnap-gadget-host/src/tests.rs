@@ -8,6 +8,7 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_host_api::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::gadget_contract::ErasedSearch;
 use torchsnap_settings::memory::MemorySettings;
+use torchsnap_ui_kit::Slot;
 
 // ---- LoadFailure -----------------------------------------
 
@@ -195,9 +196,7 @@ fn greeting_entry() -> CatalogEntry {
         id: ItemId::new("greet"),
         title: "Say Hello".to_owned(),
         subtitle: Some("Hello World WASM gadget".to_owned()),
-        icon: Some(torchsnap_host_api::commands::types::EntryIcon::HeroIcon(
-            "hand-raised".to_owned(),
-        )),
+        icon: Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".to_owned())),
         keywords: vec!["hello".into(), "greet".into(), "test".into()],
         actions: EntryActions::new().primary("Run", "\"Greet\"".to_owned()),
     }

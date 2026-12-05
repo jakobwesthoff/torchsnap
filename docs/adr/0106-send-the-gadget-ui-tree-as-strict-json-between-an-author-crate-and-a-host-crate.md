@@ -236,9 +236,9 @@ the architecture test enforce this:
 Items that the host crate reads from the model crate and the kit are `pub`:
 `wire::TreeJson`, the `limits`, `model::Item` and `model::Results` of the
 model crate, and the kit's `stops`, `path`, `text::clean_text`,
-`text::cut_graphemes`, `text::is_blank` and `Slot::wire_name`. `Icon` and
-`Slot` are `#[non_exhaustive]`, so the matches over them in the host crate
-have a wildcard arm each.
+`text::cut_graphemes`, `text::is_blank` and `Slot::wire_name`. The matches
+over `Icon` and `Slot` in the host crate have no wildcard arm, so a new
+case is a build error there.
 
 Measured on release builds in `gadgets/` with plain `cargo build
 --release`, the split changed the size of `calculator_gadget.wasm` from 2

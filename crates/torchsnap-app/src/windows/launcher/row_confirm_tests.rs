@@ -6,6 +6,7 @@
 //! the user has "Confirm destructive actions" on.
 
 use gpui::{TestAppContext, VisualTestContext};
+use torchsnap_ui_kit::Slot;
 
 use super::tests::{
     HeldSearches, TestBackend, backend, entry, executed, launcher, launcher_with_rows, send,
@@ -22,15 +23,15 @@ use crate::ports::launcher::Action;
 /// the trash, which cannot be undone.
 fn empty_trash() -> SourcedEntry {
     let mut row = entry(0, "Empty Trash", &[]);
-    row.actions = vec![Action::labeled(ActionSlot::Primary, "Empty").destructive()];
+    row.actions = vec![Action::labeled(Slot::Primary, "Empty").destructive()];
     row
 }
 
 /// A note whose Cmd+Backspace deletes it for good.
 fn note(index: usize, title: &str) -> SourcedEntry {
-    let mut row = entry(index, title, &[ActionSlot::Primary]);
+    let mut row = entry(index, title, &[Slot::Primary]);
     row.actions
-        .push(Action::unlabeled(ActionSlot::Delete).destructive());
+        .push(Action::unlabeled(Slot::Delete).destructive());
     row
 }
 
@@ -124,7 +125,7 @@ fn with_confirmations_off_a_destructive_row_runs_at_once(cx: &mut TestAppContext
 
     assert_eq!(
         executed(&backend),
-        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+        [("Empty Trash".to_owned(), Slot::Primary)]
     );
     assert!(!waiting(&launcher, cx));
 }
@@ -167,7 +168,7 @@ fn the_action_button_runs_the_rows_slot_and_focus_goes_back_to_the_field(cx: &mu
 
     assert_eq!(
         executed(&backend),
-        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+        [("Empty Trash".to_owned(), Slot::Primary)]
     );
     assert!(!waiting(&launcher, cx));
     draw(cx);
@@ -232,7 +233,7 @@ fn a_held_space_presses_neither_button_and_a_fresh_space_does(cx: &mut TestAppCo
     press_and_release(cx, "space");
     assert_eq!(
         executed(&backend),
-        [("Empty Trash".to_owned(), ActionSlot::Primary)]
+        [("Empty Trash".to_owned(), Slot::Primary)]
     );
 }
 
@@ -247,10 +248,7 @@ fn with_confirmations_off_a_held_cmd_backspace_deletes_one_row(cx: &mut TestAppC
     press(cx, "cmd-backspace");
     repeat_and_release(cx, "cmd-backspace", 3);
 
-    assert_eq!(
-        executed(&backend),
-        [("alpha".to_owned(), ActionSlot::Delete)]
-    );
+    assert_eq!(executed(&backend), [("alpha".to_owned(), Slot::Delete)]);
     assert!(!waiting(&launcher, cx));
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.query.clone()),
@@ -261,7 +259,7 @@ fn with_confirmations_off_a_held_cmd_backspace_deletes_one_row(cx: &mut TestAppC
     press_and_release(cx, "cmd-backspace");
     assert_eq!(
         executed(&backend),
-        [("alpha".to_owned(), ActionSlot::Delete)],
+        [("alpha".to_owned(), Slot::Delete)],
         "the next press deletes again"
     );
 }
@@ -270,10 +268,10 @@ fn with_confirmations_off_a_held_cmd_backspace_deletes_one_row(cx: &mut TestAppC
 /// Cmd+Return that asked must not answer either.
 #[gpui::test]
 fn a_held_cmd_return_that_asked_does_not_also_answer(cx: &mut TestAppContext) {
-    let mut shredder = entry(0, "Shredder", &[ActionSlot::Primary]);
+    let mut shredder = entry(0, "Shredder", &[Slot::Primary]);
     shredder
         .actions
-        .push(Action::labeled(ActionSlot::Secondary, "Shred").destructive());
+        .push(Action::labeled(Slot::Secondary, "Shred").destructive());
     let backend = backend(vec![shredder]);
     let (launcher, cx) = asking_launcher(&backend, "Shred", cx);
 
@@ -363,7 +361,7 @@ fn a_click_on_a_row_under_the_question_runs_nothing(cx: &mut TestAppContext) {
 fn click_row(
     launcher: &Entity<Launcher>,
     row: &SourcedEntry,
-    slot: ActionSlot,
+    slot: Slot,
     cx: &mut VisualTestContext,
 ) {
     let target = Runnable::row(row);
@@ -378,7 +376,7 @@ fn a_click_on_a_row_that_is_gone_runs_nothing(cx: &mut TestAppContext) {
     let backend = backend(vec![note(0, "alpha")]);
     let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
 
-    click_row(&launcher, &note(3, "drawn before"), ActionSlot::Delete, cx);
+    click_row(&launcher, &note(3, "drawn before"), Slot::Delete, cx);
 
     assert!(executed(&backend).is_empty(), "a row that is gone ran");
     assert!(!waiting(&launcher, cx));
@@ -389,9 +387,9 @@ fn a_click_on_a_row_drawn_before_it_changed_runs_nothing(cx: &mut TestAppContext
     let backend = backend(vec![note(0, "alpha")]);
     let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
     // The frame drew alpha before its Delete became destructive.
-    let drawn = entry(0, "alpha", &[ActionSlot::Primary, ActionSlot::Delete]);
+    let drawn = entry(0, "alpha", &[Slot::Primary, Slot::Delete]);
 
-    click_row(&launcher, &drawn, ActionSlot::Delete, cx);
+    click_row(&launcher, &drawn, Slot::Delete, cx);
 
     assert!(
         executed(&backend).is_empty(),
@@ -476,8 +474,7 @@ fn a_refresh_that_changes_the_rows_actions_ends_its_question(cx: &mut TestAppCon
     assert!(waiting(&launcher, cx));
 
     let mut kept = note(0, "alpha");
-    kept.actions
-        .retain(|action| action.slot != ActionSlot::Delete);
+    kept.actions.retain(|action| action.slot != Slot::Delete);
     send(
         &port,
         SearchMessage::Refreshed {

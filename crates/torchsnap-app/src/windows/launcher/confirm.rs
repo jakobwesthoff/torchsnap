@@ -38,13 +38,13 @@ use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
 use super::Launcher;
 use super::actions::{CONFIRM_CONTEXT, CONTENT_FOCUS};
-use crate::ports::launcher::{ActionSlot, SourcedEntry};
+use crate::ports::launcher::SourcedEntry;
 
 /// A destructive action waiting for the user's word: its slot on the
 /// `target`, and the words the question uses.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Confirmation {
-    pub(super) slot: ActionSlot,
+    pub(super) slot: Slot,
     /// The action's label, as the footer names it.
     pub(super) label: String,
     pub(super) title: String,

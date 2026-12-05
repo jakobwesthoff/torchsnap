@@ -58,7 +58,6 @@ impl<M> PartialEq for Timer<M> {
 }
 
 /// One thing a gadget listens to.
-#[non_exhaustive]
 pub enum SubEntry<M> {
     /// A message every `interval`, under a key.
     Every(Timer<M>),

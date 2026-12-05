@@ -105,7 +105,6 @@ impl From<&str> for SelectTarget {
 
 /// A request to the host about the gadget's own UI.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum Effect {
     Dismiss,
     CloseView,
@@ -295,7 +294,6 @@ impl<T> MaybeSend for T {}
 struct TaskBounds;
 
 /// What a started task does when it finishes.
-#[non_exhaustive]
 pub enum TaskWork<M> {
     /// The output becomes a message for the owner's `update`.
     Message(Work<M>),
@@ -307,7 +305,6 @@ pub enum TaskWork<M> {
 
 /// The kind of a [`TaskWork`], which is all a test can compare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TaskKind {
     Message,
     Run,

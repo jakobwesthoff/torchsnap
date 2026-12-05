@@ -20,7 +20,7 @@ pub const HOST_FAVICON_SCHEME: &str = "torchsnap-favicon://";
 
 /// Format a favicon URL for the host-owned scheme. Used by
 /// `WebsiteMetadataService` to populate
-/// `EntryIcon::AssetIcon(...)` with a renderable reference
+/// `Icon::AssetIcon(...)` with a renderable reference
 /// instead of an absolute filesystem path.
 pub fn host_favicon_url(key: &str, ext: &str) -> String {
     format!("{HOST_FAVICON_SCHEME}localhost/{key}.{ext}")

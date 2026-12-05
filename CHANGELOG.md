@@ -591,6 +591,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: `ui::Icon`, `ui::Slot`, `Event`, `Surface`,
+  `Effect`, `SubEntry`, `TaskWork` and `TaskKind` are no longer
+  `#[non_exhaustive]`, so a `match` on them needs no `_` arm. A case added
+  to one of them in a later API is a hard cut like every other change
+  before 1.0.
+
 - For gadget authors: `ui::ButtonKind` has the variants `Quiet`, `Outline`
   and `Filled(Scale)`. `Primary` and `Destructive` are gone, since they
   drew as `Filled(Accent)` and `Filled(Danger)`.
@@ -796,8 +802,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the SDK's `ui` module holds what a gadget builds
   with: the shared components, the primitives and the rows. The encoders
   and the wire text are in `model`, which promises nothing and is meant
-  for the host and for tests. The enums of the UI model, `Slot`, `Action`
-  and `Actions` can grow: match the enums with a wildcard arm and build an
+  for the host and for tests. `Action` and `Actions` can grow: build an
   action with `Action::new` or `Action::labeled`.
 - For gadget authors: the gadget API is 0.12, a new API and a hard cut
   from every older one. A gadget built for an older API is refused at

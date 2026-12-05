@@ -28,10 +28,11 @@
 
 use std::collections::HashMap;
 use std::sync::RwLock;
+use torchsnap_ui_kit::Slot;
 
 use torchsnap_gadget_manifest::{EntryRef, GadgetId};
 
-use crate::commands::types::{EntryActions, ScoredEntry, Slot};
+use crate::commands::types::{EntryActions, ScoredEntry};
 
 /// Identifies one `search()` call. Returned by
 /// [`EntryStore::begin_search`] and passed back with every

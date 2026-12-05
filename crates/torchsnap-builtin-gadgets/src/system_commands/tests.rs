@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_host_api::commands::types::{Action, EntryIcon};
+use torchsnap_host_api::commands::types::Action;
+use torchsnap_ui_kit::Icon;
 
 /// A script runner for tests that never reach a script. Only the macOS
 /// command list takes one.
@@ -35,7 +36,7 @@ impl SystemCommand for FakeCommand {
             id: self.id().into(),
             title: "Fake".into(),
             subtitle: None,
-            icon: Some(EntryIcon::HeroIcon("bolt".into())),
+            icon: Some(Icon::HeroIcon("bolt".into())),
             keywords: vec![],
             actions: run_on_enter(self.id(), "Run"),
         }

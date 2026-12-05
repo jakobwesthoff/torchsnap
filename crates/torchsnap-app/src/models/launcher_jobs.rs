@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{App, ImageFormat, RenderImage, Task};
 use torchsnap_core::error::{Chain, SharedError};
@@ -26,7 +27,7 @@ use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
 use crate::models::decode_job::{DECODE_TIMEOUT, Decoded, within};
-use crate::ports::launcher::{ActionSlot, EntryIcon, LauncherPort, PostAction};
+use crate::ports::launcher::{LauncherPort, PostAction};
 use crate::shared::gadget_icon;
 use crate::shared::launcher_parts::icons;
 
@@ -110,7 +111,7 @@ impl LauncherJobs {
     pub fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: torchsnap_core::gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
@@ -132,7 +133,7 @@ impl LauncherJobs {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: torchsnap_core::gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
@@ -210,7 +211,7 @@ impl LauncherJobs {
     pub fn icon(
         &self,
         owner: &GadgetId,
-        request: EntryIcon,
+        request: Icon,
         pixel_size: u32,
         cx: &App,
     ) -> Task<IconLoad> {

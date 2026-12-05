@@ -4,11 +4,11 @@
 
 //! What the launcher UI needs from the host, and nothing GPUI-specific.
 //!
-//! The slots, icons, routes, refusals and view enums are core's own types,
-//! re-exported here (`ActionSlot` is core's `Slot`). The other types are in
-//! the shape the UI consumes: the actions are the filled slots only, and
-//! post actions the launcher cannot show (settings windows) are folded into
-//! the ones it can.
+//! The routes, refusals and view enums are core's own types, re-exported
+//! here; slots and icons are the kit's. The other types are in the shape
+//! the UI consumes: the actions are the filled slots only, and post actions
+//! the launcher cannot show (settings windows) are folded into the ones it
+//! can.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,15 +20,11 @@ use torchsnap_core::gadgets::UserStamp;
 use crate::views::activation::UserActivation;
 use torchsnap_core::image_pool::DecodeSource;
 
-/// The fixed action slots of an entry (ADR 0055). The slot alone decides
-/// the key that runs an action.
-pub use torchsnap_core::commands::types::Slot as ActionSlot;
-
 /// One filled slot. `label` is the gadget's own label; without one the UI
 /// falls back to the slot's default label or the entry title.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
-    pub slot: ActionSlot,
+    pub slot: Slot,
     pub label: Option<String>,
     /// Running it cannot be undone; the launcher asks first when the user
     /// turned that on.
@@ -36,7 +32,7 @@ pub struct Action {
 }
 
 impl Action {
-    pub fn labeled(slot: ActionSlot, label: impl Into<String>) -> Self {
+    pub fn labeled(slot: Slot, label: impl Into<String>) -> Self {
         Self {
             slot,
             label: Some(label.into()),
@@ -44,7 +40,7 @@ impl Action {
         }
     }
 
-    pub fn unlabeled(slot: ActionSlot) -> Self {
+    pub fn unlabeled(slot: Slot) -> Self {
         Self {
             slot,
             label: None,
@@ -62,7 +58,7 @@ impl Action {
     }
 }
 
-pub use torchsnap_core::commands::types::EntryIcon;
+use torchsnap_ui_kit::{Icon, Slot};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourcedEntry {
@@ -72,7 +68,7 @@ pub struct SourcedEntry {
     pub id: ItemId,
     pub title: String,
     pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
+    pub icon: Option<Icon>,
     pub score: u32,
     /// UTF-16 offsets into `title` of the characters the query matched,
     /// as the host and the kit's list entry count them.
@@ -111,7 +107,7 @@ pub struct InlineView {
     pub content: torchsnap_ui_kit::Primitive<String>,
     /// The picture icons the content shows that passed the host's gate,
     /// with what the launcher draws for each.
-    pub icons: HashMap<torchsnap_ui_kit::Icon, EntryIcon>,
+    pub icons: HashMap<torchsnap_ui_kit::Icon, Icon>,
     /// A gadget's refresh replaced the view the user was looking at.
     pub refreshed: bool,
     /// The host's parse of the content's markdown, by node path. Its
@@ -366,7 +362,7 @@ pub trait LauncherPort: Send + Sync + 'static {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;
 
@@ -379,13 +375,13 @@ pub trait LauncherPort: Send + Sync + 'static {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError>;
 
-    /// The encoded image behind an `EntryIcon::AssetIcon` or `DataUrl`. `None` when it
+    /// The encoded image behind an `Icon::AssetIcon` or `DataUrl`. `None` when it
     /// cannot be read; the row then shows the fallback icon.
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes>;
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes>;
 
     /// Whether the host itself encoded the image behind `icon`: a file
     /// below the root of core's icon cache. `LauncherJobs` decodes such an
@@ -397,14 +393,14 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// UI, and only the host writes below the cache root, so a path cannot
     /// be made to lead out of it except by `..` or `.`, which fail the
     /// check.
-    fn is_host_icon(&self, _icon: &EntryIcon) -> bool {
+    fn is_host_icon(&self, _icon: &Icon) -> bool {
         false
     }
 
     /// The share of the image pool whose turn the decode of `icon` takes:
     /// by default the gadget `owner` whose row shows it. A port that knows
     /// a website's favicon by its path names the website instead.
-    fn decode_source(&self, owner: &GadgetId, _icon: &EntryIcon) -> DecodeSource {
+    fn decode_source(&self, owner: &GadgetId, _icon: &Icon) -> DecodeSource {
         DecodeSource::Gadget(owner.clone())
     }
 
@@ -448,7 +444,7 @@ pub trait LauncherPort: Send + Sync + 'static {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: UserActivation,
     ) -> bool;
 

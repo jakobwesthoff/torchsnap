@@ -26,7 +26,7 @@ use torchsnap_ui_kit::text::Block;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
 
 use super::content_images::{ImageRequest, ShownImage};
-use crate::ports::launcher::{ActionSlot, EntryIcon, ViewTree};
+use crate::ports::launcher::ViewTree;
 
 // =========================================================
 // Pictures and icons
@@ -167,8 +167,8 @@ pub(crate) fn tree_icons<A>(tree: &Primitive<A>) -> Vec<(Icon, f32)> {
 #[derive(Default)]
 pub(crate) struct IconPictures {
     /// What the launcher draws for each icon of the tree.
-    pub(crate) entries: HashMap<Icon, EntryIcon>,
-    pub(crate) pictures: HashMap<(EntryIcon, u32), Picture>,
+    pub(crate) entries: HashMap<Icon, Icon>,
+    pub(crate) pictures: HashMap<(Icon, u32), Picture>,
     pub(crate) scale: f32,
 }
 
@@ -216,7 +216,7 @@ pub(crate) trait ViewHandler {
         session: u64,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         window: &mut Window,
         cx: &mut App,
     );
@@ -274,10 +274,6 @@ impl TreeOwner<String> for ViewOwner {
     fn run(&self, path: &str, slot: Slot, _: &Action<String>, window: &mut Window, cx: &mut App) {
         // The host runs what its table holds for the path; the tree's own
         // command is the gadget's word only.
-        // A slot a later model crate adds runs nothing here.
-        let Ok(slot) = ActionSlot::try_from(slot) else {
-            return;
-        };
         self.handler
             .activate(self.session, self.version, path, slot, window, cx);
     }

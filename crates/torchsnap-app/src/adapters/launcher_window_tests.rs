@@ -11,6 +11,7 @@
 
 use std::sync::{Arc, Mutex};
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_core::error::SharedError;
@@ -21,8 +22,8 @@ use super::launcher::CoreLauncher;
 use super::launcher::tests::{Heard, launcher_with_docs, launcher_with_items};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
-    ActionSlot, EntryIcon, IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage,
-    SearchSink, ViewExcerpt, ViewMessage, ViewSession, ViewSink, ViewTree,
+    IconBytes, LauncherPort, PostAction, Route, SearchHandle, SearchMessage, SearchSink,
+    ViewExcerpt, ViewMessage, ViewSession, ViewSink, ViewTree,
 };
 use crate::windows::launcher::Launcher;
 use crate::windows::launcher::session::LauncherWindow;
@@ -131,7 +132,7 @@ impl LauncherPort for CorePort {
     fn execute(
         &self,
         entry: &EntryRef,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.core.execute(entry, slot, stamp)
@@ -142,24 +143,24 @@ impl LauncherPort for CorePort {
         owner: &GadgetId,
         key: &str,
         serial: u64,
-        slot: ActionSlot,
+        slot: Slot,
         stamp: UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.core.execute_inline(owner, key, serial, slot, stamp)
     }
 
-    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, icon: &Icon) -> Option<IconBytes> {
         self.core.icon_bytes(icon)
     }
 
-    fn is_host_icon(&self, icon: &EntryIcon) -> bool {
+    fn is_host_icon(&self, icon: &Icon) -> bool {
         self.core.is_host_icon(icon)
     }
 
     fn decode_source(
         &self,
         owner: &GadgetId,
-        icon: &EntryIcon,
+        icon: &Icon,
     ) -> torchsnap_core::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
     }
@@ -216,7 +217,7 @@ impl LauncherPort for CorePort {
         session: &ViewSession,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         activation: crate::views::activation::UserActivation,
     ) -> bool {
         let taken = self.core.activate(session, version, path, slot, activation);
@@ -387,7 +388,7 @@ fn the_host_drops_an_activation_of_a_tree_it_never_sent(cx: &mut TestAppContext)
         &items.port.session(),
         first + 100,
         &milk,
-        ActionSlot::Primary,
+        Slot::Primary,
         items.port.activation()
     ));
 }
@@ -405,7 +406,7 @@ fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
             &items.port.session(),
             first,
             &milk,
-            ActionSlot::Primary,
+            Slot::Primary,
             items.port.activation()
         ),
         "the first tree is held until a later one is painted"
@@ -423,7 +424,7 @@ fn an_older_tree_stays_active_until_the_window_reports_a_newer_one_painted(
         &items.port.session(),
         first,
         &milk,
-        ActionSlot::Primary,
+        Slot::Primary,
         items.port.activation()
     ));
 }

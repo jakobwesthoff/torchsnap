@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::commands::types::{EntryActions, Slot};
+use crate::commands::types::EntryActions;
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::ItemId;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
+use torchsnap_ui_kit::Slot;
 
 fn entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {

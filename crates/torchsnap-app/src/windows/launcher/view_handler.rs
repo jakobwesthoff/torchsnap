@@ -7,9 +7,9 @@
 //! is gone.
 
 use gpui::{App, Pixels, Point, WeakEntity, Window};
+use torchsnap_ui_kit::Slot;
 
 use super::Launcher;
-use crate::ports::launcher::ActionSlot;
 use crate::views::owner::ViewHandler;
 
 pub(super) struct LauncherHandler(pub(super) WeakEntity<Launcher>);
@@ -20,7 +20,7 @@ impl ViewHandler for LauncherHandler {
         session: u64,
         version: u64,
         path: &str,
-        slot: ActionSlot,
+        slot: Slot,
         window: &mut Window,
         cx: &mut App,
     ) {

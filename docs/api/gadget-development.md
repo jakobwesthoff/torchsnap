@@ -924,8 +924,7 @@ holds one session's model:
 
 `OpenRequest` holds the launcher's text after the prefix (`query`) and
 the free text of the request that opened the view (`argument`, such as
-an item id). `Event<Msg>` is `#[non_exhaustive]`, so a `match` on it ends
-in a `_` arm:
+an item id). `Event<Msg>` has these variants:
 
 | Variant | When |
 |---|---|

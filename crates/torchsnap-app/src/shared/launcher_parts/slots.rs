@@ -7,33 +7,34 @@
 //! `src/launcher/actionSlots.ts` and `src/keybindings/platform.ts` at
 //! `548d921b` (macOS glyphs only).
 
-use crate::ports::launcher::{Action, ActionSlot};
+use crate::ports::launcher::Action;
 use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui_kit::Slot;
 
 /// Every slot, in the order the host defines them.
-pub const ALL_SLOTS: [ActionSlot; 6] = [
-    ActionSlot::Primary,
-    ActionSlot::Secondary,
-    ActionSlot::Copy,
-    ActionSlot::Reveal,
-    ActionSlot::Delete,
-    ActionSlot::OpenSettings,
+pub const ALL_SLOTS: [Slot; 6] = [
+    Slot::Primary,
+    Slot::Secondary,
+    Slot::Copy,
+    Slot::Reveal,
+    Slot::Delete,
+    Slot::OpenSettings,
 ];
 
 /// The key that runs each slot's action.
-pub fn slot_key(slot: ActionSlot) -> Combo {
+pub fn slot_key(slot: Slot) -> Combo {
     let command_shift = Modifiers {
         command: true,
         shift: true,
         ..Modifiers::NONE
     };
     let (modifiers, key) = match slot {
-        ActionSlot::Primary => (Modifiers::NONE, "Enter"),
-        ActionSlot::Secondary => (Modifiers::COMMAND, "Enter"),
-        ActionSlot::Copy => (Modifiers::COMMAND, "C"),
-        ActionSlot::Reveal => (command_shift, "R"),
-        ActionSlot::Delete => (Modifiers::COMMAND, "Backspace"),
-        ActionSlot::OpenSettings => (Modifiers::COMMAND, "Comma"),
+        Slot::Primary => (Modifiers::NONE, "Enter"),
+        Slot::Secondary => (Modifiers::COMMAND, "Enter"),
+        Slot::Copy => (Modifiers::COMMAND, "C"),
+        Slot::Reveal => (command_shift, "R"),
+        Slot::Delete => (Modifiers::COMMAND, "Backspace"),
+        Slot::OpenSettings => (Modifiers::COMMAND, "Comma"),
     };
     Combo::new(modifiers, key)
 }
@@ -41,20 +42,20 @@ pub fn slot_key(slot: ActionSlot) -> Combo {
 /// The key-context key the launcher sets while the selected entry fills
 /// `slot`. Key bindings for the slot require it, so an unfilled slot
 /// leaves its key to the search input.
-pub fn slot_context_key(slot: ActionSlot) -> &'static str {
+pub fn slot_context_key(slot: Slot) -> &'static str {
     match slot {
-        ActionSlot::Primary => "slot_primary",
-        ActionSlot::Secondary => "slot_secondary",
-        ActionSlot::Copy => "slot_copy",
-        ActionSlot::Reveal => "slot_reveal",
-        ActionSlot::Delete => "slot_delete",
-        ActionSlot::OpenSettings => "slot_open_settings",
+        Slot::Primary => "slot_primary",
+        Slot::Secondary => "slot_secondary",
+        Slot::Copy => "slot_copy",
+        Slot::Reveal => "slot_reveal",
+        Slot::Delete => "slot_delete",
+        Slot::OpenSettings => "slot_open_settings",
     }
 }
 
 /// The slot's name on the control channel: its context key without the
 /// `slot_` prefix.
-pub fn slot_name(slot: ActionSlot) -> &'static str {
+pub fn slot_name(slot: Slot) -> &'static str {
     slot_context_key(slot)
         .strip_prefix("slot_")
         .expect("every context key starts with slot_")
@@ -68,11 +69,11 @@ pub fn action_label(action: &Action, entry_title: &str) -> String {
         return label.clone();
     }
     let default = match action.slot {
-        ActionSlot::Copy => Some("Copy"),
-        ActionSlot::Reveal => Some("Reveal in Finder"),
-        ActionSlot::Delete => Some("Delete"),
-        ActionSlot::OpenSettings => Some("Open settings"),
-        ActionSlot::Primary | ActionSlot::Secondary => None,
+        Slot::Copy => Some("Copy"),
+        Slot::Reveal => Some("Reveal in Finder"),
+        Slot::Delete => Some("Delete"),
+        Slot::OpenSettings => Some("Open settings"),
+        Slot::Primary | Slot::Secondary => None,
     };
     default.map_or_else(|| entry_title.to_owned(), str::to_owned)
 }
@@ -104,11 +105,11 @@ impl FooterState {
         Self {
             primary: actions
                 .iter()
-                .find(|action| action.slot == ActionSlot::Primary)
+                .find(|action| action.slot == Slot::Primary)
                 .map(hint),
             hints: actions
                 .iter()
-                .filter(|action| action.slot != ActionSlot::Primary)
+                .filter(|action| action.slot != Slot::Primary)
                 .map(hint)
                 .collect(),
         }

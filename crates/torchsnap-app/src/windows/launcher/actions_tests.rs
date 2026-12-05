@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_ui_kit::Slot;
 
 #[test]
 fn only_enter_is_bound_without_a_filled_slot() {
@@ -47,12 +48,9 @@ fn a_slot_key_matches_while_its_context_holds_on_the_focus_path() {
     let field = focus_path(&["Launcher slot_delete", "TextField"]);
     assert_eq!(
         slot_of(&keystroke("cmd-backspace"), &field),
-        Some(ActionSlot::Delete)
+        Some(Slot::Delete)
     );
-    assert_eq!(
-        slot_of(&keystroke("enter"), &field),
-        Some(ActionSlot::Primary)
-    );
+    assert_eq!(slot_of(&keystroke("enter"), &field), Some(Slot::Primary));
     assert_eq!(slot_of(&keystroke("cmd-c"), &field), None, "no copy slot");
     assert_eq!(slot_of(&keystroke("a"), &field), None);
     assert_eq!(slot_of(&keystroke("backspace"), &field), None);

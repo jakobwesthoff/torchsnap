@@ -16,6 +16,7 @@ use crate::test_support::ids::{address, gid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_ui_kit::{Icon, Slot};
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
@@ -87,7 +88,7 @@ impl LauncherPort for Probe {
     fn execute(
         &self,
         _: &EntryRef,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.record();
@@ -103,17 +104,17 @@ impl LauncherPort for Probe {
         _: &GadgetId,
         _: &str,
         _: u64,
-        _: ActionSlot,
+        _: Slot,
         _: torchsnap_core::gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.execute(
             &address("", ""),
-            ActionSlot::Primary,
+            Slot::Primary,
             crate::test_support::interaction::stamp(),
         )
     }
 
-    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+    fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
         self.icon_calls.fetch_add(1, Ordering::SeqCst);
         self.record();
         if self.icon_panics {
@@ -146,7 +147,7 @@ impl LauncherPort for Probe {
         _: &crate::ports::launcher::ViewSession,
         _: u64,
         _: &str,
-        _: ActionSlot,
+        _: Slot,
         _: crate::views::activation::UserActivation,
     ) -> bool {
         false
@@ -167,7 +168,7 @@ fn action_entry() -> SourcedEntry {
         score: 1000,
         title_positions: Vec::new(),
         subtitle_positions: Vec::new(),
-        actions: vec![Action::unlabeled(ActionSlot::Primary)],
+        actions: vec![Action::unlabeled(Slot::Primary)],
     }
 }
 
@@ -227,12 +228,7 @@ fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
     cx.update(|cx| {
         handle
             .update(cx, |launcher, window, cx| {
-                launcher.execute(
-                    Runnable::row(&action_entry()),
-                    ActionSlot::Primary,
-                    window,
-                    cx,
-                )
+                launcher.execute(Runnable::row(&action_entry()), Slot::Primary, window, cx)
             })
             .expect("the window exists");
     });
@@ -322,7 +318,7 @@ async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext)
         .icon_panics = true;
     setup(port, false, cx);
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -372,7 +368,7 @@ async fn an_icon_the_pool_refused_is_requested_again_once_it_has_room(cx: &mut T
         cx,
     );
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -442,7 +438,7 @@ async fn a_row_that_leaves_the_view_drops_its_icon_task_and_loads_again_when_it_
         cx,
     );
     let handle = open(cx);
-    let icon = EntryIcon::AssetIcon("app.png".into());
+    let icon = Icon::AssetIcon("app.png".into());
     let key = cx.update(|cx| {
         handle
             .update(cx, |_, window, _| {
@@ -501,8 +497,8 @@ async fn a_key_the_cache_evicted_leaves_the_ask_again_set_and_a_loading_one_stay
         handle
             .update(cx, |launcher, window, cx| {
                 let size = icon_pixel_size(window);
-                let evicted = IconKey::new(EntryIcon::AssetIcon("gone.png".into()), size);
-                let loading = IconKey::new(EntryIcon::AssetIcon("left.png".into()), size);
+                let evicted = IconKey::new(Icon::AssetIcon("gone.png".into()), size);
+                let loading = IconKey::new(Icon::AssetIcon("left.png".into()), size);
                 // `loading` is in the cache as loading with no task, as a
                 // row that left the view is; `evicted` is not in the cache.
                 launcher.icons.mark_loading(loading.clone());
@@ -746,7 +742,7 @@ fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
     setup(port.clone(), true, cx);
     let handle = open(cx);
     let mut with_icon = action_entry();
-    with_icon.icon = Some(EntryIcon::AssetIcon("app.png".into()));
+    with_icon.icon = Some(Icon::AssetIcon("app.png".into()));
     cx.update(|cx| {
         handle
             .update(cx, |launcher, _, cx| {

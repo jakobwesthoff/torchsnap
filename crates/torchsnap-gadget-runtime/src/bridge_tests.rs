@@ -3724,9 +3724,7 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     assert_eq!(greet.subtitle.as_deref(), Some("Hello World WASM gadget"));
     assert_eq!(
         greet.icon,
-        Some(torchsnap_host_api::commands::types::EntryIcon::HeroIcon(
-            "hand-raised".into()
-        ))
+        Some(torchsnap_ui_kit::Icon::HeroIcon("hand-raised".into()))
     );
     assert_eq!(greet.keywords, ["hello", "greet", "test"]);
     assert_eq!(

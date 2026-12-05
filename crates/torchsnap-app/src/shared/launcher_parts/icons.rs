@@ -9,11 +9,12 @@
 
 use gpui::{ImageFormat, RenderImage};
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState, decode_square};
+use torchsnap_ui_kit::Icon;
 
-use crate::ports::launcher::{EntryIcon, IconBytes, IconFormat};
+use crate::ports::launcher::{IconBytes, IconFormat};
 
-pub type IconCache = ImageCache<EntryIcon>;
-pub type IconKey = ImageKey<EntryIcon>;
+pub type IconCache = ImageCache<Icon>;
+pub type IconKey = ImageKey<Icon>;
 pub type IconState = ImageState;
 
 /// Decodes an icon and scales it to `pixel_size` square. Runs on a

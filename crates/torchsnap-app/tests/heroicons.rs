@@ -67,7 +67,7 @@ fn bundled_ids() -> Vec<String> {
 
 #[test]
 fn the_name_scan_reads_both_spellings() {
-    let found = icon_names(r#"icon = "heroicons:cog-8-tooth" EntryIcon::HeroIcon("bolt".into())"#);
+    let found = icon_names(r#"icon = "heroicons:cog-8-tooth" Icon::HeroIcon("bolt".into())"#);
     assert_eq!(
         found.into_iter().collect::<Vec<_>>(),
         ["bolt", "cog-8-tooth"]

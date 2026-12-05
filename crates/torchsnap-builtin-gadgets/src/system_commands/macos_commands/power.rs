@@ -9,10 +9,11 @@
 // =========================================================
 
 use std::process::Command;
+use torchsnap_ui_kit::{Icon, Slot};
 
 use crate::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use std::sync::Arc;
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryIcon, NativeOutcome, Slot};
+use torchsnap_host_api::commands::types::{CatalogEntry, NativeOutcome};
 
 use crate::platform::scripts::ScriptRunner;
 
@@ -38,7 +39,7 @@ impl SystemCommand for LockScreen {
             id: self.id().into(),
             title: "Lock Screen".into(),
             subtitle: Some("Lock this Mac".into()),
-            icon: Some(EntryIcon::HeroIcon("lock-closed".into())),
+            icon: Some(Icon::HeroIcon("lock-closed".into())),
             keywords: vec!["lock".into(), "screen".into(), "security".into()],
             actions: run_on_enter(self.id(), "Lock"),
         }
@@ -77,7 +78,7 @@ impl SystemCommand for Sleep {
             id: self.id().into(),
             title: "Sleep".into(),
             subtitle: Some("Put this Mac to sleep".into()),
-            icon: Some(EntryIcon::HeroIcon("moon".into())),
+            icon: Some(Icon::HeroIcon("moon".into())),
             keywords: vec!["sleep".into(), "suspend".into()],
             actions: run_on_enter(self.id(), "Sleep"),
         }
@@ -110,7 +111,7 @@ impl SystemCommand for Restart {
             id: self.id().into(),
             title: "Restart".into(),
             subtitle: Some("Restart this Mac".into()),
-            icon: Some(EntryIcon::HeroIcon("arrow-path".into())),
+            icon: Some(Icon::HeroIcon("arrow-path".into())),
             keywords: vec!["restart".into(), "reboot".into()],
             actions: run_on_enter(self.id(), "Restart").destructive(Slot::Primary),
         }
@@ -143,7 +144,7 @@ impl SystemCommand for Shutdown {
             id: self.id().into(),
             title: "Shut Down".into(),
             subtitle: Some("Shut down this Mac".into()),
-            icon: Some(EntryIcon::HeroIcon("power".into())),
+            icon: Some(Icon::HeroIcon("power".into())),
             keywords: vec!["shutdown".into(), "power off".into(), "turn off".into()],
             actions: run_on_enter(self.id(), "Shut Down").destructive(Slot::Primary),
         }
@@ -176,7 +177,7 @@ impl SystemCommand for LogOut {
             id: self.id().into(),
             title: "Log Out".into(),
             subtitle: Some("Log out of this user account".into()),
-            icon: Some(EntryIcon::HeroIcon("arrow-right-on-rectangle".into())),
+            icon: Some(Icon::HeroIcon("arrow-right-on-rectangle".into())),
             keywords: vec!["log out".into(), "logout".into(), "sign out".into()],
             actions: run_on_enter(self.id(), "Log Out").destructive(Slot::Primary),
         }

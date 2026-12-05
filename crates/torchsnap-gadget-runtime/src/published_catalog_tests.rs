@@ -17,7 +17,7 @@ use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;
 use torchsnap_console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_host_api::commands::types::{Action, EntryActions, EntryIcon};
+use torchsnap_host_api::commands::types::{Action, EntryActions};
 use torchsnap_images::icons::ResolveAppIcon;
 
 // ---- helpers ------------------------------------------------
@@ -101,7 +101,7 @@ fn a_published_tree_becomes_entries_with_every_field() {
     assert_eq!(greet.id, "greet");
     assert_eq!(greet.title, "Say Hello");
     assert_eq!(greet.subtitle.as_deref(), Some("Hello World WASM gadget"));
-    assert_eq!(greet.icon, Some(EntryIcon::HeroIcon("hand-raised".into())));
+    assert_eq!(greet.icon, Some(Icon::HeroIcon("hand-raised".into())));
     assert_eq!(greet.keywords, ["hello", "greet"]);
     assert_eq!(
         greet.actions,
@@ -114,14 +114,14 @@ fn a_published_tree_becomes_entries_with_every_field() {
             open_settings: Some(Action::unlabeled("settings".to_owned())),
         }
     );
-    let icons: Vec<Option<EntryIcon>> = entries[1..].iter().map(|e| e.icon.clone()).collect();
+    let icons: Vec<Option<Icon>> = entries[1..].iter().map(|e| e.icon.clone()).collect();
     assert_eq!(
         icons,
         [
-            Some(EntryIcon::DataUrl("data:image/png;base64,AA==".into())),
-            Some(EntryIcon::AssetIcon("assets/a.svg".into())),
-            Some(EntryIcon::Emoji("👋".into())),
-            Some(EntryIcon::AppIcon("com.example.App".into())),
+            Some(Icon::DataUrl("data:image/png;base64,AA==".into())),
+            Some(Icon::AssetIcon("assets/a.svg".into())),
+            Some(Icon::Emoji("👋".into())),
+            Some(Icon::AppIcon("com.example.App".into())),
         ]
     );
 }
@@ -324,17 +324,17 @@ fn icons_pass_the_asset_gate_when_the_list_is_read() {
     let resolver = Resolver(Some("/cache/app.webp"));
     let entries = rig.catalog.snapshot(through_the_gate(&resolver));
 
-    let icons: Vec<Option<EntryIcon>> = entries.iter().map(|e| e.icon.clone()).collect();
+    let icons: Vec<Option<Icon>> = entries.iter().map(|e| e.icon.clone()).collect();
     assert_eq!(
         icons,
         [
             None,
             None,
             None,
-            Some(EntryIcon::AssetIcon(
+            Some(Icon::AssetIcon(
                 "torchsnap-gadget://localhost/cat/assets/a.svg".into()
             )),
-            Some(EntryIcon::AssetIcon("/cache/app.webp".into())),
+            Some(Icon::AssetIcon("/cache/app.webp".into())),
         ]
     );
     assert_eq!(rig.ids().len(), 5, "an entry whose icon is dropped stays");
@@ -415,7 +415,7 @@ fn an_app_icon_that_did_not_resolve_is_resolved_again_at_the_next_read() {
 
     assert_eq!(
         second[0].icon,
-        Some(EntryIcon::AssetIcon("/cache/app.webp".into())),
+        Some(Icon::AssetIcon("/cache/app.webp".into())),
         "the list with the missed icon was not kept"
     );
     assert_eq!(
