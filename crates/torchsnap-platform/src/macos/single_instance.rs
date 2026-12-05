@@ -89,7 +89,20 @@ fn user_temp_dir() -> Option<PathBuf> {
         return None;
     }
     let path = Path::new(std::ffi::OsStr::from_bytes(&buffer[..needed - 1]));
-    path.is_absolute().then(|| path.to_path_buf())
+    path.is_absolute()
+        .then(|| path.to_path_buf())
+        .and_then(|path| trusted_temp_dir(&path, own_uid()))
+}
+
+/// `path` if it can serve as the user's temporary directory: a real
+/// directory (not a link) of `euid` that no one else can write to, so that
+/// nobody else can replace what the short directories below it hold.
+/// Anything else makes the sockets use the shared `/tmp`, where the same
+/// checks apply to every directory.
+fn trusted_temp_dir(path: &Path, euid: u32) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    (meta.file_type().is_dir() && meta.uid() == euid && meta.mode() & 0o022 == 0)
+        .then(|| path.to_path_buf())
 }
 
 /// The name of a short socket directory: `ts-` and the anchor's hash.
@@ -248,6 +261,11 @@ fn check_private_dir(dir: &Path, uid: u32) -> anyhow::Result<()> {
     anyhow::ensure!(
         !meta.file_type().is_symlink(),
         "{} is a symbolic link",
+        dir.display()
+    );
+    anyhow::ensure!(
+        meta.file_type().is_dir(),
+        "{} is not a directory",
         dir.display()
     );
     if meta.uid() != uid || meta.mode() & 0o077 != 0 {
@@ -1393,6 +1411,63 @@ mod tests {
         };
 
         prepare_dir(&location, uid()).expect("a linked, open data directory is the user's own");
+    }
+
+    #[test]
+    fn a_temp_directory_nobody_else_can_replace_is_trusted() {
+        let dir = private_tmp();
+        let euid = uid();
+        let open = dir.path().join("open");
+        fs::create_dir(&open).expect("creates");
+        fs::set_permissions(&open, Permissions::from_mode(0o755)).expect("chmod");
+
+        assert_eq!(
+            trusted_temp_dir(dir.path(), euid),
+            Some(dir.path().to_path_buf())
+        );
+        assert_eq!(trusted_temp_dir(&open, euid), Some(open.clone()));
+    }
+
+    #[test]
+    fn a_temp_directory_that_others_can_write_a_link_or_a_stranger_is_not_trusted() {
+        let dir = private_tmp();
+        let euid = uid();
+        let writable = dir.path().join("writable");
+        fs::create_dir(&writable).expect("creates");
+        fs::set_permissions(&writable, Permissions::from_mode(0o777)).expect("chmod");
+        let group_writable = dir.path().join("group");
+        fs::create_dir(&group_writable).expect("creates");
+        fs::set_permissions(&group_writable, Permissions::from_mode(0o770)).expect("chmod");
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &link).expect("links");
+        let file = dir.path().join("file");
+        fs::write(&file, b"").expect("writes");
+
+        for (what, path, owner) in [
+            ("world writable", writable.as_path(), euid),
+            ("group writable", group_writable.as_path(), euid),
+            ("symbolic link", link.as_path(), euid),
+            ("regular file", file.as_path(), euid),
+            ("missing", &dir.path().join("missing"), euid),
+            ("another user's", dir.path(), euid.wrapping_add(1)),
+        ] {
+            assert_eq!(trusted_temp_dir(path, owner), None, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_regular_file_at_the_directory_name_is_refused() {
+        let dir = private_tmp();
+        let file = dir.path().join("ts-file");
+        fs::write(&file, b"").expect("writes");
+        fs::set_permissions(&file, Permissions::from_mode(0o600)).expect("chmod");
+
+        let error = check_private_dir(&file, uid()).expect_err("refused");
+
+        assert!(
+            format!("{error:#}").contains("not a directory"),
+            "{error:#}"
+        );
     }
 
     #[test]
