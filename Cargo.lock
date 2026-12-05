@@ -7547,6 +7547,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "log",
+ "memchr",
  "tokio",
  "torchsnap-base",
  "torchsnap-test-support",

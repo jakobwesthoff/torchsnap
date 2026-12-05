@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use super::detail::{Detail, MAX_DETAILS};
 use super::file_fields::field_cap;
-use super::needle::Needle;
+use super::needle::{Needle, Printed};
 
 /// A per-process operation number, never reused and never reset.
 pub type OpId = u64;
@@ -329,15 +329,26 @@ impl Record {
 }
 
 fn field_matches(needle: &Needle, key: &str, value: &Value, scratch: &mut String) -> bool {
-    let value = match value {
+    let kind = match value {
         // Searched as it is, not as the row quotes it.
-        Value::Text(text) => text.as_str(),
-        other => {
-            scratch.clear();
-            write!(scratch, "{other}").expect("writing to a String cannot fail");
-            scratch.as_str()
-        }
+        Value::Text(text) => return field_text_matches(needle, key, text),
+        Value::Int(_) => Printed::Int,
+        Value::Float(_) => Printed::Float,
+        Value::Flag(_) => Printed::Flag,
+        Value::Duration(_) => Printed::Duration,
     };
+    // A needle that this kind never prints is not in the value, so the
+    // formatting is skipped. `spans` still answers for a needle that ends
+    // in `=`, which needs no value.
+    if !needle.can_occur_in(kind) {
+        return needle.found_in(key) || needle.spans(key, "");
+    }
+    scratch.clear();
+    write!(scratch, "{value}").expect("writing to a String cannot fail");
+    field_text_matches(needle, key, scratch)
+}
+
+fn field_text_matches(needle: &Needle, key: &str, value: &str) -> bool {
     needle.found_in(key) || needle.found_in(value) || needle.spans(key, value)
 }
 

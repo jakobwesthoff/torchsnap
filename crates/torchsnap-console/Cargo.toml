@@ -17,6 +17,7 @@ torchsnap-base = { path = "../torchsnap-base" }
 chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
 log = { version = "0.4.35", features = ["kv"] }
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
+memchr = "2.8.3"
 
 [dev-dependencies]
 torchsnap-test-support = { path = "../torchsnap-test-support" }

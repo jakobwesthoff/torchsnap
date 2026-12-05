@@ -302,3 +302,143 @@ fn one_scratch_buffer_serves_every_record_of_a_pass() {
     assert!(!second.matches(&needle, &mut scratch));
     assert!(first.matches(&needle, &mut scratch));
 }
+
+// ---- values that are not text ----------------------------------
+
+/// One field of each kind and of each printed shape: a negative `Int`,
+/// a negative, an infinite and a not-a-number `Float`, both `Flag`s and
+/// a `Duration` in each unit.
+fn printed_values_record() -> Record {
+    let mut record = Record::new(Level::Info, Origin::Host, "t", "m");
+    record.fields = vec![
+        ("count".into(), Value::Int(-37)),
+        ("neg".into(), Value::Float(-0.5)),
+        ("top".into(), Value::Float(f64::INFINITY)),
+        ("low".into(), Value::Float(f64::NEG_INFINITY)),
+        ("gap".into(), Value::Float(f64::NAN)),
+        ("warm".into(), Value::Flag(true)),
+        ("cold".into(), Value::Flag(false)),
+        ("fast".into(), Value::Duration(Duration::from_micros(850))),
+        ("mid".into(), Value::Duration(Duration::from_micros(12_400))),
+        (
+            "slow".into(),
+            Value::Duration(Duration::from_micros(3_210_000)),
+        ),
+    ];
+    record
+}
+
+/// The filter's contract written the plain way: format every value, fold
+/// both sides to lower case and look at each part and each `=`.
+fn matches_by_formatting_everything(record: &Record, needle: &str) -> bool {
+    let needle = needle.to_lowercase();
+    let in_part = |part: &str| part.to_lowercase().contains(&needle);
+    in_part(&record.message)
+        || in_part(&record.target)
+        || record.gadget.as_deref().is_some_and(in_part)
+        || record.fields.iter().any(|(key, value)| {
+            let value = match value {
+                Value::Text(text) => text.clone(),
+                other => other.to_string(),
+            };
+            in_part(key)
+                || in_part(&value)
+                || needle.match_indices('=').any(|(at, _)| {
+                    key.to_lowercase().ends_with(&needle[..at])
+                        && value.to_lowercase().starts_with(&needle[at + 1..])
+                })
+        })
+}
+
+#[test]
+fn a_needle_no_printed_value_can_hold_matches_nothing_there() {
+    let record = printed_values_record();
+    for needle in [
+        "error",
+        "größe",
+        "x",
+        "tf",
+        "truefalse",
+        "eurt",
+        "k=x",
+        "hit=ru",
+    ] {
+        assert!(!matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn a_needle_that_a_printed_value_holds_still_matches() {
+    let record = printed_values_record();
+    for needle in [
+        "-3", "37", "-37", "-0.5", ".5", "0.", "inf", "-inf", "nan", "NaN", "true", "ru", "tr",
+        "false", "als", "850 us", "us", "ms", "12.4 ms", ".4 m", "3.21 s", "s", " ", "e",
+    ] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn a_needle_across_the_equals_sign_of_a_printed_value_still_matches() {
+    let record = printed_values_record();
+    for needle in [
+        "count=-3",
+        "ount=-37",
+        "neg=-0.5",
+        "top=inf",
+        "low=-i",
+        "gap=nan",
+        "gap=N",
+        "warm=tr",
+        "warm=true",
+        "cold=fal",
+        "fast=850 u",
+        "mid=12.4 ms",
+        "slow=3.21 s",
+        "count=",
+        "WARM=",
+        "=-37",
+        "=nan",
+    ] {
+        assert!(matches(&record, needle), "{needle}");
+    }
+    for needle in [
+        "count=3",
+        "warm=ru",
+        "warm=false",
+        "cold=tr",
+        "fast=ms",
+        "gap=-",
+        "gap=x",
+    ] {
+        assert!(!matches(&record, needle), "{needle}");
+    }
+}
+
+#[test]
+fn skipping_the_formatting_gives_the_answer_of_formatting_everything() {
+    let record = printed_values_record();
+    // Every needle of up to three characters over the characters the
+    // values print, the words they print and the signs in between.
+    let alphabet: Vec<char> = "0123-. =eutrfalsimnA".chars().collect();
+    let mut needles: Vec<String> = Vec::new();
+    for &a in &alphabet {
+        needles.push(a.to_string());
+        for &b in &alphabet {
+            needles.push(format!("{a}{b}"));
+            for &c in &alphabet {
+                needles.push(format!("{a}{b}{c}"));
+            }
+        }
+    }
+    for text in ["count=-37", "warm=true", "gap=NaN", "mid=12.4 ms"] {
+        needles.push(text.into());
+    }
+    for needle in needles {
+        assert_eq!(
+            matches(&record, &needle),
+            matches_by_formatting_everything(&record, &needle),
+            "{needle:?}"
+        );
+    }
+}
