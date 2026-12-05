@@ -218,7 +218,13 @@ impl Render for Settings {
         let palette = theme::palette(cx);
         let destination = self.destination(cx);
         let listed = self.gadgets.read(cx).gadgets().to_vec();
-        let sidebar = navigation::sidebar(&destination, &listed, cx);
+        let sidebar = navigation::sidebar(
+            &destination,
+            &listed,
+            &self.gadgets,
+            window.scale_factor(),
+            cx,
+        );
         let failure = self.start_failure(&destination, cx);
         let page = routes::page(&destination, window, cx);
         let (top, right, bottom, left) = PAGE_PADDING;

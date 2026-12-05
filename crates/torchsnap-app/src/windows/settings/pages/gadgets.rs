@@ -234,7 +234,7 @@ fn permission_summary(source: GadgetSourceKind, groups: &[PermissionGroup]) -> P
 // =========================================================
 
 /// The page of the Gadgets destination.
-pub fn render(_window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
+pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let palette = theme::palette(cx);
     let gadgets = gadgets_model(cx);
     let settings = app_state::models(cx).settings;
@@ -245,6 +245,30 @@ pub fn render(_window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         .map(|installs| installs.read(cx).pending().clone())
         .unwrap_or_default();
     let rows = rows(gadgets.read(cx).gadgets(), &pending);
+
+    let list = if rows.is_empty() {
+        div()
+            .px(px(4.))
+            .text_size(px(14.))
+            .text_color(palette.text_muted)
+            .child("No gadgets registered.")
+            .into_any_element()
+    } else {
+        let assets = HeroIconAssets::new();
+        let mut section = Section::new("gadgets-list").title("Installed gadgets");
+        for row in &rows {
+            section = section.child(render_row(
+                row,
+                &assets,
+                &gadgets,
+                &settings,
+                installs.as_ref(),
+                window.scale_factor(),
+                cx,
+            ));
+        }
+        section.into_any_element()
+    };
 
     let error = installs
         .as_ref()
@@ -268,29 +292,6 @@ pub fn render(_window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
     let drop_zone = installs
         .as_ref()
         .map(|installs| install_ui::drop_area(installs, cx));
-
-    let list = if rows.is_empty() {
-        div()
-            .px(px(4.))
-            .text_size(px(14.))
-            .text_color(palette.text_muted)
-            .child("No gadgets registered.")
-            .into_any_element()
-    } else {
-        let assets = HeroIconAssets::new();
-        let mut section = Section::new("gadgets-list").title("Installed gadgets");
-        for row in &rows {
-            section = section.child(render_row(
-                row,
-                &assets,
-                &gadgets,
-                &settings,
-                installs.as_ref(),
-                cx,
-            ));
-        }
-        section.into_any_element()
-    };
 
     div()
         .flex()
@@ -333,7 +334,8 @@ fn render_row(
     gadgets: &Entity<GadgetsModel>,
     settings: &Entity<SettingsModel>,
     installs: Option<&Entity<InstallModel>>,
-    cx: &App,
+    scale: f32,
+    cx: &mut App,
 ) -> AnyElement {
     let palette = theme::palette(cx);
     let enabled = gadgets.read(cx).is_enabled(&row.id, cx);
@@ -350,7 +352,9 @@ fn render_row(
         .rounded(px(6.))
         .bg(palette.surface_hover)
         .opacity(dim)
-        .child(gadget_icon(assets, &row.icon).size(TILE_ICON));
+        .child(gadget_icon(
+            assets, gadgets, &row.id, &row.icon, TILE_ICON, scale, cx,
+        ));
 
     let name_line = div()
         .flex()

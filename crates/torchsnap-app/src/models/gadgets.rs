@@ -15,13 +15,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::future;
-use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
+use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort};
+use crate::shared::gadget_icon;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
@@ -31,6 +32,14 @@ pub const MIN_RETRY_DISPLAY: Duration = Duration::from_millis(600);
 /// a list download in the bangs gadget.
 pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Where one icon file stands.
+enum IconState {
+    Loading,
+    Ready(Arc<RenderImage>),
+    /// Unreadable, refused or undecodable; not read again.
+    Failed,
+}
+
 pub struct GadgetsModel {
     port: Arc<dyn GadgetsPort>,
     settings: Entity<SettingsModel>,
@@ -38,6 +47,9 @@ pub struct GadgetsModel {
     failures: BTreeMap<String, String>,
     retrying: HashMap<String, Task<()>>,
     pool: BlockingPool,
+    /// Decoded icon files by gadget and pixel size. A gadget list is
+    /// short and fixed, so nothing is evicted.
+    icons: HashMap<(String, u32), IconState>,
     _pump: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -71,6 +83,7 @@ impl GadgetsModel {
             settings,
             retrying: HashMap::new(),
             pool,
+            icons: HashMap::new(),
             _pump,
             _subscriptions,
         }
@@ -97,6 +110,40 @@ impl GadgetsModel {
                 }
             }
         })
+    }
+
+    /// The image file of the gadget's icon, decoded at `pixel_size`
+    /// square, once it is ready.
+    pub fn icon_image(
+        &mut self,
+        id: &str,
+        pixel_size: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        let key = (id.to_owned(), pixel_size);
+        match self.icons.get(&key) {
+            Some(IconState::Ready(image)) => return Some(image.clone()),
+            Some(IconState::Loading | IconState::Failed) => return None,
+            None => {}
+        }
+        self.icons.insert(key.clone(), IconState::Loading);
+        let port = self.port.clone();
+        let gadget = id.to_owned();
+        let job = self.pool.run(cx, move || {
+            let bytes = port.icon_image(&gadget)?;
+            gadget_icon::decode_image(&bytes, pixel_size).map(Arc::new)
+        });
+        cx.spawn(async move |this, cx| {
+            let image = job.await.ok().flatten();
+            this.update(cx, |this, cx| {
+                let state = image.map_or(IconState::Failed, IconState::Ready);
+                this.icons.insert(key, state);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        None
     }
 
     pub fn gadgets(&self) -> &[GadgetDescription] {
@@ -497,5 +544,100 @@ mod tests {
         cx.update(|_| {});
         cx.run_until_parked();
         assert_eq!(gadgets.listening(), 0);
+    }
+
+    fn png(edge: u32) -> Vec<u8> {
+        let image = image::RgbaImage::from_pixel(edge, edge, image::Rgba([10, 20, 30, 255]));
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .expect("encoding to memory cannot fail");
+        bytes
+    }
+
+    fn icon_image(
+        rig: &Rig,
+        id: &str,
+        pixel_size: u32,
+        cx: &mut TestAppContext,
+    ) -> Option<(u32, u32)> {
+        rig.model
+            .update(cx, |model, cx| model.icon_image(id, pixel_size, cx))
+            .map(|image| {
+                let size = image.size(0);
+                (size.width.0 as u32, size.height.0 as u32)
+            })
+    }
+
+    #[gpui::test]
+    fn an_icon_image_arrives_decoded_after_the_read_and_notifies(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.script_icon("clipboard-manager", png(64));
+
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        cx.run_until_parked();
+
+        assert_eq!(
+            icon_image(&rig, "clipboard-manager", 36, cx),
+            Some((36, 36))
+        );
+        assert_eq!(rig.notified.get(), 1, "the view draws the image");
+        let reads = rig
+            .gadgets
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("icon_image"))
+            .count();
+        assert_eq!(reads, 1, "asking again reads nothing");
+    }
+
+    #[gpui::test]
+    fn each_pixel_size_is_decoded_on_its_own(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.script_icon("clipboard-manager", png(64));
+        icon_image(&rig, "clipboard-manager", 16, cx);
+        icon_image(&rig, "clipboard-manager", 40, cx);
+        cx.run_until_parked();
+
+        assert_eq!(
+            icon_image(&rig, "clipboard-manager", 16, cx),
+            Some((16, 16))
+        );
+        assert_eq!(
+            icon_image(&rig, "clipboard-manager", 40, cx),
+            Some((40, 40))
+        );
+    }
+
+    #[gpui::test]
+    fn a_file_that_is_no_image_stays_without_a_picture_and_is_not_read_again(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .script_icon("clipboard-manager", b"<svg/>".to_vec());
+        icon_image(&rig, "clipboard-manager", 36, cx);
+        cx.run_until_parked();
+
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+        let reads = rig
+            .gadgets
+            .calls()
+            .into_iter()
+            .filter(|call| call.starts_with("icon_image"))
+            .count();
+        assert_eq!(reads, 1);
+    }
+
+    #[gpui::test]
+    fn a_gadget_without_an_icon_file_stays_without_a_picture(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        icon_image(&rig, "app-launcher", 36, cx);
+        cx.run_until_parked();
+        assert_eq!(icon_image(&rig, "app-launcher", 36, cx), None);
     }
 }
