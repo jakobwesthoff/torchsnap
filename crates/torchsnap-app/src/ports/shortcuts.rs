@@ -1,0 +1,25 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! `ShortcutsPort`, the shortcuts model's way into core's record of why
+//! global shortcuts are not registered.
+
+use std::collections::BTreeMap;
+
+use futures::stream::BoxStream;
+use torchsnap_core::shortcuts::ShortcutProblem;
+
+pub trait ShortcutsPort: Send + Sync + 'static {
+    /// Why shortcuts of the latest registration are not active, by the
+    /// settings key that stores the combo. A shortcut that works has no
+    /// entry.
+    fn problems(&self) -> BTreeMap<String, ShortcutProblem>;
+
+    /// One item whenever the problems may have changed, and one after the
+    /// stream fell behind. Either way the receiver reads `problems` again.
+    ///
+    /// Callers subscribe before their first `problems` call: a change
+    /// announced between the two is then on the stream instead of lost.
+    fn changes(&self) -> BoxStream<'static, ()>;
+}
