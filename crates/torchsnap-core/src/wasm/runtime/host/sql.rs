@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use wasmtime::component::Resource;
+use wasmtime::error::Context as _;
 
 use crate::storage::{SqlStorage, SqlValue as HostSqlValue};
 use crate::wasm::bindings;
@@ -45,7 +46,7 @@ pub struct SqlHandleEntry {
 }
 
 impl bindings::torchsnap::gadget::sql_storage::Host for GadgetState {
-    fn connection(&mut self) -> Resource<SqlHandleEntry> {
+    fn connection(&mut self) -> wasmtime::Result<Resource<SqlHandleEntry>> {
         let sql_cap = self.caps.sql_storage.as_ref().expect(
             "the interface gate admits the sql-storage import only for a gadget \
              that was provisioned with the SQL capability",
@@ -57,11 +58,11 @@ impl bindings::torchsnap::gadget::sql_storage::Host for GadgetState {
         let handle = self
             .wasi_table
             .push(entry)
-            .expect("allocate SQL handle in resource table");
+            .context("too many open SQL handles")?;
 
         self.sql_handle_reps.push(handle.rep());
 
-        handle
+        Ok(handle)
     }
 }
 
@@ -230,10 +231,42 @@ mod tests {
     }
 
     #[test]
+    fn a_gadget_that_opens_handles_without_end_gets_an_error_not_a_panic() {
+        let dir = tempfile::tempdir().expect("open dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            for _ in 0..2_000_000 {
+                drop(state.connection());
+            }
+        }));
+
+        assert!(
+            outcome.is_ok(),
+            "opening handles without end must not panic the host"
+        );
+    }
+
+    #[test]
+    fn a_full_resource_table_refuses_the_next_handle_with_a_reason() {
+        let dir = tempfile::tempdir().expect("open dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+
+        let refused = (0..2_000_000)
+            .find_map(|_| state.connection().err())
+            .expect("the table has a limit, so some call must refuse");
+
+        assert_eq!(
+            format!("{refused:#}"),
+            "too many open SQL handles: resource table has no free keys"
+        );
+    }
+
+    #[test]
     fn a_gadget_attach_returns_an_error_and_the_handle_keeps_working() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().rep();
+        let rep = state.connection().expect("a handle").rep();
 
         let err = state
             .execute(handle(rep), attach_sql(&dir), vec![])
@@ -249,7 +282,7 @@ mod tests {
     fn a_gadget_query_that_attaches_returns_an_error() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().rep();
+        let rep = state.connection().expect("a handle").rep();
 
         let err = state
             .query(handle(rep), attach_sql(&dir), vec![])
@@ -262,7 +295,7 @@ mod tests {
     fn a_gadget_transaction_survives_a_denied_statement() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let mut state = state_with_sql_storage(items_storage(&dir));
-        let rep = state.connection().rep();
+        let rep = state.connection().expect("a handle").rep();
 
         state
             .execute(handle(rep), "BEGIN".to_string(), vec![])
