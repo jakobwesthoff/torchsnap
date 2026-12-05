@@ -571,10 +571,14 @@ fn finish_close(id: WindowId, end: End, cx: &mut App) {
     }
 }
 
-/// Removes `window`. Every window leaves through here (the architecture
-/// test allows GPUI's `remove_window` nowhere else), so the registry's
-/// view of what is open stays true.
+/// Removes `window`. Every window leaves through here (clippy's
+/// `disallowed-methods` allows GPUI's `remove_window` nowhere else), so
+/// the registry's view of what is open stays true.
 fn remove_window(window: &mut Window) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the registry is the one place that removes a window"
+    )]
     window.remove_window();
 }
 

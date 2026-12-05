@@ -1854,6 +1854,10 @@ impl Launcher {
             return;
         }
         open.user_input(now);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the click is the user's input that runs the view's action"
+        )]
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());
         let Some(open) = self.view.as_ref() else {
             return;
@@ -1889,6 +1893,10 @@ impl Launcher {
                 stop,
                 ..
             } => {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the key press is the user's input that confirms the view's action"
+                )]
                 let activation = UserActivation::from_user_input(session::interaction(cx).bump());
                 self.confirm_view_action(confirmation.slot, (version, path, stop), activation, cx);
             }
@@ -1916,6 +1924,10 @@ impl Launcher {
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
         self.hover_view_stop(stop, cx);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the click is the user's input that runs the view's action"
+        )]
         let activation = UserActivation::from_user_input(session::interaction(cx).bump());
         self.run_view_slot(ActionSlot::Primary, activation, cx);
     }

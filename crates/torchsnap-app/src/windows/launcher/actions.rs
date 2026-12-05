@@ -247,7 +247,12 @@ impl Launcher {
         if self.view.is_some() {
             // The key press is the user's input that runs the view's action.
             let stamp = session::interaction(cx).bump();
-            self.run_view_slot(action.0, UserActivation::from_user_input(stamp), cx);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the key press is the user's input that runs the view's action"
+            )]
+            let activation = UserActivation::from_user_input(stamp);
+            self.run_view_slot(action.0, activation, cx);
             return;
         }
         self.run_slot(action.0, window, cx);

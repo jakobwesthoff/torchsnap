@@ -6,9 +6,9 @@
 //!
 //! A view's action runs only through [`LauncherPort::activate`], which takes
 //! a [`UserActivation`]. The one constructor takes the stamp of the user's
-//! input, and an architecture test allows it only where the launcher
-//! handles a key press or a click on a view, so no timer, effect or
-//! gadget message can run an action the user did not ask for.
+//! input, and clippy's `disallowed-methods` allows it only where the
+//! launcher handles a key press or a click on a view, so no timer, effect
+//! or gadget message can run an action the user did not ask for.
 //!
 //! [`LauncherPort::activate`]: crate::ports::launcher::LauncherPort::activate
 

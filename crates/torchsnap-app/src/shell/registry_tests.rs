@@ -398,7 +398,13 @@ fn a_window_gpui_closes_during_the_fade_leaves_no_stale_timer(cx: &mut TestAppCo
     let handle = cx.windows()[0];
     cx.update(|cx| {
         handle
-            .update(cx, |_, window, _| window.remove_window())
+            .update(cx, |_, window, _| {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the test closes the window the way GPUI does, past the registry"
+                )]
+                window.remove_window();
+            })
             .ok()
     });
     cx.run_until_parked();
@@ -950,7 +956,13 @@ fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
     let handle = probe(cx);
     cx.update(|cx| {
         handle
-            .update(cx, |_, window, _| window.remove_window())
+            .update(cx, |_, window, _| {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the test closes the window the way GPUI does, past the registry"
+                )]
+                window.remove_window();
+            })
             .expect("open");
     });
     cx.run_until_parked();
