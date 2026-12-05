@@ -5,4 +5,6 @@
 //! Fakes of the ports and the platform for tests of models and windows,
 //! behind the `test-support` feature.
 
+pub mod gadgets;
 pub mod mock_launcher;
+pub mod settings;

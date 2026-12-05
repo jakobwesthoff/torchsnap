@@ -16,3 +16,4 @@ pub mod core;
 pub mod discovery;
 pub mod host_services;
 pub mod launcher;
+pub mod settings;

@@ -2,6 +2,78 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `GadgetsPort`, the gadgets model's way into core.
+//! `GadgetsPort`, the gadgets model's way into core's gadget host.
 //!
-//! TODO: F6 fills this module.
+//! There is no call to turn a gadget on or off: the switch writes
+//! `enabled.<id>` through `SettingsModel`, the one settings writer, and
+//! the host reacts to that key.
+
+use std::collections::BTreeMap;
+
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+use torchsnap_core::settings::page::SettingsPage;
+use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
+use torchsnap_core::wasm::source::GadgetSourceKind;
+
+use super::PortError;
+
+/// How Settings present one gadget. Fixed for the process: the host's
+/// gadget list does not change after start.
+#[derive(Debug, Clone)]
+pub struct GadgetDescription {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub icon: GadgetIconRef,
+    /// `None` for native gadgets, which have the app's version.
+    pub version: Option<String>,
+    pub source: GadgetSourceKind,
+    /// What a WASM gadget's manifest grants; `None` for native gadgets
+    /// and for gadgets that ask for nothing.
+    pub permissions: Option<PermissionsDef>,
+    pub settings_page: Option<SettingsPage>,
+}
+
+/// Where a gadget's icon comes from.
+#[derive(Debug, Clone)]
+pub enum GadgetIconRef {
+    /// An Iconify name of a native gadget, such as `heroicons:cog-8-tooth`.
+    Iconify(&'static str),
+    /// What a WASM gadget's manifest names.
+    Manifest(GadgetIcon),
+    None,
+}
+
+/// Something about the gadgets changed in the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GadgetsChange {
+    /// `enable_failures` has new content.
+    EnableFailuresChanged,
+    /// Changes were missed; read everything again.
+    Resync,
+}
+
+pub trait GadgetsPort: Send + Sync + 'static {
+    /// Every gadget Settings list, in the host's order. Internal gadgets
+    /// that are always on (commands, system commands) are left out.
+    fn list(&self) -> Vec<GadgetDescription>;
+
+    fn changes(&self) -> BoxStream<'static, GadgetsChange>;
+
+    /// Why gadgets that are turned on failed to start, by gadget id.
+    fn enable_failures(&self) -> BTreeMap<String, String>;
+
+    /// Starts a gadget that failed to start again. Blocks while the
+    /// gadget's `enable()` runs.
+    fn retry_enable(&self, id: &str) -> Result<(), PortError>;
+
+    /// Sends a gadget's settings page message (`settings_<name>`) and
+    /// returns its JSON answer as text.
+    fn message(
+        &self,
+        id: &str,
+        method: &str,
+        payload: String,
+    ) -> BoxFuture<'static, Result<String, PortError>>;
+}

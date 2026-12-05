@@ -1,0 +1,132 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! `SettingsPort` over core's `SettingsStore` (`settings.json`).
+
+use std::sync::{Arc, Mutex};
+
+use futures::StreamExt as _;
+use futures::stream::BoxStream;
+use serde_json::Value;
+use torchsnap_core::settings::{SettingChange, SettingsStore};
+
+use crate::bridge::pump::{self, Broadcast};
+use crate::ports::PortError;
+use crate::ports::settings::SettingsPort;
+
+pub struct CoreSettings {
+    store: Arc<dyn SettingsStore>,
+    /// Held for a whole write: concurrent saves would share the store's
+    /// one `settings.json.tmp`, and the quit path writes from the main
+    /// thread while a drain may still run on the blocking pool.
+    writing: Mutex<()>,
+}
+
+impl CoreSettings {
+    pub fn new(store: Arc<dyn SettingsStore>) -> Self {
+        Self {
+            store,
+            writing: Mutex::new(()),
+        }
+    }
+}
+
+impl SettingsPort for CoreSettings {
+    fn entries(&self) -> Vec<(String, Value)> {
+        self.store.entries()
+    }
+
+    fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError> {
+        // A writer that panicked left nothing half-done that the next
+        // write depends on: each write sets its keys again from scratch.
+        let _writing = self
+            .writing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (key, value) in &changes {
+            if value.is_null() {
+                self.store.delete(key);
+            } else {
+                self.store.set(key, value.clone());
+            }
+        }
+        let saved = self.store.save();
+        for (key, _) in &changes {
+            self.store.notify(key);
+        }
+        saved.map_err(|error| {
+            PortError::new("Could not save the settings").with_detail(format!("{error:#}"))
+        })
+    }
+
+    fn changes(&self) -> BoxStream<'static, Broadcast<SettingChange>> {
+        pump::broadcast_stream(self.store.subscribe()).boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures::executor::block_on;
+    use serde_json::json;
+    use torchsnap_core::settings::FileSettingsStore;
+
+    use super::*;
+
+    fn port_in(dir: &tempfile::TempDir) -> (Arc<dyn SettingsStore>, CoreSettings) {
+        let store: Arc<dyn SettingsStore> =
+            Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+        (store.clone(), CoreSettings::new(store))
+    }
+
+    #[test]
+    fn a_write_sets_saves_and_announces_each_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (store, port) = port_in(&dir);
+        store.set("updates.skippedVersion", json!("0.17.0"));
+        let mut changes = port.changes();
+
+        port.write(vec![
+            ("mascotMode".to_owned(), json!("off")),
+            ("updates.skippedVersion".to_owned(), Value::Null),
+        ])
+        .expect("saves");
+
+        let on_disk: Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("settings.json")).expect("saved"),
+        )
+        .expect("JSON");
+        assert_eq!(on_disk, json!({"mascotMode": "off"}));
+        assert_eq!(
+            block_on(changes.next()),
+            Some(Broadcast::Item(SettingChange {
+                key: "mascotMode".to_owned(),
+                value: json!("off"),
+            }))
+        );
+        assert_eq!(
+            block_on(changes.next()),
+            Some(Broadcast::Item(SettingChange {
+                key: "updates.skippedVersion".to_owned(),
+                value: Value::Null,
+            }))
+        );
+    }
+
+    #[test]
+    fn a_failed_save_still_announces_and_reports_the_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (store, port) = port_in(&dir);
+        // A directory where the save stages its file makes the save fail.
+        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+        let mut changes = port.changes();
+
+        let error = port
+            .write(vec![("frecency.enabled".to_owned(), json!(false))])
+            .expect_err("the save fails");
+
+        assert_eq!(error.message, "Could not save the settings");
+        assert_eq!(store.get("frecency.enabled"), Some(json!(false)));
+        assert!(matches!(block_on(changes.next()), Some(Broadcast::Item(_))));
+    }
+}

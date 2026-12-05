@@ -48,6 +48,33 @@ pub fn call_blocking<T: Send + 'static>(
     await_join(cx, torchsnap_core::runtime::spawn_blocking(f))
 }
 
+/// Where a model runs its blocking port calls. Models keep one, so their
+/// tests can run the calls on GPUI's test executor, whose scheduling the
+/// test controls, instead of on real threads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BlockingPool {
+    /// Core's blocking pool, through [`call_blocking`].
+    #[default]
+    Core,
+    /// GPUI's background executor: deterministic under `#[gpui::test]`.
+    #[cfg(any(test, feature = "test-support"))]
+    TestExecutor,
+}
+
+impl BlockingPool {
+    pub fn run<T: Send + 'static>(
+        self,
+        cx: &App,
+        f: impl FnOnce() -> T + Send + 'static,
+    ) -> Task<Result<T, BridgeError>> {
+        match self {
+            Self::Core => call_blocking(cx, f),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;

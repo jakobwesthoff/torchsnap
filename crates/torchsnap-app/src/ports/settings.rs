@@ -2,6 +2,28 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `SettingsPort`, the settings model's way into core.
-//!
-//! TODO: F6 fills this module.
+//! `SettingsPort`, the settings model's way into core's settings store.
+
+use futures::stream::BoxStream;
+use serde_json::Value;
+use torchsnap_core::settings::SettingChange;
+
+use super::PortError;
+use crate::bridge::pump::Broadcast;
+
+pub trait SettingsPort: Send + Sync + 'static {
+    /// Every stored entry. Cheap: the store keeps them in memory.
+    fn entries(&self) -> Vec<(String, Value)>;
+
+    /// Writes one drain of the settings model in order: each value into
+    /// the store (`null` removes the key), one save to disk, then one
+    /// announcement per key, so the host and other subscribers react.
+    /// The announcements go out also when the save fails, since the store
+    /// holds the values in memory either way. Writes never overlap: a
+    /// second caller waits for the first. Blocks while saving.
+    fn write(&self, changes: Vec<(String, Value)>) -> Result<(), PortError>;
+
+    /// The changes announced from now on, by anyone, including the echo
+    /// of this port's own writes.
+    fn changes(&self) -> BoxStream<'static, Broadcast<SettingChange>>;
+}

@@ -2,6 +2,388 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `GadgetsModel`: the gadget list over `GadgetsPort`.
+//! `GadgetsModel`: the gadget list over `GadgetsPort`, with each gadget's
+//! enabled flag, why it failed to start, and a running retry.
 //!
-//! TODO: F6 fills this module.
+//! The enabled flag is `enabled.<id>` in `SettingsModel`, unset meaning
+//! on, as the host reads it. The switch writes that key through
+//! `SettingsModel::set_raw`; this model only re-renders its observers when
+//! such a key changes.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{App, AppContext as _, Context, Entity, Subscription, Task};
+
+use crate::bridge::call::BlockingPool;
+use crate::bridge::pump;
+use crate::models::settings::{SettingChanged, SettingsModel};
+use crate::ports::PortError;
+use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort};
+
+/// How long "Retrying..." shows at least, so a retry that returns at once
+/// still reads as one instead of a flicker.
+pub const MIN_RETRY_DISPLAY: Duration = Duration::from_millis(600);
+
+pub struct GadgetsModel {
+    port: Arc<dyn GadgetsPort>,
+    settings: Entity<SettingsModel>,
+    gadgets: Vec<GadgetDescription>,
+    failures: BTreeMap<String, String>,
+    retrying: HashMap<String, Task<()>>,
+    pool: BlockingPool,
+    _pump: Task<()>,
+    _subscriptions: Vec<Subscription>,
+}
+
+impl GadgetsModel {
+    pub fn new(
+        port: Arc<dyn GadgetsPort>,
+        settings: Entity<SettingsModel>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::with_pool(port, settings, BlockingPool::Core, cx)
+    }
+
+    /// A model whose retries run on `pool`; tests pass the test executor.
+    pub fn with_pool(
+        port: Arc<dyn GadgetsPort>,
+        settings: Entity<SettingsModel>,
+        pool: BlockingPool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let _pump = pump::pump(port.changes(), cx.weak_entity(), cx, Self::apply);
+        let _subscriptions = vec![cx.subscribe(&settings, |_, _, event: &SettingChanged, cx| {
+            if event.key.starts_with("enabled.") {
+                cx.notify();
+            }
+        })];
+        Self {
+            gadgets: port.list(),
+            failures: port.enable_failures(),
+            port,
+            settings,
+            retrying: HashMap::new(),
+            pool,
+            _pump,
+            _subscriptions,
+        }
+    }
+
+    pub fn gadgets(&self) -> &[GadgetDescription] {
+        &self.gadgets
+    }
+
+    /// Whether the gadget is switched on. Unset counts as on, as in the
+    /// host.
+    pub fn is_enabled(&self, id: &str, cx: &App) -> bool {
+        self.settings
+            .read(cx)
+            .get_raw(&enabled_key(id))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    /// Why the gadget failed to start, while it is switched on and failed.
+    pub fn enable_failure(&self, id: &str) -> Option<&str> {
+        self.failures.get(id).map(String::as_str)
+    }
+
+    pub fn is_retrying(&self, id: &str) -> bool {
+        self.retrying.contains_key(id)
+    }
+
+    /// Starts the gadget again. "Retrying..." shows until the host
+    /// answered and at least [`MIN_RETRY_DISPLAY`] passed. A second retry
+    /// of the same gadget meanwhile does nothing.
+    pub fn retry_enable(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.retrying.contains_key(id) {
+            return;
+        }
+        let port = self.port.clone();
+        let gadget = id.to_owned();
+        let job = self.pool.run(cx, move || port.retry_enable(&gadget));
+        let gadget = id.to_owned();
+        let task = cx.spawn(async move |this, cx| {
+            let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY);
+            let result = job.await;
+            shown.await;
+            this.update(cx, |this, cx| this.retry_finished(gadget, result, cx))
+                .ok();
+        });
+        self.retrying.insert(id.to_owned(), task);
+        cx.notify();
+    }
+
+    fn retry_finished(
+        &mut self,
+        id: String,
+        result: Result<Result<(), PortError>, crate::bridge::main_thread::BridgeError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.retrying.remove(&id);
+        self.failures = self.port.enable_failures();
+        let error = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(error.message),
+            Err(error) => Some(error.to_string()),
+        };
+        // The host records why `enable()` failed; an error before that
+        // (an unknown gadget, a failed job) is shown in its place.
+        if let Some(error) = error {
+            log::warn!("retrying gadget {id} failed: {error}");
+            self.failures.entry(id).or_insert(error);
+        }
+        cx.notify();
+    }
+
+    fn apply(&mut self, change: GadgetsChange, cx: &mut Context<Self>) {
+        if change == GadgetsChange::Resync {
+            self.gadgets = self.port.list();
+        }
+        self.failures = self.port.enable_failures();
+        cx.notify();
+    }
+}
+
+fn enabled_key(id: &str) -> String {
+    format!("enabled.{id}")
+}
+
+/// Builds the model over `port`.
+pub fn new(
+    port: Arc<dyn GadgetsPort>,
+    settings: Entity<SettingsModel>,
+    cx: &mut App,
+) -> Entity<GadgetsModel> {
+    cx.new(|cx| GadgetsModel::new(port, settings, cx))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui::TestAppContext;
+    use serde_json::json;
+
+    use super::*;
+    use crate::ports::settings::SettingsPort;
+    use crate::test_support::gadgets::{FakeGadgets, native};
+    use crate::test_support::settings::FakeSettings;
+
+    struct Rig {
+        gadgets: Arc<FakeGadgets>,
+        settings: Entity<SettingsModel>,
+        model: Entity<GadgetsModel>,
+        notified: Rc<Cell<usize>>,
+        _observer: Subscription,
+    }
+
+    fn rig(settings: &[(&'static str, serde_json::Value)], cx: &mut TestAppContext) -> Rig {
+        let gadgets = FakeGadgets::new(vec![
+            native("clipboard-manager", "Clipboard"),
+            native("app-launcher", "App Launcher"),
+        ]);
+        let store: Arc<dyn SettingsPort> = FakeSettings::new(settings.iter().cloned());
+        let port: Arc<dyn GadgetsPort> = gadgets.clone();
+        let notified = Rc::new(Cell::new(0));
+        let counter = notified.clone();
+        cx.update(|cx| {
+            let settings =
+                cx.new(|cx| SettingsModel::with_pool(store, BlockingPool::TestExecutor, cx));
+            let model = cx.new(|cx| {
+                GadgetsModel::with_pool(port, settings.clone(), BlockingPool::TestExecutor, cx)
+            });
+            let _observer = cx.observe(&model, move |_, _| counter.set(counter.get() + 1));
+            Rig {
+                gadgets,
+                settings,
+                model,
+                notified,
+                _observer,
+            }
+        })
+    }
+
+    #[gpui::test]
+    fn the_list_comes_from_the_port(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let ids = rig.model.read_with(cx, |model, _| {
+            model
+                .gadgets()
+                .iter()
+                .map(|gadget| gadget.id.clone())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(ids, ["clipboard-manager", "app-launcher"]);
+    }
+
+    #[gpui::test]
+    fn enabled_follows_the_settings_key_and_unset_means_on(cx: &mut TestAppContext) {
+        let rig = rig(&[("enabled.clipboard-manager", json!(false))], cx);
+        let read = |rig: &Rig, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let model = rig.model.read(cx);
+                (
+                    model.is_enabled("clipboard-manager", cx),
+                    model.is_enabled("app-launcher", cx),
+                )
+            })
+        };
+        assert_eq!(read(&rig, cx), (false, true));
+
+        rig.settings.update(cx, |settings, cx| {
+            settings.set_raw("enabled.clipboard-manager", json!(true), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(read(&rig, cx), (true, true));
+        assert_eq!(rig.notified.get(), 1, "a switch re-renders the gadget list");
+    }
+
+    #[gpui::test]
+    fn other_settings_do_not_notify(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.settings.update(cx, |settings, cx| {
+            settings.set_raw("mascotMode", json!("off"), cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(rig.notified.get(), 0);
+    }
+
+    #[gpui::test]
+    fn a_failure_announced_by_the_host_shows(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets
+            .set_failures([("clipboard-manager", "the pasteboard is gone")]);
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model
+                .enable_failure("clipboard-manager")
+                .map(str::to_owned)),
+            Some("the pasteboard is gone".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.set_failures([("clipboard-manager", "broken")]);
+        rig.gadgets.script_retry("clipboard-manager", Ok(()), None);
+        cx.run_until_parked();
+
+        rig.model
+            .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+        let retrying = |cx: &mut TestAppContext| {
+            rig.model
+                .read_with(cx, |model, _| model.is_retrying("clipboard-manager"))
+        };
+        cx.run_until_parked();
+        assert!(retrying(cx), "the host answered at once, the label stays");
+        assert_eq!(
+            rig.gadgets.calls().last().map(String::as_str),
+            Some("retry_enable clipboard-manager")
+        );
+
+        cx.executor()
+            .advance_clock(MIN_RETRY_DISPLAY - Duration::from_millis(1));
+        cx.run_until_parked();
+        assert!(retrying(cx));
+
+        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.run_until_parked();
+        assert!(!retrying(cx));
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model
+                .enable_failure("clipboard-manager")
+                .map(str::to_owned)),
+            None
+        );
+    }
+
+    #[gpui::test]
+    fn a_second_retry_while_one_runs_does_nothing(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.model.update(cx, |model, cx| {
+            model.retry_enable("app-launcher", cx);
+            model.retry_enable("app-launcher", cx);
+        });
+        cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+        cx.run_until_parked();
+        let retries = rig
+            .gadgets
+            .calls()
+            .iter()
+            .filter(|call| call.starts_with("retry_enable"))
+            .count();
+        assert_eq!(retries, 1);
+    }
+
+    #[gpui::test]
+    fn a_failed_retry_shows_the_hosts_reason(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.script_retry(
+            "clipboard-manager",
+            Err(PortError::new("enable failed")),
+            Some("still broken"),
+        );
+        rig.model
+            .update(cx, |model, cx| model.retry_enable("clipboard-manager", cx));
+        cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model
+                .enable_failure("clipboard-manager")
+                .map(str::to_owned)),
+            Some("still broken".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.script_retry(
+            "nonexistent",
+            Err(PortError::new("unknown gadget source: nonexistent")),
+            None,
+        );
+        rig.model
+            .update(cx, |model, cx| model.retry_enable("nonexistent", cx));
+        cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+        cx.run_until_parked();
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model
+                .enable_failure("nonexistent")
+                .map(str::to_owned)),
+            Some("unknown gadget source: nonexistent".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn a_resync_reads_the_list_again(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        rig.gadgets.announce(GadgetsChange::Resync);
+        cx.run_until_parked();
+        let lists = rig
+            .gadgets
+            .calls()
+            .iter()
+            .filter(|call| *call == "list")
+            .count();
+        assert_eq!(lists, 2);
+    }
+
+    #[gpui::test]
+    fn the_pump_ends_with_the_model(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        cx.run_until_parked();
+        assert_eq!(rig.gadgets.listening(), 1);
+        let gadgets = rig.gadgets.clone();
+        drop(rig);
+        // GPUI releases a dropped entity when it next flushes its effects.
+        cx.update(|_| {});
+        cx.run_until_parked();
+        assert_eq!(gadgets.listening(), 0);
+    }
+}
