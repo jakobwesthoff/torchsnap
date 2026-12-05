@@ -210,9 +210,40 @@ impl PrivatePool {
 
     /// A new pool whose jobs count as hanging after `grace`.
     pub fn with_start_grace(threads: usize, grace: std::time::Duration) -> Self {
-        Self(Box::leak(Box::new(
-            ImagePool::new(threads).with_start_grace(grace),
-        )))
+        Self::from_pool(ImagePool::new(threads).with_start_grace(grace))
+    }
+
+    /// A new pool of `threads` threads whose clock the test moves by hand,
+    /// and whose jobs count as hanging for a waiter as soon as they run.
+    pub fn on_manual_clock(threads: usize) -> (Self, ManualClock) {
+        let clock = ManualClock(std::sync::Arc::new(std::sync::Mutex::new(
+            std::time::Instant::now(),
+        )));
+        let read = clock.clone();
+        let pool = ImagePool::new(threads)
+            .with_start_grace(std::time::Duration::ZERO)
+            .with_clock(std::sync::Arc::new(move || read.now()));
+        (Self::from_pool(pool), clock)
+    }
+
+    fn from_pool(pool: ImagePool) -> Self {
+        Self(Box::leak(Box::new(pool)))
+    }
+}
+
+/// The time of a [`PrivatePool::on_manual_clock`] pool.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Clone)]
+pub struct ManualClock(std::sync::Arc<std::sync::Mutex<std::time::Instant>>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl ManualClock {
+    pub fn advance(&self, by: std::time::Duration) {
+        *self.0.lock().expect("no panic holds the clock") += by;
+    }
+
+    fn now(&self) -> std::time::Instant {
+        *self.0.lock().expect("no panic holds the clock")
     }
 }
 
@@ -257,6 +288,18 @@ impl BlockingPool {
             #[cfg(any(test, feature = "test-support"))]
             Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, Some(source), f),
             other => DecodeJob::untracked(other.run(cx, f)),
+        }
+    }
+
+    /// Asks the image pool to judge its running jobs by how long they
+    /// have run (`ImagePool::check_overdue`), for a waiter whose deadline
+    /// passed. Any other pool has no hung jobs to hand on.
+    pub fn check_overdue(self) {
+        match self {
+            Self::ImageDecode => ImagePool::shared().check_overdue(),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::ImageDecodeOn(PrivatePool(pool)) => pool.check_overdue(),
+            _ => {}
         }
     }
 
@@ -355,6 +398,25 @@ mod tests {
         });
         assert_eq!(task.await, Err(BridgeError::TaskFailed));
         assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
+    }
+
+    /// The models call the check on whatever pool they decode on. On a
+    /// pool without image jobs it does nothing, and on the shared image
+    /// pool it judges no job of this test.
+    #[test]
+    fn a_check_of_a_pool_without_hung_image_jobs_does_nothing() {
+        for pool in [
+            BlockingPool::Core,
+            BlockingPool::ImageDecode,
+            BlockingPool::TestExecutor,
+            BlockingPool::Failing,
+            BlockingPool::Deferred,
+        ] {
+            pool.check_overdue();
+        }
+        let (private, _clock) = PrivatePool::on_manual_clock(1);
+        BlockingPool::ImageDecodeOn(private).check_overdue();
+        assert_eq!(private.pool().pending(), 0);
     }
 
     #[gpui::test]

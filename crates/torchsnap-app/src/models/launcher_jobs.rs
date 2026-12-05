@@ -139,7 +139,13 @@ impl LauncherJobs {
         });
         let deadline = cx.background_executor().timer(self.icon_deadline);
         cx.background_executor().spawn(async move {
-            match within(job, deadline).await {
+            let outcome = within(job, deadline).await;
+            if matches!(outcome, Decoded::Overran | Decoded::Unavailable) {
+                // Jobs queued behind hung ones need not wait for the next
+                // submit to get the turns the hung ones hold.
+                pool.check_overdue();
+            }
+            match outcome {
                 Decoded::Done(Some(image)) => IconLoad::Ready(image),
                 Decoded::Done(None) => IconLoad::Failed,
                 Decoded::Failed(failure) => {
@@ -165,12 +171,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use gpui::TestAppContext;
-    use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
+    use torchsnap_core::runtime::{
+        DEFAULT_RUNTIME_THREAD, DecodeSource, HUNG_AFTER, IMAGE_DECODE_THREAD,
+    };
 
     use super::*;
     use crate::bridge::call::PrivatePool;
     use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
-    use crate::test_support::gate::Gate;
+    use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
 
     /// A port whose calls would fail the test if they ran.
     struct Unreachable;
@@ -300,6 +308,10 @@ mod tests {
 
     fn request(n: u32) -> EntryIcon {
         EntryIcon::AssetIcon(format!("icon-{n}.png").into())
+    }
+
+    fn icon(path: &str) -> EntryIcon {
+        EntryIcon::AssetIcon(path.into())
     }
 
     /// Holds the threads of `pool` and the room it has left, so that no
@@ -524,6 +536,150 @@ mod tests {
             "a job that only just started may be a good picture"
         );
         gate.open();
+        private.wait_idle();
+    }
+
+    // ---------------------------------------------------------
+    // Hung decodes hand their turns on
+    // ---------------------------------------------------------
+
+    /// A port whose icons below `hang/` wait at `hang` and whose other
+    /// icons pass `quick`, which the test opens, and answer at once.
+    struct SomeHung {
+        hang: Arc<Gate>,
+        quick: Arc<Gate>,
+        hung_reads: AtomicUsize,
+    }
+
+    impl LauncherPort for SomeHung {
+        fn search(&self, _: String, _: SearchSink) -> SearchHandle {
+            unreachable!("the jobs never search")
+        }
+
+        fn execute(
+            &self,
+            _: &str,
+            _: &str,
+            _: ActionSlot,
+            _: torchsnap_core::gadgets::UserStamp,
+        ) -> Result<PostAction, SharedError> {
+            unreachable!("the tests run no action")
+        }
+
+        fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+            let EntryIcon::AssetIcon(path) = icon else {
+                return None;
+            };
+            if path.starts_with("hang") {
+                self.hung_reads.fetch_add(1, Ordering::SeqCst);
+                self.hang.pass();
+                return None;
+            }
+            self.quick.pass();
+            Some(IconBytes {
+                format: crate::ports::launcher::IconFormat::Png,
+                bytes: png(16),
+            })
+        }
+    }
+
+    /// The pool's only turn is held by gadget A's hung decode and gadget
+    /// B's icon waits for it. A's deadline passes first: A's waiter has
+    /// the pool judge its jobs, A's decode has run past `HUNG_AFTER`, so B
+    /// gets the turn, and the pool takes no more jobs of A.
+    #[gpui::test]
+    async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_and_gets_no_more_jobs(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (hang, hung_arrivals) = Gate::new();
+        let (quick, quick_arrivals) = Gate::new();
+        quick.open();
+        let port = Arc::new(SomeHung {
+            hang: hang.clone(),
+            quick,
+            hung_reads: AtomicUsize::new(0),
+        });
+        let (private, clock) = PrivatePool::on_manual_clock(1);
+        let jobs = |deadline: u64| {
+            LauncherJobs::with_pools(
+                port.clone(),
+                BlockingPool::Core,
+                BlockingPool::ImageDecodeOn(private),
+            )
+            .with_icon_deadline(Duration::from_secs(deadline))
+        };
+        let (jobs_a, jobs_b) = (jobs(10), jobs(3600));
+        let hung = cx.update(|cx| jobs_a.icon("gadget-a", icon("hang/1.png"), 36, cx));
+        hung_arrivals.wait(1);
+        let other = cx.update(|cx| jobs_b.icon("gadget-b", icon("b.png"), 36, cx));
+
+        clock.advance(HUNG_AFTER + Duration::from_secs(1));
+        cx.executor().advance_clock(Duration::from_secs(11));
+
+        assert!(matches!(hung.await, IconLoad::Failed));
+        // B never getting the turn fails here, before A's gate would let
+        // A end by itself.
+        quick_arrivals.wait_within(1, HANDOVER_LIMIT);
+        assert!(matches!(other.await, IconLoad::Ready(_)));
+        let again = cx
+            .update(|cx| jobs_a.icon("gadget-a", icon("hang/2.png"), 36, cx))
+            .await;
+        assert!(
+            matches!(again, IconLoad::Unavailable),
+            "the pool took another job of gadget A"
+        );
+        assert_eq!(port.hung_reads.load(Ordering::SeqCst), 1);
+        hang.open();
+        private.wait_idle();
+    }
+
+    /// An icon that waited in the queue until its deadline has the pool
+    /// judge its jobs: the hung decode that held the only turn gives it to
+    /// the next queued job.
+    #[gpui::test]
+    async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decode(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (hang, hung_arrivals) = Gate::new();
+        let (quick, _quick_arrivals) = Gate::new();
+        quick.open();
+        let port = Arc::new(SomeHung {
+            hang: hang.clone(),
+            quick,
+            hung_reads: AtomicUsize::new(0),
+        });
+        let (private, clock) = PrivatePool::on_manual_clock(1);
+        let jobs = |deadline: u64| {
+            LauncherJobs::with_pools(
+                port.clone(),
+                BlockingPool::Core,
+                BlockingPool::ImageDecodeOn(private),
+            )
+            .with_icon_deadline(Duration::from_secs(deadline))
+        };
+        let (jobs_long, jobs_short) = (jobs(3600), jobs(10));
+        let hung = cx.update(|cx| jobs_long.icon("gadget-a", icon("hang/1.png"), 36, cx));
+        hung_arrivals.wait(1);
+        let (next, next_arrivals) = Gate::new();
+        next.open();
+        let queued = private
+            .pool()
+            .spawn_for(DecodeSource::Website("c.example".to_owned()), move || {
+                next.pass();
+            })
+            .expect("the pool has room");
+        let waiting = cx.update(|cx| jobs_short.icon("gadget-b", icon("b.png"), 36, cx));
+
+        clock.advance(HUNG_AFTER + Duration::from_secs(1));
+        cx.executor().advance_clock(Duration::from_secs(11));
+
+        assert!(matches!(waiting.await, IconLoad::Unavailable));
+        next_arrivals.wait_within(1, HANDOVER_LIMIT);
+        hang.open();
+        queued.await.expect("the queued job ends");
+        assert!(matches!(hung.await, IconLoad::Failed));
         private.wait_idle();
     }
 }

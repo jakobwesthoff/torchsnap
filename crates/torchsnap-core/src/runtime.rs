@@ -564,41 +564,41 @@ impl Scheduler {
         after.run(&self.handle);
     }
 
-    /// Counts the running job of `source` as hung now, whatever its age.
-    fn mark_hung(&self, source: DecodeSource) {
+    /// Judges every running job by how long it has run, and hands the
+    /// turns of the hung ones on.
+    fn check_overdue(&self) {
         let mut after = AfterLock::default();
         let mut shares = self.lock();
-        self.mark(&mut shares, &ShareKey::Source(source), &mut after);
+        self.mark_overdue(&mut shares, &mut after);
         self.dispatch(&mut shares, &mut after);
         drop(shares);
         after.run(&self.handle);
     }
 
-    /// Counts every running job older than `hung_after` as hung.
+    /// Counts every running job that has run for `hung_after` as hung.
     fn mark_overdue(&self, shares: &mut Shares, after: &mut AfterLock) {
         let now = (self.clock)();
-        let overdue: Vec<ShareKey> = shares
+        let overdue: Vec<(ShareKey, u64)> = shares
             .shares
             .iter()
-            .filter(|(_, share)| {
-                share.running.as_ref().is_some_and(|running| {
-                    !running.turn_returned
-                        && running.control.running_since().is_some_and(|since| {
-                            now.saturating_duration_since(since) >= self.hung_after
-                        })
-                })
+            .filter_map(|(key, share)| {
+                let running = share.running.as_ref()?;
+                let since = running.control.running_since()?;
+                (!running.turn_returned && now.saturating_duration_since(since) >= self.hung_after)
+                    .then(|| (key.clone(), running.id))
             })
-            .map(|(key, _)| key.clone())
             .collect();
-        for key in overdue {
-            self.mark(shares, &key, after);
+        for (key, id) in overdue {
+            self.mark(shares, &key, id, after);
         }
     }
 
-    /// Counts the running job of `key` as hung: its turn goes to the next
-    /// job while fewer than [`MAX_HUNG`] hung jobs hold a thread, and a
-    /// gadget's queue is dropped and its later jobs refused.
-    fn mark(&self, shares: &mut Shares, key: &ShareKey, after: &mut AfterLock) {
+    /// Counts job `id` of `key` as hung: its turn goes to the next job
+    /// while fewer than [`MAX_HUNG`] hung jobs hold a thread, and a
+    /// gadget's queue is dropped and its later jobs refused. Nothing
+    /// happens when that job no longer runs, so a mark cannot fall on the
+    /// job that took its place.
+    fn mark(&self, shares: &mut Shares, key: &ShareKey, id: u64, after: &mut AfterLock) {
         let Shares {
             free_turns,
             replaced,
@@ -608,7 +608,7 @@ impl Scheduler {
         let Some(share) = by_key.get_mut(key) else {
             return;
         };
-        let Some(running) = share.running.as_mut() else {
+        let Some(running) = share.running.as_mut().filter(|running| running.id == id) else {
             return;
         };
         if !running.turn_returned {
@@ -800,10 +800,43 @@ impl ImagePool {
             .is_some_and(|share| share.running.is_some())
     }
 
-    /// Counts the running job of `source` as hung at once, for a waiter
-    /// whose deadline passed while the job ran.
-    pub fn mark_hung(&self, source: DecodeSource) {
-        self.scheduler.mark_hung(source);
+    /// Judges every running job by how long it has run: one that has run
+    /// for [`HUNG_AFTER`] counts as hung and its turn goes on. The pool
+    /// checks this on every submit and every end of a job; a waiter whose
+    /// deadline passed calls it too, so jobs queued behind hung ones need
+    /// not wait for the next submit. The waiter names no job: a deadline
+    /// counts queue time, and a job's own running time alone tells a hung
+    /// decode from a slow one that waited.
+    pub fn check_overdue(&self) {
+        self.scheduler.check_overdue();
+    }
+
+    /// Marks job `id` of `source` as hung, for tests of a mark that comes
+    /// after the job ended.
+    #[cfg(test)]
+    fn mark_job(&self, source: &DecodeSource, id: u64) {
+        let mut after = AfterLock::default();
+        let mut shares = self.scheduler.lock();
+        self.scheduler.mark(
+            &mut shares,
+            &ShareKey::Source(source.clone()),
+            id,
+            &mut after,
+        );
+        self.scheduler.dispatch(&mut shares, &mut after);
+        drop(shares);
+        after.run(&self.scheduler.handle);
+    }
+
+    /// The id of the job of `source` that holds a thread, for tests.
+    #[cfg(test)]
+    fn running_id(&self, source: &DecodeSource) -> Option<u64> {
+        self.scheduler
+            .lock()
+            .shares
+            .get(&ShareKey::Source(source.clone()))
+            .and_then(|share| share.running.as_ref())
+            .map(|running| running.id)
     }
 
     fn submit<F, R>(&self, key: ShareKey, work: F) -> Result<PoolJob<R>, PoolRefused>
@@ -906,7 +939,7 @@ impl ImagePool {
     {
         let (sender, receiver) = std::sync::mpsc::channel();
         let job = self
-            .spawn_for(source.clone(), move || {
+            .spawn_for(source, move || {
                 crate::best_effort::discard(sender.send(work()), "the waiter may have given up");
             })
             .map_err(|PoolRefused| ImageDecodeError::Refused)?;
@@ -921,9 +954,7 @@ impl ImagePool {
                 match receiver.try_recv() {
                     Ok(output) => Ok(output),
                     Err(_empty) => {
-                        if hung {
-                            self.mark_hung(source);
-                        }
+                        self.check_overdue();
                         Err(ImageDecodeError::TimedOut { hung })
                     }
                 }
@@ -1714,6 +1745,160 @@ mod tests {
             .expect("the queued job starts once the hung one ended");
         drop(queued_gate);
         finished(queued);
+    }
+
+    // ---------------------------------------------------------
+    // Judging jobs by their own running time
+    // ---------------------------------------------------------
+
+    #[test]
+    fn a_check_hands_the_turn_of_a_hung_job_to_a_queued_one() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(website("a.example"), entering(entered.clone(), at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        let (queued_gate, queued_at) = channel();
+        let queued = pool
+            .spawn_for(website("b.example"), entering(entered, queued_at))
+            .expect("room");
+
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        pool.check_overdue();
+
+        entered_at
+            .recv_timeout(SHORT)
+            .expect("the queued job got the hung job's turn");
+        assert_eq!(pool.replaced(), 1);
+        drop((gate, queued_gate));
+        finished(hung);
+        finished(queued);
+    }
+
+    #[test]
+    fn a_check_leaves_a_job_that_has_run_for_less_than_hung_after() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let slow = pool
+            .spawn_for(gadget("g"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+
+        advance(&now, HUNG_AFTER - Duration::from_secs(1));
+        pool.check_overdue();
+
+        assert_eq!(pool.replaced(), 0);
+        assert_eq!(pool.free_turns(), 0);
+        assert!(
+            pool.spawn_for(gadget("g"), || ()).is_ok(),
+            "a slow gadget was refused"
+        );
+        drop(gate);
+        finished(slow);
+    }
+
+    /// The job a mark was meant for ended and the next job of its source
+    /// took the turn before the mark came. The mark names the ended job,
+    /// so it leaves the next one alone.
+    #[test]
+    fn a_mark_that_comes_after_its_job_ended_leaves_the_next_job_alone() {
+        let pool = ImagePool::new(1);
+        let source = website("w.example");
+        let (entered, entered_at) = channel();
+        let (first_gate, first_at) = channel();
+        let first = pool
+            .spawn_for(source.clone(), entering(entered.clone(), first_at))
+            .expect("room");
+        entered_at
+            .recv_timeout(GATE_LIMIT)
+            .expect("the first job starts");
+        let first_id = pool.running_id(&source).expect("the first job runs");
+        let (second_gate, second_at) = channel();
+        let second = pool
+            .spawn_for(source.clone(), entering(entered, second_at))
+            .expect("room");
+
+        first_gate
+            .send(())
+            .expect("the first job waits at its gate");
+        finished(first);
+        entered_at
+            .recv_timeout(GATE_LIMIT)
+            .expect("the second job starts");
+        assert_ne!(pool.running_id(&source), Some(first_id));
+
+        pool.mark_job(&source, first_id);
+
+        assert_eq!(pool.replaced(), 0, "the mark fell on the next job");
+        assert_eq!(pool.free_turns(), 0, "the next job gave its turn away");
+        drop(second_gate);
+        finished(second);
+    }
+
+    /// A deadline counts queue time: a job that waited 13 seconds and ran
+    /// for 2 has not hung, though the probe's grace has passed.
+    #[test]
+    fn a_gadget_whose_wait_gave_up_after_a_short_run_is_not_refused() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(2)
+            .with_start_grace(Duration::ZERO)
+            .with_clock(clock);
+        let (gate, at) = channel::<()>();
+        let (entered, entered_at) = channel();
+
+        let outcome = pool.run_blocking_with(
+            gadget("g"),
+            move || {
+                crate::best_effort::discard(entered.send(()), "the test may be over");
+                crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            },
+            |_receiver, _probe| {
+                entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+                advance(&now, Duration::from_secs(2));
+                Err(RecvTimeoutError::Timeout)
+            },
+        );
+
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { hung: true }));
+        assert_eq!(pool.replaced(), 0, "a job that ran 2 seconds was replaced");
+        let next = pool.spawn_for(gadget("g"), || ());
+        assert!(next.is_ok(), "the gadget was refused");
+        drop(gate);
+        if let Ok(next) = next {
+            finished(next);
+        }
+    }
+
+    #[test]
+    fn a_wait_that_gives_up_on_a_queued_job_hands_on_the_turns_of_hung_ones() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(website("a.example"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+
+        let outcome = pool.run_blocking_with(
+            website("b.example"),
+            || (),
+            |_receiver, _probe| {
+                advance(&now, HUNG_AFTER + Duration::from_secs(1));
+                Err(RecvTimeoutError::Timeout)
+            },
+        );
+
+        assert_eq!(outcome, Err(ImageDecodeError::TimedOut { hung: false }));
+        assert_eq!(pool.replaced(), 1, "the hung job kept its turn");
+        assert_eq!(pool.free_turns(), 1);
+        drop(gate);
+        finished(hung);
     }
 
     /// Submits a job to `pool` when it is dropped and reports whether the

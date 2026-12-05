@@ -16,6 +16,11 @@ use std::time::{Duration, Instant};
 /// forgotten gate ends the test binary instead of hanging it.
 pub const GATE_LIMIT: Duration = Duration::from_secs(30);
 
+/// How long a test waits for a call that starts only once a held call hands
+/// its turn on: well below [`GATE_LIMIT`], after which the held call would
+/// end by itself and let the awaited one through anyway.
+pub const HANDOVER_LIMIT: Duration = Duration::from_secs(10);
+
 pub struct Gate {
     open: Mutex<bool>,
     changed: Condvar,
@@ -73,15 +78,19 @@ impl Arrivals {
     /// Blocks the test thread until `count` more calls reached the gate.
     /// Panics after [`GATE_LIMIT`] so a call that never comes ends the test
     /// instead of hanging it.
+    pub fn wait(&self, count: usize) {
+        self.wait_within(count, GATE_LIMIT);
+    }
+
+    /// [`wait`](Self::wait) with `limit` per call, such as
+    /// [`HANDOVER_LIMIT`].
     #[expect(
         clippy::disallowed_methods,
         reason = "the test thread waits for pool threads, which no GPUI executor drives"
     )]
-    pub fn wait(&self, count: usize) {
+    pub fn wait_within(&self, count: usize, limit: Duration) {
         for _ in 0..count {
-            self.0
-                .recv_timeout(GATE_LIMIT)
-                .expect("a call reaches the gate");
+            self.0.recv_timeout(limit).expect("a call reaches the gate");
         }
     }
 }

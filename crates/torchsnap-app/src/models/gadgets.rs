@@ -210,10 +210,16 @@ impl GadgetsModel {
         });
         let deadline = cx.background_executor().timer(self.icon_deadline);
         let retry_after = self.icon_retry_after;
+        let decode_pool = self.decode_pool;
         cx.spawn(async move |this, cx| {
             let outcome = within(job, deadline).await;
             let unavailable = matches!(outcome, Decoded::Unavailable);
             let hung = matches!(outcome, Decoded::Overran);
+            if unavailable || hung {
+                // Icons queued behind hung decodes need not wait for the
+                // next submit to get the turns the hung ones hold.
+                decode_pool.check_overdue();
+            }
             let gadget_id = key.0.clone();
             let image = match outcome {
                 Decoded::Done(image) => image,
@@ -994,10 +1000,10 @@ mod tests {
 
     use std::time::Duration;
 
-    use torchsnap_core::runtime::{IMAGE_DECODE_THREAD, MAX_PENDING};
+    use torchsnap_core::runtime::{DecodeSource, HUNG_AFTER, IMAGE_DECODE_THREAD, MAX_PENDING};
 
     use crate::bridge::call::PrivatePool;
-    use crate::test_support::gate::Gate;
+    use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
 
     /// A rig whose retries run on `pool` and whose icon reads run on
     /// `decode_pool`.
@@ -1317,5 +1323,100 @@ mod tests {
             .filter(|call| call.starts_with("icon_image"))
             .count();
         assert_eq!(reads, 1);
+    }
+
+    /// The pool's only turn is held by one gadget's hung decode and
+    /// another gadget's icon waits for it. The hung icon's deadline passes
+    /// first; its waiter has the pool judge its jobs, and the waiting icon
+    /// gets the turn.
+    #[gpui::test]
+    async fn an_icon_queued_behind_a_hung_decode_loads_once_the_hung_ones_deadline_passed(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (private, clock) = PrivatePool::on_manual_clock(1);
+        let rig = rig_on(
+            BlockingPool::TestExecutor,
+            BlockingPool::ImageDecodeOn(private),
+            cx,
+        );
+        for id in ["clipboard-manager", "app-launcher"] {
+            rig.gadgets.script_icon(id, png(64));
+        }
+        let (hang, hung_arrivals) = Gate::new();
+        rig.gadgets
+            .hold_icon_reads_of("clipboard-manager", hang.clone());
+        let (waiting, waiting_arrivals) = Gate::new();
+        rig.gadgets
+            .hold_icon_reads_of("app-launcher", waiting.clone());
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(10), Duration::from_secs(600));
+        });
+        icon_image(&rig, "clipboard-manager", 24, cx);
+        hung_arrivals.wait(1);
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
+        });
+        icon_image(&rig, "app-launcher", 24, cx);
+
+        clock.advance(HUNG_AFTER + Duration::from_secs(1));
+        cx.executor().advance_clock(Duration::from_secs(11));
+        cx.run_until_parked();
+
+        waiting_arrivals.wait_within(1, HANDOVER_LIMIT);
+        let drawn = next_notification(&rig, cx);
+        waiting.open();
+        within_ten_seconds(drawn, cx).await;
+        assert_eq!(icon_image(&rig, "app-launcher", 24, cx), Some((24, 24)));
+        hang.open();
+        private.wait_idle();
+    }
+
+    /// An icon that waited in the queue until its deadline has the pool
+    /// judge its jobs: the hung decode that held the only turn gives it to
+    /// the next queued job.
+    #[gpui::test]
+    async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decode(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (private, clock) = PrivatePool::on_manual_clock(1);
+        let rig = rig_on(
+            BlockingPool::TestExecutor,
+            BlockingPool::ImageDecodeOn(private),
+            cx,
+        );
+        for id in ["clipboard-manager", "app-launcher"] {
+            rig.gadgets.script_icon(id, png(64));
+        }
+        let (hang, hung_arrivals) = Gate::new();
+        rig.gadgets
+            .hold_icon_reads_of("clipboard-manager", hang.clone());
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
+        });
+        icon_image(&rig, "clipboard-manager", 24, cx);
+        hung_arrivals.wait(1);
+        let (next, next_arrivals) = Gate::new();
+        next.open();
+        let queued = private
+            .pool()
+            .spawn_for(DecodeSource::Website("c.example".to_owned()), move || {
+                next.pass();
+            })
+            .expect("the pool has room");
+        rig.model.update(cx, |model, _| {
+            model.set_icon_timing(Duration::from_secs(10), Duration::from_secs(600));
+        });
+        icon_image(&rig, "app-launcher", 24, cx);
+
+        clock.advance(HUNG_AFTER + Duration::from_secs(1));
+        cx.executor().advance_clock(Duration::from_secs(11));
+        cx.run_until_parked();
+
+        next_arrivals.wait_within(1, HANDOVER_LIMIT);
+        hang.open();
+        queued.await.expect("the queued job ends");
+        private.wait_idle();
     }
 }

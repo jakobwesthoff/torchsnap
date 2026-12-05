@@ -50,6 +50,9 @@ struct State {
     /// Where `icon_image` waits before it answers, when a test holds the
     /// reads.
     icon_gate: Option<Arc<Gate>>,
+    /// Where `icon_image` of one gadget waits, by gadget id, in place of
+    /// `icon_gate`.
+    icon_gates: BTreeMap<String, Arc<Gate>>,
     /// Whether `icon_image` panics, as a decoder bug would.
     icon_reads_panic: bool,
     /// What `stats` answers per `<id> <item>`, first scripted first.
@@ -183,6 +186,11 @@ impl FakeGadgets {
     /// Makes every `icon_image` wait at `gate` before it answers.
     pub fn hold_icon_reads(&self, gate: Arc<Gate>) {
         self.lock().icon_gate = Some(gate);
+    }
+
+    /// Makes every `icon_image` of `id` wait at `gate` before it answers.
+    pub fn hold_icon_reads_of(&self, id: &str, gate: Arc<Gate>) {
+        self.lock().icon_gates.insert(id.to_owned(), gate);
     }
 
     /// Makes every `icon_image` panic after it recorded the call.
@@ -373,7 +381,11 @@ impl GadgetsPort for FakeGadgets {
                 .push(std::thread::current().name().map(str::to_owned));
             (
                 state.icons.get(id).cloned(),
-                state.icon_gate.clone(),
+                state
+                    .icon_gates
+                    .get(id)
+                    .or(state.icon_gate.as_ref())
+                    .cloned(),
                 state.icon_reads_panic,
             )
         };
