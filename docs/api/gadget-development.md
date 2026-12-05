@@ -1902,6 +1902,11 @@ families, and the interpreter, pager, editor, ssh and git hooks
 listed in `REJECTED_ENV_KEYS` in
 `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`.
 
+<!-- docs-rewrite: verify after the opener-binary check lands -->
+`opener`-class binaries (`open`, `xdg-open`, `start`) are rejected at
+manifest parse time. A gadget that wants "open with the registered
+application" uses `[permissions.opener] open-path = true` instead.
+
 ### `platform`
 
 Runtime OS / arch detection. WASI does not expose either to
