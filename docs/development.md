@@ -79,6 +79,14 @@ build does not), then a scan for colour literals.
   `adapters/` names them, through one `#![expect]` in `adapters/mod.rs`.
 - `unwrap_used` is denied in platform, ui and app (`[lints.clippy]` in
   their manifests). Use `expect()` with the reason it cannot fail.
+- `let_underscore_must_use`, `map_err_ignore` and `unused_result_ok` are
+  denied in all four crates, tests included. A result nobody needs goes
+  through `torchsnap_core::best_effort::discard` (with the reason),
+  `best_effort::remove_file` or `remove_dir_all` (leftovers), or
+  `torchsnap_ui::released::ignore_released` (an update of a view that may
+  be gone). The lints do not see an `Option` dropped with `.ok()`; a
+  reviewer checks those. Errors follow ADR 0095: thiserror types at crate
+  boundaries, `anyhow` with a `.context()` before every `?` inside.
 - A justified exception is an `#[expect(lint, reason = "...")]`, never an
   `#[allow]`.
 - The colour scan fails on `rgb(`, `rgba(`, `hsl(`, `hsla(` and on struct
