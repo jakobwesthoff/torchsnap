@@ -463,3 +463,19 @@ fn the_ring_of_a_control_in_a_dimmed_gadget_row_is_not_faded(cx: &mut TestAppCon
         "the ring of Retry is faded to {alpha}"
     );
 }
+
+#[gpui::test]
+fn a_long_review_body_grows_to_its_limit_plus_the_ring_padding(cx: &mut TestAppContext) {
+    // The body has padding for the focus rings that its negative margin
+    // takes back, so its box is that much taller than the room the text has.
+    let mut failed = request("req-1");
+    failed.state = RequestStateView::Failed {
+        message: "The archive is damaged. ".repeat(400),
+    };
+    let (_, mut cx) = open_with(cx, vec![failed], Vec::new());
+    let body = cx.debug_bounds("install-review-body").expect("laid out");
+    assert_eq!(
+        f32::from(body.size.height),
+        super::modal::BODY_MAX_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH
+    );
+}

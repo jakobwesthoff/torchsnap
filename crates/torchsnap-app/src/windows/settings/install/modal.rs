@@ -62,7 +62,7 @@ impl Nodes {
 }
 
 /// The tallest the review's body grows before it scrolls.
-const BODY_MAX_HEIGHT: f32 = 320.0;
+pub(super) const BODY_MAX_HEIGHT: f32 = 320.0;
 
 /// The modal for the request at the head of the queue, or `None` when
 /// the queue is empty. One review shows at a time, in arrival order.
@@ -127,11 +127,12 @@ fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElem
     // leaves the text where it was.
     let mut column = div()
         .id("install-review-body")
+        .debug_selector(|| "install-review-body".into())
         .flex()
         .flex_col()
         .gap(px(12.))
         .min_w_0()
-        .max_h(px(BODY_MAX_HEIGHT))
+        .max_h(px(BODY_MAX_HEIGHT + 2. * REACH))
         .p(px(REACH))
         .m(px(-REACH))
         .overflow_y_scroll();
