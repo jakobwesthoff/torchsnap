@@ -9,7 +9,7 @@ description = "Uses every key of the manifest"
 version = "1.0.0"
 wasm = "all_keys.wasm"
 icon = "heroicons:beaker"
-api = "0.10"
+api = "0.12"
 
 [settings]
 enabled = true
@@ -25,9 +25,6 @@ default = "CmdOrCtrl+Shift+H"
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
 max-size = "512 MiB"
-
-[schedules.cleanup]
-cron = "*/30 * * * *"
 
 [permissions]
 website-metadata = true
@@ -137,6 +134,11 @@ type = "stats"
 label = "Statistics"
 id = "stats"
 refresh = true
+
+[[settings-page.section.item]]
+type = "view"
+label = "Recent entries"
+view = "recent"
 
 [[settings-page.section.item]]
 type = "action"

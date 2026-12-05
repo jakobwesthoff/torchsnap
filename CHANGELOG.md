@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0-beta.3] - 2026-12-05
+
 ### Added
 
 - Settings, General has a "Show in Dock" switch, off by default. On,
@@ -2429,6 +2431,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.17.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.3
 [0.16.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.16.0
 [0.15.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.15.0
 [0.14.1]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.14.1

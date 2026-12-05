@@ -5,7 +5,7 @@ description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
-api = "0.10"
+api = "0.12"
 
 # `Command::OpenUrl` calls `opener::open_url` with an https URL.
 [permissions.opener]
@@ -19,18 +19,6 @@ verbose = false
 migrations = [
     "migrations/001_init.sql",
 ]
-
-# Scheduled background work. The host runs a per-gadget
-# tokio scheduler that walks every `[schedules.<id>]` table,
-# sleeps until the earliest next fire across all of them, and
-# hands the due schedule's id to `update` as
-# `GadgetEvent::Scheduled`.
-#
-# A `cron` value is a 5-field POSIX cron expression
-# (`minute hour day month weekday`). Sub-minute scheduling
-# is intentionally not supported.
-[schedules.heartbeat]
-cron = "*/5 * * * *"
 
 # The settings page the host draws from these tables (ADR 15). Each
 # item that stores a value names a key of `[settings]` above; the
@@ -47,6 +35,14 @@ description = "Logged when the gadget is enabled"
 type = "toggle"
 key = "verbose"
 label = "Verbose logging"
+
+# A `view` item shows the tree of the gadget's view of that name,
+# which `define_gadget!(.., views: [..])` lists.
+[[settings-page.section]]
+title = "Tools"
+[[settings-page.section.item]]
+type = "view"
+view = "tools"
 
 [[settings-page.section]]
 title = "Statistics"

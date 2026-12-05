@@ -1,0 +1,14 @@
+[gadget]
+id = "hostile-ui-gadget"
+name = "Hostile UI Test Gadget"
+description = "Test-only fixture: trees and calls a hostile gadget would send, written past the SDK"
+version = "0.0.0"
+wasm = "hostile_ui_gadget.wasm"
+icon = "heroicons:beaker"
+api = "0.12"
+
+[permissions]
+inline-view = true
+
+[permissions.http]
+origins = ["*"]

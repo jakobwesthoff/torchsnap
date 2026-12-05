@@ -5,3 +5,4 @@ description = "Test-only fixture whose guest misuses time, memory and lifted dat
 version = "0.0.0"
 wasm = "bounds_gadget.wasm"
 icon = "heroicons:exclamation-triangle"
+api = "0.12"

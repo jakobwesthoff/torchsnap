@@ -5,6 +5,14 @@ description = "Test-only fixture whose actions start requests from tasks"
 version = "0.0.0"
 wasm = "async_gadget.wasm"
 icon = "heroicons:clock"
+api = "0.12"
 
 [permissions]
 website-metadata = true
+
+[permissions.http]
+origins = ["http://127.0.0.1:1"]
+
+[[permissions.command]]
+binary = "/bin/echo"
+argv = [{ kind = "rest", constraint = { kind = "any-string" } }]

@@ -2,10 +2,10 @@
 id = "open-url"
 name = "Open URL"
 description = "Detect and open URLs typed in the search bar"
-version = "0.1.0"
+version = "0.2.0"
 wasm = "open_url_gadget.wasm"
 icon = "heroicons:globe-alt"
-api = "0.10"
+api = "0.12"
 
 [permissions]
 clipboard = true

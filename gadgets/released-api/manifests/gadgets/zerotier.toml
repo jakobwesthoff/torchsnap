@@ -2,19 +2,19 @@
 id = "zerotier"
 name = "ZeroTier"
 description = "Manage ZeroTier networks from the launcher."
-version = "0.1.0"
+version = "0.2.0"
 wasm = "zerotier_gadget.wasm"
 # Bundled brand icon — see `assets/ATTRIBUTIONS.md` for the
 # CC0 source and modification notes.
 icon = "assets/icon.svg"
-api = "0.10"
+api = "0.12"
 
 [settings]
 # Manual auth-token override. Used when auto-detection across
 # the per-OS canonical paths fails (most often on Linux without
 # a `zerotier-one` group, or macOS users who have never run the
 # official UI). Empty string means "no override".
-manualToken = ""
+manual_token = ""
 
 [storage.sql]
 migrations = [

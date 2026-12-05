@@ -2,10 +2,13 @@
 /// License, v. 2.0. If a copy of the MPL was not distributed with this
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
-/// Torchsnap host services: what the host provides to gadgets, each one
-/// gated by the gadget's manifest except the type-only interfaces and
-/// `logging`, `platform` and `assets`.
-package torchsnap:host@0.10.0;
+/// Torchsnap host services: what the host provides to gadgets. `clipboard`,
+/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`
+/// and `website-metadata` are gated by the gadget's manifest: a gadget that
+/// imports one without its grant is refused at load. `logging`, `platform`,
+/// `assets`, `requests`, `settings` and `frecency` are open to every
+/// gadget.
+package torchsnap:host@0.12.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -26,7 +29,7 @@ interface logging {
     float(f64),
     flag(bool),
     /// A duration in microseconds.
-    duration(u64),
+    duration-us(u64),
   }
 
   /// One typed key-value pair of a record.
@@ -41,11 +44,11 @@ interface logging {
   /// record and does not remember the answer.
   enabled: func(level: level) -> bool;
 
-  /// Write one record. `duration` is the time, in microseconds, of
-  /// the whole thing the record reports. Parts of it are `duration`
+  /// Write one record. `duration-us` is the time, in microseconds, of
+  /// the whole thing the record reports. Parts of it are `duration-us`
   /// fields. The host adds the gadget id and the operation that is
   /// calling the gadget, so a gadget passes no ids.
-  log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
+  log: func(level: level, message: string, fields: list<field>, duration-us: option<u64>);
 }
 
 /// System clipboard write access.
@@ -66,8 +69,12 @@ interface logging {
 interface clipboard {
   /// Error type for clipboard operations.
   variant clipboard-error {
-    /// The host clipboard backend reported a failure.
-    backend-failure(string),
+    /// Reserved for the user-activation rule: a write outside the window
+    /// after a key press. This host does not give it yet.
+    denied(string),
+    /// The host clipboard backend reported a failure; the string is its
+    /// diagnostic.
+    other(string),
   }
 
   /// Write `text` to the system clipboard.
@@ -107,40 +114,74 @@ interface sql-storage {
     blob(list<u8>),
   }
 
+  /// Why a statement or a connection failed. A statement that the host
+  /// had to give up because it did not stop at its time limit, and a
+  /// database that needed more memory than a gadget may use, are no case
+  /// of this: they end the call. A statement that stopped at its time
+  /// limit, and one that was stopped because the gadget is being turned
+  /// off, come back as `other` with the reason, and the call goes on.
+  variant sql-error {
+    /// The database has no room left: the disk is full, or the gadget's
+    /// size bound is reached.
+    full,
+    /// A value, a row or a result is longer than SQLite or the host allows,
+    /// or the statement compiles to more instructions than a statement may.
+    too-large,
+    /// Another connection holds the database and the statement waited as
+    /// long as it may.
+    busy,
+    /// A constraint failed. The text names the call and gives SQLite's
+    /// words, which name the constraint, cut to 4 KiB.
+    constraint(string),
+    /// The statement does not parse, names what does not exist, is more
+    /// than one statement, has the wrong number of parameters, goes past
+    /// one of SQLite's limits on its shape (columns, function arguments,
+    /// variables, the depth of an expression or of triggers, the terms of
+    /// a compound select), is a SELECT sent to `execute`, or is one the
+    /// host does not run for a gadget. The text is cut to 4 KiB like the
+    /// other texts.
+    invalid-statement(string),
+    /// A failure no case above names, with its text cut to 4 KiB. Also a
+    /// connection asked for while the gadget's database is not open.
+    other(string),
+  }
+
   resource sql-handle {
     /// Execute a statement that modifies data (INSERT,
     /// UPDATE, DELETE). Returns the number of rows
     /// affected.
-    execute: func(sql: string, params: list<sql-value>) -> result<u64, string>;
+    execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
     /// Execute a SELECT and return all matching rows. Each
     /// row is a list of column values matching the SELECT's
     /// column order.
-    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, string>;
+    query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, sql-error>;
     /// Rebuild the database without the free pages that deleted
     /// rows left, so the file shrinks. The host runs SQLite's
     /// `VACUUM` under the call's time limit, the same as a
     /// statement; call it from `update` or a task, not from
-    /// `search`. Fails inside an open transaction. Takes time and
+    /// `query.answer`. Fails inside an open transaction. Takes time and
     /// temporary disk space in proportion to the database, and the
     /// copy back into the file is a step no time limit stops.
-    vacuum: func() -> result<_, string>;
+    vacuum: func() -> result<_, sql-error>;
   }
 
   /// Obtain a connection handle to the gadget's database.
   /// The host initializes the database (file creation,
   /// migrations) before the guest's `enable()` runs, so
-  /// this always succeeds for gadgets that declare
-  /// `[storage.sql]` in their manifest. The handle is
-  /// released automatically via WIT resource drop semantics
-  /// when the gadget lets it go out of scope.
-  connection: func() -> sql-handle;
+  /// this succeeds for gadgets that declare `[storage.sql]` in their
+  /// manifest; for an instance that has no open database it is
+  /// `sql-error.other`. The handle is released automatically via WIT
+  /// resource drop semantics when the gadget lets it go out of scope.
+  /// A gadget that holds more handles than the host's table takes is
+  /// stopped, as with any other resource.
+  connection: func() -> result<sql-handle, sql-error>;
 }
 
 /// Gadget-scoped frecency tracking.
 ///
 /// The host already records selections automatically before
 /// it hands an action to the gadget and applies frecency score bonuses
-/// to every query gadget's results after `search()` returns
+/// to every query gadget's results after `query.answer` returns
 /// — neither path requires the gadget to do anything. This
 /// interface exists for the narrower case of gadgets that
 /// need to *read* frecency state to drive their own UI, e.g.
@@ -152,11 +193,11 @@ interface sql-storage {
 /// cannot read other gadgets' frecency data, same guarantee
 /// as the `settings` interface.
 interface frecency {
-  /// A single item with its computed frecency score. `score`
-  /// is opaque — gadgets should treat it as a relative
-  /// ordering key, not an absolute magnitude.
+  /// A single item with its computed frecency score. `key` is the key
+  /// the gadget's tree gave the item. `score` is opaque: gadgets should
+  /// treat it as a relative ordering key, not an absolute magnitude.
   record frecency-item {
-    item-id: string,
+    key: string,
     score: u32,
   }
 
@@ -167,8 +208,13 @@ interface frecency {
 
   /// Top-N items by frecency score, highest first. Items
   /// with zero score are omitted. Returns an empty list
-  /// when frecency is disabled or no history exists.
-  top-items: func(limit: u32) -> list<frecency-item>;
+  /// when frecency is disabled or no history exists. `none` reads the
+  /// items of the result list, `some(name)` the items of the view of the
+  /// gadget with that name, each by the key the tree gave it. The name is
+  /// matched byte for byte. A key that starts with `view:<name>:` belongs to
+  /// the view `name`, so the prefix `view:` is reserved: the result list
+  /// keeps no key that starts with it.
+  top-items: func(view: option<string>, limit: u32) -> list<frecency-item>;
 }
 
 /// Read settings from this gadget's namespace.
@@ -206,9 +252,9 @@ interface settings {
 /// - `reveal-path`  — reveal a filesystem path in the OS file manager.
 ///
 /// Gadgets declare each capability under `[permissions.opener]` in
-/// `manifest.toml`. The host enforces declarations at call time. Omitting
-/// the section entirely (or declaring it with no granted capability)
-/// means the gadget has no opener access (deny by default).
+/// `manifest.toml`. A gadget that imports `opener` without the section is
+/// refused at load; a scheme, a path or a reveal the section does not grant
+/// is `denied` on the call.
 ///
 /// ```toml
 /// [permissions.opener]
@@ -225,9 +271,8 @@ interface settings {
 /// gadget that can `open-path` is trusted to launch arbitrary registered
 /// handlers; a gadget that cannot, cannot.
 interface opener {
-  /// Error variants shared by every `opener` operation. The shape
-  /// mirrors `http-error` and `command-error`: one variant per
-  /// semantic category, no catch-all.
+  /// Error variants shared by every `opener` operation: one variant per
+  /// semantic category, and `other` for what no category names.
   variant opener-error {
     /// The gadget's manifest does not grant the required capability:
     /// the URL's scheme is not in `[permissions.opener] schemes` for
@@ -235,108 +280,38 @@ interface opener {
     /// `reveal-path = false` for `reveal-path`. The string describes
     /// the missing capability so gadget authors can fix their
     /// manifest.
-    permission-denied(string),
+    denied(string),
     /// The URL passed to `open-url` failed to parse. Only emitted by
     /// `open-url`. The string is the offending URL.
     invalid-url(string),
-    /// The host's opener / reveal backend reported a failure (no
+    /// `open-path` or `reveal-path` was given a path that is not
+    /// absolute. The string is `relative path`.
+    invalid-path(string),
+    /// The host's opener / reveal backend reported a failure: no
     /// registered handler for the URL scheme or path type, file
-    /// inaccessible, platform-specific failure mode), or `open-path`
-    /// or `reveal-path` was given a path that is not absolute (the
-    /// string is then `relative path`). Otherwise the string carries
+    /// inaccessible, a platform-specific failure mode. The string carries
     /// the backend's diagnostic message.
-    backend-failure(string),
+    other(string),
   }
 
   /// Open `url` in the OS default handler. Returns
-  /// `permission-denied` if the scheme is not in the gadget's
+  /// `denied` if the scheme is not in the gadget's
   /// declared allowlist, `invalid-url` if `url` is not parseable,
-  /// or `backend-failure` if the OS-level opener call fails.
+  /// or `other` if the OS-level opener call fails.
   open-url: func(url: string) -> result<_, opener-error>;
 
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
   /// Windows). Requires `open-path = true` in the gadget's
   /// `[permissions.opener]` block. `path` must be absolute; any other
-  /// string, including a URL, fails with `backend-failure`.
+  /// string, including a URL, fails with `invalid-path`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in
   /// Files, Show in Explorer). Requires `reveal-path = true` in the
   /// gadget's `[permissions.opener]` block. `path` must be absolute; any
-  /// other string, including a URL, fails with `backend-failure`.
+  /// other string, including a URL, fails with `invalid-path`.
   reveal-path: func(path: string) -> result<_, opener-error>;
-}
-
-/// The records of `start-http`. Type-only: importing it grants nothing.
-interface http-types {
-  /// HTTP method. The six common methods are named variants; `other(string)`
-  /// covers non-standard methods (WebDAV, etc.) without exposing the common
-  /// cases to typos.
-  variant http-method {
-    get,
-    post,
-    put,
-    patch,
-    delete,
-    head,
-    other(string),
-  }
-
-  /// A synchronous HTTP request issued by a WASM gadget through the host.
-  ///
-  /// `timeout-ms: none` delegates to the host default. `max-body-size: none`
-  /// delegates to the host default (guards against unbounded downloads).
-  /// `insecure-tls: true` disables TLS certificate verification for the
-  /// request — required for talking to local daemons that ship a
-  /// self-signed certificate (Docker over TLS, k3s, ...). The origin
-  /// allowlist still gates which endpoint the gadget can reach.
-  record http-request {
-    url: string,
-    method: http-method,
-    headers: list<tuple<string, string>>,
-    body: option<list<u8>>,
-    timeout-ms: option<u32>,
-    max-body-size: option<u64>,
-    insecure-tls: bool,
-  }
-
-  /// The HTTP response returned to a WASM gadget. Status `100`–`599`
-  /// is a successful round-trip — `4xx` and `5xx` are application-level
-  /// outcomes, not errors. `http-error` covers only cases where no HTTP
-  /// response was produced.
-  record http-response {
-    status: u16,
-    headers: list<tuple<string, string>>,
-    body: list<u8>,
-  }
-
-  /// Transport-level errors of an HTTP request. Each variant covers a single
-  /// category so gadgets can produce precise UX (e.g. distinguishing
-  /// "daemon not running" from "auth failure" without string-matching).
-  variant http-error {
-    /// The request URL's origin is not in the gadget's declared
-    /// allowlist. Message is the rejected origin.
-    permission-denied(string),
-    /// TCP / Unix-socket connect failed before any HTTP exchange —
-    /// daemon not listening, port closed. Message is the underlying
-    /// OS-level diagnostic.
-    connection-refused(string),
-    /// The request exceeded the configured or host-default timeout.
-    timeout,
-    /// DNS resolution failed for the request URL's host.
-    dns-failed(string),
-    /// TLS handshake / certificate validation failed. Set
-    /// `insecure-tls: true` on the request to bypass certificate
-    /// validation when talking to a self-signed local endpoint.
-    tls-failed(string),
-    /// The URL string did not parse, or the HTTP method string was
-    /// rejected before the request was sent.
-    invalid-url(string),
-    /// A transport-level failure that doesn't fit the categories
-    /// above. Message captures the underlying diagnostic.
-    other(string),
-  }
 }
 
 /// Read-only access to host filesystem paths declared in the gadget's
@@ -345,7 +320,7 @@ interface http-types {
 /// Gadgets declare an exact-or-glob allowlist under
 /// `[permissions.filesystem]` in `manifest.toml`. The host expands
 /// `${home}` / `${xdg-config}` / `${xdg-data}` substitutions (same
-/// vocabulary as `[[permissions.command]]` and `paths::resolve`),
+/// vocabulary as `[[permissions.command]]` and `path_resolver::resolve`),
 /// canonicalizes the resulting patterns to resolve OS-level symlinks
 /// (`/var → /private/var` on macOS, etc.), compiles them into a
 /// `GlobSet`, and stores it on the per-gadget instance.
@@ -369,7 +344,7 @@ interface http-types {
 ///    resolves symlinks all the way to the real target.
 /// 3. Matches the canonicalized real path against the manifest's
 ///    canonicalized `GlobSet`. A match means "allowed"; anything
-///    else is `permission-denied`.
+///    else is `denied`.
 ///
 /// The canonicalization step is what makes "follow symlinks" safe:
 /// a symlink located inside an allowed pattern that points outside
@@ -380,13 +355,14 @@ interface http-types {
 /// have no async runtime, and the host scheduler keeps other
 /// gadgets responsive while one gadget waits on a read.
 interface filesystem {
-  /// Error variants for `read-file` and `file-metadata`. One variant
-  /// per semantic category; no catch-all.
+  /// Error variants for `read`, `metadata` and the others of this
+  /// interface: one variant per semantic category, and `other` for what no
+  /// category names.
   variant fs-error {
     /// The request path validates and exists, but is not covered by
     /// the gadget's manifest allowlist. Message is the request path
     /// (post-canonicalization) for diagnostics.
-    permission-denied(string),
+    denied(string),
     /// The request path was syntactically rejected before I/O —
     /// non-absolute, contained `..`/`.`/`//` segments, was empty,
     /// or contained a NUL byte. Message includes the offending
@@ -394,22 +370,34 @@ interface filesystem {
     invalid-path(string),
     /// The request path is well-formed but no such file exists.
     not-found,
+    /// The file is in iCloud and not on this Mac. Only a view's call gets
+    /// this: any other call waits for the download. Read it in a task of
+    /// the gadget, which a view starts through `to_gadget`.
+    not-downloaded,
+    /// The file is longer than the host reads. The number is the limit in
+    /// bytes.
+    too-large(u64),
+    /// The path names something that is not a regular file: a directory,
+    /// a FIFO or a device.
+    not-a-file,
     /// The host's filesystem layer reported an error while reading
     /// (permission failure on the underlying file, I/O error,
     /// canonicalization failure that wasn't `not-found`). Message
     /// captures the OS-level diagnostic.
     io(string),
+    /// A failure no case above names.
+    other(string),
   }
 
-  /// Metadata about a file. `size` is the on-disk byte length;
+  /// Metadata about a file. `size-bytes` is the on-disk byte length;
   /// `modified-unix-ms` is the modification time as Unix epoch
   /// milliseconds; `is-symlink` reports whether the requested
   /// path is itself a symlink — observed *before* symlink
   /// resolution, so a gadget can tell when its allowlist let
   /// it through a symlink rather than a real file.
   record file-metadata {
-    size: u64,
-    modified-unix-ms: u64,
+    size-bytes: u64,
+    modified-unix-ms: s64,
     is-symlink: bool,
   }
 
@@ -417,7 +405,7 @@ interface filesystem {
   /// target must also match the manifest allowlist. Gadgets that
   /// need a string interpret the returned bytes themselves
   /// (`String::from_utf8_lossy` etc.).
-  read-file: func(path: string) -> result<list<u8>, fs-error>;
+  read: func(path: string) -> result<list<u8>, fs-error>;
 
   /// Probe whether `path` is readable by this gadget. Returns
   /// `true` when the path exists and is covered by the manifest
@@ -426,10 +414,10 @@ interface filesystem {
   /// `false` is intentional — it lets a gadget walk a list of
   /// candidate paths and pick the first usable one without
   /// branching on error variants.
-  file-exists: func(path: string) -> bool;
+  exists: func(path: string) -> bool;
 
   /// Return metadata for `path`. Same allowlist gate as
-  /// `read-file`.
+  /// `read`.
   metadata: func(path: string) -> result<file-metadata, fs-error>;
 }
 
@@ -452,8 +440,8 @@ interface filesystem {
 /// let bytes = assets::read("data/bangs.json")?;
 /// ```
 interface assets {
-  /// Error variants for `read` and `exists`. The shape mirrors
-  /// `http-error`: one variant per semantic category, no catch-all.
+  /// Error variants for `read` and `exists`: one variant per semantic
+  /// category, and `other` for what no category names.
   variant assets-error {
     /// The path is outside the gadget root, or syntactically invalid
     /// (absolute, backslash-separated, contains `..` traversal, NUL
@@ -464,7 +452,10 @@ interface assets {
     not-found,
     /// The host's filesystem (or archive) layer reported an error
     /// while reading. Permission problems, corrupt archives, etc.
-    io-error(string),
+    io(string),
+    /// A failure no case above names, such as a call from a gadget the
+    /// host holds no source for.
+    other(string),
   }
 
   /// Read a file inside the gadget. `path` is relative to the gadget
@@ -475,75 +466,6 @@ interface assets {
   /// its bytes. Useful for optional assets (e.g. a bundled fallback
   /// that may or may not ship depending on the build).
   exists: func(path: string) -> result<bool, assets-error>;
-}
-
-/// The records of `start-command`. Type-only: importing it grants nothing.
-interface command-types {
-  /// Per-call options. All fields except `args` are optional; omitted
-  /// fields fall back to the rule's `[[permissions.command]]` defaults
-  /// or the host's hard ceilings.
-  record command-options {
-    /// Argument vector. Each element is matched per-position against
-    /// the rule's argv constraints.
-    args: list<string>,
-    /// Working directory: an absolute path without `..` at or below the
-    /// matching rule's `cwd` root that neither lies in nor contains the
-    /// host's data directory, or `permission-denied`. A rule without
-    /// `cwd` accepts none. When omitted, the program runs in the
-    /// rule's `cwd` root, or without one in an empty directory the host
-    /// creates for this one call and removes afterwards.
-    cwd: option<string>,
-    /// Additional environment variables, layered on a minimal base:
-    /// the host's locale settings and `TZ`, a fixed `PATH`, and `HOME`
-    /// and `TMPDIR` pointing at empty directories of this one call.
-    /// Each key must be declared in the matching rule's
-    /// `[permissions.command.env]` and its value must meet the declared
-    /// constraint, or the call fails with `permission-denied`.
-    env: list<tuple<string, string>>,
-    /// Bytes written to the child's stdin. More than the matching
-    /// rule's `max-stdin-bytes` fails the call with
-    /// `permission-denied` before the child starts.
-    stdin: option<list<u8>>,
-    /// Wall-clock timeout in milliseconds, 10 000 when unset. Cut to
-    /// the matching rule's `timeout-ms-max` and to 30 minutes.
-    timeout-ms: option<u32>,
-    /// Maximum captured bytes of stdout and of stderr each, 4 MiB when
-    /// unset. Cut to the matching rule's `max-output-bytes` and to
-    /// 64 MiB.
-    max-output-bytes: option<u64>,
-  }
-
-  /// Result of a successful spawn.
-  record command-result {
-    /// Process exit code. `none` means the process was killed by a
-    /// signal (`signal` carries the signal name).
-    exit-code: option<s32>,
-    /// Signal name (e.g. `"TERM"`) if the process was signaled.
-    signal: option<string>,
-    /// `true` if the host fired the timeout (always paired with a
-    /// non-`none` `signal`).
-    timed-out: bool,
-    /// Captured stdout bytes (up to `max-output-bytes`).
-    stdout: list<u8>,
-    /// Captured stderr bytes (up to `max-output-bytes`).
-    stderr: list<u8>,
-  }
-
-  /// Error variants for `start-command`.
-  variant command-error {
-    /// No `[[permissions.command]]` rule accepted this `(binary, argv)`.
-    /// The string carries diagnostic context.
-    permission-denied(string),
-    /// `Command::new(...).spawn()` failed before the child was running
-    /// — binary-not-found, permission-denied at the OS layer, etc.
-    spawn-failed(string),
-    /// The configured timeout fired and the child was killed.
-    timeout,
-    /// The configured output cap was reached. The child is killed; the
-    /// captured `(stdout, stderr)` bytes up to the cap are returned for
-    /// debugging.
-    output-too-large(tuple<list<u8>, list<u8>>),
-  }
 }
 
 /// Runtime OS and CPU architecture detection.
@@ -586,12 +508,13 @@ interface platform {
 /// Recognized variables match the manifest set:
 /// `gadget-data`, `gadget-archive`, `home`, `xdg-config`, `xdg-data`.
 ///
-/// No permission is required: the values are informational, and the
-/// recognized list is closed (the host controls it).
+/// A gadget that imports it declares `path-resolver = true` under
+/// `[permissions]`; without it the gadget is refused at load. The values are
+/// informational, and the recognized list is closed (the host controls it).
 ///
 /// ```ignore
-/// let helper = paths::resolve("${gadget-archive}/bin/helper")?;
-/// command::run_async(&helper, opts).await?;
+/// let helper = path_resolver::resolve("${gadget-archive}/bin/helper")?;
+/// command::run(helper).arg("--version").output().await?;
 /// ```
 interface path-resolver {
   variant resolve-error {
@@ -602,12 +525,57 @@ interface path-resolver {
     /// The string is the partial token (everything after the `${`)
     /// for diagnostic display.
     unterminated(string),
+    /// A failure no case above names.
+    other(string),
   }
 
   /// Substitute every `${name}` token in `template` with the
   /// corresponding host-resolved path. Plain text passes through
   /// unchanged.
   resolve: func(template: string) -> result<string, resolve-error>;
+}
+
+/// Start work without waiting for it. A started request has an id; its
+/// `completed` event names the id, and the interface that started it has
+/// the `take` that reads the outcome (`http.take`, `command.take`,
+/// `website-metadata.take-fetch`). A sleep has no outcome to take.
+///
+/// Ungated: `start-sleep` needs no grant. The interfaces that start work on
+/// a capability (`http`, `command`, `website-metadata`) are gated, and a
+/// gadget that imports one without its grant is refused at load.
+interface requests {
+  /// Minted by the host per gadget when a request starts, never reused
+  /// while the process runs. Every function that takes an id looks it up by
+  /// (calling gadget, id); a foreign id behaves like an unknown one.
+  type request-id = u64;
+
+  /// Why the host did not start a request.
+  variant start-error {
+    /// The gadget's manifest does not grant what the request needs: an
+    /// origin off the allowed list, a private address, a command no rule
+    /// accepts, or an argument, working directory, variable or stdin the
+    /// rule does not allow. The string says what.
+    denied(string),
+    /// The input is malformed whatever the manifest says: a URL or method
+    /// that does not parse, a domain that is not a bare host.
+    invalid-argument(string),
+    /// The host cannot take another request now: too many are running or
+    /// waiting, the gadget is being turned off, or the view that would own
+    /// the request is closed.
+    busy(string),
+    /// The call is not one a request may start from.
+    not-in-call,
+    /// Any other reason, such as a process that could not be spawned. The
+    /// string says why.
+    other(string),
+  }
+
+  /// Wait `duration-ms` milliseconds, once, clamped to at least 50. The
+  /// `completed` event names the id; there is nothing to take.
+  start-sleep: func(duration-ms: u32) -> result<request-id, start-error>;
+
+  /// Stop the work. No `completed` event follows. Unknown ids are ignored.
+  cancel: func(request: request-id);
 }
 
 /// Shared host service that fetches, caches, and serves per-domain
@@ -618,9 +586,12 @@ interface path-resolver {
 /// images are stored as host-owned files; gadgets receive a
 /// reference ready to use as an icon in search results.
 ///
-/// Gated by `[permissions]\nwebsite-metadata = true` in the manifest.
-/// Without that flag every `lookup` returns `permission-denied`.
+/// Gated by `[permissions]\nwebsite-metadata = true` in the manifest: a
+/// gadget that imports `website-metadata` without that flag is refused at
+/// load.
 interface website-metadata {
+  use requests.{request-id, start-error};
+
   /// Cached metadata payload.
   record cache-entry {
     title: option<string>,
@@ -632,7 +603,7 @@ interface website-metadata {
   }
 
   /// Result of a lookup. `pending` is only ever returned by `lookup`
-  /// on a cold cache. The outcome of `start-metadata` is one of the
+  /// on a cold cache. The outcome of `start-fetch` is one of the
   /// other three variants (or an error).
   variant lookup-result {
     hit(cache-entry),
@@ -642,27 +613,35 @@ interface website-metadata {
   }
 
   variant website-metadata-error {
-    /// The gadget manifest does not declare
-    /// `[permissions]\nwebsite-metadata = true`.
-    permission-denied(string),
     /// Domain string is empty, oversized, or contains characters
     /// that aren't valid in a bare domain (scheme, path, port,
     /// whitespace, ...). PSL validation is the gadget's job.
     invalid-domain(string),
+    /// A failure no case above names.
+    other(string),
   }
 
   /// Look up metadata for a registrable domain in the cache. `domain` must
   /// be a bare host string — no scheme, path, port, or query. A cold cache
-  /// answers `pending` and starts no fetch; `start-metadata` fetches.
+  /// answers `pending` and starts no fetch; `start-fetch` fetches.
   lookup: func(domain: string) -> result<lookup-result, website-metadata-error>;
+
+  /// Fetch the metadata of `domain` without waiting, as `lookup` does not
+  /// on a cold cache. `domain` is judged as for `lookup`: one that is not a
+  /// bare host is `start-error.invalid-argument`.
+  start-fetch: func(domain: string) -> result<request-id, start-error>;
+
+  /// The outcome of a fetch whose `completed` event arrived: a
+  /// `lookup-result` (`unreachable` when the site cannot be reached), or
+  /// the error. `none` when the host holds none: already taken, or the
+  /// call that delivered the event has returned.
+  take-fetch: func(request: request-id) -> option<result<lookup-result, website-metadata-error>>;
 }
 
-/// Start a capability call without waiting for it. Each start checks the
-/// manifest grant of the capability it uses. Ungated: the check happens
-/// when a request starts.
-///
-/// `start-http` needs allowed origins under `[permissions.http]` in
-/// `manifest.toml`; the origin `"*"` opts the gadget into trust-all mode.
+/// Outbound HTTP, started without waiting. Imported only by a gadget whose
+/// manifest declares `[permissions.http]` with allowed origins; a gadget
+/// that imports `http` without that grant is refused at load. The origin
+/// `"*"` opts the gadget into trust-all mode.
 ///
 /// ```toml
 /// [permissions.http]
@@ -672,21 +651,105 @@ interface website-metadata {
 /// origins = ["*"]
 /// ```
 ///
-/// `start-command` runs a system process and captures its output.
-/// Gadgets declare repeated `[[permissions.command]]` rules in
-/// `manifest.toml`. Each rule names a `binary` plus per-position argv
-/// constraints; a start must match exactly one rule or the host
-/// answers `permission-denied(string)`. The matcher is pure and the
-/// manifest validator rejects any pair of rules whose argv shapes could
-/// both accept the same call, so a permission decision can never silently
-/// depend on rule ordering.
+/// `start` returns an id and the request runs on the host; the `completed`
+/// event names the id and `take` reads the outcome (see `requests`).
+interface http {
+  use requests.{request-id, start-error};
+
+  /// HTTP method. The six common methods are named variants; `other(string)`
+  /// covers non-standard methods (WebDAV, etc.) without exposing the common
+  /// cases to typos.
+  variant http-method {
+    get,
+    post,
+    put,
+    patch,
+    delete,
+    head,
+    other(string),
+  }
+
+  /// An HTTP request issued by a WASM gadget through the host.
+  ///
+  /// `timeout-ms: none` delegates to the host default. `max-body-bytes:
+  /// none` delegates to the host default (guards against unbounded
+  /// downloads). `insecure-tls: true` disables TLS certificate
+  /// verification for the request, required for talking to local daemons
+  /// that ship a self-signed certificate (Docker over TLS, k3s, ...). The
+  /// origin allowlist still gates which endpoint the gadget can reach.
+  record http-request {
+    url: string,
+    method: http-method,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+    timeout-ms: option<u32>,
+    max-body-bytes: option<u64>,
+    insecure-tls: bool,
+  }
+
+  /// The HTTP response returned to a WASM gadget. Status `100` to `599`
+  /// is a successful round-trip: `4xx` and `5xx` are application-level
+  /// outcomes, not errors. `http-error` covers only cases where no HTTP
+  /// response was produced.
+  record http-response {
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+
+  /// Transport-level errors of an HTTP request. Each variant covers a single
+  /// category so gadgets can produce precise UX (e.g. distinguishing
+  /// "daemon not running" from "auth failure" without string-matching).
+  variant http-error {
+    /// A redirect hop left the allowed origins (the string is that hop's
+    /// origin, `<origin> is a private address` for a private one) or a
+    /// DNS answer was a private address (`<host> resolves to the private
+    /// address <address>`). An origin off the list at the start is
+    /// `start-error.denied`, not this.
+    denied(string),
+    /// TCP / Unix-socket connect failed before any HTTP exchange:
+    /// daemon not listening, port closed. Message is the underlying
+    /// OS-level diagnostic.
+    connection-refused(string),
+    /// The request exceeded the configured or host-default timeout.
+    timed-out,
+    /// DNS resolution failed for the request URL's host.
+    dns-failed(string),
+    /// TLS handshake / certificate validation failed. Set
+    /// `insecure-tls: true` on the request to bypass certificate
+    /// validation when talking to a self-signed local endpoint.
+    tls-failed(string),
+    /// A transport-level failure that doesn't fit the categories
+    /// above. Message captures the underlying diagnostic.
+    other(string),
+  }
+
+  /// Start `request`. `err` means the host did not start it; a URL or
+  /// method that does not parse is `invalid-argument`, an origin off the
+  /// list `denied`.
+  start: func(request: http-request) -> result<request-id, start-error>;
+
+  /// The outcome of a request whose `completed` event arrived. `none` when
+  /// the host holds none: already taken, or the call that delivered the
+  /// event has returned.
+  take: func(request: request-id) -> option<result<http-response, http-error>>;
+}
+
+/// Runs a system process and captures its output. Imported only by a gadget
+/// whose manifest declares at least one `[[permissions.command]]` rule; a
+/// gadget that imports `command` without one is refused at load. Each rule
+/// names a `binary` plus per-position argv constraints; a start must match
+/// exactly one rule or the host answers `start-error.denied`.
+/// The matcher is pure and the manifest validator rejects any pair of rules
+/// whose argv shapes could both accept the same call, so a permission
+/// decision can never silently depend on rule ordering.
 ///
 /// Constraints are defense-in-depth: they restrict the *shape* of
 /// invocations, not the consequences of running a binary. A gadget
 /// granted `git` will inherit whatever `git` reads from
 /// `~/.gitconfig` and `/etc/gitconfig`. Argv constraints meaningfully
 /// defend against unintentional misuse and against compositional
-/// attacks where a gadget with `start-http` would otherwise pull
+/// attacks where a gadget with `http` would otherwise pull
 /// arbitrary paths from a remote response. They do not make a
 /// determined malicious gadget author safe; that is a
 /// distribution-time problem (see ADR 0019).
@@ -709,36 +772,85 @@ interface website-metadata {
 ///   { kind = "rest", constraint = { kind = "any-string" } },
 /// ]
 /// ```
-interface requests {
-  use http-types.{http-request, http-response, http-error};
-  use command-types.{command-options, command-result, command-error};
-  use website-metadata.{lookup-result, website-metadata-error};
+interface command {
+  use requests.{request-id, start-error};
 
-  /// Minted by the host per gadget when a request starts, never reused
-  /// while the process runs. Every function below looks an id up by
-  /// (calling gadget, id); a foreign id behaves like an unknown one.
-  type request-id = u64;
+  /// Per-call options. All fields except `args` are optional; omitted
+  /// fields fall back to the rule's `[[permissions.command]]` defaults
+  /// or the host's hard ceilings.
+  record command-options {
+    /// Argument vector. Each element is matched per-position against
+    /// the rule's argv constraints.
+    args: list<string>,
+    /// Working directory: an absolute path without `..` at or below the
+    /// matching rule's `cwd` root that neither lies in nor contains the
+    /// host's data directory, or `denied`. A rule without
+    /// `cwd` accepts none. When omitted, the program runs in the
+    /// rule's `cwd` root, or without one in an empty directory the host
+    /// creates for this one call and removes afterwards.
+    cwd: option<string>,
+    /// Additional environment variables, layered on a minimal base:
+    /// the host's locale settings and `TZ`, a fixed `PATH`, and `HOME`
+    /// and `TMPDIR` pointing at empty directories of this one call.
+    /// Each key must be declared in the matching rule's
+    /// `[permissions.command.env]` and its value must meet the declared
+    /// constraint, or the start fails with `start-error.denied`.
+    env: list<tuple<string, string>>,
+    /// Bytes written to the child's stdin. More than the matching
+    /// rule's `max-stdin-bytes` fails the start with
+    /// `start-error.denied`, before the child starts.
+    stdin: option<list<u8>>,
+    /// Wall-clock timeout in milliseconds, 10 000 when unset. Cut to
+    /// the matching rule's `timeout-ms-max` and to 30 minutes.
+    timeout-ms: option<u32>,
+    /// Maximum captured bytes of stdout and of stderr each, 4 MiB when
+    /// unset. Cut to the matching rule's `max-output-bytes` and to
+    /// 64 MiB.
+    max-output-bytes: option<u64>,
+  }
 
-  /// `err` means the host did not start the request; the text says why.
-  start-http: func(request: http-request) -> result<request-id, string>;
+  /// Result of a successful spawn.
+  record command-result {
+    /// Process exit code. `none` means the process was killed by a
+    /// signal (`signal` carries the signal name).
+    exit-code: option<s32>,
+    /// Signal name (e.g. `"TERM"`) if the process was signaled.
+    signal: option<string>,
+    /// Captured stdout bytes (up to `max-output-bytes`).
+    stdout: list<u8>,
+    /// Captured stderr bytes (up to `max-output-bytes`).
+    stderr: list<u8>,
+    /// A process the command started still held the pipes when the
+    /// 500 ms drain grace ended. `stdout` and `stderr` hold what was read
+    /// until then.
+    output-incomplete: bool,
+  }
 
-  start-command: func(binary: string, options: command-options) -> result<request-id, string>;
+  /// What `take` gives when a started command did not finish with a
+  /// result. A start that no `[[permissions.command]]` rule accepts is
+  /// `start-error.denied`, not one of these.
+  variant command-error {
+    /// `Command::new(...).spawn()` failed before the child was running
+    /// — binary-not-found, permission-denied at the OS layer, etc.
+    spawn-failed(string),
+    /// The configured timeout fired and the child was killed.
+    timed-out,
+    /// The configured output cap was reached. The child is killed; the
+    /// captured `(stdout, stderr)` bytes up to the cap are returned for
+    /// debugging.
+    output-too-large(tuple<list<u8>, list<u8>>),
+    /// A failure no case above names.
+    other(string),
+  }
 
-  start-metadata: func(domain: string) -> result<request-id, string>;
+  /// Start `binary` with `options`. `err` means the host did not start it:
+  /// a binary, argument vector, working directory, environment or stdin
+  /// that no rule accepts is `denied`.
+  start: func(binary: string, options: command-options) -> result<request-id, start-error>;
 
-  /// Milliseconds, once; clamped to at least 50.
-  start-sleep: func(milliseconds: u32) -> result<request-id, string>;
-
-  /// Stop the work. No `completed` event follows. Unknown ids are ignored.
-  cancel: func(request: request-id);
-
-  /// The outcome of a request whose `completed` event arrived. `none` when
+  /// The outcome of a command whose `completed` event arrived. `none` when
   /// the host holds none: already taken, or the call that delivered the
   /// event has returned.
-  take-http: func(request: request-id) -> option<result<http-response, http-error>>;
-
-  take-command: func(request: request-id) -> option<result<command-result, command-error>>;
-
-  take-metadata: func(request: request-id) -> option<result<lookup-result, website-metadata-error>>;
+  take: func(request: request-id) -> option<result<command-result, command-error>>;
 }
 

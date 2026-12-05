@@ -5,3 +5,4 @@ description = "Test-only fixture with views, one per host path a view call takes
 version = "0.0.0"
 wasm = "views_gadget.wasm"
 icon = "heroicons:beaker"
+api = "0.12"

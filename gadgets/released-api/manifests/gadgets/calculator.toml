@@ -2,55 +2,49 @@
 id = "calculator"
 name = "Calculator"
 description = "Evaluate math expressions with history tracking"
-version = "0.1.0"
+version = "0.2.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.10"
+api = "0.12"
 
 [permissions]
 clipboard = true
 inline-view = true
 
 [settings]
-heuristicEnabled = true
-historyEnabled = true
-retentionDays = 30
+heuristic_enabled = true
+history_enabled = true
+retention_days = 30
 
 [storage.sql]
 migrations = [
     "migrations/001_init.sql",
 ]
 
-# Periodic retention cleanup. Deletes history rows older than
-# the configured `retentionDays` setting. Runs every 30
-# minutes — sub-minute scheduling is not supported.
-[schedules.retention-cleanup]
-cron = "*/30 * * * *"
-
 # The settings page the host draws (ADR 15).
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"
-key = "heuristicEnabled"
+key = "heuristic_enabled"
 label = "Detect math expressions without prefix"
 
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"
-key = "historyEnabled"
+key = "history_enabled"
 label = "Save calculation history"
 
 [[settings-page.section]]
 title = "Retention"
 [[settings-page.section.item]]
 type = "slider"
-key = "retentionDays"
+key = "retention_days"
 label = "Keep entries for"
 min = 1
 max = 365
 step = 1
 format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
-enabled-when = { key = "historyEnabled", is = true }
+enabled-when = { key = "history_enabled", is = true }
 
 [[settings-page.section]]
 title = "Statistics"
