@@ -18,9 +18,10 @@ use crate::primitive::style;
 use crate::theme::{Metrics, Theme};
 use crate::traits::{Disableable, Sizable};
 use torchsnap_ui_kit::components::{ButtonKind, ButtonSize};
-use torchsnap_ui_kit::tokens::{Color, Scale, Step};
+use torchsnap_ui_kit::tokens::{Color, Scale, Step, TextSize};
 
 use super::interaction::{Handler, Ring, interactive};
+use crate::text::label::ScaleStyled;
 
 enum Content {
     Label(SharedString),
@@ -176,9 +177,9 @@ impl RenderOnce for Button {
         let theme = Theme::of(cx);
         let palette = &theme.colors;
         let height = Button::height(self.size, &theme.metrics);
-        let (text_size, line_height, padding) = match self.size {
-            ButtonSize::Regular => (14., 20., 12.),
-            ButtonSize::Small => (12., 16., 10.),
+        let (text_step, padding) = match self.size {
+            ButtonSize::Regular => (TextSize::Base, 12.),
+            ButtonSize::Small => (TextSize::Sm, 10.),
         };
 
         let (text, rest, hover, pressed) = kind_colours(self.kind, &theme);
@@ -193,8 +194,7 @@ impl RenderOnce for Button {
             .justify_center()
             .h(height)
             .rounded(corner)
-            .text_size(px(text_size))
-            .line_height(px(line_height))
+            .text_scale(text_step, &theme.metrics)
             .font_weight(FontWeight::MEDIUM)
             .whitespace_nowrap()
             .text_color(text);

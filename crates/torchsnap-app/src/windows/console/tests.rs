@@ -52,6 +52,15 @@ fn feed(fake: &Arc<FakeConsole>, from: u64, count: u64, cx: &mut VisualTestConte
     cx.run_until_parked();
 }
 
+/// The row's text was 12 points on a 16 point line before it named a step;
+/// the column measurement and the line height follow the step.
+#[test]
+fn the_row_text_is_12_points_on_a_16_point_line() {
+    let step = torchsnap_ui::theme::Metrics::standard().text(rows::ROW_TEXT);
+    assert_eq!(f32::from(step.size), 12.0);
+    assert_eq!(f32::from(step.line_height), 16.0);
+}
+
 #[gpui::test]
 fn the_window_opens_while_collection_is_on(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
@@ -1515,7 +1524,9 @@ fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
         torchsnap_ui::scroll::columns::widest(
             window,
             &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
-            gpui::px(rows::ROW_TEXT_SIZE),
+            torchsnap_ui::theme::Metrics::standard()
+                .text(rows::ROW_TEXT)
+                .size,
             &[name.into()],
         )
     });
@@ -1588,7 +1599,9 @@ fn the_source_column_holds_the_dot_and_the_longest_name(cx: &mut TestAppContext)
         torchsnap_ui::scroll::columns::widest(
             window,
             &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
-            gpui::px(rows::ROW_TEXT_SIZE),
+            torchsnap_ui::theme::Metrics::standard()
+                .text(rows::ROW_TEXT)
+                .size,
             &[name.into()],
         )
     });
@@ -1673,7 +1686,9 @@ fn the_time_column_is_as_wide_as_the_widest_clock_measures(cx: &mut TestAppConte
         torchsnap_ui::scroll::columns::widest(
             window,
             &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
-            gpui::px(rows::ROW_TEXT_SIZE),
+            torchsnap_ui::theme::Metrics::standard()
+                .text(rows::ROW_TEXT)
+                .size,
             &clocks,
         )
     });

@@ -24,7 +24,9 @@ use image::RgbaImage;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::image::{decode_trusted_square, render_image_from_rgba, rgba_from_render_image};
+use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui::theme::{self, Theme};
+use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::models::opener_jobs::OpenerJobs;
 use crate::tokens::AppColors;
@@ -73,7 +75,6 @@ const EMBLEM_WIDTH: f32 = 96.;
 const FOCUS_PADDING: f32 = 2.;
 /// Space between the address and the emblem.
 const ADDRESS_GAP: f32 = 16.;
-const ADDRESS_TEXT_SIZE: f32 = 12.;
 
 /// The window onto the emblem file: left, top, width, height.
 fn frame() -> (f32, f32, f32, f32) {
@@ -344,7 +345,7 @@ impl Render for EmblemLink {
         let address = lifted.then(|| {
             div()
                 .debug_selector(|| "general-emblem-address".to_owned())
-                .text_size(px(ADDRESS_TEXT_SIZE))
+                .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
                 .text_color(palette.text_muted)
                 .child(ADDRESS)
         });

@@ -10,8 +10,7 @@ use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Pixels, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun,
-    div, px,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -23,7 +22,7 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::text::label::ScaleStyled;
-use torchsnap_ui::theme::{self, Colors, IconStep};
+use torchsnap_ui::theme::{self, Colors, IconStep, Metrics};
 use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
@@ -218,12 +217,9 @@ pub(super) const INSETS: ColumnInsets = ColumnInsets {
     gap: px(8.0),
 };
 
-/// The height of one line of the row's text.
-const LINE_HEIGHT: f32 = 16.0;
-
-/// The size of the row's text in points. The column widths are measured at
-/// this size, so it is the one value that has to match the row.
-pub(super) const ROW_TEXT_SIZE: f32 = 12.0;
+/// The step of the row's text. The column widths are measured at its size,
+/// so the row and the measurement have to take the same one.
+pub(super) const ROW_TEXT: TextSize = TextSize::Sm;
 
 /// `INFO` as `Info`, so a reader says a word instead of spelling capitals.
 fn level_word(level: Level) -> String {
@@ -343,7 +339,7 @@ const DETAIL_ICON: &str = "document-text";
 /// row shows. It is no field, so it has no `=`; and it is not a control: the
 /// copy button and `c` are the action. The row's label names the details,
 /// so the chip itself is hidden from readers.
-fn detail_chip(seq: u64, name: &str, palette: &Colors, radius: Pixels) -> impl IntoElement {
+fn detail_chip(seq: u64, name: &str, palette: &Colors, metrics: &Metrics) -> impl IntoElement {
     let selector = format!("console-detail-{name}-{seq}");
     div()
         .debug_selector(move || selector.clone())
@@ -352,8 +348,8 @@ fn detail_chip(seq: u64, name: &str, palette: &Colors, radius: Pixels) -> impl I
         .items_center()
         .gap(px(4.))
         .px(px(6.))
-        .h(px(LINE_HEIGHT))
-        .rounded(radius)
+        .h(metrics.text(ROW_TEXT).line_height)
+        .rounded(metrics.radius_sm)
         .border_1()
         .border_color(palette.border)
         .text_color(palette.text_muted)
@@ -543,7 +539,7 @@ fn record_row(
             record
                 .details
                 .iter()
-                .map(|detail| detail_chip(seq, detail.name(), &palette, theme.metrics.radius_sm)),
+                .map(|detail| detail_chip(seq, detail.name(), &palette, &theme.metrics)),
         );
     let has_detail = !record.fields.is_empty() || !record.details.is_empty();
 
@@ -566,8 +562,7 @@ fn record_row(
         .border_l(px(ROW_STRIPE))
         .border_color(level_color(&app_colors, record.level))
         .font_family(theme.fonts.mono)
-        .text_size(px(ROW_TEXT_SIZE))
-        .line_height(px(LINE_HEIGHT))
+        .text_scale(ROW_TEXT, &theme.metrics)
         .text_color(palette.text)
         .on_hover(move |hovered, _, cx| {
             hover_model.update(cx, |model, cx| model.set_hovered(seq, *hovered, cx));
@@ -608,7 +603,7 @@ fn record_row(
             .debug_selector(cell_selector("console-copy-slot", seq))
             .flex_none()
             .w(theme.metrics.control_sm)
-            .h(px(LINE_HEIGHT))
+            .h(theme.metrics.text(ROW_TEXT).line_height)
             .flex()
             .items_center()
             .justify_center()

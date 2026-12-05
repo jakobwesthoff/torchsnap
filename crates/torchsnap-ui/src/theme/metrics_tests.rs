@@ -46,6 +46,21 @@ fn the_3xl_step_is_28_on_a_36_point_line() {
     assert_eq!(display.line_height, px(36.0));
 }
 
+/// A regular button sets its label in `base` and a small one in `sm`, the
+/// 14 on 20 and 12 on 16 points the buttons had before they named a step.
+#[test]
+fn the_button_text_steps_are_14_on_20_and_12_on_16() {
+    let m = Metrics::standard();
+    assert_eq!(
+        (m.text_base.size, m.text_base.line_height),
+        (px(14.0), px(20.0))
+    );
+    assert_eq!(
+        (m.text_sm.size, m.text_sm.line_height),
+        (px(12.0), px(16.0))
+    );
+}
+
 #[test]
 fn radii_and_control_heights_grow() {
     let m = Metrics::standard();

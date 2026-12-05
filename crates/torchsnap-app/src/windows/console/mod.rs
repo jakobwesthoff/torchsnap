@@ -752,7 +752,7 @@ impl Render for ConsoleWindow {
                     .border_t_1()
                     .border_color(palette.border)
                     .font_family(theme::Theme::of(cx).fonts.mono)
-                    .text_size(px(rows::ROW_TEXT_SIZE))
+                    .text_scale_size(rows::ROW_TEXT, &torchsnap_ui::theme::metrics(cx))
                     .child(ColumnHeader::new(self.columns.clone(), rows::INSETS)),
             )
             .child(
@@ -880,7 +880,7 @@ impl ConsoleWindow {
             weight: gpui::FontWeight::SEMIBOLD,
             ..mono.clone()
         };
-        let size = px(rows::ROW_TEXT_SIZE);
+        let size = torchsnap_ui::theme::metrics(cx).text(rows::ROW_TEXT).size;
         let measure = |font: &gpui::Font, texts: &[SharedString]| widest(window, font, size, texts);
         let text = |text: &str| SharedString::from(text.to_owned());
 

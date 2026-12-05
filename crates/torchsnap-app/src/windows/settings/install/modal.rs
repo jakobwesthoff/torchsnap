@@ -222,23 +222,47 @@ fn failure(
 
 fn identity_block(identity: &Identity, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
-    let line = |text: String, size: f32, color| {
+    let metrics = theme::metrics(cx);
+    // A line is 4 points taller than its text, which fits no step's line height.
+    let line = |text: String, step: TextSize, color| {
+        let size = metrics.text(step).size;
         div()
-            .text_size(px(size))
-            .line_height(px(size + 4.))
+            .text_size(size)
+            .line_height(size + px(4.))
             .text_color(color)
             .child(nodes.text(text))
     };
     let mut block = v_flex().gap(px(2.)).child(
-        line(identity.name_and_version.clone(), 14., palette.text).font_weight(FontWeight::MEDIUM),
+        line(
+            identity.name_and_version.clone(),
+            TextSize::Base,
+            palette.text,
+        )
+        .font_weight(FontWeight::MEDIUM),
     );
-    block = block.child(line(identity.id.to_string(), 12., palette.text_muted));
+    block = block.child(line(
+        identity.id.to_string(),
+        TextSize::Sm,
+        palette.text_muted,
+    ));
     if let Some(description) = &identity.description {
-        block = block.child(line(description.clone(), 14., palette.text_secondary));
+        block = block.child(line(
+            description.clone(),
+            TextSize::Base,
+            palette.text_secondary,
+        ));
     }
-    block = block.child(line(identity.source_path.clone(), 12., palette.text_muted));
+    block = block.child(line(
+        identity.source_path.clone(),
+        TextSize::Sm,
+        palette.text_muted,
+    ));
     if let Some(provenance) = &identity.provenance {
-        block = block.child(line(provenance.clone(), 12., palette.text_secondary));
+        block = block.child(line(
+            provenance.clone(),
+            TextSize::Sm,
+            palette.text_secondary,
+        ));
     }
     block.into_any_element()
 }
