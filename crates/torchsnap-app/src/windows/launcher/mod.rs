@@ -39,7 +39,7 @@ use crate::shared::launcher_parts::{
 };
 use crate::shell::registry::{self, LauncherControl};
 use results::{ListState, PAGE_SIZE, ResultSet};
-use search_input::{SearchInput, SearchInputEvent};
+use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
@@ -47,7 +47,6 @@ pub mod placement;
 pub mod results;
 #[cfg(test)]
 mod screenshots;
-pub mod search_input;
 pub mod session;
 mod window;
 
@@ -83,7 +82,7 @@ struct ActiveSearch {
 
 pub struct Launcher {
     focus_handle: FocusHandle,
-    input: Entity<SearchInput>,
+    input: Entity<TextField>,
     /// The text the current search runs for.
     query: String,
     results: ResultSet,
@@ -110,9 +109,19 @@ impl Focusable for Launcher {
 
 impl Launcher {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| SearchInput::new("Type to search", window, cx));
+        let input = cx.new(|cx| {
+            let mut field = TextField::new("launcher-query", "Search", window, cx);
+            field.set_placeholder("Type to search", cx);
+            // The field always holds focus here, so a ring would stay
+            // painted from the first key press on.
+            field.set_focus_ring(false, cx);
+            field
+        });
 
-        let input_changed = cx.subscribe(&input, |this, input, _: &SearchInputEvent, cx| {
+        let input_changed = cx.subscribe(&input, |this, input, event: &TextFieldEvent, cx| {
+            if *event != TextFieldEvent::Changed {
+                return;
+            }
             let text = input.read(cx).text().to_string();
             if text != this.query {
                 this.start_search(text, cx);
@@ -199,7 +208,8 @@ impl Launcher {
     /// The reset on dismiss: query, selection and error. The query is set
     /// through the input, which starts the (empty) search.
     pub fn reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.clear(window, cx));
+        self.input
+            .update(cx, |input, cx| input.set_text("", window, cx));
         self.start_search(String::new(), cx);
         self.action_error = None;
         cx.notify();
@@ -839,6 +849,41 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_query_field_edits_by_word_and_undoes(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "foo bar", cx);
+
+        cx.simulate_keystrokes("alt-backspace");
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "foo "));
+        cx.simulate_keystrokes("cmd-z");
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "foo bar"));
+    }
+
+    #[gpui::test]
+    fn cmd_backspace_deletes_the_entry_only_when_it_has_a_delete_slot(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[
+            ("with delete", &[ActionSlot::Delete]),
+            ("without delete", &[]),
+        ]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+
+        type_query(&launcher, "with delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert_eq!(
+            executed(&backend),
+            [("with delete".to_owned(), ActionSlot::Delete)]
+        );
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(launcher.query, "with delete");
+        });
+
+        type_query(&launcher, "without delete", cx);
+        cx.simulate_keystrokes("cmd-backspace");
+        assert!(executed(&backend).is_empty());
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    #[gpui::test]
     fn arrow_and_page_keys_move_the_selection(cx: &mut TestAppContext) {
         let titles: Vec<String> = (0..20).map(|index| format!("app{index:02}")).collect();
         let list: Vec<(&str, &[ActionSlot])> = titles
@@ -866,7 +911,7 @@ mod tests {
         cx.simulate_keystrokes("escape");
         launcher.read_with(cx, |launcher, cx| {
             assert_eq!(launcher.query, "");
-            assert_eq!(launcher.input.read(cx).text().as_ref(), "");
+            assert_eq!(launcher.input.read(cx).text(), "");
             assert!(launcher.results.is_empty());
         });
     }
@@ -1170,11 +1215,11 @@ mod tests {
         assert_eq!(
             keys,
             [
-                ("ctrl-a", "search_input::Home"),
-                ("ctrl-e", "search_input::End"),
-                ("ctrl-u", "search_input::DeleteToStart"),
-                ("ctrl-k", "search_input::DeleteToEnd"),
-                ("ctrl-w", "search_input::DeleteWordBackward"),
+                ("ctrl-a", "text::Home"),
+                ("ctrl-e", "text::End"),
+                ("ctrl-u", "text::DeleteToStart"),
+                ("ctrl-k", "text::DeleteToEnd"),
+                ("ctrl-w", "text::DeleteToPreviousWhitespace"),
             ]
             .map(|(key, action)| (key.to_owned(), action.to_owned()))
         );
