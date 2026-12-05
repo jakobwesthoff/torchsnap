@@ -70,6 +70,60 @@ impl EnableFailures {
     }
 }
 
+/// Why gadgets that crashed were turned off, keyed by gadget id.
+///
+/// A crash switches the gadget off in the stored settings, so Settings
+/// show the cause beside the off switch, and the launcher names the
+/// gadget in its notice, until the user turns the gadget on again. The
+/// notes are not stored: after a restart the gadget is still off, without
+/// a cause. They are kept apart from [`EnableFailures`] because turning a
+/// gadget off clears its enable failure, and a crash writes exactly that
+/// switch.
+#[derive(Default)]
+pub struct CrashNotes {
+    notes: Mutex<BTreeMap<String, String>>,
+    on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+impl CrashNotes {
+    /// Run `on_change` after every change to the notes. Set once, when
+    /// the app handle that announces the change exists.
+    pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
+        crate::best_effort::discard(
+            self.on_change.set(Box::new(on_change)),
+            "only the first value is kept",
+        );
+    }
+
+    pub fn record(&self, gadget_id: &str, cause: String) {
+        let previous = self.lock().insert(gadget_id.to_string(), cause.clone());
+        self.announce(previous.as_ref() != Some(&cause));
+    }
+
+    pub fn clear(&self, gadget_id: &str) {
+        let removed = self.lock().remove(gadget_id).is_some();
+        self.announce(removed);
+    }
+
+    pub fn snapshot(&self) -> BTreeMap<String, String> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+        self.notes
+            .lock()
+            .expect("crash notes lock is never poisoned")
+    }
+
+    /// Runs after the lock is released, so `on_change` may read the
+    /// notes itself.
+    fn announce(&self, changed: bool) {
+        if changed && let Some(on_change) = self.on_change.get() {
+            on_change();
+        }
+    }
+}
+
 /// Start `gadget` and keep its failure, if any. Returns whether
 /// `enable()` failed.
 ///
@@ -112,14 +166,17 @@ fn shown_reason(error: &anyhow::Error) -> String {
 /// Apply a change of the stored `enabled.<id>` setting to the gadget:
 /// turning it on starts it, turning a running gadget off stops it.
 /// A gadget that is off is not failed, whether or not it started.
+/// Turning a crashed gadget on drops the note of its crash.
 pub(crate) fn apply_enabled_setting(
     gadget: &dyn Gadget,
     active: &AtomicBool,
     failures: &EnableFailures,
+    crashes: &CrashNotes,
     new_enabled: bool,
 ) {
     let was_active = active.swap(new_enabled, Ordering::SeqCst);
     if new_enabled && !was_active {
+        crashes.clear(gadget.id());
         enable_gadget(gadget, active, failures);
     } else if !new_enabled && was_active {
         gadget.disable();
@@ -353,7 +410,7 @@ mod tests {
             std::thread::spawn(move || enable_gadget(&*gadget, &active, &failures))
         };
         started.recv().expect("enable starts");
-        apply_enabled_setting(&*gadget, &active, &failures, false);
+        apply_enabled_setting(&*gadget, &active, &failures, &CrashNotes::default(), false);
         release.send(()).expect("enable waits");
         let failed = worker.join().expect("enable finishes");
 
@@ -373,7 +430,7 @@ mod tests {
         let failures = EnableFailures::default();
         enable_gadget(&gadget, &active, &failures);
 
-        apply_enabled_setting(&gadget, &active, &failures, false);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
 
         assert_eq!(failure_of(&failures), None);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
@@ -387,8 +444,8 @@ mod tests {
         enable_gadget(&gadget, &active, &failures);
         gadget.fail_with(None);
 
-        apply_enabled_setting(&gadget, &active, &failures, false);
-        apply_enabled_setting(&gadget, &active, &failures, true);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
 
         assert_eq!(gadget.enables.load(Ordering::SeqCst), 2);
         assert!(active.load(Ordering::SeqCst));
@@ -401,7 +458,7 @@ mod tests {
         let active = AtomicBool::new(false);
         let failures = EnableFailures::default();
 
-        apply_enabled_setting(&gadget, &active, &failures, true);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
 
         assert!(!active.load(Ordering::SeqCst));
         assert_eq!(
@@ -416,7 +473,7 @@ mod tests {
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
 
-        apply_enabled_setting(&gadget, &active, &failures, false);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), false);
 
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 1);
         assert!(!active.load(Ordering::SeqCst));
@@ -428,7 +485,7 @@ mod tests {
         let active = AtomicBool::new(true);
         let failures = EnableFailures::default();
 
-        apply_enabled_setting(&gadget, &active, &failures, true);
+        apply_enabled_setting(&gadget, &active, &failures, &CrashNotes::default(), true);
 
         assert_eq!(gadget.enables.load(Ordering::SeqCst), 0);
         assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
@@ -564,5 +621,54 @@ mod tests {
                 "no clipboard".to_string()
             )])]
         );
+    }
+
+    // -----------------------------------------------------
+    // CrashNotes
+    // -----------------------------------------------------
+
+    #[test]
+    fn a_crash_note_is_announced_once_per_change() {
+        let notes = CrashNotes::default();
+        let changes = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&changes);
+        notes.set_on_change(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+
+        notes.record("broken", "unreachable".into());
+        notes.record("broken", "unreachable".into());
+        notes.clear("broken");
+        notes.clear("broken");
+
+        assert_eq!(changes.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn turning_a_crashed_gadget_on_drops_the_note_of_its_crash() {
+        let gadget = TestGadget::new();
+        let active = AtomicBool::new(false);
+        let failures = EnableFailures::default();
+        let crashes = CrashNotes::default();
+        crashes.record("broken", "unreachable".into());
+
+        apply_enabled_setting(&gadget, &active, &failures, &crashes, true);
+
+        assert!(crashes.snapshot().is_empty());
+        assert_eq!(gadget.enables.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn turning_a_crashed_gadget_off_keeps_the_note_of_its_crash() {
+        let gadget = TestGadget::new();
+        let active = AtomicBool::new(false);
+        let failures = EnableFailures::default();
+        let crashes = CrashNotes::default();
+        crashes.record("broken", "unreachable".into());
+
+        apply_enabled_setting(&gadget, &active, &failures, &crashes, false);
+
+        assert_eq!(crashes.snapshot().len(), 1);
+        assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);
     }
 }

@@ -53,6 +53,7 @@ mod memory {
         entries: Mutex<BTreeMap<String, Value>>,
         saves: AtomicUsize,
         fail_save: bool,
+        notified: Mutex<Vec<String>>,
         changes: broadcast::Sender<SettingChange>,
     }
 
@@ -62,6 +63,7 @@ mod memory {
                 entries: Mutex::new(keys.iter().map(|k| (k.to_string(), json!(true))).collect()),
                 saves: AtomicUsize::new(0),
                 fail_save: false,
+                notified: Mutex::new(Vec::new()),
                 changes: broadcast::channel(4).0,
             }
         }
@@ -73,6 +75,14 @@ mod memory {
 
         pub fn save_count(&self) -> usize {
             self.saves.load(Ordering::SeqCst)
+        }
+
+        /// The keys announced with `notify`, in order.
+        pub fn notified(&self) -> Vec<String> {
+            self.notified
+                .lock()
+                .expect("test settings lock is never poisoned")
+                .clone()
         }
     }
 
@@ -129,7 +139,12 @@ mod memory {
             Ok(())
         }
 
-        fn notify(&self, _key: &str) {}
+        fn notify(&self, key: &str) {
+            self.notified
+                .lock()
+                .expect("test settings lock is never poisoned")
+                .push(key.to_string());
+        }
 
         fn subscribe(&self) -> broadcast::Receiver<SettingChange> {
             self.changes.subscribe()

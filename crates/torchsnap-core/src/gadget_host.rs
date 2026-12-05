@@ -41,8 +41,10 @@ use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, SearchGeneration};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
-use crate::gadget_status::{EnableFailures, apply_enabled_setting, enable_gadget, retry_with};
-use crate::gadgets::Gadget;
+use crate::gadget_status::{
+    CrashNotes, EnableFailures, apply_enabled_setting, enable_gadget, retry_with,
+};
+use crate::gadgets::{CrashHook, Gadget};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
@@ -100,13 +102,12 @@ enum ViewKind {
 // =========================================================
 
 /// Construct a gadget from its provisioned caps and wrap it in a slot
-/// that reports to the host's `failures` and `shortcut_signal`.
+/// that reports to the host through `links`.
 fn build_slot<G, F>(
     caps: Arc<crate::caps::ProvisionedCaps>,
     factory: F,
     source_kind: GadgetSourceKind,
-    failures: Arc<EnableFailures>,
-    shortcut_signal: mpsc::Sender<()>,
+    links: SlotLinks,
     console: Log,
 ) -> anyhow::Result<GadgetSlot>
 where
@@ -117,8 +118,7 @@ where
     Ok(GadgetSlot::new(
         Arc::new(gadget) as Arc<dyn Gadget>,
         source_kind,
-        failures,
-        shortcut_signal,
+        links,
         console,
     ))
 }
@@ -224,6 +224,19 @@ const LAUNCHER_SHORTCUT_LABEL: &str = "Global Shortcut";
 /// Wraps a gadget with host-managed lifecycle state. The host
 /// owns the enabled flag and the settings dispatcher — gadgets
 /// never manage their own enabled state.
+/// What a slot reports to and writes through on the host that owns it.
+#[derive(Clone)]
+struct SlotLinks {
+    /// The host's record of enable failures.
+    failures: Arc<EnableFailures>,
+    /// Why gadgets that crashed were turned off.
+    crashes: Arc<CrashNotes>,
+    /// The settings a crash writes the gadget's switch to.
+    store: Arc<dyn SettingsStore>,
+    /// Wakes the host's shortcut reactor after a switch change.
+    shortcut_signal: mpsc::Sender<()>,
+}
+
 struct GadgetSlot {
     gadget: Arc<dyn Gadget>,
 
@@ -249,6 +262,9 @@ struct GadgetSlot {
     /// handler does not depend on which caller drains the dispatcher.
     failures: Arc<EnableFailures>,
 
+    /// Why gadgets that crashed were turned off.
+    crashes: Arc<CrashNotes>,
+
     /// Wakes the host's shortcut reactor after a switch change.
     shortcut_signal: mpsc::Sender<()>,
 
@@ -261,16 +277,30 @@ impl GadgetSlot {
     fn new(
         gadget: Arc<dyn Gadget>,
         source_kind: GadgetSourceKind,
-        failures: Arc<EnableFailures>,
-        shortcut_signal: mpsc::Sender<()>,
+        links: SlotLinks,
         console: Log,
     ) -> Self {
+        let SlotLinks {
+            failures,
+            crashes,
+            store,
+            shortcut_signal,
+        } = links;
+        let enabled = Arc::new(AtomicBool::new(true));
+        gadget.set_crash_hook(crash_hook(
+            gadget.id().to_string(),
+            Arc::clone(&enabled),
+            Arc::clone(&crashes),
+            store,
+            shortcut_signal.clone(),
+        ));
         Self {
             gadget,
             source_kind,
-            enabled: Arc::new(AtomicBool::new(true)),
+            enabled,
             dispatcher: CoalescingDispatcher::new(),
             failures,
+            crashes,
             shortcut_signal,
             console,
         }
@@ -300,6 +330,7 @@ impl GadgetSlot {
                             &*self.gadget,
                             &self.enabled,
                             &self.failures,
+                            &self.crashes,
                             new_enabled,
                         );
 
@@ -324,6 +355,52 @@ impl GadgetSlot {
             }
         });
     }
+}
+
+/// What the host does when the gadget `id` reports that it crashed and
+/// tore itself down. The gadget is switched off in the stored settings,
+/// so it stays off after a restart, and the cause is kept for the
+/// launcher notice and Settings. The stored switch is the user's choice;
+/// a crash is the one case where the host writes it.
+///
+/// A gadget the user turned off meanwhile is already off: it crashed
+/// while being switched off, and nothing is recorded. The echo of the
+/// store write comes back through the slot as `Enabled(false)` and finds
+/// the gadget off, so it calls no `disable()` on the torn-down instance.
+fn crash_hook(
+    id: String,
+    enabled: Arc<AtomicBool>,
+    crashes: Arc<CrashNotes>,
+    store: Arc<dyn SettingsStore>,
+    shortcut_signal: mpsc::Sender<()>,
+) -> CrashHook {
+    Arc::new(move |cause| {
+        if enabled
+            .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        crashes.record(&id, cause);
+
+        // A failed save leaves the switch in memory only, which keeps the
+        // gadget off for this run, so it is a warning.
+        let key = format!("enabled.{id}");
+        store.set(&key, serde_json::Value::Bool(false));
+        if let Err(error) = store.save() {
+            log::warn!(
+                "settings: save the switch of the crashed gadget {id}: {}",
+                crate::error::Chain(&error)
+            );
+        }
+        store.notify(&key);
+
+        // The reactor registered this gadget's shortcuts at startup.
+        crate::best_effort::discard(
+            shortcut_signal.try_send(()),
+            "a full or closed channel means the signal is pending or moot",
+        );
+    })
 }
 
 /// What a settings key changes for the gadget it belongs to.
@@ -407,6 +484,7 @@ pub struct GadgetHost {
     /// what decides which keys kept their state.
     last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
     enable_failures: Arc<EnableFailures>,
+    crash_notes: Arc<CrashNotes>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -480,6 +558,7 @@ impl GadgetHost {
             shortcut_problems: ShortcutProblems::default(),
             last_registered: std::sync::Mutex::default(),
             enable_failures: Arc::new(EnableFailures::default()),
+            crash_notes: Arc::new(CrashNotes::default()),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -693,8 +772,7 @@ impl GadgetHost {
                 caps,
                 factory,
                 source_kind,
-                Arc::clone(&self.enable_failures),
-                self.shortcut_signal_tx.clone(),
+                self.slot_links(),
                 self.console.clone(),
             )
             .with_context(|| format!("build the slot of `{gadget_id}`"))?,
@@ -795,6 +873,9 @@ impl GadgetHost {
         let services = Arc::clone(&ctx.services);
         self.enable_failures
             .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
+        let services = Arc::clone(&ctx.services);
+        self.crash_notes
+            .set_on_change(move || services.emit(HostEvent::GadgetEnableFailuresChanged));
 
         let runtime = crate::runtime::handle();
         for slot in &self.slots {
@@ -871,6 +952,21 @@ impl GadgetHost {
     /// id. Read by the Settings gadget switches.
     pub fn enable_failures(&self) -> std::collections::BTreeMap<String, String> {
         self.enable_failures.snapshot()
+    }
+
+    fn slot_links(&self) -> SlotLinks {
+        SlotLinks {
+            failures: Arc::clone(&self.enable_failures),
+            crashes: Arc::clone(&self.crash_notes),
+            store: Arc::clone(&self.store),
+            shortcut_signal: self.shortcut_signal_tx.clone(),
+        }
+    }
+
+    /// Why gadgets that crashed were turned off, keyed by gadget id.
+    /// Read by the launcher notice and the Settings gadget switches.
+    pub fn crashes(&self) -> std::collections::BTreeMap<String, String> {
+        self.crash_notes.snapshot()
     }
 
     /// Start a gadget that failed to start again, the way switching it
@@ -1636,6 +1732,7 @@ fn settings_pages_of(
 pub(super) mod tests {
     use super::*;
     use crate::commands::types::{Action, CatalogEntry, EntryActions};
+    use crate::gadget_install::store::MemorySettings;
     use crate::gadgets::ErasedSearch;
     use global_hotkey::hotkey::HotKey as Shortcut;
 
@@ -1890,8 +1987,12 @@ pub(super) mod tests {
         GadgetSlot::new(
             gadget,
             source_kind,
-            Arc::new(EnableFailures::default()),
-            shortcut_signal,
+            SlotLinks {
+                failures: Arc::new(EnableFailures::default()),
+                crashes: Arc::new(CrashNotes::default()),
+                store: Arc::new(MemorySettings::with_keys(&[])),
+                shortcut_signal,
+            },
             Collector::new(false).log(),
         )
     }
@@ -2376,8 +2477,12 @@ pub(super) mod tests {
             no_caps(),
             |_caps| anyhow::bail!("compile WASM component"),
             GadgetSourceKind::User,
-            Arc::new(EnableFailures::default()),
-            shortcut_signal,
+            SlotLinks {
+                failures: Arc::new(EnableFailures::default()),
+                crashes: Arc::new(CrashNotes::default()),
+                store: Arc::new(MemorySettings::with_keys(&[])),
+                shortcut_signal,
+            },
             Collector::new(false).log(),
         );
 
@@ -2397,8 +2502,12 @@ pub(super) mod tests {
             no_caps(),
             |_caps| Ok(MockGadget::new("weather")),
             GadgetSourceKind::Dev,
-            Arc::clone(&failures),
-            shortcut_signal,
+            SlotLinks {
+                failures: Arc::clone(&failures),
+                crashes: Arc::new(CrashNotes::default()),
+                store: Arc::new(MemorySettings::with_keys(&[])),
+                shortcut_signal,
+            },
             Collector::new(false).log(),
         )
         .expect("a succeeding factory yields a slot");
@@ -2594,6 +2703,7 @@ pub(super) mod tests {
         use serde_json::json;
 
         use super::*;
+        use crate::settings::FileSettingsStore;
 
         // ---------------------------------------------------
         // Recording gadget with one-shot gates
@@ -2659,6 +2769,8 @@ pub(super) mod tests {
             in_scope: Mutex<Vec<bool>>,
             enable_gate: Mutex<Option<Gate>>,
             setting_gate: Mutex<Option<Gate>>,
+            /// The hook the host installed, to call as a crashing gadget would.
+            crash_hook: Mutex<Option<CrashHook>>,
         }
 
         impl Default for RecordingGadget {
@@ -2673,6 +2785,7 @@ pub(super) mod tests {
                     in_scope: Mutex::new(Vec::new()),
                     enable_gate: Mutex::new(None),
                     setting_gate: Mutex::new(None),
+                    crash_hook: Mutex::new(None),
                 }
             }
         }
@@ -2715,6 +2828,10 @@ pub(super) mod tests {
                 self.disables.fetch_add(1, Ordering::SeqCst);
             }
 
+            fn set_crash_hook(&self, hook: CrashHook) {
+                *self.crash_hook.lock().expect("not poisoned") = Some(hook);
+            }
+
             fn setting_changed(&self, key: &str, value: serde_json::Value) {
                 self.setting_changes
                     .lock()
@@ -2739,6 +2856,8 @@ pub(super) mod tests {
             slot: Arc<GadgetSlot>,
             gadget: Arc<RecordingGadget>,
             failures: Arc<EnableFailures>,
+            crashes: Arc<CrashNotes>,
+            store: Arc<MemorySettings>,
             shortcut_signals: mpsc::Receiver<()>,
         }
 
@@ -2747,16 +2866,45 @@ pub(super) mod tests {
             fixture_logging_to(gadget, active, Collector::new(false).log())
         }
 
+        /// Like `fixture`, on a settings store of the test's making.
+        fn fixture_on_store(
+            gadget: RecordingGadget,
+            active: bool,
+            store: MemorySettings,
+        ) -> Fixture {
+            fixture_with(gadget, active, Collector::new(false).log(), store)
+        }
+
         /// Like `fixture`, with the slot's records going to `console`.
         fn fixture_logging_to(gadget: RecordingGadget, active: bool, console: Log) -> Fixture {
+            fixture_with(
+                gadget,
+                active,
+                console,
+                MemorySettings::with_keys(&["enabled.recorder"]),
+            )
+        }
+
+        fn fixture_with(
+            gadget: RecordingGadget,
+            active: bool,
+            console: Log,
+            store: MemorySettings,
+        ) -> Fixture {
             let gadget = Arc::new(gadget);
             let failures = Arc::new(EnableFailures::default());
+            let crashes = Arc::new(CrashNotes::default());
+            let store = Arc::new(store);
             let (shortcut_signal, shortcut_signals) = mpsc::channel(16);
             let slot = GadgetSlot::new(
                 Arc::clone(&gadget) as Arc<dyn Gadget>,
                 GadgetSourceKind::Builtin,
-                Arc::clone(&failures),
-                shortcut_signal,
+                SlotLinks {
+                    failures: Arc::clone(&failures),
+                    crashes: Arc::clone(&crashes),
+                    store: Arc::clone(&store) as Arc<dyn SettingsStore>,
+                    shortcut_signal,
+                },
                 console,
             );
             slot.enabled.store(active, Ordering::SeqCst);
@@ -2764,6 +2912,8 @@ pub(super) mod tests {
                 slot: Arc::new(slot),
                 gadget,
                 failures,
+                crashes,
+                store,
                 shortcut_signals,
             }
         }
@@ -2783,6 +2933,19 @@ pub(super) mod tests {
                     .lock()
                     .expect("not poisoned")
                     .clone()
+            }
+
+            /// Call the hook the host installed, as the gadget does when it
+            /// crashed.
+            fn crash(&self, cause: &str) {
+                let hook = self
+                    .gadget
+                    .crash_hook
+                    .lock()
+                    .expect("not poisoned")
+                    .clone()
+                    .expect("the host installed a crash hook");
+                hook(cause.to_string());
             }
 
             /// How many shortcut signals arrived since the last call.
@@ -3219,6 +3382,108 @@ pub(super) mod tests {
             assert_eq!(f.disables(), 1);
             assert_eq!(f.take_shortcut_signals(), 1);
         }
+
+        // ---------------------------------------------------
+        // A crashed gadget is turned off
+        // ---------------------------------------------------
+
+        #[test]
+        fn a_crash_turns_the_gadget_off_and_stores_the_switch() {
+            let mut f = fixture(RecordingGadget::default(), true);
+
+            f.crash("call the gadget's search(): wasm trap: unreachable");
+
+            assert!(!f.slot.is_active());
+            assert_eq!(f.store.get("enabled.recorder"), Some(json!(false)));
+            assert_eq!(f.store.save_count(), 1, "the switch is saved at once");
+            assert_eq!(f.store.notified(), ["enabled.recorder"]);
+            assert_eq!(
+                f.crashes.snapshot().get("recorder").map(String::as_str),
+                Some("call the gadget's search(): wasm trap: unreachable")
+            );
+            assert_eq!(f.take_shortcut_signals(), 1, "its shortcuts are dropped");
+        }
+
+        #[test]
+        fn the_echo_of_the_crash_write_keeps_the_note_and_calls_no_disable() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.crash("unreachable");
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert_eq!(f.disables(), 0, "the crashed instance is already gone");
+            assert_eq!(f.crashes.snapshot().len(), 1);
+        }
+
+        #[test]
+        fn a_crash_of_a_gadget_the_user_turned_off_records_nothing() {
+            let f = fixture(RecordingGadget::default(), false);
+
+            f.crash("unreachable");
+
+            assert!(f.crashes.snapshot().is_empty());
+            assert_eq!(f.store.get("enabled.recorder"), Some(json!(true)));
+            assert_eq!(f.store.save_count(), 0);
+        }
+
+        #[test]
+        fn switching_a_crashed_gadget_on_clears_the_note_and_starts_it_again() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.crash("unreachable");
+
+            f.slot.submit(SlotChange::Enabled, json!(true));
+
+            assert!(f.slot.is_active());
+            assert_eq!(f.enables(), 1);
+            assert!(f.crashes.snapshot().is_empty());
+        }
+
+        #[test]
+        fn a_failed_save_still_turns_the_gadget_off() {
+            let f = fixture_on_store(
+                RecordingGadget::default(),
+                true,
+                MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
+            );
+
+            f.crash("unreachable");
+
+            assert!(!f.slot.is_active());
+            assert_eq!(f.store.get("enabled.recorder"), Some(json!(false)));
+            assert_eq!(f.crashes.snapshot().len(), 1);
+        }
+
+        #[test]
+        fn a_crash_stays_off_after_a_restart() {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("settings.json");
+            let store = Arc::new(FileSettingsStore::open(&path).expect("opens settings"));
+            store.set("enabled.recorder", json!(true));
+            let gadget = Arc::new(RecordingGadget::default());
+            let (shortcut_signal, _unread) = mpsc::channel(1);
+            let _slot = GadgetSlot::new(
+                Arc::clone(&gadget) as Arc<dyn Gadget>,
+                GadgetSourceKind::Builtin,
+                SlotLinks {
+                    failures: Arc::new(EnableFailures::default()),
+                    crashes: Arc::new(CrashNotes::default()),
+                    store: Arc::clone(&store) as Arc<dyn SettingsStore>,
+                    shortcut_signal,
+                },
+                Collector::new(false).log(),
+            );
+
+            let hook = gadget
+                .crash_hook
+                .lock()
+                .expect("not poisoned")
+                .clone()
+                .expect("the host installed a crash hook");
+            hook("unreachable".to_string());
+
+            let reopened = FileSettingsStore::open(&path).expect("reopens settings");
+            assert_eq!(reopened.get("enabled.recorder"), Some(json!(false)));
+        }
     }
 }
 
@@ -3319,8 +3584,12 @@ mod host_services_tests {
             self.host.slots.push(GadgetSlot::new(
                 gadget,
                 GadgetSourceKind::Builtin,
-                Arc::new(EnableFailures::default()),
-                shortcut_signal,
+                SlotLinks {
+                    failures: Arc::new(EnableFailures::default()),
+                    crashes: Arc::new(CrashNotes::default()),
+                    store: Arc::clone(&self.store),
+                    shortcut_signal,
+                },
                 Collector::new(false).log(),
             ));
         }
@@ -3338,6 +3607,69 @@ mod host_services_tests {
                 ),
             }
         }
+    }
+
+    // -------------------------------------------------------
+    // A registered gadget that crashes
+    // -------------------------------------------------------
+
+    /// A gadget that hands the crash hook the host installed to the test.
+    struct CrashingGadget {
+        hook: Arc<std::sync::Mutex<Option<crate::gadgets::CrashHook>>>,
+    }
+
+    impl ErasedSearch for CrashingGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<PostAction> {
+            Ok(PostAction::Nothing)
+        }
+    }
+
+    impl Gadget for CrashingGadget {
+        fn id(&self) -> &str {
+            "crasher"
+        }
+
+        fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
+            *self.hook.lock().expect("not poisoned") = Some(hook);
+        }
+    }
+
+    #[test]
+    fn a_registered_gadget_that_crashes_is_off_in_the_store_and_noted_by_the_host() {
+        let mut fixture = fixture();
+        let hook = Arc::new(std::sync::Mutex::new(None));
+        let handed_out = Arc::clone(&hook);
+        fixture
+            .host
+            .register_with_caps(
+                "crasher",
+                vec![],
+                &fixture.context(),
+                None,
+                move |_caps| Ok(CrashingGadget { hook: handed_out }),
+                GadgetSourceKind::Builtin,
+            )
+            .expect("registers");
+        fixture
+            .store
+            .set("enabled.crasher", serde_json::json!(true));
+
+        let crash = hook
+            .lock()
+            .expect("not poisoned")
+            .clone()
+            .expect("the host installed a crash hook");
+        crash("wasm trap: unreachable".to_string());
+
+        assert_eq!(
+            fixture.host.crashes().get("crasher").map(String::as_str),
+            Some("wasm trap: unreachable")
+        );
+        assert_eq!(
+            fixture.store.get("enabled.crasher"),
+            Some(serde_json::json!(false))
+        );
+        assert!(fixture.host.enable_failures().is_empty());
     }
 
     // -------------------------------------------------------
