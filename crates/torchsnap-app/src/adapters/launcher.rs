@@ -665,4 +665,166 @@ mod tests {
             assert!(icon_bytes_of(&icon, &fixture.favicons, &fixture.registry).is_none());
         }
     }
+
+    // ---- execute ----
+
+    use torchsnap_core::app_dirs::AppDirs;
+    use torchsnap_core::commands::types::{Action, CatalogEntry, EntryActions};
+    use torchsnap_core::frecency::FrecencyStore;
+    use torchsnap_core::gadget_host::ProvisioningContext;
+    use torchsnap_core::gadgets::{ErasedSearch, Gadget};
+    use torchsnap_core::icons::IconCache;
+    use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+    use torchsnap_core::settings::notifier::SettingsNotifier;
+    use torchsnap_core::wasm::source::GadgetSourceKind;
+
+    /// A gadget with one entry whose action succeeds or fails as its
+    /// command says.
+    struct CommandGadget;
+
+    impl ErasedSearch for CommandGadget {
+        fn entries(&self) -> Vec<CatalogEntry> {
+            ["fail", "pass"]
+                .into_iter()
+                .map(|command| CatalogEntry {
+                    id: command.to_owned(),
+                    title: format!("Run {command}"),
+                    subtitle: None,
+                    icon: None,
+                    keywords: Vec::new(),
+                    actions: EntryActions {
+                        primary: Some(Action {
+                            label: None,
+                            command: command.to_owned(),
+                        }),
+                        ..EntryActions::default()
+                    },
+                })
+                .collect()
+        }
+
+        fn execute(&self, command: &str) -> anyhow::Result<CorePostAction> {
+            match command {
+                "fail" => Err(anyhow::anyhow!("the socket is closed").context("run the command")),
+                _ => Ok(CorePostAction::Dismiss),
+            }
+        }
+    }
+
+    impl Gadget for CommandGadget {
+        fn id(&self) -> &str {
+            "command-gadget"
+        }
+    }
+
+    /// A launcher over a real host that holds `CommandGadget`, after a
+    /// search put its entries into the host's entry store.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the search runs on core's runtime and the test waits for it to fill the entry store"
+    )]
+    fn launcher_after_a_search() -> (CoreLauncher, tempfile::TempDir) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = crate::adapters::core::open_settings(dir.path()).expect("settings open");
+        let notifier = Arc::new(SettingsNotifier::new());
+        let frecency = Arc::new(
+            FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("frecency opens"),
+        );
+        let metadata = Arc::new(
+            WebsiteMetadataService::new(dir.path().join("website-metadata"), &notifier, 30)
+                .expect("metadata service starts"),
+        );
+        let fake = torchsnap_platform::fake::Fake::new();
+        let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
+        let (events, _received) = tokio::sync::broadcast::channel(8);
+        let services: Arc<dyn HostServices> =
+            Arc::new(crate::adapters::host_services::GpuiHostServices::new(
+                AppDirs {
+                    home_dir: dir.path().into(),
+                    config_dir: dir.path().into(),
+                    data_dir: dir.path().into(),
+                    app_data_dir: dir.path().into(),
+                    app_cache_dir: dir.path().into(),
+                    log_dir: dir.path().into(),
+                },
+                None,
+                main_thread,
+                fake.platform(),
+                Arc::new(crate::adapters::host_services::HotkeyHandlers::default()),
+                events,
+            ));
+        let context = ProvisioningContext {
+            services: Arc::clone(&services),
+            store: Arc::clone(&store),
+            frecency: Arc::clone(&frecency),
+            icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
+            metadata_service: Arc::clone(&metadata),
+        };
+        let mut host = GadgetHost::new(Arc::clone(&store), frecency);
+        host.register_with_caps::<CommandGadget, _>(
+            "command-gadget",
+            vec![],
+            &context,
+            None,
+            |_caps| Ok(CommandGadget),
+            GadgetSourceKind::Builtin,
+        )
+        .expect("the gadget registers");
+        host.initialize_and_start(context);
+        let host = Arc::new(host);
+        let launcher = CoreLauncher::new(
+            Arc::clone(&host),
+            services,
+            store,
+            metadata.favicon_store(),
+            torchsnap_core::wasm::source_registry::new_registry(),
+        );
+        let searched = |_message: core_types::SearchMessage| -> Result<(), SinkClosed> { Ok(()) };
+        runtime::block_on(host.search("run", &searched));
+        (launcher, dir)
+    }
+
+    #[test]
+    fn an_action_that_passes_reports_what_the_launcher_does_next() {
+        let (launcher, _dir) = launcher_after_a_search();
+
+        let post_action = launcher
+            .execute("command-gadget", "pass", ActionSlot::Primary)
+            .expect("the action passes");
+
+        assert_eq!(post_action, PostAction::Dismiss);
+    }
+
+    /// The launcher footer shows the error as `Display` words it: the
+    /// whole chain of what the gadget returned, which the copied details
+    /// carry as well.
+    #[test]
+    fn a_failing_action_gives_the_footer_the_whole_chain_of_the_gadgets_error() {
+        let (launcher, _dir) = launcher_after_a_search();
+
+        let error = launcher
+            .execute("command-gadget", "fail", ActionSlot::Primary)
+            .expect_err("the action fails");
+
+        assert_eq!(error.to_string(), "run the command: the socket is closed");
+        assert_eq!(
+            error.root_cause().to_string(),
+            "the socket is closed",
+            "the cause stays a source and is not flattened into text"
+        );
+    }
+
+    #[test]
+    fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
+        let (launcher, _dir) = launcher_after_a_search();
+
+        // The entry store knows no entry of this source, so the host
+        // reports it and goes on without an action.
+        let outcome = launcher.execute("no-such-gadget", "pass", ActionSlot::Primary);
+
+        assert_eq!(
+            outcome.expect("an unknown entry is not an error"),
+            PostAction::KeepOpen
+        );
+    }
 }

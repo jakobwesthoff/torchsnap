@@ -261,6 +261,7 @@ impl HostServices for GpuiHostServices {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use futures::executor::block_on;
@@ -605,6 +606,29 @@ mod tests {
             refused.get("globalShortcut").map(ToString::to_string),
             Some("HotKey already registered".to_owned())
         );
+    }
+
+    /// When the hotkey manager did not start, the platform refuses every
+    /// key with errors that share one cause behind an `Arc`. Settings
+    /// shows each key that cause alone, and the chain holds the reason
+    /// once.
+    #[test]
+    fn keys_refused_with_one_shared_cause_show_that_cause() {
+        let shared: Arc<io::Error> = Arc::new(io::Error::other("no event handler installed"));
+
+        for _key in ["launcher", "gadget"] {
+            let refused = refusal(PlatformError::failed(
+                "Hotkeys::replace",
+                Arc::clone(&shared),
+            ));
+
+            assert_eq!(refused.to_string(), "no event handler installed");
+            assert_eq!(
+                format!("{:#}", *refused),
+                "no event handler installed",
+                "the chain names neither the platform call nor the reason twice"
+            );
+        }
     }
 
     #[gpui::test]
