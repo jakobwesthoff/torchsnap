@@ -17,6 +17,22 @@ primitives. Today the host fixes the arrangement of a view and renders
 high-level kinds itself. Settled on 2026-11-24 to design this together
 after refactor round 8; nothing is built before that talk.
 
+## Principle for the primitives' layout (Jakob, 2026-11-25)
+
+Each primitive does what a person would expect as the normal behaviour
+without special rules, as in flexbox when no sizes are set. Every rule
+that changes that behaviour (grow, shrink, minimum and maximum sizes,
+overflow, alignment) can be set by the author, so an author, or the
+SDK's components, can build whatever layout behaviour they want from
+the primitives. Special rules of the host, such as today's "the list
+keeps at least one row and the text above gives way" (point 11 below),
+become settings a component chooses, not built-in behaviour. In Jakob's
+words: "was ist das normale verhalten ohne sonderregeln, das sollten
+die primitive dann tun bzgl. layout aber es ist wichtig, dass die
+ganzen regeln dann vom user gesetzt werden können, damit er (oder
+unsere sdk komponenten) daraus bauen können vom layout verhalten her,
+was immer sie auch wollen".
+
 ## How it came up (2026-11-24, evening)
 
 - The layout item (ADR 0132) found that a view without a split scrolled
