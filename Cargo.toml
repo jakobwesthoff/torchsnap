@@ -1,8 +1,8 @@
 # The GPUI build of Torchsnap: four crates with a fixed dependency
 # direction (ADR 0073). `src-tauri/` and `gadgets/` are workspaces of
 # their own with their own lockfiles; the core fixture crates are
-# standalone wasm crates that `just build-test-fixtures` builds one by
-# one.
+# standalone wasm crates, each with an empty `[workspace]` of its own,
+# that `just build-test-fixtures` builds one by one.
 [workspace]
 resolver = "3"
 members = [

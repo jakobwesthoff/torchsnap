@@ -28,7 +28,7 @@
 # Usage:
 #   tools/bench-memory -d "baseline, no optimizations"
 #   tools/bench-memory -d "gpui" --skip-build \
-#       --process-name torchsnap-gpui --app /path/to/torchsnap-gpui
+#       --process-name torchsnap --app target/release/torchsnap
 #
 # Prerequisites:
 #   - socat (brew install socat)
