@@ -2,7 +2,6 @@
 title: "Mark the placeholder of an entry the host could not use"
 kind: improvement
 component: ui
-status: needs-discussion
 origin: discussion
 tags: [ux, accessibility, gpui-rewrite]
 ---
@@ -23,15 +22,17 @@ in the console. The app test
 - Jakob, 2026-11-24 (asqr 01M86CG4Z4447CMWKP8KNN4FV4): keep the
   placeholder, so the positions of the following items stay stable (they
   matter for paging large lists).
-- Jakob's note on the same answer, as the open question of this todo:
-  "sollten wir das vielleicht im eintrag kenntlich machen anstelle eines
-  leeren eintrags?"
+- Jakob's note on the same answer: "sollten wir das vielleicht im eintrag
+  kenntlich machen anstelle eines leeren eintrags?"
+- Jakob, 2026-11-24 (asqr 01M86MQGK6E9XM5WK6AV4A6D0M), after the lead
+  explained that dropping the entry would shift the positions of windowed
+  lists (sections, selection, the next window): a visible error row, not
+  an empty row, not skipped invisibly, not dropped.
 
-## Lead's suggestion (not decided)
+## What to build
 
-Draw the placeholder with one muted line, such as "Entry unavailable",
-and give it the same accessibility label, so a screen reader does not
-announce an empty row. Keep it generic: the user cannot fix the gadget,
-and the cause is already in the console for the author. Open: the wording,
-whether the row shows the gadget's icon, and whether the footer shows a
-hint while it is selected.
+Draw the inert slot as one muted line, for example "Entry unavailable",
+with the same accessibility label, so a screen reader does not announce
+an empty row. The whole view belongs to one gadget, so the row names no
+gadget. The cause stays in the console for the author. Show the final
+wording and a capture of the row to Jakob before the merge.
