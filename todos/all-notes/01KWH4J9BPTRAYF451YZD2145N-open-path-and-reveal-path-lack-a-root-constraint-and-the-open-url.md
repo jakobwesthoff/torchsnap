@@ -16,17 +16,13 @@ Read in the code, not reproduced.
 passes the path verbatim to the backend. `open_url`'s `*` wildcard
 short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-core/src/caps/opener.rs`).
 
-Backend chain, traced end to end: the `OpenerCap` closure, then
-`tauri_plugin_opener` 2.5.3, then the `open` crate 5.3.3, then a spawned OS
-binary. On macOS this is `Command::new("/usr/bin/open").arg(path)`
-(`open-5.3.3/src/macos.rs:3-7`). On Linux it is `xdg-open`, then `gio open`,
-`gnome-open`, or `kde-open` (`open-5.3.3/src/unix.rs:8-32`). The path
-is passed as **exactly one argv token**, with no shell and no second
-argument. `open_path` runs `path.metadata()?` first
-(`tauri-plugin-opener-2.5.3/src/open.rs:54-61`), so the path must already
-exist, and a `-flag` token fails the existence check. Flag injection
-into `open` is therefore effectively blocked. `open_url` has **no** existence
-check (`open.rs:33-36`).
+Backend chain: `open_path` (around line 122) and `reveal_path` (around
+line 131) in `crates/torchsnap-core/src/caps/opener.rs` call the platform
+backend in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
+backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. The
+earlier claims about one argv token, the existence check on `open_path` and
+the missing one on `open_url` came from a different backend and have to be
+re-checked against the macOS backend before the fix relies on them.
 
 ## Impact
 
@@ -80,10 +76,10 @@ check, and adds the `file://` and deep-link surface. A gadget with
 `schemes=["*"]` does not need `open-path=true` at all.
 
 ### `reveal_path` (low)
-`reveal_item_in_dir` canonicalizes its input, so the path must exist, and then selects the
-item in a file-manager window (macOS `NSWorkspace`
-`activateFileViewerSelectingURLs`, Linux `FileManager1 ShowItems`,
-`reveal_item_in_dir.rs:12`). It only reveals. It does not launch or
+The `reveal_path` backend (`crates/torchsnap-platform/src/macos/opener.rs`)
+selects the item in a file-manager window. Whether it canonicalizes its input
+and requires the path to exist has to be re-checked there, as the earlier
+reading came from a different backend. It only reveals. It does not launch or
 open. The ceiling is confirming that a path exists and popping a Finder or Files window at
 it, which is information disclosure at most. Do not conflate it with `open_path`.
 
@@ -168,12 +164,11 @@ model.
 ## Files
 - `crates/torchsnap-core/src/caps/opener.rs`, `OpenerCap` (cap logic) and
   `check_scheme` (the `*` short-circuit)
-- `tauri-plugin-opener-2.5.3/src/open.rs:33-61` (existence-check
-  asymmetry: `open_path` checks, `open_url` doesn't)
-- `open-5.3.3/src/macos.rs:3-7` and `open-5.3.3/src/unix.rs:8-32` (spawned
-  binaries)
-- `tauri-plugin-opener-2.5.3/src/reveal_item_in_dir.rs:12`
-  (`reveal_path` is reveal-only)
+- `crates/torchsnap-platform/src/macos/opener.rs` (the macOS backend that
+  opens and reveals; check its existence handling for `open_path` and
+  `open_url`)
+- `crates/torchsnap-platform/src/unsupported/opener.rs` (the unsupported
+  backend)
 - `crates/torchsnap-core/src/wasm/manifest/permissions/opener.rs` (bool grants, no roots)
 - `crates/torchsnap-core/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
   `path_in_allowlist`)
@@ -187,7 +182,3 @@ model.
 
 ## Related
 The todo "Stop gadget frontends from launching apps through the app-launcher execute path" covers a path that reaches `open_path` without any opener grant, gated only by the entry store.
-
-## Relations
-
-- Relates to: [Built-in gadgets request broader opener grants than they use](01KWG2JSBMV9EHEW6XFX7DZZRA-built-in-gadgets-request-broader-opener-grants-than-they-use.md), whose wildcard scheme grant takes the unparsed `open_url` path described here

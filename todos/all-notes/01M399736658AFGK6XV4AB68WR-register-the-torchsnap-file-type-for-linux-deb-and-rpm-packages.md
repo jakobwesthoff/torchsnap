@@ -16,12 +16,11 @@ file type once the packaging exists.
 
 ## What a package needs
 
-What a `.desktop` file generator does and does not write, read in the Tauri
-bundler's source (`crates/tauri-bundler/src/bundle/linux/freedesktop/mod.rs`
-on `tauri-apps/tauri` `dev`, 2026-09-24):
+The GPUI app has no Linux packaging code yet, so nothing writes a `.desktop` file today. A
+`.desktop` file and the MIME type work like this:
 
 - `MimeType=` in the `.desktop` file names the MIME type of the association.
-- Nobody writes a shared-mime-info XML for the app. Without one the system
+- A `.desktop` file does not define the MIME type. Without a shared-mime-info XML the system
   does not know that `*.torchsnap` has our MIME type, so the `MimeType=` line
   never matches anything. The package has to ship the XML itself.
 

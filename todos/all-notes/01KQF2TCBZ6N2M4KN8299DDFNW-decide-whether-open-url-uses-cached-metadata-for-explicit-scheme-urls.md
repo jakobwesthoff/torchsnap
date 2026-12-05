@@ -6,30 +6,28 @@ horizon: someday
 ---
 # Decide whether open-url uses cached metadata for explicit-scheme URLs
 
-The open-url WASM port looks up website metadata with a blocking call for
+The open-url gadget (`gadgets/open-url/`) looks up website metadata with a blocking call for
 every input. Splitting the lookup mode by URL kind (blocking for bare
 domains, cached for explicit schemes) could cut per-keystroke latency, but
 there is no data showing that the latency matters yet.
 
 ## Context
 
-The open-url WASM port currently uses
-`website_metadata::lookup_blocking` for every metadata fetch,
-mirroring the native gadget's behaviour exactly. This is the
-right starting point: simpler code, single mental model, and
-matches the pre-WASM UX one-to-one.
+The open-url gadget currently uses
+`website_metadata::lookup_blocking` for every metadata fetch. This is
+the right starting point: simpler code and a single mental model.
 
 There's a potential refinement worth investigating once the
-port is in production and we have feel for the actual UX:
+gadget is in production and we have a feel for the actual UX:
 **split the lookup mode by URL kind**, because the two cases
 have meaningfully different correctness contracts.
 
 ## The asymmetry
 
-The native gadget (and the current WASM port) treats the two
+The gadget treats the two
 input forms differently in the result-construction path:
 
-| User typed | Native behaviour |
+| User typed | Behaviour |
 |---|---|
 | `https://example.com` (explicit scheme) | Show result; on metadata `Unreachable`, render with fallback (domain as title, `globe-alt` icon) |
 | `example.com` (bare domain) | Show result *only if* host says reachable; on `Unreachable`, **suppress entirely** so typo'd words ending in `.com` don't litter results |
@@ -49,10 +47,10 @@ for icing.
 
 ```rust
 let mode = if had_explicit_scheme {
-    // Result will render regardless — metadata is decoration.
+    // Result will render regardless, metadata is decoration.
     LookupMode::Cached
 } else {
-    // Result existence depends on reachability — must wait.
+    // Result existence depends on reachability, must wait.
     LookupMode::Blocking
 };
 ```
@@ -68,11 +66,10 @@ fall back to the hero-icon path (mirrors bangs).
   and the cache hit rate after the first lookup is ~100%.
 - **Adds branching.** Two modes, two fallback strategies, more
   test surface. Worth it only if the UX win is real.
-- **Native-parity simplicity wins for v1.** The current port
-  ships behaviour identical to the pre-WASM gadget, so the
-  WASM migration introduces zero behavioural risk. Option B
-  changes behaviour (in a defensible direction, but still a
-  change) and should be evaluated on its own merits later.
+- **Simplicity wins for v1.** The current gadget uses one lookup
+  mode for every input. Option B changes behaviour (in a
+  defensible direction, but still a change) and should be
+  evaluated on its own merits later.
 
 ## Revisit when
 
@@ -87,10 +84,8 @@ fall back to the hero-icon path (mirrors bangs).
 
 ## References
 
-- `gadgets/open-url/src/lib.rs`: current implementation, single
-  `lookup_blocking` call site
-- `src-tauri/src/gadgets/open_url/mod.rs`: historical native
-  reference (deleted during WASM port)
+- `gadgets/open-url/`: the gadget, with a single
+  `lookup_blocking` call site in `src/lib.rs`
 - `gadgets/gadget-sdk/src/website_metadata.rs`: wrapper exposing
   both `lookup_cached` and `lookup_blocking`
 
