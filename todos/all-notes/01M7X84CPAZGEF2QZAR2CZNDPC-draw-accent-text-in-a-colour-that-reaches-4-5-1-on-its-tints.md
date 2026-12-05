@@ -2,7 +2,6 @@
 title: "Draw accent text in a colour that reaches 4.5:1 on its tints"
 kind: bug
 component: ui
-status: needs-discussion
 origin: review
 tags: [gpui-rewrite, rewrite-review, accessibility]
 ---
@@ -39,6 +38,11 @@ The shade of the text orange changes how the brand colour reads and is the maint
 ## Test
 
 The new pairs in `every_required_pair_reaches_its_floor_unless_it_is_a_known_miss` are red today.
+
+## Decision
+
+Jakob, asqr round 94 (2026-11-29): accent text is orange step 11, as error
+text is red 11; accent fills stay step 9.
 
 ## Relations
 
