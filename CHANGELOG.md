@@ -205,6 +205,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Every window of the GPUI build uses the Inter typeface, as the Tauri
+  build did. Settings, the welcome window, the update window and the
+  developer console had drawn their text in the system font.
 - The launcher footer of the GPUI build no longer draws its hints into
   each other. As in the Tauri build, hints that do not fit on one line
   move onto a second line with their full labels, and the footer grows

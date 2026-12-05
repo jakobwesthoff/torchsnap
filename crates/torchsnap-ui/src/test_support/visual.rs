@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    App, Context, IntoElement, Pixels, Render, Window, WindowAppearance, div, prelude::*, px, size,
+    App, Context, IntoElement, Pixels, Render, Window, WindowAppearance, prelude::*, px, size,
 };
 
 use super::screenshot::{
@@ -41,8 +41,7 @@ struct StoryWindow {
 impl Render for StoryWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
-        div()
-            .size_full()
+        theme::window_root(cx)
             .p(px(PADDING))
             .bg(palette.surface)
             .child((self.story.render)(window, cx))
@@ -166,6 +165,8 @@ pub fn check_stories(references: &Path, stories: &[Story], tolerance: Tolerance)
 
 #[cfg(test)]
 mod tests {
+    use gpui::div;
+
     use super::*;
 
     fn story(group: &'static str, name: &'static str) -> Story {

@@ -219,12 +219,10 @@ impl Render for Welcome {
             .child(dots(page, cx))
             .child(page_status(page));
 
-        let root = div()
+        let root = theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .size_full()
             .bg(palette.surface)
-            .text_color(palette.text_primary)
             .child(
                 WindowChrome::new()
                     .title(Page::Welcome.heading())

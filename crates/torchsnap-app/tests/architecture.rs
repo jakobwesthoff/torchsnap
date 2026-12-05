@@ -397,6 +397,30 @@ fn windows_mod_re_exports_nothing() {
     assert!(!text.contains("pub use"), "windows/mod.rs re-exports");
 }
 
+/// Whether the window directory's sources start the window from
+/// `window_root`, which sets Inter as the text family. A root built from
+/// a bare `div()` draws in the system font.
+fn starts_from_window_root(sources: &[String]) -> bool {
+    sources.iter().any(|text| text.contains("window_root("))
+}
+
+#[test]
+fn every_window_starts_from_the_window_root() {
+    let windows = window_names();
+    let mut missing = Vec::new();
+    for window in &windows {
+        let dir = crate_dir("torchsnap-app").join("src/windows").join(window);
+        let sources: Vec<String> = rust_files(&dir).iter().map(|file| read(file)).collect();
+        if !starts_from_window_root(&sources) {
+            missing.push(window.clone());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "windows whose root is not `theme::window_root`: {missing:?}"
+    );
+}
+
 // =========================================================
 // Rules 3 to 6: source-wide bans
 // =========================================================
