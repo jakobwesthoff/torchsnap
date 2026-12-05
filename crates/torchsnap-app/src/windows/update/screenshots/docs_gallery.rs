@@ -6,8 +6,8 @@
 //! frame with the title bar the system draws for it, light and dark.
 //!
 //! The offer is the one the docs describe: a Torchsnap that has 0.17.0 and
-//! is offered 0.18.0, with release notes written for the picture. They hold
-//! no link, since a link in a picture would have to exist.
+//! is offered 0.18.0, with release notes written for the picture. They name no
+//! feature and hold no link, since a link in a picture would have to exist.
 
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
@@ -22,9 +22,8 @@ fn docs_available() -> Phase {
         releases: vec![release(
             "0.18.0",
             Some("2026-12-01"),
-            "### Added\n\n- Clipboard history keeps entries for as many days as you choose.\n- \
-             System Commands can lock the screen.\n\n### Fixed\n\n- A shortcut that another app \
-             already uses is reported in Settings instead of failing silently.",
+            "### Added\n\n- Faster startup.\n\n### Fixed\n\n- Fixes for the launcher's keyboard \
+             navigation.",
         )],
         pending_gadget_changes: 0,
         location_problem: None,
