@@ -8,8 +8,10 @@ use super::*;
 
 fn store() -> (tempfile::TempDir, Arc<dyn SettingsStore>) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens"),
+    );
     (dir, store)
 }
 
@@ -83,7 +85,8 @@ fn gadget_settings_ignore_a_value_of_the_wrong_type() {
 fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
-    let store: Arc<dyn SettingsStore> = Arc::new(FileSettingsStore::open(&path).expect("opens"));
+    let store: Arc<dyn SettingsStore> =
+        Arc::new(FileSettingsStore::open(&path, Durability::Synced).expect("opens"));
     // A directory where the file belongs makes the save fail.
     std::fs::create_dir(&path).expect("mkdir");
 

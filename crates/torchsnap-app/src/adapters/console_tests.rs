@@ -274,8 +274,11 @@ fn the_sink_hands_log_records_to_the_collector() {
 
 fn store_with(dir: &tempfile::TempDir, enabled: Option<bool>) -> Arc<dyn SettingsStore> {
     let store: Arc<dyn SettingsStore> = Arc::new(
-        torchsnap_core::settings::FileSettingsStore::open(dir.path().join("settings.json"))
-            .expect("opens"),
+        torchsnap_core::settings::FileSettingsStore::open(
+            dir.path().join("settings.json"),
+            torchsnap_core::settings::Durability::Synced,
+        )
+        .expect("opens"),
     );
     if let Some(enabled) = enabled {
         store.set(

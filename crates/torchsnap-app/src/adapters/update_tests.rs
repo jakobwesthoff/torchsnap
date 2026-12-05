@@ -4,7 +4,7 @@
 
 use serde_json::json;
 use torchsnap_core::error::find_source;
-use torchsnap_core::settings::store::FileSettingsStore;
+use torchsnap_core::settings::store::{Durability, FileSettingsStore};
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::failure_sentence;
 use torchsnap_updates::marker;
@@ -22,8 +22,10 @@ struct Rig {
 
 fn rig() -> Rig {
     let dir = tempfile::tempdir().expect("temp dir");
-    let settings =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("empty store"));
+    let settings = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("empty store"),
+    );
     let backend = FakeBackend::new();
     let update = CoreUpdate::new(
         backend.clone(),

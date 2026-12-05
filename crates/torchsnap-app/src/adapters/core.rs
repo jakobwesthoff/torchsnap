@@ -28,7 +28,9 @@ use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
+use torchsnap_core::settings::{
+    Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore,
+};
 use torchsnap_core::{gadget_loader, gadget_source, runtime};
 use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::{Platform, ResourceName, Resources};
@@ -102,9 +104,20 @@ pub struct StartedCore {
 /// does not parse is an error.
 pub fn open_settings(app_data_dir: &Path) -> anyhow::Result<Arc<dyn SettingsStore>> {
     open_in(app_data_dir, |path| {
-        FileSettingsStore::open(path).map(|store| (store, None))
+        open_file(path).map(|store| (store, None))
     })
     .map(|(store, _)| store)
+}
+
+/// The app's `settings.json`: a save waits for the disk, so a setting the
+/// user changed survives a power loss.
+fn open_file(path: PathBuf) -> anyhow::Result<FileSettingsStore> {
+    FileSettingsStore::open(path, Durability::Synced)
+}
+
+/// [`open_file`] for the start, see [`FileSettingsStore::open_or_recover`].
+fn open_file_or_recover(path: PathBuf) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)> {
+    FileSettingsStore::open_or_recover(path, Durability::Synced)
 }
 
 /// [`open_settings`] for the start: a file that does not parse is moved
@@ -117,7 +130,7 @@ pub fn open_settings(app_data_dir: &Path) -> anyhow::Result<Arc<dyn SettingsStor
 pub fn open_settings_or_recover(
     app_data_dir: &Path,
 ) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
-    open_in(app_data_dir, FileSettingsStore::open_or_recover)
+    open_in(app_data_dir, open_file_or_recover)
 }
 
 fn open_in(

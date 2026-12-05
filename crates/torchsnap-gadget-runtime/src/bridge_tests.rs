@@ -2739,8 +2739,11 @@ fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
     let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
 
     let store: Arc<dyn torchsnap_settings::SettingsStore> = Arc::new(
-        torchsnap_settings::FileSettingsStore::open(tmp.path().join("settings.json"))
-            .expect("opens settings"),
+        torchsnap_settings::FileSettingsStore::open(
+            tmp.path().join("settings.json"),
+            torchsnap_settings::Durability::Synced,
+        )
+        .expect("opens settings"),
     );
     let prefix = "gadgets.minimal-gadget.";
     let init = SettingsInit::from_store(&store, prefix);

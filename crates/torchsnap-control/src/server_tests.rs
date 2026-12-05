@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::host::testing::MockControlHost;
 use super::*;
-use torchsnap_settings::FileSettingsStore;
+use torchsnap_settings::{Durability, FileSettingsStore};
 
 /// Send one request line over the socket and read the response line.
 async fn call(path: &std::path::Path, request: &str) -> Value {
@@ -67,7 +67,8 @@ async fn the_reactor_opens_the_socket_when_the_setting_turns_on_and_closes_it_wh
     let host = Arc::new(MockControlHost::default());
     *host.socket.lock().expect("not poisoned") = Some(socket.clone());
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     let notifier = Arc::new(SettingsNotifier::new());
 
@@ -91,7 +92,8 @@ async fn the_handle_stops_the_server_and_removes_its_socket() {
     let host = Arc::new(MockControlHost::default());
     *host.socket.lock().expect("not poisoned") = Some(socket.clone());
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     store.set("controlChannel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
@@ -127,7 +129,8 @@ async fn the_handle_waits_for_a_starting_server_and_then_stops_it() {
     }));
 
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     store.set("controlChannel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
@@ -283,7 +286,8 @@ async fn the_handle_leaves_a_socket_a_successor_bound() {
     let host = Arc::new(MockControlHost::default());
     *host.socket.lock().expect("not poisoned") = Some(socket.clone());
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     store.set("controlChannel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
@@ -304,7 +308,8 @@ async fn the_reactor_starts_at_once_when_the_stored_setting_is_on() {
     let host = Arc::new(MockControlHost::default());
     *host.socket.lock().expect("not poisoned") = Some(socket.clone());
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     store.set("controlChannel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());

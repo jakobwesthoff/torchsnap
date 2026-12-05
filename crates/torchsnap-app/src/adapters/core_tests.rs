@@ -27,6 +27,20 @@ const PROFILE_0_16: &str = r#"{
   "welcome.seenRevision": 2
 }"#;
 
+/// The app saves its settings to the disk, not just to the file system's
+/// cache: what the user changed must survive a power loss.
+#[test]
+fn the_app_opens_its_settings_file_synced() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+
+    let store = open_file(path.clone()).expect("opens");
+    assert_eq!(store.durability(), Durability::Synced);
+
+    let (store, _) = open_file_or_recover(path).expect("opens");
+    assert_eq!(store.durability(), Durability::Synced);
+}
+
 fn file_entries(path: &Path) -> Map<String, Value> {
     serde_json::from_slice(&std::fs::read(path).expect("the file exists"))
         .expect("a flat JSON object")

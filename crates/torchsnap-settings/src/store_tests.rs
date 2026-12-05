@@ -7,7 +7,7 @@ use serde_json::json;
 use super::*;
 
 fn store_in(dir: &tempfile::TempDir) -> FileSettingsStore {
-    FileSettingsStore::open(dir.path().join("settings.json")).expect("opens")
+    FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced).expect("opens")
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn save_writes_a_flat_object_that_opens_again() {
 fn a_failed_save_names_the_file_and_keeps_the_io_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
-    let store = FileSettingsStore::open(&path).expect("opens");
+    let store = FileSettingsStore::open(&path, Durability::Synced).expect("opens");
     // A directory where the file belongs makes moving the new file
     // into place fail.
     std::fs::create_dir(&path).expect("mkdir");
@@ -103,19 +103,22 @@ fn a_failed_save_names_the_file_and_keeps_the_io_error() {
 
 /// Core's blocking pool, the update machine and the settings drain all
 /// save through one store. Every save must succeed and the file must
-/// always be one writer's complete output.
-#[test]
-fn concurrent_saves_all_succeed_and_leave_a_parsable_file() {
+/// always be one writer's complete output. The atomic replacement is the
+/// same with and without the wait for the disk, so the many-save run
+/// skips the wait and the `Synced` run keeps a few saves.
+fn concurrent_saves_leave_a_parsable_file(durability: Durability, threads: usize, rounds: usize) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = std::sync::Arc::new(store_in(&dir));
+    let store = std::sync::Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), durability).expect("opens"),
+    );
     let long = "x".repeat(4096);
 
-    let threads: Vec<_> = (0..8)
+    let writers: Vec<_> = (0..threads)
         .map(|thread| {
             let store = store.clone();
             let long = long.clone();
             std::thread::spawn(move || {
-                for round in 0..200 {
+                for round in 0..rounds {
                     let value = if (thread + round) % 2 == 0 {
                         json!(long)
                     } else {
@@ -127,7 +130,7 @@ fn concurrent_saves_all_succeed_and_leave_a_parsable_file() {
             })
         })
         .collect();
-    for handle in threads {
+    for handle in writers {
         handle.join().expect("no save panics");
     }
 
@@ -136,6 +139,62 @@ fn concurrent_saves_all_succeed_and_leave_a_parsable_file() {
     )
     .expect("the file is valid JSON");
     assert!(written["k"] == json!(long) || written["k"] == json!("short"));
+    assert_eq!(directory_names(&dir), ["settings.json"]);
+}
+
+#[test]
+fn concurrent_saves_all_succeed_and_leave_a_parsable_file() {
+    concurrent_saves_leave_a_parsable_file(Durability::Unsynced, 8, 200);
+}
+
+#[test]
+fn a_few_concurrent_synced_saves_succeed_and_leave_a_parsable_file() {
+    concurrent_saves_leave_a_parsable_file(Durability::Synced, 4, 5);
+}
+
+#[test]
+fn a_store_reports_the_durability_it_was_opened_with() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+
+    for durability in [Durability::Synced, Durability::Unsynced] {
+        let store = FileSettingsStore::open(&path, durability).expect("opens");
+        assert_eq!(store.durability(), durability);
+    }
+}
+
+#[test]
+fn a_recovering_open_keeps_the_durability_it_was_given() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+
+    for durability in [Durability::Synced, Durability::Unsynced] {
+        let (store, recovered) =
+            FileSettingsStore::open_or_recover(&path, durability).expect("recovers");
+        assert!(recovered.is_none(), "a missing file is not damaged");
+        assert_eq!(store.durability(), durability);
+    }
+
+    std::fs::write(&path, "{ broken").expect("write fixture");
+    let (store, recovered) =
+        FileSettingsStore::open_or_recover(&path, Durability::Unsynced).expect("recovers");
+    assert!(recovered.is_some(), "the broken file is moved aside");
+    assert_eq!(store.durability(), Durability::Unsynced);
+}
+
+/// An unsynced save replaces the file as a synced one does: the content
+/// opens again and no temporary file stays.
+#[test]
+fn an_unsynced_save_writes_a_file_that_opens_again() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    let store = FileSettingsStore::open(&path, Durability::Unsynced).expect("opens");
+    store.set("frecency.enabled", json!(false));
+
+    store.save().expect("saves");
+
+    let reopened = FileSettingsStore::open(&path, Durability::Unsynced).expect("reopens");
+    assert_eq!(reopened.get("frecency.enabled"), Some(json!(false)));
     assert_eq!(directory_names(&dir), ["settings.json"]);
 }
 
@@ -183,7 +242,7 @@ fn save_leaves_the_settings_file_owner_only() {
 fn save_creates_a_missing_parent_directory() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("app.torchsnap").join("settings.json");
-    let store = FileSettingsStore::open(&path).expect("opens");
+    let store = FileSettingsStore::open(&path, Durability::Synced).expect("opens");
 
     store.save().expect("saves");
 
@@ -197,7 +256,10 @@ fn a_file_that_is_not_a_flat_object_is_refused() {
     for content in ["", "[1, 2]", "not json", "\"text\""] {
         std::fs::write(&path, content).expect("write fixture");
 
-        assert!(FileSettingsStore::open(&path).is_err(), "{content:?}");
+        assert!(
+            FileSettingsStore::open(&path, Durability::Synced).is_err(),
+            "{content:?}"
+        );
     }
     assert_eq!(
         std::fs::read_to_string(&path).expect("file kept"),
@@ -206,7 +268,8 @@ fn a_file_that_is_not_a_flat_object_is_refused() {
 }
 
 fn recover(dir: &tempfile::TempDir) -> (FileSettingsStore, Option<Recovered>) {
-    FileSettingsStore::open_or_recover(dir.path().join("settings.json")).expect("recovers")
+    FileSettingsStore::open_or_recover(dir.path().join("settings.json"), Durability::Synced)
+        .expect("recovers")
 }
 
 #[test]
@@ -246,9 +309,15 @@ fn two_recoveries_in_one_second_keep_both_files() {
     let now = chrono::Local::now();
 
     std::fs::write(&path, "first {").expect("write");
-    let first = recover_at(&path, now).expect("recovers").1.expect("moved");
+    let first = recover_at(&path, Durability::Synced, now)
+        .expect("recovers")
+        .1
+        .expect("moved");
     std::fs::write(&path, "second {").expect("write");
-    let second = recover_at(&path, now).expect("recovers").1.expect("moved");
+    let second = recover_at(&path, Durability::Synced, now)
+        .expect("recovers")
+        .1
+        .expect("moved");
 
     assert_ne!(first.moved_to, second.moved_to);
     assert_eq!(
@@ -276,7 +345,7 @@ fn a_file_that_cannot_be_read_is_an_error_and_stays_where_it_is() {
     // A directory where the file belongs cannot be read as a file.
     std::fs::create_dir(&path).expect("mkdir");
 
-    assert!(FileSettingsStore::open_or_recover(&path).is_err());
+    assert!(FileSettingsStore::open_or_recover(&path, Durability::Synced).is_err());
 
     assert!(path.is_dir());
     assert_eq!(directory_names(&dir), ["settings.json"]);

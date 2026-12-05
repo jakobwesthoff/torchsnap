@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::{FileSettingsStore, SettingsStore};
+use crate::{Durability, FileSettingsStore, SettingsStore};
 
 #[test]
 fn a_missing_or_null_value_reads_as_the_default() {
@@ -165,8 +165,10 @@ fn an_unset_option_is_stored_as_null() {
 #[test]
 fn the_start_defaults_are_those_of_the_tauri_build() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens"),
+    );
     ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
     assert_eq!(
         store.entries(),
@@ -185,8 +187,10 @@ fn the_start_defaults_are_those_of_the_tauri_build() {
 #[test]
 fn the_start_defaults_keep_a_value_the_user_set() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens"),
+    );
     store.set("mascotMode", json!("off"));
     ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
     assert_eq!(store.get("mascotMode"), Some(json!("off")));

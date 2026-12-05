@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 
 use super::*;
 use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_settings::FileSettingsStore;
+use torchsnap_settings::{Durability, FileSettingsStore};
 
 fn change(key: &str, value: Value) -> SettingChange {
     SettingChange {
@@ -23,7 +23,8 @@ fn change(key: &str, value: Value) -> SettingChange {
 
 fn empty_store() -> (tempfile::TempDir, FileSettingsStore) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = FileSettingsStore::open(dir.path().join("settings.json")).expect("opens");
+    let store = FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+        .expect("opens");
     (dir, store)
 }
 
@@ -155,8 +156,10 @@ fn guarded_work_runs_inside_a_recovery_scope() {
 #[test]
 fn an_announced_change_reaches_the_notifier_watchers() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens"),
+    );
     let notifier = Arc::new(SettingsNotifier::new());
     let frecency = Arc::new(
         FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),

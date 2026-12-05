@@ -54,7 +54,9 @@ use torchsnap_host_api::host::{HostError, OpenLimit};
 use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_settings::notifier::SettingsNotifier;
 use torchsnap_settings::page::SettingsPage;
-use torchsnap_settings::{FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore};
+use torchsnap_settings::{
+    Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
+};
 
 // =========================================================
 // Locating the built gadget
@@ -329,8 +331,10 @@ fn enabled_bridge(
     source: Arc<dyn GadgetSource + Send + Sync>,
     data: &Path,
 ) -> (WasmGadgetBridge, Crashes) {
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(data.join("settings.json")).expect("settings open"));
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(data.join("settings.json"), Durability::Synced)
+            .expect("settings open"),
+    );
     let caps = provision(&source, data, &store);
     let manifest = source.manifest().clone();
     let id = manifest.gadget.id.as_str().to_owned();
@@ -1345,7 +1349,8 @@ end if";
         let calls = fake_osascript(programs.path());
 
         let store: Arc<dyn SettingsStore> = Arc::new(
-            FileSettingsStore::open(data.path().join("settings.json")).expect("settings open"),
+            FileSettingsStore::open(data.path().join("settings.json"), Durability::Synced)
+                .expect("settings open"),
         );
         let caps = caps_with_a_backend(&source, data.path(), &store, root.path(), programs.path());
         let console = Collector::new(true);

@@ -13,7 +13,7 @@ use crate::host::testing::RecordingHost;
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
 use crate::settings::notifier::SettingsNotifier;
-use crate::settings::{FileSettingsStore, SettingsStore};
+use crate::settings::{Durability, FileSettingsStore, SettingsStore};
 use crate::wasm::manifest::prefix_rules::PrefixContext;
 use torchsnap_console::testing::{collecting_console, quiet_console};
 
@@ -110,7 +110,8 @@ struct Fixture {
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     let notifier = SettingsNotifier::new();
     let frecency = Arc::new(

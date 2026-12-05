@@ -12,8 +12,8 @@ use torchsnap_host_api::commands::types::{
 };
 use torchsnap_host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_host_api::host::testing::RecordingHost;
-use torchsnap_settings::FileSettingsStore;
 use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_settings::{Durability, FileSettingsStore};
 
 /// A gadget that declares one shortcut and answers its press with a
 /// fixed `NativeOutcome`.
@@ -74,7 +74,8 @@ fn fixture() -> Fixture {
 /// what the host reads.
 fn fixture_in(dir: tempfile::TempDir) -> Fixture {
     let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     let notifier = SettingsNotifier::new();
     let frecency = Arc::new(

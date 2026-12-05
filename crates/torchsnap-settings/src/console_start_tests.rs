@@ -5,11 +5,12 @@
 use std::time::Duration;
 
 use super::*;
-use crate::FileSettingsStore;
+use crate::{Durability, FileSettingsStore};
 
 fn store_with(value: Option<bool>) -> (tempfile::TempDir, FileSettingsStore) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = FileSettingsStore::open(dir.path().join("settings.json")).expect("opens");
+    let store = FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+        .expect("opens");
     if let Some(value) = value {
         store.set(SETTING_KEY, json!(value));
     }

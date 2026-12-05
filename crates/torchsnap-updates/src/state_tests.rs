@@ -11,7 +11,7 @@ use super::super::backend::{CheckError, InstallError};
 use super::super::download::DownloadError;
 use super::super::{failure_detail, failure_sentence};
 use super::*;
-use torchsnap_settings::store::FileSettingsStore;
+use torchsnap_settings::store::{Durability, FileSettingsStore};
 
 fn available(version: &str, location_problem: Option<LocationProblem>) -> Phase {
     Phase::Available(Available {
@@ -736,7 +736,8 @@ fn rig_with(
     let dir = tempfile::tempdir().expect("temp dir");
     let backend = Arc::new(FakeBackend::default());
     let settings = Arc::new(
-        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
+            .expect("opens settings"),
     );
     let events = Arc::new(Mutex::new(Vec::new()));
     let clock = Arc::new(Mutex::new(NOW));

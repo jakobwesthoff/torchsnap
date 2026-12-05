@@ -110,9 +110,23 @@ pub trait SettingsStore: Send + Sync + 'static {
 // FileSettingsStore
 // =========================================================
 
+/// Whether a save waits until the operating system has the file on stable
+/// storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Durability {
+    /// A save returns after `fsync`, so a power loss right after it keeps
+    /// the saved file. What the app runs with.
+    Synced,
+    /// A save replaces the file atomically but does not wait for the disk.
+    /// For tests that look at the file's content or at concurrent saves,
+    /// not at what survives a power loss.
+    Unsynced,
+}
+
 /// A `settings.json` file held in memory.
 pub struct FileSettingsStore {
     path: PathBuf,
+    durability: Durability,
     // Sorted, so a saved file is stable between runs.
     entries: Mutex<BTreeMap<String, Value>>,
     changes: broadcast::Sender<SettingChange>,
@@ -127,10 +141,10 @@ impl FileSettingsStore {
     /// Load the file at `path`. A missing file is an empty store. A
     /// file that is not a flat JSON object is an error: the next
     /// `save` would overwrite it, and that is not done silently.
-    pub fn open(path: impl Into<PathBuf>) -> anyhow::Result<Self> {
+    pub fn open(path: impl Into<PathBuf>, durability: Durability) -> anyhow::Result<Self> {
         let path = path.into();
         let entries = read_entries(&path).map_err(EntriesError::into_error)?;
-        Ok(Self::with_entries(path, entries))
+        Ok(Self::with_entries(path, durability, entries))
     }
 
     /// [`FileSettingsStore::open`] for a start that must not depend on
@@ -139,14 +153,27 @@ impl FileSettingsStore {
     /// empty, so the damaged file is neither lost nor overwritten. A file
     /// that cannot be read at all is still an error: it is not known to be
     /// damaged, and moving it would hide a permission problem.
-    pub fn open_or_recover(path: impl Into<PathBuf>) -> anyhow::Result<(Self, Option<Recovered>)> {
-        recover_at(&path.into(), chrono::Local::now())
+    pub fn open_or_recover(
+        path: impl Into<PathBuf>,
+        durability: Durability,
+    ) -> anyhow::Result<(Self, Option<Recovered>)> {
+        recover_at(&path.into(), durability, chrono::Local::now())
     }
 
-    fn with_entries(path: PathBuf, entries: BTreeMap<String, Value>) -> Self {
+    /// What a save of this store waits for.
+    pub fn durability(&self) -> Durability {
+        self.durability
+    }
+
+    fn with_entries(
+        path: PathBuf,
+        durability: Durability,
+        entries: BTreeMap<String, Value>,
+    ) -> Self {
         let (changes, _) = broadcast::channel(CHANGE_CAPACITY);
         Self {
             path,
+            durability,
             entries: Mutex::new(entries),
             changes,
             saving: Mutex::new(()),
@@ -200,10 +227,12 @@ impl FileSettingsStore {
         staging
             .write_all(&bytes)
             .with_context(|| format!("write {}", staging.path().display()))?;
-        staging
-            .as_file()
-            .sync_all()
-            .with_context(|| format!("sync {}", staging.path().display()))?;
+        if self.durability == Durability::Synced {
+            staging
+                .as_file()
+                .sync_all()
+                .with_context(|| format!("sync {}", staging.path().display()))?;
+        }
         staging
             .persist(&self.path)
             .map_err(|error| error.error)
@@ -265,11 +294,12 @@ pub struct Recovered {
 /// moved file.
 fn recover_at(
     path: &std::path::Path,
+    durability: Durability,
     now: chrono::DateTime<chrono::Local>,
 ) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)> {
     match read_entries(path) {
         Ok(entries) => Ok((
-            FileSettingsStore::with_entries(path.to_path_buf(), entries),
+            FileSettingsStore::with_entries(path.to_path_buf(), durability, entries),
             None,
         )),
         Err(EntriesError::Unreadable(error)) => Err(error),
@@ -286,7 +316,8 @@ fn recover_at(
                 moved_to,
                 error: format!("{error:#}"),
             };
-            let store = FileSettingsStore::with_entries(path.to_path_buf(), BTreeMap::new());
+            let store =
+                FileSettingsStore::with_entries(path.to_path_buf(), durability, BTreeMap::new());
             Ok((store, Some(recovered)))
         }
     }

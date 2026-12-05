@@ -49,7 +49,7 @@ use torchsnap_core::platform::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
 use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
+use torchsnap_core::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::sinks::SinkClosed;
 use torchsnap_core::{gadget_loader, gadget_source, runtime};
 
@@ -324,8 +324,10 @@ fn main() -> anyhow::Result<()> {
 
     // Settings: the same `settings.json` the Tauri build uses, with the
     // defaults the app writes at start-up.
-    let settings: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(data_dir.join("settings.json"))?);
+    let settings: Arc<dyn SettingsStore> = Arc::new(FileSettingsStore::open(
+        data_dir.join("settings.json"),
+        Durability::Synced,
+    )?);
     SettingsInit::from_store(&settings, "")
         .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
         .ensure("controlChannel.enabled", serve)

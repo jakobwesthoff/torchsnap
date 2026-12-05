@@ -11,7 +11,8 @@ pub mod notifier;
 pub mod store;
 
 pub use store::{
-    FileSettingsStore, Recovered, SettingChange, SettingsStore, SettingsStoreError, WriteTag,
+    Durability, FileSettingsStore, Recovered, SettingChange, SettingsStore, SettingsStoreError,
+    WriteTag,
 };
 
 // A gadget's settings page is part of its manifest, so its model and

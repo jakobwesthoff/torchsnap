@@ -6,13 +6,21 @@ use futures::FutureExt as _;
 use futures::executor::block_on;
 use serde_json::json;
 use torchsnap_core::error::find_source;
-use torchsnap_core::settings::FileSettingsStore;
+use torchsnap_core::settings::{Durability, FileSettingsStore};
 
 use super::*;
 
 fn port_in(dir: &tempfile::TempDir) -> (Arc<dyn SettingsStore>, CoreSettings) {
-    let store: Arc<dyn SettingsStore> =
-        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    port_with(dir, Durability::Synced)
+}
+
+fn port_with(
+    dir: &tempfile::TempDir,
+    durability: Durability,
+) -> (Arc<dyn SettingsStore>, CoreSettings) {
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json"), durability).expect("opens"),
+    );
     (store.clone(), CoreSettings::new(store))
 }
 
@@ -56,11 +64,13 @@ fn a_write_sets_saves_and_announces_each_key() {
 }
 
 /// The update machine saves on the raw store while the port writes the
-/// user's changes: set, save and notify, without the port's lock.
+/// user's changes: set, save and notify, without the port's lock. The
+/// race is between the writers, not about the disk, so the saves skip its
+/// wait: 800 synced saves are most of what the adapter tests write.
 #[test]
 fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (store, port) = port_in(&dir);
+    let (store, port) = port_with(&dir, Durability::Unsynced);
     let port = Arc::new(port);
 
     let writers: Vec<_> = (0..4)
