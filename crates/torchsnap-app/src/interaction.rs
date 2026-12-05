@@ -42,13 +42,6 @@ impl InteractionCounter {
     }
 }
 
-/// A stamp of an interaction at this moment, for a test that needs one
-/// and has no counter.
-#[cfg(any(test, feature = "test-support"))]
-pub fn stamp_for_test() -> UserStamp {
-    InteractionCounter::default().bump()
-}
-
 #[cfg(test)]
 #[path = "interaction_tests.rs"]
 mod tests;

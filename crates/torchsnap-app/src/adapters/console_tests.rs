@@ -211,7 +211,7 @@ fn dropping_the_stream_ends_the_subscription() {
 
 #[test]
 fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
-    let _serial = crate::log::stack_serial();
+    let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("tempdir");
     let console = console(&dir, true);
     let mut record =

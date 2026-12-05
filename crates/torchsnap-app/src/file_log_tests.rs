@@ -921,7 +921,7 @@ fn a_burst_of_warn_stacks_costs_the_errors_nothing_and_says_so_once() {
 
 #[test]
 fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
-    let _serial = crate::log::stack_serial();
+    let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("a temp dir");
     let sink = FileSink::start(file_in(dir.path(), 1 << 20)).expect("the writer starts");
 
@@ -946,7 +946,7 @@ fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
 
 #[test]
 fn stacks_over_the_budget_leave_the_line_and_one_note() {
-    let _serial = crate::log::stack_serial();
+    let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("a temp dir");
     let sink = FileSink::start(file_in(dir.path(), 4 << 20)).expect("the writer starts");
 

@@ -66,7 +66,7 @@ fn failing_actions_report_a_message() {
             "torchsnap",
             "settings",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect_err("no settings window");
     assert!(error.to_string().contains("settings window"));
@@ -75,7 +75,7 @@ fn failing_actions_report_a_message() {
             "torchsnap",
             "quit",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test()
+            crate::test_support::interaction::stamp()
         ),
         Ok(PostAction::Quit)
     );
@@ -85,7 +85,7 @@ fn failing_actions_report_a_message() {
                 "nobody",
                 "nothing",
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test()
+                crate::test_support::interaction::stamp()
             )
             .is_err()
     );
@@ -102,7 +102,7 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
             "web-search",
             "web:rust",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect_err("the opener fails");
 

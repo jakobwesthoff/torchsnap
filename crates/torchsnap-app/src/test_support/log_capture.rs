@@ -86,3 +86,11 @@ pub fn logged_during(run: impl FnOnce()) -> Vec<Captured> {
     run();
     CAPTURED.with(|captured| captured.borrow_mut().drain(..).collect())
 }
+
+/// Tests that capture or resolve a stack take this lock: a resolution in
+/// another test makes every capture decline for as long as it runs.
+pub fn stack_serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

@@ -4,8 +4,14 @@
 
 use super::*;
 use crate::file_log::MAX_BYTES;
+use crate::test_support::log_capture::stack_serial;
 use std::sync::Mutex;
 use torchsnap_core::console::Level as ConsoleLevel;
+
+/// One line of the log file, its key-values read from `record`.
+fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
+    file_line_of(time, record, &record_key_values(record), stack)
+}
 
 #[derive(Default)]
 struct Recording(Mutex<Vec<(Level, String, String)>>, Mutex<Vec<bool>>);

@@ -95,17 +95,12 @@ fn max_level(stderr: bool, collecting: bool, file: Option<Level>) -> LevelFilter
     to_stderr.max(to_file)
 }
 
-/// One line of the log file. The time is a parameter so a test can pin it.
-/// A `stack` (already one escaped line, see [`file_stack`]) is the last
-/// field, so a reader that splits on ` key=value` takes the rest of the
-/// line as the stack: its frames contain `=`.
-#[cfg(test)]
-fn file_line(time: &str, record: &Record, stack: Option<&str>) -> String {
-    file_line_of(time, record, &record_key_values(record), stack)
-}
-
-/// `file_line` for key-values that the caller has read already: the
-/// logger reads them once per record.
+/// One line of the log file for key-values that the caller has read
+/// already: the logger reads them once per record. The time is a parameter
+/// so a test can pin it. A `stack` (already one escaped line, see
+/// [`file_stack`]) is the last field, so a reader that splits on
+/// ` key=value` takes the rest of the line as the stack: its frames
+/// contain `=`.
 fn file_line_of(
     time: &str,
     record: &Record,
@@ -745,15 +740,6 @@ pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
 /// identifier of the app.
 pub fn log_file_of_the_app() -> Option<std::path::PathBuf> {
     app_log_file(crate::adapters::core::APP_IDENTIFIER)
-}
-
-/// Tests that capture or resolve a stack take this lock: a resolution in
-/// another test makes every capture decline for as long as it runs.
-#[cfg(test)]
-pub(crate) fn stack_serial() -> std::sync::MutexGuard<'static, ()> {
-    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[cfg(test)]

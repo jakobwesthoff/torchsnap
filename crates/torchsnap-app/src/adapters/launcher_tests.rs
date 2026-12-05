@@ -1038,7 +1038,7 @@ fn an_inline_action_runs_the_command_of_the_view_on_screen() {
             "answer",
             serial,
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect("the action passes");
 
@@ -1056,7 +1056,7 @@ fn an_inline_action_of_an_earlier_view_runs_nothing_and_keeps_the_launcher_open(
             "answer",
             serial + 1,
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect("a stale view is not an error");
 
@@ -1074,7 +1074,7 @@ fn a_failing_inline_action_gives_the_footer_the_gadgets_error() {
             "answer",
             serial,
             ActionSlot::Secondary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect_err("the action fails");
 
@@ -1090,7 +1090,7 @@ fn an_action_that_passes_reports_what_the_launcher_does_next() {
             "command-gadget",
             "pass",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect("the action passes");
 
@@ -1109,7 +1109,7 @@ fn a_failing_action_gives_the_footer_the_whole_chain_of_the_gadgets_error() {
             "command-gadget",
             "fail",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
         .expect_err("the action fails");
 
@@ -1131,7 +1131,7 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
         "no-such-gadget",
         "pass",
         ActionSlot::Primary,
-        crate::interaction::stamp_for_test(),
+        crate::test_support::interaction::stamp(),
     );
 
     assert_eq!(

@@ -30,8 +30,6 @@ use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
 use super::mascot_lifecycle;
-#[cfg(test)]
-use super::mascot_lifecycle::PreparedMascot;
 use crate::interaction::InteractionCounter;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_jobs::LauncherJobs;
@@ -91,13 +89,6 @@ impl LauncherWindow {
 
 pub fn session(cx: &App) -> &LauncherWindow {
     cx.global::<LauncherWindow>()
-}
-
-/// The mascot the open launcher shows.
-#[cfg(test)]
-pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
-    let handle = launcher_window(cx)?;
-    handle.read(cx).ok()?.mascot.clone()
 }
 
 /// The count of the user's interactions with the launcher. Tests that never

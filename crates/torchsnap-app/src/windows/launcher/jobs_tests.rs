@@ -107,7 +107,7 @@ impl LauncherPort for Probe {
             "",
             "",
             ActionSlot::Primary,
-            crate::interaction::stamp_for_test(),
+            crate::test_support::interaction::stamp(),
         )
     }
 

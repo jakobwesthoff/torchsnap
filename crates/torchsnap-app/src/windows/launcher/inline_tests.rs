@@ -22,6 +22,7 @@ use torchsnap_gadget_ui::ui;
 use super::session::LauncherWindow;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, InlineContent, SearchSink};
+use crate::shared::gadget_view::{CONTENT_ID, FRAME_ID};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
 // =========================================================
@@ -301,9 +302,7 @@ fn inline_of(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<
 
 fn frame_height(cx: &mut VisualTestContext) -> f32 {
     cx.run_until_parked();
-    let frame = cx
-        .debug_bounds(inline_view::FRAME_ID)
-        .expect("the inline view is drawn");
+    let frame = cx.debug_bounds(FRAME_ID).expect("the inline view is drawn");
     f32::from(frame.size.height)
 }
 
@@ -633,9 +632,7 @@ fn page_keys_after_the_wheel_keep_the_selection_in_the_window(cx: &mut TestAppCo
 /// wheel only to what the pointer is over, and over the view it leaves a
 /// selection on the view where it is.
 fn wheel_over_the_view(lines: f32, cx: &mut VisualTestContext) {
-    let frame = cx
-        .debug_bounds(inline_view::FRAME_ID)
-        .expect("the view is drawn");
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
     cx.simulate_mouse_move(frame.center(), None, Modifiers::none());
     cx.simulate_event(ScrollEvent {
         position: frame.center(),
@@ -709,9 +706,7 @@ fn the_pointer_selects_the_view_and_a_click_runs_its_primary_slot(cx: &mut TestA
     let (launcher, cx) = answered(&port, rows(3), Some(calculator(4)), cx);
     cx.simulate_keystrokes("down");
     assert_eq!(selection(&launcher, cx), Some(0));
-    let frame = cx
-        .debug_bounds(inline_view::FRAME_ID)
-        .expect("the view is drawn");
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
 
     cx.simulate_mouse_move(frame.center(), None, Modifiers::none());
     assert_eq!(selection(&launcher, cx), None);
@@ -1151,10 +1146,8 @@ fn frame_and_content(
     let (_launcher, cx) = answered(&port, Vec::new(), Some(view), cx);
     cx.run_until_parked();
     (
-        cx.debug_bounds(inline_view::FRAME_ID)
-            .expect("the frame is drawn"),
-        cx.debug_bounds(inline_view::CONTENT_ID)
-            .expect("the content is drawn"),
+        cx.debug_bounds(FRAME_ID).expect("the frame is drawn"),
+        cx.debug_bounds(CONTENT_ID).expect("the content is drawn"),
     )
 }
 
@@ -1266,9 +1259,7 @@ fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContex
     );
 
     cx.simulate_keystrokes("cmd-c");
-    let frame = cx
-        .debug_bounds(inline_view::FRAME_ID)
-        .expect("the view is drawn");
+    let frame = cx.debug_bounds(FRAME_ID).expect("the view is drawn");
     cx.simulate_click(frame.center(), Modifiers::none());
     cx.run_until_parked();
 

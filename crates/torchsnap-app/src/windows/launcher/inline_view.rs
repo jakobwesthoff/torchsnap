@@ -14,8 +14,6 @@ use torchsnap_gadget_ui::ui::IconSize;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::traits::Selectable as _;
 
-#[cfg(test)]
-pub(super) use crate::shared::gadget_view::{CONTENT_ID, FRAME_ID};
 pub(super) use crate::shared::gadget_view::{InlineFrame, InlineIcon, icon_points};
 use crate::shared::gadget_view::{inline_label, node_icons};
 

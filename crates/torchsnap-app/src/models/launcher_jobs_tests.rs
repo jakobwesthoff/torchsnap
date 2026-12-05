@@ -111,7 +111,7 @@ async fn a_lost_action_answers_with_the_failure_the_footer_shows(cx: &mut TestAp
                 "source",
                 "entry",
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test(),
+                crate::test_support::interaction::stamp(),
                 cx,
             )
         })
@@ -130,7 +130,7 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
                 "result",
                 1,
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test(),
+                crate::test_support::interaction::stamp(),
                 cx,
             )
         })
@@ -156,7 +156,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
                 "result",
                 1,
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test(),
+                crate::test_support::interaction::stamp(),
                 cx,
             )
         })
@@ -332,7 +332,7 @@ async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
                 "source",
                 "entry",
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test(),
+                crate::test_support::interaction::stamp(),
                 cx,
             )
         })
@@ -369,7 +369,7 @@ async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContex
                 "source",
                 "entry",
                 ActionSlot::Primary,
-                crate::interaction::stamp_for_test(),
+                crate::test_support::interaction::stamp(),
                 cx,
             )
         })

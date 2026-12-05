@@ -4,7 +4,7 @@
 
 use gpui::{AppContext as _, TestAppContext};
 
-use super::super::mascot_lifecycle;
+use super::super::mascot_lifecycle::{self, PreparedMascot};
 use super::*;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
@@ -12,6 +12,12 @@ use crate::ports::launcher::{
 use crate::test_support::mascot_set::dir_store;
 use crate::test_support::settings::{FakeSettings, settings_model};
 use torchsnap_platform::MainThreadPlatform;
+
+/// The mascot the open launcher shows.
+fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
+    let handle = launcher_window(cx)?;
+    handle.read(cx).ok()?.mascot.clone()
+}
 
 /// A port that finds nothing.
 struct EmptyPort;
