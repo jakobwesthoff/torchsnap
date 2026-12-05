@@ -210,7 +210,7 @@ fn a_guest_that_loops_in_search_is_stopped_at_the_quick_limit() {
 fn a_guest_that_loops_in_an_update_gets_the_long_limit() {
     let limits = GuestLimits {
         quick: Duration::from_millis(100),
-        long: Duration::from_millis(600),
+        long: Duration::from_millis(300),
         tick: Duration::from_millis(5),
         ..GuestLimits::default()
     };
@@ -223,8 +223,13 @@ fn a_guest_that_loops_in_an_update_gets_the_long_limit() {
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
     let elapsed = started.elapsed();
     assert!(
-        elapsed >= Duration::from_millis(600),
+        elapsed >= Duration::from_millis(300),
         "stopped after {elapsed:?}, at the quick limit"
+    );
+    // `describe_duration` has its own tests for whole seconds.
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's update(): ran longer than its time limit of 300 ms"
     );
 }
 
@@ -327,8 +332,10 @@ fn every_call_gets_a_budget_of_its_own() {
     search(&instance, "grow-ok").expect("first call");
 
     // One bounded wait: the ceiling is wall time, and the budget takes its
-    // clock from the system.
-    std::thread::sleep(ceiling + Duration::from_millis(100));
+    // clock from the system. The wait and the second call's 300 ms add up
+    // to 100 ms past the ceiling, so a budget that counted from the first
+    // call would stop the second one.
+    std::thread::sleep(ceiling - Duration::from_millis(200));
 
     answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
         .expect("the second call waits 300 ms in a ceiling of its own");
@@ -448,23 +455,6 @@ fn a_loop_is_reported_as_exceeding_its_time_limit() {
     assert_eq!(
         failed_call(&error).to_string(),
         "call the gadget's query.answer(): ran longer than its time limit of 100 ms"
-    );
-}
-
-#[test]
-fn a_long_limit_is_reported_in_whole_seconds() {
-    let limits = GuestLimits {
-        long: Duration::from_secs(1),
-        ..fast_limits()
-    };
-    let (_runtime, instance) = instance_under(limits);
-
-    let error = answers_within_ten_seconds(move || instance.probe("loop", "{}"))
-        .expect_err("a loop never answers");
-
-    assert_eq!(
-        failed_call(&error).to_string(),
-        "call the gadget's update(): ran longer than its time limit of 1 s"
     );
 }
 

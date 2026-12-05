@@ -565,3 +565,11 @@ fn clearing_the_caps_drains_the_sql_handle_reps_of_the_instance() {
     let left = instance.with_state_mut(|state| state.sql_handle_reps.clone());
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[test]
+fn a_limit_of_whole_seconds_reads_in_seconds_and_any_other_in_milliseconds() {
+    assert_eq!(describe_duration(Duration::from_secs(1)), "1 s");
+    assert_eq!(describe_duration(Duration::from_secs(30)), "30 s");
+    assert_eq!(describe_duration(Duration::from_millis(300)), "300 ms");
+    assert_eq!(describe_duration(Duration::from_millis(1500)), "1500 ms");
+}
