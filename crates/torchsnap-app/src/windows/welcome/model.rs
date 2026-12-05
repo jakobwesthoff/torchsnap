@@ -53,6 +53,15 @@ impl Page {
     }
 }
 
+/// Whether the login item is on. One that cannot be read counts as off,
+/// and the reason is logged.
+fn is_enabled_or_off(login_item: &dyn LoginItem) -> bool {
+    login_item.is_enabled().unwrap_or_else(|error| {
+        log::warn!("launch at login could not be read: {}", Chain(&error));
+        false
+    })
+}
+
 pub struct WelcomeModel {
     port: Arc<dyn WelcomePort>,
     login_item: Arc<dyn LoginItem>,
@@ -142,7 +151,7 @@ impl WelcomeModel {
                 .background_spawn(async move {
                     login_item.set_enabled(enabled).map_err(|error| {
                         log::warn!("launch at login did not change: {}", Chain(&error));
-                        login_item.is_enabled().unwrap_or(false)
+                        is_enabled_or_off(login_item.as_ref())
                     })
                 })
                 .await;
@@ -162,7 +171,7 @@ impl WelcomeModel {
         let login_item = self.login_item.clone();
         self.login_task = Some(cx.spawn(async move |this, cx| {
             let enabled = cx
-                .background_spawn(async move { login_item.is_enabled().unwrap_or(false) })
+                .background_spawn(async move { is_enabled_or_off(login_item.as_ref()) })
                 .await;
             this.update(cx, |this, cx| {
                 this.launch_at_login = Some(enabled);
@@ -195,8 +204,11 @@ mod tests {
     }
 
     fn rig(stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
+        rig_on(Fake::new(), stored_checks, cx)
+    }
+
+    fn rig_on(platform: Fake, stored_checks: Option<bool>, cx: &mut TestAppContext) -> Rig {
         let port = FakeWelcome::new();
-        let platform = Fake::new();
         let (welcome_port, login_item) = (port.clone(), platform.platform().login_item);
         let model = cx.update(|cx| {
             cx.new(|cx| WelcomeModel::new(welcome_port, login_item, stored_checks, cx))
@@ -227,6 +239,34 @@ mod tests {
                 self.forward(cx);
             }
         }
+    }
+
+    #[gpui::test]
+    fn a_login_item_that_cannot_be_read_counts_as_off_and_is_logged(cx: &mut TestAppContext) {
+        let platform = Fake::new();
+        platform.fail("LoginItem::is_enabled");
+
+        let mut rig = None;
+        let records = crate::test_support::log_capture::logged_during(|| {
+            rig = Some(rig_on(platform, None, cx));
+        });
+        let rig = rig.expect("the rig was built");
+
+        assert_eq!(
+            rig.model.read_with(cx, |model, _| model.launch_at_login),
+            Some(false)
+        );
+        let warning = records
+            .iter()
+            .find(|record| record.level == log::Level::Warn)
+            .unwrap_or_else(|| panic!("a warning about the login item: {records:?}"));
+        assert!(
+            warning
+                .message
+                .starts_with("launch at login could not be read: "),
+            "{}",
+            warning.message
+        );
     }
 
     // =========================================================

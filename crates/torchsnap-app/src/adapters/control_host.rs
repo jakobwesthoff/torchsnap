@@ -251,7 +251,12 @@ impl ControlHost for GpuiControl {
     }
 
     fn windows(&self) -> Vec<WindowInfo> {
-        self.ask(registry::list).unwrap_or_default()
+        self.main_thread
+            .ask(registry::list)
+            .unwrap_or_else(|error| {
+                log::warn!("the window list is not available: {}", Chain(&error));
+                Vec::new()
+            })
     }
 
     fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {
@@ -604,6 +609,24 @@ mod tests {
         });
 
         assert_eq!(snapshot, json!({"section": "gadgets"}));
+    }
+
+    #[gpui::test]
+    fn a_window_list_that_cannot_be_asked_for_is_empty_and_logged(cx: &mut TestAppContext) {
+        let rig = rig(cx);
+        rig.control.main_thread.begin_closing();
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(rig.control.windows().is_empty());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Warn);
+        assert!(
+            records[0].message.ends_with("the app is shutting down"),
+            "{}",
+            records[0].message
+        );
     }
 
     #[gpui::test]

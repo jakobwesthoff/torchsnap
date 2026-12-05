@@ -125,8 +125,8 @@ pub fn open_store(cx: &mut App) {
     // is refused must not have created a profile in the user's own
     // directory.
     let opened = test_instance_from_env().and_then(|test_instance| {
-        let dirs = AppDirs::resolve(APP_IDENTIFIER)?;
-        let store = open_settings(&dirs.app_data_dir)?;
+        let dirs = AppDirs::resolve(APP_IDENTIFIER).context("resolve the app directories")?;
+        let store = open_settings(&dirs.app_data_dir).context("open the settings store")?;
         if test_instance {
             enable_control_channel(&store);
         }
@@ -201,10 +201,11 @@ pub fn start(
         .has_global::<OpenedStore>()
         .then(|| cx.global_mut::<OpenedStore>().0.take())
         .flatten();
-    let (dirs, settings) =
-        opened.context("the settings store was not opened before core start")??;
+    let (dirs, settings) = opened
+        .context("the settings store was not opened before core start")?
+        .context("open the settings store")?;
 
-    start_runtime(cx)?;
+    start_runtime(cx).context("start the tokio runtime")?;
     let tokio_runtime = cx
         .global_mut::<EarlyRuntime>()
         .0

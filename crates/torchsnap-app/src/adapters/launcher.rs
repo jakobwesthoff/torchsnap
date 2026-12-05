@@ -150,9 +150,11 @@ fn read_limited(path: &str) -> Option<Vec<u8>> {
 
     let mut bytes = Vec::new();
     std::fs::File::open(path)
+        .inspect_err(|error| log::debug!("cannot open the icon file {path}: {error}"))
         .ok()?
         .take(gadget_icon::MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
+        .inspect_err(|error| log::debug!("cannot read the icon file {path}: {error}"))
         .ok()?;
     Some(bytes)
 }
@@ -303,6 +305,23 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(read_limited("/this/file/does/not/exist.png").is_none());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].level, log::Level::Debug);
+        assert!(
+            records[0]
+                .message
+                .starts_with("cannot open the icon file /this/file/does/not/exist.png: "),
+            "{}",
+            records[0].message
+        );
+    }
 
     #[test]
     fn utf16_offsets_become_char_indices() {

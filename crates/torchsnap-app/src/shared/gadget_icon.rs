@@ -128,11 +128,14 @@ pub fn checked_icon(bytes: &[u8]) -> Option<IconBytes> {
     // turned away before it allocates anything.
     let dimensions = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .ok()
-        .and_then(|reader| reader.into_dimensions().ok());
-    let Some((width, height)) = dimensions else {
-        log::warn!("the header of an icon file is unreadable");
-        return None;
+        .map_err(image::ImageError::IoError)
+        .and_then(image::ImageReader::into_dimensions);
+    let (width, height) = match dimensions {
+        Ok(dimensions) => dimensions,
+        Err(error) => {
+            log::warn!("the header of an icon file is unreadable: {error}");
+            return None;
+        }
     };
     if width > MAX_EDGE || height > MAX_EDGE {
         log::warn!("an icon of {width}x{height} pixels is over the limit");
@@ -204,6 +207,23 @@ mod tests {
     fn a_manifests_image_asset_names_an_image_file() {
         let icon = GadgetIconRef::Manifest(GadgetIcon::Asset("assets/icon.webp".to_owned()));
         assert_eq!(picture(&icon), Picture::Image);
+    }
+
+    #[test]
+    fn an_icon_with_an_unreadable_header_is_logged_with_the_cause() {
+        let truncated_png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+        let records = crate::test_support::log_capture::logged_during(|| {
+            assert!(checked_icon(&truncated_png).is_none());
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        let message = &records[0].message;
+        assert!(
+            message.starts_with("the header of an icon file is unreadable: "),
+            "{message}"
+        );
+        assert!(!message.trim_end().ends_with(": "), "{message}");
     }
 
     fn base64_of(bytes: &[u8]) -> String {
