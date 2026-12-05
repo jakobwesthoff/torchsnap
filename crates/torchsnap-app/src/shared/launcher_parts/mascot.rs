@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 use serde::Deserialize;
+use torchsnap_platform::{ResourceName, Resources};
 
 use self::error_context::Context as _;
 
@@ -77,6 +78,23 @@ pub struct MascotInfo {
     pub occasions: Vec<String>,
     pub ground_anchor: Option<Anchor>,
     pub box_left: Option<f32>,
+}
+
+/// The two directories of the mascot export.
+#[derive(Debug, Clone)]
+pub struct MascotDirs {
+    pub images: PathBuf,
+    pub derived: PathBuf,
+}
+
+impl MascotDirs {
+    /// `None` when either directory exists nowhere.
+    pub fn from_resources(resources: &dyn Resources) -> Option<Self> {
+        Some(Self {
+            images: resources.resolve(ResourceName::MascotImages)?,
+            derived: resources.resolve(ResourceName::MascotDerived)?,
+        })
+    }
 }
 
 // =========================================================
@@ -275,5 +293,27 @@ mod tests {
             }
         }
         assert_ne!(plain, mirrored, "the figure is not symmetric");
+    }
+
+    #[test]
+    fn the_dirs_come_from_the_resolver_by_name() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = torchsnap_platform::fake::Fake::new();
+        assert!(MascotDirs::from_resources(&fake).is_none());
+        for sub in ["mascot/images", "mascot/derived"] {
+            std::fs::create_dir_all(tmp.path().join(sub)).expect("create dir");
+        }
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        let dirs = MascotDirs::from_resources(&fake).expect("both directories exist");
+        assert_eq!(dirs.images, tmp.path().join("mascot/images"));
+        assert_eq!(dirs.derived, tmp.path().join("mascot/derived"));
+    }
+
+    #[test]
+    fn an_image_path_names_the_variant_and_size() {
+        assert_eq!(
+            image_path(Path::new("/res/mascot/images"), "original", 192),
+            Path::new("/res/mascot/images/snappy-original-192.webp")
+        );
     }
 }

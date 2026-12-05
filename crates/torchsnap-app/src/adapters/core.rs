@@ -31,21 +31,23 @@ use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
-use torchsnap_platform::Platform;
+use torchsnap_platform::{Platform, ResourceName, Resources};
 
 use super::control_host::GpuiControl;
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
+use super::shortcuts::CoreShortcuts;
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
+use crate::ports::shortcuts::ShortcutsPort;
 
 /// The bundle identifier whose directories the Tauri build uses.
-const APP_IDENTIFIER: &str = "app.torchsnap";
+pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
 
 /// How many host events a model may fall behind before it resyncs.
 const HOST_EVENT_CAPACITY: usize = 16;
@@ -63,17 +65,14 @@ struct OpenedStore(Option<anyhow::Result<(AppDirs, Arc<dyn SettingsStore>)>>);
 
 impl Global for OpenedStore {}
 
-/// Where bundled (System) gadgets come from. An unbundled binary has no
-/// resources of its own, so it reads them from `TORCHSNAP_RESOURCE_DIR`,
-/// by default the Tauri bundle built in the same checkout, so both builds
-/// load the same gadgets.
-fn resource_dir(repo_root: &Path) -> Option<PathBuf> {
-    let dir = std::env::var_os("TORCHSNAP_RESOURCE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            repo_root.join("src-tauri/target/release/bundle/macos/Torchsnap.app/Contents/Resources")
-        });
-    dir.join("gadgets").is_dir().then_some(dir)
+/// Where bundled (System) gadgets come from: the resource directory of
+/// the platform, when it holds a `gadgets/` directory. A binary outside a
+/// bundle has none unless `TORCHSNAP_RESOURCE_DIR` names one.
+fn gadget_resource_dir(resources: &dyn Resources) -> Option<PathBuf> {
+    let dir = resources.resource_dir()?;
+    dir.join(ResourceName::Gadgets.bundle_path())
+        .is_dir()
+        .then_some(dir)
 }
 
 /// The started core: the ports the models use and core's shutdown for
@@ -85,6 +84,7 @@ pub struct StartedCore {
     pub launcher: Arc<dyn LauncherPort>,
     pub settings: Arc<dyn SettingsPort>,
     pub gadgets: Arc<dyn GadgetsPort>,
+    pub shortcuts: Arc<dyn ShortcutsPort>,
     pub shutdown: Shutdown,
 }
 
@@ -111,7 +111,6 @@ pub fn open_store(cx: &mut App) {
 }
 
 pub fn start(
-    repo_root: &Path,
     main_thread: MainThread,
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
@@ -132,7 +131,7 @@ pub fn start(
     runtime::init(tokio_runtime.handle().clone());
 
     let app_data_dir = dirs.app_data_dir.clone();
-    let resource_dir = resource_dir(repo_root);
+    let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
     let services: Arc<dyn HostServices> = Arc::new(GpuiHostServices::new(
@@ -202,8 +201,10 @@ pub fn start(
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(
         Arc::clone(&host),
         source_registry,
-        host_events,
+        host_events.clone(),
     ));
+    let shortcuts: Arc<dyn ShortcutsPort> =
+        Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,
@@ -213,6 +214,7 @@ pub fn start(
         launcher,
         settings: Arc::new(CoreSettings::new(settings)),
         gadgets,
+        shortcuts,
         shutdown: Box::new(move || shutdown.run()),
     })
 }
@@ -354,5 +356,16 @@ mod tests {
         .run();
 
         assert!(!socket.exists());
+    }
+
+    #[test]
+    fn the_resource_dir_needs_a_gadgets_directory() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = torchsnap_platform::fake::Fake::new();
+        assert_eq!(gadget_resource_dir(&fake), None, "no resource dir");
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        assert_eq!(gadget_resource_dir(&fake), None, "no gadgets inside");
+        std::fs::create_dir(tmp.path().join("gadgets")).expect("create gadgets");
+        assert_eq!(gadget_resource_dir(&fake), Some(tmp.path().to_owned()));
     }
 }

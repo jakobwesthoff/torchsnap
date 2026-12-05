@@ -13,7 +13,7 @@
 //! system's time zone.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use chrono::{DateTime, FixedOffset};
@@ -36,26 +36,6 @@ const OCCASIONS_JSON: &str = include_str!(concat!(
 /// The plain Snappy: shown with `randomMascots` off and the fallback
 /// whenever a variant is missing.
 pub const ORIGINAL: &str = ORIGINAL_MASCOT;
-
-/// The two directories of the mascot export.
-///
-/// TODO: replace by F2b's `mascot::MascotDirs::from_resources` once F2b is
-/// merged; the fields are the same.
-#[derive(Debug, Clone)]
-pub struct MascotDirs {
-    pub images: PathBuf,
-    pub derived: PathBuf,
-}
-
-impl MascotDirs {
-    /// The export as the checkout keeps it.
-    pub fn from_repo_root(root: &Path) -> Self {
-        Self {
-            images: root.join("public/images/mascot"),
-            derived: root.join("src/derived"),
-        }
-    }
-}
 
 pub struct MascotData {
     /// Every variant with what the launcher reads about it.
@@ -172,14 +152,16 @@ impl MascotData {
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
+    use torchsnap_platform::macos::resources::MacResources;
 
     use super::*;
-    use crate::shared::launcher_parts::mascot::{MascotMode, place};
+    use crate::shared::launcher_parts::mascot::{MascotDirs, MascotMode, place};
     use crate::windows::launcher::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 
     fn shipped() -> MascotData {
-        let dirs = MascotDirs::from_repo_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-        MascotData::load(&dirs.derived).expect("the checkout has the export")
+        let dirs =
+            MascotDirs::from_resources(&MacResources::new()).expect("the checkout has the export");
+        MascotData::load(&dirs.derived).expect("the export parses")
     }
 
     fn at(month: u32, day: u32, hour: u32) -> DateTime<FixedOffset> {

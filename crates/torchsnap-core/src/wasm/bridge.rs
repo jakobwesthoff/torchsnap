@@ -18,7 +18,6 @@
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use anyhow::Context;
 use chrono::Utc;
@@ -26,12 +25,13 @@ use cron::Schedule;
 use tokio::task::JoinHandle;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction};
-use crate::gadgets::{ErasedSearch, Gadget};
+use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
+use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
-use super::logging::channel::{LogContext, LogSender};
-use super::logging::{LogItem, LogItemKind, LogLevel, LogSource};
+use super::logging::channel::LogContext;
 use super::manifest::Manifest;
+use crate::console::{Level, Log};
 
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
@@ -98,7 +98,8 @@ pub struct WasmGadgetBridge {
     /// `WasmGadgetInstance`'s inner store mutex is what
     /// serializes guest calls.
     instance: Mutex<Option<Arc<WasmGadgetInstance>>>,
-    log_sender: LogSender,
+    /// Console handle whose records are about this gadget.
+    console: Log,
     /// Pre-parsed `[[tasks]]` entries from the manifest. The
     /// raw schedule strings are validated at manifest load
     /// time; this list holds the parsed `cron::Schedule`s
@@ -235,8 +236,8 @@ impl WasmGadgetBridge {
     ) -> anyhow::Result<Self> {
         use anyhow::Context;
 
-        let log_sender = log_ctx.sender.clone();
         let gadget_id = manifest.gadget.id.as_str().to_string();
+        let console = log_ctx.console.for_gadget(&gadget_id);
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
 
@@ -286,7 +287,7 @@ impl WasmGadgetBridge {
             caps,
             app_icon_resolver,
             instance: Mutex::new(None),
-            log_sender,
+            console,
             parsed_tasks,
             scheduler_handle: Mutex::new(None),
             scheduler_shutdown: Arc::new(AtomicBool::new(false)),
@@ -355,8 +356,6 @@ impl WasmGadgetBridge {
         // tagging. The `instance` clone is already held by
         // the caller and handed to us by value.
         let shutdown = Arc::clone(&self.scheduler_shutdown);
-        let log_sender = self.log_sender.clone();
-        let gadget_id = self.gadget_id.clone();
         let schedules: Vec<(String, Schedule)> = self
             .parsed_tasks
             .iter()
@@ -364,7 +363,7 @@ impl WasmGadgetBridge {
             .collect();
 
         let handle = crate::runtime::spawn(async move {
-            scheduler_loop(instance, schedules, shutdown, log_sender, gadget_id).await;
+            scheduler_loop(instance, schedules, shutdown).await;
         });
 
         let mut slot = self.scheduler_handle.lock().expect("not poisoned");
@@ -418,8 +417,6 @@ async fn scheduler_loop(
     instance: Arc<WasmGadgetInstance>,
     schedules: Vec<(String, Schedule)>,
     shutdown: Arc<AtomicBool>,
-    log_sender: LogSender,
-    gadget_id: String,
 ) {
     loop {
         // Top-of-iteration shutdown check. Exits cleanly
@@ -491,47 +488,19 @@ async fn scheduler_loop(
             // The fix when this happens is to wrap `instance.run_task`
             // in `tokio::task::spawn_blocking(...).await?`; nothing
             // about the guest interface needs to change.
-            match instance.run_task(id) {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => log_task_error(&log_sender, &gadget_id, id, &e),
-                Err(e) => log_task_error(&log_sender, &gadget_id, id, &format!("{e:#}")),
-            }
+            // The instance writes the record: Info for a task that ran,
+            // Error for one that failed. A failed task does not
+            // disable the gadget.
+            let _ = instance.run_task(id);
         }
     }
 }
 
-fn log_task_error(log_sender: &LogSender, gadget_id: &str, task_id: &str, error: &str) {
-    log_sender.send(LogItem {
-        seq: 0,
-        timestamp: SystemTime::now(),
-        source: LogSource::Gadget(gadget_id.to_string()),
-        kind: LogItemKind::Message {
-            level: LogLevel::Error,
-            message: format!("scheduled task `{task_id}` failed: {error}"),
-            metadata: vec![
-                ("task_id".to_string(), task_id.to_string()),
-                ("error".to_string(), error.to_string()),
-            ],
-            span_id: None,
-        },
-    });
-}
-
 impl WasmGadgetBridge {
-    /// Emit a log entry for bridge-level events (errors from
-    /// guest calls that are caught and handled here).
-    fn log(&self, level: LogLevel, message: String) {
-        self.log_sender.send(LogItem {
-            seq: 0,
-            timestamp: SystemTime::now(),
-            source: LogSource::Gadget(self.gadget_id.clone()),
-            kind: LogItemKind::Message {
-                level,
-                message,
-                metadata: vec![],
-                span_id: None,
-            },
-        });
+    /// Write a record about this gadget for a bridge-level event
+    /// that the instance's own call records do not cover.
+    fn log(&self, level: Level, target: &'static str, message: String) {
+        self.console.write(level, target, message, Vec::new(), None);
     }
 
     /// Clone the live instance out of the slot for a guest
@@ -558,11 +527,16 @@ impl WasmGadgetBridge {
     /// `debug_assert!` / `unreachable!()`.
     fn log_dispatched_while_disabled(&self, method: &str) {
         self.log(
-            LogLevel::Error,
+            Level::Error,
+            "gadget.bridge",
             format!("bug: {method} dispatched on disabled gadget"),
         );
     }
 }
+
+/// The message a shortcut press arrives as. Names starting with
+/// `shortcut_` belong to the host, like `settings_`.
+const SHORTCUT_PRESSED_MESSAGE: &str = "shortcut_pressed";
 
 impl Gadget for WasmGadgetBridge {
     fn id(&self) -> &str {
@@ -579,22 +553,36 @@ impl Gadget for WasmGadgetBridge {
                 settings = settings.ensure(key, json_value);
             }
         }
+        for shortcut in self.shortcuts() {
+            settings = settings.ensure(&shortcut.settings_key, shortcut.default_shortcut);
+        }
         settings
     }
 
+    /// The manifest's `[shortcuts]`. The combo is stored under
+    /// `shortcut.<id>`, the key a settings page's shortcut item names.
+    fn shortcuts(&self) -> Vec<GadgetShortcut> {
+        self.manifest
+            .shortcuts
+            .iter()
+            .map(|(id, def)| GadgetShortcut {
+                id: id.clone(),
+                label: def.label.clone(),
+                default_shortcut: def.default.clone(),
+                settings_key: format!("{SHORTCUT_KEY_PREFIX}{id}"),
+            })
+            .collect()
+    }
+
     fn enable(&self) -> anyhow::Result<()> {
-        let instance = self.ensure_instance().map_err(|e| {
-            self.log(
-                LogLevel::Error,
-                format!("failed to instantiate gadget: {e:#}"),
-            );
-            e
-        })?;
+        // `gadget.compile` writes the error when preparing fails.
+        let instance = self.ensure_instance()?;
 
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
 
+        // The instance wrote the `gadget.enable` record, an Error
+        // when the guest failed.
         if let Err(e) = instance.enable() {
-            self.log(LogLevel::Error, format!("guest enable() failed: {e:#}"));
             instance.clear_caps();
             drop(instance);
             let _ = self.take_instance();
@@ -612,9 +600,7 @@ impl Gadget for WasmGadgetBridge {
             return;
         };
 
-        if let Err(e) = instance.disable() {
-            self.log(LogLevel::Error, format!("disable() failed: {e:#}"));
-        }
+        let _ = instance.disable();
 
         instance.clear_caps();
 
@@ -634,7 +620,8 @@ impl Gadget for WasmGadgetBridge {
             Ok(s) => s,
             Err(e) => {
                 self.log(
-                    LogLevel::Error,
+                    Level::Error,
+                    "gadget.setting",
                     format!("serialize setting value for `{key}`: {e}"),
                 );
                 return;
@@ -644,12 +631,25 @@ impl Gadget for WasmGadgetBridge {
             self.log_dispatched_while_disabled(&format!("setting_changed({key})"));
             return;
         };
-        if let Err(e) = instance.on_setting_changed(key, &json) {
-            self.log(
-                LogLevel::Error,
-                format!("on_setting_changed({key}) failed: {e:#}"),
-            );
-        }
+        let _ = instance.on_setting_changed(key, &json);
+    }
+
+    /// Delivers the press as the host-reserved message
+    /// `shortcut_pressed` with payload `{"id": "<shortcut id>"}`
+    /// (ADR 77). The guest's reply is a JSON value, which carries no
+    /// `PostAction`, so a delivered press always ends in
+    /// `PostAction::Nothing`.
+    fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<PostAction> {
+        let Some(instance) = self.current_instance() else {
+            self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
+            anyhow::bail!("handle_shortcut() called on disabled gadget");
+        };
+        let payload = serde_json::json!({ "id": shortcut_id }).to_string();
+        instance
+            .handle_message(SHORTCUT_PRESSED_MESSAGE, &payload)
+            .context("invoke guest handle-message")?
+            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
+        Ok(PostAction::Nothing)
     }
 
     fn search_prefixes(&self) -> &[String] {
@@ -719,14 +719,12 @@ impl ErasedSearch for WasmGadgetBridge {
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
                 );
                 for w in warnings {
-                    self.log(LogLevel::Warn, w);
+                    self.log(Level::Warn, "gadget.entries", w);
                 }
                 entries
             }
-            Err(e) => {
-                self.log(LogLevel::Error, format!("entries() failed: {e:#}"));
-                vec![]
-            }
+            // The instance wrote the Error.
+            Err(_) => vec![],
         }
     }
 
@@ -757,14 +755,12 @@ impl ErasedSearch for WasmGadgetBridge {
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
                 );
                 for w in warnings {
-                    self.log(LogLevel::Warn, w);
+                    self.log(Level::Warn, "gadget.search", w);
                 }
                 Some(response)
             }
-            Err(e) => {
-                self.log(LogLevel::Error, format!("search() failed: {e:#}"));
-                None
-            }
+            // The instance wrote the Error.
+            Err(_) => None,
         }
     }
 }
@@ -962,6 +958,136 @@ mod tests {
         )
         .expect("bridge construction");
         assert_eq!(Gadget::settings_page(&bridge), manifest.settings_page);
+    }
+
+    /// A bridge over the minimal fixture's component whose manifest has
+    /// `extra_toml` appended, for manifest sections the fixture itself
+    /// does not declare.
+    fn bridge_with_manifest_extra(
+        extra_toml: &str,
+        app_data_dir: &std::path::Path,
+    ) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
+            .expect("fixture manifest is readable");
+        let manifest =
+            crate::wasm::manifest::Manifest::parse(&format!("{fixture_manifest}\n{extra_toml}"))
+                .expect("extended manifest parses");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction")
+    }
+
+    const TWO_SHORTCUTS: &str = "[shortcuts]\n\
+        open-history = { label = \"Open History\", default = \"CmdOrCtrl+Shift+H\" }\n\
+        quick-add = { label = \"Quick Add\", default = \"Alt+Q\" }\n";
+
+    #[test]
+    fn shortcuts_come_from_the_manifest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let mut shortcuts = Gadget::shortcuts(&bridge);
+        shortcuts.sort_by(|a, b| a.id.cmp(&b.id));
+        let summary: Vec<_> = shortcuts
+            .iter()
+            .map(|s| (&*s.id, &*s.label, &*s.default_shortcut, &*s.settings_key))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (
+                    "open-history",
+                    "Open History",
+                    "CmdOrCtrl+Shift+H",
+                    "shortcut.open-history"
+                ),
+                ("quick-add", "Quick Add", "Alt+Q", "shortcut.quick-add"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_manifest_without_shortcuts_declares_none() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
+        assert!(Gadget::shortcuts(&bridge).is_empty());
+    }
+
+    #[test]
+    fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
+
+        let store: Arc<dyn crate::settings::SettingsStore> = Arc::new(
+            crate::settings::FileSettingsStore::open(tmp.path().join("settings.json"))
+                .expect("opens settings"),
+        );
+        let prefix = "gadgets.minimal-gadget.";
+        let init = SettingsInit::from_store(&store, prefix);
+        Gadget::initialize_settings(&bridge, init).apply(&store, prefix);
+
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.open-history"),
+            Some(serde_json::json!("CmdOrCtrl+Shift+H"))
+        );
+        assert_eq!(
+            store.get("gadgets.minimal-gadget.shortcut.quick-add"),
+            Some(serde_json::json!("Alt+Q"))
+        );
+    }
+
+    /// What the shortcut fixture's guest last received as a
+    /// `shortcut_pressed` message, as `method:payload`.
+    fn last_press_seen_by_guest(bridge: &WasmGadgetBridge) -> serde_json::Value {
+        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
+        Gadget::handle_message(bridge, "last", serde_json::Value::Null, sink)
+            .expect("the fixture answers `last`")
+    }
+
+    #[test]
+    fn a_shortcut_press_reaches_the_gadget_as_a_shortcut_pressed_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+        assert_eq!(last_press_seen_by_guest(&bridge), "none");
+
+        let post_action =
+            Gadget::handle_shortcut(&bridge, "open-history").expect("the press is delivered");
+
+        assert!(matches!(post_action, PostAction::Nothing));
+        assert_eq!(
+            last_press_seen_by_guest(&bridge),
+            r#"shortcut_pressed:{"id":"open-history"}"#
+        );
+    }
+
+    #[test]
+    fn a_gadget_error_on_a_press_is_returned() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+        bridge.ensure_instance().expect("instantiate");
+
+        let error = Gadget::handle_shortcut(&bridge, "refuse")
+            .expect_err("the guest refuses this shortcut");
+
+        assert!(format!("{error:#}").contains("refused"), "{error:#}");
+    }
+
+    #[test]
+    fn a_press_on_a_disabled_gadget_is_an_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("shortcut-gadget", tmp.path()).expect("bridge construction");
+
+        assert!(Gadget::handle_shortcut(&bridge, "open-history").is_err());
     }
 
     #[test]

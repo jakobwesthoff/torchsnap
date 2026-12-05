@@ -154,6 +154,123 @@ mod tests {
             .expect("second instance untouched by operations on the first");
     }
 
+    // ---- console records of guest calls ---------------------
+
+    use crate::console::{Level, Origin, Value};
+
+    fn collecting_instance() -> (WasmGadgetInstance, crate::console::Collector) {
+        let runtime = test_runtime();
+        let component = compile_minimal(&runtime);
+        let (log_ctx, collector) = LogContext::test_context_collecting();
+        let instance = runtime
+            .instantiate("minimal", &component, &log_ctx, test_caps())
+            .expect("instantiate");
+        (instance, collector)
+    }
+
+    #[test]
+    fn a_guest_log_call_during_enable_carries_the_gadget_origin_guest_and_the_enable_op() {
+        let (instance, collector) = collecting_instance();
+        instance.enable().expect("enable");
+
+        let records = collector.records();
+        let guest = records
+            .iter()
+            .find(|r| r.origin == Origin::Guest)
+            .expect("the fixture logs from enable");
+        let host = records
+            .iter()
+            .find(|r| r.target == "gadget.enable")
+            .expect("the host's enable record");
+        assert_eq!(guest.message, "minimal gadget enabled");
+        assert_eq!(guest.gadget.as_deref(), Some("minimal"));
+        assert_eq!(guest.fields, vec![("answer".into(), Value::Int(42))]);
+        assert!(guest.op.is_some());
+        assert_eq!(
+            guest.op, host.op,
+            "the guest record belongs to the host's operation"
+        );
+        assert_eq!(host.origin, Origin::Host);
+        assert_eq!(host.level, Level::Info);
+        assert_eq!(host.message, "Enabled minimal");
+        assert!(host.duration.is_some());
+    }
+
+    #[test]
+    fn the_operation_slot_is_empty_between_guest_calls() {
+        let (instance, _collector) = collecting_instance();
+        instance.enable().expect("enable");
+        instance.with_state_mut(|state| assert_eq!(state.current_op, None));
+    }
+
+    #[test]
+    fn a_call_that_waits_for_the_store_reports_how_long() {
+        let (instance, collector) = collecting_instance();
+        let instance = Arc::new(instance);
+        let holder = Arc::clone(&instance);
+        let (locked, locked_rx) = std::sync::mpsc::channel();
+        let hold = std::thread::spawn(move || {
+            holder.with_state_mut(|_| {
+                locked.send(()).expect("receiver alive");
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            });
+        });
+        locked_rx.recv().expect("lock taken");
+        instance.disable().expect("disable after the wait");
+        hold.join().expect("holder joined");
+
+        let record = collector
+            .records()
+            .into_iter()
+            .find(|r| r.target == "gadget.disable")
+            .expect("disable record");
+        let wait = record
+            .fields
+            .iter()
+            .find(|(key, _)| key == "wait")
+            .map(|(_, value)| value.clone());
+        match wait {
+            Some(Value::Duration(d)) => assert!(d >= std::time::Duration::from_millis(30), "{d:?}"),
+            other => panic!("expected a wait field, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_successful_search_writes_no_record_and_a_task_writes_one_with_its_name() {
+        let (instance, collector) = collecting_instance();
+        instance.search("foo", None).expect("search");
+        instance
+            .run_task("refresh")
+            .expect("run_task")
+            .expect("task ok");
+        let written: Vec<_> = collector.records().into_iter().skip(1).collect();
+        assert!(
+            written.iter().all(|r| r.target != "gadget.search"),
+            "{written:#?}"
+        );
+        let task = written
+            .iter()
+            .find(|r| r.target == "gadget.task")
+            .expect("task record");
+        assert_eq!(task.message, "minimal ran task \"refresh\"");
+        assert_eq!(
+            task.fields[0],
+            ("task".into(), Value::Text("refresh".into()))
+        );
+    }
+
+    #[test]
+    fn nothing_is_written_while_the_collector_is_off() {
+        let runtime = test_runtime();
+        let component = compile_minimal(&runtime);
+        let log_ctx = LogContext::test_context();
+        let instance = runtime
+            .instantiate("minimal", &component, &log_ctx, test_caps())
+            .expect("instantiate");
+        instance.enable().expect("enable");
+        assert_eq!(log_ctx.console.collector().len(), 0);
+    }
+
     /// Bytes of the committed `website-metadata-gadget` fixture.
     /// See the fixture crate's README for rebuild instructions.
     const WEBSITE_METADATA_GADGET_WASM: &[u8] = include_bytes!(

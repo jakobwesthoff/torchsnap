@@ -49,7 +49,7 @@ pub fn spawn_settings_dispatch(
                         }
                     }
                     Err(RecvError::Lagged(skipped)) => {
-                        eprintln!("settings: dispatch fell behind, {skipped} changes were lost");
+                        log::warn!("settings: dispatch fell behind, {skipped} changes were lost");
                     }
                     Err(RecvError::Closed) => break,
                 }

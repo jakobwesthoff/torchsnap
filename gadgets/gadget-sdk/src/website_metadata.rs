@@ -135,18 +135,16 @@ fn dispatch(domain: &str, mode: LookupMode) -> Metadata {
         Ok(LookupResult::Unreachable) => Metadata::Unreachable,
         Ok(LookupResult::Pending) => Metadata::Pending,
         Err(WebsiteMetadataError::PermissionDenied(reason)) => {
-            crate::log_error!(
-                "website-metadata permission denied — add `website-metadata = true` to [permissions]",
-                "domain" => domain,
-                "reason" => reason,
+            crate::error!(
+                domain = domain, reason = reason;
+                "website-metadata permission denied, add `website-metadata = true` to [permissions]"
             );
             Metadata::Unreachable
         }
         Err(WebsiteMetadataError::InvalidDomain(reason)) => {
-            crate::log_warn!(
-                "website-metadata rejected domain as invalid",
-                "domain" => domain,
-                "reason" => reason,
+            crate::warn!(
+                domain = domain, reason = reason;
+                "website-metadata rejected domain as invalid"
             );
             Metadata::Unreachable
         }

@@ -50,6 +50,8 @@ pub struct Colors {
     // Accent
     pub accent: Hsla,
     pub accent_hover: Hsla,
+    /// Text and thumb colour on an accent or error fill.
+    pub on_accent: Hsla,
     pub accent_muted: Hsla,
     /// Background of the selected row.
     pub selection: Hsla,
@@ -112,6 +114,7 @@ impl Colors {
 
             accent: orange_500,
             accent_hover: rgb(0xf54a00).into(),
+            on_accent: rgb(0xffffff).into(),
             accent_muted: rgb(0xff8904).into(),
             selection: rgba(0xff69001a).into(),
 
@@ -160,6 +163,7 @@ impl Colors {
 
             accent: orange_500,
             accent_hover: rgb(0xf54a00).into(),
+            on_accent: rgb(0xffffff).into(),
             accent_muted: rgb(0xff8904).into(),
             selection: rgb(0x2a2a2c).into(),
 

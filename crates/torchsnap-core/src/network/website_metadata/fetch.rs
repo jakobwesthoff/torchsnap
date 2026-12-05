@@ -194,7 +194,7 @@ pub fn fetch_favicon_image(http: &Http, favicon_url: &str) -> Result<FaviconImag
     // render as a broken image. Reject loudly so the regression is
     // visible instead of being silently cached.
     if let Some(encoding) = looks_compressed(&bytes) {
-        eprintln!(
+        log::warn!(
             "favicon at {favicon_url} looks {encoding}-compressed \
              (server content-type: {server_content_type:?}); \
              rejecting to avoid caching unreadable bytes"

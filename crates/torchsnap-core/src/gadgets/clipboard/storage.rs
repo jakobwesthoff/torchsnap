@@ -90,7 +90,7 @@ impl SharedState {
         // Leftover files only cost disk space, so a failed sweep does
         // not keep the clipboard from starting.
         if let Err(e) = state.remove_orphan_files() {
-            eprintln!("clipboard: removing leftover files failed: {e:#}");
+            log::warn!("clipboard: removing leftover files failed: {e:#}");
         }
         Ok(state)
     }
@@ -300,14 +300,14 @@ impl SharedState {
                 match self.files.load(&key, file_ext_for_format(&format)) {
                     Ok(Some(bytes)) => bytes,
                     Ok(None) => {
-                        eprintln!(
+                        log::warn!(
                             "clipboard: file missing for entry {id}, \
                              format {format}, key {raw_key}"
                         );
                         continue;
                     }
                     Err(e) => {
-                        eprintln!(
+                        log::warn!(
                             "clipboard: load file for entry {id}, \
                              format {format}: {e:#}"
                         );
@@ -423,7 +423,7 @@ impl SharedState {
         if stored.is_err() {
             for (key, ext) in &written {
                 if let Err(e) = self.files.delete(key, ext) {
-                    eprintln!("clipboard: remove file of a failed store: {e:#}");
+                    log::warn!("clipboard: remove file of a failed store: {e:#}");
                 }
             }
         }
@@ -587,7 +587,7 @@ impl SharedState {
         let history = match self.search_history(aq.query.as_deref()) {
             Ok(h) => h,
             Err(e) => {
-                eprintln!("clipboard: refresh query failed: {e:#}");
+                log::warn!("clipboard: refresh query failed: {e:#}");
                 return;
             }
         };
@@ -595,7 +595,7 @@ impl SharedState {
         let payload = match serde_json::to_value(&history) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("clipboard: refresh serialize failed: {e:#}");
+                log::warn!("clipboard: refresh serialize failed: {e:#}");
                 return;
             }
         };
@@ -616,7 +616,7 @@ impl SharedState {
         for (format, raw_key) in files {
             let key = StorageKey::from_raw(raw_key.clone());
             if let Err(e) = self.files.delete(&key, file_ext_for_format(format)) {
-                eprintln!("clipboard: remove file of a deleted entry: {e:#}");
+                log::warn!("clipboard: remove file of a deleted entry: {e:#}");
             }
         }
     }

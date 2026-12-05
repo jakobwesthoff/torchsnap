@@ -18,3 +18,4 @@ pub mod gadgets;
 pub mod host_services;
 pub mod launcher;
 pub mod settings;
+pub mod shortcuts;

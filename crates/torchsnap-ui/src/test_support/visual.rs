@@ -2,26 +2,26 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Visual tests of stories: functions that return one element, rendered
+//! Visual tests of the gallery stories: each registered story is rendered
 //! in the light and the dark appearance and compared with tracked
-//! references. The gallery example shows the same functions, so what the
+//! references. The gallery example shows the same stories, so what the
 //! references pin is what a developer sees there.
 //!
-//! A crate keeps its stories in a list and calls [`check_stories`] with
-//! the directory of its references. A story called `badge` leaves
-//! `badge-light.png` and `badge-dark.png` in it.
+//! [`check_stories`] takes the directory of the references. The story
+//! "Filter pill" / "on" leaves `filter-pill-on-light.png` and
+//! `filter-pill-on-dark.png` in it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use gpui::{
-    AnyElement, App, Context, IntoElement, Pixels, Render, Window, WindowAppearance, div,
-    prelude::*, px, size,
+    App, Context, IntoElement, Pixels, Render, Window, WindowAppearance, div, prelude::*, px, size,
 };
 
 use super::screenshot::{
     Scene, Tolerance, capture, compare_to_reference, reference_names, screenshots_dir,
 };
+use crate::gallery::Story;
 use crate::theme;
 
 /// The two appearances every story is rendered in, with the suffix their
@@ -30,17 +30,6 @@ pub const APPEARANCES: [(&str, WindowAppearance); 2] = [
     ("light", WindowAppearance::Light),
     ("dark", WindowAppearance::Dark),
 ];
-
-/// One element to look at. The name is the file stem of its references, so
-/// it stays stable and unique within a list.
-#[derive(Clone, Copy)]
-pub struct Story {
-    pub name: &'static str,
-    /// The window's width and height in points. A story that grows
-    /// (a menu, a list) is given the size it can reach.
-    pub size: (f32, f32),
-    pub build: fn(&mut Window, &mut App) -> AnyElement,
-}
 
 /// The window around a story: the theme's card colour behind it, as the
 /// components sit on cards, and some room so shadows and focus rings are
@@ -56,14 +45,15 @@ impl Render for StoryWindow {
             .size_full()
             .p(px(PADDING))
             .bg(palette.surface)
-            .child((self.story.build)(window, cx))
+            .child((self.story.render)(window, cx))
     }
 }
 
 const PADDING: f32 = 16.0;
 
 fn story_size(story: &Story) -> gpui::Size<Pixels> {
-    size(px(story.size.0), px(story.size.1))
+    let (width, height) = story.window_size();
+    size(px(width + 2.0 * PADDING), px(height + 2.0 * PADDING))
 }
 
 /// Renders `story` under `appearance` and returns its pixels.
@@ -78,9 +68,28 @@ pub fn render_story(story: Story, appearance: WindowAppearance) -> image::RgbaIm
     })
 }
 
+/// `text` as a file name part: lowercase, with every run of other
+/// characters as one hyphen.
+fn slug(text: &str) -> String {
+    let mut slug = String::new();
+    for character in text.chars() {
+        if character.is_ascii_alphanumeric() {
+            slug.push(character.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    slug.trim_end_matches('-').to_owned()
+}
+
+/// The file stem the references of `story` share, from its group and name.
+pub fn reference_stem(story: &Story) -> String {
+    format!("{}-{}", slug(story.group), slug(story.name))
+}
+
 /// The reference name of `story` under the appearance called `suffix`.
 pub fn reference_name(story: &Story, suffix: &str) -> String {
-    format!("{}-{suffix}", story.name)
+    format!("{}-{suffix}", reference_stem(story))
 }
 
 /// The references in `references` no story produces any more, as file
@@ -101,13 +110,14 @@ pub fn stale_references(references: &Path, stories: &[Story]) -> Vec<String> {
         .collect()
 }
 
-/// The first name that appears twice in `stories`.
-pub fn duplicate_name(stories: &[Story]) -> Option<&'static str> {
+/// The first reference stem that two stories share. Names that differ
+/// only in case or punctuation collapse to one stem.
+pub fn duplicate_stem(stories: &[Story]) -> Option<String> {
     let mut seen = BTreeSet::new();
     stories
         .iter()
-        .map(|story| story.name)
-        .find(|name| !seen.insert(*name))
+        .map(reference_stem)
+        .find(|stem| !seen.insert(stem.clone()))
 }
 
 /// Renders every story in both appearances and compares each image with
@@ -120,9 +130,9 @@ pub fn check_stories(references: &Path, stories: &[Story], tolerance: Tolerance)
     let mut failures = Vec::new();
 
     assert_eq!(
-        duplicate_name(stories),
+        duplicate_stem(stories),
         None,
-        "two stories share a name, so they would share references"
+        "two stories share a reference name"
     );
     for story in stories {
         for (suffix, appearance) in APPEARANCES {
@@ -158,16 +168,10 @@ pub fn check_stories(references: &Path, stories: &[Story], tolerance: Tolerance)
 mod tests {
     use super::*;
 
-    fn nothing(_: &mut Window, _: &mut App) -> AnyElement {
-        div().into_any_element()
-    }
-
-    fn story(name: &'static str) -> Story {
-        Story {
-            name,
-            size: (100., 100.),
-            build: nothing,
-        }
+    fn story(group: &'static str, name: &'static str) -> Story {
+        Story::new(group, name, |_: &mut Window, _: &mut App| {
+            div().into_any_element()
+        })
     }
 
     fn references_with(test: &str, files: &[&str]) -> PathBuf {
@@ -184,9 +188,12 @@ mod tests {
 
     #[test]
     fn a_story_expects_a_light_and_a_dark_reference() {
-        let dir = references_with("complete", &["badge-light.png", "badge-dark.png"]);
+        let dir = references_with(
+            "complete",
+            &["badge-neutral-light.png", "badge-neutral-dark.png"],
+        );
         assert_eq!(
-            stale_references(&dir, &[story("badge")]),
+            stale_references(&dir, &[story("Badge", "neutral")]),
             Vec::<String>::new()
         );
     }
@@ -196,30 +203,55 @@ mod tests {
         let dir = references_with(
             "stale",
             &[
-                "badge-light.png",
-                "badge-dark.png",
-                "tag-light.png",
+                "badge-neutral-light.png",
+                "badge-neutral-dark.png",
+                "tag-neutral-light.png",
                 "notes.txt",
             ],
         );
-        assert_eq!(stale_references(&dir, &[story("badge")]), ["tag-light"]);
+        assert_eq!(
+            stale_references(&dir, &[story("Badge", "neutral")]),
+            ["tag-neutral-light"]
+        );
     }
 
     #[test]
     fn a_missing_reference_directory_has_no_stale_references() {
         let dir = std::env::temp_dir().join("torchsnap-visual-tests-absent");
         assert_eq!(
-            stale_references(&dir, &[story("badge")]),
+            stale_references(&dir, &[story("Badge", "neutral")]),
             Vec::<String>::new()
         );
     }
 
     #[test]
-    fn a_repeated_story_name_is_found() {
-        assert_eq!(
-            duplicate_name(&[story("badge"), story("tag"), story("badge")]),
-            Some("badge")
-        );
-        assert_eq!(duplicate_name(&[story("badge"), story("tag")]), None);
+    fn a_reference_is_named_after_group_name_and_appearance() {
+        let story = story("Filter pill", "on");
+        assert_eq!(reference_name(&story, "light"), "filter-pill-on-light");
+    }
+
+    #[test]
+    fn punctuation_in_a_name_becomes_one_hyphen() {
+        let story = story("Banner", "info, with  action!");
+        assert_eq!(reference_stem(&story), "banner-info-with-action");
+    }
+
+    #[test]
+    fn a_story_is_rendered_in_a_window_of_its_size_and_padding() {
+        let sized = story("Badge", "neutral").sized(100., 40.);
+        assert_eq!(story_size(&sized), size(px(132.), px(72.)));
+        let default = story("Badge", "neutral");
+        assert_eq!(story_size(&default), size(px(392.), px(128.)));
+    }
+
+    #[test]
+    fn stories_that_collapse_to_one_stem_are_found() {
+        let list = [
+            story("Button", "primary"),
+            story("Tag", "neutral"),
+            story("button", "Primary!"),
+        ];
+        assert_eq!(duplicate_stem(&list), Some("button-primary".to_owned()));
+        assert_eq!(duplicate_stem(&list[..2]), None);
     }
 }

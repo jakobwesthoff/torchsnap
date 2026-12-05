@@ -106,9 +106,18 @@ impl LogSender {
 pub struct LogContext {
     pub sender: LogSender,
     pub span_registry: Arc<SpanRegistry>,
+    /// The console collector's handle, which the gadget runtime
+    /// writes its records through. The old sender and registry stay
+    /// for the Tauri host's console until it is removed.
+    pub console: crate::console::Log,
 }
 
 impl LogContext {
+    /// The same context writing its console records through `console`.
+    pub fn with_console(self, console: crate::console::Log) -> Self {
+        Self { console, ..self }
+    }
+
     /// Build a `Logger` bound to a specific `LogSource`.
     /// Convenience over calling `Logger::new` with the three
     /// parts inline at every call site.
@@ -124,7 +133,19 @@ impl LogContext {
         Self {
             sender: LogSender::test_sender(),
             span_registry: Arc::new(SpanRegistry::new()),
+            console: crate::console::Collector::new(false).log(),
         }
+    }
+
+    /// A test context whose console collector is on, and the
+    /// collector to read the records back from.
+    #[cfg(test)]
+    pub fn test_context_collecting() -> (Self, crate::console::Collector) {
+        let collector = crate::console::Collector::new(true);
+        (
+            Self::test_context().with_console(collector.log()),
+            collector,
+        )
     }
 }
 
@@ -199,6 +220,10 @@ impl LoggingSystem {
         LogContext {
             sender: self.sender.clone(),
             span_registry: Arc::clone(&self.span_registry),
+            // Off: the Tauri host's console reads this system. A host
+            // that collects through the new console swaps its own
+            // handle in with `with_console`.
+            console: crate::console::Collector::new(false).log(),
         }
     }
 

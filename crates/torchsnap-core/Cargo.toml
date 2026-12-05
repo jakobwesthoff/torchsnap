@@ -33,6 +33,7 @@ globset = "0.4.18"
 iana-time-zone = "0.1"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 infer = "0.22"
+log = { version = "0.4.35", features = ["kv"] }
 minisign-verify = "0.3.0"
 nucleo-matcher = "0.3.1"
 percent-encoding = "2"

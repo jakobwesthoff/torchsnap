@@ -4,10 +4,23 @@
 
 //! Scrolling: scroll sources, the scrollbar, `ScrollView` and
 //! `VirtualList`.
-//!
-//! TODO: F5 fills this module.
+
+use std::sync::Arc;
+
+use gpui::ElementId;
 
 pub mod scroll_view;
 pub mod scrollbar;
 pub mod source;
 pub mod virtual_list;
+
+pub use scroll_view::ScrollView;
+pub use scrollbar::Scrollbar;
+pub use source::ScrollSource;
+pub use virtual_list::{TailTracker, VirtualList, VirtualListEvent};
+
+/// The id of a part that a component owns inside the element `id`, so the
+/// state of the parts stays apart.
+pub(crate) fn child_id(id: &ElementId, name: &'static str) -> ElementId {
+    ElementId::NamedChild(Arc::new(id.clone()), name.into())
+}

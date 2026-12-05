@@ -29,11 +29,11 @@ use torchsnap_core::settings::keys::{
 };
 use torchsnap_platform::MainThreadPlatform;
 
-use super::mascot_data::{MascotData, MascotDirs, ORIGINAL};
+use super::mascot_data::{MascotData, ORIGINAL};
 use crate::app_state::models;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::{SettingChanged, SettingsModel};
-use crate::shared::launcher_parts::mascot::{self, MascotMode};
+use crate::shared::launcher_parts::mascot::{self, MascotDirs, MascotMode};
 
 /// The scale assumed when no screen answers, which is a Retina display.
 const FALLBACK_SCALE: f64 = 2.0;
@@ -117,7 +117,11 @@ impl Global for MascotLifecycle {}
 
 /// Starts the lifecycle over the process-wide models and draws the first
 /// mascot. Without a readable export the launcher shows none.
-pub fn init(dirs: MascotDirs, cx: &mut App) {
+pub fn init(dirs: Option<MascotDirs>, cx: &mut App) {
+    let Some(dirs) = dirs else {
+        log::warn!("no mascots: the export is not in the resources");
+        return;
+    };
     let models = models(cx);
     start(
         dirs,
@@ -326,14 +330,12 @@ fn replace(next: Option<PreparedMascot>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use gpui::{Entity, TestAppContext};
     use serde_json::{Value, json};
+    use torchsnap_platform::macos::resources::MacResources;
 
     use super::*;
-    use crate::ports::settings::SettingsPort;
-    use crate::test_support::settings::FakeSettings;
+    use crate::test_support::settings::{FakeSettings, settings_model};
 
     struct Rig {
         settings: Entity<SettingsModel>,
@@ -341,7 +343,7 @@ mod tests {
     }
 
     fn dirs() -> MascotDirs {
-        MascotDirs::from_repo_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        MascotDirs::from_resources(&MacResources::new()).expect("the checkout has the export")
     }
 
     fn noon() -> DateTime<FixedOffset> {
@@ -353,9 +355,8 @@ mod tests {
     /// The lifecycle over a settings model holding `initial` and a
     /// deterministic random source, with its first draw decoded.
     fn rig(initial: &[(&'static str, Value)], cx: &mut TestAppContext) -> Rig {
-        let port: Arc<dyn SettingsPort> = FakeSettings::new(initial.iter().cloned());
         let rig = cx.update(|cx| {
-            let settings = crate::test_support::settings::model(port, cx);
+            let settings = settings_model(FakeSettings::new(initial.iter().cloned()), cx);
             let session = cx.new(|_| LauncherSession::default());
             let mut state = 0.0_f64;
             start(

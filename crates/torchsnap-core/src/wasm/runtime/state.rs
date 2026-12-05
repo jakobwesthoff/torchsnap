@@ -6,8 +6,9 @@
 // Per-Gadget Store State
 //
 // `GadgetState` is the `T` in `Store<T>`. It holds the WASI
-// context, foundational per-gadget state (gadget id, log
-// sender, span registry), and the `ProvisionedCaps` bundle
+// context, foundational per-gadget state (gadget id, console
+// handle, the operation of the running guest call), and the
+// `ProvisionedCaps` bundle
 // injected when the instance is built.
 //
 // Host imports access per-capability state through the single
@@ -19,17 +20,20 @@ use std::sync::Arc;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::wasm::logging::channel::LogSender;
-use crate::wasm::logging::spans::SpanRegistry;
-
 use crate::caps::ProvisionedCaps;
+use crate::console::{Log, OpId};
 
 pub struct GadgetState {
     pub(crate) gadget_id: String,
     pub(crate) wasi: WasiCtx,
     pub(crate) wasi_table: ResourceTable,
-    pub(crate) log_sender: LogSender,
-    pub(crate) span_registry: Arc<SpanRegistry>,
+    /// Console handle whose records are about this gadget.
+    pub(crate) console: Log,
+    /// The host operation that is calling the guest right now. Every
+    /// guest call holds the store mutex for its whole duration, so
+    /// one slot is enough. The instance writes it after it took the
+    /// lock and empties it before it releases it.
+    pub(crate) current_op: Option<OpId>,
     /// Host-built capability bundle, injected at instance
     /// construction via `instantiate()`. All host imports
     /// access caps through this field.
@@ -52,16 +56,15 @@ impl GadgetState {
     pub(crate) fn new(
         gadget_id: String,
         wasi: WasiCtx,
-        log_sender: LogSender,
-        span_registry: Arc<SpanRegistry>,
+        console: Log,
         caps: Arc<ProvisionedCaps>,
     ) -> Self {
         Self {
             gadget_id,
             wasi,
             wasi_table: ResourceTable::new(),
-            log_sender,
-            span_registry,
+            console,
+            current_op: None,
             caps,
             gadget_source: None,
             sql_handle_reps: Vec::new(),
@@ -133,8 +136,7 @@ impl GadgetState {
         GadgetState::new(
             "test-gadget".to_string(),
             wasi,
-            LogSender::test_sender(),
-            Arc::new(SpanRegistry::new()),
+            crate::console::Collector::new(false).log(),
             caps,
         )
     }

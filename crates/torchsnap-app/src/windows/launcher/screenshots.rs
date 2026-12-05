@@ -12,11 +12,11 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 
 use super::session::LauncherWindow;
-use super::{Launcher, WINDOW_WIDTH, bind_keys};
+use super::{Launcher, WINDOW_WIDTH, bindings};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
@@ -87,12 +87,14 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
         size: size(px(WINDOW_WIDTH), px(900.)),
         appearance,
         setup: |cx: &mut App| {
-            bind_keys(cx);
+            cx.bind_keys(bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
             cx.set_global(LauncherWindow::new(
                 Arc::new(FixtureBackend(fixture_entries())),
-                Arc::new(HeroIconAssets::new(assets_dir())),
+                Arc::new(HeroIconAssets::new()),
                 launcher_session,
+                settings,
             ));
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),

@@ -15,7 +15,11 @@ use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_core::settings::SettingChange;
 
+use gpui::{App, AppContext as _, Entity};
+
+use crate::bridge::call::BlockingPool;
 use crate::bridge::pump::Broadcast;
+use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::settings::SettingsPort;
 
@@ -162,19 +166,9 @@ impl SettingsPort for FakeSettings {
     }
 }
 
-/// A settings model over `port` whose writes run on the test executor,
-/// for tests of windows, which may not reach into the bridge themselves.
-pub fn model(
-    port: Arc<dyn SettingsPort>,
-    cx: &mut gpui::App,
-) -> gpui::Entity<crate::models::settings::SettingsModel> {
-    use gpui::AppContext as _;
-
-    cx.new(|cx| {
-        crate::models::settings::SettingsModel::with_pool(
-            port,
-            crate::bridge::call::BlockingPool::TestExecutor,
-            cx,
-        )
-    })
+/// A settings model over `fake`, its writes on GPUI's test executor, for
+/// tests of views that read settings.
+pub fn settings_model(fake: Arc<FakeSettings>, cx: &mut App) -> Entity<SettingsModel> {
+    let port: Arc<dyn SettingsPort> = fake;
+    cx.new(|cx| SettingsModel::with_pool(port, BlockingPool::TestExecutor, cx))
 }

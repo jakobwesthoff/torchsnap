@@ -1,0 +1,76 @@
+# 90. Cross threads through a main-thread queue and reach core through one port per model
+
+Date: 2026-11-15
+
+## Status
+
+Accepted
+
+Amends [6. Use cross-window settings store with event-based sync](0006-use-cross-window-settings-store-with-event-based-sync.md)
+
+Amends [26. Use CoalescingDispatcher for serialized settings dispatch](0026-use-coalescing-dispatcher-for-serialized-settings-dispatch.md)
+
+## Context
+
+In the GPUI build (ADR 73) all UI state lives on the main thread and is
+`!Send`, while core runs on tokio threads and calls the host
+synchronously through `HostServices` and `ControlHost`. Core's types are
+concrete structs, so a window or model built directly on them cannot be
+tested without starting core.
+
+Settings had two writers in the Tauri build: the frontend wrote the
+store and raised an event per write, and core reacted to each event.
+Concurrent saves of `FileSettingsStore` share one `settings.json.tmp`.
+
+GPUI gives async quit hooks 200 ms and then cuts them.
+
+## Decision
+
+Two crossings, each in one place of `torchsnap-app/src/bridge/`:
+
+- `MainThread` carries closures from any thread to the GPUI
+  foreground. `post` does not wait. `ask` waits up to 2 s; on a
+  timeout its queued closure is cancelled and skipped, and on the main
+  thread it fails at once. From quit on, `ask` fails and `post` drops
+  its closure. `MainThread::recording()` gives tests a queue they drain
+  themselves.
+- `pump` and `pump_batched` feed a stream into a model on the
+  foreground; `call` and `call_blocking` run work on core's runtime.
+  The model keeps each returned task, so dropping the model ends its
+  streams and aborts its calls.
+
+Each model reaches core through one port trait (`SettingsPort`,
+`GadgetsPort`, ...) that takes and returns plain data. `adapters/`
+implements the ports over core and is the only module that names core
+handle types; `test_support/` has a fake per port.
+
+`SettingsModel` is the only settings writer of the app. A `set` changes
+its mirror and notifies at once. The store gets the value through one
+ordered writer: the latest value per key, written after 150 ms without
+a new `set`, at most one write at a time, one save per write, then one
+announcement per key. A window close and quit write at once. A per-key
+counter of unanswered writes tells the model's own announcements apart
+from changes made elsewhere. A failed save keeps the mirror and emits
+`SettingsSaveFailed`.
+
+There is no call to switch a gadget on or off. The switch writes
+`enabled.<id>` through `SettingsModel`; `GadgetsModel` reads it there.
+
+Host events (`HostServices::emit`) go to a broadcast channel that the
+models pump. A gadget's global shortcut runs its handler on core's
+blocking pool, never on the main thread.
+
+Quit runs one synchronous shutdown in the quit observer's body: the
+closing state, the settings writer's last write, core's shutdown
+(website metadata, gadgets, the control socket) and the release of the
+single-instance endpoint.
+
+## Consequences
+
+- Every crossing between tokio and the foreground goes through two
+  files, and a model test runs on fakes without core.
+- A gadget receives rapid changes of one setting once, with the final
+  value, about 150 ms after the last change. A change made less than
+  150 ms before a crash is lost; quit writes it.
+- Quit blocks the main thread until every gadget is disabled.
+- A new model adds its port, its adapter and its fake.

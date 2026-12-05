@@ -15,6 +15,7 @@ use gpui::{App, Global};
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
 
 use crate::app_state;
+use crate::keymap;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 
@@ -24,12 +25,6 @@ const ICON_PNG: &[u8] = include_bytes!("../../../src-tauri/icons/tray-icon-templ
 
 /// The label "Check for Updates..." has while no update waits.
 const CHECK_LABEL: &str = "Check for Updates...";
-
-/// Cmd+Q, as the Tauri build's menu declared it.
-///
-/// TODO: take it from the keymap table once F7 provides one, so the menu
-/// and the keymap cannot disagree.
-const QUIT_ACCELERATOR: &str = "CmdOrCtrl+Q";
 
 const OPEN_LAUNCHER: &str = "open-launcher";
 const CHECK_UPDATES: &str = "check-updates";
@@ -74,6 +69,9 @@ pub fn menu() -> Vec<TrayMenuItem> {
         label: label.to_owned(),
         accelerator: accelerator.map(str::to_owned),
     };
+    // The label is drawn from the key that is bound, so the menu cannot
+    // show a key the keymap does not have.
+    let quit_accelerator = keymap::accelerator(keymap::QUIT);
     vec![
         item(OPEN_LAUNCHER, "Open Launcher", None),
         TrayMenuItem::Separator,
@@ -81,7 +79,7 @@ pub fn menu() -> Vec<TrayMenuItem> {
         item(SETTINGS, "Settings...", None),
         item(DEVELOPER_TOOLS, "Developer Tools...", None),
         TrayMenuItem::Separator,
-        item(QUIT, "Quit Torchsnap", Some(QUIT_ACCELERATOR)),
+        item(QUIT, "Quit Torchsnap", Some(&quit_accelerator)),
     ]
 }
 

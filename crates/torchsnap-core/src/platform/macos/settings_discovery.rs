@@ -63,7 +63,7 @@ impl SettingsDiscovery for MacosSettingsDiscovery {
                 Ok(Some(pane)) => panes.push(pane),
                 Ok(None) => {}
                 Err(e) => {
-                    eprintln!("skip settings extension {}: {e:#}", path.display());
+                    log::warn!("skip settings extension {}: {e:#}", path.display());
                 }
             }
         }

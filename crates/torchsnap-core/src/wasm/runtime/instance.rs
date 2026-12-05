@@ -6,7 +6,7 @@
 // WasmGadgetInstance — one per loaded gadget
 //
 // Wraps the wasmtime `Store<GadgetState>` plus the typed
-// `bindings::Gadget` and a host-side `Logger`. Per-call
+// `bindings::Gadget` and the gadget's console handle. Per-call
 // guest dispatch (enable / disable / search / execute /
 // handle_message / run_task / on_setting_changed) lives
 // here.
@@ -15,14 +15,16 @@
 // `clear_caps` handles lifecycle cleanup at disable time.
 // =========================================================
 
-use std::sync::Mutex;
+use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use wasmtime::Store;
 
+use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
 use crate::wasm::bindings;
-use crate::wasm::logging::spans::Logger;
 
 use super::state::GadgetState;
 
@@ -50,7 +52,7 @@ use super::state::GadgetState;
 pub struct WasmGadgetInstance {
     pub(crate) store: Mutex<Store<GadgetState>>,
     pub(crate) gadget: bindings::Gadget,
-    pub(crate) logger: Logger,
+    pub(crate) console: Log,
     pub(crate) search_generation: AtomicU64,
 }
 
@@ -61,12 +63,12 @@ impl WasmGadgetInstance {
     pub(crate) fn from_parts(
         store: Store<GadgetState>,
         gadget: bindings::Gadget,
-        logger: Logger,
+        console: Log,
     ) -> Self {
         Self {
             store: Mutex::new(store),
             gadget,
-            logger,
+            console,
             search_generation: AtomicU64::new(0),
         }
     }
@@ -125,28 +127,100 @@ impl WasmGadgetInstance {
 // that is the ordering invariant the host import
 // implementations rely on (no concurrent access to
 // `GadgetState` is possible while a guest call is running).
+//
+// Each call opens its console operation before it asks for the
+// mutex, so the time spent waiting behind another call is part of
+// the record (`wait`) and a call stuck behind a hung one is
+// reported by the collector's "still running" check. The
+// operation's id goes into `GadgetState` while the lock is held, so
+// the records the guest writes during the call carry it.
 // =========================================================
 
+/// Waits shorter than this are not worth a field.
+const REPORTED_WAIT: Duration = Duration::from_millis(1);
+
+/// The store mutex, held for one guest call, with the call's
+/// operation written into the store's state.
+struct GuestCall<'a> {
+    store: MutexGuard<'a, Store<GadgetState>>,
+}
+
+impl Deref for GuestCall<'_> {
+    type Target = Store<GadgetState>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.store
+    }
+}
+
+impl DerefMut for GuestCall<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.store
+    }
+}
+
+impl Drop for GuestCall<'_> {
+    fn drop(&mut self) {
+        self.store.data_mut().current_op = None;
+    }
+}
+
 impl WasmGadgetInstance {
+    fn gadget_name(&self) -> &str {
+        self.console.gadget().unwrap_or("gadget")
+    }
+
+    /// Take the store mutex for one guest call of `op`.
+    fn begin_call(&self, op: &Operation) -> GuestCall<'_> {
+        let asked = Instant::now();
+        let mut store = self.store.lock().expect("store not poisoned");
+        let waited = asked.elapsed();
+        if waited > REPORTED_WAIT {
+            op.field("wait", waited);
+        }
+        store.data_mut().current_op = op.id();
+        GuestCall { store }
+    }
+
     /// Call the guest's `enable` export.
     pub fn enable(&self) -> anyhow::Result<()> {
-        let _span = self.logger.span("enable").start();
-        let mut store = self.store.lock().expect("store not poisoned");
-        self.gadget
+        let op = self.console.op("gadget.enable");
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
             .torchsnap_gadget_lifecycle()
-            .call_enable(&mut *store)
-            .map_err(guest_trapped)?
-            .map_err(guest_returned_error)
+            .call_enable(&mut *call)
+            .map_err(guest_trapped)
+            .and_then(|outcome| outcome.map_err(guest_returned_error));
+        drop(call);
+        match &result {
+            Ok(()) => op.finish(format!("Enabled {}", self.gadget_name())),
+            Err(error) => op.fail(
+                format!("{} could not be enabled", self.gadget_name()),
+                error,
+            ),
+        }
+        result
     }
 
     /// Call the guest's `disable` export.
     pub fn disable(&self) -> anyhow::Result<()> {
-        let _span = self.logger.span("disable").start();
-        let mut store = self.store.lock().expect("store not poisoned");
-        self.gadget
+        let op = self.console.op("gadget.disable");
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
             .torchsnap_gadget_lifecycle()
-            .call_disable(&mut *store)
-            .map_err(|e| anyhow::anyhow!("calling gadget disable(): {e}"))
+            .call_disable(&mut *call)
+            .map_err(|e| anyhow::anyhow!("calling gadget disable(): {e}"));
+        drop(call);
+        match &result {
+            Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
+            Err(error) => op.fail(
+                format!("{} could not be disabled", self.gadget_name()),
+                error,
+            ),
+        }
+        result
     }
 
     /// Call the guest's `on-setting-changed` export. Used by
@@ -154,16 +228,29 @@ impl WasmGadgetInstance {
     /// host's `CoalescingDispatcher` has deduplicated rapid
     /// writes to the same key.
     pub fn on_setting_changed(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        let _span = self
-            .logger
-            .span("on_setting_changed")
-            .meta("key", key)
-            .start();
-        let mut store = self.store.lock().expect("store not poisoned");
-        self.gadget
+        let op = self.console.op("gadget.setting");
+        op.field("key", key);
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
             .torchsnap_gadget_lifecycle()
-            .call_on_setting_changed(&mut *store, key, value)
-            .map_err(|e| anyhow::anyhow!("calling gadget on_setting_changed(): {e}"))
+            .call_on_setting_changed(&mut *call, key, value)
+            .map_err(|e| anyhow::anyhow!("calling gadget on_setting_changed(): {e}"));
+        drop(call);
+        match &result {
+            Ok(()) => op.finish_at(
+                Level::Debug,
+                format!("{} took the change of \"{key}\"", self.gadget_name()),
+            ),
+            Err(error) => op.fail(
+                format!(
+                    "{} could not take the change of \"{key}\"",
+                    self.gadget_name()
+                ),
+                error,
+            ),
+        }
+        result
     }
 
     /// Call the guest's `tasks::run-task` export.
@@ -178,20 +265,26 @@ impl WasmGadgetInstance {
     /// serialization errors; the inner
     /// `Result<(), String>` is the gadget's own
     /// success/error arm. Returning `Err(string)` is
-    /// logged by the bridge — it does not auto-disable the
+    /// recorded as an Error and does not auto-disable the
     /// gadget.
     #[allow(clippy::type_complexity)]
     pub fn run_task(&self, task_id: &str) -> anyhow::Result<Result<(), String>> {
-        let _span = self
-            .logger
-            .span("run_task")
-            .meta("task_id", task_id)
-            .start();
-        let mut store = self.store.lock().expect("store not poisoned");
-        self.gadget
+        let op = self.console.op("gadget.task");
+        op.field("task", task_id);
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
             .torchsnap_gadget_tasks()
-            .call_run_task(&mut *store, task_id)
-            .map_err(|e| anyhow::anyhow!("calling gadget run_task(): {e}"))
+            .call_run_task(&mut *call, task_id)
+            .map_err(|e| anyhow::anyhow!("calling gadget run_task(): {e}"));
+        drop(call);
+        let subject = format!("{} task \"{task_id}\"", self.gadget_name());
+        match &result {
+            Ok(Ok(())) => op.finish(format!("{} ran task \"{task_id}\"", self.gadget_name())),
+            Ok(Err(message)) => op.fail(format!("{subject} failed"), message),
+            Err(error) => op.fail(format!("{subject} failed"), error),
+        }
+        result
     }
 
     /// Call the guest's `messaging::handle-message` export.
@@ -208,36 +301,63 @@ impl WasmGadgetInstance {
         method: &str,
         payload: &str,
     ) -> anyhow::Result<Result<String, String>> {
-        let _span = self
-            .logger
-            .span("handle_message")
-            .meta("method", method)
-            .start();
-        let mut store = self.store.lock().expect("store not poisoned");
-        self.gadget
+        let op = self.console.op("gadget.message");
+        op.field("method", method);
+        op.field("bytes", payload.len());
+        let mut call = self.begin_call(&op);
+        let result = self
+            .gadget
             .torchsnap_gadget_messaging()
-            .call_handle_message(&mut *store, method, payload)
-            .map_err(|e| anyhow::anyhow!("calling gadget handle_message(): {e}"))
+            .call_handle_message(&mut *call, method, payload)
+            .map_err(|e| anyhow::anyhow!("calling gadget handle_message(): {e}"));
+        drop(call);
+        match &result {
+            Ok(Ok(_)) => op.finish_at(
+                Level::Debug,
+                format!("{} handled \"{method}\"", self.gadget_name()),
+            ),
+            Ok(Err(message)) => op.fail(
+                format!("{} answered \"{method}\" with an error", self.gadget_name()),
+                message,
+            ),
+            Err(error) => op.fail(
+                format!("{} could not handle \"{method}\"", self.gadget_name()),
+                error,
+            ),
+        }
+        result
     }
 
     /// Call the guest's `entries` export and convert to native types.
     pub fn entries(&self) -> anyhow::Result<Vec<crate::commands::types::CatalogEntry>> {
-        let span = self.logger.span("entries").start();
-        let mut store = self.store.lock().expect("store not poisoned");
+        let op = self.console.op("gadget.entries");
+        let mut call = self.begin_call(&op);
         let wit_entries = self
             .gadget
             .torchsnap_gadget_search()
-            .call_entries(&mut *store)
-            .map_err(|e| anyhow::anyhow!("calling gadget entries(): {e}"))?;
-
-        let entries: Vec<_> = wit_entries.into_iter().map(Into::into).collect();
-        if let Some(s) = span {
-            s.end_with_meta(vec![(
-                "result_count".to_string(),
-                entries.len().to_string(),
-            )]);
+            .call_entries(&mut *call)
+            .map_err(|e| anyhow::anyhow!("calling gadget entries(): {e}"));
+        drop(call);
+        match wit_entries {
+            Ok(wit_entries) => {
+                let entries: Vec<crate::commands::types::CatalogEntry> =
+                    wit_entries.into_iter().map(Into::into).collect();
+                op.field("count", entries.len());
+                op.finish(format!(
+                    "{} returned {} entries",
+                    self.gadget_name(),
+                    entries.len()
+                ));
+                Ok(entries)
+            }
+            Err(error) => {
+                op.fail(
+                    format!("{} could not list its entries", self.gadget_name()),
+                    &error,
+                );
+                Err(error)
+            }
         }
-        Ok(entries)
     }
 
     /// Call the guest's `search` export and convert to native types.
@@ -253,6 +373,10 @@ impl WasmGadgetInstance {
     /// (`useSearch.ts`) would discard our result anyway, so
     /// the work would be pure waste and would block the
     /// user's actually-current query from progressing.
+    ///
+    /// A search runs per keystroke in every gadget, so a call that
+    /// succeeds writes no record of its own: the search layer writes
+    /// one for the whole search. A failure writes one.
     pub fn search(
         &self,
         query: &str,
@@ -262,53 +386,64 @@ impl WasmGadgetInstance {
 
         let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
 
-        let span = self.logger.span("search").meta("query", query).start();
-        let mut store = self.store.lock().expect("store not poisoned");
+        let op = self.console.op("gadget.search");
+        op.field("query", query);
+        let mut call = self.begin_call(&op);
 
         if self.search_generation.load(Ordering::Acquire) > my_gen {
-            if let Some(s) = span {
-                s.end_with_meta(vec![("elided".to_string(), "true".to_string())]);
-            }
+            drop(call);
+            op.discard();
             return Ok(GadgetResponse::Results(vec![]));
         }
 
         let response = self
             .gadget
             .torchsnap_gadget_search()
-            .call_search(&mut *store, query, matched_prefix)
-            .map_err(|e| anyhow::anyhow!("calling gadget search(): {e}"))?;
-
-        let response: GadgetResponse = response.into();
-        if let Some(s) = span {
-            let (variant, count) = match &response {
-                GadgetResponse::Results(r) => ("results", r.len()),
-                GadgetResponse::CustomUI { results, .. } => ("custom_ui", results.len()),
-                GadgetResponse::InlineUI { results, .. } => ("inline_ui", results.len()),
-            };
-            s.end_with_meta(vec![
-                ("response_type".to_string(), variant.to_string()),
-                ("result_count".to_string(), count.to_string()),
-            ]);
+            .call_search(&mut *call, query, matched_prefix)
+            .map_err(|e| anyhow::anyhow!("calling gadget search(): {e}"));
+        drop(call);
+        match response {
+            Ok(response) => {
+                op.discard();
+                Ok(response.into())
+            }
+            Err(error) => {
+                op.fail(
+                    format!("{} failed to answer \"{query}\"", self.gadget_name()),
+                    &error,
+                );
+                Err(error)
+            }
         }
-        Ok(response)
     }
 
     /// Call the guest's `execute` export with the command of the
     /// triggered action, exactly as the guest returned it.
     pub fn execute(&self, command: &str) -> anyhow::Result<crate::commands::types::PostAction> {
-        let _span = self.logger.span("execute").start();
-        let mut store = self.store.lock().expect("store not poisoned");
+        let op = self.console.op("gadget.execute");
+        op.field("command", command);
+        let mut call = self.begin_call(&op);
 
         let result = self
             .gadget
             .torchsnap_gadget_search()
-            .call_execute(&mut *store, command)
-            .map_err(|e| anyhow::anyhow!("calling gadget execute(): {e}"))?;
+            .call_execute(&mut *call, command)
+            .map_err(|e| anyhow::anyhow!("calling gadget execute(): {e}"));
+        drop(call);
 
-        match result {
-            Ok(post_action) => Ok(post_action.into()),
-            Err(msg) => anyhow::bail!("gadget execute() returned error: {msg}"),
+        let outcome = match result {
+            Ok(Ok(post_action)) => Ok(post_action.into()),
+            Ok(Err(msg)) => Err(anyhow::anyhow!("gadget execute() returned error: {msg}")),
+            Err(error) => Err(error),
+        };
+        match &outcome {
+            Ok(_) => op.finish(format!("{} ran \"{command}\"", self.gadget_name())),
+            Err(error) => op.fail(
+                format!("{} could not run \"{command}\"", self.gadget_name()),
+                error,
+            ),
         }
+        outcome
     }
 }
 

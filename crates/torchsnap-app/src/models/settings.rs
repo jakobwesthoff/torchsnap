@@ -12,9 +12,10 @@
 //! - The queue keeps the latest value per key, so rapid changes to one
 //!   key (a slider drag) reach the store and the gadget once, with the
 //!   final value.
-//! - A drain starts after 150 ms without a new `set`, at once on `flush`
-//!   (window close, quit). At most one drain runs; it writes all queued
-//!   keys with one save.
+//! - A drain starts after 150 ms without a new `set`, and at once when
+//!   any window closes. Quit writes on the main thread through
+//!   `flush_blocking`. At most one drain runs; it writes all queued keys
+//!   with one save.
 //! - Each key handed to a drain raises its pending counter. The store
 //!   announces every written key, and those announcements come back
 //!   through the pump: while a key's counter is above zero its
@@ -25,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Task};
+use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
 use torchsnap_core::settings::SettingChange;
 use torchsnap_core::settings::keys::{self, SettingKey};
@@ -66,6 +67,7 @@ pub struct SettingsModel {
     /// Keys whose wrong-typed value was logged already.
     logged_wrong_types: RefCell<HashSet<&'static str>>,
     _pump: Task<()>,
+    _window_closed: Subscription,
 }
 
 impl EventEmitter<SettingChanged> for SettingsModel {}
@@ -83,6 +85,13 @@ impl SettingsModel {
         cx: &mut Context<Self>,
     ) -> Self {
         let _pump = pump::pump(port.changes(), cx.weak_entity(), cx, Self::apply);
+        // A closed window may have been the last place a change was
+        // made, and the app may quit or crash next; its changes are
+        // written now instead of after the quiet period.
+        let this = cx.weak_entity();
+        let _window_closed = cx.on_window_closed(move |cx, _| {
+            this.update(cx, |this, cx| this.flush(cx)).ok();
+        });
         Self {
             entries: port.entries().into_iter().collect(),
             port,
@@ -93,6 +102,7 @@ impl SettingsModel {
             drain: None,
             logged_wrong_types: RefCell::default(),
             _pump,
+            _window_closed,
         }
     }
 
@@ -566,6 +576,39 @@ mod tests {
         rig.model.update(cx, |model, cx| model.flush(cx));
         cx.run_until_parked();
         assert_eq!(fake.stored("controlChannel.enabled"), Some(json!(true)));
+    }
+
+    /// The view of an empty test window.
+    struct Blank;
+
+    impl gpui::Render for Blank {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            gpui::Empty
+        }
+    }
+
+    #[gpui::test]
+    fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        let window = cx.add_window(|_, _| Blank);
+        rig.set_raw("gadgets.calculator.historyEnabled", json!(false), cx);
+
+        window
+            .update(cx, |_, window, _| {
+                crate::shell::registry::remove_window(window)
+            })
+            .expect("the window is open");
+        cx.run_until_parked();
+
+        assert_eq!(
+            fake.stored("gadgets.calculator.historyEnabled"),
+            Some(json!(false))
+        );
     }
 
     #[gpui::test]

@@ -7496,6 +7496,7 @@ dependencies = [
  "image",
  "infer",
  "libc",
+ "log",
  "minisign",
  "minisign-verify",
  "nucleo-matcher",
@@ -7565,11 +7566,13 @@ name = "torchsnap-ui"
 version = "0.0.0"
 dependencies = [
  "comrak",
+ "global-hotkey",
  "gpui",
  "gpui_apple",
  "gpui_platform",
  "image",
  "log",
+ "unicode-segmentation",
 ]
 
 [[package]]

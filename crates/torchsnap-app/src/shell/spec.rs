@@ -8,6 +8,7 @@
 use std::fmt;
 
 use gpui::{App, Context, Render, Window, WindowOptions};
+use torchsnap_platform::Rect;
 
 /// One id per kind of window; at most one window of each exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -106,6 +107,12 @@ pub trait WindowSpec: Render + Sized + 'static {
     /// names another window.
     fn params(request: OpenRequest) -> Option<Self::Params>;
     fn options(params: &Self::Params, cx: &App) -> WindowOptions;
+    /// The frame of a `Panel` window on the work area of the screen it
+    /// opens on, in the platform's global coordinates. `None` leaves the
+    /// window where its options put it.
+    fn place(&self, _work_area: Rect) -> Option<Rect> {
+        None
+    }
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
     /// The window is open and was asked for again.
     fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
