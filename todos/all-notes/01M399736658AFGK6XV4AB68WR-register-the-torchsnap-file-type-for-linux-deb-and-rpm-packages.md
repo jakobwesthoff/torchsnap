@@ -8,23 +8,23 @@ status: blocked
 # Register the .torchsnap file type for Linux deb and rpm packages
 
 Opening a `.torchsnap` file in the file manager should hand it to Torchsnap,
-as it already does on macOS (ADR 0052). The `bundle.fileAssociations` entry
-in `src-tauri/tauri.conf.json` already carries the MIME type and feeds the
-`.desktop` file, but the Linux side needs more on top. The work stays blocked
-because there is no deb, rpm or AppImage packaging config yet;
-`torchsnap-docs/src/content/docs/start/installation.mdx` lists them as planned.
+as it already does on macOS (ADR 0052, `CFBundleDocumentTypes` and the exported
+type in `packaging/macos/Info.plist.in`). On Linux nothing exists yet: there is
+no deb, rpm or AppImage packaging for the GPUI app (the Tauri bundler that was
+meant to produce them is gone), and `torchsnap-docs/src/content/docs/start/installation.mdx`
+lists them as planned. This todo is what a Linux package has to carry for the
+file type once the packaging exists.
 
-## What Tauri does and does not generate
+## What a package needs
 
-Checked against the bundler source
-(`crates/tauri-bundler/src/bundle/linux/freedesktop/mod.rs` on
-`tauri-apps/tauri` `dev`, 2026-09-24):
+Checked against the Tauri bundler source (`crates/tauri-bundler/src/bundle/linux/freedesktop/mod.rs`
+on `tauri-apps/tauri` `dev`, 2026-09-24), which shows what a `.desktop` file
+generator does and does not write:
 
-- It writes `MimeType=` into the `.desktop` file from each association's
-  `mimeType`, plus `x-scheme-handler/<scheme>` for deep-link schemes.
-- It does **not** write a shared-mime-info XML. Without one the system does
-  not know that `*.torchsnap` has our MIME type, so the `MimeType=` line
-  never matches anything.
+- `MimeType=` in the `.desktop` file names the MIME type of the association.
+- Nobody writes a shared-mime-info XML for the app. Without one the system
+  does not know that `*.torchsnap` has our MIME type, so the `MimeType=` line
+  never matches anything. The package has to ship the XML itself.
 
 ## What to add
 
@@ -44,27 +44,24 @@ Checked against the bundler source
   `public.data` on macOS, while the name keeps `+zip`. shared-mime-info may
   still treat a `+zip` type as a zip. Check whether archive managers then
   offer to open `.torchsnap` files, and accept it if they do.
-- Ship it via `bundle.linux.deb.files` (a `HashMap<PathBuf, PathBuf>`,
-  `tauri-utils-2.9.3/src/config.rs:349-351`). Check whether the rpm config has
-  an equivalent.
-- Refresh caches. `DebConfig` has `post_install_script` and
-  `post_remove_script` (`config.rs:365-380`) for
-  `update-mime-database /usr/share/mime` and `update-desktop-database`.
+- Ship it in the deb and rpm payload. How depends on the packaging tool
+  that gets chosen for Linux; that decision is part of the Linux packaging.
+- Refresh caches with `update-mime-database /usr/share/mime` and
+  `update-desktop-database` in the post-install and post-remove scripts.
   Debian-based distros often run these through dpkg triggers already, so the
   scripts may be unnecessary. Verify on a target distro before adding them.
 - Check the `Exec=` line. The desktop file must pass files with `%F` or `%f`,
-  or the file manager starts the app without the path. I have not verified
-  what Tauri's default template writes. If it is missing,
-  `DebConfig::desktop_template` (a Handlebars template with `categories`,
-  `comment`, `exec`, `icon` and `name`) can override it.
+  or the file manager starts the app without the path.
 
 ## Receiving files
 
 Paths arrive in argv, and on an already running instance through the
-single-instance plugin. Both are in place (`submit_command_line` in
-`src-tauri/src/gadget_install/commands.rs`, wired in `run()` and `setup`).
-The plugin uses DBus on Linux, which snap and flatpak block unless the
-package manifest declares the name.
+`SingleInstance` trait of `crates/torchsnap-platform` (`ForwardedLaunch`,
+delivered through `PlatformSinks::on_launch`). `archive_path` in
+`crates/torchsnap-core/src/gadget_install/intake.rs` turns an argument into
+an archive path with `InstallOrigin::CommandLine`. Both are in place for
+macOS. The Linux implementation of `SingleInstance` does not exist yet, and
+snap and flatpak block its endpoint unless the package manifest declares it.
 
 ## Not covered here
 
@@ -83,6 +80,7 @@ package manifest declares the name.
 
 ## Relations
 
+- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
 - Blocked by: Linux packaging. No deb, rpm or AppImage config exists yet.
 - Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md), decides whether Linux ships at all
 - Relates to: [Use a dedicated tray icon asset on Linux](01KPV78TC2NCYNRZ1W4XFRSCSX-use-a-dedicated-tray-icon-asset-on-linux.md), decides whether Linux ships at all

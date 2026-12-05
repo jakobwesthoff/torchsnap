@@ -26,40 +26,35 @@ double-click steps.
 
 ## Building blocks
 
-- The install queue (`src-tauri/src/gadget_install/queue.rs`).
-  The URL scheme adds an origin `UrlScheme` and a remote source; the
-  download replaces the copy in the staging step (same 16 MiB cap).
-- The install review (`src/settings/install/InstallReviewModal.tsx`),
-  shown for every install anyway.
-- On Linux, the command-line intake (`submit_command_line` in
-  `src-tauri/src/gadget_install/commands.rs`), since URLs arrive in
-  argv there. It passes URLs through `archive_path`, which accepts
-  only `file://` today.
+- The install queue (`crates/torchsnap-core/src/gadget_install/`). The URL
+  scheme adds an origin next to `InstallOrigin::OsOpenFile` and a remote
+  source; the download replaces the copy in the staging step (same 16 MiB
+  cap).
+- The install review of the settings window
+  (`crates/torchsnap-app/src/windows/settings/install/`), shown for every
+  install anyway.
+- The command-line intake (`archive_path` in
+  `crates/torchsnap-core/src/gadget_install/intake.rs`), which takes
+  `file://` URLs and paths today and rejects an `https://` argument, and
+  the forwarding of a second launch's arguments through the
+  `SingleInstance` trait of `crates/torchsnap-platform`.
 
-## How Tauri handles it
+## How the OS delivers it
 
-From the deep-link plugin docs (`v2.tauri.app/plugin/deep-linking/`,
-read 2026-09-24):
+- **macOS.** The scheme is registered by `CFBundleURLTypes` in
+  `packaging/macos/Info.plist.in` (today the file only declares
+  `CFBundleDocumentTypes`, ADR 0052). Registration cannot happen at
+  runtime, so a link works only for the bundled app in `/Applications`. How
+  the URL reaches a GPUI app (an open-URL event of the application
+  delegate, as the open-file event does for archives) is not checked yet.
+- **Linux and Windows.** `x-scheme-handler/<scheme>` in the `.desktop`
+  file, and runtime registration for dev builds and AppImage (moving an
+  AppImage invalidates the registration). The URL arrives in argv, and on a
+  running instance through the single-instance forwarding.
 
-- **Config.** Schemes go under `plugins.deep-link.desktop.schemes` in
-  `tauri.conf.json`. The bundler turns them into `CFBundleURLTypes` on
-  macOS and `x-scheme-handler/<scheme>` in the Linux `.desktop` file.
-  The latter is verified in the bundler source; see the Linux file
-  association todo under Relations.
-- **macOS.** Registration cannot happen at runtime. Per the docs,
-  deep links "can only be tested on the bundled application, which
-  must be installed in the `/Applications` directory." URLs arrive
-  through the same `RunEvent::Opened` event as opened files; the
-  plugin exposes them as `on_open_url` and `get_current()`.
-- **Linux and Windows.** `register()` and `register_all()` register at
-  runtime, which dev builds and AppImage need. For AppImage the docs
-  warn that moving the file invalidates the registration. The URL
-  arrives in argv, and on a running instance through
-  single-instance.
-
-One plugin handles both platforms, and the bulk of this work (URL
-parsing, download, trust) is platform-independent. That is why this is
-one todo with platform notes rather than a macOS/Linux split.
+The bulk of this work (URL parsing, download, trust) is
+platform-independent. That is why this is one todo with platform notes
+rather than a macOS/Linux split.
 
 ## Decisions (2026-09-24)
 
@@ -101,7 +96,7 @@ one todo with platform notes rather than a macOS/Linux split.
   - Timeout and progress UI.
   - Never trust `Content-Type`.
   - `reqwest` with rustls is already a dependency
-    (`src-tauri/Cargo.toml`).
+    (`crates/torchsnap-core/Cargo.toml`).
 - **Scheme hijacking.** Any other app can also claim `torchsnap://`,
   and the OS then picks one. Links carry only public download URLs,
   so the impact is low as long as nothing secret ever goes into a

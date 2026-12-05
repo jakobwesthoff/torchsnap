@@ -1,7 +1,8 @@
 ---
 title: "Register the global shortcut on Wayland through the GlobalShortcuts portal"
-kind: bug
+kind: feature
 component: platform
+status: blocked
 impact: high
 ---
 
@@ -14,8 +15,10 @@ X11 path for pure X11 sessions.
 
 ## Problem
 
-`tauri-plugin-global-shortcut` depends on the `global-hotkey` crate, whose
-Linux backend is X11-only. It installs an `x11rb`/`XGrabKey` grab against
+The `Hotkeys` trait of `crates/torchsnap-platform` has no Linux
+implementation yet (`unsupported/hotkeys.rs`). The natural one is the
+`global-hotkey` crate the platform crate already depends on, whose Linux
+backend is X11-only. It installs an `x11rb`/`XGrabKey` grab against
 XWayland's X server. Mutter does not forward key events to XWayland
 grabbers when a Wayland-native window holds focus, so the grab is
 effectively unreachable for most users.
@@ -24,24 +27,23 @@ Verified upstream: `~/.cargo/registry/src/index.crates.io-*/global-hotkey-0.8.0/
 routes Linux to `x11/mod.rs` (x11rb `grab_key`). No Wayland or portal
 backend exists.
 
-Users currently rely on a GNOME custom keybinding that invokes the Control
-API over `socat`, documented in `docs/Howto-build-on-fedora-43.md` under the
-troubleshooting heading *"Global shortcut does nothing on Wayland"*. That
-workaround is fine to ship today and stays in the docs until this todo
-lands.
+Users of the Tauri build relied on a GNOME custom keybinding that invokes
+the Control API over `socat`, documented in `docs/Howto-build-on-fedora-43.md`
+under the troubleshooting heading *"Global shortcut does nothing on
+Wayland"*. That howto describes the Tauri build and is replaced together with
+the Linux build guide (see the todo for the Linux build); the workaround
+itself still applies to the control socket.
 
 ## Decision
 
 Implement the `org.freedesktop.portal.GlobalShortcuts` integration locally
-and do not wait for upstream. Ship it as a Linux-only platform module
-alongside the existing `LauncherPanel`, `WindowChrome` and `Tray`
-abstractions.
+and do not wait for upstream. Ship it as a Linux implementation of the
+`Hotkeys` trait in `crates/torchsnap-platform`, next to `macos/` and `unsupported/`.
 
 - **Wayland sessions** (`$WAYLAND_DISPLAY` set): register via the portal
   through `ashpd`.
-- **Pure X11 sessions** (e.g. `GDK_BACKEND=x11 just start`, Xfce spins):
-  keep using `tauri-plugin-global-shortcut` / `global-hotkey`, so the X11
-  path keeps working.
+- **Pure X11 sessions** (e.g. `GDK_BACKEND=x11`, Xfce spins): keep using
+  `global-hotkey`, so the X11 path keeps working.
 - **macOS and Windows**: unchanged.
 
 ## Implementation sketch
@@ -49,52 +51,49 @@ abstractions.
 ### Dependency
 
 ```toml
-# src-tauri/Cargo.toml
+# crates/torchsnap-platform/Cargo.toml
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
 ```
 
 `ashpd` 0.13.10 exposes the portal under `ashpd::desktop::global_shortcuts`
 with a safe async API over `zbus`. The `tokio` feature slots into the
-existing tokio runtime this project already uses.
+tokio runtime the app already uses. The licence of the exact version and of
+the crates it pulls in has to be checked before it is added (CLAUDE.md,
+"Dependencies").
 
 ### Platform module
 
-`src-tauri/src/platform/linux/global_shortcut.rs` (a new module; promote the
-current `fallback` into a proper `linux` peer of `macos/`):
+A Linux module of `crates/torchsnap-platform` (promote the stubs in
+`unsupported/` into a `linux/` peer of `macos/`):
 
-- `bind_shortcuts(session, specs)` at startup, with `(id, description,
+- `Hotkeys::replace` binds the shortcuts with `(id, description,
   preferred_trigger)` tuples. The launcher's combo becomes one of them, and
   gadget-declared shortcuts are added with their gadget id as the
-  portal-side id.
-- A `receive_activated()` stream, dispatched into `gadget_host.rs::on_shortcut`
-  equivalents. Preserve the existing launcher-toggle-versus-gadget routing.
-- A `receive_shortcuts_changed()` stream that writes the new combos back into
-  the settings store, so the in-app UI reflects reality.
+  portal-side id. The returned map of refused keys carries what the
+  compositor refused.
+- An activation stream goes out through `PlatformSinks::on_hotkey`, so the
+  launcher-toggle versus gadget routing in `crates/torchsnap-core/src/gadget_host.rs`
+  (`register_all_shortcuts` and the press handling) stays as it is.
+- A `receive_shortcuts_changed()` stream writes the new combos back into
+  the settings store, so the settings window reflects reality.
 - Hold the portal Session object for the lifetime of the app. If it drops,
   the bindings disappear.
-
-### Registration dispatch
-
-`gadget_host.rs::register_all_shortcuts` gains a cfg split:
-
-- `cfg(all(target_os = "linux", "wayland detected at runtime"))`: portal module.
-- `cfg(not(target_os = "linux"))`, or pure-X11 Linux: `tauri_plugin_global_shortcut`
-  as today.
 
 Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
 
 ## Settings UI impact
 
-The in-app *Global Shortcut* picker becomes meaningless on Wayland. The
-portal owns the mapping, and any change the user makes in the app would be
-overwritten or silently ignored by the compositor. Hide it.
+The shortcut recorder of the General settings page
+(`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) becomes meaningless
+on Wayland. The portal owns the mapping, and any change the user makes in the
+app would be overwritten or silently ignored by the compositor. Hide it.
 
 Concretely:
 
-- **Detect the portal path**: add a small Tauri command that returns whether
-  shortcuts are portal-managed on this session.
-- **Wayland branch of the settings pane**: replace the picker with a short
+- **Detect the portal path**: the platform crate reports whether shortcuts
+  are portal-managed on this session, and the settings page reads it.
+- **Wayland branch of the settings page**: replace the recorder with a short
   note:
 
   > *Torchsnap's global shortcut is managed by your desktop environment.
@@ -102,7 +101,7 @@ Concretely:
   > *[Open Keyboard Settings]* (button invoking `gnome-control-center keyboard`
   > or `gio launch /usr/share/applications/gnome-control-center.desktop keyboard`).
 
-- On non-Wayland Linux the picker stays, since it still works via the X11
+- On non-Wayland Linux the recorder stays, since it still works via the X11
   grab path.
 - The wording stays compositor-neutral ("your desktop environment") because
   KDE Plasma and wlroots-based compositors also expose the portal-bound
@@ -148,8 +147,7 @@ with a portal backend of their own.
 
 ## Non-goals
 
-- Removing `tauri-plugin-global-shortcut` entirely. Keep it for Windows, macOS
-  and X11-session Linux.
+- Replacing `global-hotkey`. Keep it for Windows, macOS and X11-session Linux.
 - Supporting compositors without a `GlobalShortcuts` portal backend, such
   as labwc and other compositors on `xdg-desktop-portal-wlr`. They fall
   through to the X11 path and live with the same Control API workaround that
@@ -157,14 +155,17 @@ with a portal backend of their own.
 
 ## Pointers
 
-- `docs/Howto-build-on-fedora-43.md`: user-facing documentation of the current
-  Control API socket workaround. Remove or rewrite it when this todo lands.
-- `src-tauri/src/gadget_host.rs`, `register_all_shortcuts`: shortcut
-  registration fan-out, where the dispatch split lives.
-- `src-tauri/src/lib.rs`, `run()`: the `.plugin(tauri_plugin_global_shortcut::...)`
-  registration. Keep it, and stop using it on Wayland-Linux.
-- `src-tauri/src/platform/fallback/`: rename to `linux/` when this lands, to
-  match `macos/` and house `global_shortcut.rs` there.
-- `docs/control-api.md`: the socket used by the current workaround.
+- `docs/Howto-build-on-fedora-43.md`: describes the Tauri build and the
+  Control API socket workaround; replaced with the Linux build guide.
+- `crates/torchsnap-platform/src/lib.rs`, trait `Hotkeys` and
+  `crates/torchsnap-platform/src/unsupported/hotkeys.rs`: the seam for the
+  Linux implementation.
+- `crates/torchsnap-core/src/gadget_host.rs`, `register_all_shortcuts`: shortcut
+  registration fan-out.
+- `docs/control-api.md`: the socket used by the workaround.
 - ashpd docs: <https://docs.rs/ashpd/0.13.10/ashpd/desktop/global_shortcuts/>
 - Portal spec: <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html>
+
+## Relations
+
+- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
