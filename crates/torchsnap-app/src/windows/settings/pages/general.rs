@@ -31,7 +31,7 @@ use torchsnap_core::settings::keys::{
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
-use torchsnap_ui::controls::select::{Select, SelectOption};
+use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
@@ -64,12 +64,6 @@ const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
 /// Under the Show in Dock switch.
 const DOCK_DESCRIPTION: &str = "Keeps the Torchsnap icon in the Dock and the app switcher, \
                                 and shows a menu bar.";
-
-/// Under the Escape select.
-const ESCAPE_DESCRIPTION: &str = "What Escape does in the search field.";
-
-/// The width of the Escape select, which holds the longest option.
-const ESCAPE_SELECT_WIDTH: f32 = 240.0;
 
 /// Under the automatic-checks switch.
 const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
@@ -227,9 +221,14 @@ impl General {
         self.services.login.read(cx).shown()
     }
 
-    /// What Escape does in the launcher, as the select shows it.
+    /// What Escape does in the launcher, as the control shows it.
     pub fn escape_mode(&self, cx: &App) -> EscapeMode {
         self.services.settings.read(cx).get::<LauncherEscape>()
+    }
+
+    /// The Escape row's description for the chosen mode.
+    pub fn escape_description(&self, cx: &App) -> &'static str {
+        escape_texts(self.escape_mode(cx)).description
     }
 
     /// Whether the switch takes input: not while the system answers.
@@ -282,12 +281,45 @@ fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
     torchsnap_ui::layout::selectable(id, element)
 }
 
-/// The words the Escape select shows for `mode`.
-fn escape_label(mode: EscapeMode) -> &'static str {
+/// What the Escape control says for one mode: the word on its segment,
+/// the name assistive technology reads for that segment, and the row's
+/// description while the mode is chosen.
+struct EscapeTexts {
+    segment: &'static str,
+    spoken: &'static str,
+    description: &'static str,
+}
+
+/// The Escape control's words, kept together so a change of wording
+/// touches this one place.
+fn escape_texts(mode: EscapeMode) -> EscapeTexts {
     match mode {
-        EscapeMode::Clear => "Clear the search, then close",
-        EscapeMode::Prefix => "Clear the text after the prefix, then the prefix, then close",
-        EscapeMode::Close => "Close the launcher",
+        EscapeMode::Clear => EscapeTexts {
+            segment: "Clear",
+            spoken: "Clear the search field, then close",
+            description: "Escape empties the search field. With an empty field it closes the \
+                          launcher. Example: =2+2 \u{2192} (empty) \u{2192} closed",
+        },
+        EscapeMode::Prefix => EscapeTexts {
+            segment: "Step back",
+            spoken: "Step back through the text after a prefix, then the prefix, then close",
+            description: "Escape removes what you typed after a prefix, then the prefix, then \
+                          closes. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
+        },
+        EscapeMode::Close => EscapeTexts {
+            segment: "Close",
+            spoken: "Close the launcher right away",
+            description: "Escape closes the launcher right away, whatever you typed.",
+        },
+    }
+}
+
+/// The value the Escape control reports for `mode`.
+fn escape_value(mode: EscapeMode) -> &'static str {
+    match mode {
+        EscapeMode::Clear => "clear",
+        EscapeMode::Prefix => "prefix",
+        EscapeMode::Close => "close",
     }
 }
 
@@ -371,27 +403,29 @@ impl Render for General {
         // Launcher
         // =====================================================
 
-        let escape_options = EscapeMode::ALL
+        let escape_segments = EscapeMode::ALL
             .into_iter()
-            .map(|mode| SelectOption::new(escape_label(mode), escape_label(mode)))
+            .map(|mode| {
+                let texts = escape_texts(mode);
+                SegmentOption::new(escape_value(mode), texts.segment).aria_label(texts.spoken)
+            })
             .collect();
         let escape_row = Row::new("general-escape-row", "Escape key")
-            .description(ESCAPE_DESCRIPTION)
+            .description(self.escape_description(cx))
             .control(selectable(
                 "general-escape-mode",
-                Select::new(
-                    "general-escape-select",
+                SegmentedControl::new(
+                    "general-escape-segments",
                     "Escape key",
-                    escape_options,
-                    Some(escape_label(self.escape_mode(cx)).into()),
+                    escape_segments,
+                    escape_value(self.escape_mode(cx)),
                 )
-                .width(ESCAPE_SELECT_WIDTH)
                 .on_change({
                     let settings = settings.clone();
                     move |chosen, _, cx| {
                         let Some(mode) = EscapeMode::ALL
                             .into_iter()
-                            .find(|mode| escape_label(*mode) == chosen.as_ref())
+                            .find(|mode| escape_value(*mode) == chosen.as_ref())
                         else {
                             return;
                         };
@@ -930,10 +964,8 @@ mod tests {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
 
-        click(cx, "select-trigger");
-        cx.run_until_parked();
-        // Clear, Prefix, Close: the second.
-        click(cx, "select-option-1");
+        // Clear, Step back, Close: the second.
+        click(cx, "segment-1");
         settle(cx);
 
         assert_eq!(
@@ -942,17 +974,64 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_escape_options_read_as_the_page_offers_them() {
-        let labels: Vec<&str> = EscapeMode::ALL.into_iter().map(escape_label).collect();
+    #[gpui::test]
+    fn the_escape_description_follows_the_choice(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        let description = |rig: &Rig, cx: &mut VisualTestContext| {
+            cx.update(|_, cx| rig.page.read(cx).escape_description(cx))
+        };
         assert_eq!(
-            labels,
+            description(&rig, cx),
+            escape_texts(EscapeMode::Clear).description
+        );
+
+        click(cx, "segment-2");
+        settle(cx);
+
+        assert_eq!(
+            description(&rig, cx),
+            escape_texts(EscapeMode::Close).description
+        );
+    }
+
+    #[test]
+    fn the_escape_texts_read_as_the_page_offers_them() {
+        let texts: Vec<(&str, &str, &str)> = EscapeMode::ALL
+            .into_iter()
+            .map(escape_texts)
+            .map(|texts| (texts.segment, texts.spoken, texts.description))
+            .collect();
+        assert_eq!(
+            texts,
             [
-                "Clear the search, then close",
-                "Clear the text after the prefix, then the prefix, then close",
-                "Close the launcher",
+                (
+                    "Clear",
+                    "Clear the search field, then close",
+                    "Escape empties the search field. With an empty field it closes the \
+                     launcher. Example: =2+2 \u{2192} (empty) \u{2192} closed",
+                ),
+                (
+                    "Step back",
+                    "Step back through the text after a prefix, then the prefix, then close",
+                    "Escape removes what you typed after a prefix, then the prefix, then \
+                     closes. Example: =2+2 \u{2192} = \u{2192} (empty) \u{2192} closed",
+                ),
+                (
+                    "Close",
+                    "Close the launcher right away",
+                    "Escape closes the launcher right away, whatever you typed.",
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn each_spoken_escape_name_begins_with_the_word_on_its_segment() {
+        for mode in EscapeMode::ALL {
+            let texts = escape_texts(mode);
+            assert!(texts.spoken.starts_with(texts.segment), "{mode:?}");
+        }
     }
 
     #[gpui::test]

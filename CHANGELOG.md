@@ -100,13 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Remove from History", and Escape goes back. "Open in Calculator"
   (Cmd+Return) on the answer above the results continues there.
 - Settings, General, "Escape key" picks what Escape does in the
-  launcher's search field. "Clear the search, then close", the default,
-  clears the whole query with a prefix such as `:` or `=`, and the next
-  Escape closes the launcher. "Clear the text after the prefix, then the
-  prefix, then close" takes one more press behind a prefix. "Close the
-  launcher" closes it at once. In a view opened from a result or from
-  another view, Escape on an empty field goes back one level, except under
-  "Close the launcher".
+  launcher's search field. "Clear", the default, empties the field, a
+  prefix such as `:` or `=` included, and the next Escape closes the
+  launcher. "Step back" removes what was typed after a prefix, then the
+  prefix, then closes. "Close" closes the launcher at once. The text under
+  the choice explains it with an example. In a view opened from a result
+  or from another view, Escape on an empty field goes back one level,
+  except under "Close".
 - A gadget whose name has control or invisible characters, is longer than
   40 characters, or looks like "Torchsnap", a native gadget or a bundled
   gadget (also with look-alike letters from other scripts) is not loaded,

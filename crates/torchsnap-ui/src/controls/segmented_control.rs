@@ -26,6 +26,10 @@ type ChangeHandler = Rc<dyn Fn(&SharedString, &mut Window, &mut App)>;
 pub struct SegmentOption {
     pub value: SharedString,
     pub label: SharedString,
+    /// The name assistive technology reads in place of `label`, for a
+    /// segment whose short text needs its longer meaning. It should begin
+    /// with `label`, so a person who says what they see finds it.
+    pub aria_label: Option<SharedString>,
 }
 
 impl SegmentOption {
@@ -33,7 +37,14 @@ impl SegmentOption {
         Self {
             value: value.into(),
             label: label.into(),
+            aria_label: None,
         }
+    }
+
+    #[must_use]
+    pub fn aria_label(mut self, aria_label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(aria_label.into());
+        self
     }
 }
 
@@ -86,11 +97,15 @@ impl SegmentedControl {
     }
 }
 
-/// A segment is one radio button of the group, named by its text. The
-/// chosen one is on: a radio button's state is its toggled state, not
-/// `selected`.
-fn segment_accessible(label: &SharedString, chosen: bool, disabled: bool) -> Accessible {
-    Accessible::labelled(Role::RadioButton, label.clone())
+/// A segment is one radio button of the group, named by its accessible
+/// label or else its text. The chosen one is on: a radio button's state
+/// is its toggled state, not `selected`.
+fn segment_accessible(option: &SegmentOption, chosen: bool, disabled: bool) -> Accessible {
+    let name = option
+        .aria_label
+        .clone()
+        .unwrap_or_else(|| option.label.clone());
+    Accessible::labelled(Role::RadioButton, name)
         .toggled(chosen)
         .disabled(disabled)
 }
@@ -152,7 +167,7 @@ impl RenderOnce for SegmentedControl {
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .whitespace_nowrap();
-                let segment_accessible = segment_accessible(&option.label, is_selected, disabled);
+                let segment_accessible = segment_accessible(&option, is_selected, disabled);
                 let segment = segment.child(option.label);
                 let segment = if is_selected {
                     segment
@@ -414,8 +429,19 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_with_an_accessible_label_is_named_by_it() {
+        let option =
+            SegmentOption::new("clear", "Clear").aria_label("Clear the search field, then close");
+        let segment = segment_accessible(&option, false, false);
+        assert_eq!(
+            segment.label.as_deref(),
+            Some("Clear the search field, then close")
+        );
+    }
+
+    #[test]
     fn a_segment_is_a_radio_button_named_by_its_label() {
-        let segment = segment_accessible(&"List".into(), false, false);
+        let segment = segment_accessible(&SegmentOption::new("list", "List"), false, false);
         assert_eq!(segment.role, Role::RadioButton);
         assert_eq!(segment.label.as_deref(), Some("List"));
     }
@@ -424,8 +450,8 @@ mod tests {
     /// `selected` is only read for a tab.
     #[test]
     fn the_chosen_segment_is_toggled_on_and_the_others_off() {
-        let chosen = segment_accessible(&"List".into(), true, false);
-        let other = segment_accessible(&"Tree".into(), false, false);
+        let chosen = segment_accessible(&SegmentOption::new("list", "List"), true, false);
+        let other = segment_accessible(&SegmentOption::new("tree", "Tree"), false, false);
         assert_eq!(chosen.toggled, Some(true));
         assert_eq!(other.toggled, Some(false));
         assert_eq!(chosen.selected, None);
@@ -434,8 +460,8 @@ mod tests {
 
     #[test]
     fn a_disabled_control_disables_each_of_its_segments() {
-        assert!(segment_accessible(&"List".into(), true, true).disabled);
-        assert!(!segment_accessible(&"List".into(), true, false).disabled);
+        assert!(segment_accessible(&SegmentOption::new("list", "List"), true, true).disabled);
+        assert!(!segment_accessible(&SegmentOption::new("list", "List"), true, false).disabled);
     }
 
     #[test]
