@@ -250,7 +250,8 @@ interface setting-events {
   on-setting-changed: func(key: string, value: string);
 }
 
-/// Optional. Without it the gadget's shortcuts do nothing.
+/// Optional. The host calls `gadget-events` with the `shortcut` event
+/// instead and does not call this export.
 interface shortcuts {
   use ui-types.{effect};
 
@@ -312,16 +313,19 @@ interface search {
   search: func(query: string, matched-prefix: option<string>) -> search-response;
 
   /// Run an action. `command` is the `command` of the action the
-  /// user triggered, exactly as the gadget returned it. The effects
-  /// the host honours for a result action are listed in the
-  /// architecture; it drops the others and writes a warn record.
+  /// user triggered, exactly as the gadget returned it. The host does
+  /// not call `execute`: an action arrives as the `action` event of
+  /// `gadget-events.update`. The effects the host honours for a result
+  /// action are listed in the architecture; it drops the others and
+  /// writes a warn record.
   execute: func(command: string) -> result<list<effect>, string>;
 }
 
 /// Host ↔ gadget RPC.
 ///
-/// The host calls this guest export for the messages of a
-/// gadget's settings page (names starting with `settings_`).
+/// The host does not call this export for a gadget's settings page:
+/// stats arrive in `gadget-events.stats` and actions as the
+/// `settings-action` event of `gadget-events.update`.
 ///
 /// Both `payload` and the success arm of `result` are
 /// JSON-encoded strings — same encoding convention as the
@@ -345,7 +349,8 @@ interface messaging {
   handle-message: func(method: string, payload: string) -> result<string, string>;
 }
 
-/// Scheduled background tasks.
+/// Scheduled background tasks. The host does not call `run-task`: a due
+/// task arrives as the `scheduled` event of `gadget-events.update`.
 ///
 /// WASM has no threads — gadgets can't spawn their own
 /// timers or background loops. The host runs a per-gadget
