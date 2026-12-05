@@ -81,9 +81,12 @@ stays a later step
   `session:<n>` on its open, update and close records and on the warnings
   about its tree and images. The records after a trap are in no thread but
   carry the operation of the call that trapped (`Record::op`), as a trap is
-  exactly one call. The other producers do not set a thread yet, and the
-  console shows and filters their threads from records of tests only until
-  they attach them.
+  exactly one call. A gadget install request sets `install:<id>` on its
+  queueing, its staging, its review and its result, and an update run sets
+  `update:<version>` on its check, download, install, restart and their
+  failures. The `timer`, `task` and `migration` kinds have no producer yet,
+  and the console shows and filters their threads from records of tests only
+  until they attach them.
 - Adding a kind touches `ThreadKind` only, and the console, the log file and
   the filter take it unchanged.
 - A record with many threads has a long line of fields. The row shows

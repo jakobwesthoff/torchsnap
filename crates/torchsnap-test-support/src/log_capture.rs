@@ -24,6 +24,9 @@ pub struct Captured {
     /// The `gadget` key-value of the record, the one the console shows
     /// the record at its gadget by.
     pub gadget: Option<String>,
+    /// The `thread` key-values of the record, the console threads it
+    /// belongs to.
+    pub threads: Vec<String>,
     thread: ThreadId,
 }
 
@@ -31,30 +34,36 @@ static CAPTURED: Mutex<Vec<Captured>> = Mutex::new(Vec::new());
 
 struct CapturingLogger;
 
-/// Reads the `gadget` key-value, the key
-/// `torchsnap_console::GADGET_KEY` names.
-struct GadgetKey(Option<String>);
+/// Reads the `gadget` key-value, the key `torchsnap_console::GADGET_KEY`
+/// names, and the `thread` key-values, the key `THREAD_KEY` names.
+#[derive(Default)]
+struct Keys {
+    gadget: Option<String>,
+    threads: Vec<String>,
+}
 
-impl<'kvs> log::kv::VisitSource<'kvs> for GadgetKey {
+impl<'kvs> log::kv::VisitSource<'kvs> for Keys {
     fn visit_pair(
         &mut self,
         key: log::kv::Key<'kvs>,
         value: log::kv::Value<'kvs>,
     ) -> Result<(), log::kv::Error> {
-        if key.as_str() == "gadget" {
-            self.0 = Some(value.to_string());
+        match key.as_str() {
+            "gadget" => self.gadget = Some(value.to_string()),
+            "thread" => self.threads.push(value.to_string()),
+            _ => {}
         }
         Ok(())
     }
 }
 
-fn gadget_of(record: &log::Record) -> Option<String> {
-    let mut found = GadgetKey(None);
+fn keys_of(record: &log::Record) -> Keys {
+    let mut found = Keys::default();
     record
         .key_values()
         .visit(&mut found)
         .expect("the key-values of a record in a test visit without error");
-    found.0
+    found
 }
 
 impl log::Log for CapturingLogger {
@@ -66,6 +75,7 @@ impl log::Log for CapturingLogger {
         if !self.enabled(record.metadata()) {
             return;
         }
+        let keys = keys_of(record);
         CAPTURED
             .lock()
             .expect("capture list not poisoned")
@@ -73,7 +83,8 @@ impl log::Log for CapturingLogger {
                 level: record.level(),
                 target: record.target().to_owned(),
                 message: record.args().to_string(),
-                gadget: gadget_of(record),
+                gadget: keys.gadget,
+                threads: keys.threads,
                 thread: thread::current().id(),
             });
     }

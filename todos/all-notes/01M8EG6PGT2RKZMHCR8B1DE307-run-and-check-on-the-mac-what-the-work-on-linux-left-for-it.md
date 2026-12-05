@@ -89,6 +89,21 @@ What remains:
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.
+- The console's thread scene (2026-12-02, `da6ff4be`): create the macOS
+  references `console-threads-{light,dark}` and
+  `console-threads-filtered-{light,dark}` (Linux has them).
+- Updates in threads (2026-12-02, thread step 5): `macos/bundle_tests.rs`
+  in `torchsnap-platform` does not compile on Linux (blake3 needs the Apple
+  C compiler), so its changes are unbuilt: the `THREAD` const, the
+  `.install(..., THREAD)` calls and the new test
+  `a_refused_swap_is_logged_in_the_thread_of_its_update`. That test relies
+  on `ReadOnly::new(&paths.apps)` making `renamex_np` fail with EACCES, like
+  `install_into_a_folder_the_user_may_not_change_is_a_not_writable_error`,
+  and returns early unless `swaps_in_the_temp_folder()` holds. Run the
+  platform `macos::bundle` tests. In a real update run, check that the
+  console shows `update:<version>` on the check, download, swap, restart
+  and swap-error records. The thread of the `could not touch` warning is
+  tested nowhere.
 
 ## Done when
 

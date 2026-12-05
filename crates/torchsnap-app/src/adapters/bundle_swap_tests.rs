@@ -10,6 +10,7 @@ use torchsnap_updates::location::LocationProblem;
 use super::*;
 
 const BUNDLE: &str = "/Applications/Torchsnap.app";
+const THREAD: &str = "update:0.17.0";
 const STRICT: CorePolicy = CorePolicy::MatchRunningApp;
 const EXECUTABLE: &str = "/work/target/debug/torchsnap";
 
@@ -205,7 +206,7 @@ fn a_swap_the_user_may_not_make_is_the_not_writable_location_problem() {
         }
     });
     let error = swap
-        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), THREAD)
         .expect_err("the swap was refused");
     assert!(
         matches!(error, SwapError::Location(LocationProblem::NotWritable)),
@@ -224,7 +225,7 @@ fn a_swap_the_volume_cannot_make_is_the_no_atomic_swap_location_problem() {
         }
     });
     let error = swap
-        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), THREAD)
         .expect_err("the swap was refused");
     assert!(
         matches!(error, SwapError::Location(LocationProblem::NoAtomicSwap)),
@@ -242,7 +243,7 @@ fn any_other_failed_install_keeps_the_operation_in_its_detail() {
         PlatformError::failed("BundleInstaller::install", "disk is read-only")
     });
     let error = swap
-        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), THREAD)
         .expect_err("the swap failed");
     let SwapError::Replace(source) = &error else {
         panic!("expected a replace error, got {error:?}");
@@ -339,14 +340,15 @@ fn every_call_reaches_the_platform_with_its_paths() {
     let staged = Path::new("/Applications/stage/Torchsnap.app");
     swap.locate().expect("locates");
     swap.verify_staged(staged, STRICT).expect("verifies");
-    swap.install(staged, Path::new(BUNDLE)).expect("installs");
+    swap.install(staged, Path::new(BUNDLE), THREAD)
+        .expect("installs");
     swap.relaunch(Path::new(BUNDLE)).expect("relaunches");
     assert_eq!(
         fake.calls(),
         [
             "BundleInstaller::locate",
             "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app MatchRunningApp",
-            "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app",
+            "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app in update:0.17.0",
             "BundleInstaller::relaunch /Applications/Torchsnap.app",
         ]
     );

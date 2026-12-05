@@ -591,18 +591,18 @@ impl BundleInstaller for MacBundleInstaller {
             .map_err(|source| PlatformError::failed(VOLUME_CAN_SWAP, source))
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()> {
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> PlatformResult<()> {
         debug_assert!(!is_main_thread(), "{INSTALL} belongs off the main thread");
         self.check_install(staged, bundle)
             .map_err(|source| PlatformError::failed(INSTALL, source))?;
         swap_bundle(bundle, staged).map_err(|error| {
-            log::error!("failed to install the update: {error}");
+            log::error!(thread = thread; "failed to install the update: {error}");
             swap_failure(INSTALL, error)
         })?;
 
         // The update is in place, and a failed touch does not change that.
         if let Err(error) = touch(bundle) {
-            log::warn!("could not touch {}: {error}", bundle.display());
+            log::warn!(thread = thread; "could not touch {}: {error}", bundle.display());
         }
         Ok(())
     }

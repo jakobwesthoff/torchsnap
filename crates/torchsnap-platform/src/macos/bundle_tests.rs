@@ -14,6 +14,9 @@ use crate::error_summary::{ErrorSummary, chain, find_source, summary};
 // Helpers
 // ---------------------------------------------------------
 
+/// The console thread the engine hands the install.
+const THREAD: &str = "update:0.17.0";
+
 /// Runs a command the tests use to check what this file builds.
 #[expect(
     clippy::disallowed_methods,
@@ -563,7 +566,7 @@ fn install_puts_the_staged_bundle_in_place_and_touches_it() {
         .expect("mtime set");
 
     installer()
-        .install(&paths.staged, &paths.bundle)
+        .install(&paths.staged, &paths.bundle, THREAD)
         .expect("the install succeeds");
 
     assert_eq!(version_of(&paths.bundle), "new");
@@ -584,9 +587,39 @@ fn install_with_hostile_names_puts_the_staged_bundle_in_place() {
     }
     let paths = layout(hostile_dir(), HOSTILE_BUNDLE);
     installer()
-        .install(&paths.staged, &paths.bundle)
+        .install(&paths.staged, &paths.bundle, THREAD)
         .expect("the install succeeds");
     assert_eq!(version_of(&paths.bundle), "new");
+}
+
+#[test]
+fn a_refused_swap_is_logged_in_the_thread_of_its_update() {
+    if !swaps_in_the_temp_folder() {
+        return;
+    }
+    let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
+    let _read_only = ReadOnly::new(&paths.apps);
+
+    let mut result = None;
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        result = Some(installer().install(&paths.staged, &paths.bundle, THREAD));
+    });
+
+    assert!(matches!(
+        result.expect("the install ran"),
+        Err(PlatformError::NotWritable { .. })
+    ));
+    let errors: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{records:?}");
+    assert!(
+        errors[0]
+            .message
+            .starts_with("failed to install the update")
+    );
+    assert_eq!(errors[0].threads, [THREAD]);
 }
 
 #[test]
@@ -594,7 +627,7 @@ fn install_refuses_relative_paths_before_touching_anything() {
     let paths = layout(tempfile::tempdir().expect("temp dir"), "Torchsnap.app");
 
     let error = installer()
-        .install(Path::new("stage/Torchsnap.app"), &paths.bundle)
+        .install(Path::new("stage/Torchsnap.app"), &paths.bundle, THREAD)
         .expect_err("relative staged path");
 
     assert!(matches!(
@@ -623,7 +656,7 @@ fn install_rejects_a_staged_bundle_on_another_volume_before_the_swap() {
     };
 
     let error = installer
-        .install(&paths.staged, &paths.bundle)
+        .install(&paths.staged, &paths.bundle, THREAD)
         .expect_err("different volumes");
 
     assert!(matches!(
@@ -652,7 +685,7 @@ fn install_names_the_path_whose_volume_it_cannot_read() {
     };
 
     let error = installer
-        .install(&paths.staged, &paths.bundle)
+        .install(&paths.staged, &paths.bundle, THREAD)
         .expect_err("the staged bundle has no volume");
 
     assert_eq!(
@@ -673,7 +706,7 @@ fn install_fails_cleanly_when_nothing_is_staged() {
     fs::remove_dir_all(&paths.staged).expect("staged removed");
 
     let error = installer()
-        .install(&paths.staged, &paths.bundle)
+        .install(&paths.staged, &paths.bundle, THREAD)
         .expect_err("nothing staged");
 
     assert!(matches!(
@@ -700,7 +733,7 @@ fn install_into_a_folder_the_user_may_not_change_is_a_not_writable_error() {
 
     let result = {
         let _read_only = ReadOnly::new(&paths.apps);
-        installer().install(&paths.staged, &paths.bundle)
+        installer().install(&paths.staged, &paths.bundle, THREAD)
     };
 
     assert!(

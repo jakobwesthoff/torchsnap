@@ -361,6 +361,18 @@ writes records follows these points.
   about the session's tree and images, for guest and native views alike.
   An update that takes completions is in the session's thread and in each
   request's.
+- The install queue puts every record of a request into `install:<id>`
+  (`InstallRequestId::thread`): the queueing in `add_request`, the staging
+  and the review in `process`, the result and its failure in `confirm`, the staging failure in
+  `process`, and the warning of `decide`. The update machine and the feed backend put theirs into
+  `update:<version>` (`backend::update_thread`): the check that found a
+  version, the download, the swap, the restart and the failures. Both
+  crates only use the `log` crate, so they write
+  `log::info!(thread = key.as_str(); "...")`. A record with no id or no
+  version to name (an ignored input, a check that found nothing or failed)
+  has no thread. `BundleSwap::install` and `BundleInstaller::install` take
+  the thread key as a parameter, so the records of the swap in the
+  platform crate carry it.
 - A trap is exactly one call, so its records get that call's operation, not
   a thread. `GuestCallFailed::op` holds the id of the operation the call ran
   under, `quarantine` writes the `gadget.crash` record under it and hands

@@ -578,3 +578,230 @@ fn a_failed_confirm_publishes_no_overview() {
 
     assert!(!overview.has_changed().expect("installer is alive"));
 }
+
+// =========================================================
+// Console threads
+// =========================================================
+
+/// What a record said, the level it had, and the threads and gadget it
+/// belonged to.
+type Said = (log::Level, String, Vec<String>, Option<String>);
+
+/// The records of the install crate that `body` wrote.
+fn said(body: impl FnOnce()) -> Vec<Said> {
+    torchsnap_test_support::log_capture::capture(body)
+        .into_iter()
+        .filter(|record| record.target.starts_with("torchsnap_install"))
+        .map(|record| (record.level, record.message, record.threads, record.gadget))
+        .collect()
+}
+
+fn thread_of(id: &InstallRequestId) -> Vec<String> {
+    vec![format!("install:{id}")]
+}
+
+#[test]
+fn a_queued_request_says_so_in_its_own_thread() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+
+    let mut id = None;
+    let records = said(|| id = Some(fixture.submit(&archive)));
+
+    let id = id.expect("the request was queued");
+    assert_eq!(
+        records,
+        [(
+            log::Level::Info,
+            format!("queued {} for review", archive.display()),
+            thread_of(&id),
+            None
+        )]
+    );
+}
+
+#[test]
+fn requests_buffered_before_the_start_say_so_when_the_start_queues_them() {
+    let fixture = Fixture::new(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let buffered = said(|| {
+        fixture.queue.submit(
+            archive.as_os_str(),
+            Path::new("/"),
+            InstallOrigin::OsOpenFile,
+        );
+    });
+    assert!(buffered.is_empty(), "nothing is queued yet: {buffered:?}");
+
+    let mut ids = Vec::new();
+    let records = said(|| ids = fixture.queue.start(fixture.context.clone()));
+
+    assert_eq!(ids.len(), 1);
+    assert_eq!(
+        records,
+        [(
+            log::Level::Info,
+            format!("queued {} for review", archive.display()),
+            thread_of(&ids[0]),
+            None
+        )]
+    );
+}
+
+#[test]
+fn an_input_that_is_ignored_has_no_request_and_so_no_thread() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+
+    let records = said(|| {
+        fixture.queue.submit(
+            OsStr::new("/tmp/notes.txt"),
+            Path::new("/"),
+            InstallOrigin::SettingsDrop,
+        );
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].0, log::Level::Warn);
+    assert!(records[0].2.is_empty());
+}
+
+#[test]
+fn a_file_that_is_already_queued_writes_no_second_record() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    fixture.submit(&archive);
+
+    let records = said(|| {
+        fixture.queue.submit(
+            archive.as_os_str(),
+            Path::new("/"),
+            InstallOrigin::OsOpenFile,
+        );
+    });
+
+    assert!(records.is_empty(), "{records:?}");
+}
+
+#[test]
+fn staging_and_a_passed_review_are_written_in_the_thread_of_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit(&archive);
+
+    let records = said(|| fixture.queue.process(&id));
+
+    let weather = Some("weather".to_owned());
+    assert_eq!(
+        records,
+        [
+            (
+                log::Level::Info,
+                "staged the archive of weather 1.0.0".to_owned(),
+                thread_of(&id),
+                weather.clone()
+            ),
+            (
+                log::Level::Info,
+                "the review of weather 1.0.0 passed".to_owned(),
+                thread_of(&id),
+                weather
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_refused_review_writes_the_staging_but_no_passed_review() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "api = \"0.2\"\n");
+    let id = fixture.submit(&archive);
+
+    let records = said(|| fixture.queue.process(&id));
+
+    let messages: Vec<_> = records.iter().map(|record| record.1.as_str()).collect();
+    assert_eq!(
+        messages.iter().filter(|m| m.starts_with("staged")).count(),
+        1,
+        "{messages:?}"
+    );
+    assert!(
+        !messages.iter().any(|m| m.contains("passed")),
+        "{messages:?}"
+    );
+    assert!(
+        records.iter().all(|record| record.2 == thread_of(&id)),
+        "every record of the request is in its thread: {records:?}"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|record| record.0 == log::Level::Warn && record.1.starts_with("weather: ")),
+        "the mismatch warning is among them: {records:?}"
+    );
+}
+
+#[test]
+fn an_archive_that_cannot_be_staged_warns_in_the_thread_of_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let dir = tempfile::tempdir().expect("temp dir");
+    let archive = dir.path().join("broken.torchsnap");
+    std::fs::write(&archive, b"not a zip").expect("write the file");
+    let id = fixture.submit(&archive);
+
+    let records = said(|| fixture.queue.process(&id));
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].0, log::Level::Warn);
+    assert!(
+        records[0].1.starts_with("staging the archive failed: "),
+        "{records:?}"
+    );
+    assert_eq!(records[0].2, thread_of(&id));
+    assert_eq!(records[0].3, None, "no gadget is known yet");
+}
+
+#[test]
+fn a_confirmed_install_writes_its_result_in_the_thread_of_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+
+    let records = said(|| {
+        fixture.queue.confirm(&id).expect("the install succeeds");
+    });
+
+    assert_eq!(
+        records,
+        [(
+            log::Level::Info,
+            "installed weather 1.0.0, which starts after the next restart".to_owned(),
+            thread_of(&id),
+            Some("weather".to_owned())
+        )]
+    );
+}
+
+#[test]
+fn a_confirm_that_fails_warns_in_the_thread_of_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_a, v1) = archive_with_manifest("weather", "1.0.0", "");
+    let (_b, v2) = archive_with_manifest("weather", "2.0.0", "");
+    let first = fixture.submit_and_process(&v1);
+    let second = fixture.submit_and_process(&v2);
+    fixture.queue.confirm(&first).expect("first install");
+
+    let records = said(|| {
+        fixture.queue.confirm(&second).expect_err("stale review");
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].0, log::Level::Warn);
+    assert!(
+        records[0].1.starts_with(
+            "installing weather 2.0.0 failed: the installed state of `weather` changed"
+        ),
+        "{records:?}"
+    );
+    assert_eq!(records[0].2, thread_of(&second));
+    assert_eq!(records[0].3.as_deref(), Some("weather"));
+}

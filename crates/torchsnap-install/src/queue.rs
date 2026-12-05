@@ -75,6 +75,14 @@ impl std::fmt::Display for InstallRequestId {
     }
 }
 
+impl InstallRequestId {
+    /// The console thread of the request, `install:<id>`. Every record of
+    /// the request carries it, from the queueing to the result.
+    fn thread(&self) -> String {
+        format!("install:{}", self.0)
+    }
+}
+
 /// Everything processing and confirming need, handed over by `setup`.
 #[derive(Clone)]
 pub struct QueueContext {
@@ -93,6 +101,7 @@ fn decide(
     context: &QueueContext,
     pending: &PendingChanges,
     manifest: &Manifest,
+    request: &InstallRequestId,
 ) -> InstallDecision {
     let gadget_id = &manifest.gadget.id;
     let decision = decide_install(
@@ -104,7 +113,7 @@ fn decide(
     // The review says what the user can do. The versions are for the
     // gadget's developer.
     if let Err(mismatch) = manifest.check_gadget_api() {
-        log::warn!("{gadget_id}: {mismatch}");
+        log::warn!(thread = request.thread().as_str(); "{gadget_id}: {mismatch}");
     }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
@@ -328,10 +337,23 @@ impl InstallQueue {
 
         let provenance = read_provenance(&source_path);
         let outcome = context.staging.stage(&source_path).map(|staged| {
+            let gadget = &staged.manifest().gadget;
+            log::info!(
+                thread = id.thread().as_str(), gadget = gadget.id.as_str();
+                "staged the archive of {} {}", gadget.id, gadget.version
+            );
             let decision = {
                 let pending = context.installer.lock_pending();
-                decide(&context, &pending, staged.manifest())
+                decide(&context, &pending, staged.manifest(), id)
             };
+            // A refusal shows its reason in the review itself, and that
+            // review has not passed.
+            if !matches!(decision, InstallDecision::Reject { .. }) {
+                log::info!(
+                    thread = id.thread().as_str(), gadget = gadget.id.as_str();
+                    "the review of {} {} passed", gadget.id, gadget.version
+                );
+            }
             let review = build_review(staged.manifest(), &source_path, provenance, &decision);
             (staged, review, ReviewedDecision::from(&decision))
         });
@@ -352,7 +374,13 @@ impl InstallQueue {
                 review,
                 reviewed,
             })),
-            Err(e) => RequestState::Failed(format!("{e:#}")),
+            Err(e) => {
+                log::warn!(
+                    thread = id.thread().as_str();
+                    "staging the archive failed: {e:#}"
+                );
+                RequestState::Failed(format!("{e:#}"))
+            }
         };
         drop(state);
         self.announce();
@@ -378,7 +406,7 @@ impl InstallQueue {
 
         let mut pending = context.installer.lock_pending();
         let gadget_id = &staged.manifest().gadget.id;
-        let current = ReviewedDecision::from(&decide(context, &pending, staged.manifest()));
+        let current = ReviewedDecision::from(&decide(context, &pending, staged.manifest(), id));
 
         let result = if current != *reviewed {
             Err(anyhow::anyhow!(
@@ -392,11 +420,23 @@ impl InstallQueue {
                 staged,
             )
         };
-        if result.is_ok() {
+        if let Ok(installed) = &result {
             context.installer.publish(&pending);
+            log::info!(
+                thread = id.thread().as_str(), gadget = installed.id.as_str();
+                "installed {} {}, which starts after the next restart",
+                installed.id, installed.version
+            );
         }
         drop(pending);
 
+        if let Err(e) = &result {
+            let gadget = &staged.manifest().gadget;
+            log::warn!(
+                thread = id.thread().as_str(), gadget = gadget.id.as_str();
+                "installing {} {} failed: {e:#}", gadget.id, gadget.version
+            );
+        }
         match &result {
             Ok(_) => {
                 let request = requests.remove(index);
@@ -478,6 +518,7 @@ fn add_request(
         return None;
     }
     let id = InstallRequestId::new(ulid::Ulid::generate().to_string().to_lowercase());
+    log::info!(thread = id.thread().as_str(); "queued {} for review", path.display());
     requests.push(Request {
         id: id.clone(),
         origin,

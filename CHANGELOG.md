@@ -24,8 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   about its tree and images, so two sessions of one view are told apart. The
   records after a gadget crash (the failed call, `gadget.crash` and the
   warning about an unsaved switch) share the operation of the call that
-  trapped, so the operation chip shows them together. No other part of
-  Torchsnap puts a record into a thread yet.
+  trapped, so the operation chip shows them together. The records of one
+  gadget install are in the thread `install:<id>`, and those of one update of
+  Torchsnap are in `update:<version>`. Timers, tasks and database migrations
+  do not put records into threads yet.
+
+- The developer console now also records the steps of an update and of a
+  gadget install that went well, at the Info level. An update writes that the
+  check found a version, that the archive was downloaded, that the new app
+  was put in place and that Torchsnap restarts. An install writes that the
+  file was queued, staged, reviewed without objection and installed. A warning
+  in the same thread says when staging or the final install failed, with the
+  cause.
 
 - Settings, Developer, has a log level "off". It writes nothing to the log
   file and does not create it; a file that exists stays. Switching the level

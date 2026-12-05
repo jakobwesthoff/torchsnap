@@ -44,7 +44,7 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::verify_staged",
         })
     }
-    fn install(&self, _staged: &Path, _bundle: &Path) -> PlatformResult<()> {
+    fn install(&self, _staged: &Path, _bundle: &Path, _thread: &str) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::install",
         })

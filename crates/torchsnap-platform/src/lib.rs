@@ -314,8 +314,9 @@ pub trait BundleInstaller: Send + Sync {
     /// the previous app at `staged`. A swap the user may not make is
     /// [`PlatformError::NotWritable`], one the volume cannot make
     /// [`PlatformError::CannotSwap`]; both leave `bundle` as it was, as
-    /// does any other failure.
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()>;
+    /// does any other failure. `thread` is the console thread of the update
+    /// (`update:<version>`), which the swap's records carry.
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> PlatformResult<()>;
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }

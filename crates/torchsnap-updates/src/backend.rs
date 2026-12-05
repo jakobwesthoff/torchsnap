@@ -70,6 +70,13 @@ pub enum CheckOutcome {
     },
 }
 
+/// The console thread of the update to `version`, `update:<version>`. The
+/// records of one update run carry it, from the check that found the
+/// version to its restart.
+pub(crate) fn update_thread(version: impl std::fmt::Display) -> String {
+    format!("update:{version}")
+}
+
 /// A release the user can install.
 ///
 /// The token is the backend's own data (for `FeedBackend` the archive
@@ -364,7 +371,9 @@ pub trait BundleSwap: Send + Sync {
     /// Puts `staged` in place of `bundle` by one atomic swap and nothing
     /// else. A swap the user may not make or the volume cannot make is a
     /// [`SwapError::Location`]. Any failure leaves `bundle` as it was.
-    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError>;
+    /// `thread` is the console thread of the update (`update:<version>`),
+    /// which the records of the swap carry.
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> Result<(), SwapError>;
 
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError>;

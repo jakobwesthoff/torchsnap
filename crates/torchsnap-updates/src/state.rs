@@ -58,7 +58,7 @@ use serde_json::Value;
 pub use super::backend::FailedStep;
 use torchsnap_base::error::SharedError;
 
-use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend};
+use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend, update_thread};
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
 use super::{marker, schedule};
@@ -645,14 +645,20 @@ impl UpdateMachine {
         }
 
         let end = match self.config.backend.check(&self.config.context) {
-            Ok(CheckOutcome::Available(offer)) => CheckEnd::Found {
-                available: Box::new(available_from_offer(
-                    &self.config.context.installed,
-                    &offer,
-                    (self.config.pending_gadget_changes)(),
-                )),
-                offer: Box::new(offer),
-            },
+            Ok(CheckOutcome::Available(offer)) => {
+                log::info!(
+                    thread = update_thread(&offer.version).as_str();
+                    "the update check found version {}", offer.version
+                );
+                CheckEnd::Found {
+                    available: Box::new(available_from_offer(
+                        &self.config.context.installed,
+                        &offer,
+                        (self.config.pending_gadget_changes)(),
+                    )),
+                    offer: Box::new(offer),
+                }
+            }
             Ok(CheckOutcome::UpToDate) => CheckEnd::NothingNew {
                 installed: self.config.context.installed.to_string(),
             },
@@ -683,7 +689,20 @@ impl UpdateMachine {
     /// End the install that stopped without an answer, in a failure the
     /// window can retry for the same offer.
     fn abandon_install(&self) {
-        log::error!("the update install stopped unexpectedly");
+        // The claim moved the phase to `Downloading` or `Installing`, which
+        // name the version. A run that stopped before the claim finished
+        // has none.
+        let version = match self.phase() {
+            Phase::Downloading { version, .. } | Phase::Installing { version } => Some(version),
+            _ => None,
+        };
+        match version {
+            Some(version) => log::error!(
+                thread = update_thread(&version).as_str();
+                "the update install stopped unexpectedly"
+            ),
+            None => log::error!("the update install stopped unexpectedly"),
+        }
         let failed = Phase::Failed {
             step: FailedStep::Download,
             error: SharedError::from(anyhow::anyhow!("the update install stopped unexpectedly")),
@@ -707,7 +726,7 @@ impl UpdateMachine {
             (effects.record_last_check, effects)
         });
         if record {
-            self.store(LAST_CHECK_KEY, now_unix_seconds.into());
+            self.store(LAST_CHECK_KEY, now_unix_seconds.into(), None);
         }
     }
 
@@ -734,6 +753,7 @@ impl UpdateMachine {
             return InstallOutcome::NothingToInstall;
         };
         let version = offer.version.to_string();
+        let thread = update_thread(&version);
 
         let reported = AtomicU64::new(0);
         let installing_shown = AtomicBool::new(false);
@@ -768,7 +788,10 @@ impl UpdateMachine {
                 // The marker goes down before the relaunch is arranged,
                 // so the new process finds it however quickly it starts.
                 if let Err(e) = marker::write(&self.config.data_dir) {
-                    log::warn!("failed to write the show-launcher marker: {e:#}");
+                    log::warn!(
+                        thread = thread.as_str();
+                        "failed to write the show-launcher marker: {e:#}"
+                    );
                 }
                 self.config.backend.relaunch()
             });
@@ -776,9 +799,18 @@ impl UpdateMachine {
         // The install ended with an answer; what follows is its outcome.
         claim.close();
         match result {
-            Ok(()) => InstallOutcome::Installed,
+            Ok(()) => {
+                log::info!(
+                    thread = thread.as_str();
+                    "restarting to finish the update to {version}"
+                );
+                InstallOutcome::Installed
+            }
             Err(e) => {
-                log::error!("installing the update failed: {}", e.detail());
+                log::error!(
+                    thread = thread.as_str();
+                    "installing the update failed: {}", e.detail()
+                );
                 let step = e.step();
                 let failed = Phase::Failed {
                     step,
@@ -814,7 +846,8 @@ impl UpdateMachine {
             None => (None, Effects::default()),
         });
         if let Some(version) = skipped {
-            self.store(SKIPPED_VERSION_KEY, version.into());
+            let thread = update_thread(&version);
+            self.store(SKIPPED_VERSION_KEY, version.into(), Some(&thread));
         }
     }
 
@@ -862,10 +895,16 @@ impl UpdateMachine {
             .and_then(|v| v.as_str().map(str::to_string))
     }
 
-    fn store(&self, key: &str, value: Value) {
+    /// Write one setting. `thread` is the update the write belongs to, for
+    /// the warning of a failed save.
+    fn store(&self, key: &str, value: Value, thread: Option<&str>) {
         self.config.settings.set(key, value);
         if let Err(e) = self.config.settings.save() {
-            log::warn!("failed to save {key}: {}", torchsnap_base::error::Chain(&e));
+            let cause = torchsnap_base::error::Chain(&e);
+            match thread {
+                Some(thread) => log::warn!(thread = thread; "failed to save {key}: {cause}"),
+                None => log::warn!("failed to save {key}: {cause}"),
+            }
         }
         // The settings mirror of the app only hears of a change through
         // the store's announcement.

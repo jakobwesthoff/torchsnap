@@ -108,6 +108,8 @@ struct FakeSwap {
     /// The answer of `volume_is_disk_image`; `Err` makes it fail.
     disk_image: Result<bool, ()>,
     calls: Mutex<Vec<String>>,
+    /// The console thread each `install` call got.
+    install_threads: Mutex<Vec<String>>,
 }
 
 impl FakeSwap {
@@ -124,6 +126,7 @@ impl FakeSwap {
             read_only: Ok(false),
             disk_image: Ok(false),
             calls: Mutex::new(Vec::new()),
+            install_threads: Mutex::new(Vec::new()),
         }
     }
 
@@ -211,7 +214,8 @@ impl BundleSwap for FakeSwap {
         self.verify_error.map_or(Ok(()), |error| Err(error()))
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError> {
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> Result<(), SwapError> {
+        self.install_threads.lock().unwrap().push(thread.to_owned());
         assert!(staged.starts_with(self.staging_root.path()));
         assert!(staged.join("Contents/Info.plist").is_file());
         assert!(staged.join("Contents/MacOS/torchsnap").is_file());
@@ -1636,4 +1640,152 @@ fn display_names_the_failure_and_leaves_the_sentence_to_the_window() {
     let error = harness.check().unwrap_err();
     assert_eq!(error.to_string(), "the update feed is unreachable");
     assert_ne!(error.sentence(), error.to_string());
+}
+
+// =========================================================
+// Console threads
+// =========================================================
+
+/// The records `body` wrote.
+fn records_of(body: impl FnOnce()) -> Vec<torchsnap_test_support::log_capture::Captured> {
+    torchsnap_test_support::log_capture::capture(body)
+}
+
+#[test]
+fn the_warnings_of_a_check_are_in_the_thread_of_the_version_it_found() {
+    let mut swap = FakeSwap::on_read_only_volume("/Volumes/Torchsnap/Torchsnap.app");
+    swap.disk_image = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+
+    let records = records_of(|| {
+        harness.offer();
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].level, log::Level::Warn);
+    assert_eq!(records[0].threads, ["update:0.17.0"]);
+}
+
+#[test]
+fn the_warnings_of_an_install_are_in_the_thread_of_the_version_it_installs() {
+    let mut swap = FakeSwap::at("/Volumes/SSD/Applications/Torchsnap.app");
+    swap.read_only = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+
+    let records = records_of(|| {
+        harness.install(&offer).0.expect("the install succeeds");
+    });
+
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{records:?}");
+    assert_eq!(warnings[0].threads, ["update:0.17.0"]);
+}
+
+#[test]
+fn an_install_says_when_the_download_and_the_swap_are_done() {
+    let harness = Harness::new();
+    let archive = bundle_archive("0.17.0");
+    let size = archive.len();
+    harness.serve_release("0.17.0", archive, "0.17.0");
+    let offer = harness.offer();
+
+    let records = records_of(|| {
+        harness.install(&offer).0.expect("the install succeeds");
+    });
+
+    let infos: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Info)
+        .map(|record| (record.message.as_str(), record.threads.as_slice()))
+        .collect();
+    let thread = ["update:0.17.0".to_owned()];
+    assert_eq!(
+        infos,
+        [
+            (
+                format!("downloaded the update archive of {size} bytes").as_str(),
+                thread.as_slice()
+            ),
+            (
+                "installed version 0.17.0 at /Applications/Torchsnap.app",
+                thread.as_slice()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_install_that_fails_to_verify_says_it_downloaded_and_nothing_more() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.16.9");
+    let offer = harness.offer();
+
+    let records = records_of(|| {
+        harness
+            .install(&offer)
+            .0
+            .expect_err("the signed version differs");
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(
+        records[0]
+            .message
+            .starts_with("downloaded the update archive")
+    );
+}
+
+#[test]
+fn an_install_that_is_refused_before_the_download_says_nothing() {
+    let harness = Harness::with_swap(FakeSwap::on_read_only_volume(
+        "/Volumes/Torchsnap/Torchsnap.app",
+    ));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+
+    let records = records_of(|| {
+        harness.install(&offer).0.expect_err("a read-only volume");
+    });
+
+    assert!(records.is_empty(), "{records:?}");
+}
+
+#[test]
+fn a_failed_swap_says_the_download_but_not_the_install() {
+    let swap = FakeSwap::at("/Applications/Torchsnap.app");
+    *swap.install_result.lock().unwrap() = Some(SwapError::Replace("rename failed".into()));
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+
+    let records = records_of(|| {
+        harness.install(&offer).0.expect_err("the swap fails");
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(
+        records[0]
+            .message
+            .starts_with("downloaded the update archive")
+    );
+}
+
+#[test]
+fn the_swap_gets_the_thread_of_the_version_it_installs() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+
+    harness.install(&offer).0.expect("the install succeeds");
+
+    assert_eq!(
+        *harness.swap.install_threads.lock().unwrap(),
+        ["update:0.17.0"]
+    );
 }

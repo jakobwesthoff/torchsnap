@@ -108,9 +108,9 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| SwapError::InvalidCodeSignature(Box::new(error)))
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError> {
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> Result<(), SwapError> {
         self.installer
-            .install(staged, bundle)
+            .install(staged, bundle, thread)
             .map_err(|error| match error {
                 PlatformError::NotWritable { .. } => {
                     SwapError::Location(LocationProblem::NotWritable)

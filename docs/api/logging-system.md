@@ -362,6 +362,28 @@ different numbers. An update that also takes completions is in the thread of
 its session and of each request. The warnings about an inline view have no
 session and no thread.
 
+Every record about one gadget install is in the thread `install:<id>`, `<id>`
+being the id of the install request, and every record about one update of
+Torchsnap is in `update:<version>`, `<version>` being the version on offer.
+An install writes four Info records, each with the `gadget` field: `queued
+<path> for review` (no gadget yet), `staged the archive of <id> <version>`,
+`the review of <id> <version> passed` (a refused install has no such record)
+and `installed <id> <version>, which starts after the next restart`. The
+`gadget` field is the gadget's id as the archive names it. Two Warn
+records end a request that went wrong: `staging the archive failed: <cause>`
+(no `gadget`) and `installing <id> <version> failed: <cause>`. The warning
+about a gadget built for another API is in the request's thread too. An input that is
+no `.torchsnap` file has no request and no thread.
+
+An update writes `the update check found version <v>` when a check finds
+one, `downloaded the update archive of <n> bytes`, `installed version <v> at
+<path>` once the swap is done and `restarting to finish the update to <v>`.
+The failure of the install, the warnings about the volume of the app and the
+marker, the warning that the skipped version could not be saved and the swap
+records of the platform are in the same thread. A check that finds nothing,
+and a check that fails, know no version: they write no thread, and neither
+does the warning that the time of the last check could not be saved.
+
 A trap is one call, so the records after it share that call's operation and
 no thread: the error record of the failed call, the `gadget.crash` record
 and, when the switch could not be saved, its warning. Filter by the

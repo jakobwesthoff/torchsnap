@@ -1945,3 +1945,191 @@ fn the_update_keys_are_the_update_machines() {
     assert_eq!(UpdatesLastCheck::KEY, LAST_CHECK_KEY);
     assert_eq!(UpdatesSkippedVersion::KEY, SKIPPED_VERSION_KEY);
 }
+
+// ---- console threads ----
+
+/// The records `body` wrote, of the level `level`.
+fn records_of_level(
+    level: log::Level,
+    body: impl FnOnce(),
+) -> Vec<torchsnap_test_support::log_capture::Captured> {
+    torchsnap_test_support::log_capture::capture(body)
+        .into_iter()
+        .filter(|record| record.level == level)
+        .collect()
+}
+
+#[test]
+fn a_check_that_finds_an_update_says_so_in_the_thread_of_that_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+
+    let records = records_of_level(log::Level::Info, || rig.machine.run_check(Trigger::Manual));
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].message, "the update check found version 0.12.0");
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn a_check_that_finds_nothing_writes_no_record_and_no_thread() {
+    let rig = rig();
+    rig.script_check(Ok(CheckOutcome::UpToDate));
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        rig.machine.run_check(Trigger::Manual);
+    });
+
+    assert!(records.is_empty(), "{records:?}");
+}
+
+#[test]
+fn a_failed_check_has_no_version_and_so_no_thread() {
+    let rig = rig();
+    rig.script_check(Err(unreachable_feed()));
+
+    let records = records_of_level(log::Level::Error, || rig.machine.run_check(Trigger::Manual));
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].message.starts_with("update check failed"));
+    assert!(records[0].threads.is_empty());
+}
+
+#[test]
+fn a_successful_install_ends_with_the_restart_in_the_thread_of_its_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    rig.script_install(Ok(()));
+
+    let records = records_of_level(log::Level::Info, || {
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::Installed
+        );
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].message,
+        "restarting to finish the update to 0.12.0"
+    );
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn a_failed_install_is_in_the_thread_of_its_update_and_has_no_restart() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    rig.script_install(Err(InstallError::Verification("bad".into())));
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].level, log::Level::Error);
+    assert!(
+        records[0]
+            .message
+            .starts_with("installing the update failed")
+    );
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn a_failed_relaunch_is_a_failed_install_in_the_thread_of_its_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    rig.script_install(Ok(()));
+    rig.backend
+        .relaunches
+        .lock()
+        .unwrap()
+        .push_back(Err(InstallError::Relaunch("no helper".into())));
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
+    });
+
+    let messages: Vec<_> = records.iter().map(|r| r.message.as_str()).collect();
+    assert_eq!(messages.len(), 1, "no restart was announced: {messages:?}");
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn the_warning_about_a_marker_that_cannot_be_written_is_in_the_thread_of_its_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    rig.script_install(Ok(()));
+    // A file where the data directory belongs makes the marker unwritable.
+    std::fs::write(rig.data_dir(), b"").expect("blocks the data directory");
+
+    let records = records_of_level(log::Level::Warn, || {
+        rig.machine.install(Some("0.12.0"));
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(records[0].message.contains("show-launcher marker"));
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn an_install_that_stopped_unexpectedly_is_in_the_thread_of_its_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Automatic);
+    *rig.backend.panic_in_install.lock().unwrap() = true;
+
+    let records = records_of_level(log::Level::Error, || {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine.install(Some("0.12.0"));
+        }))
+        .expect_err("the install panics");
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].message,
+        "the update install stopped unexpectedly"
+    );
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn a_skip_that_cannot_be_saved_warns_in_the_thread_of_the_skipped_update() {
+    let rig = rig();
+    rig.offered("0.12.0");
+    rig.machine.run_check(Trigger::Manual);
+    let _read_only = torchsnap_test_support::ReadOnlyDir::new(rig.dir.path().to_path_buf());
+
+    let records = records_of_level(log::Level::Warn, || rig.machine.skip("0.12.0"));
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(
+        records[0]
+            .message
+            .starts_with("failed to save updates.skipped_version")
+    );
+    assert_eq!(records[0].threads, ["update:0.12.0"]);
+}
+
+#[test]
+fn a_last_check_that_cannot_be_saved_warns_in_no_thread() {
+    let rig = rig();
+    rig.script_check(Ok(CheckOutcome::UpToDate));
+    let _read_only = torchsnap_test_support::ReadOnlyDir::new(rig.dir.path().to_path_buf());
+
+    let records = records_of_level(log::Level::Warn, || rig.machine.run_check(Trigger::Manual));
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert!(
+        records[0]
+            .message
+            .starts_with("failed to save updates.last_check")
+    );
+    assert!(records[0].threads.is_empty());
+}

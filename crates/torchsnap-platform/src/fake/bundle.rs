@@ -89,10 +89,10 @@ impl BundleInstaller for Fake {
         )
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()> {
+    fn install(&self, staged: &Path, bundle: &Path, thread: &str) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::install",
-            format!("{} -> {}", staged.display(), bundle.display()),
+            format!("{} -> {} in {thread}", staged.display(), bundle.display()),
         )
     }
 

@@ -17,7 +17,7 @@ anyhow = "1"
 dirs = "7"
 global-hotkey = "0.8"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-log = "0.4"
+log = { version = "0.4", features = ["kv"] }
 memmap2 = "0.9"
 raw-window-handle = "0.6"
 serde = { version = "1.0.229", features = ["derive"] }

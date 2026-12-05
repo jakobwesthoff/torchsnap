@@ -30,7 +30,7 @@ use torchsnap_base::error::Chain;
 
 use super::backend::{
     BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
-    SignaturePolicy, SwapError, UpdateBackend,
+    SignaturePolicy, SwapError, UpdateBackend, update_thread,
 };
 use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
@@ -213,8 +213,9 @@ impl FeedBackend {
     }
 
     /// Whether the volume of `bundle` is a disk image, from the platform
-    /// the first time and from memory afterwards.
-    fn is_disk_image(&self, bundle: &Path) -> bool {
+    /// the first time and from memory afterwards. `thread` is the console
+    /// thread of the update the question belongs to.
+    fn is_disk_image(&self, bundle: &Path, thread: &str) -> bool {
         let mut known = self
             .disk_images
             .lock()
@@ -222,6 +223,7 @@ impl FeedBackend {
         *known.entry(bundle.to_path_buf()).or_insert_with(|| {
             self.swap.volume_is_disk_image(bundle).unwrap_or_else(|error| {
                 log::warn!(
+                    thread = thread;
                     "the volume of {} cannot be told from a disk image, so it counts as none: {}",
                     bundle.display(),
                     Chain(&error)
@@ -231,9 +233,9 @@ impl FeedBackend {
         })
     }
 
-    fn location_problem(&self) -> Option<LocationProblem> {
+    fn location_problem(&self, thread: &str) -> Option<LocationProblem> {
         match self.swap.locate() {
-            Ok(bundle) => self.problem_of(&bundle),
+            Ok(bundle) => self.problem_of(&bundle, thread),
             Err(_) => Some(LocationProblem::NotInBundle),
         }
     }
@@ -245,7 +247,7 @@ impl FeedBackend {
     /// fails with its own error if the app cannot be replaced after all. A
     /// read-only volume that cannot be told from a disk image counts as no
     /// disk image, whose sentence is true of every read-only volume.
-    fn problem_of(&self, bundle: &Path) -> Option<LocationProblem> {
+    fn problem_of(&self, bundle: &Path, thread: &str) -> Option<LocationProblem> {
         location::install_location_problem(
             bundle,
             || {
@@ -253,6 +255,7 @@ impl FeedBackend {
                     .volume_is_read_only(bundle)
                     .unwrap_or_else(|error| {
                         log::warn!(
+                            thread = thread;
                             "the volume of {} cannot be read, so it counts as writable: {}",
                             bundle.display(),
                             Chain(&error)
@@ -260,12 +263,13 @@ impl FeedBackend {
                         false
                     })
             },
-            || self.is_disk_image(bundle),
+            || self.is_disk_image(bundle, thread),
             || {
                 self.swap
                     .bundle_is_writable(bundle)
                     .unwrap_or_else(|error| {
                         log::warn!(
+                            thread = thread;
                             "the rights to {} cannot be read, so they count as given: {}",
                             bundle.display(),
                             Chain(&error)
@@ -276,6 +280,7 @@ impl FeedBackend {
             || {
                 self.swap.volume_can_swap(bundle).unwrap_or_else(|error| {
                     log::warn!(
+                        thread = thread;
                         "the volume of {} cannot be asked about the swap, so it counts as able: {}",
                         bundle.display(),
                         Chain(&error)
@@ -329,12 +334,13 @@ impl UpdateBackend for FeedBackend {
             )));
         }
 
+        let location_problem = self.location_problem(&update_thread(&feed.version));
         Ok(CheckOutcome::Available(Offer::new(
             feed.version,
             feed.notes,
             feed.pub_date,
             feed.raw,
-            self.location_problem(),
+            location_problem,
             Arc::new(FeedToken { target }),
         )))
     }
@@ -345,6 +351,7 @@ impl UpdateBackend for FeedBackend {
             .ok_or_else(|| InstallError::Staging(Box::new(ForeignOffer)))?;
         let target = &token.target;
         let version = offer.version.to_string();
+        let thread = update_thread(&version);
 
         #[expect(
             clippy::map_err_ignore,
@@ -354,7 +361,7 @@ impl UpdateBackend for FeedBackend {
             .swap
             .locate()
             .map_err(|_| InstallError::Location(LocationProblem::NotInBundle))?;
-        if let Some(problem) = self.problem_of(&bundle) {
+        if let Some(problem) = self.problem_of(&bundle, &thread) {
             return Err(InstallError::Location(problem));
         }
         if !url_allowed(&target.url, self.allow_local_http) {
@@ -384,6 +391,10 @@ impl UpdateBackend for FeedBackend {
                 },
             })?
             .body;
+        log::info!(
+            thread = thread.as_str();
+            "downloaded the update archive of {} bytes", archive.len()
+        );
         progress(Progress::Verifying);
         verify::verify_archive(&archive, &target.signature, &self.public_key, &version)
             .map_err(|error| InstallError::Verification(Box::new(error)))?;
@@ -416,12 +427,17 @@ impl UpdateBackend for FeedBackend {
         // The swap.
         progress(Progress::Installing);
         self.swap
-            .install(&staged, &bundle)
+            .install(&staged, &bundle, &thread)
             .map_err(|error| match error {
                 SwapError::Location(problem) => InstallError::Location(problem),
                 SwapError::Replace(source) => InstallError::Replace(source),
                 other => InstallError::Replace(Box::new(other)),
-            })
+            })?;
+        log::info!(
+            thread = thread.as_str();
+            "installed version {version} at {}", bundle.display()
+        );
+        Ok(())
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {
