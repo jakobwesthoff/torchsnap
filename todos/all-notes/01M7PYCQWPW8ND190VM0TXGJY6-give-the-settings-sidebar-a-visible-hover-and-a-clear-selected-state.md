@@ -19,7 +19,7 @@ Jakob's request (2026-11-18): the categories in the settings sidebar need a high
 2. The lead puts both to Jakob; he picks. This is a look decision, not the agent's.
 3. Implement the pick with reference images and the contrast checks of the colour tests (non-text contrast of the selected fill against the sidebar).
 
-Wait for rw-contrast to merge first: it changes the palette and draws the focus ring on sidebar rows.
+The sidebar items draw their focus ring through a `RingGroup` (`crates/torchsnap-ui/src/focus_ring.rs`), because they sit 2 px apart and a later item's fill would cover it; a stronger selected fill keeps that need. Two known limits of the ring there: an item that `scroll_to_item` scrolls flush to the scroll area's edge loses 4 px of its ring to the clip, and the scrollbar thumb, while shown, paints over the ring's right edge. If the new look changes the item insets, fix both with it.
 
 ## Relations
 
