@@ -7,8 +7,6 @@
 
 mod bars;
 mod modal;
-#[cfg(test)]
-pub(super) use modal::with_body_height_limit;
 pub mod review;
 
 pub use bars::{drop_area, restart_bar, restart_text};

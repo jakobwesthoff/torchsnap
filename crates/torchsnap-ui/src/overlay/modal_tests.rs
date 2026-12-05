@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{
-    Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
-    div,
+    Context, Entity, IntoElement, ParentElement, Render, StatefulInteractiveElement as _, Styled,
+    TestAppContext, VisualTestContext, div,
 };
 
 use super::*;
@@ -26,6 +26,8 @@ struct Host {
     /// The modal sits in a positioned box in the window's corner
     /// instead of at the root.
     boxed: bool,
+    /// The body is a scrolling box of this height, taller than any window.
+    scrolling_body: Option<f32>,
 }
 
 impl Host {
@@ -40,6 +42,7 @@ impl Host {
             primary_disabled: false,
             with_primary: true,
             boxed: false,
+            scrolling_body: None,
         }
     }
 }
@@ -68,6 +71,16 @@ impl Render for Host {
                 .child(div().child("Review the permissions."))
                 .secondary(Button::new("dismiss", "Not now").on_click(move |_, _| dismissed.bump()))
                 .on_cancel(move |_, _| cancelled.bump());
+            if let Some(height) = self.scrolling_body {
+                modal = modal.child(
+                    div()
+                        .id("scrolling-body")
+                        .debug_selector(|| "scrolling-body".into())
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(div().h(px(height))),
+                );
+            }
             if self.with_primary {
                 modal = modal.primary(
                     Button::new("confirm", "Install")
@@ -482,4 +495,27 @@ fn what_is_behind_carries_the_hidden_selector_only_while_open(cx: &mut TestAppCo
             open
         );
     }
+}
+
+#[gpui::test]
+fn a_body_taller_than_the_window_scrolls_inside_a_card_that_fits_the_window(
+    cx: &mut TestAppContext,
+) {
+    let host = Host {
+        scrolling_body: Some(5000.),
+        ..Host::new()
+    };
+    let (_, cx) = open(cx, host);
+    let window = cx.update(|window, _| window.viewport_size());
+    let card = cx.debug_bounds("modal-card").expect("the card is drawn");
+    // The scrim leaves 24 points of margin on each side.
+    assert_eq!(card.size.height, window.height - px(48.));
+    let body = cx
+        .debug_bounds("scrolling-body")
+        .expect("the body is drawn");
+    assert!(
+        body.size.height < px(5000.),
+        "the body kept its full height"
+    );
+    assert!(body.bottom() <= card.bottom());
 }

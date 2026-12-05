@@ -231,10 +231,6 @@ pub(super) fn set_up_by_the_user() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// How tall the review's body may grow in a picture, in points: more than
-/// any permission list of the gadgets shown needs.
-const REVIEW_BODY_LIMIT: f32 = 700.0;
-
 /// The smallest height a picture has: the sidebar lists the nine gadgets
 /// with room to spare, so it shows no scroll bar.
 const MINIMUM_HEIGHT: f32 = 700.0;
@@ -242,19 +238,6 @@ const MINIMUM_HEIGHT: f32 = 700.0;
 /// Draws `window` once at `height` points. Returns the picture and how
 /// many points the page is taller than the window.
 fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (RgbaImage, f32) {
-    // The review's body scrolls past its usual limit. A picture shows the
-    // whole list of permissions, since the docs describe all of them.
-    if window.review.is_some() {
-        super::super::install::with_body_height_limit(REVIEW_BODY_LIMIT, || {
-            draw(appearance, window, height)
-        })
-    } else {
-        draw(appearance, window, height)
-    }
-}
-
-/// Draws `window` once, at whatever limit the review's body has.
-fn draw(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (RgbaImage, f32) {
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");

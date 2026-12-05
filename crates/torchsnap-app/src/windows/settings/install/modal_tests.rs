@@ -43,14 +43,3 @@ fn two_requests_never_share_an_id() {
     let b = Nodes::new(&InstallRequestId::new("req-2")).text("x");
     assert_ne!(a.id(), b.id());
 }
-
-#[test]
-fn the_body_limit_is_raised_only_inside_the_call_that_asks_for_it() {
-    let outside = || RAISED_BODY_LIMIT.with(std::cell::Cell::get);
-    assert_eq!(outside(), None);
-
-    let inside = with_body_height_limit(900.0, outside);
-
-    assert_eq!(inside, Some(900.0));
-    assert_eq!(outside(), None);
-}

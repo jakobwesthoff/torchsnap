@@ -139,28 +139,6 @@ fn gadgets_that_install_on_restart_add_their_rows_and_the_restart_bar() {
 }
 
 #[test]
-fn a_picture_shows_the_whole_review_where_the_app_scrolls_it() {
-    let window = DocsWindow {
-        user_gadgets: &[],
-        width: GADGET_LIST_WIDTH,
-        review: Some(fresh_install),
-        ..DocsWindow::page("gadgets")
-    };
-    let (whole, _) = render(WindowAppearance::Light, window, 900.0);
-    let (scrolled, _) = draw(WindowAppearance::Light, window, 900.0);
-
-    let changed = whole
-        .pixels()
-        .zip(scrolled.pixels())
-        .filter(|(a, b)| a != b)
-        .count();
-    assert!(
-        changed > 10_000,
-        "only {changed} pixels differ: the picture shows the app's scrolled review"
-    );
-}
-
-#[test]
 fn an_open_review_covers_the_page_with_its_dialog() {
     let without = docs_window(
         WindowAppearance::Light,

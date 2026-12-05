@@ -390,11 +390,6 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "the section header height a docs scene gives its own virtual list",
     ),
     (
-        "torchsnap-app/src/windows/settings/install/modal.rs",
-        "MAX_BODY_HEIGHT",
-        "the most of a dialog's body shown before it scrolls, which no step states",
-    ),
-    (
         "torchsnap-app/src/windows/settings/mod.rs",
         "WINDOW_SIZE",
         "a window's size in points",

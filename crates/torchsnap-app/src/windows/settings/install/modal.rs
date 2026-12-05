@@ -74,28 +74,6 @@ impl Nodes {
     }
 }
 
-/// The tallest the review's body grows before it scrolls.
-pub(super) const MAX_BODY_HEIGHT: f32 = 320.0;
-
-#[cfg(test)]
-thread_local! {
-    static RAISED_BODY_LIMIT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
-}
-
-/// Runs `draw` with the review body's scroll limit raised to `limit` points
-/// on this thread, so a picture of a long review shows all of it, and
-/// restores the previous limit afterwards.
-#[cfg(test)]
-pub(in crate::windows::settings) fn with_body_height_limit<T>(
-    limit: f32,
-    draw: impl FnOnce() -> T,
-) -> T {
-    let before = RAISED_BODY_LIMIT.with(|cell| cell.replace(Some(limit)));
-    let result = draw();
-    RAISED_BODY_LIMIT.with(|cell| cell.set(before));
-    result
-}
-
 /// The modal for the request at the head of the queue, or `None` when
 /// the queue is empty. One review shows at a time, in arrival order.
 /// Render it as a direct child of the window's root.
@@ -151,11 +129,12 @@ fn body(view: &ReviewView, request_id: &InstallRequestId, nodes: &Nodes, cx: &Ap
             .child(nodes.text(text))
             .into_any_element()
     };
-    // A gadget with many grants outgrows the window, so the body
-    // scrolls inside the card and the buttons stay in view. A scrolling
-    // box clips the focus rings of the controls at its edge. Padding of
-    // the rings' reach keeps them inside, and the same negative margin
-    // leaves the text where it was.
+    // A gadget with many grants can outgrow the window. The card is at
+    // most as tall as the window leaves room for, so the body takes the
+    // height its title and buttons leave and scrolls when that is not
+    // enough. A scrolling box clips the focus rings of the controls at
+    // its edge. Padding of the rings' reach keeps them inside, and the
+    // same negative margin leaves the text where it was.
     let mut column = div()
         .id("install-review-body")
         .debug_selector(|| "install-review-body".into())
@@ -163,14 +142,10 @@ fn body(view: &ReviewView, request_id: &InstallRequestId, nodes: &Nodes, cx: &Ap
         .flex_col()
         .gap(px(12.))
         .min_w_0()
-        .max_h(px(MAX_BODY_HEIGHT + 2. * REACH))
+        .min_h_0()
         .p(px(REACH))
         .m(px(-REACH))
         .overflow_y_scroll();
-    #[cfg(test)]
-    if let Some(limit) = RAISED_BODY_LIMIT.with(std::cell::Cell::get) {
-        column = column.max_h(px(limit + 2. * REACH));
-    }
     match &view.body {
         Body::Reading { file_name } => {
             column = column.child(text(format!("Reading {file_name}…")));

@@ -805,6 +805,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The install review takes the height the Settings window leaves it, so a
+  gadget with many permissions shows more of them before the body scrolls.
+  The title and the buttons stay in view. Every modal is at most as tall as
+  its window.
 - For gadget authors: `ui::facts` takes a `ui::Facts` struct, like the
   other components with more than two inputs. `ui::Facts::new(facts)` is
   rows in the base text size, and a struct update sets `layout` or `size`:

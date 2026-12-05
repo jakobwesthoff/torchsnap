@@ -328,18 +328,6 @@ const ALLOWED: &[Allowed] = &[
     },
     Allowed {
         rule: "G3",
-        file: "torchsnap-app/src/windows/settings/install/modal.rs",
-        what: "body",
-        reason: "the body's scroll cap is a token plus the room of the focus ring on both sides",
-    },
-    Allowed {
-        rule: "G4",
-        file: "torchsnap-app/src/windows/settings/install/modal.rs",
-        what: "body",
-        reason: "the body's scroll cap is a token plus the room of the focus ring on both sides",
-    },
-    Allowed {
-        rule: "G3",
         file: "torchsnap-ui/src/controls/select.rs",
         what: "list_height",
         reason: "the height the popover wants for its options, which placement needs before the list is laid out",

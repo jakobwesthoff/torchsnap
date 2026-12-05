@@ -919,9 +919,9 @@ and cache hold. A scene is a `DocsWindow` and a line in `site_windows!` in
   review is ZeroTier's own manifest through `build_review`
   (`screenshots/docs_review.rs`); the replacement edits that manifest into an
   invented 0.2.0 that reads one more file, `${xdg-config}/ZeroTier/One/local.conf`,
-  which the review marks New. The review's body scrolls after 320 points in
-  the app. A picture lifts that limit with `with_body_height_limit`, a
-  test-only override in `install/modal.rs`, so it shows every permission.
+  which the review marks New. The review's body takes the height the window
+  leaves the modal and scrolls only when that is not enough, so a picture of
+  the window's height shows every permission as the app draws it.
   The path lines name the system that renders, so these pictures belong on a
   Mac too.
 

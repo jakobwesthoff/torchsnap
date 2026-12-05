@@ -465,18 +465,87 @@ fn the_ring_of_a_control_in_a_dimmed_gadget_row_is_not_faded(cx: &mut TestAppCon
     );
 }
 
+/// The review of ZeroTier, whose permission list is the longest of the
+/// repository's gadgets.
+fn zerotier_request() -> InstallRequestView {
+    let mut view = request("zerotier");
+    view.state = RequestStateView::Ready {
+        review: Box::new(build_review(
+            &crate::test_support::repository_gadgets::manifest_of("zerotier"),
+            Path::new("/d/zerotier.torchsnap"),
+            None,
+            &InstallDecision::Fresh,
+        )),
+    };
+    view
+}
+
+/// The height of the window the review's pictures on the docs site use.
+const DOCS_PICTURE_HEIGHT: f32 = 700.0;
+
+/// The room a modal leaves around its card: the scrim's padding on each side.
+const SCRIM_PADDING: f32 = 24.0;
+
+fn resize(cx: &mut VisualTestContext, width: f32, height: f32) {
+    cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+    cx.run_until_parked();
+}
+
 #[gpui::test]
-fn a_long_review_body_grows_to_its_limit_plus_the_ring_padding(cx: &mut TestAppContext) {
-    // The body has padding for the focus rings that its negative margin
-    // takes back, so its box is that much taller than the room the text has.
+fn a_long_review_in_a_tall_window_shows_every_permission_without_scrolling(
+    cx: &mut TestAppContext,
+) {
+    let (_, mut cx) = open_with(cx, vec![zerotier_request()], Vec::new());
+    resize(&mut cx, 720.0, DOCS_PICTURE_HEIGHT);
+    let card = cx.debug_bounds("modal-card").expect("the card is drawn");
+    let body = cx.debug_bounds("install-review-body").expect("laid out");
+    // A body that scrolls fills the room the window leaves. One that fits
+    // leaves some of it over, and its box is its content's height.
+    assert!(
+        f32::from(card.size.height) < DOCS_PICTURE_HEIGHT - 2. * SCRIM_PADDING,
+        "the card fills the window, so the body scrolls: {card:?}"
+    );
+    assert!(
+        f32::from(body.size.height) > 320.0 + 2. * torchsnap_ui::focus_ring::REACH,
+        "the body stopped at the old fixed limit: {body:?}"
+    );
+}
+
+#[gpui::test]
+fn at_the_minimum_window_size_the_body_scrolls_and_the_buttons_stay_in_view(
+    cx: &mut TestAppContext,
+) {
+    let (fake, mut cx) = open_with(cx, vec![zerotier_request()], Vec::new());
+    let (width, height) = crate::windows::settings::MINIMUM_SIZE;
+    resize(&mut cx, width, height);
+    let card = cx.debug_bounds("modal-card").expect("the card is drawn");
+    assert_eq!(
+        f32::from(card.size.height),
+        height - 2. * SCRIM_PADDING,
+        "the card takes the room the window leaves"
+    );
+    assert!(f32::from(card.bottom()) <= height - SCRIM_PADDING);
+    // The review is longer than that room, so a click on the primary
+    // button, which sits at the card's bottom edge, proves it is in view.
+    click_primary(&mut cx);
+    assert_eq!(calls(&fake, "confirm"), ["confirm zerotier"]);
+}
+
+#[gpui::test]
+fn a_long_failure_in_a_short_window_keeps_the_card_inside_the_window(cx: &mut TestAppContext) {
     let mut failed = request("req-1");
     failed.state = RequestStateView::Failed {
         message: "The archive is damaged. ".repeat(400),
     };
     let (_, mut cx) = open_with(cx, vec![failed], Vec::new());
+    let card = cx.debug_bounds("modal-card").expect("the card is drawn");
     let body = cx.debug_bounds("install-review-body").expect("laid out");
     assert_eq!(
-        f32::from(body.size.height),
-        super::modal::MAX_BODY_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH
+        f32::from(card.size.height),
+        crate::windows::settings::WINDOW_SIZE.1 - 2. * SCRIM_PADDING
+    );
+    assert!(
+        body.bottom() <= card.bottom(),
+        "the body overflows the card"
     );
 }

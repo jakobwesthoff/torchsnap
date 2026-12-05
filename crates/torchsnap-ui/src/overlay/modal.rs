@@ -13,6 +13,11 @@
 //! modal opens, so Enter confirms. Clicking the scrim does nothing: the
 //! install review and other confirmations end through a button.
 //!
+//! The card is at most as tall as the room inside the scrim's margin. Its
+//! title and buttons keep their size. A body child that should scroll when
+//! the window is too short sets `min_h_0` and an overflow, and takes the
+//! height the title and buttons leave.
+//!
 //! The card is a modal dialog for assistive technology. Wrap the content
 //! behind it in a [`BehindModal`] so that a screen reader cannot walk into
 //! it while the modal is open.
@@ -268,6 +273,7 @@ impl RenderOnce for Modal {
 
         let title = div()
             .id((self.id.clone(), "title"))
+            .flex_none()
             .text_size(metrics.text_lg.size)
             .line_height(metrics.text_lg.line_height)
             .font_weight(FontWeight::SEMIBOLD)
@@ -278,6 +284,7 @@ impl RenderOnce for Modal {
             .primary
             .map(|button| button.track_focus(&primary_handle));
         let footer = h_flex()
+            .flex_none()
             .justify_end()
             .gap(Metrics::space(2.))
             .pt(Metrics::space(1.))
@@ -290,6 +297,7 @@ impl RenderOnce for Modal {
                 .id((self.id.clone(), "card"))
                 .debug_selector(|| "modal-card".into())
                 .key_context(MODAL_CONTEXT)
+                .max_h_full()
                 .flex()
                 .flex_col()
                 .gap(Metrics::space(3.))
