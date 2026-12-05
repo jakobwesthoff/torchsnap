@@ -41,6 +41,10 @@ fn the_file_stack_of_a_console_log_record_starts_at_the_logging_code() {
         Vec::new(),
         None,
     );
+    // The file's writer resolves the stack of the first record, and a
+    // capture declines while any thread resolves: the second record waits
+    // for the writer to finish.
+    log::logger().flush();
     log.op("test.operation")
         .fail("an operation failed", &"its cause");
 
