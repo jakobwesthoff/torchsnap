@@ -2,8 +2,8 @@
 title: "Check that each launcher memory cycle paints a different mascot"
 kind: investigation
 component: project
-origin: investigation
-tags: [macos, memory]
+origin: implementation
+tags: [macos, memory, testing, tooling]
 ---
 # Check that each launcher memory cycle paints a different mascot
 
@@ -13,9 +13,12 @@ The Tauri launcher cached one new decoded mascot image per show in WebKit, which
 
 A footprint figure counts only for a launcher seen painted on screen, with a different mascot at consecutive cycles. The QA3 run did not verify that. The mascot is drawn and decoded on every show (`crates/torchsnap-app/src/windows/launcher/mascot_lifecycle.rs`), so a run in which the draw or the decode silently fails would look flat for the wrong reason.
 
-- Take a `window.screenshot` of the launcher at several cycles of the benchmark (the control method exists, ADR 0083; `tools/bench-memory-windows --check-pixels` already uses it for window scenarios) and check that the card is painted with its mascot and that consecutive cycles show different mascots (compare the mascot region, or the draw record of the cycle).
+The launcher scenarios check nothing on screen today. `--check-pixels` takes a `window.screenshot` only in `window_scenario`, after the open snapshot, and runs it through `tools/png-check`; `launcher_scenario` (`launcher-hide`, `launcher-close`) takes none, and the script's header says "The launcher scenarios are not checked" (checked 2026-11-20).
+
+- Take a `window.screenshot` of the launcher at several cycles of `launcher_scenario` (the control method exists, ADR 0083) and check that the card is painted with its mascot and that consecutive cycles show different mascots (compare the mascot region, or the draw record of the cycle). `launcher-hide` shows and dismisses the launcher panel; check in `docs/control-api.md` whether `window.screenshot` reaches it, and if it cannot, say so in the script's header.
+- Do not take a single picture right after the show. On the first show of a freshly started app the screen can lag the show command: the `linux-testbed` run of 2026-10-24 (`tools/bench-memory-cycles` on a branch that no longer exists) saw "not painted (0 px)" on the first show, and with a hold of 1.5 s the same check reported painted. Take pictures until the area differs from one taken before the show, with a timeout.
+- Test the check in `tools/tests` with a fake screen whose first picture is the desktop; `test_png_check.py` already stubs the app.
 - Repeat the 100-cycle run with the check in place and compare the footprint with the numbers above.
-- The separate todo "Check pixels in the launcher scenarios of bench-memory-windows" adds one screenshot per launcher scenario; this check extends it to several cycles.
 
 ## Preconditions on the Mac
 

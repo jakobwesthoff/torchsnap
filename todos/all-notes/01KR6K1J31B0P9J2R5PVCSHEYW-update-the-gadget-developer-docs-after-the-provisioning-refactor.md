@@ -5,85 +5,26 @@ component: project
 ---
 # Update the gadget developer docs after the provisioning refactor
 
-Once the provisioning restructuring is complete, the gadget documentation must describe the new system. This todo lists the scope of those changes.
+The provisioning refactor made every capability a manifest opt-in and moved capability construction into the host. The published author docs describe the manifest side; the repository's own docs still describe parts of the old state, and the host-side provisioning design is written down nowhere.
 
-## Manifest `[permissions]` section
+## State (checked 2026-11-20)
 
-- New uniform structure: flat booleans for parameterless caps, subsections
-  for parameterized caps.
-- Keys renamed to match `CapRequest` variants (kebab-case): `filesystem`
-  (not `fs`), `sql-storage`, `website-metadata`, `path-resolver`, etc.
-- `settings = true` and `frecency = true` are now opt-in (previously
-  implicit/unconditional).
-- `path-resolver = true` is new, required for gadgets that call
-  `paths::resolve` at runtime.
-- `[storage.sql]` still provides configuration (migrations) but no longer
-  implies the cap. `sql-storage = true` under `[permissions]` is required.
-- Document that host-side frecency (recording + score boosting) is
-  automatic and does not require the `frecency` permission. The permission
-  only controls the gadget's ability to read frecency data via the WIT
-  `frecency` interface at runtime.
+Done: torchsnap-docs (`src/content/docs/development/manifest.mdx`) documents the flat booleans (`clipboard`, `frecency`, `settings`, `sql-storage`, `path-resolver`, `website-metadata`), that `sql-storage` needs both the permission and a `[storage.sql]` section, and the parameterized subsections. The template gadget's `manifest.toml` demonstrates `[permissions]` with comments.
 
-## `CapRequest` system
+What the code does: the manifest permissions struct (`crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`) has the fields `settings`, `sql_storage`, `path_resolver`, `frecency`, `clipboard` and `website_metadata`, and the interface gate refuses an import without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`, which gates `settings`, `path-resolver` and `sql-storage` like the others).
 
-- Document the `CapRequest` enum and all `*Permissions` structs.
-- Explain the `From` trait implementations that convert manifest permission
-  structs into `CapRequest` variants.
-- Document factory-based registration: cap requests are provided at
-  registration time, not via a trait method. Native gadgets provide them
-  via inherent `cap_requests()` static methods. WASM gadgets derive them
-  via `WasmGadgetBridge::cap_requests_from_manifest()`.
-- Document why `requested_caps()` is not on the `Gadget` trait: static
-  method breaks object-safety, instance method can't work because caps
-  must be built before the gadget is constructed.
+## Remaining
 
-## Gadget trait changes
+- **`docs/Gadget-Architecture/01-overview.md`, "Host capabilities"**: the table lists `settings` and `path-resolver` as "always" and `sql-storage` as gated by `[storage.sql] declared`. All three need their permission.
+- **`docs/api/gadget-development.md`, `[permissions]`**: the example lists only `website-metadata` among the flags. Add the others and say that host-side frecency (recording and score boosting) needs no permission; `frecency = true` only lets the gadget read its data.
+- **The host-side provisioning design**, documented nowhere in `docs/` (no file names `CapRequest`, `ProvisionedCaps` or `ProvisioningContext`), belongs in `docs/Gadget-Architecture/`:
+  - `CapRequest` (`crates/torchsnap-core/src/caps/mod.rs`) and the `From` conversions from the manifest permission structs; native gadgets provide theirs through inherent `cap_requests()` (for example `crates/torchsnap-core/src/gadgets/app_launcher.rs`), WASM gadgets through `WasmGadgetBridge::cap_requests_from_manifest` (`crates/torchsnap-core/src/wasm/bridge.rs`).
+  - Why `cap_requests` is not on the `Gadget` trait: a static method breaks object safety, and an instance method cannot work because caps are built before the gadget is constructed.
+  - `GadgetHost` is the one authority that reads permission declarations and builds `ProvisionedCaps`; `ProvisioningContext` (`crates/torchsnap-core/src/gadget_host.rs`) stays host-internal, and gadgets receive `Arc<ProvisionedCaps>` at construction. `Gadget` is object-safe and `GadgetSlot` holds `Arc<dyn Gadget>`.
+  - The two roles of `GadgetPaths`: construction-time expansion of `${variables}` in manifest patterns for `FilesystemCap` and `CommandCap` (host plumbing, not a requested cap), and the runtime `path-resolver` import behind `PathResolverCap` (needs `path-resolver = true`).
 
-- `type Caps` removed: all gadgets receive `Arc<ProvisionedCaps>`.
-- `provision()` removed: the host provisions caps externally.
-- `AnyGadget` eliminated: the `Gadget` trait is now object-safe.
-- `enable()` / `disable()` are pure lifecycle signals with no capability
-  delivery.
-- `Arc<dyn Gadget>` used directly in `GadgetSlot`.
-
-## Provisioning flow
-
-- Document that `GadgetHost` is the single authority that reads permission
-  declarations and constructs capabilities.
-- `ProvisioningContext` is host-internal: gadgets never see `AppHandle`.
-- Gadgets receive `Arc<ProvisionedCaps>` at construction, not at
-  `enable()` time.
-
-## PathResolver dual role
-
-- Document the two distinct roles of `GadgetPaths` / `PathResolver`:
-  - Role A (construction-time, host-internal): used by `FilesystemCap::new`
-    and `CommandCap::new` to expand `${variables}` in manifest patterns.
-    Not a requested cap, internal host plumbing.
-  - Role B (runtime, gadget-facing): the `paths::resolve` WIT import.
-    Requires `path-resolver = true` in manifest permissions.
-
-## WasmGadgetCaps → ProvisionedCaps merge
-
-- `WasmGadgetCaps` no longer exists: all gadgets use `ProvisionedCaps`.
-- Document where WASM-specific fields moved:
-  - `sql_handle_reps` → `GadgetState` (bridge-internal)
-  - `gadget_source` → separate cap (see Relations)
-  - `gadget_paths` → replaced by `PathResolverCap` in `ProvisionedCaps`
-
-## Template gadget
-
-- Update the template gadget's `manifest.toml` to demonstrate the new
-  `[permissions]` structure with comments explaining each option.
-
-## Gadget developer guide sections affected
-
-- Getting started / manifest reference
-- Permission system overview
-- Available capabilities and their permission parameters
-- Path resolution (construction-time vs runtime)
-- Settings and frecency opt-in
+The repository guide also describes gadget API 0.3.0 (the WIT is at 0.4.0 on `gpui-rewrite` and 0.5.0 after step R3). Bringing the whole guide to the new API is larger than this todo, which covers only the permission sections; the todo for the ADRs and repository docs after the rewrite lists the guide among its files.
 
 ## Relations
 
-- Relates to: [Encapsulate GadgetSource as a capability](01KR642TQ2R66A9899FW4F0P0P-encapsulate-gadgetsource-as-a-capability.md), the cap that moves `gadget_source` out of the WASM fields.
+- Relates to: [Encapsulate GadgetSource as a capability](01KR642TQ2R66A9899FW4F0P0P-encapsulate-gadgetsource-as-a-capability.md), the cap that moves `gadget_source` out of the WASM fields

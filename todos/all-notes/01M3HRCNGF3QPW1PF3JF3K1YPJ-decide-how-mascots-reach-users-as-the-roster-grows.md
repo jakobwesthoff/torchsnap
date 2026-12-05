@@ -38,8 +38,8 @@ Measured on 2026-09-27 on an Apple M1 (8 cores) with `hyperfine`, release profil
 
 ## What the GPUI build does differently
 
-- The mascot set is in `assets/mascot/`: 1878 WebPs, `mascots.json`, `mascot-groups.json`, `occasions.json` and `timezone-coordinates.json` (ADR 0081). The WebP count is the one of 2026-10-21 and still holds.
-- No mascot is embedded in the binary, so no brotli step and no growth of the binary with the roster. `packaging/macos/resources.manifest` lists the files, and `tools/bundle-app` copies them into `Contents/Resources/mascot/images` and `mascot/derived`.
+- The mascot set is in `assets/mascot/`: 1878 WebPs, `mascots.json`, `mascot-groups.json`, `occasions.json` and `timezone-coordinates.json` (ADR 0081). The WebP count is the one of 2026-10-21 and still holds (counted again 2026-11-20; the directory is 43 MB).
+- No mascot is embedded in the binary, so no brotli step and no growth of the binary with the roster. Since ADR 0092 the bundle carries the set as one stored (uncompressed) zip, `Contents/Resources/mascots.pack`: `tools/build-mascot-pack` writes it from `assets/mascot/` with sorted entries and fixed dates, `just stage-mascot-pack` puts it at `target/mascot/mascots.pack`, and `packaging/macos/resources.manifest` copies it into the bundle. `occasions.json` is compiled into the binary and stays out of the pack. ADR 0092 names a pack that "could later be updated apart from the app" as one reason for the single file, which is the mechanism the packs option below would build on.
 - The app picks the smallest of the three sizes (96, 192, 384 px) that covers the pixels it needs (`FILE_SIZES` in `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs`), so the largest logical size of 192 px uses the 384 px file on a Retina display. It decodes the WebP with the `image` crate.
 - The draw's pools are built from the data (ADR 0059): `mascots.json`, the groups' `seasonal` flag from `mascot-groups.json`, and `occasions.json`.
 - Updates go through the own client of ADR 0079, which installs the same `Torchsnap.app.tar.gz` of the feed. Every update still carries every mascot.
@@ -58,7 +58,7 @@ No change. Size grows linearly with the roster.
 
 ### Mascot packs downloaded separately
 
-- Bundle a core set, download the rest into the app data directory and read it from there instead of from `Contents/Resources`.
+- Bundle a core set, download the rest into the app data directory and read it from there instead of from `Contents/Resources`. The app already reads the set from one pack file (ADR 0092), so a downloaded pack can take the same format.
 - Packs are versioned apart from the app: a new mascot needs no app release, and an app update carries no mascots.
 - A pack would carry the entries of `mascots.json` for its mascots (alt, nsfw, character, group, occasions, groundAnchor, boxLeft) and the groups they name.
 - Needs signing and verification, hosting, and a defined first run without network.
