@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A search answer as the host takes it: encoded as the SDK sends it and
+//! A query answer as the host takes it: encoded as the SDK sends it and
 //! checked by the validator the host runs, with the host's caps.
 
 use serde::Serialize;
@@ -16,7 +16,7 @@ use torchsnap_gadget_ui::{Icon, QueryResponse};
 
 use crate::data;
 
-/// What the host makes of a search answer.
+/// What the host makes of a query answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Validated {
     /// The rows; `None` when the answer takes no part in the list.
@@ -32,7 +32,7 @@ pub struct Validated {
     pub omitted: usize,
 }
 
-/// Check `response` as the host does after the gadget's `search`: the
+/// Check `response` as the host does after the gadget's `query`: the
 /// rows tree and the inline view, each with [`Caps::HOST`]. A refused
 /// tree is the host's refusal, with the rule it broke; the host then shows
 /// none of that tree.
@@ -58,7 +58,7 @@ pub fn validate<M: Serialize>(response: &QueryResponse<M>) -> Result<Validated, 
     })
 }
 
-/// Both trees of a search answer as the validator checked them, each with
+/// Both trees of a query answer as the validator checked them, each with
 /// its own repairs: the host names the tree a repair belongs to.
 pub(super) struct CheckedTrees {
     pub rows: Option<Checked<ValidResults<Icon>>>,

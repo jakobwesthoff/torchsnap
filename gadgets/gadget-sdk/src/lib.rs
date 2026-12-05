@@ -126,10 +126,10 @@ pub use exports::torchsnap::gadget::ui as wit_ui;
 pub use exports::torchsnap::gadget::ui::Guest as UiGuest;
 
 // =========================================================
-// Search types
+// Query types
 //
 // The result rows, the actions on them and what a gadget answers to
-// a search or an action come from the model crate, which the host
+// a query or an action come from the model crate, which the host
 // shares.
 // =========================================================
 pub use executor::{RequestError, StartError};
@@ -287,7 +287,7 @@ macro_rules! wire_gadget {
         $crate::wire_gadget!(@gadget $wiring for $gadget);
 
         // A gadget without views describes none and opens none; the host
-        // never opens a view `describe` did not name.
+        // never opens a view `ui.describe` did not name.
         impl $crate::UiGuest for $wiring {
             fn describe() -> Vec<$crate::wit_ui_types::ViewInfo> {
                 Vec::new()

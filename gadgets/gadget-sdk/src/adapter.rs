@@ -66,18 +66,18 @@ pub fn query<G: Gadget>(request: wit_query::QueryRequest) -> wit_query::QueryRes
     let Ok(done) = runtime::query::<G>(&request) else {
         return query::nothing();
     };
-    // Tasks the search started run to their first wait before the answer
+    // Tasks the query started run to their first wait before the answer
     // leaves. What they ask of the host waits for the next `update`, and
     // so does a task still ready after the round bound: the answer tells
     // the host to call it.
     let driven = runtime::drive::<G>();
     // Effects that wait for the next `update` need a call to leave in, and so
-    // do the sessions whose tasks a task of the search woke.
+    // do the sessions whose tasks a task of the query woke.
     let calls_again = driven.more
         || !driven.effects.is_empty()
         || !executor::woken(executor::Owner::Gadget).0.is_empty();
     runtime::hold(driven.effects);
-    // A task the search started may have changed the gadget's value.
+    // A task the query started may have changed the gadget's value.
     runtime::end_of_call::<G>();
     let (mut response, errors) = query::encode_response(done.value);
     query::log_dropped_entries(&errors);

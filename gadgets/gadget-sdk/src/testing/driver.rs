@@ -264,7 +264,7 @@ fn query_for<G: Gadget>(
             refusal.kind
         ),
     }
-    // The tasks the search started run to their first wait. Their effects
+    // The tasks the query started run to their first wait. Their effects
     // have no reply to ride on, so the host reads them with the next
     // `update`; the test sees them here.
     let driven = drive_until_idle::<G>(Entry::Unstamped);

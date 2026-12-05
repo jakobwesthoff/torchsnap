@@ -36,7 +36,7 @@ pub(crate) fn log_dropped_entries(errors: &[String]) {
 // logging.
 // =========================================================
 
-/// A search response that takes no part: no rows, no inline view, no wake.
+/// A query response that takes no part: no rows, no inline view, no wake.
 pub(crate) fn nothing() -> wit::QueryResponse {
     wit::QueryResponse {
         results: None,
@@ -46,7 +46,7 @@ pub(crate) fn nothing() -> wit::QueryResponse {
     }
 }
 
-/// How many pictures `inline` names by bytes or by key. A search answer
+/// How many pictures `inline` names by bytes or by key. A query answer
 /// carries no image bytes, so the host shows each of them as its
 /// placeholder; only the gadget's package files show.
 pub(crate) fn unsent_pictures<C>(inline: &torchsnap_gadget_ui::ui::Inline<C>) -> usize {

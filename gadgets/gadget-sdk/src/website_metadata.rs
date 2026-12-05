@@ -189,7 +189,7 @@ impl From<Metadata> for wit::LookupResult {
 ///
 /// On a cold cache the host answers [`Metadata::Pending`] and starts no
 /// fetch; [`lookup`] fetches. Use this on hot paths like
-/// per-keystroke `search()`, where a network round-trip is unacceptable.
+/// per-keystroke `query()`, where a network round-trip is unacceptable.
 pub fn lookup_cached(domain: &str) -> Metadata {
     dispatch(domain)
 }

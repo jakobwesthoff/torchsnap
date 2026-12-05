@@ -128,10 +128,10 @@ pub trait Gadget: Sized + 'static {
     /// call that ran `update`, and publishes it to the host when it
     /// differs from the list it published last. The list is a function of
     /// the gadget's value as `update` leaves it: a list that reads state a
-    /// `search` changes, a setting read through `settings_host` or the
+    /// `query` changes, a setting read with `settings::get` or the
     /// clock is not published again by itself. Keep such state in the
     /// value and change it in `update`. A list that depends on the query
-    /// belongs in `search`.
+    /// belongs in `query`.
     ///
     /// The host scores each entry against the query itself, so a score
     /// and highlights set on an entry are ignored. It keeps at most 512

@@ -254,7 +254,7 @@ impl Fakes {
     }
 
     /// The host finished request `id` with `outcome`. The gadget reads it
-    /// with `take-http` once the `completed` event for `id` reaches it.
+    /// with `http.take` once the `completed` event for `id` reaches it.
     /// A body longer than the request's limit reaches the gadget as the
     /// error the host gives for it.
     pub fn finish_http(&self, id: u64, outcome: Result<HttpResponse, HttpError>) {

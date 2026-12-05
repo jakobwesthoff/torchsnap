@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Rate-limit cache for expensive fetches on the synchronous
-//! per-keystroke `search()` path.
+//! per-keystroke `query()` path.
 //!
-//! The launcher invokes a gadget's `search()` synchronously on
+//! The launcher invokes a gadget's `query()` synchronously on
 //! every keystroke. Repeating an expensive fetch on each call
 //! is wasteful and exposes the user to the fetch's latency on a
 //! slow or hung source. The cache holds the last fetched value

@@ -17,9 +17,7 @@
 //! ```
 //!
 //! `get` returns `None` for both "unset" and "present but
-//! failed to parse into `T`" — gadgets that need to
-//! distinguish the two should call the underlying
-//! `settings_host::get` directly.
+//! failed to parse into `T`".
 
 use serde::de::DeserializeOwned;
 
