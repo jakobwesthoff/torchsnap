@@ -192,7 +192,6 @@ impl Slider {
     }
 }
 
-/// The corner radius of the slider's track, which its focus ring follows.
 /// The fixed size of the track's rail, as `h-1.5` of the web build.
 const RAIL_HEIGHT: f32 = 6.0;
 

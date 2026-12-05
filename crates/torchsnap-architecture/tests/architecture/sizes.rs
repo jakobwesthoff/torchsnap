@@ -11,11 +11,17 @@ use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprLit, ExprMethodCall, Lit, Macro, Token};
 
-/// How many `rounded(px(<number>))` sites the app's windows and shared
-/// components hold outside their tests, measured on 2026-11-25. Tokens
-/// (`Metrics`) are the way to size corners; the count may only go down.
-/// Sizes named by a constant do not count.
-const MAX_RAW_ROUNDED_SITES: usize = 6;
+/// The gap, padding and margin methods whose argument may be `px(<number>)`.
+const SPACING_METHODS: &[&str] = &[
+    "gap", "gap_x", "gap_y", "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt", "mb",
+    "ml", "mr",
+];
+
+/// How many `px(<number>)` gaps, paddings and margins torchsnap-ui and
+/// torchsnap-app hold outside their tests, measured on 2026-12-01 (84 in torchsnap-ui, 51 in torchsnap-app). Spacing
+/// has no step to name for every value, so the existing sites stay; the
+/// count may only go down, so new code takes `Metrics::space`.
+const MAX_RAW_SPACING_SITES: usize = 135;
 
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a
@@ -33,11 +39,11 @@ fn starts_with_number(expr: &Expr) -> bool {
     }
 }
 
-/// Counts the calls of one method (`text_size` or `rounded`) whose one
-/// argument is `px(<number>)`. The calls of a macro body that reads as
-/// expressions count too, a body that does not by its tokens.
+/// Counts the calls of the `methods` (`text_size`, `rounded` or the spacing
+/// ones) whose one argument is `px(<number>)`. The calls of a macro body
+/// that reads as expressions count too, a body that does not by its tokens.
 struct RawSizes {
-    method: &'static str,
+    methods: &'static [&'static str],
     count: usize,
 }
 
@@ -60,7 +66,7 @@ impl RawSizes {
                 Tok::Open(Delimiter::Parenthesis),
                 Tok::Literal(literal, _),
             ] = window
-                && method == self.method
+                && self.methods.contains(&method.as_str())
                 && px == "px"
                 && literal.starts_with(|c: char| c.is_ascii_digit())
             {
@@ -72,7 +78,9 @@ impl RawSizes {
 
 impl<'ast> Visit<'ast> for RawSizes {
     fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
-        if call.method == self.method && Self::is_sized_by_a_raw_px(&call.args) {
+        if self.methods.contains(&call.method.to_string().as_str())
+            && Self::is_sized_by_a_raw_px(&call.args)
+        {
             self.count += 1;
         }
         visit::visit_expr_method_call(self, call);
@@ -84,18 +92,18 @@ impl<'ast> Visit<'ast> for RawSizes {
     }
 }
 
-fn raw_size_sites(file: &syn::File, method: &'static str) -> usize {
-    let mut sizes = RawSizes { method, count: 0 };
+fn raw_size_sites(file: &syn::File, methods: &'static [&'static str]) -> usize {
+    let mut sizes = RawSizes { methods, count: 0 };
     sizes.visit_file(file);
     sizes.count
 }
 
-/// The raw sites of `method` below each of `dirs` under `src`, with the
+/// The raw sites of `methods` below each of `dirs` under `src`, with the
 /// files that hold them.
 fn raw_sites_below(
     src: &std::path::Path,
     dirs: &[&str],
-    method: &'static str,
+    methods: &'static [&'static str],
 ) -> (usize, Vec<String>) {
     let mut total = 0;
     let mut sites = Vec::new();
@@ -104,7 +112,7 @@ fn raw_sites_below(
             if is_test_file_name(&file) {
                 continue;
             }
-            let count = raw_size_sites(&parse_rust_file(&file), method);
+            let count = raw_size_sites(&parse_rust_file(&file), methods);
             if count > 0 {
                 sites.push(format!("{}: {count}", file.display()));
             }
@@ -114,20 +122,47 @@ fn raw_sites_below(
     (total, sites)
 }
 
+const TEXT_SIZE: &[&str] = &["text_size"];
+const ROUNDED: &[&str] = &["rounded"];
+
 #[test]
-fn raw_corner_radii_in_windows_and_shared_do_not_grow() {
+fn corner_radii_in_the_ui_components_windows_and_shared_name_a_step() {
+    let ui = crate_dir("torchsnap-ui").join("src");
+    let (in_ui, mut sites) = raw_sites_below(&ui, &["."], ROUNDED);
     let app = crate_dir("torchsnap-app").join("src");
-    let (total, sites) = raw_sites_below(&app, &["windows", "shared"], "rounded");
+    let (in_app, in_app_sites) = raw_sites_below(&app, &["windows", "shared"], ROUNDED);
+    sites.extend(in_app_sites);
     assert!(
-        total <= MAX_RAW_ROUNDED_SITES,
-        "{total} raw corner radii, above the ceiling of {MAX_RAW_ROUNDED_SITES}: {sites:#?}"
+        in_ui + in_app == 0,
+        "{} raw corner radii. Name a step of `Metrics`, such as `metrics.radius_md`: {sites:#?}",
+        in_ui + in_app
+    );
+}
+
+#[test]
+fn gaps_paddings_and_margins_in_ui_and_app_do_not_grow() {
+    let (in_ui, mut sites) = raw_sites_below(
+        &crate_dir("torchsnap-ui").join("src"),
+        &["."],
+        SPACING_METHODS,
+    );
+    let (in_app, in_app_sites) = raw_sites_below(
+        &crate_dir("torchsnap-app").join("src"),
+        &["."],
+        SPACING_METHODS,
+    );
+    sites.extend(in_app_sites);
+    let total = in_ui + in_app;
+    assert!(
+        total <= MAX_RAW_SPACING_SITES,
+        "{total} raw gaps, paddings and margins, above the ceiling of {MAX_RAW_SPACING_SITES}. Take `Metrics::space` for new code: {sites:#?}"
     );
 }
 
 #[test]
 fn text_in_windows_and_shared_is_on_the_type_scale() {
     let app = crate_dir("torchsnap-app").join("src");
-    let (total, sites) = raw_sites_below(&app, &["windows", "shared"], "text_size");
+    let (total, sites) = raw_sites_below(&app, &["windows", "shared"], TEXT_SIZE);
     assert!(
         total == 0,
         "{total} raw text sizes in windows and shared. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
@@ -137,10 +172,294 @@ fn text_in_windows_and_shared_is_on_the_type_scale() {
 #[test]
 fn text_in_the_ui_components_is_on_the_type_scale() {
     let ui = crate_dir("torchsnap-ui").join("src");
-    let (total, sites) = raw_sites_below(&ui, &["."], "text_size");
+    let (total, sites) = raw_sites_below(&ui, &["."], TEXT_SIZE);
     assert!(
         total == 0,
         "{total} raw text sizes in the ui components. Use `Label` or `text_scale` with a `TextSize`: {sites:#?}"
+    );
+}
+
+// =========================================================
+// Constants that state a size
+// =========================================================
+
+/// What a constant's name ends in when it states a radius, a height or a
+/// size, as `CORNER_RADIUS`, `ROW_HEIGHT` or `ICON_SIZE`, or is that word.
+const SIZE_NAMES: &[&str] = &["RADIUS", "HEIGHT", "SIZE"];
+
+fn names_a_size(name: &str) -> bool {
+    SIZE_NAMES.iter().any(|word| {
+        name == *word
+            || name
+                .strip_suffix(word)
+                .is_some_and(|rest| rest.ends_with('_'))
+    })
+}
+
+/// Whether an expression holds a number literal anywhere, as `20.0` and
+/// `16.0 + 28.0 + 16.0` do and `EntrySize::Single.height()` does not.
+struct HasNumber(bool);
+
+impl<'ast> Visit<'ast> for HasNumber {
+    fn visit_lit(&mut self, lit: &'ast Lit) {
+        if matches!(lit, Lit::Int(_) | Lit::Float(_)) {
+            self.0 = true;
+        }
+    }
+}
+
+/// The names of the constants of a file that state a size with a number.
+#[derive(Default)]
+struct SizeConstants {
+    names: Vec<String>,
+}
+
+impl SizeConstants {
+    fn check(&mut self, name: &syn::Ident, value: &Expr) {
+        let name = name.to_string();
+        let mut number = HasNumber(false);
+        number.visit_expr(value);
+        if number.0 && names_a_size(&name) {
+            self.names.push(name);
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for SizeConstants {
+    fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
+        self.check(&item.ident, &item.expr);
+        visit::visit_item_const(self, item);
+    }
+
+    fn visit_impl_item_const(&mut self, item: &'ast syn::ImplItemConst) {
+        self.check(&item.ident, &item.expr);
+        visit::visit_impl_item_const(self, item);
+    }
+}
+
+fn size_constants(file: &syn::File) -> Vec<String> {
+    let mut constants = SizeConstants::default();
+    constants.visit_file(file);
+    constants.names
+}
+
+/// The constants that keep a number for a size, by the file below `crates/`
+/// and the name, each with why it is not a step of `Metrics`. A size that
+/// has a step reads the step; what is listed here has none, or is not a
+/// size of the interface (a count of pixels decoded, a limit of bytes).
+const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
+    (
+        "torchsnap-ui/src/controls/key_cap.rs",
+        "HEIGHT",
+        "the key cap's own height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/controls/progress_bar.rs",
+        "HEIGHT",
+        "the bar's own height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/controls/select.rs",
+        "ROW_HEIGHT",
+        "an option row's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/controls/slider.rs",
+        "HEIGHT",
+        "the slider's own height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/controls/slider.rs",
+        "RAIL_HEIGHT",
+        "the rail's own height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/banner.rs",
+        "HEIGHT",
+        "a one-line banner's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/hint_bar.rs",
+        "HEIGHT",
+        "the hint bar's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/hint_bar.rs",
+        "FLOW_HEIGHT",
+        "the hint bar's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/hint_bar.rs",
+        "MAX_HEIGHT",
+        "the hint bar's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/row.rs",
+        "HEIGHT",
+        "a settings row's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/row_note.rs",
+        "LINE_HEIGHT",
+        "a note's line height, which the text step of the note does not state",
+    ),
+    (
+        "torchsnap-ui/src/layout/search_row.rs",
+        "HEIGHT",
+        "the search row's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/section.rs",
+        "TITLE_BLOCK_HEIGHT",
+        "the section title block's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/sidebar.rs",
+        "TITLE_HEIGHT",
+        "a sidebar group title's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/stat_row.rs",
+        "HEIGHT",
+        "a statistics row's height, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/window_chrome.rs",
+        "TITLE_HEIGHT",
+        "the title bar's height, which no control step states",
+    ),
+    (
+        "torchsnap-app/src/adapters/discovery.rs",
+        "ICON_SIZE",
+        "pixels asked of the system for an application's icon, not a size of the interface",
+    ),
+    (
+        "torchsnap-app/src/shell/present.rs",
+        "FALLBACK_SIZE",
+        "a window's size in points when its options name none",
+    ),
+    (
+        "torchsnap-app/src/windows/console/mod.rs",
+        "WINDOW_SIZE",
+        "a window's size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/console/mod.rs",
+        "MINIMUM_SIZE",
+        "a window's smallest size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/console/mod.rs",
+        "ESTIMATED_ROW_HEIGHT",
+        "an estimate for rows that are not measured yet",
+    ),
+    (
+        "torchsnap-app/src/windows/console/mod.rs",
+        "TOOLBAR_HEIGHT",
+        "the toolbar's height, which no control step states",
+    ),
+    (
+        "torchsnap-app/src/windows/console/mod.rs",
+        "HEADER_HEIGHT",
+        "the column header's height, which no control step states",
+    ),
+    (
+        "torchsnap-app/src/windows/launcher/results.rs",
+        "PAGE_SIZE",
+        "a count of rows, not a size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/settings/install/modal.rs",
+        "MAX_BODY_HEIGHT",
+        "the most of a dialog's body shown before it scrolls, which no step states",
+    ),
+    (
+        "torchsnap-app/src/windows/settings/mod.rs",
+        "WINDOW_SIZE",
+        "a window's size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/settings/mod.rs",
+        "MINIMUM_SIZE",
+        "a window's smallest size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/settings/screenshots.rs",
+        "UNLOADED_HEIGHT",
+        "the window height of one screenshot scene, not a size of the interface",
+    ),
+    (
+        "torchsnap-app/src/windows/update/mod.rs",
+        "WINDOW_SIZE",
+        "a window's size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/update/mod.rs",
+        "MINIMUM_SIZE",
+        "a window's smallest size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/welcome/mod.rs",
+        "WINDOW_SIZE",
+        "a window's size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/welcome/mod.rs",
+        "MINIMUM_SIZE",
+        "a window's smallest size in points",
+    ),
+    (
+        "torchsnap-app/src/windows/welcome/mod.rs",
+        "DONE_MASCOT_SIZE",
+        "the mascot's drawn size, which no step of the metrics states",
+    ),
+    (
+        "torchsnap-app/src/windows/welcome/preview.rs",
+        "MASCOT_SIZE",
+        "the mascot's drawn size, which no step of the metrics states",
+    ),
+];
+
+#[test]
+fn a_size_is_a_step_of_the_metrics_and_not_a_number_in_a_constant() {
+    let mut refused = Vec::new();
+    let mut seen = Vec::new();
+    for name in ["torchsnap-ui", "torchsnap-app"] {
+        let crate_dir = crate_dir(name);
+        for file in rust_files(&crate_dir.join("src")) {
+            let relative = file
+                .strip_prefix(&crate_dir)
+                .expect("the file is below its crate")
+                .display()
+                .to_string();
+            let key = format!("{name}/{relative}");
+            // The metrics are where the numbers are stated.
+            if is_test_file_name(&file) || key == "torchsnap-ui/src/theme/metrics.rs" {
+                continue;
+            }
+            for constant in size_constants(&parse_rust_file(&file)) {
+                seen.push((key.clone(), constant.clone()));
+                let listed = ALLOWED_SIZE_CONSTANTS
+                    .iter()
+                    .any(|(path, listed, _)| *path == key && *listed == constant);
+                if !listed {
+                    refused.push(format!("{key}: {constant}"));
+                }
+            }
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "constants that state a radius, a height or a size with a number. Read a step of `Metrics`, or list the constant with its reason in ALLOWED_SIZE_CONSTANTS: {refused:#?}"
+    );
+    let stale: Vec<_> = ALLOWED_SIZE_CONSTANTS
+        .iter()
+        .filter(|(path, name, _)| !seen.iter().any(|(p, n)| p == path && n == name))
+        .map(|(path, name, _)| format!("{path}: {name}"))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "listed constants that no longer exist or no longer hold a number, delete them from ALLOWED_SIZE_CONSTANTS: {stale:#?}"
     );
 }
 
@@ -151,8 +470,8 @@ mod planted {
     fn sites(text: &str) -> (usize, usize) {
         let file = snippet(text);
         (
-            raw_size_sites(&file, "text_size"),
-            raw_size_sites(&file, "rounded"),
+            raw_size_sites(&file, TEXT_SIZE),
+            raw_size_sites(&file, ROUNDED),
         )
     }
 
@@ -191,5 +510,47 @@ mod planted {
         let text =
             "// .text_size(px(12.))\nfn text() -> &'static str {\n    \"rounded(px(3.))\"\n}\n";
         assert_eq!(sites(text), (0, 0));
+    }
+
+    /// The constants of `text` that state a size with a number.
+    fn size_constants_of(text: &str) -> Vec<String> {
+        size_constants(&snippet(text))
+    }
+
+    #[test]
+    fn a_constant_named_for_a_size_with_a_number_is_refused() {
+        let text = "const CORNER_RADIUS: f32 = 6.0;\nconst ROW_HEIGHT: f32 = 20.;\nconst ICON_SIZE: u32 = 256;\nconst HEIGHT: f32 = 1.0 + 10.0;";
+        assert_eq!(
+            size_constants_of(text),
+            ["CORNER_RADIUS", "ROW_HEIGHT", "ICON_SIZE", "HEIGHT"]
+        );
+    }
+
+    #[test]
+    fn an_associated_constant_is_refused_too() {
+        let text = "struct Row;\nimpl Row {\n    pub const HEIGHT: f32 = 44.0;\n}";
+        assert_eq!(size_constants_of(text), ["HEIGHT"]);
+    }
+
+    #[test]
+    fn a_constant_without_a_number_or_without_a_size_name_is_not() {
+        let named = "const ROW_HEIGHT: f32 = EntrySize::Single.height();\nconst SIDE: f32 = ROW_HEIGHT * scale;";
+        assert!(size_constants_of(named).is_empty());
+        let other = "const PADDING: f32 = 8.0;\nconst MAX_ROWS: usize = 8;\nconst RESIZE: f32 = 2.0;\nconst HEIGHTS: f32 = 1.0;";
+        assert!(size_constants_of(other).is_empty());
+    }
+
+    /// The gap, padding and margin sites in `text`.
+    fn spacing(text: &str) -> usize {
+        raw_size_sites(&snippet(text), SPACING_METHODS)
+    }
+
+    #[test]
+    fn raw_gaps_paddings_and_margins_are_counted_but_names_and_the_scale_are_not() {
+        let raw = "fn f() {\n    div().gap(px(8.)).px(px(12.)).py(px(4.)).mt(px(2.)).p(px(6.));\n}";
+        assert_eq!(spacing(raw), 5);
+        let named =
+            "fn f() {\n    div().gap(px(GAP)).px(Metrics::space(3.)).w(px(300.)).h(px(24.));\n}";
+        assert_eq!(spacing(named), 0);
     }
 }

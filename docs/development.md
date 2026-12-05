@@ -141,9 +141,15 @@ Other rules the test checks:
   each entry with its reason. The list may only shrink. Sources under
   `src/ports/` name neither `torchsnap_ui` nor `gpui`.
 - The app's windows and shared components hold no literal
-  `text_size(px(<number>))` and at most 6 `rounded(px(<number>))` sites
-  outside their tests (the ceilings in `tests/architecture/sizes.rs`, which
-  may only go down). Text takes its size and line height from the type
+  `text_size(px(<number>))`, and neither they nor the ui components hold a
+  `rounded(px(<number>))`: a corner names a step (`metrics.radius_md`).
+  `torchsnap-ui` and `torchsnap-app` keep no constant whose name is or ends
+  in `RADIUS`, `HEIGHT` or `SIZE` and that holds a number, except those
+  listed with their reason in `ALLOWED_SIZE_CONSTANTS`; a control's height
+  is a `Metrics.control_*` token and an icon's side a `Metrics.icon_*`
+  token. The `px(<number>)` gaps, paddings and margins of the two crates
+  have a ceiling of 135 that may only go down, so new code takes
+  `Metrics::space`. All of it is in `tests/architecture/sizes.rs`. Text takes its size and line height from the type
   scale, the nine `Metrics.text_*` tokens: `Label` draws one string at a
   `TextSize` in a wire `Color`, and `.text_scale(size, &metrics)` sets a size
   on a container. `torchsnap-ui` has a ceiling of its own for the glyph

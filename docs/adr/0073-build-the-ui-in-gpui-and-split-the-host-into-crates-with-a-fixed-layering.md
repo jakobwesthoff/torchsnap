@@ -257,9 +257,12 @@ test modules. `src/shared` of the app names `crate::ports` or
 `crate::models` only in listed files, each with a reason, and the list
 may only shrink. `src/ports` names neither `torchsnap_ui` nor `gpui`. The
 app's windows and shared components hold no raw
-`text_size(px(<number>))`, and the ui components hold none either. The
-windows and shared components hold at most `MAX_RAW_ROUNDED_SITES` raw
-`rounded(px(<number>))` sites, and the ceiling may only go down.
+`text_size(px(<number>))`, and the ui components hold none either. Neither
+holds a raw `rounded(px(<number>))`. `torchsnap-ui` and `torchsnap-app` keep
+no constant named for a radius, a height or a size that holds a number,
+except the listed ones, each with a reason. Their `px(<number>)` gaps,
+paddings and margins have a ceiling, `MAX_RAW_SPACING_SITES`, that may only
+go down.
 
 ## Consequences
 
