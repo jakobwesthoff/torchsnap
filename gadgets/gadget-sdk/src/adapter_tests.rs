@@ -157,6 +157,7 @@ impl Gadget for Probe {
                 Msg::Fetched(1)
             }),
             GadgetEvent::Msg(Msg::Settings) => Cmd::none(),
+            GadgetEvent::SettingsAction(item) if item == "quiet" => Cmd::none(),
             GadgetEvent::SettingsAction(item) => {
                 note(format!("settings action {item}"));
                 Cmd::batch([
@@ -196,6 +197,10 @@ impl Gadget for Probe {
                             .map_or(0, |r| r.status),
                     )
                 }),
+            ),
+            "refresh" => (
+                SearchResponse::nothing(),
+                Cmd::task("refresh", async { Msg::Refresh }),
             ),
             _ => (SearchResponse::nothing(), Cmd::none()),
         }
@@ -597,6 +602,57 @@ fn a_lone_event_that_finds_no_gadget_leaves_the_held_effects_for_the_next_update
     runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
     assert!(gadget_events_update::<Probe>(vec![action(&Msg::Dismiss)]).is_err());
 
+    assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+}
+
+#[test]
+fn held_effects_do_not_become_the_effects_of_a_lone_settings_action() {
+    let _gadget = fresh();
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::ShowMessage(
+        "held".into(),
+    )]);
+
+    let answer = update(vec![Wit::SettingsAction("quiet".into())]);
+
+    assert!(
+        effect_names(&answer).is_empty(),
+        "the held message would show as the failure of the action: {:?}",
+        effect_names(&answer)
+    );
+    assert_eq!(effect_names(&update(Vec::new())), ["show-message"]);
+}
+
+#[test]
+fn held_effects_do_not_become_the_effects_of_a_lone_action_or_shortcut() {
+    let _gadget = fresh();
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::Dismiss]);
+    assert!(effect_names(&update(vec![action(&Msg::Settings)])).is_empty());
+
+    assert!(effect_names(&update(vec![Wit::Shortcut("any".into())])).is_empty());
+
+    assert_eq!(effect_names(&update(Vec::new())), ["dismiss"]);
+}
+
+#[test]
+fn held_effects_stay_with_the_events_of_a_batch() {
+    let _gadget = fresh();
+    runtime::hold(vec![torchsnap_gadget_ui::Effect::RefreshSearch]);
+
+    let answer = update(vec![action(&Msg::Settings), action(&Msg::Settings)]);
+
+    assert_eq!(effect_names(&answer), ["refresh-search"]);
+}
+
+#[test]
+fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
+    let _gadget = fresh();
+
+    let response = super::search::<Probe>("refresh".into(), None);
+
+    assert!(
+        matches!(response, wit_search::SearchResponse::NothingAndWake),
+        "the held refresh-search needs an update to leave"
+    );
     assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
 }
 

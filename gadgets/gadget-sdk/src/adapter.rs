@@ -54,10 +54,12 @@ pub fn search<G: Gadget>(
     // so does a task still ready after the round bound: the answer tells
     // the host to call it.
     let driven = runtime::drive::<G>();
+    // Effects that wait for the next `update` need a call to leave in.
+    let calls_again = driven.more || !driven.effects.is_empty();
     runtime::hold(driven.effects);
     let (response, errors) = search::encode_response(done.value);
     search::log_dropped_entries(&errors);
-    match (response, driven.more) {
+    match (response, calls_again) {
         (wit_search::SearchResponse::Nothing, true) => wit_search::SearchResponse::NothingAndWake,
         (wit_search::SearchResponse::Results(rows), true) => {
             wit_search::SearchResponse::ResultsAndWake(rows)
@@ -184,14 +186,26 @@ pub fn gadget_events_update<G: Gadget>(
                 None
             }
             event => match decode_event::<G>(event) {
-                Ok(Some((entry, event))) => match events_effects::<G>(entry, event) {
-                    Ok(kept) => {
-                        effects.extend(kept);
-                        None
+                Ok(Some((entry, event))) => {
+                    if alone && is_direct(entry) && !effects.is_empty() {
+                        // The host judges everything a direct event answers
+                        // with as that event's own: a held `show-message`
+                        // would be an action's failure, a held `dismiss`
+                        // would close the launcher under the action's stamp.
+                        // The held effects wait for a call that has no such
+                        // owner, and the answer asks to be called again.
+                        runtime::hold(std::mem::take(&mut effects));
+                        more = true;
                     }
-                    // The call has written its own warn.
-                    Err(why) => Some(why.to_string()),
-                },
+                    match events_effects::<G>(entry, event) {
+                        Ok(kept) => {
+                            effects.extend(kept);
+                            None
+                        }
+                        // The call has written its own warn.
+                        Err(why) => Some(why.to_string()),
+                    }
+                }
                 Ok(None) => None,
                 Err(why) => Some(why),
             },
@@ -219,6 +233,12 @@ pub fn gadget_events_update<G: Gadget>(
         wake_gadget: more,
         props: Vec::new(),
     })
+}
+
+/// Whether the user's own interaction ran the event, so that the host
+/// answers it directly and judges its effects under that interaction.
+fn is_direct(entry: Entry) -> bool {
+    matches!(entry, Entry::Result | Entry::Shortcut | Entry::SettingsAction)
 }
 
 /// Add what one drive of the executor produced to the update's answer.
