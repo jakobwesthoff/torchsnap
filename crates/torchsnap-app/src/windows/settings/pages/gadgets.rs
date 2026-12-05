@@ -647,7 +647,8 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
     }
 }
 
-/// The grants of each group, one line each.
+/// The grants of each group, one line each, with the lines of a grant
+/// (folder, variables, limits) under it.
 fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let mut list = div().flex().flex_col().gap(px(8.)).pl(px(16.)).pb(px(4.));
@@ -676,6 +677,24 @@ fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyEle
                         entry.text.clone(),
                     )),
             );
+            for (line_index, line) in entry.lines.iter().enumerate() {
+                let selector = format!(
+                    "gadget-permission-line-{row_id}-{group_index}-{entry_index}-{line_index}"
+                );
+                block = block.child(
+                    div()
+                        .pl(px(12.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(palette.text_muted)
+                        .debug_selector(move || selector.clone())
+                        .child(row_text(
+                            row_id,
+                            format!("group-{group_index}-entry-{entry_index}-line-{line_index}"),
+                            line.text.clone(),
+                        )),
+                );
+            }
         }
         list = list.child(block);
     }
@@ -1844,6 +1863,54 @@ mod tests {
         window.run_until_parked();
 
         assert_eq!(current_page(&mut window), "gadgets");
+    }
+
+    /// A gadget whose one command rule has a folder and a timeout bound,
+    /// so its entry has two lines under the program.
+    fn gadget_with_a_bounded_command() -> GadgetDescription {
+        let manifest = Manifest::parse(
+            r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Forecasts"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            [[permissions.command]]
+            binary = "git"
+            cwd = "${home}/projects"
+            timeout-ms-max = 60000
+            "#,
+        )
+        .expect("the manifest parses");
+        GadgetDescription {
+            permissions: manifest.permissions,
+            ..description("weather", "Weather", GadgetSourceKind::User)
+        }
+    }
+
+    #[gpui::test]
+    fn an_opened_card_draws_the_lines_under_each_program(cx: &mut TestAppContext) {
+        app(
+            cx,
+            vec![gadget_with_a_bounded_command()],
+            Vec::new(),
+            Vec::new(),
+        );
+        let mut cx = open_gadgets(cx);
+        let line = |index: usize| leak(format!("gadget-permission-line-weather-0-0-{index}"));
+        assert!(cx.debug_bounds(line(0)).is_none(), "the card starts closed");
+
+        let header = cx
+            .debug_bounds("disclosure-header")
+            .expect("the permissions header is drawn");
+        cx.simulate_click(header.center(), Modifiers::none());
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds(line(0)).is_some(), "the folder line");
+        assert!(cx.debug_bounds(line(1)).is_some(), "the limits line");
+        assert!(cx.debug_bounds(line(2)).is_none(), "no third line");
     }
 
     // =========================================================

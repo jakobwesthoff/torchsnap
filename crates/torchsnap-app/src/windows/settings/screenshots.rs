@@ -607,3 +607,89 @@ fn settings_builtin_gadget_page() {
 fn settings_wasm_gadget_page() {
     check("weather");
 }
+
+/// The install review of a gadget with two command rules: one with a
+/// folder, a variable and all three limits, one with a timeout bound
+/// only.
+fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
+    use torchsnap_core::gadget_install::decision::InstallDecision;
+    use torchsnap_core::gadget_install::queue::RequestStateView;
+    use torchsnap_core::gadget_install::review::build_review;
+
+    let store = FakeSettings::new(Vec::new());
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
+    capture(Scene {
+        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        appearance,
+        setup: move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let gadgets = FakeGadgets::new(fixture_gadgets());
+            install_fixture(&resources_path, store, gadgets, cx);
+            let manifest = torchsnap_core::wasm::manifest::Manifest::parse(
+                r#"
+                [gadget]
+                id = "repos"
+                name = "Repos"
+                description = "Git and brew helpers"
+                version = "1.0.0"
+                wasm = "gadget.wasm"
+                icon = "heroicons:beaker"
+                [[permissions.command]]
+                binary = "git"
+                argv = [{ kind = "enum", values = ["status", "log"] }]
+                cwd = "${home}/projects"
+                timeout-ms-max = 60000
+                max-output-bytes = 1048576
+                max-stdin-bytes = 4096
+                [permissions.command.env]
+                LC_ALL = { kind = "enum", values = ["C"] }
+                [[permissions.command]]
+                binary = "brew"
+                argv = [{ kind = "literal", value = "list" }]
+                timeout-ms-max = 300000
+                "#,
+            )
+            .expect("the manifest parses");
+            let mut view = crate::test_support::install::request("r1");
+            view.state = RequestStateView::Ready {
+                review: Box::new(build_review(
+                    &manifest,
+                    Path::new("/d/repos.torchsnap"),
+                    None,
+                    &InstallDecision::Fresh,
+                )),
+            };
+            let install = crate::test_support::install::FakeInstall::new(vec![view], None);
+            crate::install::provide(crate::test_support::install::install_model(install, cx), cx);
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = super::gadgets_model(cx);
+            cx.new(|cx| Settings::new(Some("gadgets".to_owned()), gadgets, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+/// The review names a command rule's limits in one line below its folder
+/// and variables, and a rule without bounds gets no such line.
+#[test]
+fn settings_install_review_command_limits() {
+    for (suffix, appearance) in [
+        ("light", WindowAppearance::Light),
+        ("dark", WindowAppearance::Dark),
+    ] {
+        assert_matches_reference(
+            &references(),
+            &format!("settings-install-review-command-limits-{suffix}"),
+            &settings_install_review(appearance),
+            Tolerance::EXACT,
+        );
+    }
+}
