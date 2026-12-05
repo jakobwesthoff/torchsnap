@@ -18,7 +18,7 @@ use std::sync::Arc;
 use gpui::{
     AnimationExt as _, App, Asset, Context, FocusHandle, Hsla, ImageFormat, ImageSource,
     InteractiveElement as _, ParentElement as _, Render, RenderImage, Rgba, SpringAnimation,
-    SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, hsla, img, px,
+    SpringConfig, StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 use image::RgbaImage;
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -190,30 +190,41 @@ type Rasteriser = fn(Hsla, u32, f32) -> Option<RenderImage>;
 
 /// What makes one picture of the emblem: the rim, the side in pixels and
 /// the screen's scale, which only the blur of the rim reads. The rim and
-/// the scale are kept as their bits so the key hashes and the rasteriser
-/// gets back exactly the values it was asked for. The rasteriser is part of
-/// the key, so a test that hands in its own gets pictures of its own.
-#[derive(Clone, Hash)]
+/// the scale hash and compare by their bits, as floats have no `Hash`, and
+/// the rasteriser gets back exactly the values it was asked for. The
+/// rasteriser is part of the key, so a test that hands in its own gets
+/// pictures of its own.
+#[derive(Clone)]
 struct PictureKey {
-    rim: [u32; 4],
+    rim: Hsla,
     side: u32,
     scale_factor: u32,
     rasterise: Rasteriser,
 }
 
 impl PictureKey {
+    fn rim_bits(&self) -> [u32; 4] {
+        [self.rim.h, self.rim.s, self.rim.l, self.rim.a].map(f32::to_bits)
+    }
+}
+
+impl std::hash::Hash for PictureKey {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.rim_bits().hash(state);
+        self.side.hash(state);
+        self.scale_factor.hash(state);
+        self.rasterise.hash(state);
+    }
+}
+
+impl PictureKey {
     fn new(rim: Hsla, side: u32, scale_factor: f32, rasterise: Rasteriser) -> Self {
         Self {
-            rim: [rim.h, rim.s, rim.l, rim.a].map(f32::to_bits),
+            rim,
             side,
             scale_factor: scale_factor.to_bits(),
             rasterise,
         }
-    }
-
-    fn rim(&self) -> Hsla {
-        let [h, s, l, a] = self.rim.map(f32::from_bits);
-        hsla(h, s, l, a)
     }
 }
 
@@ -234,7 +245,7 @@ impl Asset for EmblemPicture {
 }
 
 async fn make_picture(key: PictureKey) -> Option<Arc<RenderImage>> {
-    (key.rasterise)(key.rim(), key.side, f32::from_bits(key.scale_factor)).map(Arc::new)
+    (key.rasterise)(key.rim, key.side, f32::from_bits(key.scale_factor)).map(Arc::new)
 }
 
 // =========================================================
