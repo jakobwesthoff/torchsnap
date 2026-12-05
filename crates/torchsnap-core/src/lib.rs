@@ -22,6 +22,7 @@ pub mod gadget_status;
 pub mod gadgets;
 pub mod host;
 pub mod icons;
+pub mod mascot;
 pub mod network;
 pub mod paths;
 pub mod platform;

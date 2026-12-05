@@ -6004,6 +6004,7 @@ dependencies = [
  "global-hotkey",
  "globset",
  "httpmock",
+ "iana-time-zone",
  "image",
  "infer",
  "libc",
