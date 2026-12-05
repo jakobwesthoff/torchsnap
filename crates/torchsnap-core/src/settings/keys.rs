@@ -300,6 +300,23 @@ mod tests {
     }
 
     #[test]
+    fn a_console_level_becomes_the_file_level_of_the_same_name() {
+        use crate::console::Level;
+        // Each pair is spelled out: the console orders its levels from the
+        // most to the least verbose, `FileLevel::ALL` the other way round.
+        let pairs = [
+            (Level::Error, FileLevel::Error),
+            (Level::Warn, FileLevel::Warn),
+            (Level::Info, FileLevel::Info),
+            (Level::Debug, FileLevel::Debug),
+            (Level::Trace, FileLevel::Trace),
+        ];
+        for (console, file) in pairs {
+            assert_eq!(FileLevel::from(console), file, "{console:?}");
+        }
+    }
+
+    #[test]
     fn the_levels_map_onto_the_consoles_in_the_same_order() {
         use crate::console::Level;
         let mapped = FileLevel::ALL.map(Level::from);
