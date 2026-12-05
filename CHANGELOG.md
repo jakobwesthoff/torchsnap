@@ -88,7 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Contents/Resources/licenses/Rust-crates.txt`. `just bundle` collects
   them with cargo-about (`just install-cargo-about`) and fails on a
   licence outside the allow-list in `packaging/licences/about.toml`.
-- Gadget manifests take an optional `api = "0.3"` in `[gadget]`, the
+- Gadget manifests take an optional `api = "0.4"` in `[gadget]`, the
   gadget API the component was built for. A gadget built for another API
   fails to start in Settings with "<Gadget> was made for an older version
   of Torchsnap. Install an updated version of the gadget." (or "needs a
@@ -683,8 +683,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the host's records of its capability calls), URL
   credentials and queries are removed, and control characters are
   escaped. For its own lines, and again for the host's records of its
-  capability calls, a gadget can write 30 lines and 16 KiB per minute to
-  the file, and the file says when it dropped more.
+  capability calls, a gadget can write 600 lines and 320 KiB per minute
+  to the file, and the file says when it dropped more.
 - The failure texts of a gadget's search and command no longer carry the
   query or the command line in the log.
 - The website metadata cache no longer deletes its favicon files when

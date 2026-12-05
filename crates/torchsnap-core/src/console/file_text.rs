@@ -7,6 +7,8 @@
 //! stays one line, a secret in a URL stays out of a file users attach to
 //! bug reports, and one record cannot take more than its share of the file.
 
+use std::ops::Range;
+
 use super::record::cut_middle;
 
 /// The longest raw text that is redacted and escaped. Escaping can grow
@@ -26,8 +28,11 @@ pub fn file_text(text: &str, max: usize) -> String {
 }
 
 /// Keeps the head and the tail of a text longer than
-/// [`FILE_PRECUT_BYTES`]. When a URL is split by the seam, its two
-/// halves are dropped, so no query is left behind without its scheme.
+/// [`FILE_PRECUT_BYTES`]. A word that a seam splits loses its piece on
+/// that side when the whole word holds a `://`: the scheme of a URL can
+/// lie in the dropped middle, and [`redact_urls`] cannot recognise a
+/// query without it. A split word without `://` keeps both pieces, so a
+/// long text without spaces still shows its start and its end.
 fn precut(text: &str) -> String {
     if text.len() <= FILE_PRECUT_BYTES {
         return text.to_owned();
@@ -41,15 +46,26 @@ fn precut(text: &str) -> String {
     while !text.is_char_boundary(tail_start) {
         tail_start += 1;
     }
-    let head = &text[..head_end];
-    let tail = &text[tail_start..];
-    let last_word = head.rfind(char::is_whitespace).map_or(0, |at| at + 1);
-    if head[last_word..].contains("://") {
-        let head = &head[..last_word];
-        let tail = tail.find(char::is_whitespace).map_or("", |at| &tail[at..]);
-        return format!("{head}\u{2026} {tail}");
+    if let Some(word) = split_word(text, head_end)
+        && text[word.clone()].contains("://")
+    {
+        head_end = word.start;
     }
-    format!("{head} \u{2026} {tail}")
+    if let Some(word) = split_word(text, tail_start)
+        && text[word.clone()].contains("://")
+    {
+        tail_start = word.end;
+    }
+    format!("{} \u{2026} {}", &text[..head_end], &text[tail_start..])
+}
+
+/// The byte range of the word that the char boundary `at` splits, or
+/// `None` when `at` lies at the edge of a word. A word ends where
+/// [`ends_url`] ends a URL, so a URL never spans two words.
+fn split_word(text: &str, at: usize) -> Option<Range<usize>> {
+    let start = text[..at].trim_end_matches(|c| !ends_url(c)).len();
+    let end = text[at..].find(ends_url).map_or(text.len(), |i| at + i);
+    (start < at && at < end).then_some(start..end)
 }
 
 /// Characters that end a URL inside running text.
@@ -225,6 +241,52 @@ mod tests {
         );
         let out = file_text(&text, 100_000);
         assert!(!out.contains("SECRET"), "{}", out.len());
+    }
+
+    #[test]
+    fn a_url_whose_scheme_falls_into_the_dropped_middle_leaks_no_query() {
+        // 72 787 bytes: the tail starts at byte 40 019, inside the URL
+        // right after its `?`, so it opens with `key=SSSS...`.
+        let text = format!(
+            "{}https://h.invalid/?key={}{}",
+            "a ".repeat(20_000),
+            "S".repeat(64),
+            " b".repeat(16_350)
+        );
+        let out = file_text(&text, 100_000);
+        assert!(!out.contains("SSSS"), "{out}");
+    }
+
+    #[test]
+    fn a_query_of_multibyte_characters_across_the_tail_seam_leaks_nothing() {
+        let text = format!(
+            "{}https://h.invalid/?k={}{}",
+            "a ".repeat(20_000),
+            "é".repeat(100),
+            " b".repeat(16_350)
+        );
+        let out = file_text(&text, 100_000);
+        assert!(!out.contains("éé"), "{out}");
+    }
+
+    #[test]
+    fn a_url_whose_separator_falls_into_the_dropped_middle_leaves_no_piece_in_the_head() {
+        // The URL starts at byte 32 761, so the head ends with `https:/`
+        // and the rest of the separator lies in the dropped middle.
+        let text = format!(
+            "{} https://h.invalid/?key={}{}",
+            "a ".repeat(16_380),
+            "S".repeat(64),
+            " b".repeat(20_000)
+        );
+        let out = file_text(&text, 100_000);
+        assert!(!out.contains("https:"), "{out}");
+    }
+
+    #[test]
+    fn a_split_word_without_a_url_keeps_both_pieces() {
+        let out = file_text(&"x".repeat(100_000), 100_000);
+        assert!(out.starts_with("xxx") && out.ends_with("xxx"), "{out}");
     }
 
     #[test]
