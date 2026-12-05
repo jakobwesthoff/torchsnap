@@ -17,10 +17,11 @@
 //! contributes no launcher entries. Backend availability is
 //! probed once when the gadget is enabled.
 
-use std::time::Duration;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::cache::RateLimitCache;
 use torchsnap_gadget_sdk::prelude::*;
 
 mod backend;
@@ -29,28 +30,45 @@ mod query;
 use backend::{KeepAwakeBackend, SessionKind, SessionRequest, SessionStatus, select_backend};
 use query::{Query, StartRequest};
 
-/// Cache awake infomration abouts for 15s before requiring them.
+/// How long a status answer counts as current. A search after that
+/// still shows it, and starts a probe for the next one.
 const AWAKE_CACHE_TTL: Duration = Duration::from_secs(15);
 
-/// The gadget's value: the backend the probe at start selected and the
-/// cached answer of its status probe.
+/// The task key of the status probe. Actions cancel the task under it.
+const PROBE_TASK: &str = "status";
+
+/// The gadget's value: the backend the probe at start selected and what
+/// is known about the session.
 struct AwakeGadget {
     /// The selected keep-awake backend, or `None` when no supported
     /// mechanism is available on this host (non-macOS, or Amphetamine
     /// not installed). A `None` backend makes the gadget silent:
-    /// `search` contributes nothing.
-    backend: Option<Box<dyn KeepAwakeBackend>>,
-    /// Cached status probe for up to `AWAKE_CACHE_TTL`. The slot
-    /// stores the full `Result` so cache hits keep the backend's
-    /// error context, which `search` renders as an error entry.
-    status_cache: RateLimitCache<Result<SessionStatus, String>>,
+    /// `search` contributes nothing. Shared so a task owns its handle.
+    backend: Option<Rc<dyn KeepAwakeBackend>>,
+    /// `search` takes `&self` and still starts probes and reads the
+    /// answer of the last one, so the status sits in a `RefCell`.
+    probe: RefCell<Probe>,
+}
+
+/// The last status answer and whether another probe is under way.
+#[derive(Default)]
+struct Probe {
+    /// The answer of the last probe and when it arrived, or `None` before
+    /// the first answer and after an action changed the session. The
+    /// slot keeps the full `Result` so `search` renders a backend error
+    /// as an error entry.
+    status: Option<(Instant, Result<SessionStatus, String>)>,
+    /// A probe task runs. `search` runs on every keystroke and starting
+    /// a task under the key of a running one would restart its command,
+    /// so it starts none while this is set.
+    running: bool,
 }
 
 impl AwakeGadget {
-    fn new(backend: Option<Box<dyn KeepAwakeBackend>>) -> Self {
+    fn new(backend: Option<Rc<dyn KeepAwakeBackend>>) -> Self {
         Self {
             backend,
-            status_cache: RateLimitCache::new(AWAKE_CACHE_TTL),
+            probe: RefCell::new(Probe::default()),
         }
     }
 }
@@ -72,6 +90,8 @@ enum Op {
         display_sleep_allowed: bool,
     },
     Stop,
+    /// The message of the status probe task: what the backend reported.
+    Probed(Result<SessionStatus, String>),
 }
 
 // =========================================================
@@ -357,28 +377,41 @@ impl Gadget for AwakeGadget {
         let GadgetEvent::Msg(op) = event else {
             return Cmd::none();
         };
-        let Some(backend) = self.backend.as_ref() else {
-            return Cmd::show_message("keep-awake backend not available");
-        };
+        let backend = self.backend.clone();
 
-        let outcome = match op {
+        // The launcher closes at once; the script runs in a task, so a
+        // failure can only reach the console, as the warn record the
+        // task's key names.
+        let work = match op {
+            Op::Probed(status) => return self.store_probe(status),
             Op::Start {
                 minutes,
                 display_sleep_allowed,
-            } => backend.start(&SessionRequest {
-                minutes,
-                display_sleep_allowed,
-            }),
-            Op::Stop => backend.stop(),
+            } => {
+                let Some(backend) = backend else {
+                    return backend_missing();
+                };
+                let request = SessionRequest {
+                    minutes,
+                    display_sleep_allowed,
+                };
+                Cmd::run("start", async move { backend.start(request).await })
+            }
+            Op::Stop => {
+                let Some(backend) = backend else {
+                    return backend_missing();
+                };
+                Cmd::run("stop", async move { backend.stop().await })
+            }
         };
-        if let Err(failure) = outcome {
-            return Cmd::show_message(failure);
-        }
 
-        // Force the next search to observe the new session
-        // state immediately rather than waiting out the TTL.
-        self.status_cache.invalidate();
-        Cmd::dismiss()
+        // The session is about to change, so neither the cached status
+        // nor a probe that is still reading the old one is worth
+        // keeping. The next search probes again.
+        let probe = self.probe.get_mut();
+        probe.status = None;
+        probe.running = false;
+        Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])
     }
 
     fn search(&self, query: &str, _matched_prefix: Option<&str>) -> (SearchResponse<Op>, Cmd<Op>) {
@@ -395,11 +428,55 @@ impl Gadget for AwakeGadget {
             return (SearchResponse::nothing(), Cmd::none());
         };
 
-        let status = self.status_cache.get_or_fetch(|| backend.status());
-        let icon = resolve_icon(&status, backend.entry_icon());
-        let entry = spec_to_entry(build_spec(&status, &parsed), icon);
-        (SearchResponse::results(vec![entry]), Cmd::none())
+        let mut probe = self.probe.borrow_mut();
+        let stale = probe
+            .status
+            .as_ref()
+            .is_none_or(|(at, _)| at.elapsed() >= AWAKE_CACHE_TTL);
+        let cmd = if stale && !probe.running {
+            probe.running = true;
+            probe_status(Rc::clone(backend))
+        } else {
+            Cmd::none()
+        };
+
+        // Without an answer yet the gadget shows nothing rather than a
+        // guess; `Op::Probed` asks for a new search when the answer is in.
+        let Some((_, status)) = probe.status.as_ref() else {
+            return (SearchResponse::nothing(), cmd);
+        };
+        let icon = resolve_icon(status, backend.entry_icon());
+        let entry = spec_to_entry(build_spec(status, &parsed), icon);
+        (SearchResponse::results(vec![entry]), cmd)
     }
+}
+
+impl AwakeGadget {
+    /// Keep the answer of a probe. The launcher searches again only when
+    /// the user can see a difference.
+    fn store_probe(&mut self, status: Result<SessionStatus, String>) -> Cmd<Op> {
+        let probe = self.probe.get_mut();
+        probe.running = false;
+        let changed = probe.status.as_ref().map(|(_, known)| known) != Some(&status);
+        probe.status = Some((Instant::now(), status));
+        if changed {
+            Cmd::refresh_search()
+        } else {
+            Cmd::none()
+        }
+    }
+}
+
+fn backend_missing() -> Cmd<Op> {
+    Cmd::show_message("keep-awake backend not available")
+}
+
+/// The task that reads the session's status from `backend`.
+fn probe_status(backend: Rc<dyn KeepAwakeBackend>) -> Cmd<Op> {
+    Cmd::task(
+        PROBE_TASK,
+        async move { Op::Probed(backend.status().await) },
+    )
 }
 
 // =========================================================
@@ -462,13 +539,289 @@ mod tests {
         assert!(testing::search(&gadget, "weather").0.is_nothing());
     }
 
+    // ----- the status probe as a task ------------------------
+
+    use torchsnap_gadget_sdk::command_types::{CommandError, CommandResult};
+    use torchsnap_gadget_sdk::testing::RequestKind;
+
+    fn osascript_output(stdout: &str) -> Result<CommandResult, CommandError> {
+        Ok(CommandResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn failed_osascript(stderr: &str) -> Result<CommandResult, CommandError> {
+        Ok(CommandResult {
+            exit_code: Some(1),
+            signal: None,
+            timed_out: false,
+            stdout: Vec::new(),
+            stderr: stderr.as_bytes().to_vec(),
+        })
+    }
+
+    /// The script of the `index`-th request the gadget started.
+    fn script_of(index: usize) -> String {
+        match &Fakes::current().started_requests()[index].1 {
+            testing::StartedRequest::Command { binary, options } => {
+                assert_eq!(binary, "osascript");
+                assert_eq!(options.args[0], "-e");
+                options.args[1].clone()
+            }
+            other => panic!("expected a command, got {other:?}"),
+        }
+    }
+
+    fn warnings() -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Warn))
+            .map(|record| record.message)
+            .collect()
+    }
+
+    fn row_keys(gadget: &testing::TestGadget<AwakeGadget>, query: &str) -> Vec<String> {
+        testing::search(gadget, query)
+            .0
+            .rows()
+            .iter()
+            .map(|row| row.item.key().to_owned())
+            .collect()
+    }
+
+    /// A gadget whose first probe is answered with `stdout`.
+    fn probed(stdout: &str) -> testing::TestGadget<AwakeGadget> {
+        let mut gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "awake");
+        let cmd = testing::answer_command(&mut gadget, 0, osascript_output(stdout));
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        gadget
+    }
+
+    /// Make the cached status `by` older than it is.
+    fn age_status(gadget: &mut testing::TestGadget<AwakeGadget>, by: Duration) {
+        testing::with_gadget(gadget, |awake| {
+            let mut probe = awake.probe.borrow_mut();
+            let (fetched_at, _) = probe.status.as_mut().expect("a status was probed");
+            *fetched_at = fetched_at
+                .checked_sub(by)
+                .expect("the clock has run for longer than the age");
+        });
+    }
+
     #[test]
-    fn a_status_probe_that_cannot_run_shows_the_error_entry() {
+    fn a_first_search_shows_nothing_and_starts_the_status_probe() {
         let gadget = start_on(Os::Macos, true);
+
+        assert!(row_keys(&gadget, "awake").is_empty());
+
+        let waiting = testing::pending();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].kind, RequestKind::Command);
+        assert_eq!(waiting[0].target, "osascript");
+        assert_eq!(script_of(0), backend::STATUS_SCRIPT);
+    }
+
+    #[test]
+    fn a_search_while_the_probe_runs_starts_no_second_one() {
+        let gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "awake");
+        let _ = row_keys(&gadget, "awake 30m");
+
+        assert_eq!(testing::pending().len(), 1);
+        assert!(Fakes::current().cancelled_requests().is_empty());
+    }
+
+    #[test]
+    fn the_answer_of_the_probe_shows_the_row_and_asks_for_a_new_search() {
+        let gadget = probed("false|-3|false");
+
+        assert_eq!(row_keys(&gadget, "awake"), [ID_START]);
+        assert!(testing::pending().is_empty(), "the status is fresh");
+    }
+
+    #[test]
+    fn a_query_that_is_no_keyword_starts_no_probe() {
+        let gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "weather");
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn a_status_the_probe_cannot_read_shows_the_error_entry() {
+        let mut gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "awake");
+
+        let cmd = testing::answer_command(
+            &mut gadget,
+            0,
+            Err(CommandError::SpawnFailed("no osascript".into())),
+        );
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
         let (response, _) = testing::search(&gadget, "awake");
         assert_eq!(response.rows().len(), 1);
         assert_eq!(response.rows()[0].item.key(), ID_ERROR);
         assert!(response.rows()[0].item.actions().primary.is_none());
+    }
+
+    #[test]
+    fn a_stale_status_stays_on_screen_while_a_new_probe_runs() {
+        let mut gadget = probed("false|-3|false");
+        age_status(&mut gadget, AWAKE_CACHE_TTL);
+
+        assert_eq!(row_keys(&gadget, "awake"), [ID_START]);
+
+        assert_eq!(testing::pending().len(), 1);
+        assert_eq!(script_of(1), backend::STATUS_SCRIPT);
+    }
+
+    #[test]
+    fn a_status_younger_than_the_ttl_starts_no_probe() {
+        let mut gadget = probed("false|-3|false");
+        age_status(&mut gadget, AWAKE_CACHE_TTL - Duration::from_secs(1));
+
+        let _ = row_keys(&gadget, "awake");
+
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn a_refreshed_status_that_differs_asks_for_a_new_search_and_one_that_does_not_does_not() {
+        let mut gadget = probed("false|-3|false");
+        age_status(&mut gadget, AWAKE_CACHE_TTL);
+        let _ = row_keys(&gadget, "awake");
+        let same = testing::answer_command(&mut gadget, 0, osascript_output("false|-3|false"));
+        assert!(same.effects().is_empty());
+
+        age_status(&mut gadget, AWAKE_CACHE_TTL);
+        let _ = row_keys(&gadget, "awake");
+        let changed = testing::answer_command(&mut gadget, 0, osascript_output("true|0|false"));
+
+        assert_eq!(changed.effects(), [Effect::RefreshSearch]);
+        assert_eq!(row_keys(&gadget, "awake"), [ID_STOP]);
+    }
+
+    #[test]
+    fn a_probe_that_ends_in_the_hosts_refusal_shows_the_error_entry() {
+        let mut gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "awake");
+
+        let _ = testing::answer_command(
+            &mut gadget,
+            0,
+            Err(CommandError::PermissionDenied("no rule".into())),
+        );
+
+        assert_eq!(row_keys(&gadget, "awake"), [ID_ERROR]);
+    }
+
+    // ----- actions as tasks -----------------------------------
+
+    #[test]
+    fn starting_a_session_dismisses_at_once_and_runs_the_script_in_a_task() {
+        let mut gadget = probed("false|-3|false");
+
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Op::Start {
+                minutes: Some(30),
+                display_sleep_allowed: false,
+            }),
+        );
+
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::pending().len(), 1);
+        assert_eq!(script_of(1), backend::start_script(Some(30), false));
+        let finished = testing::answer_command(&mut gadget, 0, osascript_output(""));
+        assert!(finished.effects().is_empty());
+        assert!(warnings().is_empty());
+    }
+
+    #[test]
+    fn ending_a_session_runs_the_stop_script() {
+        let mut gadget = probed("true|0|false");
+
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(script_of(1), backend::STOP_SCRIPT);
+    }
+
+    #[test]
+    fn a_failing_start_is_a_warn_record_naming_the_task_and_the_reason() {
+        let mut gadget = probed("false|-3|false");
+        let _ = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Op::Start {
+                minutes: None,
+                display_sleep_allowed: false,
+            }),
+        );
+
+        let _ = testing::answer_command(&mut gadget, 0, failed_osascript("not authorised"));
+
+        let warned = warnings();
+        assert!(
+            warned
+                .iter()
+                .any(|m| m.contains("start") && m.contains("not authorised")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn a_failing_stop_is_a_warn_record_naming_the_task() {
+        let mut gadget = probed("true|0|false");
+        let _ = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+
+        let _ = testing::answer_command(
+            &mut gadget,
+            0,
+            Err(CommandError::SpawnFailed("no osascript".into())),
+        );
+
+        let warned = warnings();
+        assert!(
+            warned
+                .iter()
+                .any(|m| m.contains("stop") && m.contains("could not launch osascript")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn an_action_forgets_the_status_so_the_next_search_probes_again() {
+        let mut gadget = probed("false|-3|false");
+        let _ = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+        let _ = testing::answer_command(&mut gadget, 0, osascript_output(""));
+
+        assert!(row_keys(&gadget, "awake").is_empty());
+
+        assert_eq!(testing::pending().len(), 1);
+        assert_eq!(script_of(2), backend::STATUS_SCRIPT);
+    }
+
+    #[test]
+    fn an_action_cancels_a_probe_that_still_runs() {
+        let mut gadget = start_on(Os::Macos, true);
+        let _ = row_keys(&gadget, "awake");
+        let probe = testing::pending()[0].id;
+
+        let _ = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+
+        assert_eq!(Fakes::current().cancelled_requests(), [probe]);
+        assert!(row_keys(&gadget, "awake").is_empty());
+        assert_eq!(
+            testing::pending().len(),
+            2,
+            "the stop script and a new probe wait"
+        );
     }
 
     #[test]
@@ -482,67 +835,29 @@ mod tests {
             )]
         );
         assert_eq!(error_records(), 0);
+        assert!(testing::pending().is_empty());
     }
 
     #[test]
-    fn a_backend_that_cannot_run_osascript_fails_the_action_with_its_text() {
-        let mut gadget = start_on(Os::Macos, true);
-        let cmd = testing::update(
-            &mut gadget,
-            GadgetEvent::Msg(Op::Start {
-                minutes: Some(30),
+    fn a_probe_message_survives_the_json_the_host_carries_it_in() {
+        for status in [
+            Ok(SessionStatus::Inactive),
+            Ok(SessionStatus::AppNotRunning),
+            Ok(SessionStatus::Active {
+                kind: SessionKind::Timed { remaining_secs: 90 },
+                display_sleep_allowed: true,
+            }),
+            Ok(SessionStatus::Active {
+                kind: SessionKind::External,
                 display_sleep_allowed: false,
             }),
-        );
-        match cmd.effects() {
-            [Effect::ShowMessage(text)] => {
-                assert!(text.contains("could not launch osascript"), "{text}")
-            }
-            other => panic!("expected the failure message, got {other:?}"),
+            Err("boom".to_owned()),
+        ] {
+            let op = Op::Probed(status);
+            let text = serde_json::to_string(&op).expect("encodes");
+            let back: Op = serde_json::from_str(&text).expect("decodes");
+            assert_eq!(back, op);
         }
-    }
-
-    /// A backend that counts the status probes and never fails.
-    struct Counting {
-        probes: std::rc::Rc<std::cell::Cell<u32>>,
-    }
-
-    impl KeepAwakeBackend for Counting {
-        fn status(&self) -> Result<SessionStatus, String> {
-            self.probes.set(self.probes.get() + 1);
-            Ok(SessionStatus::Inactive)
-        }
-        fn start(&self, _req: &SessionRequest) -> Result<(), String> {
-            Ok(())
-        }
-        fn stop(&self) -> Result<(), String> {
-            Ok(())
-        }
-        fn entry_icon(&self) -> Option<EntryIcon> {
-            None
-        }
-    }
-
-    #[test]
-    fn a_successful_action_dismisses_and_makes_the_next_search_probe_again() {
-        let probes = std::rc::Rc::new(std::cell::Cell::new(0));
-        let mut awake = AwakeGadget::new(Some(Box::new(Counting {
-            probes: probes.clone(),
-        })));
-
-        let _ = awake.search("awake", None);
-        let _ = awake.search("awake", None);
-        assert_eq!(
-            probes.get(),
-            1,
-            "the second search is served from the cache"
-        );
-
-        let cmd = awake.update(GadgetEvent::Msg(Op::Stop));
-        assert_eq!(cmd.effects(), [Effect::Dismiss]);
-
-        let _ = awake.search("awake", None);
-        assert_eq!(probes.get(), 2, "the action forced a fresh probe");
     }
 
     // ----- construction helpers ------------------------------
