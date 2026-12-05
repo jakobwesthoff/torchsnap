@@ -65,9 +65,8 @@ Found by Fable in the review of 2026-11-29 (rendering).
 
 ## Also found by Opus
 
-I saw the same two models from the data side (my todo
-`01M8MJVMAQAF41K116Z3GBRYVV-keep-the-kits-stop-walk-in-the-keyboard-instead-of-a-second-tabstop.md`
-removes the second walk `shows_overlay` either way). On the proposal I
+I saw the same two models from the data side (the second walk
+`shows_overlay` is gone since the keyboard holds the kit's stops). On the proposal I
 lean the other way: do the smaller alternative first, and only then
 decide about dropping real focus.
 
@@ -95,4 +94,4 @@ decide about dropping real focus.
 - Verdict: refine. Effort: medium for the smaller step; the full current-stop model is large.
 - Holds (82 lines of the focus names, 18 `Option<&Window>` signatures). The views: Fable drops real focus for a current stop; Opus does the smaller step first. Opus's view is stronger: the planned `input` primitive needs real focus for IME, and VoiceOver announces a focused button or link, which an active descendant may not.
 - Do the smaller step: the launcher handles Tab over `Keyboard::stops()` and focuses the reported handle, and stores the focused stop in `Keyboard` so the `Option<&Window>` reads go. The Tab-in-overlay bug is already fixed apart from this step: a view's overlay dialog is a `FocusTrap` (`primitive/overlay.rs`), except where the `TreeOwner` moves Tab itself (`moves_tab_itself`, the host's confirmation). This step can drop that trap with the rest of the real-focus walk.
-- With 01M8MJVMAQ (same `Keyboard`).
+- After the keyboard came to hold the kit's stops directly (no `TabStop`, no side maps).

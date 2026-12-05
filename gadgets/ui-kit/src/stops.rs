@@ -32,6 +32,11 @@
 //! Paths are the kit's ([`crate::path`]) below `root`, the start the
 //! caller names: the empty start for the host, the renderer's root segment
 //! for the renderer. Key paths leave `root` out, as the host names them.
+//!
+//! A stop owns what it holds, so the renderer's keyboard keeps the walk's
+//! result as its list of stops: each stop carries its key path, the member
+//! keys of a group and the row keys of a collection, which the keyboard
+//! selects by.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -46,12 +51,12 @@ use crate::{Primitive, text};
 
 /// The stops of a tree, what the search field scrolls, and the placements
 /// the keyboard cannot serve.
-#[derive(Debug)]
-pub struct Stops<'t, A> {
+#[derive(Debug, Clone)]
+pub struct Stops {
     /// The stops outside the overlay, in tree order.
-    pub stops: Vec<Stop<'t, A>>,
+    pub stops: Vec<Stop>,
     /// The stops inside the overlay, when the tree shows one.
-    pub overlay: Option<Vec<Stop<'t, A>>>,
+    pub overlay: Option<Vec<Stop>>,
     /// The path of what Ctrl+D and Ctrl+U scroll from the search field: the
     /// `div` marked `scroll_from_field`, else the first list marked
     /// `reading`. While the tree shows an overlay, only what stands inside
@@ -64,75 +69,123 @@ pub struct Stops<'t, A> {
 }
 
 /// One tab stop.
-#[derive(Debug)]
-pub enum Stop<'t, A> {
+#[derive(Debug, Clone)]
+pub enum Stop {
     /// A tabgroup, or a lone actionable outside one.
-    Group(Group<'t>),
+    Group(Group),
     /// A virtual list or grid, whose members are its rows or cells.
-    Collection(Collection<'t, A>),
+    Collection(Collection),
     /// A scrolling `div`, which the arrows scroll.
-    Scroller { path: String },
+    Scroller { path: String, key_path: String },
     /// A markdown whose every link is a stop. The kit parses no markdown,
-    /// so the renderer counts the links.
-    Markdown {
-        path: String,
-        source: &'t text::Block,
-    },
+    /// so the caller counts the links ([`Stops::counting_links`]); a walk
+    /// without a count finds none.
+    Markdown { path: String, links: usize },
 }
 
 /// A tabgroup or a lone actionable.
-#[derive(Debug)]
-pub struct Group<'t> {
+#[derive(Debug, Clone)]
+pub struct Group {
     pub path: String,
+    /// The group's key path: the keys of its keyed ancestors and its own.
+    pub key_path: String,
     /// The actionables that are not disabled, in tree order; a lone
     /// actionable is its own one. A group has at least one.
-    pub members: Vec<Member<'t>>,
+    pub members: Vec<Member>,
     /// Whether the stop is a tabgroup rather than a lone actionable.
     pub tabgroup: bool,
     /// The tabgroup is marked to take the search field's keys.
     pub active: bool,
     /// The key of the member the tabgroup starts on.
-    pub initial: Option<&'t str>,
+    pub initial: Option<String>,
 }
 
 /// An actionable that is a member of a group.
-#[derive(Debug)]
-pub struct Member<'t> {
+#[derive(Debug, Clone)]
+pub struct Member {
     pub path: String,
-    pub key: &'t str,
+    pub key: String,
 }
 
 /// A virtual list or grid with what the keyboard needs of its excerpt.
-#[derive(Debug)]
-pub struct Collection<'t, A> {
+#[derive(Debug, Clone)]
+pub struct Collection {
     pub path: String,
+    /// The collection's key path: the keys of its keyed ancestors and its
+    /// own.
+    pub key_path: String,
     pub grid: bool,
     /// A list of lines to read, such as code, which is never the active
     /// stop.
     pub reading: bool,
     /// The list or grid is marked to take the search field's keys.
     pub active: bool,
-    pub total: Option<u32>,
-    /// The index in the whole collection of the first of `items`.
+    /// The rows or cells of the whole collection. A collection sent whole
+    /// has no `total` of its own: its rows are all of it.
+    pub total: u32,
+    /// The index in the whole collection of the first of `row_keys`.
     pub offset: u32,
-    /// The rows or cells the tree holds.
-    pub items: &'t [Primitive<A>],
+    /// The key of each row or cell the tree holds, from `offset` on.
+    pub row_keys: Vec<Option<String>>,
 }
 
-impl<A> Stop<'_, A> {
+impl Collection {
+    /// The key of the row at `index` in the whole collection, when the
+    /// tree holds that row and it has one.
+    pub fn key_at(&self, index: u32) -> Option<&str> {
+        let at = index.checked_sub(self.offset)? as usize;
+        self.row_keys.get(at)?.as_deref()
+    }
+
+    /// The index in the whole collection of the row keyed `key`, when the
+    /// tree holds it.
+    pub fn index_of(&self, key: &str) -> Option<u32> {
+        let at = self
+            .row_keys
+            .iter()
+            .position(|row| row.as_deref() == Some(key))?;
+        Some(self.offset + u32::try_from(at).ok()?)
+    }
+}
+
+impl Stop {
     pub fn path(&self) -> &str {
         match self {
             Stop::Group(group) => &group.path,
             Stop::Collection(collection) => &collection.path,
-            Stop::Scroller { path } | Stop::Markdown { path, .. } => path,
+            Stop::Scroller { path, .. } | Stop::Markdown { path, .. } => path,
+        }
+    }
+
+    /// The key path the stop keeps its state under; a markdown has none.
+    pub fn key_path(&self) -> Option<&str> {
+        match self {
+            Stop::Group(group) => Some(&group.key_path),
+            Stop::Collection(collection) => Some(&collection.key_path),
+            Stop::Scroller { key_path, .. } => Some(key_path),
+            Stop::Markdown { .. } => None,
         }
     }
 }
 
-impl<'t, A> Stops<'t, A> {
+/// The links a markdown has, as the caller counts them from its source.
+pub type LinkCount<'c> = &'c dyn Fn(&str, &text::Block) -> usize;
+
+/// A count that finds no link, for a walk that only checks a tree.
+fn no_links(_path: &str, _source: &text::Block) -> usize {
+    0
+}
+
+impl Stops {
     /// Walks `tree`, its root a child of `root`.
-    pub fn of(tree: &'t Primitive<A>, root: &str) -> Self {
-        let mut walk = Walk::new(root);
+    pub fn of<A>(tree: &Primitive<A>, root: &str) -> Self {
+        Self::counting_links(tree, root, &no_links)
+    }
+
+    /// Walks `tree` as [`Stops::of`] does, and gives each markdown stop the
+    /// number of links `links` counts for the markdown's path and source.
+    pub fn counting_links<A>(tree: &Primitive<A>, root: &str, links: LinkCount<'_>) -> Self {
+        let mut walk = Walk::new(root, links);
         let at = path::child(root, key_of(tree), 0);
         walk.node(tree, at, &mut Within::Free, false);
         let scrolled = match walk.overlay {
@@ -149,17 +202,29 @@ impl<'t, A> Stops<'t, A> {
 
     /// The stops Tab moves between: while the tree shows an overlay, which
     /// keeps the focus inside, only the overlay's.
-    pub fn reachable(&self) -> &[Stop<'t, A>] {
+    pub fn reachable(&self) -> &[Stop] {
         self.overlay.as_deref().unwrap_or(&self.stops)
     }
 
     /// The stops behind the overlay while the tree shows one, and none
     /// otherwise. Tab does not reach them, but their selections stay for
     /// when the overlay goes.
-    pub fn behind_overlay(&self) -> &[Stop<'t, A>] {
+    pub fn behind_overlay(&self) -> &[Stop] {
         match self.overlay {
             Some(_) => &self.stops,
             None => &[],
+        }
+    }
+}
+
+impl Default for Stops {
+    /// The stops of no tree: none.
+    fn default() -> Self {
+        Stops {
+            stops: Vec::new(),
+            overlay: None,
+            scroll_from_field: None,
+            refusals: Vec::new(),
         }
     }
 }
@@ -169,7 +234,7 @@ impl<'t, A> Stops<'t, A> {
 /// the walk makes it a stop.
 pub fn tabgroup_is_stop<A>(props: &TabgroupProps<Primitive<A>>) -> bool {
     let mut gathered = Gathered::default();
-    Walk::new("").only_child(&props.child, "", &mut Within::Group(&mut gathered), true);
+    Walk::new("", &no_links).only_child(&props.child, "", &mut Within::Group(&mut gathered), true);
     !gathered.members.is_empty()
 }
 
@@ -319,7 +384,7 @@ enum Within<'m, 't> {
 #[derive(Default)]
 struct Gathered<'t> {
     /// The actionables that are not disabled: the group's members.
-    members: Vec<Member<'t>>,
+    members: Vec<Member>,
     /// The key of every actionable, the disabled ones too, which the
     /// refusals of a tabgroup go by.
     keys: Vec<&'t str>,
@@ -335,14 +400,16 @@ struct FieldScroll {
     first_reading: Option<String>,
 }
 
-struct Walk<'t, A> {
+struct Walk<'t> {
     /// The start the paths go below, which key paths leave out.
     root: String,
+    /// Counts the links of a markdown.
+    links: LinkCount<'t>,
     /// The key paths of the tabgroups, scrolling `div`s, lists and grids
     /// met so far.
     key_paths: HashSet<String>,
-    stops: Vec<Stop<'t, A>>,
-    overlay: Option<Vec<Stop<'t, A>>>,
+    stops: Vec<Stop>,
+    overlay: Option<Vec<Stop>>,
     /// The overlays met so far.
     overlays: usize,
     /// Set while the walk is inside the overlay.
@@ -353,10 +420,11 @@ struct Walk<'t, A> {
     refusals: Vec<Misplaced>,
 }
 
-impl<'t, A> Walk<'t, A> {
-    fn new(root: &str) -> Self {
+impl<'t> Walk<'t> {
+    fn new(root: &str, links: LinkCount<'t>) -> Self {
         Self {
             root: root.to_owned(),
+            links,
             key_paths: HashSet::new(),
             stops: Vec::new(),
             overlay: None,
@@ -385,17 +453,19 @@ impl<'t, A> Walk<'t, A> {
     }
 
     /// Takes the key path of the tabgroup, scrolling `div`, list or grid
-    /// at `path`, refusing it when an earlier one holds it.
-    fn claim_key_path(&mut self, path: &str) {
+    /// at `path`, refusing it when an earlier one holds it. Returns the
+    /// key path.
+    fn claim_key_path(&mut self, path: &str) -> String {
         let key_path = path::key_path_of(path, &self.root);
         if !self.key_paths.insert(key_path.clone()) {
-            self.refuse(path, Placement::SharedKeyPath(key_path));
+            self.refuse(path, Placement::SharedKeyPath(key_path.clone()));
         }
+        key_path
     }
 
     /// Walks `node` at `path`. `group_child` is set on the node a tabgroup
     /// draws as, through `animate`s: its element is the group's stop.
-    fn node(
+    fn node<A>(
         &mut self,
         node: &'t Primitive<A>,
         path: String,
@@ -415,13 +485,14 @@ impl<'t, A> Walk<'t, A> {
             Primitive::Actionable(props) => {
                 let member = (!props.disabled).then(|| Member {
                     path: path.clone(),
-                    key: &props.key,
+                    key: props.key.clone(),
                 });
                 match within {
                     Within::Free => {
                         if let Some(member) = member {
                             self.stops.push(Stop::Group(Group {
                                 members: vec![member],
+                                key_path: path::key_path_of(&path, &self.root),
                                 path: path.clone(),
                                 tabgroup: false,
                                 active: false,
@@ -464,8 +535,11 @@ impl<'t, A> Walk<'t, A> {
                         if group_child {
                             self.refuse(&path, Placement::ScrollingGroupChild);
                         }
-                        self.claim_key_path(&path);
-                        self.stops.push(Stop::Scroller { path: path.clone() });
+                        let key_path = self.claim_key_path(&path);
+                        self.stops.push(Stop::Scroller {
+                            path: path.clone(),
+                            key_path,
+                        });
                     }
                     if props.scroll_from_field {
                         // One per tree, the overlay's included.
@@ -488,28 +562,24 @@ impl<'t, A> Walk<'t, A> {
                 {
                     self.field_here().first_reading = Some(path.clone());
                 }
-                let collection = Collection {
-                    path: path.clone(),
-                    grid: false,
+                let shape = Shape {
+                    kind: Kind::List,
                     reading: props.reading,
                     active: props.active,
                     total: props.total,
                     offset: props.offset,
-                    items: props.rows.built(),
                 };
-                self.collection(collection, &props.placeholder, within, Kind::List);
+                self.collection(path, shape, props.rows.built(), &props.placeholder, within);
             }
             Primitive::VirtualGrid(props) => {
-                let collection = Collection {
-                    path: path.clone(),
-                    grid: true,
+                let shape = Shape {
+                    kind: Kind::Grid,
                     reading: false,
                     active: props.active,
                     total: props.total,
                     offset: props.offset,
-                    items: props.cells.built(),
                 };
-                self.collection(collection, &props.placeholder, within, Kind::Grid);
+                self.collection(path, shape, props.cells.built(), &props.placeholder, within);
             }
             Primitive::Overlay(props) => {
                 self.overlays += 1;
@@ -539,17 +609,15 @@ impl<'t, A> Walk<'t, A> {
             Primitive::Animate(props) => self.only_child(&props.child, &path, within, group_child),
             Primitive::Markdown(props) => {
                 if !matches!(within, Within::Leaf(_)) {
-                    self.stops.push(Stop::Markdown {
-                        path,
-                        source: &props.source,
-                    });
+                    let links = (self.links)(&path, &props.source);
+                    self.stops.push(Stop::Markdown { path, links });
                 }
             }
             Primitive::Text(_) | Primitive::Time(_) | Primitive::Icon(_) | Primitive::Image(_) => {}
         }
     }
 
-    fn only_child(
+    fn only_child<A>(
         &mut self,
         child: &'t Primitive<A>,
         path: &str,
@@ -568,10 +636,10 @@ impl<'t, A> Walk<'t, A> {
     /// it, which goes in before the stops found inside it, such as a link,
     /// to keep tree order. A group whose actionables are all disabled is no
     /// stop, as nothing in it runs.
-    fn tabgroup(&mut self, props: &'t TabgroupProps<Primitive<A>>, path: String) {
+    fn tabgroup<A>(&mut self, props: &'t TabgroupProps<Primitive<A>>, path: String) {
         // A group of disabled actionables holds its key path too, so the
         // tree stays valid when they turn enabled.
-        self.claim_key_path(&path);
+        let key_path = self.claim_key_path(&path);
         let at = self.stops.len();
         let mut gathered = Gathered::default();
         self.only_child(&props.child, &path, &mut Within::Group(&mut gathered), true);
@@ -589,10 +657,11 @@ impl<'t, A> Walk<'t, A> {
             at,
             Stop::Group(Group {
                 path,
+                key_path,
                 members: gathered.members,
                 tabgroup: true,
                 active: props.active,
-                initial: props.initial.as_deref(),
+                initial: props.initial.clone(),
             }),
         );
     }
@@ -605,21 +674,34 @@ impl<'t, A> Walk<'t, A> {
     /// its root, which selection, the remembered item and frecency all go
     /// by, and its further actions are its slots. An actionable anywhere
     /// else in a row is refused; a row without one is no choice.
-    fn collection(
+    fn collection<A>(
         &mut self,
-        collection: Collection<'t, A>,
+        path: String,
+        shape: Shape,
+        items: &'t [Primitive<A>],
         placeholder: &'t Primitive<A>,
         within: &mut Within<'_, 't>,
-        kind: Kind,
     ) {
         if let Within::Group(_) = within {
-            self.refuse(&collection.path, Placement::InTabgroup(kind));
+            self.refuse(&path, Placement::InTabgroup(shape.kind));
         }
-        let path = collection.path.clone();
-        let (items, offset) = (collection.items, collection.offset as usize);
+        let offset = shape.offset as usize;
         if !matches!(within, Within::Leaf(_)) {
-            self.claim_key_path(&path);
-            self.stops.push(Stop::Collection(collection));
+            let key_path = self.claim_key_path(&path);
+            let sent = u32::try_from(items.len()).unwrap_or(u32::MAX);
+            self.stops.push(Stop::Collection(Collection {
+                path: path.clone(),
+                key_path,
+                grid: shape.kind == Kind::Grid,
+                reading: shape.reading,
+                active: shape.active,
+                total: shape.total.unwrap_or(sent),
+                offset: shape.offset,
+                row_keys: items
+                    .iter()
+                    .map(|item| key_of(item).map(str::to_owned))
+                    .collect(),
+            }));
         }
         let mut leaf = match within {
             Within::Leaf(leaf) => Within::Leaf(*leaf),
@@ -637,7 +719,7 @@ impl<'t, A> Walk<'t, A> {
     /// the row and walks on as an actionable's child does; anything else
     /// is a leaf node. A collection inside a leaf keeps that leaf's
     /// refusals, so its root actionables are refused there too.
-    fn item(&mut self, item: &'t Primitive<A>, path: String, leaf: &mut Within<'_, 't>) {
+    fn item<A>(&mut self, item: &'t Primitive<A>, path: String, leaf: &mut Within<'_, 't>) {
         match item {
             Primitive::Actionable(props) if matches!(leaf, Within::Leaf(Leaf::Item)) => {
                 self.only_child(
@@ -650,6 +732,16 @@ impl<'t, A> Walk<'t, A> {
             _ => self.node(item, path, leaf, false),
         }
     }
+}
+
+/// What a list or grid says of itself, which its stop keeps.
+struct Shape {
+    /// `Kind::List` or `Kind::Grid`.
+    kind: Kind,
+    reading: bool,
+    active: bool,
+    total: Option<u32>,
+    offset: u32,
 }
 
 /// The kind of `node` when it only works as a stop, or is an actionable.

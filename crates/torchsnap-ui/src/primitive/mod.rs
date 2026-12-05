@@ -183,6 +183,16 @@ pub trait TreeOwner<A> {
         None
     }
 
+    /// Whether the tree shows an overlay, as the kit's stop walk finds one
+    /// (`torchsnap_ui_kit::stops::Stops::overlay`): the owner that keeps a
+    /// keyboard ([`keyboard::Keyboard::overlay_shows`]) knows it from its
+    /// walk. While one shows, the stops outside it take no focus handle, so
+    /// Tab stays with the overlay's. `false`, no overlay, by default: a tree
+    /// drawn without a keyboard shows only.
+    fn overlay_shows(&self) -> bool {
+        false
+    }
+
     /// Whether the owner moves Tab and Shift+Tab itself while an overlay
     /// of this tree shows, such as the host's confirmation, which selects
     /// one of two buttons as data. When it does not, the overlay's dialog
@@ -346,18 +356,13 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
         if let Some(report) = &self.report {
             report.start_frame();
         }
-        let behind_overlay = stops::shows_overlay(&self.tree);
-        let mut context = Context::root(self.root, self.report, self.stops, behind_overlay)
-            .child(path::key_of(&self.tree), 0);
-        // `child` starts a node square, so the host's corners go on after it.
-        context.corners = self.corners;
         let owner = match self.owner {
             OwnerOfTree::Given(owner) => owner,
             // The owner is new in every frame, so what it parsed lives in
             // state GPUI keeps for the tree.
             OwnerOfTree::Inert => {
                 let documents = window
-                    .use_keyed_state(inert::documents_id(&context.root), cx, |_, _| {
+                    .use_keyed_state(inert::documents_id(&self.root), cx, |_, _| {
                         inert::DocumentCache::default()
                     })
                     .read(cx)
@@ -365,6 +370,10 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
                 Rc::new(inert::Inert { documents })
             }
         };
+        let mut context = Context::root(self.root, self.report, self.stops, owner.overlay_shows())
+            .child(path::key_of(&self.tree), 0);
+        // `child` starts a node square, so the host's corners go on after it.
+        context.corners = self.corners;
         let tree = draw(&self.tree, &context, &owner, window, cx);
         match self.on_frame {
             None => tree,

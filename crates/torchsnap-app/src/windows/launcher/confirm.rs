@@ -25,12 +25,12 @@ use torchsnap_ui::actions::{FocusNext, FocusPrev};
 use torchsnap_ui::layout::Card;
 use torchsnap_ui::primitive::keyboard::Keyboard;
 use torchsnap_ui::primitive::report::FrameReport;
-use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{ActionableState, ModalArea, TreeElement, TreeOwner};
 use torchsnap_ui::released::ignore_released;
 use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::components::{Dialog, DialogAction, dialog};
 use torchsnap_ui_kit::primitives::DivProps;
+use torchsnap_ui_kit::stops::Stop;
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot};
@@ -177,14 +177,15 @@ impl ConfirmKeys {
         let Some(stop) = self.keyboard.active() else {
             return;
         };
-        let Some(TabStop::Group { members, .. }) = self.keyboard.stops().get(stop) else {
+        let Some(Stop::Group(group)) = self.keyboard.stops().get(stop) else {
             return;
         };
-        let Some(at) = self
-            .keyboard
-            .current(stop)
-            .and_then(|current| members.iter().position(|member| *member == current.path))
-        else {
+        let members = &group.members;
+        let Some(at) = self.keyboard.current(stop).and_then(|current| {
+            members
+                .iter()
+                .position(|member| member.path == *current.path)
+        }) else {
             return;
         };
         let count = members.len();
@@ -193,6 +194,7 @@ impl ConfirmKeys {
         } else {
             (at + count - 1) % count
         }]
+        .path
         .clone();
         self.keyboard.select_path(&to);
     }
@@ -200,7 +202,7 @@ impl ConfirmKeys {
     /// The focus handle of the buttons, once a frame drew them.
     pub(super) fn focus_handle(&self) -> Option<FocusHandle> {
         match self.keyboard.stops().get(self.keyboard.active()?)? {
-            TabStop::Group { path, .. } => self.report.focus(path),
+            Stop::Group(group) => self.report.focus(&group.path),
             _ => None,
         }
     }

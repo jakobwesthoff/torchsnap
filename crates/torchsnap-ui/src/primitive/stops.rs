@@ -3,172 +3,51 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The keyboard's view of a tree (the specification's "Tab stops",
-//! "Neighbours" and "The search field"): the tab stops in tree order, the
-//! group that takes the search field's keys, the neighbour of a member,
-//! and which keys a group takes from the field.
+//! "Neighbours" and "The search field"): which stop takes the search
+//! field's keys, the neighbour of a member, and which keys a group takes
+//! from the field.
 //!
-//! The kit's stop walk (`torchsnap_ui_kit::stops`) decides the stops, as
-//! the host's check refuses what that walk refuses; here they take the
-//! renderer's shape, with each markdown's links counted from its parsed
-//! document. Every stop is named by the same path the renderer names its
+//! The stops themselves are the kit's (`torchsnap_ui_kit::stops`), which
+//! the host's check refuses a tree by, so the keyboard holds what the walk
+//! yields. Every stop is named by the same path the renderer names its
 //! element by. The owner of the tree moves the selection and the focus
 //! with what it finds here.
 
 use std::sync::Arc;
 
-use gpui::{Bounds, Pixels, SharedString};
+use gpui::{Bounds, Pixels};
 use torchsnap_markdown::{Block, Document, Inline};
-use torchsnap_ui_kit::Primitive;
-use torchsnap_ui_kit::stops::{Stop, Stops};
+use torchsnap_ui_kit::stops::{Collection, Group, Stop};
 use torchsnap_ui_kit::text;
 
 /// The parsed document of the markdown at a path, as the tree's owner
-/// gives it ([`super::TreeOwner::document`]), so the links counted here
+/// gives it ([`super::TreeOwner::document`]), so the links counted from it
 /// are the links the renderer draws.
 pub type Documents<'d> = &'d dyn Fn(&str, &text::Block) -> Option<Arc<Document>>;
-
-// =========================================================
-// Tab stops
-// =========================================================
-
-/// One stop of the Tab walk.
-#[derive(Debug, Clone, PartialEq)]
-pub enum TabStop {
-    /// Actionables: the members of a tabgroup, or a lone actionable outside
-    /// one. `members` are the actionables' paths in tree order; the arrows
-    /// move the selection between them.
-    Group {
-        path: SharedString,
-        members: Vec<SharedString>,
-        /// Whether the stop is a tabgroup rather than a lone actionable.
-        tabgroup: bool,
-        /// The tabgroup is marked to take the search field's keys.
-        active: bool,
-        /// The key of the member the tabgroup starts on.
-        initial: Option<String>,
-    },
-    /// A virtual list or grid, whose members are its rows or cells.
-    /// `reading` marks a list of lines to read, such as code.
-    Collection {
-        path: SharedString,
-        grid: bool,
-        reading: bool,
-        /// The list or grid is marked to take the search field's keys.
-        active: bool,
-    },
-    /// A scrolling `div`, without members: the arrows scroll it.
-    Scroller { path: SharedString },
-    /// Link `index`, in reading order, of the markdown at `path`.
-    Link { path: SharedString, index: usize },
-}
-
-/// The tab stops of `tree`, in tree order, as the renderer draws it under
-/// the root segment `root`, with the markdown links of the documents
-/// `documents` gives. While the tree shows an overlay, the overlay keeps
-/// the focus inside, so only its stops count.
-pub fn tab_stops<A>(tree: &Primitive<A>, root: &str, documents: Documents<'_>) -> Vec<TabStop> {
-    tab_stops_of(Stops::of(tree, root).reachable(), documents)
-}
-
-/// Whether `tree` shows an overlay, as the kit's walk finds one: through
-/// `div`s, `animate`s and tabgroups, not inside an actionable or a row or
-/// cell of a list or grid, which are leaves. The renderer asks it every
-/// frame, so it looks only where the walk takes an overlay as one; the
-/// shared cases test that the two agree.
-pub fn shows_overlay<A>(tree: &Primitive<A>) -> bool {
-    match tree {
-        Primitive::Overlay(_) => true,
-        Primitive::Div(props) => props.children.iter().any(shows_overlay),
-        Primitive::Animate(props) => shows_overlay(&props.child),
-        Primitive::Tabgroup(props) => shows_overlay(&props.child),
-        Primitive::Actionable(_)
-        | Primitive::VirtualList(_)
-        | Primitive::VirtualGrid(_)
-        | Primitive::Text(_)
-        | Primitive::Time(_)
-        | Primitive::Icon(_)
-        | Primitive::Image(_)
-        | Primitive::Markdown(_) => false,
-    }
-}
-
-/// Stops the kit's walk found, in the renderer's shape.
-pub fn tab_stops_of<A>(walked: &[Stop<'_, A>], documents: Documents<'_>) -> Vec<TabStop> {
-    let mut stops = Vec::new();
-    for stop in walked {
-        match stop {
-            Stop::Group(group) => stops.push(TabStop::Group {
-                path: group.path.clone().into(),
-                members: group
-                    .members
-                    .iter()
-                    .map(|member| member.path.clone().into())
-                    .collect(),
-                tabgroup: group.tabgroup,
-                active: group.active,
-                initial: group.initial.map(str::to_owned),
-            }),
-            Stop::Collection(collection) => stops.push(TabStop::Collection {
-                path: collection.path.clone().into(),
-                grid: collection.grid,
-                reading: collection.reading,
-                active: collection.active,
-            }),
-            Stop::Scroller { path } => stops.push(TabStop::Scroller {
-                path: path.clone().into(),
-            }),
-            Stop::Markdown { path, source } => {
-                let links =
-                    documents(path, source).map_or(0, |document| count_links(&document.blocks));
-                let path: SharedString = path.clone().into();
-                stops.extend((0..links).map(|index| TabStop::Link {
-                    path: path.clone(),
-                    index,
-                }));
-            }
-        }
-    }
-    stops
-}
-
-/// The path of what Ctrl+D and Ctrl+U scroll from the search field, as
-/// the renderer draws `tree` under `root`: the scrolling `div` marked
-/// `scroll_from_field`, such as a detail pane, which the host lets a tree
-/// have one of, or without one the first list of lines to read
-/// (`reading`), such as unwrapped code.
-pub fn scroll_from_field<A>(tree: &Primitive<A>, root: &str) -> Option<SharedString> {
-    Stops::of(tree, root).scroll_from_field.map(Into::into)
-}
-
-/// The key path the host names the node at `path` by: the keys of its
-/// keyed ancestors and its own, without `root` and the positions of
-/// unkeyed nodes. A list's or grid's key path names its excerpt.
-pub fn key_path_of(path: &str, root: &str) -> String {
-    torchsnap_ui_kit::path::key_path_of(path, root)
-}
 
 /// The stop that takes the search field's keys: the first tabgroup, list
 /// or grid marked `active`, or else the first tabgroup, list or grid in
 /// tree order. A lone actionable never does, so a button above a list
 /// leaves the field's arrows to the list, and neither does a list of lines
 /// to read, such as code, in which nobody chooses a line.
-pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
+pub fn active_stop(stops: &[Stop]) -> Option<usize> {
     let marked = stops.iter().position(|stop| {
         matches!(
             stop,
-            TabStop::Group { active: true, .. }
-                | TabStop::Collection {
+            Stop::Group(Group { active: true, .. })
+                | Stop::Collection(Collection {
                     active: true,
                     reading: false,
                     ..
-                }
+                })
         )
     });
     marked.or_else(|| {
         stops.iter().position(|stop| {
             matches!(
                 stop,
-                TabStop::Group { tabgroup: true, .. } | TabStop::Collection { reading: false, .. }
+                Stop::Group(Group { tabgroup: true, .. })
+                    | Stop::Collection(Collection { reading: false, .. })
             )
         })
     })
@@ -176,7 +55,7 @@ pub fn active_stop(stops: &[TabStop]) -> Option<usize> {
 
 /// The links of a markdown document, in the reading order its view gives
 /// each its own focus.
-fn count_links(blocks: &[Block]) -> usize {
+pub(super) fn count_links(blocks: &[Block]) -> usize {
     let in_inlines = |inlines: &[Inline]| {
         inlines
             .iter()

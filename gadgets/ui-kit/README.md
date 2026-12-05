@@ -25,8 +25,9 @@ It holds:
   and `Key`, which the model crate, the host and the SDK import from here;
 - the stop walk (`src/stops.rs`), which decides a tree's tab stops, the
   members of its tabgroups and the placements the keyboard cannot serve.
-  The host's check refuses what it refuses and the renderer builds its
-  stops from it; `src/stops_cases.json` holds the trees the tests of all
+  The host's check refuses what it refuses and the renderer's keyboard
+  holds the stops it yields, each with its key path, its members' keys
+  and its rows' keys; `src/stops_cases.json` holds the trees the tests of all
   three hold to the same verdicts.
 
 [The gadget UI specification](../../docs/spec/gadget-ui.md) describes

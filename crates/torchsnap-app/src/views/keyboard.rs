@@ -16,8 +16,9 @@
 use gpui::{App, SharedString, Window};
 use torchsnap_ui::primitive::keyboard::{Current, Keyboard};
 use torchsnap_ui::primitive::report::{FocusedStop, FrameReport};
-use torchsnap_ui::primitive::stops::{self, Arrow, Arrows, TabStop};
+use torchsnap_ui::primitive::stops::{Arrow, Arrows};
 use torchsnap_ui::scroll::handle_steps;
+use torchsnap_ui_kit::stops::Stop;
 
 use crate::ports::launcher::{RememberedItem, ViewTree};
 
@@ -40,10 +41,6 @@ pub(crate) struct ViewKeyboard {
     pub(crate) report: FrameReport,
     /// The first segment of every path of the view's tree.
     root: SharedString,
-    /// What Ctrl+D and Ctrl+U scroll from the search field, by path: the
-    /// scrolling `div` marked `scroll_from_field`, else the first list of
-    /// lines to read (`stops::scroll_from_field`).
-    scroll_from_field: Option<SharedString>,
 }
 
 impl ViewKeyboard {
@@ -53,7 +50,6 @@ impl ViewKeyboard {
             keyboard: Keyboard::new(root.clone()),
             report: FrameReport::default(),
             root,
-            scroll_from_field: None,
         }
     }
 
@@ -83,7 +79,6 @@ impl ViewKeyboard {
             tree.markdown.get(host).cloned()
         };
         self.keyboard.settle(&tree.tree, &documents, reset);
-        self.scroll_from_field = stops::scroll_from_field(&tree.tree, &self.root);
     }
 
     /// The stop the selection that counts lives in: the focused tabgroup,
@@ -98,7 +93,7 @@ impl ViewKeyboard {
             .filter(|&stop| {
                 matches!(
                     self.keyboard.stops()[stop],
-                    TabStop::Group { .. } | TabStop::Collection { .. }
+                    Stop::Group(_) | Stop::Collection(_)
                 )
             });
         focused.or(self.keyboard.active())
@@ -156,8 +151,8 @@ impl ViewKeyboard {
 
     /// Whether what Ctrl+D and Ctrl+U scroll holds more than it shows.
     pub(crate) fn detail_overflows(&self) -> bool {
-        self.scroll_from_field
-            .as_ref()
+        self.keyboard
+            .scroll_from_field()
             .and_then(|path| self.report.scroll_handle(path))
             .is_some_and(|handle| handle_steps::overflows(&handle))
     }
@@ -166,7 +161,7 @@ impl ViewKeyboard {
     /// the rows in view, a `div` by half its height
     /// (`FrameReport::scroll_half_page`).
     pub(crate) fn scroll_detail(&self, down: bool, cx: &mut App) {
-        if let Some(path) = &self.scroll_from_field {
+        if let Some(path) = self.keyboard.scroll_from_field() {
             self.report.scroll_half_page(path, down, cx);
         }
     }
@@ -177,7 +172,7 @@ impl ViewKeyboard {
             return None;
         };
         let stop = self.keyboard.stop_at(&path)?;
-        matches!(self.keyboard.stops()[stop], TabStop::Scroller { .. }).then_some(path)
+        matches!(self.keyboard.stops()[stop], Stop::Scroller { .. }).then_some(path)
     }
 
     /// Whether a scrolling `div` of the view has the focus.
@@ -217,9 +212,10 @@ impl ViewKeyboard {
     pub(crate) fn content_stop_focused(&self, window: &Window) -> bool {
         match self.report.focused_stop(window) {
             Some(FocusedStop::Link { .. }) => true,
-            Some(FocusedStop::Stop(path)) => self.keyboard.stop_at(&path).is_some_and(|stop| {
-                matches!(self.keyboard.stops()[stop], TabStop::Scroller { .. })
-            }),
+            Some(FocusedStop::Stop(path)) => self
+                .keyboard
+                .stop_at(&path)
+                .is_some_and(|stop| matches!(self.keyboard.stops()[stop], Stop::Scroller { .. })),
             None => false,
         }
     }

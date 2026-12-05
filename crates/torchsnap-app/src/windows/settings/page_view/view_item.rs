@@ -19,6 +19,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::stops::Stop;
 
 use futures::StreamExt as _;
 use gpui::{
@@ -28,7 +29,6 @@ use gpui::{
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_ui::primitive::report::FocusedStop;
-use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
 use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
@@ -398,7 +398,7 @@ impl PageView {
                     .filter(|&stop| {
                         matches!(
                             block.keyboard.keyboard.stops()[stop],
-                            TabStop::Group { .. } | TabStop::Collection { .. }
+                            Stop::Group(_) | Stop::Collection(_)
                         )
                     })
                     .and_then(|stop| block.keyboard.keyboard.current(stop))
@@ -412,10 +412,11 @@ impl PageView {
                 tree: Arc::clone(tree),
                 root: block.keyboard.root().clone(),
                 selection: Selection {
-                    members: focused.iter().cloned().collect(),
+                    members: Rc::new(focused.iter().cloned().collect()),
                     focused,
                     rows: block.keyboard.keyboard.selected_rows(),
                     reveals: block.keyboard.keyboard.reveals(),
+                    overlay: block.keyboard.keyboard.overlay_shows(),
                 },
                 images: FramePictures::default(),
                 icons: IconPictures::default(),

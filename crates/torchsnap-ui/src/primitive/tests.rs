@@ -56,6 +56,9 @@ struct TestHost {
     /// Every picture it is asked for is decoded to this one, which wins
     /// over `pictures_fail`.
     decoded: Option<Arc<gpui::RenderImage>>,
+    /// The tree it owns shows an overlay, as an owner with a keyboard
+    /// knows from its walk.
+    overlay: bool,
 }
 
 impl TestHost {
@@ -114,6 +117,10 @@ impl TreeOwner<String> for TestHost {
 
     fn reveal(&self, _: &str) -> u64 {
         self.reveal.get()
+    }
+
+    fn overlay_shows(&self) -> bool {
+        self.overlay
     }
 
     fn image(&self, path: &str, _: &ImageSource) -> Picture {
@@ -1640,7 +1647,14 @@ fn tab_visits_the_stops_of_every_accepted_shared_case_in_the_walk_s_order(cx: &m
         let Some(expected) = case.get("stops") else {
             continue;
         };
-        let (report, cx) = draw_reporting(cx, Rc::default(), case_tree(&name, &case));
+        let tree = case_tree(&name, &case);
+        let host = Rc::new(TestHost {
+            overlay: torchsnap_ui_kit::stops::Stops::of(&tree, "test")
+                .overlay
+                .is_some(),
+            ..TestHost::default()
+        });
+        let (report, cx) = draw_reporting(cx, host, tree);
         let order = serde_json::json!(tab_order(&report, cx));
         if &order != expected {
             wrong.push(format!("{name}: {order}"));
@@ -1657,19 +1671,19 @@ fn every_stop_of_the_walk_and_no_other_node_takes_a_focus_handle(cx: &mut TestAp
             continue;
         };
         let tree = case_tree(&name, &case);
-        let mut walked: Vec<String> = stops::tab_stops(&tree, "test", &|_, source| {
-            Some(Arc::new(torchsnap_markdown::parse(source)))
-        })
-        .iter()
-        .filter_map(|stop| match stop {
-            stops::TabStop::Link { .. } => None,
-            stops::TabStop::Group { path, .. }
-            | stops::TabStop::Collection { path, .. }
-            | stops::TabStop::Scroller { path } => Some(host_name(path)),
-        })
-        .collect();
+        let walk = torchsnap_ui_kit::stops::Stops::of(&tree, "test");
+        let host = Rc::new(TestHost {
+            overlay: walk.overlay.is_some(),
+            ..TestHost::default()
+        });
+        let mut walked: Vec<String> = walk
+            .reachable()
+            .iter()
+            .filter(|stop| !matches!(stop, torchsnap_ui_kit::stops::Stop::Markdown { .. }))
+            .map(|stop| host_name(stop.path()))
+            .collect();
         walked.sort();
-        let (report, _) = draw_reporting(cx, Rc::default(), tree);
+        let (report, _) = draw_reporting(cx, host, tree);
         let mut handles: Vec<String> = report
             .stop_paths()
             .iter()
@@ -1680,30 +1694,6 @@ fn every_stop_of_the_walk_and_no_other_node_takes_a_focus_handle(cx: &mut TestAp
             wrong.push(format!("{name}: {handles:?}, the walk {walked:?}"));
         }
     }
-    assert_eq!(wrong, Vec::<String>::new());
-}
-
-#[test]
-fn the_renderer_finds_an_overlay_where_the_kit_s_walk_does() {
-    let mut wrong = Vec::new();
-    for (name, case) in shared_cases() {
-        let Some(_) = case.get("tree") else {
-            continue;
-        };
-        let tree = case_tree(&name, &case);
-        let walked = torchsnap_ui_kit::stops::Stops::of(&tree, "test")
-            .overlay
-            .is_some();
-        if stops::shows_overlay(&tree) != walked {
-            wrong.push(format!("{name}: the walk says {walked}"));
-        }
-    }
-    assert!(
-        shared_cases()
-            .iter()
-            .any(|(_, case)| case["tree"].to_string().contains("\"overlay\"")),
-        "the cases hold an overlay"
-    );
     assert_eq!(wrong, Vec::<String>::new());
 }
 
@@ -3036,6 +3026,10 @@ impl TreeOwner<String> for KeyboardHost {
             .get(path)
             .copied()
             .unwrap_or(0)
+    }
+
+    fn overlay_shows(&self) -> bool {
+        self.keyboard.borrow().overlay_shows()
     }
 
     fn image(&self, _: &str, _: &ImageSource) -> Picture {

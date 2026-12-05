@@ -167,7 +167,7 @@ pub(crate) fn tree_icons<A>(tree: &Primitive<A>) -> Vec<(Icon, f32)> {
 #[derive(Default)]
 pub(crate) struct IconPictures {
     /// What the launcher draws for each icon of the tree.
-    pub(crate) entries: HashMap<Icon, Icon>,
+    pub(crate) entries: Arc<HashMap<Icon, Icon>>,
     pub(crate) pictures: HashMap<(Icon, u32), Picture>,
     pub(crate) scale: f32,
 }
@@ -192,18 +192,21 @@ impl IconPictures {
 // A view's owner
 // =========================================================
 
-/// What the owner of a view's frame knows of the selection.
+/// What the owner of a view's frame knows of the selection. The maps are
+/// the keyboard's, shared with it until a selection moves.
 #[derive(Default)]
 pub(crate) struct Selection {
     /// The selected members of every group, by path.
-    pub(crate) members: HashSet<SharedString>,
+    pub(crate) members: Rc<HashSet<SharedString>>,
     /// The selected member of the stop that has the keyboard focus.
     pub(crate) focused: Option<SharedString>,
     /// The selected row of every list and grid, by the collection's path.
-    pub(crate) rows: HashMap<SharedString, u32>,
+    pub(crate) rows: Rc<HashMap<SharedString, u32>>,
     /// The reveal generation of every tabgroup, list and grid, by the
     /// stop's path.
-    pub(crate) reveals: HashMap<SharedString, u64>,
+    pub(crate) reveals: Rc<HashMap<SharedString, u64>>,
+    /// Whether the tree shows an overlay.
+    pub(crate) overlay: bool,
 }
 
 /// What a window does with what the user did to a view's tree. Each call
@@ -298,6 +301,10 @@ impl TreeOwner<String> for ViewOwner {
 
     fn reveal(&self, stop_path: &str) -> u64 {
         self.selection.reveals.get(stop_path).copied().unwrap_or(0)
+    }
+
+    fn overlay_shows(&self) -> bool {
+        self.selection.overlay
     }
 
     fn image(&self, path: &str, source: &ImageSource) -> Picture {

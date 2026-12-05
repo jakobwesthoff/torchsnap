@@ -4285,10 +4285,16 @@ fn selected_index(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Op
     launcher.read_with(cx, |launcher, _| {
         let keyboard = &launcher.view.as_ref()?.keyboard;
         let stop = keyboard.keyboard.active()?;
-        let TabStop::Collection { path, .. } = &keyboard.keyboard.stops()[stop] else {
+        let torchsnap_ui_kit::stops::Stop::Collection(collection) =
+            &keyboard.keyboard.stops()[stop]
+        else {
             return None;
         };
-        keyboard.keyboard.selected_rows().get(path).copied()
+        keyboard
+            .keyboard
+            .selected_rows()
+            .get(collection.path.as_str())
+            .copied()
     })
 }
 
@@ -5501,13 +5507,14 @@ fn on_list_with_detail(
 fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
     launcher.read_with(cx, |launcher, _| {
         let open = launcher.view.as_ref().expect("a view");
-        let tree = open.shown_tree().expect("a tree");
-        let path =
-            torchsnap_ui::primitive::stops::scroll_from_field(&tree.tree, open.keyboard.root())
-                .expect("the detail scrolls from the field");
+        let path = open
+            .keyboard
+            .keyboard
+            .scroll_from_field()
+            .expect("the detail scrolls from the field");
         open.keyboard
             .report
-            .scroll_handle(&path)
+            .scroll_handle(path)
             .map_or(0.0, |handle| {
                 torchsnap_ui::scroll::handle_steps::scrolled(&handle)
             })
@@ -5518,13 +5525,14 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
 fn detail_viewport(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
     launcher.read_with(cx, |launcher, _| {
         let open = launcher.view.as_ref().expect("a view");
-        let tree = open.shown_tree().expect("a tree");
-        let path =
-            torchsnap_ui::primitive::stops::scroll_from_field(&tree.tree, open.keyboard.root())
-                .expect("the detail scrolls from the field");
+        let path = open
+            .keyboard
+            .keyboard
+            .scroll_from_field()
+            .expect("the detail scrolls from the field");
         open.keyboard
             .report
-            .scroll_handle(&path)
+            .scroll_handle(path)
             .map_or(0.0, |handle| f32::from(handle.bounds().size.height))
     })
 }
@@ -7348,6 +7356,50 @@ fn assert_overlay_keeps_tab(overlay: Tree, stops: usize, cx: &mut TestAppContext
     }
 }
 
+/// The owner tells the renderer from its keyboard's walk that the view
+/// shows an overlay, so the list behind the scrim takes no focus handle.
+#[gpui::test]
+fn the_stops_behind_a_views_overlay_take_no_focus_handle(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(notes_under(Some(delete_note_dialog(Some("Keep Note"))))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle(cx);
+    launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("a view");
+        let tree = open.shown_tree().expect("a tree");
+        let walked = torchsnap_ui_kit::stops::Stops::of(&tree.tree, open.keyboard.root());
+        assert!(
+            !walked.behind_overlay().is_empty(),
+            "the notes list stands behind the dialog"
+        );
+        for stop in walked.reachable() {
+            assert!(
+                open.keyboard.report.focus(stop.path()).is_some(),
+                "the dialog's stop {} takes a handle",
+                stop.path()
+            );
+        }
+        for stop in walked.behind_overlay() {
+            assert!(
+                open.keyboard.report.focus(stop.path()).is_none(),
+                "the stop {} behind the scrim took a handle",
+                stop.path()
+            );
+        }
+    });
+}
+
 /// The kit's dialog is one stop, its buttons in a tabgroup: Tab stays on
 /// it instead of going on to the field.
 #[gpui::test]
@@ -7438,7 +7490,8 @@ fn under_a_views_overlay_the_field_scrolls_nothing_behind_it(cx: &mut TestAppCon
     settle(cx);
     assert!(has_scroll_hint(&launcher, cx), "the detail overflows");
     assert!(context_has(cx, DETAIL_OVERFLOW));
-    let pane = torchsnap_ui::primitive::stops::scroll_from_field(&plain.tree, "view:1")
+    let pane = torchsnap_ui_kit::stops::Stops::of(&plain.tree, "view:1")
+        .scroll_from_field
         .expect("the detail scrolls from the field");
     let scrolled = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
         launcher.read_with(cx, |launcher, _| {

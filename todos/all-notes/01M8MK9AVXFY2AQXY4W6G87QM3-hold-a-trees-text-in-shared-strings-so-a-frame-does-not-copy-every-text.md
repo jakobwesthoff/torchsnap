@@ -78,4 +78,4 @@ Found by Opus in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
-- Holds. The todo itself names the larger per-frame costs (owner maps, stop walks; 01M8MJVMAQ and its Fable addendum). Do this in the same step as those, after one measurement of a view at the text cap with a spinner, so the change is judged by a number.
+- Holds. The larger per-frame costs it names (owner maps, stop walks) are gone: the keyboard caches the selection maps and holds the kit's walk. Do this after one measurement of a view at the text cap with a spinner, so the change is judged by a number.

@@ -306,7 +306,7 @@ impl Launcher {
         InlineOwner {
             markdown: view.markdown.clone(),
             images: owner::FramePictures::new(requests, shown_images),
-            icons: self.icon_pictures(&shown.icons, &view.icons, window),
+            icons: self.icon_pictures(&shown.icons, &Arc::new(view.icons.clone()), window),
             content_prefix: inline_view::content_prefix(view).into(),
             selected,
             time_source: self.time_source.clone(),

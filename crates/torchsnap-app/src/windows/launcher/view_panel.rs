@@ -17,11 +17,11 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::{Card, HintAction};
 use torchsnap_ui::primitive::report::FocusedStop;
-use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
+use torchsnap_ui_kit::stops::Stop;
 
 use super::actions::{CONTENT_FOCUS, Cancel, SCROLLER_FOCUS, ScrollDetail};
 use super::results::PAGE_SIZE;
@@ -184,7 +184,7 @@ impl Launcher {
                 .filter(|&stop| {
                     matches!(
                         keyboard.keyboard.stops()[stop],
-                        TabStop::Group { .. } | TabStop::Collection { .. }
+                        Stop::Group(_) | Stop::Collection(_)
                     )
                 })
                 .and_then(|stop| keyboard.keyboard.current(stop))
@@ -206,9 +206,10 @@ impl Launcher {
                 focused,
                 rows: keyboard.keyboard.selected_rows(),
                 reveals: keyboard.keyboard.reveals(),
+                overlay: keyboard.keyboard.overlay_shows(),
             },
             images: owner::FramePictures::new(requests, shown),
-            icons: self.icon_pictures(&open.tree_icons, &tree.icons, window),
+            icons: self.icon_pictures(&open.tree_icons, &open.icon_entries, window),
             time_source: self.time_source.clone(),
             tree,
             card: self.card_bounds.get().map(|bounds| ModalArea {
@@ -223,7 +224,7 @@ impl Launcher {
     pub(super) fn icon_pictures(
         &self,
         icons: &[(torchsnap_ui_kit::Icon, f32)],
-        entries: &std::collections::HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>,
+        entries: &Arc<std::collections::HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>>,
         window: &Window,
     ) -> IconPictures {
         let scale = window.scale_factor();
@@ -241,7 +242,7 @@ impl Launcher {
             })
             .collect();
         IconPictures {
-            entries: entries.clone(),
+            entries: Arc::clone(entries),
             pictures,
             scale,
         }

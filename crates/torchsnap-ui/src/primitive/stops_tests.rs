@@ -3,11 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{Bounds, point, px, size};
+use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::*;
+use torchsnap_ui_kit::stops::{Collection, Stop, Stops};
 use torchsnap_ui_kit::text::{Block as TextBlock, Line};
 use torchsnap_ui_kit::tokens::{Overflow, OverflowMode};
 
 use super::*;
+use crate::primitive::keyboard::Keyboard;
 
 type Tree = Primitive<String>;
 
@@ -86,23 +89,78 @@ fn markdown(source: &str) -> Tree {
 }
 
 /// The stops of `tree` drawn under the root segment "view", with each
-/// markdown parsed from its source.
-fn stops(tree: &Tree) -> Vec<TabStop> {
-    tab_stops(tree, "view", &|_, source| {
-        Some(std::sync::Arc::new(torchsnap_markdown::parse(source)))
+/// markdown's links counted from its source, as the keyboard holds them.
+fn stops(tree: &Tree) -> Vec<Stop> {
+    Stops::counting_links(tree, "view", &|_, source| {
+        count_links(&torchsnap_markdown::parse(source).blocks)
     })
+    .reachable()
+    .to_vec()
 }
 
-fn group(path: &str, members: &[&str], tabgroup: bool, active: bool) -> TabStop {
-    TabStop::Group {
-        path: path.to_owned().into(),
-        members: members
-            .iter()
-            .map(|&member| member.to_owned().into())
-            .collect(),
+/// A stop of the Tab order, which has a stop for each markdown link.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Group {
+        path: String,
+        members: Vec<String>,
+        tabgroup: bool,
+        active: bool,
+    },
+    Collection {
+        path: String,
+        grid: bool,
+        reading: bool,
+        active: bool,
+    },
+    Scroller {
+        path: String,
+    },
+    Link {
+        path: String,
+        index: usize,
+    },
+}
+
+/// The Tab order of `stops`: a markdown is one stop for each of its links.
+fn tab_order(stops: &[Stop]) -> Vec<Seen> {
+    let mut order = Vec::new();
+    for stop in stops {
+        match stop {
+            Stop::Group(group) => order.push(group_seen(
+                &group.path,
+                &group
+                    .members
+                    .iter()
+                    .map(|member| member.path.as_str())
+                    .collect::<Vec<_>>(),
+                group.tabgroup,
+                group.active,
+            )),
+            Stop::Collection(collection) => order.push(Seen::Collection {
+                path: collection.path.clone(),
+                grid: collection.grid,
+                reading: collection.reading,
+                active: collection.active,
+            }),
+            Stop::Scroller { path, .. } => order.push(Seen::Scroller { path: path.clone() }),
+            Stop::Markdown { path, links } => {
+                order.extend((0..*links).map(|index| Seen::Link {
+                    path: path.clone(),
+                    index,
+                }));
+            }
+        }
+    }
+    order
+}
+
+fn group_seen(path: &str, members: &[&str], tabgroup: bool, active: bool) -> Seen {
+    Seen::Group {
+        path: path.to_owned(),
+        members: members.iter().map(|&member| member.to_owned()).collect(),
         tabgroup,
         active,
-        initial: None,
     }
 }
 
@@ -120,10 +178,10 @@ fn a_lone_actionable_is_a_stop_of_its_own_and_a_tabgroup_one_stop_for_all() {
         ],
     );
     assert_eq!(
-        stops(&tree),
+        tab_order(&stops(&tree)),
         [
-            group("view/root/settings", &["view/root/settings"], false, false),
-            group(
+            group_seen("view/root/settings", &["view/root/settings"], false, false),
+            group_seen(
                 "view/root/rows",
                 &["view/root/rows/#0/a", "view/root/rows/#0/b"],
                 true,
@@ -137,8 +195,13 @@ fn a_lone_actionable_is_a_stop_of_its_own_and_a_tabgroup_one_stop_for_all() {
 fn paths_name_unkeyed_nodes_by_position_as_the_renderer_does() {
     let tree = div(None, vec![text("title"), div(None, vec![entry("go")])]);
     assert_eq!(
-        stops(&tree),
-        [group("view/#0/#1/go", &["view/#0/#1/go"], false, false)]
+        tab_order(&stops(&tree)),
+        [group_seen(
+            "view/#0/#1/go",
+            &["view/#0/#1/go"],
+            false,
+            false
+        )]
     );
 }
 
@@ -158,26 +221,26 @@ fn lists_scrolling_divs_and_markdown_links_are_stops_in_tree_order() {
         ],
     );
     assert_eq!(
-        stops(&tree),
+        tab_order(&stops(&tree)),
         [
-            TabStop::Collection {
+            Seen::Collection {
                 path: "view/root/history".into(),
                 grid: false,
                 reading: false,
                 active: false,
             },
-            TabStop::Scroller {
+            Seen::Scroller {
                 path: "view/root/detail".into(),
             },
-            TabStop::Link {
+            Seen::Link {
                 path: "view/root/detail/#0".into(),
                 index: 0,
             },
-            TabStop::Link {
+            Seen::Link {
                 path: "view/root/detail/#0".into(),
                 index: 1,
             },
-            group("view/root/done", &["view/root/done"], false, false),
+            group_seen("view/root/done", &["view/root/done"], false, false),
         ]
     );
 }
@@ -194,9 +257,9 @@ fn a_link_inside_a_tabgroup_follows_the_group_stop() {
         false,
         vec![entry("a"), markdown("[docs](https://a.example)")],
     );
-    let found = stops(&tree);
-    assert!(matches!(found[0], TabStop::Group { tabgroup: true, .. }));
-    assert!(matches!(found[1], TabStop::Link { index: 0, .. }));
+    let found = tab_order(&stops(&tree));
+    assert!(matches!(found[0], Seen::Group { tabgroup: true, .. }));
+    assert!(matches!(found[1], Seen::Link { index: 0, .. }));
 }
 
 #[test]
@@ -207,9 +270,9 @@ fn an_open_overlay_keeps_the_stops_to_itself() {
         child: tabgroup("buttons", false, vec![entry("cancel"), entry("delete")]),
     });
     let tree = div(Some("root"), vec![list("history"), dialog]);
-    let found = stops(&tree);
+    let found = tab_order(&stops(&tree));
     assert_eq!(found.len(), 1);
-    assert!(matches!(&found[0], TabStop::Group { members, .. } if members.len() == 2));
+    assert!(matches!(&found[0], Seen::Group { members, .. } if members.len() == 2));
 }
 
 /// The cases of the kit's `stops_cases.json`, which the host's check
@@ -227,13 +290,13 @@ fn shared_cases() -> Vec<serde_json::Value> {
 
 /// A stop as the case file names it: by its path under `root` without the
 /// root, and a link by its markdown's path, " link " and its index.
-fn case_name(stop: &TabStop, root: &str) -> String {
+fn case_name(stop: &Seen, root: &str) -> String {
     let host = |path: &str| path.strip_prefix(root).unwrap_or(path).to_owned();
     match stop {
-        TabStop::Group { path, .. }
-        | TabStop::Collection { path, .. }
-        | TabStop::Scroller { path } => host(path),
-        TabStop::Link { path, index } => format!("{} link {index}", host(path)),
+        Seen::Group { path, .. } | Seen::Collection { path, .. } | Seen::Scroller { path } => {
+            host(path)
+        }
+        Seen::Link { path, index } => format!("{} link {index}", host(path)),
     }
 }
 
@@ -246,7 +309,7 @@ fn every_accepted_shared_case_has_the_stops_its_file_names() {
         let name = case["name"].as_str().expect("a named case");
         let tree: Tree = serde_json::from_value(case["tree"].clone())
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let found: Vec<String> = stops(&tree)
+        let found: Vec<String> = tab_order(&stops(&tree))
             .iter()
             .map(|stop| case_name(stop, "view"))
             .collect();
@@ -335,7 +398,7 @@ fn a_list_of_lines_to_read_is_a_stop_that_never_takes_the_fields_keys() {
     assert!(
         matches!(
             alone.as_slice(),
-            [TabStop::Collection { reading: true, .. }]
+            [Stop::Collection(Collection { reading: true, .. })]
         ),
         "Tab still reaches it"
     );
@@ -513,71 +576,28 @@ fn the_links_counted_are_those_of_the_owner_s_document() {
         Some("root"),
         vec![markdown("[a](https://a.example) [b](https://b.example)")],
     );
-    let none = tab_stops(&tree, "view", &|_, _| None);
-    assert_eq!(none, [], "a markdown without a document has no link");
+    let walked = |documents: Documents<'_>| {
+        let mut keyboard = Keyboard::new("view");
+        keyboard.settle(&tree, documents, false);
+        tab_order(keyboard.stops())
+    };
+    assert_eq!(
+        walked(&|_, _| None),
+        [],
+        "a markdown without a document has no link"
+    );
 
     // A document whose rule left one link counts one, whatever the source.
-    let kept = tab_stops(&tree, "view", &|_, _| {
+    let kept = walked(&|_, _| {
         Some(std::sync::Arc::new(torchsnap_markdown::parse(
             "[a](https://a.example)",
         )))
     });
     assert_eq!(
         kept,
-        [TabStop::Link {
+        [Seen::Link {
             path: "view/root/#0".into(),
             index: 0
         }]
     );
-}
-
-#[test]
-fn the_field_scrolls_the_div_marked_for_it() {
-    let mut detail = scrolling("detail", vec![text("a long text")]);
-    if let Primitive::Div(props) = &mut detail {
-        props.scroll_from_field = true;
-    }
-    let tree = div(
-        Some("root"),
-        vec![
-            scrolling("other", vec![text("x")]),
-            div(Some("pane"), vec![detail]),
-        ],
-    );
-    assert_eq!(
-        scroll_from_field(&tree, "view").as_deref(),
-        Some("view/root/pane/detail")
-    );
-    assert_eq!(scroll_from_field(&div(None, vec![text("x")]), "view"), None);
-}
-
-#[test]
-fn without_a_marked_div_the_field_scrolls_the_first_list_of_lines_to_read() {
-    let tree = div(
-        Some("root"),
-        vec![list("history"), reading("code"), reading("more")],
-    );
-    assert_eq!(
-        scroll_from_field(&tree, "view").as_deref(),
-        Some("view/root/code")
-    );
-
-    let mut detail = scrolling("detail", vec![reading("inner")]);
-    if let Primitive::Div(props) = &mut detail {
-        props.scroll_from_field = true;
-    }
-    let marked = div(Some("root"), vec![reading("code"), detail]);
-    assert_eq!(
-        scroll_from_field(&marked, "view").as_deref(),
-        Some("view/root/detail"),
-        "the marked div wins over a list of lines before it"
-    );
-}
-
-#[test]
-fn a_key_path_leaves_out_the_root_and_unkeyed_positions() {
-    assert_eq!(key_path_of("view:3/#0/notes", "view:3"), "notes");
-    assert_eq!(key_path_of("view:3/left/#1/rows", "view:3"), "left/rows");
-    assert_eq!(key_path_of("view:3/a%2Fb/list", "view:3"), "a%2Fb/list");
-    assert_eq!(key_path_of("view:3/#0", "view:3"), "");
 }

@@ -510,8 +510,8 @@ a stop is refused in a leaf: a tabgroup, a scrolling `div` (and so the
 an actionable, an actionable too, and in a row or cell every actionable
 but the one at its root.
 
-A lone actionable and a tabgroup are the same kind of stop,
-`TabStop::Group`. Inside a stop the arrows move the selection between its
+A lone actionable and a tabgroup are the same kind of stop, the kit's
+`Stop::Group`. Inside a stop the arrows move the selection between its
 members; a stop with one member has no neighbour. Other stops in the same
 list:
 

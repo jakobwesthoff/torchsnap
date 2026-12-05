@@ -23,7 +23,7 @@ fn list(key: &str, rows: Vec<Value>) -> Value {
     } })
 }
 
-fn paths<'s, A>(stops: &'s [Stop<'_, A>]) -> Vec<&'s str> {
+fn paths(stops: &[Stop]) -> Vec<&str> {
     stops.iter().map(Stop::path).collect()
 }
 
@@ -95,12 +95,13 @@ fn a_group_names_its_members_with_their_keys_and_its_marks() {
         panic!("one group: {walked:?}");
     };
     assert_eq!(group.path, "view/buttons");
+    assert_eq!(group.key_path, "buttons", "the root segment is no key");
     assert!(group.tabgroup && group.active);
-    assert_eq!(group.initial, Some("ok"));
+    assert_eq!(group.initial.as_deref(), Some("ok"));
     let members: Vec<_> = group
         .members
         .iter()
-        .map(|member| (member.path.as_str(), member.key))
+        .map(|member| (member.path.as_str(), member.key.as_str()))
         .collect();
     assert_eq!(
         members,
@@ -121,6 +122,30 @@ fn a_lone_actionable_is_a_group_of_one_that_is_no_tabgroup() {
     assert!(!group.tabgroup && !group.active);
     assert_eq!(group.members.len(), 1);
     assert_eq!(group.members[0].key, "settings");
+    assert_eq!(group.key_path, "settings");
+}
+
+#[test]
+fn a_stop_in_unkeyed_nodes_keeps_the_key_path_without_their_positions() {
+    let tree = tree(json!({ "div": { "key": "root", "children": [
+        { "div": { "children": [
+            entry("go"),
+            { "div": { "key": "pane", "overflow": { "y": "auto" } } }
+        ] } }
+    ] } }));
+    let walked = Stops::of(&tree, "view");
+    let key_paths: Vec<_> = walked.stops.iter().map(Stop::key_path).collect();
+    assert_eq!(
+        (paths(&walked.stops), key_paths),
+        (
+            vec!["view/root/#0/go", "view/root/#0/pane"],
+            vec![Some("root/go"), Some("root/pane")]
+        )
+    );
+    let [_, Stop::Scroller { key_path, .. }] = walked.stops.as_slice() else {
+        panic!("a scroller follows the button: {walked:?}");
+    };
+    assert_eq!(key_path, "root/pane");
 }
 
 #[test]
@@ -135,8 +160,67 @@ fn a_collection_carries_its_excerpt_and_its_marks() {
         panic!("one collection: {walked:?}");
     };
     assert!(collection.active && !collection.grid && !collection.reading);
-    assert_eq!((collection.total, collection.offset), (Some(40), 10));
-    assert_eq!(collection.items.len(), 2);
+    assert_eq!(collection.key_path, "rows");
+    assert_eq!((collection.total, collection.offset), (40, 10));
+    assert_eq!(
+        collection.row_keys,
+        [Some("a".to_owned()), Some("b".to_owned())]
+    );
+}
+
+#[test]
+fn a_collection_sent_whole_has_its_rows_as_its_total() {
+    let tree = tree(list("rows", vec![entry("a"), entry("b"), entry("c")]));
+    let walked = Stops::of(&tree, "");
+    let [Stop::Collection(collection)] = walked.reachable() else {
+        panic!("one collection: {walked:?}");
+    };
+    assert_eq!((collection.total, collection.offset), (3, 0));
+}
+
+#[test]
+fn a_collection_finds_a_row_by_its_key_and_a_key_by_its_row() {
+    let tree = tree(json!({ "virtual_list": {
+        "key": "rows", "label": "Rows", "row_height": 20.0, "total": 40, "offset": 10,
+        "rows": [entry("a"), { "text": { "text": "unkeyed" } }, entry("c")],
+        "placeholder": { "text": { "text": "" } }
+    } }));
+    let walked = Stops::of(&tree, "");
+    let [Stop::Collection(collection)] = walked.reachable() else {
+        panic!("one collection: {walked:?}");
+    };
+    assert_eq!(collection.index_of("c"), Some(12));
+    assert_eq!(collection.index_of("gone"), None);
+    assert_eq!(collection.key_at(10), Some("a"));
+    assert_eq!(collection.key_at(11), None, "an unkeyed row has no key");
+    assert_eq!(collection.key_at(9), None, "before the excerpt");
+    assert_eq!(collection.key_at(13), None, "past the excerpt");
+}
+
+#[test]
+fn a_walk_gives_each_markdown_the_links_the_caller_counts() {
+    let tree = tree(json!({ "div": { "key": "root", "children": [
+        { "markdown": { "source": "one" } },
+        { "markdown": { "source": "two" } }
+    ] } }));
+    let counted = Stops::counting_links(&tree, "view", &|path, source| {
+        assert!(path.starts_with("view/root/#"));
+        if source.as_str() == "one" { 3 } else { 0 }
+    });
+    let links: Vec<_> = counted
+        .stops
+        .iter()
+        .map(|stop| match stop {
+            Stop::Markdown { path, links } => (path.as_str(), *links),
+            other => panic!("only markdown: {other:?}"),
+        })
+        .collect();
+    assert_eq!(links, [("view/root/#0", 3), ("view/root/#1", 0)]);
+    let uncounted = Stops::of(&tree, "view");
+    assert!(matches!(
+        uncounted.stops[0],
+        Stop::Markdown { links: 0, .. }
+    ));
 }
 
 #[test]
@@ -181,7 +265,11 @@ fn a_disabled_actionable_is_no_member_and_no_stop() {
     let Stop::Group(group) = &walked.reachable()[0] else {
         panic!("the tabgroup is a group: {walked:?}");
     };
-    let members: Vec<&str> = group.members.iter().map(|member| member.key).collect();
+    let members: Vec<&str> = group
+        .members
+        .iter()
+        .map(|member| member.key.as_str())
+        .collect();
     assert_eq!(members, ["a"], "the arrows pass the disabled one");
 }
 

@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{Bounds, point, px, size};
@@ -422,7 +423,7 @@ fn select_key_in_a_named_stop_passes_an_earlier_holder_of_the_key() {
 }
 
 #[test]
-fn restore_selects_a_remembered_key_in_its_stop() {
+fn a_named_stop_selects_a_remembered_key() {
     let tree = div(
         Some("root"),
         vec![
@@ -431,7 +432,7 @@ fn restore_selects_a_remembered_key_in_its_stop() {
         ],
     );
     let mut keyboard = settled(&tree);
-    assert!(keyboard.restore("root/rows", "r41"));
+    assert!(keyboard.select_key(Some("root/rows"), "r41"));
     assert_eq!(
         keyboard
             .selected_rows()
@@ -440,10 +441,10 @@ fn restore_selects_a_remembered_key_in_its_stop() {
             .collect::<Vec<_>>(),
         [41]
     );
-    assert!(keyboard.restore("root/tools", "b"));
+    assert!(keyboard.select_key(Some("root/tools"), "b"));
     assert_eq!(key_of_current(&keyboard, 0).as_deref(), Some("b"));
-    assert!(!keyboard.restore("root/rows", "gone"));
-    assert!(!keyboard.restore("elsewhere", "b"));
+    assert!(!keyboard.select_key(Some("root/rows"), "gone"));
+    assert!(!keyboard.select_key(Some("elsewhere"), "b"));
 }
 
 #[test]
@@ -457,6 +458,127 @@ fn the_selected_members_are_those_of_every_group() {
     assert!(selected.contains("view/root/tools/#0/a"));
     assert!(selected.contains("view/root/lone"));
     assert_eq!(selected.len(), 2);
+}
+
+#[test]
+fn the_owner_gets_the_same_maps_until_a_selection_or_a_reveal_changes() {
+    let tree = div(
+        Some("root"),
+        vec![
+            tabgroup("tools", &["a", "b"]),
+            list("rows", 10, 0, &["r0", "r1"]),
+        ],
+    );
+    let mut keyboard = settled(&tree);
+    let (members, rows, reveals) = (
+        keyboard.selected_members(),
+        keyboard.selected_rows(),
+        keyboard.reveals(),
+    );
+    assert!(
+        Rc::ptr_eq(&members, &keyboard.selected_members())
+            && Rc::ptr_eq(&rows, &keyboard.selected_rows())
+            && Rc::ptr_eq(&reveals, &keyboard.reveals()),
+        "a frame that changes nothing shares the maps of the frame before"
+    );
+
+    assert!(keyboard.select_path("view/root/tools/#0/b"));
+    assert!(
+        keyboard.selected_members().contains("view/root/tools/#0/b"),
+        "the pointer moved the member"
+    );
+    assert!(
+        !Rc::ptr_eq(&members, &keyboard.selected_members()),
+        "a new selection builds the maps again"
+    );
+
+    let after_the_pointer = keyboard.selected_rows();
+    assert!(keyboard.select_path("view/root/rows/r1"));
+    assert_eq!(keyboard.selected_rows().get("view/root/rows"), Some(&1));
+    assert!(!Rc::ptr_eq(&after_the_pointer, &keyboard.selected_rows()));
+
+    let before_a_key = keyboard.reveals();
+    assert!(keyboard.select_key(None, "r0"));
+    assert_ne!(
+        keyboard.reveals().get("view/root/rows"),
+        before_a_key.get("view/root/rows"),
+        "a reveal gives the stop a new generation"
+    );
+
+    let before_a_tree = keyboard.selected_members();
+    keyboard.settle(&tree, &parsed, false);
+    assert!(
+        !Rc::ptr_eq(&before_a_tree, &keyboard.selected_members()),
+        "a new tree builds the maps again"
+    );
+}
+
+#[test]
+fn the_keyboard_names_what_the_search_field_scrolls_by_its_walk() {
+    let scrolling_detail = |key: &str, children: Vec<Tree>| {
+        let mut detail = Tree::from(DivProps {
+            key: Some(key.into()),
+            overflow: torchsnap_ui_kit::tokens::Overflow {
+                x: torchsnap_ui_kit::tokens::OverflowMode::Visible,
+                y: torchsnap_ui_kit::tokens::OverflowMode::Auto,
+            },
+            children,
+            ..DivProps::default()
+        });
+        if let Primitive::Div(props) = &mut detail {
+            props.scroll_from_field = true;
+        }
+        detail
+    };
+    let reading = |key: &str| {
+        let Primitive::VirtualList(mut props) = list(key, 1, 0, &["line"]) else {
+            unreachable!("`list` builds a list");
+        };
+        props.reading = true;
+        Primitive::VirtualList(props)
+    };
+
+    let marked = div(
+        Some("root"),
+        vec![
+            reading("code"),
+            div(
+                Some("pane"),
+                vec![scrolling_detail("detail", vec![text("a long text")])],
+            ),
+        ],
+    );
+    assert_eq!(
+        settled(&marked).scroll_from_field(),
+        Some("view/root/pane/detail"),
+        "the marked div wins over a list of lines before it"
+    );
+    let unmarked = div(
+        Some("root"),
+        vec![
+            list("history", 1, 0, &["a"]),
+            reading("code"),
+            reading("more"),
+        ],
+    );
+    assert_eq!(
+        settled(&unmarked).scroll_from_field(),
+        Some("view/root/code"),
+        "without a marked div, the first list of lines to read"
+    );
+    assert_eq!(
+        settled(&div(None, vec![text("x")])).scroll_from_field(),
+        None
+    );
+    let mut keyboard = settled(&marked);
+    keyboard.settle(&unmarked, &parsed, false);
+    assert_eq!(
+        keyboard.scroll_from_field(),
+        Some("view/root/code"),
+        "a new tree replaces it"
+    );
+    keyboard.settle(&div(None, vec![text("x")]), &parsed, false);
+    assert_eq!(keyboard.scroll_from_field(), None);
 }
 
 #[test]
@@ -611,8 +733,8 @@ fn a_move_by_key_reveals_the_selection_and_the_pointer_does_not() {
     revealed(&keyboard, "a page");
     assert!(keyboard.select_key(None, "r1"));
     revealed(&keyboard, "a select");
-    assert!(keyboard.restore("root/rows", "r0"));
-    revealed(&keyboard, "a restore");
+    assert!(keyboard.select_key(Some("root/rows"), "r0"));
+    revealed(&keyboard, "a named select");
     keyboard.settle(&tree, &parsed, true);
     revealed(&keyboard, "a reset");
     // The rows the tree holds moved down by one, so the key finds r0 at

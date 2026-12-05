@@ -21,13 +21,13 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_ui_kit::Slot;
+use torchsnap_ui_kit::stops::Stop;
 
 use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
 use torchsnap_ui::primitive::report::FocusedStop;
-use torchsnap_ui::primitive::stops::TabStop;
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
 
@@ -168,6 +168,9 @@ pub(super) struct OpenedView {
     /// The picture icons of `tree` with the sides they are drawn at, walked
     /// once per tree for the frames that draw it.
     pub(super) tree_icons: Arc<[(torchsnap_ui_kit::Icon, f32)]>,
+    /// What the launcher draws for each picture icon of `tree`, which the
+    /// frames that draw it share.
+    pub(super) icon_entries: Arc<HashMap<torchsnap_ui_kit::Icon, torchsnap_ui_kit::Icon>>,
     /// The pictures the last frame drew, by path, against which the next
     /// frame tells a picture it drew on its way although the launcher held
     /// it.
@@ -255,6 +258,7 @@ impl OpenedView {
         let answered = self.outstanding.covered(covered);
         if let Some(tree) = tree {
             self.tree_icons = owner::tree_icons(&tree.tree).into();
+            self.icon_entries = Arc::new(tree.icons.clone());
             self.tree = Some((version, tree));
             self.hover.rows_changed();
             // A tree that answers none of the queries sent still answers
@@ -417,17 +421,21 @@ impl OpenedView {
             .get(ui_tree_path)
             .map(|entry| entry.label.as_str().to_owned());
         let (position, size, label) = match &self.keyboard.keyboard.stops()[stop] {
-            TabStop::Group { members, .. } => (
-                members.iter().position(|member| *member == current.path)?,
-                members.len(),
+            Stop::Group(group) => (
+                group
+                    .members
+                    .iter()
+                    .position(|member| member.path == *current.path)?,
+                group.members.len(),
                 label?,
             ),
-            TabStop::Collection { path, grid, .. } => {
+            Stop::Collection(stop_collection) => {
+                let (path, grid) = (&stop_collection.path, stop_collection.grid);
                 let collection = tree
                     .collections
                     .iter()
                     .find(|collection| self.keyboard.render_path(&collection.path) == *path)?;
-                let index = *self.keyboard.keyboard.selected_rows().get(path)?;
+                let index = *self.keyboard.keyboard.selected_rows().get(path.as_str())?;
                 let columns = self
                     .keyboard
                     .report
@@ -436,7 +444,7 @@ impl OpenedView {
                 // A cell says where it stands in the grid.
                 let label = match label {
                     None => "Loading".to_owned(),
-                    Some(label) if *grid && columns > 1 => format!(
+                    Some(label) if grid && columns > 1 => format!(
                         "{label}, row {}, column {}",
                         index / columns + 1,
                         index % columns + 1
@@ -445,7 +453,7 @@ impl OpenedView {
                 };
                 (index as usize, collection.total as usize, label)
             }
-            TabStop::Scroller { .. } | TabStop::Link { .. } => return None,
+            Stop::Scroller { .. } | Stop::Markdown { .. } => return None,
         };
         Some(ActiveOption {
             key: format!("\u{0}view/{}/{}", self.session.id, current.path).into(),
@@ -783,6 +791,7 @@ impl Launcher {
             query,
             tree: None,
             tree_icons: Arc::default(),
+            icon_entries: Arc::default(),
             drawn_images: HashMap::new(),
             images: ViewImages::default(),
             tree_query: None,
@@ -1241,7 +1250,7 @@ impl Launcher {
                     let found = open
                         .keyboard
                         .keyboard
-                        .restore(&remembered.key_path, &remembered.key);
+                        .select_key(Some(&remembered.key_path), &remembered.key);
                     // So did a first tree of its own that lacks the
                     // remembered item; a rebuild's open answers the user's
                     // Escape and is no such tree.

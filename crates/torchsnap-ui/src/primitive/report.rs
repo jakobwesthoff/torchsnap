@@ -100,10 +100,13 @@ impl FrameReport {
     /// The bounds of the actionables at `paths`, in their order, or `None`
     /// when one of them was not laid out, such as a member scrolled out of
     /// a list's excerpt.
-    pub fn bounds_of(&self, paths: &[SharedString]) -> Option<Vec<Bounds<Pixels>>> {
+    pub fn bounds_of<'p>(
+        &self,
+        paths: impl IntoIterator<Item = &'p str>,
+    ) -> Option<Vec<Bounds<Pixels>>> {
         let frame = self.0.borrow();
         paths
-            .iter()
+            .into_iter()
             .map(|path| frame.bounds.get(path).copied())
             .collect()
     }

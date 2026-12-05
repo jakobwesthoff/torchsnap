@@ -22,7 +22,7 @@ reads.
   and calls `report.laid_out(path, bounds)`.
 - The readers: `FrameReport::bounds_of` from `primitive/keyboard.rs`
   lines 407 (`takes`, through `group_arrows`) and 428 (`move_in`,
-  through `neighbour`), both for `TabStop::Group` members.
+  through `neighbour`), both for `Stop::Group` members.
   `FrameReport::bounds` (report.rs) has no product caller.
   `group_arrows` returns no arrows for fewer than two members
   (`primitive/stops.rs` line 321) and `neighbour` finds none, so a lone

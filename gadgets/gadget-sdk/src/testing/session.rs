@@ -239,22 +239,19 @@ where
     fn stop_for(&self, key: &str) -> String {
         let walked = Stops::of(&self.tree, "");
         let stops = walked.reachable();
-        let holds = |stop: &&Stop<'_, String>| match stop {
+        let holds = |stop: &&Stop| match stop {
             Stop::Group(group) => group.members.iter().any(|member| member.key == key),
-            Stop::Collection(collection) => collection
-                .items
-                .iter()
-                .any(|item| path::key_of(item) == Some(key)),
+            Stop::Collection(collection) => collection.index_of(key).is_some(),
             Stop::Scroller { .. } | Stop::Markdown { .. } => false,
         };
         // The stop that takes the search field's keys: the first marked
         // active, else the first tabgroup or list or grid to choose from.
-        let chooses = |stop: &&Stop<'_, String>| match stop {
+        let chooses = |stop: &&Stop| match stop {
             Stop::Group(group) => group.tabgroup,
             Stop::Collection(collection) => !collection.reading,
             Stop::Scroller { .. } | Stop::Markdown { .. } => false,
         };
-        let marked = |stop: &&Stop<'_, String>| match stop {
+        let marked = |stop: &&Stop| match stop {
             Stop::Group(group) => group.active,
             Stop::Collection(collection) => collection.active,
             Stop::Scroller { .. } | Stop::Markdown { .. } => false,
