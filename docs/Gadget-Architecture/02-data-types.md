@@ -38,7 +38,7 @@ variant entry-icon {
   hero-icon(string),   // Heroicons name, e.g. "x-circle"
   data-url(string),    // base64-encoded inline image
   asset-icon(string),  // path relative to gadget archive root (gadget-produced),
-                       // or absolute path (host-produced, e.g. website-metadata favicons)
+                       // or a torchsnap-favicon:// URL (host-produced, from website-metadata)
   emoji(string),       // single Unicode emoji rendered as text
   app-icon(string),    // platform application identifier, e.g. a macOS bundle id
 }

@@ -401,7 +401,10 @@ pub enum EntryIcon {
 WebP, ICO, JPEG, GIF or SVG image of at most 1 MiB, and at most 1024
 pixels a side for the pixel formats. Anything else,
 a missing file and an `AssetIcon` path that is absolute or leaves the
-gadget archive show the default icon, and the app logs why.
+gadget archive show the default icon, and the app logs why. The favicon
+URLs `website-metadata` returns (`torchsnap-favicon://localhost/...`)
+are valid as an `AssetIcon` only as returned: a URL with that scheme
+that the host did not issue loses its icon.
 
 `AppIcon` carries a platform-native application identifier (a
 bundle identifier on macOS, e.g. `com.if.Amphetamine`) and the

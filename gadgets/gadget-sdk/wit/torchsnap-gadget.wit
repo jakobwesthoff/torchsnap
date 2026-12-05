@@ -677,10 +677,10 @@ interface types {
     /// archive root — `assets/icon.svg` resolves to that file
     /// inside the gadget's `.torchsnap` archive (or the equivalent
     /// directory under the debug loader). The launcher renders it
-    /// directly with content-type detected from the file. Absolute
-    /// paths are reserved for host-produced icons (e.g. cached
-    /// favicons returned by `website-metadata::lookup`); gadgets
-    /// should always pass a relative path.
+    /// directly with content-type detected from the file. The
+    /// `torchsnap-favicon://` URLs returned by `website-metadata::lookup`
+    /// are accepted as returned; gadgets should otherwise always pass
+    /// a relative path.
     asset-icon(string),
     emoji(string),
     /// Real icon of an installed application. Pass a platform-native

@@ -434,6 +434,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filesystem pattern now matches a backslash and escapes nothing, and
   only Windows drive paths and the Linux-only `/proc`, `/sys` and `/run`
   are set aside.
+- A gadget can no longer stop Torchsnap or show images from your disk
+  through an icon URL. An icon of the form `torchsnap-favicon://...`
+  that the website metadata service did not issue is dropped with a
+  warning in the log. Before, a short key crashed the app each time the
+  row showed, and a key with `..` made the launcher draw any image file.
+  A stray file in a cache folder no longer crashes the cache cleanup.
 
 ## [0.16.0] - 2026-11-06
 

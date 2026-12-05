@@ -15,6 +15,7 @@ use std::path::PathBuf;
 
 use image::ImageReader;
 
+use super::favicon_url::HOST_FAVICON_EXTENSIONS;
 use crate::icons;
 use crate::storage::{FileStorage, StorageKey};
 
@@ -92,8 +93,15 @@ impl FaviconStore {
     ///
     /// The `ext` must match what was returned by `store()` — this is
     /// a direct lookup, not a probe.
+    ///
+    /// Both arguments can come from an icon URL a gadget wrote, so a key
+    /// that is no hash or an extension the store never writes is `None`
+    /// before any path is built.
     pub fn resolve(&self, key_hex: &str, ext: &str) -> Option<String> {
-        let key = StorageKey::from_raw(key_hex.to_string());
+        let key = StorageKey::parse(key_hex)?;
+        if !HOST_FAVICON_EXTENSIONS.contains(&ext) {
+            return None;
+        }
         let path = self.storage.resolve(&key, ext);
         if path.exists() {
             Some(path.to_string_lossy().into_owned())
@@ -310,6 +318,87 @@ mod tests {
         // Valid 64-char hex but never stored.
         let key = "0".repeat(64);
         assert!(s.resolve(&key, "webp").is_none());
+    }
+
+    // `resolve` takes its key and extension from icon URLs a gadget wrote,
+    // so every text a gadget can send must end in `None`, not in a panic
+    // or a path outside the cache.
+
+    #[test]
+    fn resolve_refuses_keys_that_are_too_short_to_shard() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store(&tmp);
+        for key in ["", "a", "\u{e9}", "a\u{e9}"] {
+            assert_eq!(s.resolve(key, "png"), None, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn resolve_does_not_leave_the_cache_directory() {
+        let tmp = TempDir::new().expect("temp dir");
+        let cache = tmp.path().join("a/b/favicons");
+        // `..` walks up only through folders that exist.
+        std::fs::create_dir_all(&cache).expect("mkdir the cache");
+        let s = FaviconStore::new(cache);
+        let outside = tmp.path().join("real.png");
+        std::fs::write(&outside, "image").expect("plant a file outside the cache");
+        let absolute = tmp.path().join("real");
+        let absolute = absolute.to_str().expect("utf-8 path");
+
+        // Joined to the cache, the relative key reaches `real.png`.
+        assert_eq!(s.resolve("../../real", "png"), None);
+        // An absolute key replaces the base directory on `join`.
+        assert_eq!(s.resolve(absolute, "png"), None);
+    }
+
+    #[test]
+    fn resolve_refuses_a_key_that_is_no_lowercase_hash() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store(&tmp);
+        let key = StorageKey::new("https://example.test/icon.png");
+        let hex: &str = &key;
+        let upper = hex.to_uppercase();
+        let shard = tmp.path().join(&upper[..2]);
+        std::fs::create_dir_all(&shard).expect("mkdir");
+        std::fs::write(shard.join(format!("{upper}.png")), "image").expect("plant");
+
+        assert_eq!(s.resolve(&upper, "png"), None);
+        assert_eq!(s.resolve(&hex[..63], "png"), None);
+    }
+
+    #[test]
+    fn resolve_refuses_an_extension_the_store_never_writes() {
+        let tmp = TempDir::new().expect("temp dir");
+        let s = store(&tmp);
+        let key = StorageKey::new("https://example.test/icon.png");
+        let hex: &str = &key;
+        let shard = tmp.path().join(&hex[..2]);
+        std::fs::create_dir_all(&shard).expect("mkdir");
+        for extension in ["exe", "png.exe", "", "WEBP"] {
+            std::fs::write(shard.join(format!("{hex}.{extension}")), "x").expect("plant");
+            assert_eq!(s.resolve(hex, extension), None, "{extension:?}");
+        }
+    }
+
+    #[test]
+    fn every_extension_the_store_writes_is_one_resolve_accepts() {
+        let written = [
+            WEBP_EXT.to_string(),
+            ext_from_content_type("image/svg+xml"),
+            ext_from_content_type("image/png"),
+            ext_from_content_type("image/x-icon"),
+            ext_from_content_type("image/vnd.microsoft.icon"),
+            ext_from_content_type("image/jpeg"),
+            ext_from_content_type("image/gif"),
+            ext_from_content_type("image/webp"),
+            ext_from_content_type("text/html"),
+        ];
+        for extension in written {
+            assert!(
+                HOST_FAVICON_EXTENSIONS.contains(&extension.as_str()),
+                "{extension}"
+            );
+        }
     }
 
     #[test]

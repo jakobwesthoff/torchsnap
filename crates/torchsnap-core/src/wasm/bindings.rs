@@ -220,8 +220,11 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 //    produced by `WebsiteMetadataService`. The host owns
 //    the scheme and serves bytes from the favicon cache. These travel
 //    host → guest → host (the gadget embeds the URL the
-//    host handed it back into the search response), so the
-//    resolver passes them through unchanged.
+//    host handed it back into the search response). A gadget
+//    can write any text behind the scheme, so only a URL
+//    `parse_host_favicon_url` accepts (a 64-character hex key and an
+//    extension the store writes) passes; the icon of any other is
+//    dropped with a warning.
 //
 // 3. Anything else — absolute filesystem paths, arbitrary
 //    qualified URLs from gadgets. Rejected: the icon is
@@ -241,7 +244,7 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 // the icon is dropped and a warning is recorded.
 // =========================================================
 
-use crate::network::website_metadata::favicon_url::HOST_FAVICON_SCHEME;
+use crate::network::website_metadata::favicon_url::{HOST_FAVICON_SCHEME, parse_host_favicon_url};
 
 /// Resolves a platform-native application identifier (on macOS a
 /// bundle identifier) to the absolute path of a cached icon file
@@ -327,9 +330,14 @@ fn resolve_entry_icon(
             *path = format!("torchsnap-gadget://localhost/{gadget_id}/{path}");
         }
         AssetPathClass::HostFavicon => {
-            // Host-issued favicon URL. Passes through unchanged
-            // — the host owns the scheme and the cache root, so
-            // there is no gadget-issued payload to validate.
+            // A host-issued URL passes through unchanged.
+        }
+        AssetPathClass::InvalidHostFavicon => {
+            warnings.push(format!(
+                "AssetIcon path `{path}` is no favicon of the host cache; \
+                 dropping icon."
+            ));
+            *slot = None;
         }
         AssetPathClass::AbsolutePath => {
             warnings.push(format!(
@@ -355,13 +363,18 @@ enum AssetPathClass {
     AbsolutePath,
     QualifiedUrl,
     HostFavicon,
+    InvalidHostFavicon,
 }
 
 fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
     // Match the host-favicon scheme before the generic `://`
     // arm so it doesn't fall through to `QualifiedUrl`.
     if path.starts_with(HOST_FAVICON_SCHEME) {
-        return AssetPathClass::HostFavicon;
+        return if parse_host_favicon_url(path).is_some() {
+            AssetPathClass::HostFavicon
+        } else {
+            AssetPathClass::InvalidHostFavicon
+        };
     }
     if path.contains("://") {
         return AssetPathClass::QualifiedUrl;
@@ -779,7 +792,10 @@ mod tests {
         // and dropped the icon, leaving the launcher to render
         // the `command-line` HeroIcon fallback for every URL/
         // bang result.
-        let original = "torchsnap-favicon://localhost/abc123.webp";
+        let key = crate::storage::StorageKey::new("https://example.test/icon.png");
+        let original =
+            crate::network::website_metadata::favicon_url::host_favicon_url(&key, "webp");
+        let original = original.as_str();
         let mut slot = Some(native::EntryIcon::AssetIcon(original.into()));
         let mut warnings = Vec::new();
         resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
@@ -792,6 +808,34 @@ mod tests {
             warnings.is_empty(),
             "host-favicon URL must not produce warnings, got: {warnings:?}",
         );
+    }
+
+    #[test]
+    fn a_favicon_url_that_names_no_cache_file_is_dropped_with_a_warning() {
+        let key = crate::storage::StorageKey::new("https://example.test/icon.png");
+        let hex: &str = &key;
+        let cases = [
+            "torchsnap-favicon://localhost/a.png".to_string(),
+            "torchsnap-favicon://localhost/../../x.png".to_string(),
+            format!("torchsnap-favicon://localhost/{hex}.exe"),
+            format!("torchsnap-favicon://localhost/{}.png", hex.to_uppercase()),
+            format!("torchsnap-favicon://localhost//etc/{hex}.png"),
+        ];
+        for url in cases {
+            let mut slot = Some(native::EntryIcon::AssetIcon(url.clone()));
+            let mut warnings = Vec::new();
+
+            resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+
+            assert!(slot.is_none(), "{url} must lose its icon");
+            assert_eq!(
+                warnings,
+                vec![format!(
+                    "AssetIcon path `{url}` is no favicon of the host cache; \
+                     dropping icon."
+                )]
+            );
+        }
     }
 
     // =====================================================

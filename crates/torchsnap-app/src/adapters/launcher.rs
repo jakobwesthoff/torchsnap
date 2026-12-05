@@ -20,7 +20,9 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::GadgetHost;
 use torchsnap_core::host::HostServices;
 use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
-use torchsnap_core::network::website_metadata::favicon_url::HOST_FAVICON_SCHEME;
+use torchsnap_core::network::website_metadata::favicon_url::{
+    HOST_FAVICON_SCHEME, parse_host_favicon_url,
+};
 use torchsnap_core::runtime;
 use torchsnap_core::settings::SettingsStore;
 use torchsnap_core::sinks::SinkClosed;
@@ -122,8 +124,8 @@ fn icon_bytes_of(
         EntryIcon::DataUrl(url) => gadget_icon::data_url_bytes(url),
         EntryIcon::AssetIcon(path) => {
             let path = path.to_str()?;
-            if let Some(rest) = path.strip_prefix(HOST_FAVICON_SCHEME) {
-                read_limited(&resolve_favicon(favicons, rest)?)
+            if path.starts_with(HOST_FAVICON_SCHEME) {
+                read_limited(&resolve_favicon(favicons, path)?)
             } else if let Some(rest) = path.strip_prefix(GADGET_ASSET_SCHEME) {
                 gadget_asset_bytes(registry, rest)
             } else if path.contains("://") {
@@ -137,10 +139,11 @@ fn icon_bytes_of(
     gadget_icon::checked_icon(&bytes)
 }
 
-/// `localhost/<key>.<ext>` of a host favicon URL to its cached file.
-fn resolve_favicon(favicons: &FaviconStore, rest: &str) -> Option<String> {
-    let file_name = rest.strip_prefix("localhost/")?;
-    let (key, extension) = file_name.rsplit_once('.')?;
+/// The cached file of a host favicon URL. A gadget can write any text
+/// behind the scheme: only a URL of the shape the website metadata
+/// service issues reaches the cache.
+fn resolve_favicon(favicons: &FaviconStore, url: &str) -> Option<String> {
+    let (key, extension) = parse_host_favicon_url(url)?;
     favicons.resolve(key, extension)
 }
 
@@ -599,6 +602,54 @@ mod tests {
         assert_eq!(icon.format, crate::ports::launcher::IconFormat::Webp);
         let unknown = "torchsnap-favicon://localhost/0000.webp";
         assert!(icon_bytes_of(&asset(unknown), &fixture.favicons, &fixture.registry).is_none());
+    }
+
+    #[test]
+    fn a_favicon_url_with_a_key_that_is_no_hash_gives_none() {
+        let fixture = fixture(&[]);
+        let stored = fixture
+            .favicons
+            .store(
+                "https://example.org/favicon.png",
+                &encoded(16, image::ImageFormat::Png),
+                "image/png",
+            )
+            .expect("the favicon is stored");
+        for url in [
+            "torchsnap-favicon://localhost/a.png".to_owned(),
+            "torchsnap-favicon://localhost/\u{e9}.png".to_owned(),
+            format!(
+                "torchsnap-favicon://localhost/{}.{}?x",
+                stored.key, stored.ext
+            ),
+            format!("torchsnap-favicon://localhost/{}/../../x.png", stored.key),
+            format!("torchsnap-favicon://localhost/{}.exe", stored.key),
+        ] {
+            assert!(
+                icon_bytes_of(&asset(&url), &fixture.favicons, &fixture.registry).is_none(),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_favicon_url_cannot_reach_an_image_outside_the_cache() {
+        let fixture = fixture(&[]);
+        let dir = fixture.outside.parent().expect("the temp dir");
+        // The relative key walks up from `a/b/favicons` to `secret.png`.
+        let cache = dir.join("a/b/favicons");
+        std::fs::create_dir_all(&cache).expect("the cache folder is created");
+        let favicons = FaviconStore::new(cache);
+        let absolute = fixture.outside.display();
+        for url in [
+            "torchsnap-favicon://localhost/../../secret.png".to_owned(),
+            format!("torchsnap-favicon://localhost/{absolute}"),
+        ] {
+            assert!(
+                icon_bytes_of(&asset(&url), &favicons, &fixture.registry).is_none(),
+                "{url}"
+            );
+        }
     }
 
     const SVG: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">

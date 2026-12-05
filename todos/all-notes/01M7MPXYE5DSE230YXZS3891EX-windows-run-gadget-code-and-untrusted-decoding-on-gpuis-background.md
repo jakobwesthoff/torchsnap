@@ -34,6 +34,5 @@ Launcher test with a mock port whose execute panics: the app context survives an
 
 ## Relations
 
-- Relates to: [A gadget's favicon icon URL can crash Torchsnap or read any image on disk](01M7MPXYAVGVN3B5FET7QFHG4F-a-gadgets-favicon-icon-url-can-crash-torchsnap-or-read-any-image-on-disk.md), a concrete panic on this path
 - Relates to: [The panic hook reports recovered panics as crashes and overwrites the real one](01M7MPRS6DA7D2819431SX2HSF-the-panic-hook-reports-recovered-panics-as-crashes-and-overwrites-the.md), same thread classes
 - Relates to: [Keep a panicking gadget from aborting the whole search and execute pipeline](01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md), the search side of gadget panics

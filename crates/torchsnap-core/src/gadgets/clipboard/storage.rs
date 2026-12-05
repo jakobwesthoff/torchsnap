@@ -122,8 +122,7 @@ impl SharedState {
                 // `entries()` reports a file wherever it lies, while
                 // `delete` resolves the path from the key, so a file
                 // outside its key's shard would never go.
-                let placed_by_storage =
-                    is_storage_key(&key) && self.files.resolve(&key, &ext).is_file();
+                let placed_by_storage = self.files.resolve(&key, &ext).is_file();
                 if !placed_by_storage || referenced.contains(&*key) {
                     continue;
                 }
@@ -668,12 +667,6 @@ impl SharedState {
 /// cascade of a delete removes them.
 fn file_rows(tx: &SqlTransaction<'_>, sql: &str, params: &[SqlValue]) -> Result<Vec<FileRow>> {
     tx.query_map(sql, params, |row| Ok((row.get(0)?, row.get(1)?)))
-}
-
-/// Whether a FileStorage file name is a storage key, a 64-character
-/// lowercase hex blake3 hash.
-fn is_storage_key(name: &str) -> bool {
-    name.len() == 64 && name.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 // =========================================================

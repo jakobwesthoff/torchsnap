@@ -212,6 +212,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cleanup_leaves_a_file_whose_name_is_no_storage_key() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let cache = IconCache::new(tmp.path().to_path_buf());
+        let shard = tmp.path().join("weather").join("ab");
+        std::fs::create_dir_all(&shard).expect("mkdir");
+        std::fs::write(shard.join("a.png"), "x").expect("write stray");
+
+        cache.cleanup("weather", &HashSet::new());
+
+        assert!(shard.join("a.png").exists());
+    }
+
+    #[test]
     fn a_cleanup_that_cannot_delete_an_icon_logs_the_cause_at_debug() {
         let tmp = tempfile::tempdir().expect("temp dir");
         let cache = IconCache::new(tmp.path().to_path_buf());

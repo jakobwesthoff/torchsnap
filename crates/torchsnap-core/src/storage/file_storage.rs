@@ -43,9 +43,20 @@ impl StorageKey {
         Self(blake3::hash(input.as_bytes()).to_hex().to_string())
     }
 
-    /// Reconstruct a key from a raw hex string (e.g. parsed from
-    /// a filename on disk). The caller is responsible for ensuring
-    /// the hex string is a valid blake3 hash.
+    /// A key from text that did not come from [`StorageKey::new`]: a
+    /// file name on disk or a value a gadget sent. `None` unless the text
+    /// is a 64-character lowercase hex blake3 hash, the one shape
+    /// [`FileStorage::resolve`] can turn into a path inside its directory.
+    pub fn parse(text: &str) -> Option<Self> {
+        let is_hash =
+            text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        is_hash.then(|| Self(text.to_string()))
+    }
+
+    /// Reconstruct a key from a raw hex string read from the
+    /// application's own database. The caller is responsible for ensuring
+    /// the hex string is a valid blake3 hash; text from anywhere else
+    /// goes through [`StorageKey::parse`].
     pub(crate) fn from_raw(hex: String) -> Self {
         Self(hex)
     }
@@ -159,7 +170,8 @@ impl FileStorage {
     /// for each file found in the shard directories.
     ///
     /// Silently skips files whose names cannot be parsed as valid
-    /// entries (e.g. no extension, non-UTF-8 names).
+    /// entries (e.g. no extension, non-UTF-8 names, a stem that is no
+    /// storage key).
     pub fn entries(&self) -> impl Iterator<Item = (StorageKey, String, EntryMetadata)> {
         let shard_dirs = fs::read_dir(&self.base_dir).into_iter().flatten().flatten();
 
@@ -178,12 +190,15 @@ impl FileStorage {
                 .flatten()
                 .filter_map(|file_entry| {
                     let path = file_entry.path();
-                    let stem = path.file_stem()?.to_str()?.to_string();
+                    let stem = path.file_stem()?.to_str()?;
                     let ext = path.extension()?.to_str()?.to_string();
+                    // `resolve` turns a key into a path by slicing its
+                    // first characters, so only real keys come back.
+                    let key = StorageKey::parse(stem)?;
                     let meta = fs::metadata(&path).ok()?;
 
                     Some((
-                        StorageKey::from_raw(stem),
+                        key,
                         ext,
                         EntryMetadata {
                             modified: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
@@ -193,5 +208,56 @@ impl FileStorage {
                 })
                 .collect::<Vec<_>>()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_accepts_exactly_a_lowercase_hex_blake3_hash() {
+        let key = StorageKey::new("https://example.test/icon.png");
+        let hex: &str = &key;
+        assert_eq!(StorageKey::parse(hex), Some(key.clone()));
+
+        let upper = hex.to_uppercase();
+        let mixed = format!("A{}", &hex[1..]);
+        for text in [
+            "",
+            "a",
+            "aé",
+            "../x",
+            "/etc/x",
+            &hex[..63],
+            &format!("{hex}0"),
+            &upper,
+            &mixed,
+            &format!("{}g", &hex[..63]),
+        ] {
+            assert_eq!(StorageKey::parse(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn entries_skips_files_whose_name_is_no_storage_key() {
+        let tmp = tempfile::tempdir().expect("temp dir");
+        let storage = FileStorage::new(tmp.path().to_path_buf());
+        let key = StorageKey::new("kept");
+        storage.store(&key, b"data", "bin").expect("stored");
+        // `resolve` slices the first two characters of a key, so a stray
+        // one-character stem must never come back as a key.
+        let shard = tmp.path().join("ab");
+        std::fs::create_dir_all(&shard).expect("mkdir");
+        for stray in ["a.png", "notes.txt", "é.png"] {
+            std::fs::write(shard.join(stray), "x").expect("write stray");
+        }
+
+        let found: Vec<_> = storage
+            .entries()
+            .map(|(key, ext, _)| (key.to_string(), ext))
+            .collect();
+
+        assert_eq!(found, vec![(key.to_string(), "bin".to_string())]);
     }
 }
