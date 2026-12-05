@@ -3624,6 +3624,32 @@ fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
     );
 }
 
+/// A call counts as running from the moment it asks for the store. A
+/// disable that found the store taken and no call counted would think the
+/// gadget idle and wait out the call's whole limit instead of cutting it.
+/// The test holds the store itself, so the search waits for it as long as
+/// the test likes.
+#[test]
+fn a_call_that_waits_for_the_store_counts_as_running() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector, _causes) = cutting_bridge_under(
+        tmp.path(),
+        WasmRuntime::with_limits(crate::runtime::limits::GuestLimits::default()).expect("runtime"),
+    );
+    let instance = bridge.current_instance().expect("an instance");
+    let held = instance.store.lock().expect("store not poisoned");
+
+    let searching = Arc::clone(&bridge);
+    let search = std::thread::spawn(move || searching.search("grow-ok", None));
+    let counted = eventually(std::time::Duration::from_secs(5), || {
+        instance.has_running_calls()
+    });
+    drop(held);
+    search.join().expect("search thread ends");
+
+    assert!(counted, "the search waited for the store without counting");
+}
+
 /// A direct `search` is no job of the lane, so the lane is idle while it
 /// loops. The disable still sees the running call, waits the idle wait
 /// and cuts it, where it would otherwise wait for the call limit.

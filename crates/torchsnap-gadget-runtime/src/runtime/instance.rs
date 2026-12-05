@@ -90,7 +90,8 @@ pub struct WasmGadgetInstance {
     published: Arc<PublishedCatalog>,
 }
 
-/// How many guest calls of one instance run, with a way to wait for none.
+/// How many guest calls of one instance run or wait for the store, with a
+/// way to wait for none.
 #[derive(Default)]
 struct RunningCalls {
     count: Mutex<usize>,
@@ -170,8 +171,8 @@ impl WasmGadgetInstance {
         &self.published
     }
 
-    /// Waits up to `limit` until no guest call of this instance runs.
-    /// Returns whether none does.
+    /// Waits up to `limit` until no guest call of this instance runs or
+    /// waits for the store. Returns whether none does.
     pub(crate) fn wait_no_calls(&self, limit: Duration) -> bool {
         let count = self.calls.count.lock().expect("call count not poisoned");
         let (_count, timed_out) = self
@@ -182,7 +183,8 @@ impl WasmGadgetInstance {
         !timed_out.timed_out()
     }
 
-    /// Whether a guest call of this instance runs now.
+    /// Whether a guest call of this instance runs now or waits for the
+    /// store.
     pub(crate) fn has_running_calls(&self) -> bool {
         *self.calls.count.lock().expect("call count not poisoned") > 0
     }
@@ -626,6 +628,11 @@ impl WasmGadgetInstance {
         class: CallClass,
     ) -> GuestCall<'_> {
         let asked = Instant::now();
+        // Counted before the store is asked for: a disable that finds the
+        // store taken must also find the call, or it takes the gadget for
+        // idle and waits out the call's limit instead of cutting it. A call
+        // that waits behind another counts as running too.
+        let counted = CountedCall::new(&self.calls);
         let mut store = self.store.lock().expect("store not poisoned");
         *self
             .calls
@@ -653,7 +660,6 @@ impl WasmGadgetInstance {
             export.label(),
             Arc::clone(&self.slow_report) as Arc<dyn SlowCallReport>,
         );
-        let counted = CountedCall::new(&self.calls);
         GuestCall {
             store,
             running,
