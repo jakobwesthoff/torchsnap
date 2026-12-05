@@ -157,3 +157,15 @@ fn header_above(geometry: &CollectionGeometry, index: u32) -> f32 {
         None => 0.0,
     }
 }
+
+/// The places of `collection` the list shows, in order: all of them, or
+/// the ones the matcher kept.
+pub(super) fn shown_order<I>(
+    collection: &ValidCollection<I>,
+    filtered: Option<&Filtered>,
+) -> Vec<usize> {
+    shown(collection, filtered)
+        .into_iter()
+        .flat_map(|section| section.rows.into_iter().map(|row| row.index))
+        .collect()
+}

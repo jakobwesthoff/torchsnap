@@ -17,15 +17,26 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task};
+use torchsnap_core::gadgets::UserStamp;
+use torchsnap_gadget_ui::filter::Filtered;
 
+use super::actions::Step;
+use super::view_stops::{self, StopGeometry, StopKey};
 use super::{FooterLine, Launcher, gadget_effects, session};
 use crate::ports::launcher::{
     OpenViewRequest, Route, ViewEnd, ViewInput, ViewMessage, ViewSession, ViewTree,
 };
+use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
+use crate::shared::launcher_parts::slots::FooterState;
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.
 pub(super) const BUSY_AFTER: Duration = Duration::from_millis(150);
+
+/// How long the selection rests on a stop before the view hears of it,
+/// so arrowing through a list sends one `selection-changed`, not one per
+/// row.
+pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
 
 // =========================================================
 // What the view still owes
@@ -106,6 +117,23 @@ pub(super) struct OpenedView {
     tree_query: Option<String>,
     pub(super) trouble: Option<ViewTrouble>,
     pub(super) outstanding: Outstanding,
+    pub(super) selected: Option<StopKey>,
+    /// The selected stop's place among the stops, where a key that leaves
+    /// the tree clamps to.
+    selected_position: usize,
+    /// How far the view is scrolled, in points.
+    pub(super) scroll: f32,
+    /// The view's layout as the last frame laid it out.
+    pub(super) measure: SurfaceMeasure,
+    /// What the matcher kept of the list, for the query and tree version
+    /// it was filtered for.
+    filtered: Option<(String, u64, Option<Arc<Filtered>>)>,
+    /// The view's subscriptions ask for the selection.
+    subscribes_selection: bool,
+    /// The selection the view was last told of, or waits to be told of.
+    told_selection: Option<Option<String>>,
+    /// Sends the selection once it rested for [`SELECTION_REST`].
+    rest: Option<Task<()>>,
     /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
     busy_timer: Option<Task<()>>,
     /// Hands the session's messages to the launcher.
@@ -149,6 +177,85 @@ impl OpenedView {
             Some(ViewTrouble::RefusedForNewQuery(_)) => None,
             _ => self.tree.as_ref().map(|(_, tree)| tree),
         }
+    }
+
+    /// What the matcher keeps of the list for the current query; `None`
+    /// for a list the gadget filters.
+    pub(super) fn filtered(&mut self) -> Option<Arc<Filtered>> {
+        let (version, tree) = self.tree.as_ref()?;
+        let fresh = self
+            .filtered
+            .as_ref()
+            .is_some_and(|(query, filtered_version, _)| {
+                *query == self.query && filtered_version == version
+            });
+        if !fresh {
+            let filtered = tree
+                .collection()
+                .and_then(|collection| collection.filter_by(&self.query))
+                .map(Arc::new);
+            self.filtered = Some((self.query.clone(), *version, filtered));
+        }
+        self.filtered
+            .as_ref()
+            .and_then(|(_, _, filtered)| filtered.clone())
+    }
+
+    /// The shown list's order and geometry.
+    pub(super) fn layout(&mut self) -> Option<ListLayout> {
+        let filtered = self.filtered();
+        let tree = self.shown_tree()?;
+        let collection = tree.collection()?;
+        Some(gadget_view::list_layout(collection, filtered.as_deref()))
+    }
+
+    /// The stops of the shown tree, in order.
+    pub(super) fn stops(&mut self) -> (Vec<StopKey>, Option<ListLayout>) {
+        let filtered = self.filtered();
+        let layout = self.layout();
+        let stops = match self.shown_tree() {
+            Some(tree) => view_stops::stops(tree, layout.as_ref(), filtered.as_deref()),
+            None => Vec::new(),
+        };
+        (stops, layout)
+    }
+
+    /// Puts the selection where it belongs after the tree or the query
+    /// changed: on the initial stop for a new query or the first tree,
+    /// else on the same key, or where it was when the key went.
+    pub(super) fn settle_selection(&mut self, reset: bool) {
+        let (stops, _) = self.stops();
+        let tree = self.shown_tree().cloned();
+        let selected = match (&self.selected, tree) {
+            (Some(selected), _) if !reset => {
+                view_stops::follow(selected, self.selected_position, &stops)
+            }
+            (_, Some(tree)) => view_stops::initial_stop(&tree, &stops),
+            (_, None) => None,
+        };
+        self.selected_position = selected
+            .as_ref()
+            .and_then(|selected| stops.iter().position(|stop| stop == selected))
+            .unwrap_or(0);
+        self.selected = selected;
+    }
+
+    /// The stop the surface draws as selected.
+    pub(super) fn surface_selection(&self) -> Option<SurfaceStop> {
+        let tree = self.shown_tree()?;
+        view_stops::surface_stop(self.selected.as_ref()?, tree)
+    }
+
+    /// The footer for the selected stop: its filled slots.
+    pub(super) fn footer_state(&self) -> FooterState {
+        let found = self
+            .selected
+            .as_ref()
+            .zip(self.shown_tree())
+            .and_then(|(stop, tree)| view_stops::stop_actions(stop, tree));
+        found
+            .map(|(actions, title)| FooterState::for_entry(&actions, &title))
+            .unwrap_or_default()
     }
 
     pub(super) fn trouble_line(&self) -> Option<&str> {
@@ -268,6 +375,18 @@ impl Launcher {
             tree_query: None,
             trouble: None,
             outstanding: Outstanding::opened(now),
+            selected: None,
+            selected_position: 0,
+            scroll: 0.0,
+            measure: SurfaceMeasure {
+                list_top: 0.0,
+                inline: None,
+                height: 0.0,
+            },
+            filtered: None,
+            subscribes_selection: false,
+            told_selection: None,
+            rest: None,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
         });
@@ -289,6 +408,9 @@ impl Launcher {
             return;
         };
         open.query.clone_from(&query);
+        // A new query selects its initial stop again.
+        open.settle_selection(true);
+        open.scroll = 0.0;
         let sent = session::session(cx).port.send(
             &open.session,
             ViewInput::Query(query.clone()),
@@ -305,7 +427,143 @@ impl Launcher {
                 }
             }
         }
+        self.tell_view_selection(None, cx);
         cx.notify();
+    }
+
+    /// Tells the view where the selection rests, once it rested for
+    /// [`SELECTION_REST`] and only when the view asks for it and the key
+    /// changed. `stamp` is the user's move, `None` for a move of the host.
+    pub(super) fn tell_view_selection(&mut self, stamp: Option<UserStamp>, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        if !open.subscribes_selection {
+            return;
+        }
+        let selection = open.selected.as_ref().and_then(StopKey::selection);
+        if open.told_selection.as_ref() == Some(&selection) {
+            return;
+        }
+        open.told_selection = Some(selection.clone());
+        let id = open.session.id;
+        // A newer selection drops the task of the older one.
+        open.rest = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SELECTION_REST).await;
+            torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
+                this.send_view_selection(id, selection, stamp, cx);
+            }));
+        }));
+    }
+
+    fn send_view_selection(
+        &mut self,
+        id: u64,
+        selection: Option<String>,
+        stamp: Option<UserStamp>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
+            return;
+        };
+        let sent =
+            session::session(cx)
+                .port
+                .send(&open.session, ViewInput::Selected(selection), stamp);
+        if let Some(seq) = sent {
+            let now = cx.background_executor().now();
+            open.outstanding.sent(seq, now, None);
+        }
+    }
+
+    /// Moves the view's selection by one key press.
+    pub(super) fn move_view_selection(
+        &mut self,
+        step: Step,
+        stamp: UserStamp,
+        cx: &mut Context<Self>,
+    ) {
+        let room = self.view_room();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let (stops, layout) = open.stops();
+        let geometry = StopGeometry {
+            stops: &stops,
+            layout: layout.as_ref(),
+            measure: open.measure,
+        };
+        let target = match (step, &open.selected) {
+            (Step::Next, selected) => view_stops::step(&stops, selected.as_ref(), 1),
+            (Step::Previous, selected) => view_stops::step(&stops, selected.as_ref(), -1),
+            (Step::PageDown, Some(selected)) => geometry.page_down(selected, room),
+            (Step::PageUp, Some(selected)) => geometry.page_up(selected, room),
+            (Step::PageDown | Step::PageUp, None) => stops.first().cloned(),
+        };
+        let Some(target) = target else {
+            return;
+        };
+        open.scroll = geometry.scroll_to_show(&target, open.scroll, room);
+        open.selected_position = stops.iter().position(|stop| *stop == target).unwrap_or(0);
+        open.selected = Some(target);
+        self.tell_view_selection(Some(stamp), cx);
+        cx.notify();
+    }
+
+    /// The pointer arrived on a stop of the view: it takes the selection.
+    pub(super) fn hover_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let Some(key) = open
+            .shown_tree()
+            .and_then(|tree| view_stops::stop_of(stop, tree))
+        else {
+            return;
+        };
+        if open.selected.as_ref() == Some(&key) {
+            return;
+        }
+        let (stops, _) = open.stops();
+        open.selected_position = stops
+            .iter()
+            .position(|candidate| *candidate == key)
+            .unwrap_or(0);
+        open.selected = Some(key);
+        let stamp = session::interaction(cx).bump();
+        self.tell_view_selection(Some(stamp), cx);
+        cx.notify();
+    }
+
+    /// The wheel scrolls the view as one, within its height.
+    pub(super) fn scroll_view(&mut self, delta: f32, cx: &mut Context<Self>) {
+        let room = self.view_room();
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let max = (open.measure.height - room).max(0.0);
+        let scroll = (open.scroll + delta).clamp(0.0, max);
+        if scroll != open.scroll {
+            open.scroll = scroll;
+            cx.notify();
+        }
+    }
+
+    /// The view's layout as GPUI laid it out. A layout that differs from
+    /// the known one draws once more, so the rows the room shows follow it.
+    pub(super) fn view_measured(&mut self, measure: SurfaceMeasure, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        if open.measure != measure {
+            open.measure = measure;
+            cx.notify();
+        }
+    }
+
+    /// The room a view takes: a full page of rows.
+    pub(super) fn view_room(&self) -> f32 {
+        self.page_rows(self.notice_height(), 0.0) as f32 * torchsnap_ui::list::ListRow::HEIGHT
     }
 
     /// Ends the view's session, if one shows.
@@ -331,16 +589,25 @@ impl Launcher {
                 refused,
                 failed,
                 covered,
+                subscribes_selection,
                 ..
             } => {
                 let name = gadget_effects::gadget_name(&gadget, cx);
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
+                let first_tree = open.tree.is_none() && tree.is_some();
                 let line = open.apply_update(version, tree, refused, failed, covered, &name);
                 if let Some(line) = line {
                     self.footer_line = Some(FooterLine::error(line));
                 }
+                open.settle_selection(first_tree);
+                if subscribes_selection && !open.subscribes_selection {
+                    // The first tree that asks for the selection hears it.
+                    open.told_selection = None;
+                }
+                open.subscribes_selection = subscribes_selection;
+                self.tell_view_selection(None, cx);
             }
             ViewMessage::Failed { reason, .. } => {
                 // Nothing opened; the field keeps its text.

@@ -80,6 +80,7 @@ pub mod results;
 mod screenshots;
 pub mod session;
 mod view;
+mod view_stops;
 mod window;
 
 use actions::LAUNCHER_CONTEXT;
@@ -1522,13 +1523,13 @@ impl Launcher {
     /// full page of rows takes, the busy indicator while it works on
     /// what the user sent, and the footer with what is wrong.
     fn render_view(
-        &self,
+        &mut self,
         palette: &Palette,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let notice = self.notice_height();
-        let room = self.page_rows(notice, 0.0) as f32 * ListRow::HEIGHT;
+        let room = self.view_room();
+        let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let open = self
             .view
             .as_ref()
@@ -1541,7 +1542,23 @@ impl Launcher {
                 .into_iter()
                 .map(|(icon, points)| (icon.clone(), self.view_icon(icon, points, window, cx)))
                 .collect();
+            let launcher = cx.weak_entity();
+            let hover = cx.weak_entity();
             ViewSurface::new(Arc::clone(tree), icons, self.time_source.clone(), room)
+                .filtered(filtered.clone())
+                .selected(open.surface_selection())
+                .scroll(open.scroll)
+                .list_top(open.measure.list_top)
+                .on_measure(move |measure, _, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        launcher.update(cx, |this, cx| this.view_measured(measure, cx)),
+                    );
+                })
+                .on_hover(move |stop, _, cx| {
+                    torchsnap_ui::released::ignore_released(
+                        hover.update(cx, |this, cx| this.hover_view_stop(stop, cx)),
+                    );
+                })
         });
         let footer = match (&self.footer_line, open.trouble_line()) {
             (
@@ -1553,7 +1570,10 @@ impl Launcher {
             ) => Some(LauncherFooter::warning(text.clone())),
             (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => None,
+            (None, None) => {
+                let state = open.footer_state();
+                (!state.is_empty()).then(|| LauncherFooter::hints(state))
+            }
         };
         div()
             .flex()
@@ -1566,6 +1586,10 @@ impl Launcher {
                     .relative()
                     .h(px(room))
                     .overflow_hidden()
+                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                        let delta = -f32::from(event.delta.pixel_delta(px(ListRow::HEIGHT)).y);
+                        this.scroll_view(delta, cx);
+                    }))
                     .children(surface)
                     .children(busy.map(|bar| {
                         div()

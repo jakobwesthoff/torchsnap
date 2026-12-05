@@ -45,6 +45,8 @@ struct PortState {
     calls: Vec<ViewCall>,
     searches: Vec<String>,
     sinks: HashMap<u64, ViewSink>,
+    /// The stamp of each `send`, in order: its value, or `None`.
+    stamps: Vec<Option<u64>>,
     next_id: u64,
     next_seq: u64,
 }
@@ -151,9 +153,15 @@ impl LauncherPort for ViewPort {
         Ok(session)
     }
 
-    fn send(&self, session: &ViewSession, input: ViewInput, _: Option<UserStamp>) -> Option<u64> {
+    fn send(
+        &self,
+        session: &ViewSession,
+        input: ViewInput,
+        stamp: Option<UserStamp>,
+    ) -> Option<u64> {
         let mut state = self.state();
         state.calls.push(ViewCall::Send(session.clone(), input));
+        state.stamps.push(stamp.map(|stamp| stamp.value));
         state.next_seq += 1;
         Some(state.next_seq)
     }
@@ -606,4 +614,298 @@ fn a_message_of_a_closed_session_is_dropped(cx: &mut TestAppContext) {
         );
         assert_eq!(launcher.footer_text(), None);
     });
+}
+
+// =========================================================
+// Stops, the footer and the selection's rest (A10, A11, A15, A16)
+// =========================================================
+
+/// An inline over a matcher list of `fruit`, whose items copy themselves.
+fn calc_tree(fruit: &[&str], subscribes: bool) -> (Arc<ViewTree>, bool) {
+    let fruit: Vec<String> = fruit.iter().map(|name| (*name).to_owned()).collect();
+    let node: ui::Node<String> = ui::vstack()
+        .child(ui::inline("result", "4", ui::text("4")).primary("Copy", "copy result".to_owned()))
+        .child(
+            ui::list("Fruit")
+                .items(
+                    &fruit,
+                    |name| name.as_str(),
+                    |name| {
+                        ui::item(name.as_str(), name.as_str())
+                            .primary("Paste", format!("paste {name}"))
+                    },
+                )
+                .filter_matcher(),
+        )
+        .into();
+    let tree = node
+        .validate_view_with(|message| Ok(message.clone()))
+        .expect("a valid view")
+        .value
+        .map_icons(&mut |icon| match icon {
+            Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+            _ => None,
+        });
+    (Arc::new(tree), subscribes)
+}
+
+fn tree_update(
+    session: u64,
+    version: u64,
+    tree: (Arc<ViewTree>, bool),
+    covered: u64,
+) -> ViewMessage {
+    let (tree, subscribes) = tree;
+    let ViewMessage::Update {
+        session,
+        version,
+        refused,
+        failed,
+        covered,
+        effects,
+        stamp,
+        answers_input,
+        entry,
+        ..
+    } = update(session, version, None, None, None, covered)
+    else {
+        unreachable!("built as an update");
+    };
+    ViewMessage::Update {
+        session,
+        version,
+        tree: Some(tree),
+        refused,
+        failed,
+        covered,
+        effects,
+        stamp,
+        answers_input,
+        entry,
+        subscribes_selection: subscribes,
+    }
+}
+
+fn selected(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<StopKey> {
+    launcher.read_with(cx, |launcher, _| launcher.view.as_ref()?.selected.clone())
+}
+
+fn item_stop(key: &str) -> StopKey {
+    StopKey::Item(key.to_owned())
+}
+
+fn inline_stop() -> StopKey {
+    StopKey::Inline("result".into())
+}
+
+/// A launcher on `=` with the fruit tree as its first tree.
+fn on_fruit<'a>(
+    port: &Arc<ViewPort>,
+    subscribes: bool,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        tree_update(
+            1,
+            1,
+            calc_tree(&["apple", "banana", "cherry"], subscribes),
+            0,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn the_selection_starts_on_the_inline_moves_through_the_items_and_resets_per_query(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+
+    cx.simulate_keystrokes("down");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("apple")));
+    cx.simulate_keystrokes("down");
+    cx.simulate_keystrokes("up");
+    cx.simulate_keystrokes("up");
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+
+    cx.simulate_keystrokes("down");
+    type_query(&launcher, "=a", cx);
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()), "a new query");
+}
+
+#[gpui::test]
+fn the_selection_follows_its_key_across_trees_and_a_gone_key_clamps_by_place(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    cx.simulate_keystrokes("down down");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
+
+    port.deliver(
+        1,
+        tree_update(1, 2, calc_tree(&["avocado", "apple", "banana"], false), 0),
+    );
+    cx.run_until_parked();
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("banana")),
+        "same key"
+    );
+
+    port.deliver(1, tree_update(1, 3, calc_tree(&["kiwi", "lime"], false), 0));
+    cx.run_until_parked();
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("lime")),
+        "the third stop is gone: the last one"
+    );
+}
+
+#[gpui::test]
+fn typing_filters_a_matcher_list_before_the_view_answers(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+
+    type_query(&launcher, "=ban", cx);
+    let stops = launcher.update(cx, |launcher, _| {
+        launcher.view.as_mut().map(|open| open.stops().0)
+    });
+    assert_eq!(stops, Some(vec![inline_stop(), item_stop("banana")]));
+
+    type_query(&launcher, "=zzz", cx);
+    let stops = launcher.update(cx, |launcher, _| {
+        launcher.view.as_mut().map(|open| open.stops().0)
+    });
+    assert_eq!(
+        stops,
+        Some(vec![inline_stop(), StopKey::Empty]),
+        "No matches"
+    );
+}
+
+#[gpui::test]
+fn the_footer_shows_the_slots_of_the_selected_stop(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    let primary = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| {
+            launcher
+                .view
+                .as_ref()
+                .and_then(|open| open.footer_state().primary)
+                .map(|hint| hint.label)
+        })
+    };
+    assert_eq!(primary(&launcher, cx).as_deref(), Some("Copy"));
+    cx.simulate_keystrokes("down");
+    assert_eq!(primary(&launcher, cx).as_deref(), Some("Paste"));
+}
+
+fn selections(port: &ViewPort) -> Vec<(Option<String>, Option<u64>)> {
+    let mut state = port.state();
+    let calls = std::mem::take(&mut state.calls);
+    let stamps = std::mem::take(&mut state.stamps);
+    calls
+        .into_iter()
+        .filter_map(|call| match call {
+            ViewCall::Send(_, input) => Some(input),
+            _ => None,
+        })
+        .zip(stamps)
+        .filter_map(|(input, stamp)| match input {
+            ViewInput::Selected(key) => Some((key, stamp)),
+            ViewInput::Query(_) => None,
+        })
+        .collect()
+}
+
+#[gpui::test]
+fn the_selection_reaches_a_subscribed_view_after_it_rested_50_ms(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        tree_update(1, 1, calc_tree(&["apple", "banana"], true), 0),
+    );
+    cx.run_until_parked();
+    port.state().stamps.clear();
+    port.state()
+        .calls
+        .retain(|call| matches!(call, ViewCall::Send(..)));
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(
+        selections(&port),
+        [(Some("result".to_owned()), None)],
+        "the first subscribed tree hears where the selection is"
+    );
+
+    cx.simulate_keystrokes("down");
+    cx.executor()
+        .advance_clock(SELECTION_REST - Duration::from_millis(1));
+    cx.run_until_parked();
+    assert!(selections(&port).is_empty(), "not before the rest");
+    cx.simulate_keystrokes("down");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    let sent = selections(&port);
+    assert_eq!(sent.len(), 1, "a newer move restarts the rest: {sent:?}");
+    assert_eq!(sent[0].0.as_deref(), Some("banana"));
+    assert!(sent[0].1.is_some(), "the move's stamp");
+
+    // A tree that keeps the key says nothing; one that drops it clamps
+    // and tells the view.
+    port.deliver(
+        1,
+        tree_update(1, 2, calc_tree(&["apple", "banana"], true), 0),
+    );
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert!(selections(&port).is_empty());
+    port.deliver(1, tree_update(1, 3, calc_tree(&["apple"], true), 0));
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(selections(&port), [(Some("apple".to_owned()), None)]);
+}
+
+#[gpui::test]
+fn a_view_that_does_not_subscribe_hears_no_selection(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, false, cx);
+    cx.simulate_keystrokes("down");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert!(selections(&port).is_empty());
+    drop(launcher);
+}
+
+#[gpui::test]
+fn typing_that_filters_the_selected_item_away_tells_a_subscribed_view(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit(&port, true, cx);
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    selections(&port);
+    cx.simulate_keystrokes("down down");
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(selections(&port)[0].0.as_deref(), Some("banana"));
+
+    type_query(&launcher, "=ch", cx);
+    cx.executor().advance_clock(SELECTION_REST);
+    cx.run_until_parked();
+    assert_eq!(
+        selections(&port),
+        [(Some("result".to_owned()), None)],
+        "the new query put the selection back on the inline"
+    );
 }

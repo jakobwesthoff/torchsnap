@@ -361,7 +361,7 @@ fn an_empty_shown_list_builds_nothing_and_keeps_no_room() {
 // ----- drawn ----------------------------------------------------------------
 
 #[gpui::test]
-fn a_view_draws_its_list_at_the_viewports_height(cx: &mut TestAppContext) {
+fn a_view_draws_its_whole_list_with_spacers_and_reports_where_it_starts(cx: &mut TestAppContext) {
     cx.update(torchsnap_ui::theme::init);
     let all = notes(512);
     let view = {
@@ -375,20 +375,33 @@ fn a_view_draws_its_list_at_the_viewports_height(cx: &mut TestAppContext) {
             .into();
         Arc::new(view_of(node, 512))
     };
-    let viewport = 6.0 * ROW_HEIGHT;
+    let room = 6.0 * ROW_HEIGHT;
+    let measured: Arc<std::sync::Mutex<Option<SurfaceMeasure>>> = Arc::default();
+    let into = Arc::clone(&measured);
     let height = torchsnap_ui::test_support::laid_out_height(cx, move || {
+        let into = Arc::clone(&into);
         ViewSurface::new(
             Arc::clone(&view),
             HashMap::new(),
             Arc::new(SystemClock),
-            viewport,
+            room,
         )
         .selected(Some(SurfaceStop::Item(3)))
         .scroll(2.0 * ROW_HEIGHT)
+        .on_measure(move |measure, _, _| {
+            *into.lock().expect("the test lock") = Some(measure);
+        })
         .into_any_element()
     });
+    let measure = measured
+        .lock()
+        .expect("the test lock")
+        .expect("the surface measured itself");
+    assert!(measure.list_top > 0.0, "the heading stands above the list");
+    let list = 512.0 * ROW_HEIGHT;
     assert!(
-        height >= viewport && height < viewport + 3.0 * ROW_HEIGHT,
-        "the heading and the clipped list: {height}"
+        measure.height >= list,
+        "the spacers keep the whole list's height: {measure:?}"
     );
+    assert!(height <= measure.height);
 }

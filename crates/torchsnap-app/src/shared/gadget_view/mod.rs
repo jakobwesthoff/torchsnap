@@ -22,7 +22,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{AnyElement, App, ElementId, SharedString, Window, div, prelude::*, px};
+use gpui::{AnyElement, App, ElementId, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::filter::Filtered;
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
@@ -62,6 +62,18 @@ pub enum SurfaceStop {
 }
 
 type StopHandler = Rc<dyn Fn(SurfaceStop, &mut Window, &mut App)>;
+type MeasureHandler = Rc<dyn Fn(SurfaceMeasure, &mut Window, &mut App)>;
+
+/// A surface's layout as GPUI laid it out, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceMeasure {
+    /// Where the list starts below the surface's top.
+    pub list_top: f32,
+    /// Where the inline frame starts and how tall it is.
+    pub inline: Option<(f32, f32)>,
+    /// The whole surface.
+    pub height: f32,
+}
 
 /// A gadget's view as an element.
 #[derive(IntoElement)]
@@ -70,7 +82,11 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     filtered: Option<Arc<Filtered>>,
     selected: Option<SurfaceStop>,
     scroll: f32,
-    viewport: f32,
+    room: f32,
+    /// Where the list starts below the surface's top, as the last frame
+    /// laid it out.
+    list_top: f32,
+    on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
     on_hover: Option<StopHandler>,
@@ -78,20 +94,23 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
 }
 
 impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
-    /// `viewport` is the list's visible height in points; the rows outside
-    /// it and a page around it are not built.
+    /// `room` is the surface's visible height in points: the caller clips
+    /// the surface to it, and the rows outside it and a page around it are
+    /// not built.
     pub fn new(
         view: Arc<ValidView<I>>,
         icons: HashMap<I, InlineIcon>,
         time_source: Arc<dyn TimeSource>,
-        viewport: f32,
+        room: f32,
     ) -> Self {
         Self {
             view,
             filtered: None,
             selected: None,
             scroll: 0.0,
-            viewport,
+            room,
+            list_top: 0.0,
+            on_measure: None,
             icons,
             time_source,
             on_hover: None,
@@ -112,10 +131,31 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         self
     }
 
-    /// How far the list is scrolled, in points.
+    /// How far the surface is scrolled, in points: the display nodes, the
+    /// inline and the list scroll as one.
     #[must_use]
     pub fn scroll(mut self, scroll: f32) -> Self {
         self.scroll = scroll.max(0.0);
+        self
+    }
+
+    /// Where the list starts below the surface's top, as `on_measure` last
+    /// reported it; it decides which rows the room shows.
+    #[must_use]
+    pub fn list_top(mut self, list_top: f32) -> Self {
+        self.list_top = list_top.max(0.0);
+        self
+    }
+
+    /// Runs with the surface's layout each time it is laid out: where the
+    /// list starts and the whole height. Texts wrap, so only the layout
+    /// knows these.
+    #[must_use]
+    pub fn on_measure(
+        mut self,
+        handler: impl Fn(SurfaceMeasure, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_measure = Some(Rc::new(handler));
         self
     }
 
@@ -173,6 +213,24 @@ pub fn view_icons<I>(view: &ValidView<I>) -> Vec<(&I, f32)> {
             .chain(empty.map(|icon| (icon, ListIcon::SIZE)))
     });
     display.chain(rows).collect()
+}
+
+/// The places of the view's list it shows, in order, with where each
+/// one's row starts below the list's top and the rows' height: the stops
+/// of the list and the arithmetic the caller pages with.
+pub struct ListLayout {
+    pub order: Vec<usize>,
+    pub geometry: torchsnap_gadget_ui::ui::geometry::CollectionGeometry,
+}
+
+/// The layout of `collection` as the surface draws it for `filtered`.
+pub fn list_layout<I>(collection: &ValidCollection<I>, filtered: Option<&Filtered>) -> ListLayout {
+    let sections = shown(collection, filtered);
+    let geometry = geometry(&sections, row_size(collection));
+    ListLayout {
+        order: collection::shown_order(collection, filtered),
+        geometry,
+    }
 }
 
 /// A row's icon as the list draws it: the cache's picture, a box that
@@ -272,9 +330,68 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .map(|collection| self.list(collection, &drawer, window, cx));
         let status = self.view.status().map(status::line);
 
+        // Where the list and the inline stand comes back from the layout:
+        // a canvas at the list's top, one around the inline, and one over
+        // the whole surface report their bounds after the layout.
+        let measured: Rc<std::cell::RefCell<SurfaceParts>> = Rc::default();
+        let marker = |part: fn(&mut SurfaceParts, gpui::Bounds<gpui::Pixels>)| {
+            let measured = Rc::clone(&measured);
+            canvas(
+                move |bounds, _, _| part(&mut measured.borrow_mut(), bounds),
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .size_full()
+        };
+        let inline = inline.map(|frame| {
+            div()
+                .relative()
+                .w_full()
+                .child(frame)
+                .child(marker(|parts, bounds| parts.inline = Some(bounds)))
+        });
+        let list = list.map(|list| {
+            div()
+                .relative()
+                .w_full()
+                .child(list)
+                .child(marker(|parts, bounds| parts.list = Some(bounds)))
+        });
+        let on_measure = self.on_measure.clone();
+        let report = canvas(
+            move |bounds, window, cx| {
+                let parts = measured.borrow();
+                let top = f32::from(bounds.origin.y);
+                let measure = SurfaceMeasure {
+                    list_top: parts
+                        .list
+                        .map_or(0.0, |list| f32::from(list.origin.y) - top),
+                    inline: parts.inline.map(|inline| {
+                        (
+                            f32::from(inline.origin.y) - top,
+                            f32::from(inline.size.height),
+                        )
+                    }),
+                    height: f32::from(bounds.size.height),
+                };
+                if let Some(on_measure) = &on_measure {
+                    on_measure(measure, window, cx);
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .top(px(0.))
+        .left(px(0.))
+        .size_full();
+
         div()
             .id("gadget-view")
+            .relative()
             .w_full()
+            .mt(px(-self.scroll))
             .flex()
             .flex_col()
             .gap(px(HOST.frame_padding_y))
@@ -284,12 +401,15 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .children(list)
             .children(footer)
             .children(status)
+            // Last, so the parts' markers have reported by the time it
+            // runs: GPUI prepaints children in order.
+            .child(report)
     }
 }
 
 impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
-    /// The list: its built rows between two spacers, clipped to the
-    /// viewport, or its empty state.
+    /// The list: its built rows between two spacers that keep its whole
+    /// height, or its empty state.
     fn list(
         &self,
         collection: &ValidCollection<I>,
@@ -306,7 +426,9 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         }
         let size = row_size(collection);
         let geometry = geometry(&sections, size);
-        let Built { rows, above, below } = built(&geometry, self.scroll, self.viewport);
+        // The list scrolls with the surface: the room shows it from the
+        // surface's scroll less the list's own top.
+        let Built { rows, above, below } = built(&geometry, self.scroll - self.list_top, self.room);
         let mut children: Vec<AnyElement> = vec![div().h(px(above)).flex_none().into_any_element()];
         let mut first = 0u32;
         for (position, section) in sections.iter().enumerate() {
@@ -336,17 +458,9 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 collection.path()
             )))
             .w_full()
-            .h(px(self.viewport))
-            .flex_none()
-            .overflow_hidden()
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .mt(px(-self.scroll))
-                    .children(children),
-            )
+            .flex()
+            .flex_col()
+            .children(children)
             .into_any_element()
     }
 
@@ -584,6 +698,13 @@ struct SectionPart<'a, I> {
     /// The section's first row is built, so its header is too.
     with_header: bool,
     size: torchsnap_gadget_ui::ui::RowSize,
+}
+
+/// The bounds the markers of one layout reported.
+#[derive(Default)]
+struct SurfaceParts {
+    list: Option<gpui::Bounds<gpui::Pixels>>,
+    inline: Option<gpui::Bounds<gpui::Pixels>>,
 }
 
 /// Char indices as the ui crate takes them.

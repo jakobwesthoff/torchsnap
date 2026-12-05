@@ -274,6 +274,271 @@ fn launcher_inline(
     })
 }
 
+// =========================================================
+// Gadget views
+// =========================================================
+
+/// Opens the calculator's view behind `=` and keeps its sink for the
+/// scene to deliver the view's messages.
+#[derive(Default)]
+struct ViewFixtureBackend {
+    sink: std::sync::Mutex<Option<crate::ports::launcher::ViewSink>>,
+}
+
+impl ViewFixtureBackend {
+    fn deliver(&self, message: crate::ports::launcher::ViewMessage) {
+        let sink = self.sink.lock().expect("the scene holds the lock alone");
+        sink.as_ref().expect("the view opened")(message);
+    }
+}
+
+impl LauncherPort for ViewFixtureBackend {
+    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
+        sink(SearchMessage::Done);
+        SearchHandle::new(|| {})
+    }
+
+    fn execute(
+        &self,
+        _: &str,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        Ok(crate::ports::launcher::PostAction::KeepOpen)
+    }
+
+    fn execute_inline(
+        &self,
+        _: &str,
+        _: &str,
+        _: u64,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        Ok(crate::ports::launcher::PostAction::KeepOpen)
+    }
+
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+        None
+    }
+
+    fn route(&self, query: &str) -> crate::ports::launcher::Route {
+        if query.starts_with('=') {
+            crate::ports::launcher::Route::View {
+                gadget: "calculator".into(),
+                view: "calc".into(),
+                prefix: "=".into(),
+            }
+        } else {
+            crate::ports::launcher::Route::Plain
+        }
+    }
+
+    fn open_view(
+        &self,
+        request: crate::ports::launcher::OpenViewRequest,
+        sink: crate::ports::launcher::ViewSink,
+    ) -> Result<crate::ports::launcher::ViewSession, crate::ports::launcher::ViewRefused> {
+        *self.sink.lock().expect("the scene holds the lock alone") = Some(sink);
+        Ok(crate::ports::launcher::ViewSession {
+            gadget: request.gadget,
+            id: 1,
+        })
+    }
+
+    fn send(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: crate::ports::launcher::ViewInput,
+        _: Option<torchsnap_core::gadgets::UserStamp>,
+    ) -> Option<u64> {
+        Some(1)
+    }
+
+    fn activate(
+        &self,
+        _: &crate::ports::launcher::ViewSession,
+        _: u64,
+        _: &str,
+        _: ActionSlot,
+        _: torchsnap_core::gadgets::UserStamp,
+    ) -> bool {
+        false
+    }
+
+    fn report_painted(&self, _: &crate::ports::launcher::ViewSession, _: u64) {}
+
+    fn close(&self, _: &crate::ports::launcher::ViewSession) {}
+}
+
+/// What a view scene shows.
+#[derive(Clone, Copy)]
+enum ViewScene {
+    /// The calculator's answer over its history.
+    Calc,
+    /// A list in two sections with accessories.
+    Sections,
+    /// An empty list's empty state.
+    Empty,
+    /// The open waited past the busy delay with no tree yet.
+    Busy,
+    /// The host refused the tree for a new query.
+    Error,
+}
+
+/// The tree of `scene`, as the host's validator passes it.
+fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
+    use torchsnap_gadget_ui::ui;
+    let history = [("2+2", "4"), ("12*7", "84"), ("sqrt(2)", "1.4142")];
+    let node: ui::Node<String> = match scene {
+        ViewScene::Calc | ViewScene::Busy | ViewScene::Error => ui::vstack()
+            .child(
+                ui::inline("result", "4", ui::content::value("4", "2+2"))
+                    .primary("Copy to Clipboard", "copy".to_owned()),
+            )
+            .child(ui::list("History").items(
+                &history,
+                |(expression, _)| expression,
+                |(expression, value)| {
+                    ui::item(*expression, *value)
+                        .subtitle(*expression)
+                        .primary("Copy", format!("copy {value}"))
+                },
+            ))
+            .into(),
+        ViewScene::Sections => {
+            let today = [("Standup notes", "Team"), ("Grocery list", "Home")];
+            let older = [("Trip ideas", "Travel")];
+            let row = |(title, tag): &(&str, &str)| {
+                ui::item(*title, *title)
+                    .subtitle("Edited 2 hours ago")
+                    .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                    .accessory(ui::Accessory::badge(*tag, ui::Tone::Accent))
+                    .primary("Open", format!("open {title}"))
+            };
+            ui::list("Notes")
+                .section("Today", &today, |(title, _)| title, row)
+                .section("Older", &older, |(title, _)| title, row)
+                .into()
+        }
+        ViewScene::Empty => {
+            let nothing: [(&str, &str); 0] = [];
+            ui::list("Notes")
+                .items(
+                    &nothing,
+                    |(title, _)| title,
+                    |(title, _)| ui::item(*title, *title),
+                )
+                .empty(
+                    ui::empty("No notes yet")
+                        .description("Notes you write show here.")
+                        .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into())),
+                )
+                .into()
+        }
+    };
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("the fixture is valid")
+            .value
+            .map_icons(&mut |icon| match icon {
+                torchsnap_gadget_ui::Icon::HeroIcon(name) => Some(EntryIcon::HeroIcon(name)),
+                _ => None,
+            }),
+    )
+}
+
+fn scene_update(
+    version: u64,
+    tree: Option<Arc<crate::ports::launcher::ViewTree>>,
+    refused: Option<&str>,
+    covered: u64,
+) -> crate::ports::launcher::ViewMessage {
+    crate::ports::launcher::ViewMessage::Update {
+        session: 1,
+        version,
+        tree,
+        refused: refused.map(str::to_owned),
+        failed: None,
+        covered,
+        effects: Vec::new(),
+        stamp: None,
+        answers_input: true,
+        entry: crate::ports::launcher::ViewEntry::OpenUser,
+        subscribes_selection: false,
+    }
+}
+
+/// The launcher on the calculator's view, showing `scene`.
+fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
+    let backend = Arc::new(ViewFixtureBackend::default());
+    let in_setup = Arc::clone(&backend);
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: move |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    in_setup,
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("=2+2", window, cx);
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            match scene {
+                ViewScene::Busy => {
+                    handle
+                        .update(cx, |launcher, _, cx| {
+                            let long_ago =
+                                cx.background_executor().now() - super::view::BUSY_AFTER * 2;
+                            if let Some(open) = launcher.view.as_mut() {
+                                open.outstanding = super::view::Outstanding::opened(long_ago);
+                            }
+                            cx.notify();
+                        })
+                        .expect("the window is open");
+                }
+                ViewScene::Error => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    cx.run_until_parked();
+                    handle
+                        .update(cx, |launcher, window, cx| {
+                            launcher.set_query("=2+2*", window, cx);
+                        })
+                        .expect("the window is open");
+                    cx.run_until_parked();
+                    backend.deliver(scene_update(
+                        1,
+                        None,
+                        Some("the tree nests deeper than 12"),
+                        1,
+                    ));
+                }
+                ViewScene::Calc | ViewScene::Sections | ViewScene::Empty => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                }
+            }
+            cx.run_until_parked();
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
 fn fixture_entries() -> Vec<SourcedEntry> {
     [
         ("Safari", "Web browser", "globe-alt"),
@@ -896,6 +1161,106 @@ fn launcher_inline_long_dark() {
         &references(),
         "launcher-inline-long-dark",
         &launcher_inline(WindowAppearance::Dark, fixture_long_view, 0),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Calc),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_calc_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-calc-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Calc),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_sections_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-sections-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Sections),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_sections_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-sections-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Sections),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_empty_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-empty-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Empty),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_empty_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-empty-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Empty),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_busy_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-busy-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Busy),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_busy_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-busy-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Busy),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_error_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-error-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::Error),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_error_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-error-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::Error),
         Tolerance::EXACT,
     );
 }

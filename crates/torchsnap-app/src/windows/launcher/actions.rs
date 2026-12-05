@@ -112,7 +112,11 @@ impl Launcher {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        session::interaction(cx).bump();
+        let stamp = session::interaction(cx).bump();
+        if self.view.is_some() {
+            self.move_view_selection(action.0, stamp, cx);
+            return;
+        }
         self.move_selection(action.0);
         cx.notify();
     }
