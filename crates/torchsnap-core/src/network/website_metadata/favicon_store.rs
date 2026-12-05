@@ -184,7 +184,7 @@ impl FaviconStore {
                 })
             }
             Err(e) => {
-                eprintln!("write favicon {}.{}: {e:#}", &**key, ext);
+                log::warn!("write favicon {}.{}: {e:#}", &**key, ext);
                 None
             }
         }

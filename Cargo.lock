@@ -7457,6 +7457,7 @@ name = "torchsnap-app"
 version = "0.16.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "futures",
  "gpui",
  "gpui_apple",
@@ -7494,6 +7495,7 @@ dependencies = [
  "image",
  "infer",
  "libc",
+ "log",
  "minisign",
  "minisign-verify",
  "nucleo-matcher",

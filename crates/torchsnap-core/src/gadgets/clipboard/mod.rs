@@ -264,7 +264,7 @@ fn retention_cleanup_loop(
         let days = retention_days.load(Ordering::Relaxed);
 
         if let Err(e) = state.delete_expired_entries(days) {
-            eprintln!("clipboard: retention cleanup failed: {e:#}");
+            log::warn!("clipboard: retention cleanup failed: {e:#}");
         }
 
         // Sleep until either the interval elapses or we're
@@ -537,13 +537,13 @@ impl Gadget for ClipboardGadget {
                     let ctx = match ClipboardContext::new() {
                         Ok(c) => c,
                         Err(e) => {
-                            eprintln!("clipboard: create context for paste: {e}");
+                            log::warn!("clipboard: create context for paste: {e}");
                             return;
                         }
                     };
 
                     if let Err(e) = ctx.set(clipboard_contents) {
-                        eprintln!("clipboard: write to clipboard: {e}");
+                        log::warn!("clipboard: write to clipboard: {e}");
                     }
                 });
 

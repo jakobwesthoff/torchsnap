@@ -95,6 +95,7 @@ impl StartSteps for AppStart {
 
     fn log(&mut self, _cx: &mut App) {
         crate::log::init();
+        crate::crash::install_in_app_data(crate::adapters::core::APP_IDENTIFIER);
     }
 
     fn main_thread(&mut self, cx: &mut App) {

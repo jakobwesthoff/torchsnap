@@ -56,7 +56,7 @@ impl ClipboardHandler for WatcherHandler {
         }
 
         if let Err(e) = self.process_clipboard_change() {
-            eprintln!("clipboard: process change failed: {e:#}");
+            log::warn!("clipboard: process change failed: {e:#}");
         }
     }
 }

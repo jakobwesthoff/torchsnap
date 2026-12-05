@@ -5900,6 +5900,7 @@ dependencies = [
  "image",
  "infer",
  "libc",
+ "log",
  "minisign-verify",
  "nucleo-matcher",
  "objc2-app-kit",

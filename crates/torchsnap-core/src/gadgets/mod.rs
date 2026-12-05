@@ -247,7 +247,7 @@ fn encode_all<E, W>(entries: Vec<E>, encode: impl Fn(E) -> Result<W, serde_json:
         .filter_map(|entry| match encode(entry) {
             Ok(entry) => Some(entry),
             Err(e) => {
-                eprintln!("dropped an entry whose command could not be encoded: {e}");
+                log::warn!("dropped an entry whose command could not be encoded: {e}");
                 None
             }
         })

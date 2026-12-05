@@ -37,7 +37,7 @@ use crate::bridge::main_thread::MainThread;
 use crate::ports::launcher::LauncherPort;
 
 /// The bundle identifier whose directories the Tauri build uses.
-const APP_IDENTIFIER: &str = "app.torchsnap";
+pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
 
 /// Keeps the tokio runtime and the logging system alive for the process.
 struct CoreRuntime {
