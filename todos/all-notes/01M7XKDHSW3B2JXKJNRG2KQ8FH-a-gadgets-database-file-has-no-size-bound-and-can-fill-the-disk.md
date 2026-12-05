@@ -12,7 +12,7 @@ Found while planning the SQL time and memory bounds for gadgets (2026-11-20). Th
 
 ## Problem
 
-Read in the code (2026-11-20). The host opens a gadget's database at `<gadget home>/sql/storage.sqlite3` (`crates/torchsnap-core/src/gadget_host.rs`, where it builds the `SqlStorageCap`) and configures it in `configure_connection` (`crates/torchsnap-core/src/storage/sql_storage.rs`): WAL, a 5 s busy timeout, `synchronous = normal`, foreign keys, a 2 MB page cache. Nothing sets `PRAGMA max_page_count`. The time cost of `count(*)` and `DROP TABLE` also grows with the file, which ADR 0118 states as a consequence.
+Read in the code (2026-11-20). The host opens a gadget's database at `<gadget home>/sql/storage.sqlite3` (`crates/torchsnap-core/src/gadget_host.rs`, where it builds the `SqlStorageCap`) and configures it in `configure_connection` (`crates/torchsnap-core/src/storage/sql_storage.rs`): WAL, a 5 s busy timeout, `synchronous = normal`, foreign keys, a 2 MB page cache. Nothing sets `PRAGMA max_page_count`. The time cost of `count(*)`, `DROP TABLE`, FTS3's `optimize()` and the FTS commands `'optimize'`, `'rebuild'` and `'integrity-check'` (an insert into the index table, which the authorizer cannot tell apart) also grows with the file, which ADR 0118 states as a consequence; this size bound is what bounds them.
 
 ## Suggested fix
 

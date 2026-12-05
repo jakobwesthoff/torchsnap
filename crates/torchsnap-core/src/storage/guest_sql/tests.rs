@@ -821,13 +821,42 @@ fn a_gadget_statement_refuses_a_function_its_lists_do_not_allow() {
     assert_refused(&open_in(&dir), "SELECT sqlite_compileoption_get(0)");
 }
 
+/// Merging the index takes time in proportion to the gadget's own
+/// database, as the `INSERT INTO notes(notes) VALUES ('optimize')` command
+/// does, which the authorizer cannot tell from an insert.
 #[test]
-fn a_gadget_statement_refuses_fts3_optimize() {
+fn a_gadget_statement_runs_fts3_optimize() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
     run(&database, "CREATE VIRTUAL TABLE notes USING fts4(body)").expect("create the index");
+    run(&database, "INSERT INTO notes (body) VALUES ('first')").expect("insert");
+    run(&database, "INSERT INTO notes (body) VALUES ('second')").expect("insert");
 
-    assert_refused(&database, "SELECT optimize(notes) FROM notes LIMIT 1");
+    let optimized = run(&database, "SELECT optimize(notes) FROM notes LIMIT 1");
+
+    assert_eq!(
+        optimized.expect("optimize runs"),
+        [[SqlValue::Text("Index optimized".into())]]
+    );
+}
+
+#[test]
+fn a_gadget_statement_runs_the_fts_optimize_command() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    run(&database, "CREATE VIRTUAL TABLE notes USING fts5(body)").expect("create the index");
+    run(&database, "INSERT INTO notes (body) VALUES ('first')").expect("insert");
+
+    run(&database, "INSERT INTO notes (notes) VALUES ('optimize')").expect("the command runs");
+
+    assert_eq!(
+        run(
+            &database,
+            "SELECT count(*) FROM notes WHERE notes MATCH 'first'"
+        )
+        .expect("query"),
+        [[SqlValue::Integer(1)]]
+    );
 }
 
 #[test]

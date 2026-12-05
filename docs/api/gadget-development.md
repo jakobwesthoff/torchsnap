@@ -1576,7 +1576,8 @@ own compute (see [Limits](#limits)). Its bounds:
   larger value stored in another way cannot be read back.
 - Everything SQLite allocates for the gadget's connection counts against
   128 MiB: the connection's cache, a statement's values and rows, sorts
-  and temporary tables. A statement that needs more fails with "needed
+  and temporary tables, each with what it takes of the heap. A statement
+  that needs more fails with "needed
   more than the 128 MiB of memory its database may use", the call ends,
   and the gadget is turned off. The host's own databases are not counted.
 - Migrations run under the same bounds with 10 seconds as their
@@ -1618,27 +1619,34 @@ keeps working.
   the like) fail with `may not be modified`; write to the index
   table itself instead.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
-  `foreign_keys`, `defer_foreign_keys`, `recursive_triggers` and
-  `query_only`; set `journal_mode` to `wal`, the mode the host uses; read
-  the schema (`table_info`, `table_xinfo`, `table_list`, `index_list`,
-  `index_info`, `index_xinfo`, `foreign_key_list`, `foreign_key_check`);
-  and read the settings the host chose (`journal_mode`, `synchronous`,
-  `busy_timeout`, `cache_size`, `temp_store`, `page_size`, `page_count`,
-  `freelist_count`, `auto_vacuum`, `encoding`, `schema_version`,
-  `data_version`, `collation_list`). Every other pragma fails with
+  `foreign_keys`, `defer_foreign_keys` and `query_only`; set
+  `journal_mode` to `wal`, the mode the host uses; read the schema
+  (`table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`,
+  `index_xinfo`, `foreign_key_list`, `foreign_key_check`); and read the
+  settings the host chose (`journal_mode`, `synchronous`, `busy_timeout`,
+  `cache_size`, `temp_store`, `page_size`, `page_count`, `freelist_count`,
+  `auto_vacuum`, `encoding`, `schema_version`, `data_version`,
+  `collation_list`, `recursive_triggers`). Every other pragma fails with
   `not authorized`, reading as well as setting: some change how much
   memory or time the connection takes (`temp_store`, `cache_size`,
   `mmap_size`, `threads`), some walk the whole database in one step
   (`integrity_check`).
 - Of SQLite's functions a gadget may call those whose time grows no
   faster than their arguments: the core, aggregate, window, date and
-  time, JSON and full-text search functions. `json_patch`,
-  `jsonb_patch`, `json_pretty`, `unhex`, `optimize`, `rtreecheck`,
-  `rtreedepth`, `rtreenode`, `fts3_tokenizer`, `load_extension`,
-  `sqlite_log` and the `sqlite_compileoption_*` functions fail with
-  `not authorized to use function`, and so does reading `dbstat` or
-  creating a table of that module. A function a later SQLite adds is
-  refused until the host lists it.
+  time, JSON and full-text search functions, FTS3's `optimize` among
+  them. `json_patch`, `jsonb_patch`, `json_pretty`, `unhex`,
+  `rtreecheck`, `rtreedepth`, `rtreenode`, `fts3_tokenizer`,
+  `load_extension`, `sqlite_log` and the `sqlite_compileoption_*`
+  functions fail with `not authorized to use function`, and so does
+  reading `dbstat` or creating a table of that module. A function a
+  later SQLite adds is refused until the host lists it. Called from a
+  column's default, or from a CHECK constraint, index or generated
+  column of a database written before, such a function fails with
+  `<name>() is not allowed in a gadget's SQL`.
+- `ALTER TABLE` works in full, adding and dropping constraints included.
+- Triggers, foreign key actions included, may fire each other at most 16
+  levels deep; past that the statement fails with "too many levels of
+  trigger recursion". A trigger does not fire itself.
 - A function takes at most 127 arguments. A statement may be at most
   1 MiB of SQL and compile to at most 25 000 instructions; past that it
   fails with "the statement compiles to more than 25 000 instructions or

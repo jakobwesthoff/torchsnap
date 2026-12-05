@@ -204,9 +204,13 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "jsonb_set",
     "json_type",
     "json_valid",
-    // Full-text search: the MATCH operator and the functions that score or
-    // mark one row's text.
+    // Full-text search: the MATCH operator, the functions that score or
+    // mark one row's text, and FTS3's `optimize`, which merges the index in
+    // time proportional to the gadget's own database, as the FTS
+    // `'optimize'`, `'rebuild'` and `'integrity-check'` commands do, which
+    // reach SQLite as plain inserts.
     "match",
+    "optimize",
     "snippet",
     "offsets",
     "matchinfo",
@@ -254,7 +258,6 @@ const DENIED_FUNCTIONS: &[(&str, &str)] = &[
         "unhex",
         "searches its second argument once per character of the first",
     ),
-    ("optimize", "merges a whole FTS3 index in one call"),
     ("rtreecheck", "checks a whole R*Tree index in one call"),
     (
         "rtreedepth",

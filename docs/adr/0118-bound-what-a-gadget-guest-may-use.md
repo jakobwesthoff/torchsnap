@@ -102,13 +102,31 @@ gadget starts cuts them as it cuts a statement.
 
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
-set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
-`recursive_triggers` and `query_only`, set `journal_mode` to `wal`, read
-the schema pragmas and read the settings the host chose. It may call the
-functions whose time grows no faster than their arguments; `json_patch`,
-`jsonb_patch`, `json_pretty`, `unhex`, the FTS3 `optimize` function, the
+set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
+and `query_only`, set `journal_mode` to `wal`, read the schema pragmas and
+read the settings the host chose, `recursive_triggers` among them. It may
+call the functions whose time grows no faster than their arguments, and
+FTS3's `optimize`; `json_patch`, `jsonb_patch`, `json_pretty`, `unhex`, the
 R*Tree check functions, and every function a later SQLite adds are refused
-until listed, and so is the `dbstat` table. `instr`, `replace`, `trim`,
+until listed, and so is the `dbstat` table.
+
+SQLite asks the authorizer about a function only while it resolves the
+expression that calls it. It never resolves a column's default, and it
+resolves a CHECK constraint, an index expression or a generated column of
+a database it loads without asking. So when it opens a gadget's
+connection, the host replaces every function the allowlist does not name,
+as `pragma_function_list` lists them, by one that fails with "<name>() is
+not allowed in a gadget's SQL"; SQLite looks a function up on the
+connection before its built-in ones. The same holds for SQLite's nine
+internal functions of `ALTER TABLE`, which that list does not show and
+which only the resolver refuses elsewhere; one of them reads the schema at
+an index it does not check. SQLite runs its own internal functions in the
+nested parse of `ALTER TABLE`, which prefers built-in functions, so `ALTER
+TABLE` with its constraint forms keeps working. The open fails if a
+replacement cannot be registered.
+
+Triggers may fire each other 16 levels deep, foreign key actions included,
+and a trigger cannot fire itself. `instr`, `replace`, `trim`,
 `ltrim`, `rtrim`, `like` and `glob`, whose time in SQLite grows with the
 product of their arguments' lengths, are replaced on a gadget's connection
 by versions that answer as SQLite's and stop at the statement's deadline or
@@ -117,16 +135,23 @@ abort. A function takes at most 127 arguments, and a statement at most
 free of these two size limits.
 
 Every allocation SQLite makes for a gadget's connection is counted against
-that connection, and the connection may hold at most 128 MiB. A statement
-whose allocation would pass that fails, the call ends as one past its
-memory limit, and the gadget is turned off. SQLite has one memory counter
+that connection, and the connection may hold at most 128 MiB. A block
+counts with what it takes of the heap, its header and the allocator's
+rounding included. A statement that fails out of memory after an
+allocation past that was refused ends the call as one past its memory
+limit, and the gadget is turned off; a statement that fails for another
+reason, after SQLite did without a refused allocation, returns its own
+error. SQLite has one memory counter
 for the whole process and no limit per connection, so the count sits in an
 allocator around SQLite's own: it is installed before SQLite starts, puts a
 16-byte header in front of each block that names the connection it is
 charged to, and charges everything SQLite allocates on a gadget's thread to
 that gadget. The host's own databases are not counted and not limited. If
 the allocator cannot be installed because SQLite started before, a gadget's
-database does not open.
+database does not open. SQLite is built without
+`SQLITE_ENABLE_MEMORY_MANAGEMENT`, so each connection keeps its pages in a
+cache of its own: with one cache for all, a connection at its limit would
+take another's page, which stays charged to the gadget that allocated it.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
 store may declare at most 128 instances, 16 memories and 16 tables.
@@ -168,12 +193,21 @@ A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
 connection, and possibly the database's write lock until it ends. A
 statement without a loop ends at the latest after its 25 000 instructions,
 which over values of 16 MiB takes 50 to 370 seconds, and the gadget's
-database does not open meanwhile. `count(*)` and `DROP TABLE` take time in
-proportion to the size of the database, which has no bound of its own.
+database does not open meanwhile. A statement that fires triggers runs at
+most to the end of the trigger program it is in, since SQLite looks at the
+interrupt each time it enters one, and each program has 25 000
+instructions of its own. `count(*)`, `DROP TABLE`, FTS3's `optimize` and
+the FTS commands `'optimize'`, `'rebuild'` and `'integrity-check'`, which
+reach SQLite as an insert into the index table, take time in proportion to
+the size of the database, which has no bound of its own
+(`01M7XKDHSW3B2JXKJNRG2KQ8FH-a-gadgets-database-file-has-no-size-bound-and-can-fill-the-disk.md`).
 
-The allocator costs 1 to 2 ns per allocation and release: 10 to 11 ns
-against 9 ns for SQLite's own allocator alone, measured on an Apple Silicon
-Mac. The host's own SQLite use stays far below a gadget's budget: listing a
+The allocator costs 6 to 7 ns per allocation and release: 14 to 16 ns
+against 8 to 9 ns for SQLite's own allocator alone, measured on an Apple
+Silicon Mac. Since it charges a block's heap size, it asks SQLite's
+allocator for that size on each allocation. An owner can sit a few bytes
+past its budget: a block is refused on the size SQLite asked for, and the
+allocator's rounding is charged once the block exists. The host's own SQLite use stays far below a gadget's budget: listing a
 clipboard history of 2 000 entries of 128 000 characters took SQLite 25 MiB
 at most.
 

@@ -366,6 +366,8 @@ fn a_migration_that_adds_and_drops_constraints_runs() {
             "CREATE TABLE kept (a NOT NULL, b);".to_owned(),
             "ALTER TABLE kept ADD CONSTRAINT positive CHECK (b > 0); \
              ALTER TABLE kept DROP CONSTRAINT positive; \
+             ALTER TABLE kept ADD CHECK (b < 100); \
+             ALTER TABLE kept ALTER COLUMN b SET NOT NULL; \
              ALTER TABLE kept ALTER COLUMN a DROP NOT NULL;"
                 .to_owned(),
         ],
