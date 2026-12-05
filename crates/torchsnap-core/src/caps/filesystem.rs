@@ -29,6 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use crate::paths::PathResolver;
@@ -227,7 +228,7 @@ fn compile_fs_patterns(
 
     let globset = builder
         .build()
-        .map_err(|e| anyhow::anyhow!("`[permissions.filesystem]` glob set assembly failed: {e}"))?;
+        .context("assemble the `[permissions.filesystem]` glob set")?;
 
     Ok(FsAllowlist {
         globset,

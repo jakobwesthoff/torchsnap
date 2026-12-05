@@ -467,7 +467,9 @@ impl GadgetSource for ArchiveSource {
         match archive.by_name(&normalized_str) {
             Ok(_) => Ok(true),
             Err(zip::result::ZipError::FileNotFound) => Ok(false),
-            Err(e) => Err(anyhow::anyhow!("archive lookup for `{path}` failed: {e}")),
+            Err(e) => {
+                Err(anyhow::Error::new(e).context(format!("look up `{path}` in the archive")))
+            }
         }
     }
 

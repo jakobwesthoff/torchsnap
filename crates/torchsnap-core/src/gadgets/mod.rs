@@ -34,6 +34,7 @@ pub mod commands;
 pub mod system_commands;
 pub mod system_preferences;
 
+use anyhow::Context as _;
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction, ScoredEntry};
@@ -221,8 +222,7 @@ impl<T: Search> ErasedSearch for T {
     }
 
     fn execute(&self, command: &str) -> anyhow::Result<PostAction> {
-        let command = serde_json::from_str::<T::Command>(command)
-            .map_err(|e| anyhow::anyhow!("command decode: {e}"))?;
+        let command = serde_json::from_str::<T::Command>(command).context("command decode")?;
         Search::execute(self, command)
     }
 }
@@ -455,7 +455,15 @@ mod search_tests {
     fn undecodable_command_is_rejected_before_gadget_code_runs() {
         let error =
             ErasedSearch::execute(&TypedGadget, "{\"Other\":1}").expect_err("not a Command");
-        assert!(error.to_string().starts_with("command decode:"), "{error}");
+        assert_eq!(error.to_string(), "command decode");
+        assert!(
+            format!("{error:#}").starts_with("command decode: "),
+            "{error:#}"
+        );
+        assert!(
+            crate::error::find_source::<serde_json::Error>(error.as_ref()).is_some(),
+            "{error:#}"
+        );
     }
 
     #[test]

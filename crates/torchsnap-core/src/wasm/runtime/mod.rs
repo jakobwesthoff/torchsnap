@@ -61,6 +61,16 @@ pub use host::sql::{SqlConfig, SqlHandleEntry};
 pub use instance::WasmGadgetInstance;
 pub use state::GadgetState;
 
+/// A wasmtime error as an `anyhow::Error` that keeps its whole chain.
+///
+/// wasmtime's own `From` conversion to `anyhow` is behind a feature this
+/// build leaves off, and `.context(..)` on a wasmtime result stays in
+/// wasmtime's error type, so a host call that adds context first
+/// converts through the boxed error.
+pub(crate) fn into_anyhow(error: wasmtime::Error) -> anyhow::Error {
+    anyhow::Error::from_boxed(error.into_boxed_dyn_error())
+}
+
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
 
@@ -84,6 +94,12 @@ mod tests {
     /// directory's README for rebuild instructions.
     const MINIMAL_GADGET_WASM: &[u8] =
         include_bytes!("../../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
+
+    /// Bytes of the committed `old-api-gadget` fixture, a component that
+    /// imports an older version of the gadget interfaces than the linker
+    /// offers.
+    const OLD_API_GADGET_WASM: &[u8] =
+        include_bytes!("../../../tests/fixtures/old-api-gadget/old_api_gadget.wasm");
 
     /// Construct a bare `WasmRuntime` for tests. Engine-only
     /// — logging plumbing flows through `instantiate` via the
@@ -124,6 +140,63 @@ mod tests {
     fn compile_invalid_bytes_errors() {
         let runtime = test_runtime();
         assert!(runtime.compile(b"not a wasm component at all").is_err());
+    }
+
+    #[test]
+    fn a_failed_compile_keeps_the_engines_error_below_its_own_context() {
+        let runtime = test_runtime();
+
+        let error = runtime
+            .compile(b"not a wasm component at all")
+            .expect_err("not a component");
+
+        assert_eq!(error.to_string(), "compile WASM component");
+        assert!(error.chain().count() >= 2, "{error:#}");
+        assert!(
+            format!("{error:#}").starts_with("compile WASM component: "),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_failed_instantiation_keeps_the_linker_error_below_its_own_context() {
+        let runtime = test_runtime();
+        let component = runtime
+            .compile(OLD_API_GADGET_WASM)
+            .expect("the old-API fixture compiles");
+
+        let error = runtime
+            .instantiate(
+                "old-api",
+                &component,
+                &LogContext::test_context(),
+                test_caps(),
+            )
+            .err()
+            .expect("the linker lacks the 0.1.0 import");
+
+        assert_eq!(error.to_string(), "instantiate WASM gadget");
+        let chain = format!("{error:#}");
+        assert!(
+            chain.starts_with("instantiate WASM gadget: ")
+                && chain.contains("component imports instance"),
+            "{chain}"
+        );
+    }
+
+    #[test]
+    fn a_wasmtime_error_converts_with_its_whole_chain() {
+        let trap = wasmtime::Error::msg("wasm trap: out of bounds")
+            .context("while calling a guest export");
+
+        let error = into_anyhow(trap).context("calling gadget disable()");
+
+        assert_eq!(error.to_string(), "calling gadget disable()");
+        assert_eq!(
+            format!("{error:#}"),
+            "calling gadget disable(): while calling a guest export: wasm trap: out of bounds"
+        );
+        assert_eq!(error.root_cause().to_string(), "wasm trap: out of bounds");
     }
 
     #[test]

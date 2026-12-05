@@ -20,12 +20,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use wasmtime::Store;
 
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
 use crate::wasm::bindings;
 
+use super::into_anyhow;
 use super::state::GadgetState;
 
 /// A loaded WASM gadget instance.
@@ -211,7 +213,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_disable(&mut *call)
-            .map_err(|e| anyhow::anyhow!("calling gadget disable(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget disable()");
         drop(call);
         match &result {
             Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
@@ -235,7 +238,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_on_setting_changed(&mut *call, key, value)
-            .map_err(|e| anyhow::anyhow!("calling gadget on_setting_changed(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget on_setting_changed()");
         drop(call);
         match &result {
             Ok(()) => op.finish_at(
@@ -264,7 +268,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_lifecycle()
             .call_shortcut_pressed(&mut *call, id)
-            .map_err(|e| anyhow::anyhow!("calling gadget shortcut_pressed(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget shortcut_pressed()");
         drop(call);
 
         let outcome = match result {
@@ -309,7 +314,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_tasks()
             .call_run_task(&mut *call, task_id)
-            .map_err(|e| anyhow::anyhow!("calling gadget run_task(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget run_task()");
         drop(call);
         let subject = format!("{} task \"{task_id}\"", self.gadget_name());
         match &result {
@@ -342,7 +348,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_messaging()
             .call_handle_message(&mut *call, method, payload)
-            .map_err(|e| anyhow::anyhow!("calling gadget handle_message(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget handle_message()");
         drop(call);
         match &result {
             Ok(Ok(_)) => op.finish_at(
@@ -369,7 +376,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_entries(&mut *call)
-            .map_err(|e| anyhow::anyhow!("calling gadget entries(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget entries()");
         drop(call);
         match wit_entries {
             Ok(wit_entries) => {
@@ -433,7 +441,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_search(&mut *call, query, matched_prefix)
-            .map_err(|e| anyhow::anyhow!("calling gadget search(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget search()");
         drop(call);
         match response {
             Ok(response) => {
@@ -461,7 +470,8 @@ impl WasmGadgetInstance {
             .gadget
             .torchsnap_gadget_search()
             .call_execute(&mut *call, command)
-            .map_err(|e| anyhow::anyhow!("calling gadget execute(): {e}"));
+            .map_err(into_anyhow)
+            .context("calling gadget execute()");
         drop(call);
 
         let outcome = match result {
@@ -492,12 +502,11 @@ fn guest_returned_error(message: String) -> anyhow::Error {
 
 /// The guest's `enable()` trapped, for example on a guest panic.
 /// The outermost layer of a trap is the multi-line wasm backtrace, so
-/// Settings show the root cause, the trap itself. wasmtime's `From`
-/// conversion to `anyhow` is behind a feature this build leaves off;
-/// the boxed error keeps the chain.
+/// Settings show the root cause, the trap itself. The converted error
+/// keeps the chain.
 fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
     let root_cause = error.root_cause().to_string();
-    anyhow::Error::from_boxed(error.into_boxed_dyn_error())
+    into_anyhow(error)
         .context(GadgetMessage(root_cause))
         .context("calling gadget enable()")
 }

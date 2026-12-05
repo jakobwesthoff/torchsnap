@@ -126,9 +126,11 @@ struct ClipboardAccess {
 /// it fails without a reachable X server.
 fn open_system_clipboard() -> Result<ClipboardAccess> {
     let watcher = ClipboardWatcherContext::new()
-        .map_err(|e| anyhow::anyhow!("create clipboard watcher: {e}"))?;
-    let clipboard =
-        ClipboardContext::new().map_err(|e| anyhow::anyhow!("acquire clipboard context: {e}"))?;
+        .map_err(anyhow::Error::from_boxed)
+        .context("create the clipboard watcher")?;
+    let clipboard = ClipboardContext::new()
+        .map_err(anyhow::Error::from_boxed)
+        .context("acquire the clipboard context")?;
     Ok(ClipboardAccess { watcher, clipboard })
 }
 

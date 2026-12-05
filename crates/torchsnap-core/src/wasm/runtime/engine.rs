@@ -23,6 +23,8 @@
 
 use std::sync::Arc;
 
+use anyhow::Context as _;
+
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store, Strategy};
 use wasmtime_wasi::WasiCtxBuilder;
@@ -31,6 +33,7 @@ use crate::wasm::bindings;
 use crate::wasm::logging::channel::LogContext;
 
 use super::instance::WasmGadgetInstance;
+use super::into_anyhow;
 use super::state::GadgetState;
 
 /// Shared WASM runtime providing compilation and
@@ -64,8 +67,9 @@ impl WasmRuntime {
         // to ~110 MB with 7 gadgets loaded. See ADR 0043.
         config.strategy(Strategy::Winch);
 
-        let engine =
-            Engine::new(&config).map_err(|e| anyhow::anyhow!("create wasmtime engine: {e}"))?;
+        let engine = Engine::new(&config)
+            .map_err(into_anyhow)
+            .context("create wasmtime engine")?;
         Ok(Arc::new(Self { engine }))
     }
 
@@ -86,7 +90,8 @@ impl WasmRuntime {
         // SAFETY: caller guarantees the file was written by
         // `Component::serialize()` for this engine config.
         unsafe { Component::deserialize_file(&self.engine, path) }
-            .map_err(|e| anyhow::anyhow!("deserialize compiled component: {e}"))
+            .map_err(into_anyhow)
+            .context("deserialize compiled component")
     }
 
     /// Serialize a compiled component to bytes suitable for
@@ -95,7 +100,8 @@ impl WasmRuntime {
     pub fn serialize_component(component: &Component) -> anyhow::Result<Vec<u8>> {
         component
             .serialize()
-            .map_err(|e| anyhow::anyhow!("serialize compiled component: {e}"))
+            .map_err(into_anyhow)
+            .context("serialize compiled component")
     }
 
     /// Compute a hex string representing the engine's
@@ -121,7 +127,8 @@ impl WasmRuntime {
     /// back as a file-backed component.
     pub fn compile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Component> {
         Component::new(&self.engine, wasm_bytes)
-            .map_err(|e| anyhow::anyhow!("compile WASM component: {e}"))
+            .map_err(into_anyhow)
+            .context("compile WASM component")
     }
 
     /// Instantiate a compiled component into a ready-to-call
@@ -147,12 +154,14 @@ impl WasmRuntime {
     ) -> anyhow::Result<WasmGadgetInstance> {
         let mut linker = Linker::<GadgetState>::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)
-            .map_err(|e| anyhow::anyhow!("link WASI imports: {e}"))?;
+            .map_err(into_anyhow)
+            .context("link WASI imports")?;
         bindings::Gadget::add_to_linker::<GadgetState, HasSelf<GadgetState>>(
             &mut linker,
             |state| state,
         )
-        .map_err(|e| anyhow::anyhow!("link gadget imports: {e}"))?;
+        .map_err(into_anyhow)
+        .context("link gadget imports")?;
 
         // Minimal sandbox: no filesystem, no network, no env vars.
         // Stdout/stderr inherited so a gadget's own prints reach the host terminal.
@@ -172,7 +181,8 @@ impl WasmRuntime {
         let mut store = Store::new(&self.engine, state);
 
         let gadget = bindings::Gadget::instantiate(&mut store, component, &linker)
-            .map_err(|e| anyhow::anyhow!("instantiate WASM gadget: {e}"))?;
+            .map_err(into_anyhow)
+            .context("instantiate WASM gadget")?;
 
         let console = log_ctx.console.for_gadget(gadget_id);
         Ok(WasmGadgetInstance::from_parts(store, gadget, console))
