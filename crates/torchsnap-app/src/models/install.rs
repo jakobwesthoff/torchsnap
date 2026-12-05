@@ -313,13 +313,15 @@ mod tests {
     }
 
     fn rig(fake: Arc<FakeInstall>, cx: &mut TestAppContext) -> Rig {
+        rig_on(fake, BlockingPool::TestExecutor, cx)
+    }
+
+    fn rig_on(fake: Arc<FakeInstall>, pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
         let port: Arc<dyn InstallPort> = fake.clone();
         let notified = Rc::new(Cell::new(0));
         let arrivals = Rc::new(Cell::new(0));
         let (counter, arrival_counter) = (notified.clone(), arrivals.clone());
-        let model = cx.update(|cx| {
-            cx.new(|cx| InstallModel::with_pool(port, BlockingPool::TestExecutor, cx))
-        });
+        let model = cx.update(|cx| cx.new(|cx| InstallModel::with_pool(port, pool, cx)));
         let _subscriptions = cx.update(|cx| {
             vec![
                 cx.observe(&model, move |_, _| counter.set(counter.get() + 1)),
@@ -461,6 +463,48 @@ mod tests {
             .model
             .read_with(cx, |model, _| model.error().map(|e| e.message.clone()));
         assert_eq!(message.as_deref(), Some("Nothing to undo"));
+    }
+
+    #[gpui::test]
+    fn a_job_the_pool_lost_shows_its_sentence_and_the_background_task_text(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+
+        rig.model
+            .update(cx, |model, cx| model.uninstall("weather", cx));
+        cx.run_until_parked();
+
+        let shown = rig
+            .model
+            .read_with(cx, |model, _| model.error().map(ToString::to_string));
+        assert_eq!(
+            shown.as_deref(),
+            Some("Failed to uninstall the gadget: a background task failed")
+        );
+        assert!(rig.fake.calls().is_empty(), "the lost job never ran");
+    }
+
+    #[gpui::test]
+    fn a_restart_the_pool_lost_shows_its_sentence_and_the_background_task_text(
+        cx: &mut TestAppContext,
+    ) {
+        let rig = rig_on(FakeInstall::new(Vec::new(), []), BlockingPool::Failing, cx);
+
+        rig.model.update(cx, |model, cx| model.restart(cx));
+        cx.run_until_parked();
+
+        let (shown, restarting) = rig.model.read_with(cx, |model, _| {
+            (
+                model.error().map(ToString::to_string),
+                model.is_restarting(),
+            )
+        });
+        assert_eq!(
+            shown.as_deref(),
+            Some("Torchsnap did not restart: a background task failed")
+        );
+        assert!(!restarting);
     }
 
     #[gpui::test]

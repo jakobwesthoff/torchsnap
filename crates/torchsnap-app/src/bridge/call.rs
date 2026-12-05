@@ -63,6 +63,12 @@ pub enum BlockingPool {
     /// GPUI's background executor: deterministic under `#[gpui::test]`.
     #[cfg(any(test, feature = "test-support"))]
     TestExecutor,
+    /// A pool that loses every job: `run` answers
+    /// `Err(BridgeError::TaskFailed)` at once and never runs the job, so a
+    /// test reaches a model's branch for a job that did not finish
+    /// without a thread or a panic.
+    #[cfg(any(test, feature = "test-support"))]
+    Failing,
 }
 
 impl BlockingPool {
@@ -75,6 +81,12 @@ impl BlockingPool {
             Self::Core => call_blocking(cx, f),
             #[cfg(any(test, feature = "test-support"))]
             Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Failing => {
+                drop(f);
+                cx.background_executor()
+                    .spawn(async { Err(BridgeError::TaskFailed) })
+            }
         }
     }
 }
@@ -119,6 +131,19 @@ mod tests {
         started.await.expect("the future started");
         drop(task);
         assert!(dropped.await.is_err(), "the future was dropped");
+    }
+
+    #[gpui::test]
+    async fn the_failing_pool_loses_the_job_without_running_it(cx: &mut TestAppContext) {
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = ran.clone();
+        let task = cx.update(|cx| {
+            BlockingPool::Failing.run(cx, move || {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst)
+            })
+        });
+        assert_eq!(task.await, Err(BridgeError::TaskFailed));
+        assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[gpui::test]

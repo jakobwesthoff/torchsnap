@@ -777,6 +777,10 @@ mod tests {
             stats.expect_err("unknown").detail.as_deref(),
             Some("unknown call \"frecency.nope\"")
         );
-        assert!(run.is_err());
+        assert_eq!(
+            run.expect_err("unknown").to_string(),
+            "The page asked for something Torchsnap does not provide: \
+             unknown call \"frecency.nope\""
+        );
     }
 }

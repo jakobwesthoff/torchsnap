@@ -183,9 +183,7 @@ impl GadgetsPort for CoreGadgets {
     }
 
     fn retry_enable(&self, id: &str) -> Result<(), PortError> {
-        self.host.retry_enable(id).map_err(|error| {
-            PortError::new("The gadget did not start").with_detail(format!("{error:#}"))
-        })
+        self.host.retry_enable(id).map_err(start_failure)
     }
 
     fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
@@ -208,21 +206,32 @@ impl GadgetsPort for CoreGadgets {
         async move {
             match job.await {
                 Ok(Ok(answer)) => Ok(answer),
-                Ok(Err(error)) => {
-                    Err(PortError::new("The gadget did not answer")
-                        .with_detail(format!("{error:#}")))
-                }
-                Err(error) => {
-                    Err(PortError::new("The gadget did not answer").with_detail(error.to_string()))
-                }
+                Ok(Err(error)) => Err(answer_failure(error)),
+                Err(error) => Err(lost_answer(error)),
             }
         }
         .boxed()
     }
 }
 
+/// The enable that did not start the gadget.
+fn start_failure(error: anyhow::Error) -> PortError {
+    PortError::new("The gadget did not start").with_detail(format!("{error:#}"))
+}
+
+/// A gadget call that ended in an error.
+fn answer_failure(error: anyhow::Error) -> PortError {
+    PortError::new("The gadget did not answer").with_detail(format!("{error:#}"))
+}
+
+/// A gadget call whose job did not finish.
+fn lost_answer(error: impl std::error::Error + Send + Sync + 'static) -> PortError {
+    PortError::new("The gadget did not answer").with_detail(error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
+    use anyhow::Context as _;
     use torchsnap_core::wasm::source::DirectorySource;
 
     use super::*;
@@ -345,6 +354,39 @@ mod tests {
         let dir = gadget_dir("emoji:🧮", &[("emoji:🧮", b"picture")]);
         let source = DirectorySource::open(dir.path()).expect("the gadget opens");
         assert_eq!(icon_bytes(&source), None);
+    }
+
+    #[test]
+    fn a_gadget_that_did_not_start_shows_its_sentence_and_the_whole_chain() {
+        let error = Err::<(), _>(std::io::Error::other("no such file"))
+            .context("read the component")
+            .context("instantiate the gadget")
+            .expect_err("the chain fails");
+
+        assert_eq!(
+            start_failure(error).to_string(),
+            "The gadget did not start: instantiate the gadget: read the component: no such file"
+        );
+    }
+
+    #[test]
+    fn a_gadget_call_that_failed_shows_its_sentence_and_the_whole_chain() {
+        let error = Err::<(), _>(std::io::Error::other("no such method"))
+            .context("call the gadget")
+            .expect_err("the call fails");
+
+        assert_eq!(
+            answer_failure(error).to_string(),
+            "The gadget did not answer: call the gadget: no such method"
+        );
+    }
+
+    #[test]
+    fn a_gadget_call_that_was_lost_shows_its_sentence_and_the_error() {
+        assert_eq!(
+            lost_answer(std::io::Error::other("task cancelled")).to_string(),
+            "The gadget did not answer: task cancelled"
+        );
     }
 
     #[test]

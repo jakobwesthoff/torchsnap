@@ -128,6 +128,16 @@ mod tests {
 
         assert_eq!(error.message, "Could not save the settings");
         let detail = error.detail.as_deref().expect("the cause is shown");
+        assert_eq!(
+            error.to_string(),
+            format!("Could not save the settings: {detail}")
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with("Could not save the settings: save the settings to "),
+            "{error}"
+        );
         assert!(
             detail.starts_with(&format!(
                 "save the settings to {}: write ",

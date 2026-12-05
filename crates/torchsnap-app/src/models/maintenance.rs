@@ -319,6 +319,26 @@ mod tests {
     }
 
     #[gpui::test]
+    async fn a_job_the_pool_lost_fails_with_its_sentence_and_the_background_task_text(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = FakeMaintenance::new();
+        let model = MaintenanceModel::with_pool(fake.clone(), BlockingPool::Failing, || NOW);
+
+        let error = cx
+            .update(|cx| model.clear_frecency(cx))
+            .await
+            .expect_err("the job is lost");
+
+        assert_eq!(error.message, "Could not clear the frecency history");
+        assert_eq!(
+            error.to_string(),
+            "Could not clear the frecency history: a background task failed"
+        );
+        assert!(fake.calls().is_empty());
+    }
+
+    #[gpui::test]
     async fn stats_ask_the_port_and_age_the_oldest_event_from_the_clock(cx: &mut TestAppContext) {
         let fake = FakeMaintenance::new();
         fake.set_frecency(Ok(usage(Some(days_ago(45)))));

@@ -341,11 +341,15 @@ mod tests {
     }
 
     fn rig(fake: &Arc<FakeSettings>, cx: &mut TestAppContext) -> Rig {
+        rig_on(fake, BlockingPool::TestExecutor, cx)
+    }
+
+    fn rig_on(fake: &Arc<FakeSettings>, pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
         let port: Arc<dyn SettingsPort> = fake.clone();
         let changed = Arc::new(std::sync::Mutex::new(Vec::new()));
         let failed = Arc::new(std::sync::Mutex::new(Vec::new()));
         cx.update(|cx| {
-            let model = cx.new(|cx| SettingsModel::with_pool(port, BlockingPool::TestExecutor, cx));
+            let model = cx.new(|cx| SettingsModel::with_pool(port, pool, cx));
             let on_change = changed.clone();
             let on_failure = failed.clone();
             let subscriptions = vec![
@@ -574,6 +578,23 @@ mod tests {
         assert_eq!(rig.failed().len(), 1);
         assert_eq!(rig.failed()[0].keys, ["frecency.enabled"]);
         assert_eq!(rig.failed()[0].error.detail.as_deref(), Some("disk full"));
+    }
+
+    #[gpui::test]
+    fn a_write_the_pool_lost_fails_with_the_background_task_text(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([("frecency.enabled", json!(true))]);
+        let rig = rig_on(&fake, BlockingPool::Failing, cx);
+
+        rig.model
+            .update(cx, |model, cx| model.set::<FrecencyEnabled>(false, cx));
+        settle(cx);
+
+        assert_eq!(rig.failed().len(), 1);
+        assert_eq!(rig.failed()[0].error.message, "Could not save the settings");
+        assert_eq!(
+            rig.failed()[0].error.to_string(),
+            "Could not save the settings: a background task failed"
+        );
     }
 
     #[gpui::test]
