@@ -1,0 +1,376 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Where the launcher's action and icon jobs run, and what happens to a
+//! result that arrives after the launcher is gone.
+//!
+//! Two kinds of test. Those that prove a job left GPUI's executor use the
+//! default pool, core's blocking pool: the test platform runs GPUI
+//! background tasks on the test thread, so a thread id other than the
+//! test's, or a panic that ends in the footer instead of the test, can
+//! only come from a pool thread. The rest run the jobs on GPUI's test
+//! executor, where the order of events is the test's.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::ThreadId;
+
+use futures::StreamExt as _;
+use futures::channel::{mpsc, oneshot};
+use gpui::{TestAppContext, WindowHandle};
+use torchsnap_core::error::SharedError;
+use torchsnap_ui::theme::Theme;
+
+use super::session::LauncherWindow;
+use super::*;
+use crate::ports::launcher::{Action, IconBytes, SearchSink};
+
+/// What a probe's `execute` does.
+#[derive(Clone, Copy)]
+enum Outcome {
+    Return(PostAction),
+    Fail,
+    Panic,
+}
+
+/// Where a call ran.
+struct Seen {
+    thread: ThreadId,
+    has_runtime: bool,
+}
+
+/// A port that records where its calls run and answers as told.
+struct Probe {
+    outcome: Outcome,
+    icon_panics: bool,
+    seen: mpsc::UnboundedSender<Seen>,
+    icon_calls: AtomicUsize,
+}
+
+impl Probe {
+    fn new(outcome: Outcome) -> (Arc<Self>, mpsc::UnboundedReceiver<Seen>) {
+        let (seen, receiver) = mpsc::unbounded();
+        let probe = Arc::new(Self {
+            outcome,
+            icon_panics: false,
+            seen,
+            icon_calls: AtomicUsize::new(0),
+        });
+        (probe, receiver)
+    }
+
+    fn record(&self) {
+        let seen = Seen {
+            thread: std::thread::current().id(),
+            has_runtime: tokio::runtime::Handle::try_current().is_ok(),
+        };
+        torchsnap_core::best_effort::discard(
+            self.seen.unbounded_send(seen),
+            "the test may be done",
+        );
+    }
+}
+
+impl LauncherPort for Probe {
+    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
+        sink(SearchMessage::Done);
+        SearchHandle::new(|| {})
+    }
+
+    fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, SharedError> {
+        self.record();
+        match self.outcome {
+            Outcome::Return(post_action) => Ok(post_action),
+            Outcome::Fail => Err(SharedError::msg("boom")),
+            Outcome::Panic => panic!("the action exploded"),
+        }
+    }
+
+    fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+        self.icon_calls.fetch_add(1, Ordering::SeqCst);
+        self.record();
+        if self.icon_panics {
+            panic!("the icon read exploded");
+        }
+        None
+    }
+
+    fn setting(&self, _: &str) -> Option<serde_json::Value> {
+        None
+    }
+}
+
+fn action_entry() -> SourcedEntry {
+    SourcedEntry {
+        source: "test".into(),
+        id: "action".into(),
+        title: "Action".into(),
+        subtitle: None,
+        icon: None,
+        score: 1000,
+        title_positions: Vec::new(),
+        subtitle_positions: Vec::new(),
+        actions: vec![Action::unlabeled(ActionSlot::Primary)],
+    }
+}
+
+/// The registry over `port`, with Reduce motion on so that dismissing
+/// closes the window at once and a test can show another one.
+/// `on_test_executor` picks GPUI's test executor for the jobs.
+fn setup(port: Arc<Probe>, on_test_executor: bool, cx: &mut TestAppContext) {
+    let fake = torchsnap_platform::fake::Fake::new();
+    fake.main_thread().install();
+    cx.update(|cx| {
+        cx.bind_keys(bindings());
+        Theme::set_reduce_motion(true, cx);
+        let launcher_session = cx.new(|_| LauncherSession::default());
+        let settings = super::tests::test_settings(cx);
+        let mut window = LauncherWindow::new(
+            port,
+            Arc::new(HeroIconAssets::new()),
+            launcher_session,
+            settings,
+        );
+        if on_test_executor {
+            window = window.on_test_executor();
+        }
+        cx.set_global(window);
+        registry::register::<Launcher>(cx);
+    });
+}
+
+fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
+    cx.update(|cx| {
+        registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
+        session::launcher_window(cx).expect("the window is open")
+    })
+}
+
+/// Starts the probe's action from the launcher in `handle`, without
+/// letting the executor run anything.
+fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, _, cx| {
+                launcher.run_entry(action_entry(), ActionSlot::Primary, cx)
+            })
+            .expect("the window exists");
+    });
+}
+
+/// Resolves when `ready` holds for the launcher after a notification.
+fn when_launcher(
+    handle: WindowHandle<Launcher>,
+    ready: impl Fn(&Launcher) -> bool + 'static,
+    cx: &mut TestAppContext,
+) -> oneshot::Receiver<()> {
+    let (sender, receiver) = oneshot::channel();
+    let mut sender = Some(sender);
+    let entity = cx.update(|cx| handle.root(cx).expect("the root view"));
+    let subscription = cx.update(|cx| {
+        cx.observe(&entity, move |launcher, cx| {
+            if ready(launcher.read(cx))
+                && let Some(sender) = sender.take()
+            {
+                torchsnap_core::best_effort::discard(sender.send(()), "the test may be done");
+            }
+        })
+    });
+    // The test ends with the window; the observation goes with it.
+    std::mem::forget(subscription);
+    receiver
+}
+
+// =========================================================
+// Off GPUI's threads
+// =========================================================
+
+#[gpui::test]
+async fn an_action_runs_on_a_pool_thread_with_a_runtime(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (port, mut seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    setup(port, false, cx);
+    let handle = open(cx);
+
+    start_action(handle, cx);
+    cx.run_until_parked();
+
+    let seen = seen.next().await.expect("the port ran the action");
+    assert_ne!(seen.thread, std::thread::current().id());
+    assert!(seen.has_runtime, "core's `GadgetHost::execute` needs one");
+}
+
+#[gpui::test]
+async fn a_panicking_action_shows_in_the_footer_instead_of_aborting(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (port, _seen) = Probe::new(Outcome::Panic);
+    setup(port, false, cx);
+    let handle = open(cx);
+    let failed = when_launcher(handle, |launcher| launcher.action_error.is_some(), cx);
+
+    start_action(handle, cx);
+    cx.run_until_parked();
+    failed.await.expect("the footer shows a failure");
+
+    let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+    assert_eq!(
+        footer.as_deref(),
+        Some("Action failed: a background task failed")
+    );
+}
+
+#[gpui::test]
+async fn a_panicking_icon_read_leaves_the_fallback_icon(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (mut port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    Arc::get_mut(&mut port)
+        .expect("the only handle")
+        .icon_panics = true;
+    setup(port, false, cx);
+    let handle = open(cx);
+    let icon = EntryIcon::AssetIcon(PathBuf::from("app.png"));
+    let key = cx.update(|cx| {
+        handle
+            .update(cx, |_, window, _| {
+                IconKey::new(icon.clone(), icon_pixel_size(window))
+            })
+            .expect("the window exists")
+    });
+    let failed = when_launcher(
+        handle,
+        {
+            let key = key.clone();
+            move |launcher| matches!(launcher.icons.peek(&key), Some(IconState::Failed))
+        },
+        cx,
+    );
+
+    let mut with_icon = action_entry();
+    with_icon.icon = Some(icon);
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, _, cx| {
+                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                cx.notify();
+            })
+            .expect("the window exists");
+    });
+    cx.run_until_parked();
+    failed.await.expect("the row falls back");
+}
+
+// =========================================================
+// A result after the launcher is gone
+// =========================================================
+
+fn is_visible(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| session::is_visible(cx))
+}
+
+fn kept_query(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| {
+        session::session(cx)
+            .session
+            .read(cx)
+            .kept_query()
+            .map(str::to_owned)
+    })
+}
+
+fn type_into(handle: WindowHandle<Launcher>, text: &str, cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, window, cx| {
+                launcher.set_query(text, window, cx)
+            })
+            .expect("the window exists");
+    });
+}
+
+#[gpui::test]
+fn a_dismiss_applies_while_its_launcher_is_live(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    let handle = open(cx);
+    cx.update(|cx| {
+        let kept = session::session(cx).session.clone();
+        kept.update(cx, |session, cx| session.keep_query("kept".into(), cx));
+    });
+
+    start_action(handle, cx);
+    cx.run_until_parked();
+
+    assert!(!is_visible(cx));
+    assert_eq!(kept_query(cx), None);
+}
+
+#[gpui::test]
+fn a_late_dismiss_leaves_a_newer_launcher_alone(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    let first = open(cx);
+    start_action(first, cx);
+    // Nothing has run yet: the launcher goes away before its result.
+    cx.update(session::dismiss);
+    let second = open(cx);
+    type_into(second, "typed", cx);
+
+    cx.run_until_parked();
+
+    assert!(is_visible(cx), "the newer launcher is still open");
+    let query = cx.update(|cx| second.read(cx).expect("open").query.clone());
+    assert_eq!(query, "typed");
+}
+
+#[gpui::test]
+fn a_late_dismiss_does_not_wipe_the_query_a_hide_kept(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
+    setup(port, true, cx);
+    let handle = open(cx);
+    type_into(handle, "typed", cx);
+    start_action(handle, cx);
+    cx.update(session::hide);
+    assert_eq!(kept_query(cx).as_deref(), Some("typed"));
+
+    cx.run_until_parked();
+
+    assert_eq!(kept_query(cx).as_deref(), Some("typed"));
+}
+
+#[gpui::test]
+fn a_footer_result_after_dismissal_is_dropped_without_panic(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Fail);
+    setup(port, true, cx);
+    let first = open(cx);
+    start_action(first, cx);
+    cx.update(session::dismiss);
+    let second = open(cx);
+
+    cx.run_until_parked();
+
+    let footer = cx.update(|cx| second.read(cx).expect("open").action_error.clone());
+    assert_eq!(footer, None);
+}
+
+#[gpui::test]
+fn a_closed_launcher_starts_no_pending_icon_load(cx: &mut TestAppContext) {
+    let (port, _seen) = Probe::new(Outcome::Return(PostAction::KeepOpen));
+    setup(port.clone(), true, cx);
+    let handle = open(cx);
+    let mut with_icon = action_entry();
+    with_icon.icon = Some(EntryIcon::AssetIcon(PathBuf::from("app.png")));
+    cx.update(|cx| {
+        handle
+            .update(cx, |launcher, _, cx| {
+                launcher.results.apply_batch("test".into(), vec![with_icon]);
+                cx.notify();
+            })
+            .expect("the window exists");
+    });
+    // The request is queued and not polled yet: the window goes first.
+    cx.update(session::dismiss);
+
+    cx.run_until_parked();
+
+    assert_eq!(port.icon_calls.load(Ordering::SeqCst), 0);
+}

@@ -103,12 +103,15 @@ fn launcher_scene(
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                Arc::new(FixtureBackend(fixture_entries())),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -144,12 +147,15 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
                 );
             });
             let settings = super::tests::test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                Arc::new(FixtureBackend(fixture_entries())),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
@@ -176,12 +182,15 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
                 session.replace_mascot(Some(fixture_mascot()), cx);
             });
             let settings = super::tests::test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                Arc::new(FixtureBackend(fixture_entries())),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         },
         build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {

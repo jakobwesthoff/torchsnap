@@ -302,6 +302,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cmd+Backspace in the launcher runs the Delete action of the selected
   entry. The text field's own Cmd+Backspace took the key and deleted
   the query text instead, whether or not the entry had a delete action.
+- A gadget action that panics no longer closes Torchsnap. The launcher
+  footer shows "<title> failed: a background task failed". The same holds
+  for an icon whose reading or decoding panics: the row shows the
+  fallback icon. Actions run on a thread with a Tokio runtime, which the
+  gadget host requires.
+- A gadget action that finishes after the launcher was hidden no longer
+  closes the launcher shown next or clears the query a hide kept.
 - Opening the launcher no longer logs a `RefCell already borrowed`
   error in the developer console. The launcher's placement and show now
   run outside the app update, so the window callbacks AppKit makes

@@ -14,6 +14,7 @@
 //! icon decodes follow the content from an observer, and the frame signal
 //! for the control channel comes from a next-frame callback.
 
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -41,7 +42,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{self, IconCache, IconKey, IconState};
+use crate::shared::launcher_parts::icons::{IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -54,6 +55,8 @@ use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
 mod announce;
+#[cfg(test)]
+mod jobs_tests;
 mod mascot_data;
 mod mascot_lifecycle;
 pub mod placement;
@@ -155,6 +158,9 @@ pub struct Launcher {
     /// Where the failed gadgets come from; absent without the model.
     gadgets: Option<Entity<GadgetsModel>>,
     icons: IconCache,
+    /// The icon loads in flight. A launcher that closes drops them, and a
+    /// load that has not started its job by then never starts it.
+    icon_tasks: HashMap<IconKey, Task<()>>,
     /// A frame was drawn since the last `prepare_show`. The control
     /// channel's `contentVisible` waits for it.
     rendered_since_show: bool,
@@ -275,6 +281,7 @@ impl Launcher {
             session: session_model,
             gadgets,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
+            icon_tasks: HashMap::new(),
             rendered_since_show: false,
             mascot_info: cx.new(|_| MascotInfoOverlay::new()),
             _subscriptions: vec![
@@ -464,21 +471,31 @@ impl Launcher {
         self.run_entry(entry.clone(), slot, cx);
     }
 
-    /// Runs `slot` of `entry` on the background executor. Dismiss hides the
-    /// launcher; a failure shows in the footer.
+    /// Runs `slot` of `entry` on core's blocking pool. A failure shows in
+    /// the footer.
+    ///
+    /// The task is not owned by the launcher: an action that moved focus
+    /// away has already hidden the launcher when its result arrives, and
+    /// the result still has to apply. Only what acts on a launcher
+    /// (`Dismiss`) checks that it is the one that ran the action; the
+    /// footer line goes through the view, which is gone by then.
     fn run_entry(&mut self, entry: SourcedEntry, slot: ActionSlot, cx: &mut Context<Self>) {
         if !entry.actions.iter().any(|action| action.slot == slot) {
             return;
         }
         self.action_error = None;
-        let backend = session::session(cx).port.clone();
+        let jobs = session::session(cx).jobs.clone();
         cx.spawn(async move |this, cx| {
-            let (source, id) = (entry.source.clone(), entry.id.clone());
-            let outcome = cx
-                .background_spawn(async move { backend.execute(&source, &id, slot) })
-                .await;
-            let footer_line = match outcome {
-                Ok(PostAction::Dismiss) => return cx.update(session::dismiss),
+            let job = cx.update(|cx| jobs.execute(&entry.source, &entry.id, slot, cx));
+            let footer_line = match job.await {
+                Ok(PostAction::Dismiss) => {
+                    let id = this.entity_id();
+                    return cx.update(|cx| {
+                        if session::is_live_launcher(id, cx) {
+                            session::dismiss(cx);
+                        }
+                    });
+                }
                 Ok(PostAction::KeepOpen) => return,
                 Ok(PostAction::Quit) => return cx.update(|cx| cx.quit()),
                 Ok(PostAction::ViewUnavailable) => {
@@ -912,43 +929,37 @@ impl Launcher {
         for asset in assets {
             let key = IconKey::new(asset, pixel_size);
             if self.icons.get(&key).is_none() {
-                self.load_icon(key, cx);
+                self.load_icon(key, window, cx);
             }
         }
     }
 
-    fn load_icon(&mut self, key: IconKey, cx: &mut Context<Self>) {
+    /// Loads the icon of `key` on core's blocking pool. The job starts when
+    /// the task first runs, so a launcher that closes before that never
+    /// starts it, and the launcher owns the task. The icon cache drops
+    /// evicted textures from the atlas, which needs the window.
+    fn load_icon(&mut self, key: IconKey, window: &Window, cx: &mut Context<Self>) {
         self.icons.mark_loading(key.clone());
-        let backend = session::session(cx).port.clone();
-        cx.spawn(async move |_, cx| {
-            let request = key.source.clone();
-            let pixel_size = key.pixel_size;
-            let image = cx
-                .background_spawn(async move {
-                    backend
-                        .icon_bytes(&request)
-                        .and_then(|bytes| icons::decode_icon(&bytes, pixel_size))
-                        .map(Arc::new)
-                })
-                .await;
-            // The icon cache drops evicted textures from the atlas, which
-            // needs the window. Updating through the window handle updates
-            // the launcher view too; with `close` hiding it may be a newer
-            // launcher than the one that asked, and its cache ignores the
-            // stray result.
-            cx.update(|cx| {
-                if let Some(handle) = session::launcher_window(cx) {
-                    torchsnap_ui::released::ignore_released(handle.update(
-                        cx,
-                        |launcher, window, cx| {
-                            launcher.icons.finish(key, image, window, cx);
-                            cx.notify();
-                        },
-                    ));
-                }
-            });
-        })
-        .detach();
+        let jobs = session::session(cx).jobs.clone();
+        let task = cx.spawn_in(window, {
+            let key = key.clone();
+            async move |this, cx| {
+                let Ok(job) = cx.update(|_, cx| jobs.icon(key.source.clone(), key.pixel_size, cx))
+                else {
+                    return;
+                };
+                let image = job.await;
+                torchsnap_ui::released::ignore_released(this.update_in(
+                    cx,
+                    |launcher, window, cx| {
+                        launcher.icon_tasks.remove(&key);
+                        launcher.icons.finish(key, image, window, cx);
+                        cx.notify();
+                    },
+                ));
+            }
+        });
+        self.icon_tasks.insert(key, task);
     }
 }
 
@@ -1159,12 +1170,15 @@ mod tests {
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = crate::test_support::settings::settings_model(store, cx);
-            cx.set_global(LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    backend,
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         });
         cx.add_window_view(Launcher::new)
     }
@@ -1706,6 +1720,7 @@ mod tests {
                     launcher_session,
                     settings,
                 )
+                .on_test_executor()
                 .with_gadgets(gadgets),
             );
         });
@@ -2082,12 +2097,15 @@ mod tests {
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                Arc::new(TwoGadgetBackend(entries)),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(TwoGadgetBackend(entries)),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
             Launcher::new(window, cx)
         });
         cx.run_until_parked();
@@ -2496,12 +2514,15 @@ mod tests {
             cx.bind_keys(crate::keymap::all_bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                backend,
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    backend,
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
             registry::register::<Launcher>(cx);
             registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
         });
@@ -2667,12 +2688,15 @@ mod tests {
         cx.update(|cx| {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                port.clone(),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    port.clone(),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         });
         let (launcher, cx) = cx.add_window_view(Launcher::new);
         type_query(&launcher, "a", cx);
@@ -2716,12 +2740,15 @@ mod tests {
         cx.update(|cx| {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    backend(Vec::new()),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
             registry::register::<Launcher>(cx);
         });
 
@@ -2810,12 +2837,15 @@ mod tests {
         cx.update(|cx| {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    backend(Vec::new()),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
         });
 
         cx.update(|cx| session::set_query("waiting".into(), cx));
@@ -3001,12 +3031,15 @@ mod tests {
         cx.update(|cx| {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = test_settings(cx);
-            cx.set_global(LauncherWindow::new(
-                backend(Vec::new()),
-                Arc::new(HeroIconAssets::new()),
-                launcher_session,
-                settings,
-            ));
+            cx.set_global(
+                LauncherWindow::new(
+                    backend(Vec::new()),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
             registry::register::<Launcher>(cx);
             session::set_query("waiting".into(), cx);
             session::show(cx);

@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Entity, Global, WindowHandle};
+use gpui::{App, Entity, EntityId, Global, WindowHandle};
 use torchsnap_core::control::host::StatusReport;
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 use torchsnap_platform::MainThreadPlatform;
@@ -32,6 +32,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use super::Launcher;
 use super::mascot_lifecycle;
 use crate::models::gadgets::GadgetsModel;
+use crate::models::launcher_jobs::LauncherJobs;
 use crate::models::launcher_session::{LauncherSession, PreparedMascot};
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::LauncherPort;
@@ -42,6 +43,8 @@ use crate::shell::{fade, registry};
 /// and the process-wide session it reads and writes.
 pub struct LauncherWindow {
     pub port: Arc<dyn LauncherPort>,
+    /// The port's calls that run gadget code or decode untrusted bytes.
+    pub jobs: LauncherJobs,
     pub hero_icons: Arc<HeroIconAssets>,
     pub session: Entity<LauncherSession>,
     pub settings: Entity<SettingsModel>,
@@ -60,12 +63,20 @@ impl LauncherWindow {
         settings: Entity<SettingsModel>,
     ) -> Self {
         Self {
+            jobs: LauncherJobs::new(port.clone()),
             port,
             hero_icons,
             session,
             settings,
             gadgets: None,
         }
+    }
+
+    /// Runs the jobs on GPUI's test executor, which a test steps itself.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn on_test_executor(mut self) -> Self {
+        self.jobs = self.jobs.on_test_executor();
+        self
     }
 
     pub fn with_gadgets(mut self, gadgets: Entity<GadgetsModel>) -> Self {
@@ -81,6 +92,15 @@ pub fn session(cx: &App) -> &LauncherWindow {
 /// The mascot the open launcher shows. A hidden launcher holds none.
 pub fn prepared_mascot(cx: &App) -> Option<PreparedMascot> {
     session(cx).session.read(cx).mascot().cloned()
+}
+
+/// Whether the open launcher window shows the view `launcher`. A late
+/// result of an action must not act on a launcher that is not the one
+/// that ran it.
+pub fn is_live_launcher(launcher: EntityId, cx: &mut App) -> bool {
+    launcher_window(cx)
+        .and_then(|handle| handle.update(cx, |_, _, cx| cx.entity_id()).ok())
+        .is_some_and(|live| live == launcher)
 }
 
 /// The scale assumed when no screen answers, which is a Retina display.
@@ -271,12 +291,15 @@ mod tests {
     fn install(cx: &mut App) -> Entity<LauncherSession> {
         let settings = settings_model(FakeSettings::new([]), cx);
         let session = cx.new(|_| LauncherSession::default());
-        cx.set_global(LauncherWindow::new(
-            Arc::new(EmptyPort),
-            Arc::new(HeroIconAssets::new()),
-            session.clone(),
-            settings,
-        ));
+        cx.set_global(
+            LauncherWindow::new(
+                Arc::new(EmptyPort),
+                Arc::new(HeroIconAssets::new()),
+                session.clone(),
+                settings,
+            )
+            .on_test_executor(),
+        );
         session
     }
 

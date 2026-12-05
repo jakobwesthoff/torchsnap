@@ -168,8 +168,10 @@ pub struct IconBytes {
 
 /// The host as the launcher UI sees it.
 ///
-/// `execute` and `icon_bytes` block, so the UI calls them on GPUI's
-/// background executor, never on the main thread.
+/// `execute` and `icon_bytes` block and can run gadget code or read bytes a
+/// gadget supplied, so the UI calls them through `LauncherJobs`, which runs
+/// them on core's blocking pool, never on the main thread or on GPUI's
+/// background executor.
 pub trait LauncherPort: Send + Sync + 'static {
     /// Starts a search for `query`. Each source's batch and the final
     /// `Done` go to `sink`.
