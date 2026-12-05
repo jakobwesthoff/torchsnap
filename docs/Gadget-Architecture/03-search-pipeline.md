@@ -20,11 +20,13 @@ which tells the host to stop sending. Tasks that already run continue.
 
 Message shape: `crates/torchsnap-core/src/commands/types.rs`. Variants
 are `SearchResults { source, entries, customGadgetView,
-inlineGadgetView, matchedPrefix }` and `Done`. `source` is
+inlineGadgetView, matchedPrefix }`, `Refreshed { source, entries }` and
+`Done`. `source` is
 `ResultSource::Catalog` or `ResultSource::Gadget { id }`. The adapter
 turns a `SearchResults` message into `SearchMessage::Results { source,
 entries }` of the launcher port, names the catalog source `"catalog"`
-and forwards neither view reference nor matched prefix. `Done` becomes
+and forwards neither view reference nor matched prefix. `Refreshed` becomes
+`SearchMessage::Refreshed { source, entries }` and `Done`
 `SearchMessage::Done`.
 
 The launcher keeps one batch per source. A new batch replaces the batch
@@ -32,12 +34,9 @@ of its source, and an empty batch removes the source
 (`ResultSet::apply_batch`, `windows/launcher/results.rs`). All batches
 are merged and sorted with `compare_entries`.
 
-`GadgetHost::execute(source, entry_id, slot, services)` runs the action
-in `slot` of an entry and `GadgetHost::handle_message` carries a
-gadget message. Both call into gadgets, which may reach `http::fetch`,
-and reqwest needs a current Tokio runtime there. The callers therefore
-invoke them from a thread with one (`GadgetHost::execute` documents
-this precondition).
+`GadgetHost::execute(source, entry_id, slot, stamp, services)` runs the
+action in `slot` of an entry. Its doc requires callers to invoke it
+from a thread with a current Tokio runtime.
 
 ## Host dispatch: `GadgetHost::search`
 
@@ -48,17 +47,21 @@ Empty queries short-circuit by sending only `Done`.
 
 ### Prefix-exclusive routing (ADR 0012)
 
-`find_prefix_match` walks every active gadget slot, examining each
-prefix declared by `Gadget::search_prefixes()`
-(`gadgets/mod.rs`). The longest prefix that is a literal `starts_with`
-match wins; ties are not possible because length is the sole key and
-disabled slots are skipped.
+`find_prefix_match` walks the prefixes of the active gadget slots, as
+`Gadget::search_prefixes()` (`gadgets/mod.rs`) reports them, with one
+owner per prefix. `prefix_owners` picks the owner when two active
+gadgets claim the same prefix: a gadget that ships with the app
+(`Builtin` or `System`) wins, else the one that started first, else
+the earlier slot; the other keeps its other prefixes (ADR 0119). The
+longest prefix that is a literal `starts_with` match wins; ties are not
+possible because length is the sole key and disabled slots are skipped.
 
 When a prefix matches:
 
 1. The matched prefix is stripped from the query.
 2. The gadget's `search(stripped, Some(prefix))` runs on a single
-   `tokio::task::spawn_blocking`.
+   `tokio::task::spawn_blocking`. The search holds the gadget's
+   refresh back until its batch is sent (`RefreshHub::keystroke`).
 3. The returned `GadgetResponse` is fed to `process_gadget_response`
    with `allow_custom_ui = true`.
 4. Frecency bonuses are applied to the entries, then a stable
@@ -128,18 +131,18 @@ After the `JoinSet` drains, the host emits `Done`.
 - Query phase: N concurrent `spawn_blocking` tasks (one per active
   gadget) on Tokio's blocking pool. The host streams results back as
   each task completes, with no all-or-nothing barrier.
-- The blocking pool is used because WASM gadgets reach host imports
-  like `http::fetch` and `command::run` from inside `search()`, and
-  those need a current Tokio runtime.
+- A WASM gadget whose lane call has run for more than 2 seconds is
+  skipped: `WasmGadgetBridge::search` answers `None` without calling the
+  guest. After 250 ms of such a call, `entries()` answers the last list
+  the gadget returned (ADR 0119).
 
 ### Stale-call elision (WASM only)
 
 `crates/torchsnap-core/src/wasm/runtime/instance.rs`.
 
 WASM components are single-threaded by spec, so every guest export
-serializes on the per-instance store mutex. When a guest blocks
-inside a host import (e.g. `website-metadata::lookup` in `Blocking`
-mode), every later keystroke's `search()` call queues behind it.
+serializes on the per-instance store mutex. When a guest call runs
+long, every later keystroke's `search()` call queues behind it.
 Without elision, FIFO would drain the entire backlog after the slow
 call finishes, wasting compute on results of queries the
 user has already replaced.
@@ -162,6 +165,9 @@ Translates `GadgetResponse` (host-internal, in
 
 - `Results(list)` → no view ref, entries wrapped with
   `SourcedEntry::new(source, ...)`.
+`CustomUI` and `InlineUI` come only from native gadgets; a WASM
+gadget's `search-response` has no view case (ADR 0117).
+
 - `CustomUI { view, data, results }` with `allow_custom_ui = true` →
   view ref + entries.
 - `CustomUI { ... }` with `allow_custom_ui = false` → view ref dropped
@@ -180,6 +186,23 @@ non-deterministic, the winner is non-deterministic.
 
 The prefix path is single-gadget so the contention question does not
 arise there.
+
+## Refresh (ADR 0119)
+
+`search_refresh.rs` holds `RefreshHub`, which remembers the search on
+screen. A gadget that answers a call with `refresh-search` asks the hub
+(`refresh.ask`) to run its `search` again with the arguments of its
+last keystroke batch. A gadget refreshes at most once per 250 ms, an
+ask inside that window runs at its end, and later asks fold into it. A
+refresh waits while that gadget answers a keystroke (the
+`RefreshHub::keystroke` hold of both search paths) and is dropped when a
+newer search began, the gadget is off or the search ended. Its answer
+goes through the active search's sink as `SearchMessage::Refreshed`,
+which replaces that gadget's rows in the launcher. A refresh carries no
+stamp, and the host acts on no effect of it.
+
+When a refresh changes the selected row, the launcher drops an Enter or
+slot key within 400 ms and its footer says "Changed, press again".
 
 ## Sort comparator
 
@@ -214,11 +237,12 @@ generation, both under one `RwLock`.
   looks up the entry with `entry_store.get(source, entry_id)` and
   takes the command of the action in `slot`
   (`resolve_command` in `gadget_host.rs`). That command goes to the
-  gadget's `execute()`. The commands stay on the host side:
-  the launcher receives each action as `{ slot, label }`
-  only. If the entry is absent (stale UI referencing a previous
-  search) or the slot is empty, the host logs the mismatch and
-  returns `PostAction::Nothing`.
+  gadget's `execute_stamped()`, which for a WASM gadget sends it as
+  the `action` event of `gadget-events.update`. The commands stay on
+  the host side: the launcher receives each action as
+  `{ slot, label }` only. If the entry is absent (stale UI referencing
+  a previous search) or the slot is empty, the host logs the mismatch
+  and returns no effects, so the launcher stays open.
 
 See [02-data-types.md](02-data-types.md#execution) for the full
 execute type contract.
@@ -230,11 +254,11 @@ Frecency is a host service. Each gadget slot has a scoped
 calls `FrecencyStore::apply_scores(source, &mut entries)` to add per-id
 bonuses to that gadget's slice. Gadgets do nothing.
 
-Recording happens on the *execute* side: `GadgetHost::execute` calls
-`self.frecency.record(source, entry_id)` *before* dispatching to the
+Recording happens on the *execute* side: `GadgetHost::execute` records
+the use (`resolve_and_record_use`) *before* dispatching to the
 gadget, so user intent is captured even when the action errors.
 
-The WIT `frecency` interface (`gadget-sdk/wit/torchsnap-gadget.wit`)
+The WIT `frecency` interface (`gadget-sdk/wit/deps/host/host.wit`)
 is purely read-side: it lets a gadget query its own top items to
 drive UI like the emoji picker's empty-query browse mode. It is not
 involved in the search-result-bonus path.
@@ -247,15 +271,16 @@ which action commands are opaque `String`s. The search-relevant
 entry points:
 
 - `Gadget::id() -> &str`: the `source` field on every emitted entry.
-- `Gadget::search_prefixes() -> &[String]`: empty by default.
+- `Gadget::search_prefixes() -> Arc<[String]>`: empty by default.
 - `ErasedSearch::entries() -> Vec<CatalogEntry>`: empty by default
   (query-only gadgets).
 - `ErasedSearch::search(query, matched_prefix) ->
   Option<GadgetResponse>`: `None` by default (catalog-only gadgets).
   `matched_prefix.is_some()` iff this is the prefix-exclusive path.
 - `ErasedSearch::execute(&self, command: &str) ->
-  anyhow::Result<PostAction>`: runs the command of the triggered
-  action.
+  anyhow::Result<NativeOutcome>`: runs the command of the triggered
+  action. `execute_stamped` passes the key press's `UserStamp` along;
+  the default ignores it.
 
 Native gadgets implement `Gadget` and the typed `Search` trait, which
 has the same three methods over the gadget's own
@@ -264,13 +289,15 @@ has the same three methods over the gadget's own
 JSON, drops and logs an entry whose command does not encode, and
 decodes the command string again before `Search::execute`.
 
-WASM gadgets implement the WIT `search` interface
-(`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host through
-`WasmGadgetBridge` (`wasm/bridge.rs`), which implements `Gadget` and
-`ErasedSearch` directly and passes command strings through
-unchanged. The bridge's `search_prefixes()` reads
-`manifest.gadget.prefixes` from `manifest.toml` rather than a guest
-call, so prefix matching does not touch the WASM store mutex.
+WASM gadgets implement the WIT `search` and `gadget-events`
+interfaces (`gadget-sdk/wit/torchsnap-gadget.wit`) and reach the host
+through `WasmGadgetBridge` (`wasm/bridge.rs`), which implements
+`Gadget` and `ErasedSearch` directly and passes command strings
+through unchanged. The bridge's `search_prefixes()` returns the
+prefixes the gadget described when it started (`gadget-events.describe`,
+kept in the bridge's slot), or the manifest's for a component without
+`gadget-events`, so prefix matching does not touch the WASM store
+mutex.
 
 WIT differences worth noting:
 
@@ -278,26 +305,28 @@ WIT differences worth noting:
   to `Gadget::search` returning `None`. An empty
   `Results(vec![])` is distinct: it means "I am participating but
   have no entries", and is forwarded so per-source eviction works.
+  `nothing-and-wake` and `results-and-wake` map the same way and also
+  ask the lane for another `gadget-events.update` call.
 - WIT `scored-entry` carries `title-highlight-positions` and
   `subtitle-highlight-positions` as UTF-16 offsets, which match the
   host's `Utf16Positions`.
 - WIT `catalog-entry` and `scored-entry` carry their actions as an
   `entry-actions` record with one optional `action` per slot. Each
-  action's `command` string round-trips unchanged to `execute`.
+  action's `command` string round-trips unchanged to the gadget's
+  `action` event.
 
 ## Sample gadget shapes
 
 - `gadgets/bangs/`: query gadget. Demonstrates prefix-free
   search with `!`-prefixed bang tokens detected inside the query text.
 - `gadgets/calculator/`: query gadget with a prefix (`=`). With the
-  prefix it answers `CustomUi` with the history rows, without it
-  `InlineUi` for math-looking queries. The launcher shows the rows of
-  both responses and no view.
+  prefix it answers the history rows; without it, nothing.
+  <!-- docs-rewrite: changes with U3 -->
 - `gadgets/emoji-picker/`: query gadget with a prefix (`:`). Answers
-  `CustomUi` with the emoji rows and uses `frecency::top-items` for
-  an empty-query browse mode. Returns empty `entries()`.
+  the emoji rows behind it and uses `frecency::top-items` for an
+  empty-query browse mode. Returns no catalog entries.
 - `gadgets/hello-world/`: hybrid gadget with one catalog entry (`"greet"`)
-  plus `search()` for prefix mode (`!` answers `CustomUi` with no rows)
+  plus `search()` for prefix mode (`!` answers with no rows)
   and fuzzy petname matching in the non-prefix path.
 
 ## Custom vs inline UI vs structured results (ADR 0021, ADR 0078)
@@ -311,8 +340,9 @@ Three response shapes flow through the same `SearchResults` message:
 | `CustomUI` | prefix mode only | rows merged, view not drawn |
 
 `GadgetViewRef` (`commands/types.rs`) carries `gadgetId`, `view` and
-optional JSON `data`. The adapter of the launcher drops it, so no
-window draws a gadget view (ADR 0078).
+optional JSON `data`. Only a native gadget's response can carry one.
+The adapter of the launcher drops it, so no window draws a gadget view
+(ADR 0078).
 
 ## Cancellation semantics
 
