@@ -93,6 +93,9 @@ pub struct Welcome {
     forward_focus: FocusHandle,
     /// The heading of the last page, which has no forward button.
     heading_focus: FocusHandle,
+    /// The last page's column. Focus lands on it, and not on the window,
+    /// when the focused button of the page goes away.
+    done_focus: FocusHandle,
     shown_page: Page,
     /// Snappy at the size of the last page, `None` when the export is
     /// missing or does not decode.
@@ -134,6 +137,7 @@ impl Welcome {
         let focus = cx.focus_handle();
         let forward_focus = cx.focus_handle();
         let heading_focus = cx.focus_handle();
+        let done_focus = cx.focus_handle();
         window.focus(&forward_focus, cx);
 
         let subscriptions = vec![
@@ -147,10 +151,11 @@ impl Welcome {
                     this.shown_page = page;
                     let choose_another =
                         model.update(cx, |model, _| model.take_change_shortcut_request());
-                    if choose_another && page == Page::Shortcut {
-                        let change = this.shortcut.read(cx).change_focus(cx);
-                        window.focus(&change, cx);
-                    } else {
+                    let section = this.shortcut.clone();
+                    let focused_change = choose_another
+                        && page == Page::Shortcut
+                        && section.update(cx, |section, cx| section.focus_change(window, cx));
+                    if !focused_change {
                         this.focus_page_start(window, cx);
                     }
                 }
@@ -176,6 +181,7 @@ impl Welcome {
             focus,
             forward_focus,
             heading_focus,
+            done_focus,
             shown_page,
             mascot,
             _subscriptions: subscriptions,
@@ -475,6 +481,7 @@ impl Welcome {
             Some(problem) => self.shortcut_problem(problem, cx).into_any_element(),
         };
         div()
+            .track_focus(&self.done_focus)
             .flex()
             .flex_col()
             .items_center()
@@ -584,10 +591,15 @@ fn prose(part: &'static str, string: &'static str) -> gpui::Text {
 /// The reason macOS refused to change launch at login, as an alert named
 /// by its text, in the error colour below the switch's row.
 fn login_error_line(error: String, cx: &App) -> impl IntoElement {
-    a11y_text::alert("welcome-login-error", error)
+    login_error_alert(error)
         .debug_selector(|| "welcome-login-error".into())
         .text_size(px(12.))
         .text_color(theme::palette(cx).error)
+}
+
+/// The refusal as an alert, named by its text.
+fn login_error_alert(error: String) -> Stateful<gpui::Div> {
+    a11y_text::alert("welcome-login-error", error)
 }
 
 /// One switch with its label and description. `switch_selector` is the

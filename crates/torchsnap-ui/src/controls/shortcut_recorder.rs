@@ -169,10 +169,18 @@ impl ShortcutRecorder {
         }
     }
 
-    /// The handle of the Change button. Focusing it puts keyboard focus on
-    /// the button while the recorder is not recording.
-    pub fn change_focus(&self) -> FocusHandle {
-        self.change_focus.clone()
+    /// Puts keyboard focus on the Change button, for a window that moves
+    /// focus there from code. Returns whether the button takes it: a
+    /// disabled recorder does not.
+    pub fn focus_change(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.disabled {
+            return false;
+        }
+        // A recording has no Change button on screen. Ending it first
+        // leaves the button for focus to land on.
+        self.cancel(cx);
+        self.change_focus.focus(window, cx);
+        true
     }
 
     /// A recorder in a state a story shows, without a recording's side
@@ -947,20 +955,56 @@ mod tests {
         assert!(recording(cx, &harness));
     }
 
-    #[gpui::test]
-    fn the_change_focus_handle_is_the_change_buttons(cx: &mut TestAppContext) {
-        let (harness, cx) = harness(cx, "Control+Space");
-        let handle = cx.update(|_, cx| harness.recorder.read(cx).change_focus());
-
-        cx.update(|window, cx| window.focus(&handle, cx));
+    fn focus_change(cx: &mut VisualTestContext, harness: &Harness) -> bool {
+        let focused = cx.update(|window, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.focus_change(window, cx))
+        });
         cx.run_until_parked();
-        assert!(cx.update(|window, _| handle.is_focused(window)));
+        focused
+    }
+
+    #[gpui::test]
+    fn focus_change_puts_focus_on_the_change_button(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+
+        assert!(focus_change(cx, &harness));
         assert!(!recording(cx, &harness));
 
-        // The key press reaches the button that holds the handle, which
-        // starts the recording.
+        // The key press reaches the button that has focus, which starts
+        // the recording.
         crate::controls::testing::press(cx, "enter");
         assert!(recording(cx, &harness));
+    }
+
+    #[gpui::test]
+    fn focus_change_ends_a_recording_first(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        start(cx, &harness);
+        assert!(recording(cx, &harness));
+
+        assert!(focus_change(cx, &harness));
+
+        assert!(!recording(cx, &harness), "the recording ended");
+        crate::controls::testing::press(cx, "enter");
+        assert!(
+            recording(cx, &harness),
+            "the Change button has focus and starts a new recording"
+        );
+    }
+
+    #[gpui::test]
+    fn a_disabled_recorder_takes_no_focus_and_says_so(cx: &mut TestAppContext) {
+        let (harness, cx) = harness(cx, "Control+Space");
+        cx.update(|_, cx| {
+            harness
+                .recorder
+                .update(cx, |this, cx| this.set_disabled(true, cx))
+        });
+        cx.run_until_parked();
+
+        assert!(!focus_change(cx, &harness));
     }
 
     #[gpui::test]

@@ -14,8 +14,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, IntoElement,
-    ParentElement as _, Render, SharedString, Stateful, Styled as _, Subscription, Window, div, px,
+    App, AppContext as _, Context, Div, ElementId, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Stateful, Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
 use torchsnap_core::shortcuts::ShortcutProblem;
@@ -172,10 +172,17 @@ impl ShortcutSection {
             .map(problem_sentence)
     }
 
-    /// The handle of the recorder's Change button, for a window that moves
-    /// focus to it.
-    pub fn change_focus(&self, cx: &App) -> FocusHandle {
-        self.recorder.read(cx).change_focus()
+    /// Puts keyboard focus on the recorder's Change button, ending a
+    /// recording first. Returns whether the button takes focus: a disabled
+    /// row's does not.
+    pub fn focus_change(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.recorder
+            .update(cx, |recorder, cx| recorder.focus_change(window, cx))
+    }
+
+    #[cfg(test)]
+    pub fn is_recording(&self, cx: &App) -> bool {
+        self.recorder.read(cx).is_recording()
     }
 
     /// Why the last save that carried this row's combo failed, until the
@@ -460,20 +467,25 @@ mod tests {
     // =========================================================
 
     #[gpui::test]
-    fn the_section_hands_out_the_focus_handle_of_its_change_button(cx: &mut TestAppContext) {
+    fn the_section_focuses_the_change_button_of_its_recorder(cx: &mut TestAppContext) {
         let (rig, cx) = rig(&[(KEY, json!("Control+Alt+Space"))], &[], cx);
-        let (handle, recorders) = cx.update(|_, cx| {
-            let section = rig.section.read(cx);
-            (
-                section.change_focus(cx),
-                section.recorder.read(cx).change_focus(),
-            )
+        let focused = cx.update(|window, cx| {
+            let section = rig.section.clone();
+            section.update(cx, |section, cx| section.focus_change(window, cx))
         });
-        assert_eq!(handle, recorders);
-
-        cx.update(|window, cx| window.focus(&handle, cx));
         cx.run_until_parked();
-        assert!(cx.update(|window, _| handle.is_focused(window)));
+        assert!(focused);
+
+        // A key press reaches the Change button, which starts a recording.
+        let keystroke = Keystroke::parse("enter").expect("valid");
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(KeyUpEvent { keystroke });
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| rig.section.read(cx).is_recording(cx)));
     }
 
     #[gpui::test]

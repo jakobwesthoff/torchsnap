@@ -1986,9 +1986,9 @@ fn the_window_keys_work_after_the_focused_new_rows_button_is_pressed(cx: &mut Te
             .expect("alive")
     };
     assert_eq!(pending(handle, visual), 2, "the button is shown");
-    let (root, filter) = handle
+    let (list, filter) = handle
         .read_with(visual, |window, cx| {
-            (window.focus.clone(), window.filter.focus_handle(cx))
+            (window.list_focus.clone(), window.filter.focus_handle(cx))
         })
         .expect("alive");
 
@@ -2003,8 +2003,8 @@ fn the_window_keys_work_after_the_focused_new_rows_button_is_pressed(cx: &mut Te
     assert_eq!(pending(handle, visual), 0, "the button jumped to the tail");
 
     assert!(
-        visual.update(|window, _| root.is_focused(window)),
-        "the window took focus back"
+        visual.update(|window, _| list.is_focused(window)),
+        "the list the button served has focus"
     );
     visual.simulate_keystrokes("cmd-f");
     assert!(

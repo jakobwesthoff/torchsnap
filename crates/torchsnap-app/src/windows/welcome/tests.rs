@@ -416,14 +416,47 @@ fn the_way_back_puts_focus_on_the_change_button_of_the_recorder(cx: &mut TestApp
 
     click(&mut visual, "welcome-go-back-to-shortcut");
 
-    let change = handle
-        .read_with(&visual, |welcome, cx| {
-            welcome.shortcut.read(cx).change_focus(cx)
+    // A key press reaches the Change button, which starts a recording.
+    press(&mut visual, "enter");
+    assert!(
+        recording(handle, &mut visual),
+        "the Change button of the recorder has focus"
+    );
+}
+
+fn recording(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> bool {
+    handle
+        .read_with(cx, |welcome, cx| welcome.shortcut.read(cx).is_recording(cx))
+        .expect("the window is open")
+}
+
+#[gpui::test]
+fn the_way_back_leaves_focus_on_the_forward_button_when_the_recorder_is_disabled(
+    cx: &mut TestAppContext,
+) {
+    let (_rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    handle
+        .update(&mut visual, |welcome, _, cx| {
+            welcome
+                .shortcut
+                .update(cx, |section, cx| section.set_disabled(true, cx));
         })
         .expect("the window is open");
+
+    click(&mut visual, "welcome-go-back-to-shortcut");
+
+    let forward = handle
+        .read_with(&visual, |welcome, _| welcome.forward_focus.clone())
+        .expect("the window is open");
+    assert_eq!(page(handle, &mut visual), 2);
     assert!(
-        visual.update(|window, _| change.is_focused(window)),
-        "the Change button of the recorder holds focus"
+        visual.update(|window, _| forward.is_focused(window)),
+        "focus falls back to where a page starts"
     );
 }
 
@@ -432,16 +465,11 @@ fn any_other_way_to_the_shortcut_page_keeps_focus_on_the_forward_button(cx: &mut
     app(&[(STORED.0, STORED.1())], &[], cx);
     let (handle, mut visual) = open(cx);
     go_to(2, handle, &mut visual);
-    let (forward, change) = handle
-        .read_with(&visual, |welcome, cx| {
-            (
-                welcome.forward_focus.clone(),
-                welcome.shortcut.read(cx).change_focus(cx),
-            )
-        })
+    let forward = handle
+        .read_with(&visual, |welcome, _| welcome.forward_focus.clone())
         .expect("the window is open");
     assert!(visual.update(|window, _| forward.is_focused(window)));
-    assert!(!visual.update(|window, _| change.is_focused(window)));
+    assert!(!recording(handle, &mut visual));
 
     go_to(3, handle, &mut visual);
     click(&mut visual, "welcome-back");
@@ -566,6 +594,49 @@ fn no_reason_shows_while_nothing_failed(cx: &mut TestAppContext) {
     click(&mut cx, "welcome-login-switch");
     assert!(!exists(&mut cx, "welcome-login-error"));
     assert_eq!(login_error(handle, &mut cx), None);
+}
+
+#[test]
+fn the_login_error_line_is_an_alert_named_by_its_text() {
+    use gpui::{Element as _, Role, accesskit::Node};
+    let line = login_error_alert("Launch at login could not be changed: no".to_owned());
+    assert_eq!(line.a11y_role(), Some(Role::Alert));
+    let mut node = Node::new(Role::Alert);
+    line.write_a11y_info(&mut node);
+    assert_eq!(
+        node.label(),
+        Some("Launch at login could not be changed: no")
+    );
+}
+
+#[gpui::test]
+fn a_long_system_error_stays_inside_the_smallest_window(cx: &mut TestAppContext) {
+    let long = "The system did not accept this shortcut, so it does not work. ".repeat(6);
+    let (_rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg(long),
+        },
+        cx,
+    );
+    let (width, height) = MINIMUM_SIZE;
+    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(height)));
+    visual.run_until_parked();
+
+    let window = f32::from(visual.update(|window, _| window.bounds().size.height));
+    assert_eq!(window, height, "the window is at its smallest size");
+    for selector in [
+        "welcome-done-problem",
+        "welcome-go-back-to-shortcut",
+        "welcome-open-launcher",
+    ] {
+        let bounds = visual.debug_bounds(selector).expect(selector);
+        assert!(
+            f32::from(bounds.bottom()) <= window,
+            "{selector} ends at {} of a window {window} high",
+            f32::from(bounds.bottom())
+        );
+    }
+    assert_eq!(page(handle, &mut visual), 4);
 }
 
 #[gpui::test]
@@ -749,13 +820,16 @@ fn a_go_back_button_that_goes_away_while_focused_leaves_the_windows_keys_working
     visual.run_until_parked();
     assert!(!exists(&mut visual, "welcome-go-back-to-shortcut"));
 
+    let column = handle
+        .read_with(&visual, |welcome, _| welcome.done_focus.clone())
+        .expect("the window is open");
     assert!(
-        visual.update(|window, _| root.is_focused(window)),
-        "the window took focus back"
+        visual.update(|window, _| column.is_focused(window)),
+        "focus landed on the page, which is drawn, and not on the window"
     );
     press(&mut visual, "tab");
     assert!(
-        !visual.update(|window, _| root.is_focused(window)),
+        !visual.update(|window, _| column.is_focused(window) || root.is_focused(window)),
         "Tab, bound under the window's key context, moves focus on"
     );
 }

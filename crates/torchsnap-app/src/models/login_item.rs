@@ -204,12 +204,14 @@ mod tests {
         fake.fail("LoginItem::set_enabled");
         model.update(cx, |model, cx| model.set(true, cx));
         cx.run_until_parked();
-        let sentence = model.read_with(cx, |model, _| model.failure_sentence());
-        assert!(
-            sentence
-                .as_deref()
-                .is_some_and(|text| text.starts_with("Launch at login could not be changed: ")),
-            "{sentence:?}"
+        let (sentence, error) = model.read_with(cx, |model, _| {
+            (model.failure_sentence(), model.error().cloned())
+        });
+        let error = error.expect("the refusal is kept");
+        assert_eq!(
+            sentence,
+            Some(format!("Launch at login could not be changed: {error}")),
+            "the sentence the General page words the same way"
         );
 
         fake.state().failing.remove("LoginItem::set_enabled");

@@ -736,6 +736,7 @@ impl Render for ConsoleWindow {
 
         let new_pill = (self.pending > 0).then(|| {
             let list = self.list.clone();
+            let list_focus = self.list_focus.clone();
             div()
                 .debug_selector(|| "console-new-rows".into())
                 .absolute()
@@ -748,8 +749,11 @@ impl Render for ConsoleWindow {
                         .aria_label(new_rows_label(self.pending))
                         .variant(ButtonVariant::Primary)
                         .small()
-                        .on_click(move |_, cx| {
+                        .on_click(move |window, cx| {
                             list.update(cx, |list, cx| list.jump_to_tail(cx));
+                            // The button goes with the jump. The list it
+                            // served is where focus belongs.
+                            window.focus(&list_focus, cx);
                         }),
                 )
         });
