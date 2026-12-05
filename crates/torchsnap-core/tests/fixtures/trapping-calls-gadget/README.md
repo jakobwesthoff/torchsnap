@@ -8,9 +8,9 @@ any of its calls.
 
 A call traps when its argument is `trap`: `search` (query), the events
 of `gadget-events.update` `action` (command), `shortcut` (shortcut id),
-`scheduled` (task id) and `setting-changed` (key), and `handle-message`
-(method), which the tests call on the instance. `handle-message` with the method `count` answers how often `enable()`
-ran. Every other call is a no-op copy of the minimal gadget.
+`scheduled` (task id) and `setting-changed` (key), and a probe (method),
+which the tests send on the instance as the action `<method>\n<payload>`.
+The probe `count` answers how often `enable()` ran. Every other call is a no-op copy of the minimal gadget.
 
 ## Rebuilding
 

@@ -25,15 +25,11 @@ wit_bindgen::generate!({
 use std::sync::Mutex;
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 struct ShortcutPlugin;
 
@@ -50,21 +46,6 @@ impl LifecycleGuest for ShortcutPlugin {
     fn disable() {}
 }
 
-impl SettingEventsGuest for ShortcutPlugin {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for ShortcutPlugin {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        *LAST_PRESS.lock().expect("single-threaded guest") = Some(id.clone());
-        match id.as_str() {
-            "open-history" => Ok(vec![Effect::OpenSettings]),
-            "refuse" => Err("refused".to_string()),
-            _ => Ok(Vec::new()),
-        }
-    }
-}
-
 impl SearchGuest for ShortcutPlugin {
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
         SearchResponse {
@@ -72,10 +53,6 @@ impl SearchGuest for ShortcutPlugin {
             inline: None,
             props: Vec::new(),
         }
-    }
-
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
-        Ok(Vec::new())
     }
 }
 
@@ -94,16 +71,23 @@ fn probe(method: String, _payload: String) -> Result<String, String> {
     }
 }
 
-impl MessagingGuest for ShortcutPlugin {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        probe(method, payload)
+fn on_setting_changed(_key: String, _value: String) {}
+
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    *LAST_PRESS.lock().expect("single-threaded guest") = Some(id.clone());
+    match id.as_str() {
+        "open-history" => Ok(vec![Effect::OpenSettings]),
+        "refuse" => Err("refused".to_string()),
+        _ => Ok(Vec::new()),
     }
 }
 
-impl TasksGuest for ShortcutPlugin {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
-    }
+fn run_task(_task_id: String) -> Result<(), String> {
+    Ok(())
+}
+
+fn execute(_command: String) -> Result<Vec<Effect>, String> {
+    Ok(Vec::new())
 }
 
 impl GadgetEventsGuest for ShortcutPlugin {
@@ -114,9 +98,7 @@ impl GadgetEventsGuest for ShortcutPlugin {
         }
     }
 
-    // The cases a gadget-events call carries run the same code as the
-    // export of their own interface, so the fixture answers a case the
-    // way it always answered the old call.
+    // Each case runs the fixture's function for it.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         let mut effects = Vec::new();
         for event in events {
@@ -126,14 +108,14 @@ impl GadgetEventsGuest for ShortcutPlugin {
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),
-                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                    None => effects.extend(execute(command)?),
                 },
                 GadgetEvent::Shortcut(id) => {
-                    effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
+                    effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => <Self as TasksGuest>::run_task(id)?,
+                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
-                    <Self as SettingEventsGuest>::on_setting_changed(change.key, change.value)
+                    on_setting_changed(change.key, change.value)
                 }
                 _ => {}
             }

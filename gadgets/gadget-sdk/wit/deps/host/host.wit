@@ -5,7 +5,7 @@
 /// Torchsnap host services: what the host provides to gadgets, each one
 /// gated by the gadget's manifest except the type-only interfaces and
 /// `logging`, `platform` and `assets`.
-package torchsnap:host@0.7.0;
+package torchsnap:host@0.8.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -53,8 +53,8 @@ interface logging {
 /// WASM gadgets have no direct access to host APIs, so the
 /// host exposes the clipboard through this interface. It has a single
 /// write-text operation so gadgets can copy results to the
-/// clipboard from inside `execute()`, `handle-message`, or
-/// any other guest entry point.
+/// clipboard from inside `gadget-events.update` or any other
+/// guest entry point.
 ///
 /// Read access (paste, query) is intentionally NOT exposed.
 /// Reading the clipboard from a sandboxed gadget would let
@@ -131,7 +131,7 @@ interface sql-storage {
 /// Gadget-scoped frecency tracking.
 ///
 /// The host already records selections automatically before
-/// dispatching `execute()` and applies frecency score bonuses
+/// it hands an action to the gadget and applies frecency score bonuses
 /// to every query gadget's results after `search()` returns
 /// — neither path requires the gadget to do anything. This
 /// interface exists for the narrower case of gadgets that

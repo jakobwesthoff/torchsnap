@@ -471,15 +471,6 @@ pub fn catalog<G: Gadget>() -> Result<Vec<ui::Item<G::Msg>>, Unavailable> {
     Ok(lease.gadget().catalog())
 }
 
-pub fn message<G: Gadget>(method: &str, payload: &str) -> Result<String, String> {
-    let mut lease = lease::<G>().map_err(|why| {
-        warn_unavailable("message", &why);
-        why.to_string()
-    })?;
-    catalog::mark_dirty();
-    lease.gadget().handle_message(method, payload)
-}
-
 /// Run `f` on the started gadget, for a test that wants to look at its
 /// state. `f` may change the value, so the catalog is published again at
 /// the end of the next call when it changed.

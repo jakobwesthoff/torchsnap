@@ -339,6 +339,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: the gadget API is 0.8, and a gadget's search
+  prefixes come from its code (`Gadget::PREFIXES`, reported by
+  `gadget-events.describe`). A manifest with `[gadget] prefixes` is
+  refused. The prefixes of the bundled gadgets are listed in
+  `gadgets/bundled.toml`, so they are reserved before those gadgets run
+  and while they are off. A gadget that claims a prefix under a bundled
+  one runs its start and is then refused, a gadget that describes a
+  prefix but exports no `search` fails to enable, and a component without
+  `gadget-events` claims no prefix. Gadgets built for API 0.7 must be
+  rebuilt.
 - Torchsnap matches a gadget's always-on entries without asking the gadget
   on each keystroke: the gadget sends them when they change. A gadget that
   is slow or busy no longer delays them.
@@ -632,6 +642,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- For gadget authors: the gadget interfaces `types`, `setting-events`,
+  `shortcuts`, `messaging` and `tasks` and the `execute` function of
+  `search` are gone from the gadget API. Actions, settings actions,
+  setting changes, shortcuts and scheduled tasks reach a gadget through
+  `gadget-events.update`, and an icon is the SDK's `Icon`. The SDK's
+  `Lifecycle`, `Search` and `Messaging` traits, the guest traits of the
+  removed interfaces, `EntryIcon`, `ScoredEntry`, `PostAction`, the
+  `Gadget::handle_message` hook, `testing::message` and the macros
+  `define_legacy_gadget!`, `impl_noop_messaging!` and `impl_noop_tasks!`
+  are gone too.
 - The WIT types `post-action`, `custom-ui` and `inline-ui` are gone from
   the gadget API.
 - The developer console has no tree view and no span rows any more. It

@@ -1,6 +1,6 @@
 # Search-only Test Gadget Fixture
 
-Exports `lifecycle` and `search`. Tests use it to prove the host calls a present optional export and treats the absent ones (`shortcuts`, `setting-events`, `messaging`, `tasks`) as no-ops or typed errors.
+Exports `lifecycle`, `search` and `gadget-events`. Tests use it to prove that a component answers searches and actions with only these exports.
 
 Build with `just build-test-fixtures`; the committed `.wasm` next to this file
 is the artifact the tests load.

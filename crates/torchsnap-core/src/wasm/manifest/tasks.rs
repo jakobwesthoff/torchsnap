@@ -39,8 +39,8 @@ pub enum ScheduleError {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct TaskDef {
     /// Unique task identifier within the gadget. Passed
-    /// back to the guest via `tasks::run-task(task-id)`
-    /// when the cron schedule fires.
+    /// back to the guest as the `scheduled(task-id)` event of
+    /// `gadget-events.update` when the cron schedule fires.
     pub id: String,
 
     /// 5-field POSIX cron expression

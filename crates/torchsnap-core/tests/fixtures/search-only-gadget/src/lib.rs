@@ -72,12 +72,12 @@ impl SearchGuest for SearchOnly {
             props: Vec::new(),
         }
     }
+}
 
-    fn execute(command: String) -> Result<Vec<Effect>, String> {
-        match command.as_str() {
-            "dismiss" => Ok(vec![Effect::Dismiss]),
-            other => Err(format!("unknown command {other}")),
-        }
+fn execute(command: String) -> Result<Vec<Effect>, String> {
+    match command.as_str() {
+        "dismiss" => Ok(vec![Effect::Dismiss]),
+        other => Err(format!("unknown command {other}")),
     }
 }
 
@@ -89,12 +89,11 @@ impl GadgetEventsGuest for SearchOnly {
         }
     }
 
-    // The case runs the code of the interface it belongs to.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         let mut effects = Vec::new();
         for event in events {
             if let GadgetEvent::Action(argument) = event {
-                effects.extend(<SearchOnly as SearchGuest>::execute(argument)?);
+                effects.extend(execute(argument)?);
             }
         }
         Ok(GadgetUpdate {

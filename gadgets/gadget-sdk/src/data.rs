@@ -6,8 +6,9 @@
 // Command encoding
 //
 // The WIT carries an action's command as an opaque string.
-// The `Search` layer encodes the gadget's command type to JSON
-// with these helpers and decodes it again in `execute()`.
+// The SDK encodes the gadget's message type to JSON with these
+// helpers when a row leaves the gadget, and decodes it again when
+// `gadget-events.update` hands it back as an `action` event.
 // =========================================================
 
 /// Encode a serializable value into a JSON string.

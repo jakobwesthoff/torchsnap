@@ -7,9 +7,8 @@
 //
 // Wraps the wasmtime `Store<GadgetState>` plus the typed
 // `bindings::Gadget` and the gadget's console handle. Per-call
-// guest dispatch (enable / disable / search / execute /
-// handle_message / run_task / on_setting_changed) lives
-// here.
+// guest dispatch (enable / disable / search / describe / update /
+// stats) lives here.
 //
 // Caps are injected at construction via `instantiate()`.
 // `clear_caps` handles lifecycle cleanup at disable time.
@@ -243,8 +242,8 @@ impl WasmGadgetInstance {
 // Each method here invokes one WIT export on the guest.
 // The outer `Result` is for wasmtime trap / serialization
 // errors; for exports that return their own `Result` (e.g.
-// `handle-message`, `run-task`), the inner result is the
-// gadget's success/error arm.
+// `enable`, `update`), the inner result is the gadget's
+// success/error arm.
 //
 // Every call holds the store mutex for its full duration —
 // that is the ordering invariant the host import
@@ -592,48 +591,6 @@ impl WasmGadgetInstance {
             Ok(()) => op.finish(format!("Disabled {}", self.gadget_name())),
             Err(error) => op.fail(
                 format!("{} could not be disabled", self.gadget_name()),
-                error,
-            ),
-        }
-        result
-    }
-
-    /// Call the guest's `messaging::handle-message` export.
-    ///
-    /// `payload` is a JSON-encoded string (the gadget parses
-    /// it on its side). The returned outer `Result` is for
-    /// wasmtime trap / serialization errors; the inner
-    /// `Result<String, String>` is the gadget's own
-    /// success/error arm. The success arm is the
-    /// JSON-encoded response string.
-    #[allow(clippy::type_complexity)]
-    pub fn handle_message(
-        &self,
-        method: &str,
-        payload: &str,
-    ) -> anyhow::Result<Result<String, String>> {
-        let Some(guest) = &self.exports.messaging else {
-            return Err(missing_export("messaging"));
-        };
-        let op = self.console.op("gadget.message");
-        op.field("method", method);
-        op.field("bytes", payload.len());
-        let mut call = self.begin_call(&op, GuestExport::HandleMessage);
-        let result = guest
-            .call_handle_message(&mut *call, method, payload)
-            .map_err(|trap| call.trapped(&op, "call the gadget's handle_message()", trap));
-        drop(call);
-        match &result {
-            Ok(Ok(_)) => op.finish_at(
-                Level::Debug,
-                format!("{} handled \"{method}\"", self.gadget_name()),
-            ),
-            Ok(Err(message)) => op.fail(
-                format!("{} answered \"{method}\" with an error", self.gadget_name()),
-                message,
-            ),
-            Err(error) => op.fail(
-                format!("{} could not handle \"{method}\"", self.gadget_name()),
                 error,
             ),
         }

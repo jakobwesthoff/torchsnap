@@ -17,15 +17,11 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 struct FirstUpdateFailsPlugin;
 
@@ -39,16 +35,6 @@ impl LifecycleGuest for FirstUpdateFailsPlugin {
     fn disable() {}
 }
 
-impl SettingEventsGuest for FirstUpdateFailsPlugin {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for FirstUpdateFailsPlugin {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
 impl SearchGuest for FirstUpdateFailsPlugin {
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
         SearchResponse {
@@ -57,22 +43,20 @@ impl SearchGuest for FirstUpdateFailsPlugin {
             props: Vec::new(),
         }
     }
-
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
-        Ok(Vec::new())
-    }
 }
 
-impl MessagingGuest for FirstUpdateFailsPlugin {
-    fn handle_message(_method: String, _payload: String) -> Result<String, String> {
-        Ok(String::new())
-    }
+fn on_setting_changed(_key: String, _value: String) {}
+
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    Err(format!("declares no shortcuts: {id}"))
 }
 
-impl TasksGuest for FirstUpdateFailsPlugin {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
-    }
+fn run_task(_task_id: String) -> Result<(), String> {
+    Ok(())
+}
+
+fn execute(_command: String) -> Result<Vec<Effect>, String> {
+    Ok(Vec::new())
 }
 
 impl GadgetEventsGuest for FirstUpdateFailsPlugin {
@@ -83,9 +67,7 @@ impl GadgetEventsGuest for FirstUpdateFailsPlugin {
         }
     }
 
-    // The cases a gadget-events call carries run the same code as the
-    // export of their own interface, so the fixture answers a case the
-    // way it always answered the old call.
+    // Each case runs the fixture's function for it.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         if events.is_empty() {
             return Err("first-update-fails-gadget: update() intentionally fails".into());
@@ -94,14 +76,14 @@ impl GadgetEventsGuest for FirstUpdateFailsPlugin {
         for event in events {
             match event {
                 GadgetEvent::Action(command) => {
-                    effects.extend(<Self as SearchGuest>::execute(command)?)
+                    effects.extend(execute(command)?)
                 }
                 GadgetEvent::Shortcut(id) => {
-                    effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
+                    effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => <Self as TasksGuest>::run_task(id)?,
+                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
-                    <Self as SettingEventsGuest>::on_setting_changed(change.key, change.value)
+                    on_setting_changed(change.key, change.value)
                 }
                 _ => {}
             }

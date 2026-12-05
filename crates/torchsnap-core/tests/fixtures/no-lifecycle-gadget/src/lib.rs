@@ -11,14 +11,18 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 
 struct NoLifecycle;
 
 export!(NoLifecycle);
 
-impl TasksGuest for NoLifecycle {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
+impl SearchGuest for NoLifecycle {
+    fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
+        SearchResponse {
+            results: None,
+            inline: None,
+            props: Vec::new(),
+        }
     }
 }

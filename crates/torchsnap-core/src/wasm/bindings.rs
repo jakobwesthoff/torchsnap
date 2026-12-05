@@ -57,7 +57,6 @@ wasmtime::component::bindgen!({
 
 use crate::wasm::runtime::GadgetState;
 
-impl torchsnap::gadget::types::Host for GadgetState {}
 impl torchsnap::gadget::tree::Host for GadgetState {}
 impl torchsnap::gadget::ui_types::Host for GadgetState {}
 impl torchsnap::host::http_types::Host for GadgetState {}
@@ -68,11 +67,9 @@ impl torchsnap::host::command_types::Host for GadgetState {}
 // =========================================================
 
 // `search` is a guest export from the host's perspective, so its
-// generated module lives under `exports::`. The entry icon and the
-// actions are in the imported `types` interface.
+// generated module lives under `exports::`.
 use crate::commands::types as native;
 use exports::torchsnap::gadget::search as wit;
-use torchsnap::gadget::types as wit_types;
 
 // =========================================================
 // Frecency: host → WIT
@@ -90,55 +87,6 @@ impl From<crate::frecency::FrecencyItem> for torchsnap::host::frecency::Frecency
         torchsnap::host::frecency::FrecencyItem {
             item_id: item.item_id,
             score: item.score,
-        }
-    }
-}
-
-impl From<wit_types::EntryIcon> for native::EntryIcon {
-    fn from(icon: wit_types::EntryIcon) -> Self {
-        match icon {
-            wit_types::EntryIcon::HeroIcon(name) => native::EntryIcon::HeroIcon(name),
-            wit_types::EntryIcon::DataUrl(data) => native::EntryIcon::DataUrl(data),
-            wit_types::EntryIcon::AssetIcon(path) => native::EntryIcon::AssetIcon(path),
-            wit_types::EntryIcon::Emoji(emoji) => native::EntryIcon::Emoji(emoji),
-            wit_types::EntryIcon::AppIcon(identifier) => native::EntryIcon::AppIcon(identifier),
-        }
-    }
-}
-
-impl From<native::EntryIcon> for wit_types::EntryIcon {
-    fn from(icon: native::EntryIcon) -> Self {
-        match icon {
-            native::EntryIcon::HeroIcon(name) => wit_types::EntryIcon::HeroIcon(name),
-            native::EntryIcon::DataUrl(data) => wit_types::EntryIcon::DataUrl(data),
-            native::EntryIcon::AssetIcon(path) => wit_types::EntryIcon::AssetIcon(path),
-            native::EntryIcon::Emoji(emoji) => wit_types::EntryIcon::Emoji(emoji),
-            native::EntryIcon::AppIcon(identifier) => wit_types::EntryIcon::AppIcon(identifier),
-        }
-    }
-}
-
-// Actions carry the component's command strings unchanged; the
-// host never decodes them. Keys and default labels come from the
-// launcher's slot table, so nothing is filled in here.
-impl From<wit_types::Action> for native::Action {
-    fn from(action: wit_types::Action) -> Self {
-        native::Action {
-            label: action.label,
-            command: action.command,
-        }
-    }
-}
-
-impl From<wit_types::EntryActions> for native::EntryActions {
-    fn from(actions: wit_types::EntryActions) -> Self {
-        native::EntryActions {
-            primary: actions.primary.map(Into::into),
-            secondary: actions.secondary.map(Into::into),
-            copy: actions.copy.map(Into::into),
-            reveal: actions.reveal.map(Into::into),
-            delete: actions.delete.map(Into::into),
-            open_settings: actions.open_settings.map(Into::into),
         }
     }
 }
@@ -197,8 +145,8 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
     }
 }
 
-/// What a gadget's `execute` or `shortcut-pressed` answered: the effects
-/// of the gadget's own UI. A gadget has no way to ask for the host's own
+/// What a gadget's `gadget-events.update` answered for an action or a
+/// shortcut: the effects of the gadget's own UI. A gadget has no way to ask for the host's own
 /// share (quit, devtools).
 pub(crate) fn outcome_of(
     effects: Vec<torchsnap::gadget::ui_types::Effect>,
@@ -454,13 +402,6 @@ fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
 mod tests {
     use super::*;
 
-    fn wit_action(label: Option<&str>, command: &str) -> wit_types::Action {
-        wit_types::Action {
-            label: label.map(str::to_string),
-            command: command.to_string(),
-        }
-    }
-
     // =====================================================
     // The search response: two trees and a wake
     // =====================================================
@@ -601,34 +542,6 @@ mod tests {
             flag("something-else", true),
             flag("wake-gadget", true)
         ]));
-    }
-
-    #[test]
-    fn every_wit_slot_maps_to_the_same_native_slot() {
-        let actions: native::EntryActions = wit_types::EntryActions {
-            primary: Some(wit_action(None, "1")),
-            secondary: Some(wit_action(None, "2")),
-            copy: Some(wit_action(None, "3")),
-            reveal: Some(wit_action(None, "4")),
-            delete: Some(wit_action(None, "5")),
-            open_settings: Some(wit_action(None, "6")),
-        }
-        .into();
-        let commands: Vec<(native::Slot, &str)> = actions
-            .iter()
-            .map(|(slot, action)| (slot, action.command.as_str()))
-            .collect();
-        assert_eq!(
-            commands,
-            [
-                (native::Slot::Primary, "1"),
-                (native::Slot::Secondary, "2"),
-                (native::Slot::Copy, "3"),
-                (native::Slot::Reveal, "4"),
-                (native::Slot::Delete, "5"),
-                (native::Slot::OpenSettings, "6"),
-            ]
-        );
     }
 
     // =====================================================

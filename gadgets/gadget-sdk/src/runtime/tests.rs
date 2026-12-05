@@ -14,8 +14,8 @@ use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::testing::{self, Fakes};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{
-    Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, MessagingGuest, SearchGuest,
-    SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
+    Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, SearchGuest, StartContext, StatsReply,
+    adapter,
 };
 
 thread_local! {
@@ -189,11 +189,6 @@ impl Gadget for Counter {
                 .keywords(["count"])
                 .primary("Bump", Msg::Bump),
         ]
-    }
-
-    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
-        self.seen.push(format!("message:{method}"));
-        Ok(format!("{method}:{payload}"))
     }
 
     fn stats(&self, item: &str) -> Result<StatsReply, String> {
@@ -621,26 +616,6 @@ fn each_case_of_an_update_reaches_the_gadget_as_its_event() {
 }
 
 #[test]
-fn an_action_that_does_not_decode_is_an_error_and_never_reaches_the_gadget() {
-    start_counter();
-    let error = adapter::execute::<Counter>("{not json".into()).expect_err("cannot decode");
-    assert!(error.contains("command decode"), "{error}");
-    assert!(seen().is_empty());
-}
-
-#[test]
-fn a_setting_value_that_is_not_json_is_dropped_with_a_warn() {
-    start_counter();
-    adapter::on_setting_changed::<Counter>("retention".into(), "{broken".into());
-    assert!(seen().is_empty());
-    let warned = warnings();
-    assert!(
-        warned.iter().any(|w| w.contains("retention")),
-        "the warn names the key: {warned:?}"
-    );
-}
-
-#[test]
 fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
     start_counter();
     let update = adapter::gadget_events_update::<Counter>(vec![wit_events::GadgetEvent::Action(
@@ -651,33 +626,8 @@ fn an_action_that_asks_for_dismiss_answers_the_host_with_that_effect() {
 }
 
 #[test]
-fn an_action_that_shows_a_message_fails_with_its_text() {
-    start_counter();
-    let error = adapter::execute::<Counter>(r#"{"Show":"boom"}"#.into())
-        .expect_err("the message is the failure");
-    assert_eq!(error, "boom");
-}
-
-#[test]
-fn when_an_action_shows_a_message_its_other_effects_are_dropped_with_a_warn() {
-    start_counter();
-    let error = adapter::execute::<Counter>("\"Both\"".into()).expect_err("the message wins");
-    assert_eq!(error, "both");
-    let warned = warnings();
-    assert!(
-        warned.iter().any(|w| w.contains("dismiss")),
-        "the dropped effect is named: {warned:?}"
-    );
-}
-
-#[test]
 fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     fakes_fresh();
-    let error = adapter::execute::<Counter>("\"Bump\"".into()).expect_err("not started");
-    assert!(error.contains("not started"), "{error}");
-    assert!(adapter::shortcut_pressed::<Counter>("s".into()).is_err());
-    adapter::on_setting_changed::<Counter>("k".into(), "1".into());
-    assert!(adapter::run_task::<Counter>("t".into()).is_err());
     let answer = adapter::search::<Counter>("q".into(), None);
     assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
     assert!(
@@ -720,17 +670,12 @@ fn enable_and_disable_start_and_stop_the_gadget() {
 }
 
 #[test]
-fn the_catalog_and_message_hooks_reach_the_gadget() {
+fn the_catalog_hook_reaches_the_gadget() {
     fakes_fresh();
     adapter::enable::<Counter>().expect("starts");
     let published = Fakes::current().published_catalogs();
     assert_eq!(published.len(), 1, "the start publishes the catalog");
     assert_eq!(published[0].nodes[1].key.as_deref(), Some("counter"));
-    assert_eq!(
-        adapter::handle_message::<Counter>("echo".into(), "{}".into()),
-        Ok("echo:{}".to_string())
-    );
-    assert_eq!(seen(), ["message:echo"]);
 }
 
 #[test]
@@ -753,10 +698,6 @@ fn a_gadget_that_implements_only_start_answers_with_the_defaults() {
     )
     .expect("started");
     assert!(done.value.effects().is_empty() && done.dropped.is_empty());
-    assert_eq!(
-        adapter::handle_message::<Quiet>("x".into(), "{}".into()),
-        Err("gadget does not handle messages: x".to_string())
-    );
     assert!(catalog::<Quiet>().expect("started").is_empty());
     stop();
 }
@@ -767,26 +708,16 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
     <CounterWiring as LifecycleGuest>::disable();
     assert_eq!(stops(), 1);
     <CounterWiring as LifecycleGuest>::enable().expect("starts");
-    <CounterWiring as SettingEventsGuest>::on_setting_changed("k".into(), "1".into());
-    <CounterWiring as ShortcutsGuest>::shortcut_pressed("s".into()).expect("handled");
-    <CounterWiring as TasksGuest>::run_task("t".into()).expect("handled");
-    <CounterWiring as SearchGuest>::execute("\"Bump\"".into()).expect("handled");
-    <CounterWiring as MessagingGuest>::handle_message("m".into(), "{}".into()).expect("handled");
+    <CounterWiring as GadgetEventsGuest>::update(vec![wit_events::GadgetEvent::Action(
+        "\"Bump\"".into(),
+    )])
+    .expect("handled");
     assert!(
         <CounterWiring as SearchGuest>::search("q".into(), None)
             .results
             .is_some()
     );
-    assert_eq!(
-        seen(),
-        [
-            "setting:k=1",
-            "shortcut:s",
-            "scheduled:t",
-            "msg:Bump",
-            "message:m"
-        ]
-    );
+    assert_eq!(seen(), ["msg:Bump"]);
 }
 
 // =========================================================
@@ -816,16 +747,6 @@ fn shown_messages(update: &wit_events::GadgetUpdate) -> Vec<&str> {
             _ => None,
         })
         .collect()
-}
-
-#[test]
-fn a_method_named_like_a_settings_item_reaches_the_message_hook_like_any_other() {
-    start_counter();
-    assert_eq!(
-        adapter::handle_message::<Counter>("settings_x".into(), "{}".into()),
-        Ok("settings_x:{}".to_string())
-    );
-    assert_eq!(seen(), ["message:settings_x"]);
 }
 
 #[test]
@@ -1019,8 +940,6 @@ fn the_harness_starts_and_drives_a_gadget() {
     let catalog = testing::catalog(&counter);
     assert_eq!(catalog.len(), 1);
     assert_eq!(catalog[0].key(), "counter");
-    let echoed = testing::message(&mut counter, "echo", "{}").expect("handled");
-    assert_eq!(echoed, "echo:{}");
     let count = testing::with_gadget(&mut counter, |gadget| gadget.count);
     assert_eq!(count, 1);
 }

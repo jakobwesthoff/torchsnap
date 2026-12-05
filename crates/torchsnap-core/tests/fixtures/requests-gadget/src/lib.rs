@@ -21,11 +21,7 @@ use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::requests;
 
@@ -70,16 +66,6 @@ impl LifecycleGuest for RequestsGadget {
     fn disable() {}
 }
 
-impl SettingEventsGuest for RequestsGadget {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for RequestsGadget {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
 impl SearchGuest for RequestsGadget {
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         if query == "go" {
@@ -90,22 +76,6 @@ impl SearchGuest for RequestsGadget {
             inline: None,
             props: Vec::new(),
         }
-    }
-
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
-        Ok(Vec::new())
-    }
-}
-
-impl MessagingGuest for RequestsGadget {
-    fn handle_message(_method: String, _payload: String) -> Result<String, String> {
-        Ok(String::new())
-    }
-}
-
-impl TasksGuest for RequestsGadget {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
     }
 }
 

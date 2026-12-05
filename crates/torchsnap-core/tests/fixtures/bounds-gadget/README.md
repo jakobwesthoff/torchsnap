@@ -26,9 +26,9 @@ A `setting-changed` event of `gadget-events.update` with the key
 `loop_enable` makes the next `enable()` compute forever. An `action`
 event with the command `loop` computes forever.
 
-`handle-message` with the method `loop` computes forever; every other
-method answers an empty string. The tests call it on the instance; the
-call has a different time limit than `search`.
+The probe `loop` (the action `loop\n<payload>`) computes forever; every
+other probe answers an empty string. The tests send it on the instance;
+the call has a different time limit than `search`.
 
 `alias` builds `String`s that share one allocation, so a guest that returns
 the list without the host failing its lift would free the buffer a million

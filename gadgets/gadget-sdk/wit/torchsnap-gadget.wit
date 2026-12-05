@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.7.0;
+package torchsnap:gadget@0.8.0;
 
 /// The generic property list the UI model builds on.
 interface tree {
@@ -115,74 +115,6 @@ interface ui-types {
   }
 }
 
-/// Shared types referenced by multiple imports/exports.
-///
-/// Pulled out into a dedicated interface so cross-direction
-/// `use` declarations resolve to the same generated Rust type.
-/// wasmtime bindgen treats types defined inside an *exported*
-/// interface as guest-side; if a host *import* tries to `use`
-/// them, the binding generator drags the whole interface in as
-/// an import too. The fix is to define the shared variants in
-/// a third interface that lives at package level and is `use`d
-/// by both sides.
-interface types {
-  variant entry-icon {
-    hero-icon(string),
-    data-url(string),
-    /// File asset reference. Pass a path relative to the gadget
-    /// archive root — `assets/icon.svg` resolves to that file
-    /// inside the gadget's `.torchsnap` archive (or the equivalent
-    /// directory under the debug loader). The launcher renders it
-    /// directly with content-type detected from the file. The
-    /// `torchsnap-favicon://` URLs returned by `website-metadata::lookup`
-    /// are accepted as returned; gadgets should otherwise always pass
-    /// a relative path.
-    asset-icon(string),
-    emoji(string),
-    /// Real icon of an installed application. Pass a platform-native
-    /// application identifier — on macOS a bundle identifier, e.g.
-    /// `com.if.Amphetamine` — and the launcher shows that
-    /// application's actual icon. Requires the `icon-cache`
-    /// permission in the manifest. If the application cannot be
-    /// found, the entry is shown without an icon.
-    app-icon(string),
-  }
-
-  /// One action the user can run on an entry.
-  record action {
-    /// What the launcher shows for the action. Required for the
-    /// `primary` and `secondary` slots; the launcher shows the
-    /// entry's title when it is missing there. For every other
-    /// slot, `none` shows the slot's default label ("Copy",
-    /// "Reveal in Finder", "Delete", "Open settings").
-    label: option<string>,
-    /// Gadget-defined value that says what running the action
-    /// does. The host stores it with the entry, never inspects
-    /// it, and hands it back unchanged to `execute()` when the
-    /// user runs the action. Its encoding is up to the gadget.
-    command: string,
-  }
-
-  /// The actions of an entry, one optional field per slot. The
-  /// slot alone decides how the user runs the action; an empty
-  /// slot has no key and no footer hint.
-  record entry-actions {
-    /// Enter, or a click on the entry.
-    primary: option<action>,
-    /// Cmd+Enter (Ctrl+Enter outside macOS).
-    secondary: option<action>,
-    /// Cmd+C.
-    copy: option<action>,
-    /// Cmd+Shift+R.
-    reveal: option<action>,
-    /// Cmd+Backspace.
-    delete: option<action>,
-    /// Cmd+,. Its command typically answers with the
-    /// `open-settings` effect.
-    open-settings: option<action>,
-  }
-}
-
 /// Required. The only export a gadget must have.
 interface lifecycle {
   /// Activate the gadget. Returning `err(string)` signals the
@@ -256,32 +188,6 @@ interface gadget-events {
   stats: func(item: string) -> result<list<stat-row>, string>;
 }
 
-/// Optional. The host does not call this export: a setting change arrives
-/// as the `setting-changed` event of `gadget-events.update`.
-interface setting-events {
-  /// Not called by the host since 0.5.0; see `gadget-events`. `key` is
-  /// relative (matching the `settings::get` argument); `value` is the new
-  /// JSON-encoded value, same encoding as `settings::get`.
-  ///
-  /// The host's existing CoalescingDispatcher (ADR 0026) runs *before* the
-  /// change reaches the gadget, so rapid successive writes to the same key
-  /// are deduplicated to the most recent value.
-  on-setting-changed: func(key: string, value: string);
-}
-
-/// Optional. The host calls `gadget-events` with the `shortcut` event
-/// instead and does not call this export.
-interface shortcuts {
-  use ui-types.{effect};
-
-  /// Not called by the host since 0.5.0; see `gadget-events`. A global
-  /// shortcut the gadget declared in `[shortcuts]` arrives there as the
-  /// `shortcut` event with the shortcut's id from the manifest. No launcher
-  /// is open, so the host honours only the effects that make sense without
-  /// one and writes a warn record for each it drops.
-  shortcut-pressed: func(id: string) -> result<list<effect>, string>;
-}
-
 /// Imported. Ungated. The gadget's always-on entries, which the host
 /// matches against every query itself, without calling the gadget.
 interface catalog {
@@ -302,7 +208,6 @@ interface catalog {
 }
 
 interface search {
-  use ui-types.{effect};
   use tree.{tree, prop};
 
   /// What a query gadget returns from `search()`: up to two trees.
@@ -327,101 +232,31 @@ interface search {
   /// Gadget-driven search. Called on every query keystroke.
   /// Returns scored results directly (call-return, no streaming).
   search: func(query: string, matched-prefix: option<string>) -> search-response;
-
-  /// Run an action. `command` is the `command` of the action the
-  /// user triggered, exactly as the gadget returned it. The host does
-  /// not call `execute`: an action arrives as the `action` event of
-  /// `gadget-events.update`. The effects the host honours for a result
-  /// action are listed in the architecture; it drops the others and
-  /// writes a warn record.
-  execute: func(command: string) -> result<list<effect>, string>;
-}
-
-/// Host ↔ gadget RPC.
-///
-/// The host does not call this export for a gadget's settings page:
-/// stats arrive in `gadget-events.stats` and actions as the
-/// `settings-action` event of `gadget-events.update`.
-///
-/// Both `payload` and the success arm of `result` are
-/// JSON-encoded strings — same encoding convention as the
-/// `settings::get` interface. The gadget parses the
-/// payload with `serde_json::from_str` on the way in and
-/// serializes the response on the way out.
-///
-/// Returning `err(string)` fails the call with
-/// `"gadget error: <string>"`, so bridge-level failures and
-/// gadget-reported failures are distinguishable in logs.
-///
-/// **WASM gadgets cannot stream.** This export is
-/// strictly request/response. Native gadgets still get the
-/// full streaming `MessageSink` via the underlying
-/// `Gadget::handle_message` trait — only the WIT bridge is
-/// limited to one-shot returns. If a future WASM gadget
-/// genuinely needs streaming, a `messaging-stream`
-/// sub-interface can be added without breaking this one.
-interface messaging {
-  /// Handle a message from the host.
-  handle-message: func(method: string, payload: string) -> result<string, string>;
-}
-
-/// Scheduled background tasks. The host does not call `run-task`: a due
-/// task arrives as the `scheduled` event of `gadget-events.update`.
-///
-/// WASM has no threads — gadgets can't spawn their own
-/// timers or background loops. The host runs a per-gadget
-/// tokio scheduler that walks every `[[tasks]]` entry from
-/// the manifest and sleeps until the earliest next fire. At each fire the
-/// scheduler queues a `scheduled` event, carrying the manifest-declared
-/// `task-id`, on the gadget's lane.
-///
-/// Schedules are 5-field POSIX cron expressions
-/// (`minute hour day month weekday`) declared in
-/// `manifest.toml`:
-///
-///   [[tasks]]
-///   id = "retention-cleanup"
-///   schedule = "*/30 * * * *"
-///
-/// Gadgets without `[[tasks]]` ship a default no-op
-/// implementation; the host never spawns a scheduler loop
-/// when the manifest declares no tasks, so the cost is zero
-/// for gadgets that don't use the API.
-interface tasks {
-  /// Not called by the host since 0.5.0; see `gadget-events`. The
-  /// `scheduled` event names the task by its manifest-declared `task-id`,
-  /// and the gadget dispatches by name.
-  run-task: func(task-id: string) -> result<_, string>;
 }
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.7.0;
-  import torchsnap:host/clipboard@0.7.0;
-  import torchsnap:host/sql-storage@0.7.0;
-  import torchsnap:host/frecency@0.7.0;
-  import torchsnap:host/settings@0.7.0;
-  import torchsnap:host/opener@0.7.0;
-  import torchsnap:host/http-types@0.7.0;
-  import torchsnap:host/filesystem@0.7.0;
-  import torchsnap:host/assets@0.7.0;
-  import torchsnap:host/command-types@0.7.0;
-  import torchsnap:host/platform@0.7.0;
-  import torchsnap:host/path-resolver@0.7.0;
-  import torchsnap:host/website-metadata@0.7.0;
-  import torchsnap:host/requests@0.7.0;
-  import types;
+  import torchsnap:host/logging@0.8.0;
+  import torchsnap:host/clipboard@0.8.0;
+  import torchsnap:host/sql-storage@0.8.0;
+  import torchsnap:host/frecency@0.8.0;
+  import torchsnap:host/settings@0.8.0;
+  import torchsnap:host/opener@0.8.0;
+  import torchsnap:host/http-types@0.8.0;
+  import torchsnap:host/filesystem@0.8.0;
+  import torchsnap:host/assets@0.8.0;
+  import torchsnap:host/command-types@0.8.0;
+  import torchsnap:host/platform@0.8.0;
+  import torchsnap:host/path-resolver@0.8.0;
+  import torchsnap:host/website-metadata@0.8.0;
+  import torchsnap:host/requests@0.8.0;
   import tree;
   import ui-types;
   import catalog;
 
   export lifecycle;
   export gadget-events;
-  export setting-events;
-  export shortcuts;
   export search;
-  export messaging;
-  export tasks;
 }
 /// This Source Code Form is subject to the terms of the Mozilla Public
 /// License, v. 2.0. If a copy of the MPL was not distributed with this

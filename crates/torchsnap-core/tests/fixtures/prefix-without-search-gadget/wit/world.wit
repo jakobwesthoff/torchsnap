@@ -5,6 +5,6 @@ package test:prefix-without-search;
 
 /// A gadget that exports `lifecycle` and `gadget-events` but no `search`.
 world prefix-without-search {
-  export torchsnap:gadget/lifecycle@0.7.0;
-  export torchsnap:gadget/gadget-events@0.7.0;
+  export torchsnap:gadget/lifecycle@0.8.0;
+  export torchsnap:gadget/gadget-events@0.8.0;
 }

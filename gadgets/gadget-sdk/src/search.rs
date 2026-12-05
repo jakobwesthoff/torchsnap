@@ -2,209 +2,24 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Typed search for gadgets.
+//! A gadget's search answer on its way to the host.
 //!
-//! Every action on an entry carries a *command*: a value of the
-//! gadget's own `Command` type that says what running the action
-//! does. The WIT carries commands as opaque strings; this module
-//! encodes them to JSON on the way out and decodes them on the way
-//! back, so the gadget only ever sees its own type:
-//!
-//! ```ignore
-//! #[derive(Serialize, Deserialize)]
-//! enum Command {
-//!     Open(String),
-//!     CopyUrl(String),
-//! }
-//!
-//! impl Search for Bangs {
-//!     type Command = Command;
-//!
-//!     fn search(query: String, _prefix: Option<String>) -> SearchResponse<Command> {
-//!         SearchResponse::results(vec![
-//!             ui::item("bangs-1", "DuckDuckGo")
-//!                 .primary("Open in Browser", Command::Open(url.clone()))
-//!                 .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
-//!                 .scored(80),
-//!         ])
-//!     }
-//!
-//!     fn execute(command: Command) -> Result<Cmd<Never>, String> {
-//!         match command {
-//!             Command::Open(url) => { /* ... */ Ok(Cmd::dismiss()) }
-//!             Command::CopyUrl(url) => { /* ... */ Ok(Cmd::dismiss()) }
-//!         }
-//!     }
-//! }
-//! ```
+//! Every action on a row carries a message of the gadget's own type. The
+//! WIT carries it as an opaque string: this module encodes it to JSON on
+//! the way out, and `gadget-events.update` decodes it when the user runs
+//! the action.
 //!
 //! Each field of [`Actions`] is a slot, and the slot alone decides
 //! how the user runs the action: `primary` is Enter and a click,
 //! `secondary` is Cmd+Enter, `copy` is Cmd+C, `reveal` is
 //! Cmd+Shift+R, `delete` is Cmd+Backspace, `open_settings` is Cmd+,.
 
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
+use torchsnap_gadget_ui::SearchResponse;
 pub use torchsnap_gadget_ui::{Action, Actions, Slot};
-use torchsnap_gadget_ui::{Cmd, Icon, Never, Scored, SearchResponse};
 
+use crate::data;
 use crate::exports::torchsnap::gadget::search as wit;
-use crate::wit_ui_types::Effect;
-use crate::{EntryIcon, SearchGuest, data};
-
-// =========================================================
-// Icons
-// =========================================================
-
-impl From<Icon> for EntryIcon {
-    fn from(icon: Icon) -> Self {
-        match icon {
-            Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
-            Icon::DataUrl(data) => EntryIcon::DataUrl(data),
-            Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
-            Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
-            Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
-        }
-    }
-}
-
-impl From<EntryIcon> for Icon {
-    fn from(icon: EntryIcon) -> Self {
-        match icon {
-            EntryIcon::HeroIcon(name) => Icon::HeroIcon(name),
-            EntryIcon::DataUrl(data) => Icon::DataUrl(data),
-            EntryIcon::AssetIcon(path) => Icon::AssetIcon(path),
-            EntryIcon::Emoji(emoji) => Icon::Emoji(emoji),
-            EntryIcon::AppIcon(identifier) => Icon::AppIcon(identifier),
-        }
-    }
-}
-
-// =========================================================
-// Entries and responses
-// =========================================================
-
-/// A scored result as earlier SDK versions built it. Build rows with
-/// `ui::item(..).scored(..)` instead; the conversion below keeps old
-/// code compiling for one release.
-#[deprecated(note = "build rows with `ui::item(key, title)...scored(score)`")]
-#[derive(Debug, Clone)]
-pub struct ScoredEntry<C> {
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
-    pub score: u32,
-    /// UTF-16 code unit offsets to highlight in the title.
-    pub title_highlight_positions: Vec<u32>,
-    /// UTF-16 code unit offsets to highlight in the subtitle.
-    pub subtitle_highlight_positions: Vec<u32>,
-    pub actions: Actions<C>,
-}
-
-#[allow(deprecated)]
-impl<C> From<ScoredEntry<C>> for Scored<C> {
-    fn from(entry: ScoredEntry<C>) -> Self {
-        let Actions {
-            primary,
-            secondary,
-            copy,
-            reveal,
-            delete,
-            open_settings,
-        } = entry.actions;
-        let mut item = torchsnap_gadget_ui::ui::item(entry.id, entry.title.clone())
-            .title_highlights(entry.title_highlight_positions)
-            .subtitle_highlights(entry.subtitle_highlight_positions);
-        if let Some(subtitle) = entry.subtitle {
-            item = item.subtitle(subtitle);
-        }
-        if let Some(icon) = entry.icon {
-            item = item.icon(icon.into());
-        }
-        // The launcher shows the entry's title for a primary or secondary
-        // action without a label, so the row says the same.
-        if let Some(action) = primary {
-            let label = action.label.unwrap_or_else(|| entry.title.clone());
-            item = item.primary(label, action.command);
-        }
-        if let Some(action) = secondary {
-            let label = action.label.unwrap_or_else(|| entry.title.clone());
-            item = item.secondary(label, action.command);
-        }
-        if let Some(action) = copy {
-            item = item.copy(action);
-        }
-        if let Some(action) = reveal {
-            item = item.reveal(action);
-        }
-        if let Some(action) = delete {
-            item = item.delete(action);
-        }
-        if let Some(action) = open_settings {
-            item = item.open_settings(action);
-        }
-        item.scored(entry.score)
-    }
-}
-
-/// What an action answered in earlier SDK versions. Return a [`Cmd`]
-/// instead; the conversion keeps old code compiling for one release.
-#[deprecated(note = "return a `Cmd`: `Cmd::dismiss()`, `Cmd::open_settings()` or `Cmd::none()`")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PostAction {
-    Nothing,
-    Dismiss,
-    KeepOpen,
-    OpenSettings,
-}
-
-#[allow(deprecated)]
-impl<M> From<PostAction> for Cmd<M> {
-    fn from(action: PostAction) -> Self {
-        match action {
-            PostAction::Nothing | PostAction::KeepOpen => Cmd::none(),
-            PostAction::Dismiss => Cmd::dismiss(),
-            PostAction::OpenSettings => Cmd::open_settings(),
-        }
-    }
-}
-
-// =========================================================
-// The trait
-// =========================================================
-
-/// Typed search for a gadget.
-///
-/// A blanket impl provides the generated [`SearchGuest`] for every
-/// type that implements `Search`.
-/// Interim: this belongs to the API that `Gadget` replaces, and a later
-/// step removes it. Write a `Gadget` and wire it with `define_gadget!`.
-pub trait Search {
-    /// What an action does. Encoded to JSON when entries leave the
-    /// gadget and decoded when the user runs an action.
-    type Command: Serialize + DeserializeOwned;
-
-    /// Gadget-driven search, called on every query keystroke.
-    fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Self::Command>;
-
-    /// Run the command of the action the user triggered. The effects
-    /// come back to the launcher the action was run in.
-    fn execute(command: Self::Command) -> Result<Cmd<Never>, String>;
-}
-
-impl<T: Search> SearchGuest for T {
-    fn search(query: String, matched_prefix: Option<String>) -> wit::SearchResponse {
-        let (response, errors) = encode_response(T::search(query, matched_prefix));
-        log_dropped_entries(&errors);
-        response
-    }
-
-    fn execute(command: String) -> Result<Vec<Effect>, String> {
-        let command =
-            data::decode::<T::Command>(&command).map_err(|e| format!("command decode: {e}"))?;
-        T::execute(command).map(crate::effects::encode_cmd)
-    }
-}
 
 pub(crate) fn log_dropped_entries(errors: &[String]) {
     for error in errors {
@@ -270,6 +85,7 @@ pub(crate) fn encode_response<C: Serialize>(
 mod tests {
     use super::*;
     use serde::{Deserialize, Serializer};
+    use torchsnap_gadget_ui::{Icon, Scored};
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
     enum Command {
@@ -455,155 +271,5 @@ mod tests {
         assert_eq!(valid_items(&encoded).len(), 1);
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("cannot encode"), "{}", errors[0]);
-    }
-
-    // ---- Deprecated types ---------------------------------
-
-    #[allow(deprecated)]
-    #[test]
-    fn an_old_scored_entry_converts_to_a_scored_row_with_the_same_content() {
-        let old = ScoredEntry {
-            id: "k".into(),
-            title: "T".into(),
-            subtitle: Some("Su".into()),
-            icon: Some(EntryIcon::HeroIcon("globe-alt".into())),
-            score: 42,
-            title_highlight_positions: vec![0],
-            subtitle_highlight_positions: vec![1],
-            actions: Actions::new()
-                .primary("Open", Command::Open("o".into()))
-                .copy(Action::new(Command::Copy("c".into()))),
-        };
-
-        let scored: Scored<Command> = old.into();
-
-        assert_eq!(scored.score, 42);
-        let encoded = encode_scored(scored).expect("encodes");
-        assert_eq!(encoded.key(), "k");
-        assert_eq!(encoded.subtitle(), Some("Su"));
-        assert_eq!(encoded.icon(), Some(&Icon::HeroIcon("globe-alt".into())));
-        assert_eq!(encoded.subtitle_highlights(), [1]);
-        assert_eq!(
-            encoded
-                .actions()
-                .primary
-                .clone()
-                .expect("primary")
-                .label
-                .as_deref(),
-            Some("Open")
-        );
-        assert!(encoded.actions().copy.is_some());
-    }
-
-    #[allow(deprecated)]
-    #[test]
-    fn an_old_primary_action_without_a_label_shows_the_title() {
-        let old = ScoredEntry {
-            id: "k".into(),
-            title: "The Title".into(),
-            subtitle: None,
-            icon: None,
-            score: 1,
-            title_highlight_positions: vec![],
-            subtitle_highlight_positions: vec![],
-            actions: Actions {
-                primary: Some(Action::new(Command::Open("o".into()))),
-                secondary: Some(Action::new(Command::Open("s".into()))),
-                ..Actions::new()
-            },
-        };
-
-        let encoded = encode_scored(Scored::from(old)).expect("encodes");
-
-        assert_eq!(
-            encoded
-                .actions()
-                .primary
-                .clone()
-                .expect("primary")
-                .label
-                .as_deref(),
-            Some("The Title")
-        );
-        assert_eq!(
-            encoded
-                .actions()
-                .secondary
-                .clone()
-                .expect("secondary")
-                .label
-                .as_deref(),
-            Some("The Title")
-        );
-    }
-
-    #[allow(deprecated)]
-    #[test]
-    fn an_old_post_action_converts_to_the_command_of_the_same_meaning() {
-        let cases = [
-            (PostAction::Nothing, Cmd::<Never>::none()),
-            (PostAction::KeepOpen, Cmd::none()),
-            (PostAction::Dismiss, Cmd::dismiss()),
-            (PostAction::OpenSettings, Cmd::open_settings()),
-        ];
-        for (old, expected) in cases {
-            assert_eq!(Cmd::<Never>::from(old), expected);
-        }
-    }
-
-    #[test]
-    fn an_icon_survives_the_round_trip_through_the_generated_type() {
-        for icon in [
-            Icon::HeroIcon("a".into()),
-            Icon::DataUrl("b".into()),
-            Icon::AssetIcon("c".into()),
-            Icon::Emoji("d".into()),
-            Icon::AppIcon("e".into()),
-        ] {
-            assert_eq!(Icon::from(EntryIcon::from(icon.clone())), icon);
-        }
-    }
-
-    // ---- Execute ------------------------------------------
-
-    struct TestGadget;
-
-    impl Search for TestGadget {
-        type Command = Command;
-
-        fn search(_: String, _: Option<String>) -> SearchResponse<Command> {
-            SearchResponse::nothing()
-        }
-
-        fn execute(command: Command) -> Result<Cmd<Never>, String> {
-            match command {
-                Command::Open(_) => Ok(Cmd::dismiss()),
-                Command::Copy(text) => Err(format!("refused {text}")),
-            }
-        }
-    }
-
-    #[test]
-    fn execute_hands_the_decoded_command_to_the_gadget_and_returns_its_effects() {
-        let command = data::encode(&Command::Open("x".into())).expect("encodes");
-        let effects = <TestGadget as SearchGuest>::execute(command).expect("runs");
-        assert!(matches!(effects.as_slice(), [Effect::Dismiss]));
-    }
-
-    #[test]
-    fn execute_passes_the_gadget_error_through() {
-        let command = data::encode(&Command::Copy("y".into())).expect("encodes");
-        assert_eq!(
-            <TestGadget as SearchGuest>::execute(command).err(),
-            Some("refused y".to_string())
-        );
-    }
-
-    #[test]
-    fn undecodable_command_is_rejected_before_gadget_code_runs() {
-        let error = <TestGadget as SearchGuest>::execute(r#"{"Unknown":1}"#.to_string())
-            .expect_err("not a Command");
-        assert!(error.starts_with("command decode:"), "{error}");
     }
 }

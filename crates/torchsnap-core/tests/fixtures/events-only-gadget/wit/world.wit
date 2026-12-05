@@ -1,0 +1,10 @@
+/// This Source Code Form is subject to the terms of the Mozilla Public
+/// License, v. 2.0. If a copy of the MPL was not distributed with this
+/// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+package test:events-only;
+
+/// A gadget that exports `lifecycle` and `gadget-events` only.
+world events-only {
+  export torchsnap:gadget/lifecycle@0.8.0;
+  export torchsnap:gadget/gadget-events@0.8.0;
+}

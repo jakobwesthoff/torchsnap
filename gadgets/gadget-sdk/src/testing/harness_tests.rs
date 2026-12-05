@@ -506,21 +506,3 @@ fn a_timer_fires_by_its_key_and_an_unknown_key_fails_the_test() {
         "the subscribed timers are listed: {text}"
     );
 }
-
-#[test]
-fn a_task_dropped_at_an_entry_point_that_runs_none_warns_by_key() {
-    let fakes = fakes();
-    let cmd = Cmd::<Msg>::task("orphan", async { Msg::Tock });
-
-    let encoded = crate::effects::encode_cmd(cmd);
-
-    assert!(encoded.is_empty());
-    let warnings: Vec<String> = fakes
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
-        .map(|record| record.message)
-        .collect();
-    assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("orphan"), "{warnings:?}");
-}

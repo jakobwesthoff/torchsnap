@@ -6,7 +6,7 @@ Test-only WASM gadget used by the Rust test suite in
 ## What it is
 
 A standalone `wasm32-wasip2` crate that implements every guest export of
-the shared WIT world (`lifecycle`, `search`, `messaging`, `tasks`) with a
+the shared WIT world (`lifecycle`, `gadget-events`, `search`) with a
 no-op body. It exists solely to give the bridge / runtime tests a real,
 compilable component they can instantiate and call into without
 triggering any meaningful guest logic.

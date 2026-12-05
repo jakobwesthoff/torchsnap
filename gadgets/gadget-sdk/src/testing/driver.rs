@@ -535,7 +535,7 @@ pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mu
 
 /// The gadget's catalog, as the host holds it.
 ///
-/// A change made through [`with_gadget`] or [`message`] is published
+/// A change made through [`with_gadget`] is published
 /// first, as the next host call would. The test fails when the list the
 /// gadget declares now is not the one its running instance published
 /// last, nothing since a [`restart`] meaning an empty list (its catalog
@@ -597,19 +597,6 @@ pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
 /// publish of its start included.
 pub fn published<G: Gadget>(_gadget: &TestGadget<G>) -> usize {
     state::with(|s| s.published.len())
-}
-
-/// A message of the host's `messaging` export, for the gadgets that
-/// still answer settings messages through it.
-#[doc(hidden)]
-pub fn message<G: Gadget>(
-    _gadget: &mut TestGadget<G>,
-    method: &str,
-    payload: &str,
-) -> Result<String, String> {
-    let answer = runtime::message::<G>(method, payload);
-    runtime::end_of_call::<G>();
-    answer
 }
 
 // =========================================================

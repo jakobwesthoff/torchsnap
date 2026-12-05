@@ -15,10 +15,10 @@
 // - `enable()` fails with it open when `control` holds `fail-enable`,
 //   and takes the row, so the enable after it runs.
 //
-// `handle-message("begin")` starts and ends a transaction of its own
-// and returns the error of the `BEGIN`, so a test sees whether the
-// connection was still inside the old one. `handle-message("count")`
-// counts the rows in `items`.
+// The probe `begin` starts and ends a transaction of its own and
+// returns the error of the `BEGIN`, so a test sees whether the
+// connection was still inside the old one. The probe `count` counts the
+// rows in `items`.
 // =========================================================
 
 wit_bindgen::generate!({
@@ -31,11 +31,7 @@ use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::sql_storage::{SqlHandle, SqlValue, connection};
 
@@ -69,16 +65,6 @@ impl LifecycleGuest for SqlTransactionPlugin {
     fn disable() {}
 }
 
-impl SettingEventsGuest for SqlTransactionPlugin {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for SqlTransactionPlugin {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
 impl SearchGuest for SqlTransactionPlugin {
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
         SearchResponse {
@@ -86,19 +72,6 @@ impl SearchGuest for SqlTransactionPlugin {
             inline: None,
             props: Vec::new(),
         }
-    }
-
-    fn execute(command: String) -> Result<Vec<Effect>, String> {
-        let db = connection();
-        match command.as_str() {
-            "open" => leave_transaction_open(&db, "from a call that returned")?,
-            "open-and-trap" => {
-                leave_transaction_open(&db, "from a call that trapped")?;
-                panic!("sql-transaction-gadget: execute() traps with a transaction open");
-            }
-            other => return Err(format!("unknown command: {other}")),
-        }
-        Ok(Vec::new())
     }
 }
 
@@ -127,16 +100,17 @@ fn probe(method: String, payload: String) -> Result<String, String> {
     }
 }
 
-impl MessagingGuest for SqlTransactionPlugin {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        probe(method, payload)
+fn execute(command: String) -> Result<Vec<Effect>, String> {
+    let db = connection();
+    match command.as_str() {
+        "open" => leave_transaction_open(&db, "from a call that returned")?,
+        "open-and-trap" => {
+            leave_transaction_open(&db, "from a call that trapped")?;
+            panic!("sql-transaction-gadget: execute() traps with a transaction open");
+        }
+        other => return Err(format!("unknown command: {other}")),
     }
-}
-
-impl TasksGuest for SqlTransactionPlugin {
-    fn run_task(task_id: String) -> Result<(), String> {
-        Err(format!("declares no tasks: {task_id}"))
-    }
+    Ok(Vec::new())
 }
 
 impl GadgetEventsGuest for SqlTransactionPlugin {
@@ -158,7 +132,7 @@ impl GadgetEventsGuest for SqlTransactionPlugin {
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),
-                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                    None => effects.extend(execute(command)?),
                 }
             }
         }

@@ -31,14 +31,9 @@ use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
-use torchsnap::gadget::ui_types::Effect;
 
 struct CatalogGadget;
 
@@ -147,10 +142,6 @@ impl SearchGuest for CatalogGadget {
             props: Vec::new(),
         }
     }
-
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
-        Ok(Vec::new())
-    }
 }
 
 impl GadgetEventsGuest for CatalogGadget {
@@ -184,24 +175,3 @@ impl GadgetEventsGuest for CatalogGadget {
     }
 }
 
-impl SettingEventsGuest for CatalogGadget {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for CatalogGadget {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
-impl MessagingGuest for CatalogGadget {
-    fn handle_message(_method: String, _payload: String) -> Result<String, String> {
-        Ok(String::new())
-    }
-}
-
-impl TasksGuest for CatalogGadget {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
-    }
-}

@@ -3,10 +3,10 @@
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
 /// A fixture-local copy of the gadget package, cut down to what the
-/// fixture exports. `search.search` answers with a `u64` score where the
-/// host's interface has a `u32`, so the export has the host's name and a
-/// different type.
-package torchsnap:gadget@0.7.0;
+/// fixture exports. `search.search` answers with a list of records where
+/// the host's interface has a `search-response`, so the export has the
+/// host's name and a different type.
+package torchsnap:gadget@0.8.0;
 
 interface lifecycle {
   enable: func() -> result<_, string>;

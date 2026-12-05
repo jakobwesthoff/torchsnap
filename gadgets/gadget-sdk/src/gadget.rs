@@ -128,8 +128,7 @@ pub trait Gadget: Sized + 'static {
     /// every query without a prefix itself, without calling the gadget.
     ///
     /// The SDK asks for the list after `start` and at the end of every
-    /// call that ran `update` or `handle_message`, and publishes it to the
-    /// host when it
+    /// call that ran `update`, and publishes it to the host when it
     /// differs from the list it published last. The list is a function of
     /// the gadget's value as `update` leaves it: a list that reads state a
     /// `search` changes, a setting read through `settings_host` or the
@@ -145,14 +144,6 @@ pub trait Gadget: Sized + 'static {
     /// match the catalog again.
     fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
-    }
-
-    /// A message of the host's `messaging` export that is not a settings
-    /// page call, which a few gadgets still use. Interim: this method
-    /// goes with `messaging.handle-message`.
-    #[doc(hidden)]
-    fn handle_message(&mut self, method: &str, _payload: &str) -> Result<String, String> {
-        Err(format!("gadget does not handle messages: {method}"))
     }
 }
 

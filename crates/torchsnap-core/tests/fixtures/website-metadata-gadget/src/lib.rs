@@ -7,8 +7,8 @@
 //
 // Test-only WASM gadget used by the Rust integration suite in
 // `548d921b:src-tauri/src/wasm/runtime.rs`. Exercises the
-// `website-metadata::lookup` host import via
-// `messaging::handle-message` dispatch so tests get a clean
+// `website-metadata::lookup` host import through probes (actions
+// of the form `<method>\n<payload>`) so tests get a clean
 // `Result<String, String>` oracle to assert against.
 //
 // Rebuild via `just build-test-fixtures` whenever the shared
@@ -22,15 +22,11 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 use torchsnap::host::website_metadata::{lookup, LookupResult};
 
 struct WebsiteMetadataPlugin;
@@ -42,16 +38,6 @@ impl LifecycleGuest for WebsiteMetadataPlugin {
     fn disable() {}
 }
 
-impl SettingEventsGuest for WebsiteMetadataPlugin {
-    fn on_setting_changed(_key: String, _value: String) {}
-}
-
-impl ShortcutsGuest for WebsiteMetadataPlugin {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
 impl SearchGuest for WebsiteMetadataPlugin {
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
         SearchResponse {
@@ -59,10 +45,6 @@ impl SearchGuest for WebsiteMetadataPlugin {
             inline: None,
             props: Vec::new(),
         }
-    }
-
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
-        Ok(Vec::new())
     }
 }
 
@@ -90,18 +72,6 @@ fn probe(method: String, payload: String) -> Result<String, String> {
     }
 }
 
-impl MessagingGuest for WebsiteMetadataPlugin {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        probe(method, payload)
-    }
-}
-
-impl TasksGuest for WebsiteMetadataPlugin {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
-    }
-}
-
 /// Compact, parseable serialisation of `LookupResult` for tests.
 ///
 /// `hit` carries title/description/favicon tag separated by colons.
@@ -126,6 +96,20 @@ fn format_result(r: LookupResult) -> String {
     }
 }
 
+fn on_setting_changed(_key: String, _value: String) {}
+
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    Err(format!("declares no shortcuts: {id}"))
+}
+
+fn run_task(_task_id: String) -> Result<(), String> {
+    Ok(())
+}
+
+fn execute(_command: String) -> Result<Vec<Effect>, String> {
+    Ok(Vec::new())
+}
+
 impl GadgetEventsGuest for WebsiteMetadataPlugin {
     fn describe() -> GadgetInfo {
         GadgetInfo {
@@ -134,9 +118,7 @@ impl GadgetEventsGuest for WebsiteMetadataPlugin {
         }
     }
 
-    // The cases a gadget-events call carries run the same code as the
-    // export of their own interface, so the fixture answers a case the
-    // way it always answered the old call.
+    // Each case runs the fixture's function for it.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         let mut effects = Vec::new();
         for event in events {
@@ -146,14 +128,14 @@ impl GadgetEventsGuest for WebsiteMetadataPlugin {
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),
-                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                    None => effects.extend(execute(command)?),
                 },
                 GadgetEvent::Shortcut(id) => {
-                    effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
+                    effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => <Self as TasksGuest>::run_task(id)?,
+                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
-                    <Self as SettingEventsGuest>::on_setting_changed(change.key, change.value)
+                    on_setting_changed(change.key, change.value)
                 }
                 _ => {}
             }

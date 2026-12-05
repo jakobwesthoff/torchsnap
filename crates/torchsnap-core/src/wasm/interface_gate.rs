@@ -52,7 +52,7 @@ const UNGATED_HOST: &[&str] = &[
 
 /// Interfaces of the gadget package a gadget imports: the type-only ones
 /// and `catalog`, through which every gadget may publish its entries.
-const UNGATED_GADGET: &[&str] = &["types", "tree", "ui-types", "catalog"];
+const UNGATED_GADGET: &[&str] = &["tree", "ui-types", "catalog"];
 
 /// The interfaces that need the capability of the same name. Every one
 /// has an arm in `is_provisioned`.
@@ -182,7 +182,7 @@ fn validate_imports<'a>(
 /// interface name. Returns `None` for a name that has no `package/interface`
 /// shape.
 ///
-/// Handles both versioned (`torchsnap:host/sql-storage@0.7.0`) and
+/// Handles both versioned (`torchsnap:host/sql-storage@0.8.0`) and
 /// unversioned (`torchsnap:host/sql-storage`) forms.
 fn split_import(import: &str) -> Option<(&str, &str)> {
     let (package, rest) = import.split_once('/')?;
@@ -319,7 +319,7 @@ mod tests {
     #[test]
     fn split_a_versioned_name() {
         assert_eq!(
-            split_import("torchsnap:host/sql-storage@0.7.0"),
+            split_import("torchsnap:host/sql-storage@0.8.0"),
             Some(("torchsnap:host", "sql-storage")),
         );
     }
@@ -527,14 +527,13 @@ mod tests {
     fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
         assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
         for ungated in [
-            "torchsnap:host/logging@0.7.0",
-            "torchsnap:host/http-types@0.7.0",
-            "torchsnap:host/command-types@0.7.0",
-            "torchsnap:host/requests@0.7.0",
-            "torchsnap:gadget/ui-types@0.7.0",
-            "torchsnap:gadget/tree@0.7.0",
-            "torchsnap:gadget/catalog@0.7.0",
-            "torchsnap:gadget/types",
+            "torchsnap:host/logging@0.8.0",
+            "torchsnap:host/http-types@0.8.0",
+            "torchsnap:host/command-types@0.8.0",
+            "torchsnap:host/requests@0.8.0",
+            "torchsnap:gadget/ui-types@0.8.0",
+            "torchsnap:gadget/tree@0.8.0",
+            "torchsnap:gadget/catalog@0.8.0",
         ] {
             assert_eq!(classify(ungated), Import::Ungated, "{ungated}");
         }
@@ -546,7 +545,7 @@ mod tests {
             "a catalog of another track is the API mismatch"
         );
         assert_eq!(
-            classify("torchsnap:host/opener@0.7.0"),
+            classify("torchsnap:host/opener@0.8.0"),
             Import::Gated("opener".to_owned())
         );
         assert_eq!(
@@ -558,15 +557,15 @@ mod tests {
     #[test]
     fn classify_refuses_every_name_it_does_not_know() {
         for name in [
-            "torchsnap:gadget/search@0.7.0",
-            "torchsnap:gadget/telepathy@0.7.0",
-            "torchsnap:gadget/clipboard@0.7.0",
-            "torchsnap:host/types@0.7.0",
-            "torchsnap:gadget/requests@0.7.0",
-            "torchsnap:gadget/gadget-events@0.7.0",
-            "torchsnap:other/clipboard@0.7.0",
+            "torchsnap:gadget/search@0.8.0",
+            "torchsnap:gadget/telepathy@0.8.0",
+            "torchsnap:gadget/clipboard@0.8.0",
+            "torchsnap:host/types@0.8.0",
+            "torchsnap:gadget/requests@0.8.0",
+            "torchsnap:gadget/gadget-events@0.8.0",
+            "torchsnap:other/clipboard@0.8.0",
             "torchsnap:host",
-            "foo:bar/clipboard@0.7.0",
+            "foo:bar/clipboard@0.8.0",
             "clipboard",
             "",
         ] {
@@ -591,7 +590,7 @@ mod tests {
             matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{newer:?}"
         );
-        let host_package = classify("torchsnap:host/clipboard@0.8.0");
+        let host_package = classify("torchsnap:host/clipboard@0.9.0");
         assert!(
             matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{host_package:?}"
@@ -618,9 +617,9 @@ mod tests {
     #[test]
     fn classify_reads_the_track_of_a_prerelease_or_a_build_version() {
         for name in [
-            "torchsnap:host/clipboard@0.7.0-rc.1",
-            "torchsnap:host/clipboard@0.7.0+build.7",
-            "torchsnap:host/clipboard@0.7.0-rc.1+build.7",
+            "torchsnap:host/clipboard@0.8.0-rc.1",
+            "torchsnap:host/clipboard@0.8.0+build.7",
+            "torchsnap:host/clipboard@0.8.0-rc.1+build.7",
         ] {
             assert_eq!(
                 classify(name),
@@ -629,7 +628,7 @@ mod tests {
             );
         }
         for name in [
-            "torchsnap:host/clipboard@0.8.0-rc.1",
+            "torchsnap:host/clipboard@0.9.0-rc.1",
             "torchsnap:gadget/types@0.3.0+build.7",
         ] {
             assert!(matches!(classify(name), Import::Mismatch(_)), "{name}");
@@ -639,9 +638,91 @@ mod tests {
     #[test]
     fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
         assert_eq!(
-            classify("torchsnap:host/clipboard@0.7.1"),
+            classify("torchsnap:host/clipboard@0.8.1"),
             Import::Gated("clipboard".to_owned())
         );
+    }
+
+    // ----- the interfaces the API no longer has --------------
+
+    /// The interfaces of the gadget package up to 0.8 that the API no
+    /// longer has. Their cases reach a gadget through `gadget-events`.
+    const REMOVED_INTERFACES: [&str; 5] =
+        ["types", "setting-events", "shortcuts", "messaging", "tasks"];
+
+    #[test]
+    fn the_gate_refuses_an_import_of_the_removed_types_interface() {
+        let name = format!("torchsnap:gadget/types@{}.0", api::HOST_GADGET_API);
+        assert_eq!(classify(&name), Import::Unknown(name.clone()));
+    }
+
+    #[test]
+    fn no_wit_file_declares_a_removed_interface() {
+        let mut resolve = wit_parser::Resolve::default();
+        let wit_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../gadgets/gadget-sdk/wit");
+        let (package, _) = resolve.push_dir(wit_dir).expect("the WIT files parse");
+        let interfaces = &resolve.packages[package].interfaces;
+        for removed in REMOVED_INTERFACES {
+            assert!(!interfaces.contains_key(removed), "{removed} is declared");
+        }
+        let search = interfaces
+            .get("search")
+            .expect("the search interface exists");
+        assert!(
+            !resolve.interfaces[*search]
+                .functions
+                .contains_key("execute"),
+            "search declares execute"
+        );
+    }
+
+    /// The `.rs` files below `dir`, build output left out.
+    fn rust_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("the directory reads") {
+            let path = entry.expect("the entry reads").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "target") {
+                    rust_sources(&path, found);
+                }
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn no_gadget_or_fixture_source_names_a_removed_interface() {
+        // The generated module paths and guest traits of the removed
+        // interfaces, and the SDK module that served `messaging`.
+        const NAMES: [&str; 11] = [
+            "gadget::types",
+            "gadget::setting_events",
+            "gadget::shortcuts",
+            "gadget::messaging",
+            "gadget::tasks",
+            "SettingEventsGuest",
+            "ShortcutsGuest",
+            "MessagingGuest",
+            "TasksGuest",
+            "sdk::messaging",
+            "mod messaging",
+        ];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sources = Vec::new();
+        rust_sources(&root.join("../../gadgets"), &mut sources);
+        rust_sources(&root.join("tests/fixtures"), &mut sources);
+        assert!(sources.len() > 50, "only {} sources found", sources.len());
+
+        let mut named = Vec::new();
+        for path in &sources {
+            let text = std::fs::read_to_string(path).expect("the source reads");
+            for name in NAMES {
+                if text.contains(name) {
+                    named.push(format!("{}: {name}", path.display()));
+                }
+            }
+        }
+        assert!(named.is_empty(), "{named:#?}");
     }
 
     /// Every import of the world, read from the WIT files: closes the
@@ -693,14 +774,14 @@ mod tests {
     fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
         let imports = [
             "wasi:cli/stdout@0.2.9",
-            "torchsnap:gadget/zzz@0.7.0",
+            "torchsnap:gadget/zzz@0.8.0",
             "foo:bar/x@1.0.0",
         ];
         let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
         assert_eq!(
             error.to_string(),
             "gadget `g` imports interfaces this Torchsnap does not provide: \
-             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.7.0]"
+             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.8.0]"
         );
     }
 
@@ -753,7 +834,7 @@ mod tests {
                 continue;
             }
             for import in api_imports(&runtime, &wasm) {
-                assert!(import.contains("@0.7."), "{}: {import}", dir.display());
+                assert!(import.contains("@0.8."), "{}: {import}", dir.display());
             }
             checked += 1;
         }
@@ -765,7 +846,7 @@ mod tests {
     #[test]
     fn the_blocking_interfaces_are_unknown_to_the_gate() {
         for interface in ["http", "command"] {
-            let import = format!("torchsnap:host/{interface}@0.7.0");
+            let import = format!("torchsnap:host/{interface}@0.8.0");
             assert_eq!(classify(&import), Import::Unknown(import.clone()));
         }
     }
@@ -848,7 +929,7 @@ mod tests {
         let imports = api_imports(&runtime, &wasm);
         assert!(!imports.is_empty());
         assert!(
-            imports.iter().all(|import| !import.contains("@0.7.")),
+            imports.iter().all(|import| !import.contains("@0.8.")),
             "{imports:?}"
         );
     }
@@ -882,7 +963,7 @@ mod tests {
             }
             let imports = api_imports(&runtime, &built);
             for import in &imports {
-                assert!(import.contains("@0.7."), "{}: {import}", built.display());
+                assert!(import.contains("@0.8."), "{}: {import}", built.display());
             }
             let wasm = std::fs::read(&built).expect("read the build");
             let component = runtime.compile(&wasm).expect("the component compiles");

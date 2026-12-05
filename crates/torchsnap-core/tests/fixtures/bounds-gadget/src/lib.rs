@@ -20,14 +20,10 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::Effect;
@@ -53,20 +49,6 @@ impl LifecycleGuest for BoundsGadget {
     }
 
     fn disable() {}
-}
-
-impl SettingEventsGuest for BoundsGadget {
-    fn on_setting_changed(key: String, _value: String) {
-        if key == "loop_enable" {
-            LOOP_ENABLE.store(true, Ordering::SeqCst);
-        }
-    }
-}
-
-impl ShortcutsGuest for BoundsGadget {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        Err(format!("declares no shortcuts: {id}"))
-    }
 }
 
 /// An answer with these rows: a `ts.results` tree with one `ts.item` per
@@ -186,15 +168,6 @@ impl SearchGuest for BoundsGadget {
             _ => nothing(),
         }
     }
-
-    fn execute(command: String) -> Result<Vec<Effect>, String> {
-        if command == "loop" {
-            loop {
-                black_box(0u64);
-            }
-        }
-        Ok(Vec::new())
-    }
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
@@ -209,16 +182,27 @@ fn probe(method: String, _payload: String) -> Result<String, String> {
     Ok(String::new())
 }
 
-impl MessagingGuest for BoundsGadget {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        probe(method, payload)
+fn on_setting_changed(key: String, _value: String) {
+    if key == "loop_enable" {
+        LOOP_ENABLE.store(true, Ordering::SeqCst);
     }
 }
 
-impl TasksGuest for BoundsGadget {
-    fn run_task(_task_id: String) -> Result<(), String> {
-        Ok(())
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    Err(format!("declares no shortcuts: {id}"))
+}
+
+fn run_task(_task_id: String) -> Result<(), String> {
+    Ok(())
+}
+
+fn execute(command: String) -> Result<Vec<Effect>, String> {
+    if command == "loop" {
+        loop {
+            black_box(0u64);
+        }
     }
+    Ok(Vec::new())
 }
 
 impl GadgetEventsGuest for BoundsGadget {
@@ -229,9 +213,7 @@ impl GadgetEventsGuest for BoundsGadget {
         }
     }
 
-    // The cases a gadget-events call carries run the same code as the
-    // export of their own interface, so the fixture answers a case the
-    // way it always answered the old call.
+    // Each case runs the fixture's function for it.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         let mut effects = Vec::new();
         for event in events {
@@ -241,14 +223,14 @@ impl GadgetEventsGuest for BoundsGadget {
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),
-                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                    None => effects.extend(execute(command)?),
                 },
                 GadgetEvent::Shortcut(id) => {
-                    effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
+                    effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => <Self as TasksGuest>::run_task(id)?,
+                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
-                    <Self as SettingEventsGuest>::on_setting_changed(change.key, change.value)
+                    on_setting_changed(change.key, change.value)
                 }
                 _ => {}
             }

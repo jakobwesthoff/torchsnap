@@ -42,9 +42,6 @@ wit_bindgen::generate!({
     world: "gadget",
     // The host services live in the dependency package `torchsnap:host`.
     generate_all,
-    // No function uses the `types` interface any more, but its
-    // `EntryIcon` stays public until the step that removes `types`.
-    generate_unused_types: true,
     pub_export_macro: true,
     default_bindings_module: "::torchsnap_gadget_sdk",
 });
@@ -59,9 +56,7 @@ mod effects;
 mod executor;
 mod gadget;
 pub mod http;
-pub mod lifecycle;
 pub mod logging;
-pub mod messaging;
 pub mod runtime;
 pub mod search;
 pub mod settings;
@@ -86,28 +81,19 @@ pub mod testing;
 pub use exports::torchsnap::gadget::gadget_events as wit_gadget_events;
 pub use exports::torchsnap::gadget::gadget_events::Guest as GadgetEventsGuest;
 pub use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-pub use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 pub use exports::torchsnap::gadget::search::Guest as SearchGuest;
-pub use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-pub use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
-pub use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 // =========================================================
 // Search types
 //
 // The result rows, the actions on them and what a gadget answers to
 // a search or an action come from the model crate, which the host
-// shares. The generated `EntryIcon` of the `types` interface stays for
-// the gadgets and helpers that still name an icon by it.
+// shares.
 // =========================================================
 pub use executor::RequestError;
 pub use exports::torchsnap::gadget::search as wit_search;
 pub use gadget::{Gadget, GadgetEvent, StartContext};
-pub use lifecycle::Lifecycle;
-#[allow(deprecated)]
-pub use search::{PostAction, ScoredEntry, Search};
 pub use settings_page::StatsReply;
-pub use torchsnap::gadget::types::EntryIcon;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
     Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, Sub, ViewRequest, ui,
@@ -158,22 +144,11 @@ pub mod prelude {
     //! `sql_storage`, `time`, `website_metadata`, ...), the host
     //! import modules (`assets`, `clipboard`, `frecency`, `opener`,
     //! ...) and the logging macros.
-    //!
-    //! The older [`Search`], [`Messaging`], [`Lifecycle`] and
-    //! [`TasksGuest`] traits, `define_legacy_gadget!` and the
-    //! `impl_noop_*!` macros are in it too, for gadgets that are not
-    //! yet a [`Gadget`]. The other generated guest traits and the
-    //! `messaging` module's JSON helpers are imported from the crate
-    //! root directly.
-    pub use super::messaging::Messaging;
     pub use super::{
-        Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, RequestError, Scored, Search,
-        SearchResponse, Slot, Sub, ViewRequest, ui,
+        Action, Actions, Cmd, Effect, Icon, Never, RequestError, Scored, SearchResponse, Slot, Sub,
+        ViewRequest, ui,
     };
     pub use super::{Gadget, GadgetEvent, StartContext, StatsReply};
-    pub use super::{Lifecycle, TasksGuest};
-    #[allow(deprecated)]
-    pub use super::{PostAction, ScoredEntry};
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
         website_metadata_host,
@@ -183,7 +158,7 @@ pub mod prelude {
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to
     // write a minimal gadget.
-    pub use super::{define_gadget, define_legacy_gadget, impl_noop_messaging, impl_noop_tasks};
+    pub use super::define_gadget;
 }
 
 // =========================================================
@@ -249,90 +224,12 @@ macro_rules! wire_gadget {
             }
         }
 
-        impl $crate::SettingEventsGuest for $wiring {
-            fn on_setting_changed(key: String, value: String) {
-                $crate::adapter::on_setting_changed::<$gadget>(key, value)
-            }
-        }
-
-        impl $crate::ShortcutsGuest for $wiring {
-            fn shortcut_pressed(id: String) -> Result<Vec<$crate::wit_ui_types::Effect>, String> {
-                $crate::adapter::shortcut_pressed::<$gadget>(id)
-            }
-        }
-
         impl $crate::SearchGuest for $wiring {
             fn search(
                 query: String,
                 matched_prefix: Option<String>,
             ) -> $crate::wit_search::SearchResponse {
                 $crate::adapter::search::<$gadget>(query, matched_prefix)
-            }
-
-            fn execute(command: String) -> Result<Vec<$crate::wit_ui_types::Effect>, String> {
-                $crate::adapter::execute::<$gadget>(command)
-            }
-        }
-
-        impl $crate::MessagingGuest for $wiring {
-            fn handle_message(method: String, payload: String) -> Result<String, String> {
-                $crate::adapter::handle_message::<$gadget>(method, payload)
-            }
-        }
-
-        impl $crate::TasksGuest for $wiring {
-            fn run_task(task_id: String) -> Result<(), String> {
-                $crate::adapter::run_task::<$gadget>(task_id)
-            }
-        }
-    };
-}
-
-/// Register a gadget written against the old traits (`Lifecycle`,
-/// `Search`, `Messaging`). Interim: a later step removes the old traits
-/// and this macro with them; write a `Gadget` and use `define_gadget!`.
-#[macro_export]
-macro_rules! define_legacy_gadget {
-    ($gadget:ident) => {
-        $crate::export!($gadget);
-    };
-}
-
-// =========================================================
-// Noop guest-export macros
-//
-// The `gadget` world exports `search`, `messaging` and `tasks`
-// even when the gadget declares no RPC methods and
-// no `[[tasks]]`. These macros fold the stub into a single
-// line; misrouted calls still surface in host logs because
-// the stub returns an error rather than silently succeeding.
-// =========================================================
-
-/// Stub `MessagingGuest` for gadgets that don't implement RPC.
-///
-/// Interim: a later step removes this with the old traits. A `Gadget` needs
-/// no stub.
-#[macro_export]
-macro_rules! impl_noop_messaging {
-    ($t:ty) => {
-        impl $crate::MessagingGuest for $t {
-            fn handle_message(method: String, _payload: String) -> Result<String, String> {
-                Err(format!("gadget does not handle messages: {method}"))
-            }
-        }
-    };
-}
-
-/// Stub `TasksGuest` for gadgets that declare no scheduled tasks.
-///
-/// Interim: a later step removes this with the old traits. A `Gadget` needs
-/// no stub.
-#[macro_export]
-macro_rules! impl_noop_tasks {
-    ($t:ty) => {
-        impl $crate::TasksGuest for $t {
-            fn run_task(task_id: String) -> Result<(), String> {
-                Err(format!("gadget declares no scheduled tasks: {task_id}"))
             }
         }
     };

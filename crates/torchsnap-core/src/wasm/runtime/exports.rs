@@ -16,9 +16,7 @@ use anyhow::Context as _;
 use wasmtime::Store;
 use wasmtime::component::{Component, Instance, InstancePre};
 
-use crate::wasm::bindings::exports::torchsnap::gadget::{
-    gadget_events, lifecycle, messaging, search, setting_events, shortcuts, tasks,
-};
+use crate::wasm::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, search};
 
 use crate::settings::page::Item;
 use crate::wasm::manifest::{Manifest, api};
@@ -29,14 +27,13 @@ use super::state::GadgetState;
 /// The version in the names of the gadget package's exports. It is the
 /// package version in `gadget-sdk/wit/torchsnap-gadget.wit`.
 const GADGET_PACKAGE: &str = "torchsnap:gadget";
-const WIT_VERSION: &str = "0.7.0";
+const WIT_VERSION: &str = "0.8.0";
 
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
     pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) search: Option<search::Guest>,
-    pub(crate) messaging: Option<messaging::Guest>,
 }
 
 /// The full name of an export interface of the gadget package.
@@ -115,18 +112,10 @@ impl GadgetExports {
             };
         }
 
-        // The host sends a press through `gadget-events`. The interface is
-        // still type-checked, so a component built against another version
-        // of it is refused with its name.
-        optional!(shortcuts, "shortcuts");
-        optional!(setting_events, "setting-events");
-        optional!(tasks, "tasks");
-
         Ok(Self {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
             search: optional!(search, "search"),
-            messaging: optional!(messaging, "messaging"),
         })
     }
 }
@@ -166,26 +155,19 @@ mod tests {
     use super::*;
 
     /// The export interfaces of a gadget that are optional, by name.
-    const OPTIONAL_EXPORTS: [&str; 6] = [
-        "gadget-events",
-        "setting-events",
-        "shortcuts",
-        "search",
-        "messaging",
-        "tasks",
-    ];
+    const OPTIONAL_EXPORTS: [&str; 2] = ["gadget-events", "search"];
 
     #[test]
     fn an_export_of_another_track_of_the_gadget_package_is_an_api_mismatch() {
         for name in [
             "torchsnap:gadget/lifecycle@0.3.0",
-            "torchsnap:gadget/search@0.8.0",
+            "torchsnap:gadget/search@0.9.0",
             "torchsnap:gadget/tasks@0.1.0",
         ] {
             let mismatch = foreign_api_export(["wasi:cli/run@0.2.0", name]);
             assert!(mismatch.is_some(), "{name}");
         }
-        let newer = foreign_api_export(["torchsnap:gadget/lifecycle@0.8.0"]).expect("newer");
+        let newer = foreign_api_export(["torchsnap:gadget/lifecycle@0.9.0"]).expect("newer");
         assert!(newer.to_string().contains("update Torchsnap"), "{newer}");
         let older = foreign_api_export(["torchsnap:gadget/lifecycle@0.3.0"]).expect("older");
         assert!(older.to_string().contains("rebuild"), "{older}");
@@ -194,9 +176,9 @@ mod tests {
     #[test]
     fn exports_of_the_hosts_track_and_of_other_packages_are_no_mismatch() {
         for name in [
-            "torchsnap:gadget/lifecycle@0.7.0",
-            "torchsnap:gadget/lifecycle@0.7.1",
-            "torchsnap:gadget/lifecycle@0.7.0-rc.1",
+            "torchsnap:gadget/lifecycle@0.8.0",
+            "torchsnap:gadget/lifecycle@0.8.1",
+            "torchsnap:gadget/lifecycle@0.8.0-rc.1",
             "torchsnap:host/lifecycle@0.3.0",
             "xtorchsnap:gadget/lifecycle@0.3.0",
             "other:pkg/lifecycle@0.3.0",
@@ -210,15 +192,15 @@ mod tests {
     fn the_export_names_carry_the_package_and_its_version() {
         assert_eq!(
             export_name("search"),
-            "torchsnap:gadget/search@0.7.0".to_owned()
+            "torchsnap:gadget/search@0.8.0".to_owned()
         );
     }
 
     #[test]
     fn a_missing_export_error_names_the_interface() {
         assert_eq!(
-            missing_export("shortcuts").to_string(),
-            "the gadget does not export torchsnap:gadget/shortcuts@0.7.0"
+            missing_export("search").to_string(),
+            "the gadget does not export torchsnap:gadget/search@0.8.0"
         );
     }
 
@@ -238,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn the_optional_exports_are_the_interfaces_the_world_exports_besides_lifecycle() {
+    fn the_world_exports_lifecycle_gadget_events_and_search_only() {
         let wit = std::fs::read_to_string(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"

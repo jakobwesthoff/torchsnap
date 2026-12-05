@@ -132,7 +132,6 @@ impl RequestAccess {
                 take: false,
                 cancel: true,
             },
-            GuestExport::HandleMessage => Self::NONE,
         }
     }
 }
@@ -1266,7 +1265,6 @@ mod tests {
         let starting: Vec<GuestExport> = [
             GuestExport::Enable,
             GuestExport::Disable,
-            GuestExport::HandleMessage,
             GuestExport::Search,
             GuestExport::GadgetEventsDescribe,
             GuestExport::GadgetEventsUpdate,
@@ -1307,14 +1305,6 @@ mod tests {
                 "{export:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_calls_the_host_no_longer_makes_touch_no_request() {
-        assert_eq!(
-            RequestAccess::of(GuestExport::HandleMessage),
-            RequestAccess::NONE
-        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

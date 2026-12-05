@@ -8,15 +8,9 @@
 //! what the host sends (strings, WIT records) into the gadget's own types,
 //! call the typed core in [`crate::runtime`] and turn the answer back.
 //!
-//! The entry points of the old exports (`execute`, `shortcut_pressed`,
-//! `on_setting_changed`, `run_task`) never drive tasks: a command of
-//! theirs that starts one drops it with a warn record. The host calls
-//! none of them, so they do not publish the catalog either.
-//!
 //! The entry points that can change the gadget's value (`enable`,
-//! `search`, `gadget-events.update` and `handle-message`) end with
-//! `runtime::end_of_call`, which publishes the catalog when the call
-//! changed it.
+//! `search` and `gadget-events.update`) end with `runtime::end_of_call`,
+//! which publishes the catalog when the call changed it.
 
 use torchsnap_gadget_ui::Effect;
 
@@ -24,7 +18,6 @@ use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
 use crate::torchsnap::gadget::tree as wit_tree;
-use crate::wit_ui_types::Effect as WitEffect;
 use crate::{Gadget, GadgetEvent, data, effects, executor, search};
 
 pub fn enable<G: Gadget>() -> Result<(), String> {
@@ -67,77 +60,6 @@ pub fn search<G: Gadget>(
         });
     }
     response
-}
-
-/// Run the action behind `command`. A `show_message` in the answer is the
-/// action's failure: the host shows what `execute` fails with, and has no
-/// line yet for a message of its own. The other effects of such an answer
-/// are dropped, since a failed action returns no effects.
-pub fn execute<G: Gadget>(command: String) -> Result<Vec<WitEffect>, String> {
-    let message =
-        data::decode::<G::Msg>(&command).map_err(|error| format!("command decode: {error}"))?;
-    let done = runtime::dispatch_untasked::<G>(Entry::Result, GadgetEvent::Msg(message))
-        .map_err(|why| why.to_string())?;
-    let effects = effects::effects_without_tasks(done.value);
-
-    let failure = effects.iter().find_map(|effect| match effect {
-        Effect::ShowMessage(text) => Some(text.clone()),
-        _ => None,
-    });
-    let Some(failure) = failure else {
-        return Ok(effects::encode_effects(effects));
-    };
-    for effect in effects
-        .iter()
-        .filter(|effect| !matches!(effect, Effect::ShowMessage(_)))
-    {
-        let name = effect.name();
-        crate::warn!(
-            effect = name;
-            "Dropped the {name} effect: the action ended with a message, which is the action's failure"
-        );
-    }
-    Err(failure)
-}
-
-pub fn shortcut_pressed<G: Gadget>(id: String) -> Result<Vec<WitEffect>, String> {
-    let done = runtime::dispatch_untasked::<G>(Entry::Shortcut, GadgetEvent::Shortcut(id))
-        .map_err(|why| why.to_string())?;
-    Ok(effects::encode_cmd(done.value))
-}
-
-/// `value` is the JSON the host holds for the setting.
-pub fn on_setting_changed<G: Gadget>(key: String, value: String) {
-    let value = match serde_json::from_str(&value) {
-        Ok(value) => value,
-        Err(error) => {
-            crate::warn!(
-                key = key.as_str();
-                "Dropped the change of setting `{key}`: its value is not JSON ({error})"
-            );
-            return;
-        }
-    };
-    // A call that cannot reach the gadget has written its own warn.
-    if let Ok(done) =
-        runtime::dispatch_untasked::<G>(Entry::Setting, GadgetEvent::Setting { key, value })
-    {
-        effects::effects_without_tasks(done.value);
-    }
-}
-
-pub fn run_task<G: Gadget>(task_id: String) -> Result<(), String> {
-    runtime::dispatch_untasked::<G>(Entry::Scheduled, GadgetEvent::Scheduled(task_id))
-        .map(|done| {
-            effects::effects_without_tasks(done.value);
-        })
-        .map_err(|why| why.to_string())
-}
-
-pub fn handle_message<G: Gadget>(method: String, payload: String) -> Result<String, String> {
-    let answer = runtime::message::<G>(&method, &payload);
-    runtime::end_of_call::<G>();
-    answer
 }
 
 // =========================================================

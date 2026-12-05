@@ -201,11 +201,11 @@ struct InstanceSlot {
     /// `enable()` / `disable()` swap, not the loop itself.
     scheduler_handle: Mutex<Option<JoinHandle<()>>>,
     /// Co-operative shutdown flag the scheduler loop
-    /// checks before each `run_task` invocation.
+    /// checks before each due task it queues.
     /// `tokio::JoinHandle::abort()` only takes effect at
-    /// the next `await` point — for the scheduler that
-    /// is the next `tokio::time::sleep`. Without this
-    /// flag, an in-flight `run_task` would still finish
+    /// the next `await` point, for the scheduler the next
+    /// `tokio::time::sleep`. Without this flag, a due task
+    /// would still be queued
     /// against a half-disabled gadget between
     /// `stop_scheduler()` and the actual abort. Setting
     /// the flag in `stop_scheduler` and checking it both
@@ -747,8 +747,8 @@ impl WasmGadgetBridge {
 
     /// Spawn the per-gadget scheduler tokio task that walks
     /// every `[[tasks]]` entry, sleeps until the earliest
-    /// next fire across all of them, and invokes the WIT
-    /// `tasks::run-task` guest export.
+    /// next fire across all of them, and queues the due task's
+    /// `scheduled` event for `gadget-events.update`.
     ///
     /// The `instance` argument is passed in by
     /// `Gadget::enable` from the already-cloned `Arc` it
@@ -839,8 +839,8 @@ impl WasmGadgetBridge {
 //
 // Sequential by construction: a single tokio task walks
 // every `[[tasks]]` entry, sleeps until the earliest next
-// fire across all of them, and invokes the WIT
-// `tasks::run-task` guest export. The wasmtime store mutex
+// fire across all of them, and queues the due task's
+// `scheduled` event for `gadget-events.update`. The wasmtime store mutex
 // already serializes guest calls, so spawning N tokio tasks
 // for N schedules would pay tokio overhead for zero added
 // concurrency.
@@ -1472,54 +1472,11 @@ impl Gadget for WasmGadgetBridge {
     fn search_prefixes(&self) -> Arc<[String]> {
         Arc::clone(&self.slot.prefixes.read().expect("prefixes not poisoned"))
     }
-
-    /// Forward messages from the settings page to the WASM guest's
-    /// `messaging::handle-message` export.
-    ///
-    /// The streaming `_channel` parameter is intentionally
-    /// ignored — WASM gadgets are strictly request/response.
-    /// Gadgets that need streaming should stay native, or
-    /// wait for a future `messaging-stream` sub-interface.
-    ///
-    /// Errors are wrapped with explicit prefixes so log
-    /// readers can distinguish bridge-level failures
-    /// (linker, serialization, store lock) from
-    /// gadget-reported failures (the inner `err(string)`
-    /// arm of the WIT `result`).
-    fn handle_message(
-        &self,
-        method: &str,
-        payload: serde_json::Value,
-        _sink: Arc<dyn crate::sinks::MessageSink>,
-    ) -> anyhow::Result<serde_json::Value> {
-        let Some(instance) = self.current_instance() else {
-            self.log_dispatched_while_disabled(&format!("handle_message({method})"));
-            anyhow::bail!("handle_message() called on disabled gadget");
-        };
-
-        // Re-encode the payload as a JSON string for the WIT
-        // crossing — same convention as `settings::get`.
-        let payload_json =
-            serde_json::to_string(&payload).context("serialize handle_message payload")?;
-
-        // Two layers of error: the outer `Result` is the
-        // wasmtime / store-lock layer; the inner
-        // `Result<String, String>` is what the gadget
-        // returned. Gadget-reported errors get a
-        // `"gadget error: "` prefix to disambiguate them
-        // from bridge failures in logs.
-        let result_json = self
-            .guest_result(&instance, instance.handle_message(method, &payload_json))
-            .context("invoke guest handle-message")?
-            .map_err(|e| anyhow::anyhow!("gadget error: {e}"))?;
-
-        serde_json::from_str(&result_json).context("parse guest handle-message response")
-    }
 }
 
 /// The component's command strings pass through unchanged: the
-/// component encoded them in `search()` and decodes them itself in
-/// `execute()`.
+/// component encoded them in `search()` and decodes them itself when
+/// `gadget-events.update` hands one back as an `action` event.
 impl ErasedSearch for WasmGadgetBridge {
     /// The list the running instance published, read without a guest
     /// call, the instance lock or the store lock, so it answers at once
@@ -1893,7 +1850,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.2, this Torchsnap needs 0.7, rebuild the gadget against the current SDK"
+                "built for gadget API 0.2, this Torchsnap needs 0.8, rebuild the gadget against the current SDK"
             ],
             "developers find the versions in the log"
         );
@@ -1902,9 +1859,9 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.8", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.9", tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.8 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("0.9 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -1912,14 +1869,14 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.8, this Torchsnap supports up to 0.7, update Torchsnap"]
+            ["built for gadget API 0.9, this Torchsnap supports up to 0.8, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.7", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.8", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -1953,7 +1910,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.1, this Torchsnap needs 0.7, rebuild the gadget against the current SDK"
+                "built for gadget API 0.1, this Torchsnap needs 0.8, rebuild the gadget against the current SDK"
             ]
         );
     }
@@ -1973,6 +1930,38 @@ mod tests {
         assert!(
             error.downcast_ref::<api::ApiMismatch>().is_some(),
             "{error:#}"
+        );
+    }
+
+    /// The fixture imports nothing and exports the interfaces of the minor
+    /// before the host's, so the export check refuses it, not the import
+    /// gate.
+    #[test]
+    fn a_gadget_built_for_the_previous_minor_is_refused_with_the_rebuild_wording() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("previous-api-gadget", tmp.path());
+
+        let instance_error = bridge
+            .ensure_instance()
+            .map(|_| ())
+            .expect_err("its exports are of another minor");
+        assert!(
+            instance_error.downcast_ref::<api::ApiMismatch>().is_some(),
+            "{instance_error:#}"
+        );
+
+        let error = Gadget::enable(&bridge).expect_err("its exports are of another minor");
+        assert_eq!(
+            format!("{error:#}"),
+            "Previous API Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
+        assert!(
+            warnings(&collector)
+                .iter()
+                .any(|warning| warning.contains("rebuild the gadget")
+                    && warning.contains(&format!("needs {}", api::HOST_GADGET_API))),
+            "{:?}",
+            warnings(&collector)
         );
     }
 
@@ -2810,7 +2799,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.7.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.8.0"),
             "{error:#}"
         );
         assert!(
@@ -2833,7 +2822,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.7.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.8.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2848,7 +2837,7 @@ mod tests {
         let error = Gadget::enable(&bridge).expect_err("no search answers `ps:`");
 
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/search@0.7.0"),
+            format!("{error:#}").contains("torchsnap:gadget/search@0.8.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2891,7 +2880,7 @@ mod tests {
             let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
             let message = format!("{error:#}");
             assert!(
-                message.contains("torchsnap:gadget/gadget-events@0.7.0")
+                message.contains("torchsnap:gadget/gadget-events@0.8.0")
                     && message.contains("settings page stats or action items"),
                 "{item:?}: {message}"
             );
@@ -2922,21 +2911,14 @@ mod tests {
             ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
             format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.7.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.8.0"),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
             format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.7.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.8.0"),
             "{press:#}"
-        );
-        let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
-        let message = Gadget::handle_message(&bridge, "m", serde_json::Value::Null, sink)
-            .expect_err("no messaging export");
-        assert!(
-            format!("{message:#}").contains("torchsnap:gadget/messaging@0.7.0"),
-            "{message:#}"
         );
     }
 
@@ -3027,9 +3009,9 @@ mod tests {
     }
 
     #[test]
-    fn a_component_with_only_lifecycle_and_shortcuts_takes_a_press() {
+    fn a_component_with_only_lifecycle_and_gadget_events_takes_a_press() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = enabled_bridge("shortcuts-only-gadget", tmp.path());
+        let bridge = enabled_bridge("events-only-gadget", tmp.path());
 
         assert_eq!(
             Gadget::handle_shortcut(&bridge, "open-settings").expect("the press is delivered"),
@@ -3048,7 +3030,7 @@ mod tests {
 
         assert!(
             format!("{error:#}")
-                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.7.0"),
+                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.8.0"),
             "{error:#}"
         );
     }
@@ -3062,7 +3044,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/search@0.7.0"),
+            chain.contains("type-checking export torchsnap:gadget/search@0.8.0"),
             "{chain}"
         );
     }
@@ -3077,7 +3059,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.7.0"),
+            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.8.0"),
             "{chain}"
         );
         assert!(!bridge.instance_is_some());
@@ -3730,16 +3712,6 @@ migrations = ["migrations/001_init.sql"]
     fn a_trap_in_a_shortcut_press_turns_the_gadget_off() {
         a_trap_turns_the_gadget_off(|bridge| {
             bridge.handle_shortcut("trap").expect_err("the call traps");
-        });
-    }
-
-    #[test]
-    fn a_trap_in_a_message_turns_the_gadget_off() {
-        a_trap_turns_the_gadget_off(|bridge| {
-            let sink = Arc::new(|_value: serde_json::Value| Ok(()));
-            bridge
-                .handle_message("trap", serde_json::json!({}), sink)
-                .expect_err("the call traps");
         });
     }
 

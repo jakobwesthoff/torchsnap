@@ -20,15 +20,11 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
 use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
-use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
-use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use torchsnap::gadget::ui_types::Effect;
-use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 
 /// The argument that makes a call trap.
 const TRAP: &str = "trap";
@@ -56,19 +52,6 @@ impl LifecycleGuest for TrappingCallsPlugin {
     fn disable() {}
 }
 
-impl SettingEventsGuest for TrappingCallsPlugin {
-    fn on_setting_changed(key: String, _value: String) {
-        trap_on(&key, "on_setting_changed");
-    }
-}
-
-impl ShortcutsGuest for TrappingCallsPlugin {
-    fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
-        trap_on(&id, "shortcut_pressed");
-        Err(format!("declares no shortcuts: {id}"))
-    }
-}
-
 impl SearchGuest for TrappingCallsPlugin {
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         trap_on(&query, "search");
@@ -78,35 +61,36 @@ impl SearchGuest for TrappingCallsPlugin {
             props: Vec::new(),
         }
     }
-
-    fn execute(command: String) -> Result<Vec<Effect>, String> {
-        trap_on(&command, "execute");
-        Ok(Vec::new())
-    }
 }
 
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
 /// action and read `Ok` as one `show-message` effect and `Err` as the
 /// update's error.
 fn probe(method: String, _payload: String) -> Result<String, String> {
-    trap_on(&method, "handle_message");
+    trap_on(&method, "probe");
     if method == "count" {
         return Ok(ENABLES.load(Ordering::SeqCst).to_string());
     }
     Ok(String::new())
 }
 
-impl MessagingGuest for TrappingCallsPlugin {
-    fn handle_message(method: String, payload: String) -> Result<String, String> {
-        probe(method, payload)
-    }
+fn on_setting_changed(key: String, _value: String) {
+    trap_on(&key, "on_setting_changed");
 }
 
-impl TasksGuest for TrappingCallsPlugin {
-    fn run_task(task_id: String) -> Result<(), String> {
-        trap_on(&task_id, "run_task");
-        Ok(())
-    }
+fn shortcut_pressed(id: String) -> Result<Vec<Effect>, String> {
+    trap_on(&id, "shortcut_pressed");
+    Err(format!("declares no shortcuts: {id}"))
+}
+
+fn run_task(task_id: String) -> Result<(), String> {
+    trap_on(&task_id, "run_task");
+    Ok(())
+}
+
+fn execute(command: String) -> Result<Vec<Effect>, String> {
+    trap_on(&command, "execute");
+    Ok(Vec::new())
 }
 
 impl GadgetEventsGuest for TrappingCallsPlugin {
@@ -117,9 +101,7 @@ impl GadgetEventsGuest for TrappingCallsPlugin {
         }
     }
 
-    // The cases a gadget-events call carries run the same code as the
-    // export of their own interface, so the fixture answers a case the
-    // way it always answered the old call.
+    // Each case runs the fixture's function for it.
     fn update(events: Vec<GadgetEvent>) -> Result<GadgetUpdate, String> {
         let mut effects = Vec::new();
         for event in events {
@@ -129,14 +111,14 @@ impl GadgetEventsGuest for TrappingCallsPlugin {
                         method.to_owned(),
                         payload.to_owned(),
                     )?)),
-                    None => effects.extend(<Self as SearchGuest>::execute(command)?),
+                    None => effects.extend(execute(command)?),
                 },
                 GadgetEvent::Shortcut(id) => {
-                    effects.extend(<Self as ShortcutsGuest>::shortcut_pressed(id)?)
+                    effects.extend(shortcut_pressed(id)?)
                 }
-                GadgetEvent::Scheduled(id) => <Self as TasksGuest>::run_task(id)?,
+                GadgetEvent::Scheduled(id) => run_task(id)?,
                 GadgetEvent::SettingChanged(change) => {
-                    <Self as SettingEventsGuest>::on_setting_changed(change.key, change.value)
+                    on_setting_changed(change.key, change.value)
                 }
                 _ => {}
             }

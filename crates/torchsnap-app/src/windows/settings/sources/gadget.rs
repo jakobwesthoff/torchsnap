@@ -6,8 +6,8 @@
 //! 8.5).
 //!
 //! Values live under `gadgets.<id>.<key>`. The settings model announces
-//! a write to the gadget host, which tells the gadget through
-//! `on-setting-changed`. Stats and actions are asked of the gadget through
+//! a write to the gadget host, which tells the gadget through the
+//! `setting-changed` event of `gadget-events.update`. Stats and actions are asked of the gadget through
 //! the gadgets model, by the name of their item.
 
 use std::rc::Rc;

@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Encoding of a gadget's [`Cmd`] into the effects of the WIT boundary.
+//! Encoding of a gadget's [`Cmd`](torchsnap_gadget_ui::Cmd) into the effects of the
+//! WIT boundary.
 
-use torchsnap_gadget_ui::{Cmd, Effect, Prop, Sub, SubEntry, Value, ViewRequest};
+use torchsnap_gadget_ui::{Effect, Prop, Sub, SubEntry, Value, ViewRequest};
 
 use crate::torchsnap::gadget::tree as wit_tree;
 use crate::torchsnap::gadget::ui_types as wit;
@@ -87,26 +88,6 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
         .collect()
 }
 
-/// The effects of `cmd`, in the order the gadget asked for them.
-///
-/// A command at an entry point that runs no tasks drops them here: a
-/// warn record names each key, and a test of the gadget fails on it.
-pub(crate) fn encode_cmd<M>(cmd: Cmd<M>) -> Vec<wit::Effect> {
-    encode_effects(effects_without_tasks(cmd))
-}
-
-/// The effects of `cmd`, for an entry point that runs no tasks; a warn
-/// record names each task it drops.
-pub(crate) fn effects_without_tasks<M>(cmd: Cmd<M>) -> Vec<Effect> {
-    for key in cmd.task_keys() {
-        crate::warn!(
-            task = key;
-            "Dropped the task `{key}`: this entry point runs no tasks"
-        );
-    }
-    cmd.into_effects()
-}
-
 /// The effects in the order given, encoded.
 pub(crate) fn encode_effects(effects: Vec<Effect>) -> Vec<wit::Effect> {
     effects.into_iter().map(encode_effect).collect()
@@ -114,7 +95,7 @@ pub(crate) fn encode_effects(effects: Vec<Effect>) -> Vec<wit::Effect> {
 
 #[cfg(test)]
 mod tests {
-    use torchsnap_gadget_ui::Never;
+    use torchsnap_gadget_ui::{Cmd, Never};
 
     use super::*;
 
@@ -131,7 +112,7 @@ mod tests {
             Cmd::extension("future", vec![Prop::new("n", Value::Int(3))]),
         ]);
 
-        let encoded = encode_cmd(cmd);
+        let encoded = encode_effects(cmd.into_effects());
 
         assert!(matches!(encoded[0], wit::Effect::Dismiss));
         assert!(matches!(encoded[1], wit::Effect::Close));
@@ -201,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_command_without_effects_encodes_to_an_empty_list() {
-        assert!(encode_cmd(Cmd::<Never>::none()).is_empty());
+        assert!(encode_effects(Cmd::<Never>::none().into_effects()).is_empty());
     }
 
     #[test]

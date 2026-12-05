@@ -664,30 +664,3 @@ fn wakes(response: &wit_search::SearchResponse) -> bool {
             )
     })
 }
-
-fn warnings() -> Vec<String> {
-    Fakes::current()
-        .take_logs()
-        .into_iter()
-        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
-        .map(|record| record.message)
-        .collect()
-}
-
-#[test]
-fn a_task_of_a_legacy_export_is_dropped_with_a_warning_and_never_runs() {
-    let _gadget = fresh();
-    let fetch = data::encode(&Msg::Fetch("https://a.test/1".into())).expect("encodes");
-
-    let effects = super::execute::<Probe>(fetch).expect("the action runs");
-    assert!(effects.is_empty());
-    update(Vec::new());
-
-    let warnings = warnings();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
-    assert!(warnings[0].contains("fetch"), "{warnings:?}");
-    assert!(
-        Fakes::current().started_requests().is_empty(),
-        "the dropped task started no request"
-    );
-}
