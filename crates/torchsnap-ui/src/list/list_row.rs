@@ -3,8 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! One row of a result list: an icon, the title and an optional
-//! subtitle with the query's matches highlighted, and a 2 px left border
-//! that turns accent when the row is selected.
+//! subtitle with the query's matches highlighted, optional accessories at
+//! the right edge, and a 2 px left border that turns accent when the row
+//! is selected.
 
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, HighlightStyle, MouseMoveEvent,
@@ -30,6 +31,11 @@ pub struct ListRow {
     /// Char indices into `subtitle` that the query matched.
     subtitle_matches: Vec<usize>,
     icon: Option<AnyElement>,
+    /// Small elements at the right edge, such as a time or a badge.
+    accessories: Vec<AnyElement>,
+    /// What a reader says for the accessories that carry meaning, in
+    /// their order, after the title and subtitle.
+    spoken_accessories: Vec<SharedString>,
     selected: bool,
     on_click: Option<ClickHandler>,
     on_mouse_move: Option<MouseMoveHandler>,
@@ -49,6 +55,8 @@ impl ListRow {
             subtitle: None,
             subtitle_matches: Vec::new(),
             icon: None,
+            accessories: Vec::new(),
+            spoken_accessories: Vec::new(),
             selected: false,
             on_click: None,
             on_mouse_move: None,
@@ -79,6 +87,28 @@ impl ListRow {
         self
     }
 
+    /// Adds an accessory a reader skips, such as an icon that repeats what
+    /// the title says. It must fit the row's height.
+    #[must_use]
+    pub fn accessory(mut self, accessory: impl IntoElement) -> Self {
+        self.accessories.push(accessory.into_any_element());
+        self
+    }
+
+    /// Adds an accessory with the words a reader says for it, such as
+    /// "5 min ago" for a relative time. The row's own label carries them,
+    /// because the row's text children are not read out.
+    #[must_use]
+    pub fn spoken_accessory(
+        mut self,
+        spoken: impl Into<SharedString>,
+        accessory: impl IntoElement,
+    ) -> Self {
+        self.spoken_accessories.push(spoken.into());
+        self.accessories.push(accessory.into_any_element());
+        self
+    }
+
     #[must_use]
     pub fn on_click(
         mut self,
@@ -101,12 +131,14 @@ impl ListRow {
     }
 
     /// An option of the results list. The text children are not part of
-    /// what assistive technology reads, so the label spells out both lines.
+    /// what assistive technology reads, so the label spells out both lines
+    /// and the spoken accessories.
     fn accessible(&self) -> Accessible {
-        let label = match &self.subtitle {
-            Some(subtitle) => format!("{}, {subtitle}", self.title),
-            None => self.title.to_string(),
-        };
+        let mut label = self.title.to_string();
+        for part in self.subtitle.iter().chain(&self.spoken_accessories) {
+            label.push_str(", ");
+            label.push_str(part);
+        }
         Accessible::labelled(Role::ListBoxOption, label).selected(self.selected)
     }
 }
@@ -184,6 +216,19 @@ impl RenderOnce for ListRow {
                     )
                     .children(subtitle),
             )
+            .when(!self.accessories.is_empty(), |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(palette.text_muted)
+                        .children(self.accessories),
+                )
+            })
     }
 }
 
@@ -240,6 +285,53 @@ mod tests {
                 .into_any_element()
         });
         assert_eq!(with_subtitle, ListRow::HEIGHT);
+    }
+
+    #[test]
+    fn a_spoken_accessory_joins_the_label_and_a_plain_one_does_not() {
+        let row = ListRow::new("row", "2+2")
+            .subtitle("4")
+            .accessory(ListIcon::fallback())
+            .spoken_accessory("5 min ago", div().child("5 min ago"));
+        assert_eq!(
+            row.accessible(),
+            Accessible::labelled(Role::ListBoxOption, "2+2, 4, 5 min ago").selected(false)
+        );
+    }
+
+    #[gpui::test]
+    fn accessories_keep_the_row_height(cx: &mut TestAppContext) {
+        let height = laid_out_height(cx, || {
+            ListRow::new("row", "2+2")
+                .subtitle("4")
+                .icon(ListIcon::fallback())
+                .spoken_accessory("5 min ago", div().child("5 min ago"))
+                .spoken_accessory("beta", div().child("beta"))
+                .accessory(ListIcon::fallback())
+                .into_any_element()
+        });
+        assert_eq!(height, ListRow::HEIGHT);
+    }
+
+    /// The accessories stand at the row's right edge, after the text, so a
+    /// long title is cut before it reaches them.
+    #[gpui::test]
+    fn accessories_stand_right_of_the_text(cx: &mut TestAppContext) {
+        let (row, cx) = probe(cx, || {
+            ListRow::new("row", "A title long enough to need the whole row and more")
+                .spoken_accessory(
+                    "5 min ago",
+                    div()
+                        .debug_selector(|| "accessory".into())
+                        .child("5 min ago"),
+                )
+                .into_any_element()
+        });
+        let accessory = cx
+            .debug_bounds("accessory")
+            .expect("the accessory is drawn");
+        assert!(accessory.right() <= row.right());
+        assert!(accessory.left() > row.center().x);
     }
 
     #[gpui::test]

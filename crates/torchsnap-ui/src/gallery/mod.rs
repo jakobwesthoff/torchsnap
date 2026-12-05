@@ -35,6 +35,7 @@ pub mod columns;
 pub mod containers;
 pub mod layout;
 pub mod list;
+pub mod list_states;
 pub mod markdown;
 pub mod modal;
 pub mod scroll;
@@ -128,6 +129,7 @@ pub const SOURCES: &[&[Story]] = &[
     modal::STORIES,
     shortcut_recorder::STORIES,
     list::STORIES,
+    list_states::STORIES,
     select::STORIES,
     text_field::STORIES,
     shared_states::STORIES,
@@ -275,6 +277,8 @@ mod tests {
             "Popover",
             "Text field",
             "Shared states",
+            "Section header",
+            "Empty state",
         ] {
             assert!(groups.contains(&expected), "no story for {expected}");
         }

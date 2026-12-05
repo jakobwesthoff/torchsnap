@@ -7,6 +7,8 @@
 
 pub mod list_icon;
 pub mod list_row;
+pub mod section_header;
 
 pub use list_icon::ListIcon;
 pub use list_row::ListRow;
+pub use section_header::SectionHeader;

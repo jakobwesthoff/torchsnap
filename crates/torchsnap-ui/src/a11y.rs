@@ -42,6 +42,9 @@ pub struct Accessible {
     /// Whether a radio button, checkbox or switch is on, `None` for an
     /// element that has no such state.
     pub toggled: Option<bool>,
+    /// A polite live region: assistive technology reads its value out
+    /// when the node appears or its value changes, without moving focus.
+    pub live: bool,
 }
 
 impl Accessible {
@@ -59,6 +62,7 @@ impl Accessible {
             disabled: false,
             selected: None,
             toggled: None,
+            live: false,
         }
     }
 
@@ -76,7 +80,17 @@ impl Accessible {
             disabled: false,
             selected: None,
             toggled: None,
+            live: false,
         }
+    }
+
+    /// A line that assistive technology reads out by itself, such as a
+    /// status that changed. macOS announces a live node only when it holds
+    /// a value, so the text is the value, and the node stays in the tree
+    /// (a hidden node never reaches the reader). A caller that shows the
+    /// same text on screen gives the node no size of its own.
+    pub fn announcement(text: impl Into<SharedString>) -> Self {
+        Self::new(Role::Status).valued(text).live()
     }
 
     /// Adds the text the control holds, such as the chosen option of a
@@ -117,9 +131,17 @@ impl Accessible {
         self
     }
 
+    /// Makes the node a polite live region. GPUI has no setter for it, so
+    /// the setting goes onto the AccessKit node itself.
+    #[must_use]
+    pub fn live(mut self) -> Self {
+        self.live = true;
+        self
+    }
+
     /// Whether the element's node needs the flags GPUI has no setter for.
     pub(crate) fn writes_node_flags(&self) -> bool {
-        self.modal || self.hidden || self.disabled
+        self.modal || self.hidden || self.disabled || self.live
     }
 
     /// Writes the flags GPUI has no setter for onto the element's node.
@@ -132,6 +154,9 @@ impl Accessible {
         }
         if self.disabled {
             node.set_disabled();
+        }
+        if self.live {
+            node.set_live(gpui::accesskit::Live::Polite);
         }
     }
 
@@ -316,6 +341,35 @@ mod tests {
                 .disabled(true)
                 .writes_node_flags()
         );
+    }
+
+    #[test]
+    fn a_live_region_is_written_onto_the_node_as_polite() {
+        use gpui::accesskit::{Live, Node};
+        let mut node = Node::new(Role::Status);
+        Accessible::new(Role::Status).write_node(&mut node);
+        assert_eq!(node.live(), None);
+        Accessible::new(Role::Status).live().write_node(&mut node);
+        assert_eq!(node.live(), Some(Live::Polite));
+        assert!(!node.is_hidden());
+    }
+
+    #[test]
+    fn a_live_region_needs_the_node_flags() {
+        assert!(Accessible::new(Role::Status).live().writes_node_flags());
+    }
+
+    /// macOS announces a live node only when it has a value, and a hidden
+    /// node never reaches the reader, so an announcement carries its text
+    /// as the value and is not hidden.
+    #[test]
+    fn an_announcement_is_a_visible_polite_status_holding_its_text() {
+        let announcement = Accessible::announcement("3 results");
+        assert_eq!(announcement.role, Role::Status);
+        assert_eq!(announcement.value.as_deref(), Some("3 results"));
+        assert!(announcement.live);
+        assert!(!announcement.hidden);
+        assert_eq!(announcement.label, None);
     }
 
     #[test]
