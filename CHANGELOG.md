@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings, General has an "Acknowledgements" link next to the website
+  link. It opens `ACKNOWLEDGEMENTS.txt` in the default text viewer, one
+  file in `Contents/Resources` that joins the third-party notices, the
+  Inter and Heroicons licences and the licence texts of the Rust crates.
+  A debug build outside a bundle opens the checkout's
+  `THIRD-PARTY-NOTICES`, and a release binary outside a bundle hides the
+  link.
 - The app bundle ships the licence texts of the Rust crates linked into
   the app and compiled into the bundled gadgets as
   `Contents/Resources/licenses/Rust-crates.txt`. `just bundle` collects

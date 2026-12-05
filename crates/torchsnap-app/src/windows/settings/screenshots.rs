@@ -14,12 +14,16 @@ use std::path::{Path, PathBuf};
 use gpui::{App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle};
 use gpui::{px, size};
 use image::RgbaImage;
+use std::rc::Rc;
+
+use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_core::wasm::source::GadgetSourceKind;
-use torchsnap_platform::Platform;
+use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 
+use super::pages::general::{self, GeneralHost};
 use super::{Settings, WINDOW_SIZE, bindings};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
@@ -27,6 +31,23 @@ use crate::ports::gadgets::GadgetDescription;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::shortcuts::FakeShortcuts;
+
+/// The build line of every picture: the real hash changes with each
+/// commit and would change the references with it.
+struct FixedBuild;
+
+impl GeneralHost for FixedBuild {
+    fn build_info(&self) -> Option<BuildInfo> {
+        Some(BuildInfo {
+            version: "1.2.3",
+            git_hash: "abc1234",
+        })
+    }
+
+    fn check_for_updates(&self, _: &mut App) {}
+
+    fn show_welcome(&self, _: &mut App) {}
+}
 
 fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
@@ -141,31 +162,40 @@ fn fixture_gadgets() -> Vec<GadgetDescription> {
 }
 
 /// The app state over fakes holding the fixture, with the models the
-/// window reads.
-fn install_fixture(cx: &mut App) {
+/// window reads. The fake platform's resource directory holds the
+/// acknowledgements file, so the General page shows its link.
+fn install_fixture(resources: &Path, cx: &mut App) {
     let settings = settings_model(FakeSettings::new([]), cx);
     let gadgets = gadgets_model(FakeGadgets::new(fixture_gadgets()), settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
-    let mut state = AppState::new(Platform::unsupported());
+    let fake = Fake::new();
+    fake.state().resource_dir = Some(resources.to_owned());
+    let mut state = AppState::new(fake.platform());
     state.models = Some(Models {
         settings,
         gadgets,
         launcher_session,
     });
     cx.set_global(state);
+    general::install_host(Rc::new(FixedBuild), cx);
     crate::shortcuts::init(FakeShortcuts::new([]), cx);
     crate::test_support::maintenance::install_fake(cx);
     cx.set_global(crate::models::login_item::PoolOverride::test_executor());
 }
 
-fn settings_image(appearance: WindowAppearance, section: &'static str) -> RgbaImage {
+/// The window at `height` pixels, in `appearance`, showing `section`.
+fn settings_image(appearance: WindowAppearance, section: &'static str, height: f32) -> RgbaImage {
+    let resources = tempfile::tempdir().expect("tempdir");
+    std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
+        .expect("create the acknowledgements file");
+    let resources_path = resources.path().to_owned();
     capture(Scene {
-        size: size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
+        size: size(px(WINDOW_SIZE.0), px(height)),
         appearance,
         setup: |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_fixture(cx);
+            install_fixture(&resources_path, cx);
         },
         build: move |window: &mut Window, cx: &mut App| {
             let gadgets = super::gadgets_model(cx);
@@ -179,14 +209,20 @@ fn settings_image(appearance: WindowAppearance, section: &'static str) -> RgbaIm
 }
 
 fn check(section: &'static str) {
+    check_named(section, section, WINDOW_SIZE.1);
+}
+
+/// Compares the pictures of `section` at `height` with the references
+/// `settings-<name>-<appearance>`.
+fn check_named(name: &str, section: &'static str, height: f32) {
     for (suffix, appearance) in [
         ("light", WindowAppearance::Light),
         ("dark", WindowAppearance::Dark),
     ] {
         assert_matches_reference(
             &references(),
-            &format!("settings-{section}-{suffix}"),
-            &settings_image(appearance, section),
+            &format!("settings-{name}-{suffix}"),
+            &settings_image(appearance, section, height),
             Tolerance::EXACT,
         );
     }
@@ -195,6 +231,13 @@ fn check(section: &'static str) {
 #[test]
 fn settings_general() {
     check("general");
+}
+
+/// The window is tall enough to show the whole page, with the footer
+/// below the Advanced section.
+#[test]
+fn settings_general_footer() {
+    check_named("general-footer", "general", WINDOW_SIZE.1 + 360.0);
 }
 
 #[test]

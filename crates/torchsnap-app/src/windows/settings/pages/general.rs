@@ -4,7 +4,7 @@
 
 //! The General page: launch at login, the launcher shortcut, updates,
 //! the Control API and the developer console, and below them the link to
-//! torchsnap.app with the build line.
+//! torchsnap.app and the acknowledgements with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
 //! so the page reads it from the platform and shows what it read. A change
@@ -15,6 +15,7 @@
 //! Updates, Show Welcome) go through [`GeneralHost`], so those windows can
 //! land without this page changing.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_core::error::Chain;
@@ -29,7 +30,7 @@ use torchsnap_core::settings::keys::{
     ControlChannelEnabled, DevConsoleEnabled, GlobalShortcut, SettingKey as _,
     UpdatesAutomaticChecks,
 };
-use torchsnap_platform::{MainThreadPlatform, Opener};
+use torchsnap_platform::{MainThreadPlatform, Opener, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonSize};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
@@ -119,6 +120,7 @@ pub fn install_host(host: Rc<dyn GeneralHost>, cx: &mut App) {
 pub struct Services {
     pub login: Entity<LoginItemModel>,
     pub opener: Arc<dyn Opener>,
+    pub resources: Arc<dyn Resources>,
     pub keys: Rc<dyn KeySource>,
     pub host: Rc<dyn GeneralHost>,
     pub settings: Entity<SettingsModel>,
@@ -136,6 +138,7 @@ impl Services {
         Self {
             login: cx.new(|cx| LoginItemModel::new(login_item, cx)),
             opener: platform.opener,
+            resources: platform.resources,
             keys: Rc::new(PlatformKeySource::new(
                 main_thread.key_capture,
                 main_thread.hotkeys,
@@ -214,6 +217,25 @@ impl General {
             .host
             .build_info()
             .map(|info| format!("Build: v{} ({})", info.version, info.git_hash))
+    }
+
+    /// The file the Acknowledgements link opens. A bundle ships it, and a
+    /// debug build outside a bundle finds the checkout's notices. A
+    /// release binary outside a bundle has none, and the page then shows
+    /// no link.
+    fn acknowledgements(&self) -> Option<PathBuf> {
+        self.services
+            .resources
+            .resolve(ResourceName::Acknowledgements)
+    }
+
+    fn open_acknowledgements(&self) {
+        let Some(path) = self.acknowledgements() else {
+            return;
+        };
+        if let Err(error) = self.services.opener.open_path(&path) {
+            log::warn!("cannot open {}: {}", path.display(), Chain(&error));
+        }
     }
 
     fn open_website(&self) {
@@ -387,6 +409,12 @@ impl Render for General {
         // Footer
         // =====================================================
 
+        let open_acknowledgements = {
+            let page = page.clone();
+            move |_: &mut Window, cx: &mut App| {
+                page.update(cx, |page, _| page.open_acknowledgements());
+            }
+        };
         let open_website =
             move |_: &mut Window, cx: &mut App| page.update(cx, |page, _| page.open_website());
         // TODO: the emblem needs a full-colour image asset in
@@ -398,10 +426,23 @@ impl Render for General {
             .items_end()
             .gap(px(4.))
             .pt(px(8.))
-            .child(selectable(
-                "general-emblem",
-                Button::new("general-emblem-link", "torchsnap.app").on_click(open_website),
-            ))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .children(self.acknowledgements().map(|_| {
+                        selectable(
+                            "general-acknowledgements",
+                            Button::new("general-acknowledgements-link", "Acknowledgements")
+                                .on_click(open_acknowledgements),
+                        )
+                    }))
+                    .child(selectable(
+                        "general-emblem",
+                        Button::new("general-emblem-link", "torchsnap.app").on_click(open_website),
+                    )),
+            )
             .children(self.build_line().map(|line| {
                 div()
                     .id("general-build-line")
@@ -509,6 +550,7 @@ mod tests {
         let services = Services {
             login,
             opener: platform.opener,
+            resources: platform.resources,
             keys: Rc::new(NoKeys),
             host: host.clone(),
             settings: settings_entity,
@@ -825,6 +867,68 @@ mod tests {
         );
     }
 
+    /// A fake whose resource directory holds `ACKNOWLEDGEMENTS.txt`.
+    fn fake_with_acknowledgements(dir: &std::path::Path) -> Fake {
+        std::fs::write(dir.join("ACKNOWLEDGEMENTS.txt"), "notices").expect("create the file");
+        let fake = Fake::new();
+        fake.state().resource_dir = Some(dir.to_owned());
+        fake
+    }
+
+    #[gpui::test]
+    fn the_acknowledgements_link_opens_the_shipped_file(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-acknowledgements");
+
+        let opened = format!(
+            "Opener::open_path {}",
+            dir.path().join("ACKNOWLEDGEMENTS.txt").display()
+        );
+        assert!(rig.fake.calls().contains(&opened), "{:?}", rig.fake.calls());
+    }
+
+    #[gpui::test]
+    fn without_a_file_to_open_the_acknowledgements_link_is_hidden(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("general-acknowledgements").is_none());
+        assert!(
+            cx.debug_bounds("general-emblem").is_some(),
+            "the website link stays"
+        );
+        assert!(
+            !rig.fake
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("Opener::open_path"))
+        );
+    }
+
+    #[gpui::test]
+    fn a_failing_opener_for_the_acknowledgements_is_logged_and_the_page_stays(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let fake = fake_with_acknowledgements(dir.path());
+        fake.fail("Opener::open_path");
+        let (rig, cx) = rig(fake, &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "general-acknowledgements");
+
+        assert!(cx.debug_bounds("general-acknowledgements").is_some());
+        assert!(
+            rig.fake
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("Opener::open_path"))
+        );
+    }
+
     #[gpui::test]
     fn a_failing_opener_is_logged_and_the_page_stays(cx: &mut TestAppContext) {
         let fake = Fake::new();
@@ -926,6 +1030,17 @@ mod tests {
         // website link.
         assert_eq!(forward.len(), 8);
         assert_eq!(forward, backward);
+    }
+
+    #[gpui::test]
+    fn the_acknowledgements_link_joins_the_tab_order_before_the_website_link(
+        cx: &mut TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (_rig, cx) = rig(fake_with_acknowledgements(dir.path()), &[], cx);
+        cx.run_until_parked();
+
+        assert_eq!(tab_order(cx, true).len(), 9);
     }
 
     #[gpui::test]
