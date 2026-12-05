@@ -152,7 +152,29 @@ impl Gadget for TemplatePlugin {
                 Cmd::none()
             }
 
+            // An `action` item of the settings page runs here, with the
+            // item's `message` from `manifest.toml` as the id. Return
+            // `Cmd::none()` when it worked, or `Cmd::show_message(text)`
+            // when it failed: the page shows the text as the item's
+            // error. This manifest declares no `action` item, so every
+            // id is unknown.
+            GadgetEvent::SettingsAction(action) => {
+                warn!("The settings page ran an action the template does not declare: {action}");
+                Cmd::show_message(format!("unknown settings action: {action}"))
+            }
+
             _ => Cmd::none(),
+        }
+    }
+
+    // Answers the `stats` item of the settings page by its `message`
+    // value from `manifest.toml`; any other item is the default's error.
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        match item {
+            "settings_stats" => {
+                Ok(StatsReply::new().row("Rows in enable_log", logged_rows()?.to_string()))
+            }
+            other => StatsReply::unknown_item(other),
         }
     }
 
@@ -190,13 +212,7 @@ impl Gadget for TemplatePlugin {
 
     fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
         match messaging::decode_request::<Request>(method, payload)? {
-            Request::SettingsStats => {
-                let db = sql_storage::connection();
-                let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
-                    .map_err(|e| format!("query: {e}"))?;
-                let count = row.and_then(|r| r.integer(0)).unwrap_or(0);
-                messaging::to_response(&stats_rows(count))
-            }
+            Request::SettingsStats => messaging::to_response(&stats_rows(logged_rows()?)),
         }
     }
 }
@@ -221,6 +237,15 @@ impl Gadget for TemplatePlugin {
 enum Request {
     /// The rows of the Statistics block.
     SettingsStats,
+}
+
+/// How many rows `enable_log` holds: `start` and the heartbeat task each
+/// append one.
+fn logged_rows() -> Result<i64, String> {
+    let db = sql_storage::connection();
+    let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
+        .map_err(|e| format!("query: {e}"))?;
+    Ok(row.and_then(|r| r.integer(0)).unwrap_or(0))
 }
 
 /// The Statistics block: one row per figure, each value as the
@@ -366,6 +391,50 @@ mod tests {
             .filter(|record| record.level as u8 == level as u8)
             .map(|record| record.message)
             .collect()
+    }
+
+    /// The count the settings page shows under Statistics, asked as the
+    /// page asks it.
+    fn counted_rows(gadget: &testing::TestGadget<TemplatePlugin>) -> String {
+        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
+        let value = serde_json::Value::from(reply);
+        assert_eq!(value["rows"][0]["label"], "Rows in enable_log");
+        value["rows"][0]["value"]
+            .as_str()
+            .expect("a text value")
+            .to_owned()
+    }
+
+    #[test]
+    fn the_statistics_item_counts_the_log_rows() {
+        let mut gadget = started();
+        assert_eq!(counted_rows(&gadget), "1");
+        let _ = testing::update(&mut gadget, GadgetEvent::Scheduled("heartbeat".into()));
+        assert_eq!(counted_rows(&gadget), "2");
+    }
+
+    #[test]
+    fn a_statistics_item_the_template_does_not_declare_is_an_error() {
+        let gadget = started();
+        assert_eq!(
+            testing::stats(&gadget, "settings_nope").map(|_| ()),
+            Err("gadget has no statistics: settings_nope".to_string())
+        );
+    }
+
+    #[test]
+    fn a_settings_action_the_template_does_not_declare_says_so() {
+        let mut gadget = started();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::SettingsAction("settings_nope".into()),
+        );
+        assert_eq!(
+            cmd.effects(),
+            [Effect::ShowMessage(
+                "unknown settings action: settings_nope".into()
+            )]
+        );
     }
 
     #[test]
