@@ -26,10 +26,18 @@ mod item;
 pub mod layout;
 mod node;
 mod prop;
+mod report;
 mod sub;
 mod text;
 #[cfg(test)]
 mod tree_tests;
+mod valid;
+mod validate;
+#[cfg(test)]
+mod validate_tests;
+pub mod vocabulary;
+#[cfg(test)]
+mod vocabulary_tests;
 pub mod wire;
 
 pub use actions::{Action, Actions, Slot};
@@ -39,6 +47,7 @@ pub use encode::EncodeError;
 pub use inline::{Inline, InlineParts, ScoredInline};
 pub use item::{Icon, ItemParts, Scored, SearchResponse};
 pub use prop::{Prop, Value};
+pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
 pub use sub::{Sub, SubEntry, Timer};
 
 /// Builders and helpers for the tree model. The tree itself arrives in a
@@ -58,7 +67,10 @@ pub mod ui {
         Align, Axis, BadgeNode, Content, FactValue, FactsNode, Gap, IconNode, IconSize, Kind, Node,
         ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
     };
+    pub use crate::report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
     pub use crate::text::{clean_block_text, clean_text, is_blank};
+    pub use crate::valid::{ValidKind, ValidNode};
+    pub use crate::validate::validate_content;
 
     /// The identity of an item or an inline view within one result list.
     pub type Key = String;

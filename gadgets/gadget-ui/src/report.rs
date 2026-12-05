@@ -1,0 +1,154 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The limits a tree is checked against, and what the check reports.
+
+use std::fmt;
+
+/// The limits of a tree. The fields are private and the only value is
+/// [`Caps::HOST`], so a validated tree proves it fits the host's limits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Caps {
+    pub(crate) nodes: usize,
+    pub(crate) depth: usize,
+    pub(crate) container_children: usize,
+    pub(crate) key_bytes: usize,
+    /// A key longer than this is refused before it is cleaned, so
+    /// cleaning never runs over megabytes.
+    pub(crate) raw_key_bytes: usize,
+    pub(crate) kind_bytes: usize,
+    pub(crate) props_per_node: usize,
+    pub(crate) list_elements: usize,
+    pub(crate) tree_text_bytes: usize,
+    pub(crate) line_graphemes: usize,
+    pub(crate) block_chars: usize,
+}
+
+impl Caps {
+    /// The limits the host enforces.
+    pub const HOST: Caps = Caps {
+        nodes: 2_000,
+        depth: 24,
+        container_children: 256,
+        key_bytes: 128,
+        raw_key_bytes: 512,
+        kind_bytes: 64,
+        props_per_node: 64,
+        list_elements: 4_096,
+        tree_text_bytes: 2 * 1024 * 1024,
+        line_graphemes: 256,
+        block_chars: 128_000,
+    };
+}
+
+/// The rule a refused tree broke. Tests and logs name the rule, not a
+/// sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RefusalKind {
+    EmptyTable,
+    RootNotZero,
+    TooManyNodes,
+    TooMuchText,
+    KeyTooLong,
+    KindTooLong,
+    TooManyProperties,
+    ListTooLong,
+    DataNotSupported,
+    TreePropertyHoldsNodes,
+    IndexOutOfRange,
+    SharedReference,
+    BackwardReference,
+    Orphan,
+    TooDeep,
+    RootUnusable,
+    RequiredNodeUnusable,
+}
+
+/// A tree that is not shown at all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub kind: RefusalKind,
+    /// The rule and the node it broke on, for the gadget's console.
+    pub detail: String,
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// What the validator repaired or noticed in a tree it accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DiagnosticKind {
+    UnknownProperty,
+    WrongPropertyType,
+    BadPropertyValue,
+    DuplicateProperty,
+    MissingProperty,
+    UnknownKind,
+    UnusableKind,
+    KeyRejected,
+    DuplicateKey,
+    ChildrenCut,
+    TextCut,
+    HighlightsDropped,
+    FractionClamped,
+    TimeOutOfRange,
+    FactsMismatch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub kind: DiagnosticKind,
+    /// Where in the tree: keys and child positions below the root.
+    pub path: String,
+    pub detail: String,
+}
+
+/// The most diagnostics a result keeps. A tree of thousands of bad
+/// nodes would otherwise make a log line of its own.
+pub(crate) const MAX_DIAGNOSTICS: usize = 16;
+
+/// A value the validator accepted, with what it repaired on the way.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Checked<T> {
+    pub value: T,
+    /// The first 16 diagnostics (`MAX_DIAGNOSTICS`).
+    pub diagnostics: Vec<Diagnostic>,
+    /// How many further diagnostics were not kept.
+    pub omitted: usize,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Diagnostics {
+    kept: Vec<Diagnostic>,
+    omitted: usize,
+}
+
+impl Diagnostics {
+    pub(crate) fn push(&mut self, kind: DiagnosticKind, path: &str, detail: impl Into<String>) {
+        if self.kept.len() < MAX_DIAGNOSTICS {
+            self.kept.push(Diagnostic {
+                kind,
+                path: path.to_owned(),
+                detail: detail.into(),
+            });
+        } else {
+            self.omitted += 1;
+        }
+    }
+
+    pub(crate) fn finish<T>(self, value: T) -> Checked<T> {
+        Checked {
+            value,
+            diagnostics: self.kept,
+            omitted: self.omitted,
+        }
+    }
+}

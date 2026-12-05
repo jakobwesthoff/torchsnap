@@ -1,0 +1,119 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! What the validator hands out: nodes that passed every rule.
+
+use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
+
+/// A node that passed the validator, with its path from the root. `I`
+/// is the icon type: the validator produces [`crate::Icon`], core swaps
+/// it for its resolved icon with [`ValidNode::map_icons`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValidNode<I> {
+    pub key: Option<String>,
+    /// The parent's path plus this node's key or child position. The
+    /// root's path is `/`.
+    pub path: String,
+    pub kind: ValidKind<I>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ValidKind<I> {
+    Stack {
+        axis: Axis,
+        gap: Gap,
+        align: Align,
+        children: Vec<ValidNode<I>>,
+    },
+    Divider,
+    Spacer,
+    Text {
+        content: String,
+        style: TextStyle,
+        tone: Tone,
+        highlights: Vec<u32>,
+        max_lines: Option<u32>,
+    },
+    Icon {
+        /// `None` once an icon failed the host's gate: the node stays
+        /// and draws nothing.
+        icon: Option<I>,
+        size: IconSize,
+        tone: Tone,
+    },
+    Badge {
+        label: String,
+        tone: Tone,
+    },
+    Facts {
+        facts: Vec<(String, FactValue)>,
+    },
+    Progress {
+        label: String,
+        fraction: Option<f64>,
+    },
+    Time {
+        unix_seconds: i64,
+        style: TimeStyle,
+    },
+}
+
+impl<I> ValidNode<I> {
+    /// The same tree with every icon passed through `resolve`. An icon
+    /// `resolve` returns `None` for is dropped; its node stays.
+    pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidNode<J> {
+        let kind = match self.kind {
+            ValidKind::Stack {
+                axis,
+                gap,
+                align,
+                children,
+            } => ValidKind::Stack {
+                axis,
+                gap,
+                align,
+                children: children
+                    .into_iter()
+                    .map(|child| child.map_icons(resolve))
+                    .collect(),
+            },
+            ValidKind::Divider => ValidKind::Divider,
+            ValidKind::Spacer => ValidKind::Spacer,
+            ValidKind::Text {
+                content,
+                style,
+                tone,
+                highlights,
+                max_lines,
+            } => ValidKind::Text {
+                content,
+                style,
+                tone,
+                highlights,
+                max_lines,
+            },
+            ValidKind::Icon { icon, size, tone } => ValidKind::Icon {
+                icon: icon.and_then(&mut *resolve),
+                size,
+                tone,
+            },
+            ValidKind::Badge { label, tone } => ValidKind::Badge { label, tone },
+            ValidKind::Facts { facts } => ValidKind::Facts { facts },
+            ValidKind::Progress { label, fraction } => ValidKind::Progress { label, fraction },
+            ValidKind::Time {
+                unix_seconds,
+                style,
+            } => ValidKind::Time {
+                unix_seconds,
+                style,
+            },
+        };
+        ValidNode {
+            key: self.key,
+            path: self.path,
+            kind,
+        }
+    }
+}

@@ -1,0 +1,327 @@
+{
+  "level": 1,
+  "common": [
+    {
+      "name": "requires-ui",
+      "type": "int",
+      "required": false,
+      "default": null,
+      "values": [],
+      "class": "decorative",
+      "since": 1
+    },
+    {
+      "name": "fallback",
+      "type": "nodes",
+      "required": false,
+      "default": null,
+      "values": [],
+      "class": "decorative",
+      "since": 1
+    },
+    {
+      "name": "required",
+      "type": "flag",
+      "required": false,
+      "default": null,
+      "values": [],
+      "class": "decorative",
+      "since": 1
+    }
+  ],
+  "kinds": [
+    {
+      "kind": "ts.stack",
+      "since": 1,
+      "props": [
+        {
+          "name": "axis",
+          "type": "text",
+          "required": false,
+          "default": "vertical",
+          "values": [
+            "vertical",
+            "horizontal"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "gap",
+          "type": "text",
+          "required": false,
+          "default": "small",
+          "values": [
+            "none",
+            "small",
+            "medium",
+            "large"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "align",
+          "type": "text",
+          "required": false,
+          "default": "start",
+          "values": [
+            "start",
+            "center",
+            "end"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.divider",
+      "since": 1,
+      "props": []
+    },
+    {
+      "kind": "ts.spacer",
+      "since": 1,
+      "props": []
+    },
+    {
+      "kind": "ts.text",
+      "since": 1,
+      "props": [
+        {
+          "name": "text",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "style",
+          "type": "text",
+          "required": false,
+          "default": "body",
+          "values": [
+            "body",
+            "caption",
+            "title",
+            "display",
+            "mono"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "tone",
+          "type": "text",
+          "required": false,
+          "default": "normal",
+          "values": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "highlights",
+          "type": "ints",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "max-lines",
+          "type": "int",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.icon",
+      "since": 1,
+      "props": [
+        {
+          "name": "icon-kind",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [
+            "hero-icon",
+            "data-url",
+            "asset-icon",
+            "emoji",
+            "app-icon"
+          ],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "icon",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "size",
+          "type": "text",
+          "required": false,
+          "default": "regular",
+          "values": [
+            "small",
+            "regular"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "tone",
+          "type": "text",
+          "required": false,
+          "default": "normal",
+          "values": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.badge",
+      "since": 1,
+      "props": [
+        {
+          "name": "label",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "tone",
+          "type": "text",
+          "required": false,
+          "default": "normal",
+          "values": [
+            "normal",
+            "muted",
+            "accent",
+            "success",
+            "warning",
+            "danger"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.facts",
+      "since": 1,
+      "props": [
+        {
+          "name": "labels",
+          "type": "texts",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "values",
+          "type": "texts",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "kinds",
+          "type": "texts",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.progress",
+      "since": 1,
+      "props": [
+        {
+          "name": "label",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "fraction",
+          "type": "float",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.time",
+      "since": 1,
+      "props": [
+        {
+          "name": "unix-seconds",
+          "type": "int",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
+          "since": 1
+        },
+        {
+          "name": "style",
+          "type": "text",
+          "required": false,
+          "default": "relative",
+          "values": [
+            "relative",
+            "date",
+            "date-time"
+          ],
+          "class": "decorative",
+          "since": 1
+        }
+      ]
+    }
+  ]
+}

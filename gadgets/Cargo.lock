@@ -812,6 +812,7 @@ dependencies = [
 name = "torchsnap-gadget-ui"
 version = "0.5.0"
 dependencies = [
+ "serde_json",
  "unicode-segmentation",
 ]
 

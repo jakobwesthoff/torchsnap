@@ -1,0 +1,240 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The kinds and properties the host's decoder knows. `vocabulary.json`
+//! beside this crate lists the same table in a machine-readable form; a
+//! test keeps the two equal.
+
+/// The vocabulary level this host draws. A node that asks for a higher
+/// one through `requires-ui` is unusable.
+pub const HOST_LEVEL: u32 = 1;
+
+/// The value type of a property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PropType {
+    Text,
+    Int,
+    Float,
+    Flag,
+    Nodes,
+    Texts,
+    Ints,
+    Floats,
+}
+
+impl PropType {
+    pub(crate) fn of(value: &crate::Value) -> Option<Self> {
+        use crate::Value;
+        Some(match value {
+            Value::Text(_) => Self::Text,
+            Value::Int(_) => Self::Int,
+            Value::Float(_) => Self::Float,
+            Value::Flag(_) => Self::Flag,
+            Value::Nodes(_) => Self::Nodes,
+            Value::Texts(_) => Self::Texts,
+            Value::Ints(_) => Self::Ints,
+            Value::Floats(_) => Self::Floats,
+            Value::Data(_) => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Int => "int",
+            Self::Float => "float",
+            Self::Flag => "flag",
+            Self::Nodes => "nodes",
+            Self::Texts => "texts",
+            Self::Ints => "ints",
+            Self::Floats => "floats",
+        }
+    }
+}
+
+/// How an older host copes with a property it does not know: a
+/// decorative one is ignored, a must-understand one makes the SDK ask
+/// for a vocabulary level (`requires-ui`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Decorative,
+    MustUnderstand,
+}
+
+impl Class {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Decorative => "decorative",
+            Self::MustUnderstand => "must-understand",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PropDef {
+    pub name: &'static str,
+    pub ty: PropType,
+    pub required: bool,
+    /// The wire text of the value used when the property is absent.
+    pub default: Option<&'static str>,
+    /// The closed set of a text property, empty when any text is fine.
+    pub values: &'static [&'static str],
+    pub class: Class,
+    pub since: u32,
+}
+
+impl PropDef {
+    const fn new(name: &'static str, ty: PropType) -> Self {
+        Self {
+            name,
+            ty,
+            required: false,
+            default: None,
+            values: &[],
+            class: Class::Decorative,
+            since: 1,
+        }
+    }
+
+    const fn required(mut self) -> Self {
+        self.required = true;
+        self
+    }
+
+    const fn must(mut self) -> Self {
+        self.class = Class::MustUnderstand;
+        self
+    }
+
+    /// A closed set without a default: the property is required.
+    const fn closed(mut self, values: &'static [&'static str]) -> Self {
+        self.values = values;
+        self
+    }
+
+    const fn one_of(mut self, default: &'static str, values: &'static [&'static str]) -> Self {
+        self.default = Some(default);
+        self.values = values;
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct KindDef {
+    pub kind: &'static str,
+    pub since: u32,
+    pub props: &'static [PropDef],
+}
+
+/// Properties every kind accepts.
+pub const COMMON_PROPS: &[PropDef] = &[
+    PropDef::new("requires-ui", PropType::Int),
+    PropDef::new("fallback", PropType::Nodes),
+    PropDef::new("required", PropType::Flag),
+];
+
+pub const GAPS: &[&str] = &["none", "small", "medium", "large"];
+pub const ALIGNS: &[&str] = &["start", "center", "end"];
+pub const AXES: &[&str] = &["vertical", "horizontal"];
+pub const TEXT_STYLES: &[&str] = &["body", "caption", "title", "display", "mono"];
+pub const TONES: &[&str] = &["normal", "muted", "accent", "success", "warning", "danger"];
+pub const TIME_STYLES: &[&str] = &["relative", "date", "date-time"];
+pub const ICON_SIZES: &[&str] = &["small", "regular"];
+pub const ICON_KINDS: &[&str] = &["hero-icon", "data-url", "asset-icon", "emoji", "app-icon"];
+pub const FACT_KINDS: &[&str] = &["text", "relative", "date", "date-time"];
+
+pub const KINDS: &[KindDef] = &[
+    KindDef {
+        kind: "ts.stack",
+        since: 1,
+        props: &[
+            PropDef::new("axis", PropType::Text).one_of("vertical", AXES),
+            PropDef::new("gap", PropType::Text).one_of("small", GAPS),
+            PropDef::new("align", PropType::Text).one_of("start", ALIGNS),
+        ],
+    },
+    KindDef {
+        kind: "ts.divider",
+        since: 1,
+        props: &[],
+    },
+    KindDef {
+        kind: "ts.spacer",
+        since: 1,
+        props: &[],
+    },
+    KindDef {
+        kind: "ts.text",
+        since: 1,
+        props: &[
+            PropDef::new("text", PropType::Text).required().must(),
+            PropDef::new("style", PropType::Text).one_of("body", TEXT_STYLES),
+            PropDef::new("tone", PropType::Text).one_of("normal", TONES),
+            PropDef::new("highlights", PropType::Ints),
+            PropDef::new("max-lines", PropType::Int),
+        ],
+    },
+    KindDef {
+        kind: "ts.icon",
+        since: 1,
+        props: &[
+            PropDef::new("icon-kind", PropType::Text)
+                .required()
+                .must()
+                .closed(ICON_KINDS),
+            PropDef::new("icon", PropType::Text).required().must(),
+            PropDef::new("size", PropType::Text).one_of("regular", ICON_SIZES),
+            PropDef::new("tone", PropType::Text).one_of("normal", TONES),
+        ],
+    },
+    KindDef {
+        kind: "ts.badge",
+        since: 1,
+        props: &[
+            PropDef::new("label", PropType::Text).required().must(),
+            PropDef::new("tone", PropType::Text).one_of("normal", TONES),
+        ],
+    },
+    KindDef {
+        kind: "ts.facts",
+        since: 1,
+        props: &[
+            PropDef::new("labels", PropType::Texts).required().must(),
+            PropDef::new("values", PropType::Texts).required().must(),
+            PropDef::new("kinds", PropType::Texts),
+        ],
+    },
+    KindDef {
+        kind: "ts.progress",
+        since: 1,
+        props: &[
+            PropDef::new("label", PropType::Text).required().must(),
+            PropDef::new("fraction", PropType::Float),
+        ],
+    },
+    KindDef {
+        kind: "ts.time",
+        since: 1,
+        props: &[
+            PropDef::new("unix-seconds", PropType::Int)
+                .required()
+                .must(),
+            PropDef::new("style", PropType::Text).one_of("relative", TIME_STYLES),
+        ],
+    },
+];
+
+pub(crate) fn find(kind: &str) -> Option<&'static KindDef> {
+    KINDS.iter().find(|def| def.kind == kind)
+}
+
+impl KindDef {
+    /// The definition of a property of this kind, common ones included.
+    pub(crate) fn prop(&self, name: &str) -> Option<&'static PropDef> {
+        self.props
+            .iter()
+            .chain(COMMON_PROPS)
+            .find(|prop| prop.name == name)
+    }
+}

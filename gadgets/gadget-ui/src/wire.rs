@@ -30,13 +30,20 @@ pub struct WireTree {
     pub props: Vec<Prop>,
 }
 
-// The wire names of a closed set of values.
+// The wire names of a closed set of values, and the way back.
 macro_rules! wire_names {
     ($type:ty { $($variant:ident => $name:literal),+ $(,)? }) => {
         impl $type {
             pub(crate) fn wire_name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name),+
+                }
+            }
+
+            pub(crate) fn from_wire_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
                 }
             }
         }
