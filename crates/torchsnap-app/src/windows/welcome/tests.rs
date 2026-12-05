@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The welcome window's tests (architecture section 9.1) and the
-//! behaviours of the old `WelcomeWindow.test.tsx` that are not DOM
+//! behaviours of the old `src/welcome/WelcomeWindow.test.tsx` (at `548d921b`)
+//! that are not DOM
 //! details, over fake ports and the fake platform.
 
 use std::cell::Cell;

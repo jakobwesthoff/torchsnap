@@ -5,9 +5,10 @@
 //! The result list's state without any GPUI: per-source batches merged
 //! into one sorted list, the selection, and the 8-row window over it.
 //!
-//! Ported from the React launcher: `useSearch.ts` (batches),
+//! Ported from the React launcher as of `548d921b`: `useSearch.ts` (batches),
 //! `compareEntries.ts` (order), `Launcher.tsx` (selection kept on a late
-//! batch) and `useWindowedList.ts` (window and wheel).
+//! batch) and `useWindowedList.ts` (window and wheel), all under
+//! `src/launcher/`.
 
 use std::cmp::Ordering;
 use std::ops::Range;
@@ -207,7 +208,8 @@ impl ListState {
 // =========================================================
 
 /// Decides when the pointer moves the selection (`mouseActiveRef` in
-/// `ResultList.tsx`, `onMouseEnter` in `ResultRow.tsx`).
+/// `ResultList.tsx`, `onMouseEnter` in `ResultRow.tsx`, both under
+/// `src/launcher/` at `548d921b`).
 ///
 /// A row selects only when the pointer arrives on it from elsewhere, and
 /// only by a move that changed the pointer's position. A key press that

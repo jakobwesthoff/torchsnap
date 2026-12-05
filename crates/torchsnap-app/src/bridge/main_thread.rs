@@ -22,8 +22,8 @@ use futures::channel::mpsc;
 use gpui::{App, Global};
 use torchsnap_core::error::SharedError;
 
-/// How long `ask` waits for the main thread. The Tauri build waits as
-/// long for its frontend's snapshot.
+/// How long `ask` waits for the main thread, the same wait the 0.16
+/// launcher snapshot had.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;

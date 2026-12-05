@@ -17,8 +17,10 @@ RECIPE = (REPO / "just/bundle.just").read_text()
 
 
 class BundleRecipeTest(unittest.TestCase):
-    def test_the_justfile_imports_the_recipes_optionally(self):
-        self.assertIn("import? 'just/bundle.just'", (REPO / "Justfile").read_text())
+    def test_the_justfile_imports_the_recipes_without_making_them_optional(self):
+        justfile = (REPO / "Justfile").read_text()
+        self.assertIn("import 'just/bundle.just'", justfile)
+        self.assertNotIn("import?", justfile)
 
     def test_just_lists_both_recipes(self):
         if shutil.which("just") is None:

@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The info overlay of the launcher mascot (`MascotInfoOverlay.tsx`,
-//! `useMascotInfo.ts`): a double click on Snappy covers the card with the
+//! The info overlay of the launcher mascot (`src/mascot/MascotInfoOverlay.tsx`,
+//! `src/launcher/hooks/useMascotInfo.ts` at `548d921b`): a double click on Snappy covers the card with the
 //! variant's `alt` text for three seconds, then fades out. A click on the
 //! overlay closes it, another double click restarts the three seconds.
 //!

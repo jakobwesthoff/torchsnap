@@ -8,7 +8,7 @@
 //! Which variant to show is decided elsewhere: the draw lives in
 //! `torchsnap_core::mascot` and the launcher's lifecycle in
 //! `windows/launcher/mascot_lifecycle.rs`. Placement follows
-//! `src/launcher/placement.ts`.
+//! `src/launcher/placement.ts` at `548d921b`.
 
 use std::sync::Arc;
 
@@ -194,7 +194,8 @@ mod tests {
         }
     }
 
-    // Expected values from `src/launcher/placement.test.ts` style maths:
+    // Expected values worked out as `src/launcher/placement.test.ts` did
+    // (at `548d921b`):
     // centre `left = 340 - 192 x`, `top = 10.1 - 192 y`.
     #[test]
     fn centre_placement_puts_the_anchor_on_the_card_centre() {

@@ -2,13 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Starts `torchsnap-core` the way the Tauri build's `setup` does
-//! (`src-tauri/src/lib.rs`), minus everything that belongs to windows the
-//! GPUI build does not have yet: gadget installation, the settings and
-//! update windows. Returns the ports the app's models use and core's
-//! shutdown. The data directory, `settings.json` and `control.sock` are
-//! the Tauri build's, so both builds see one profile; they must not run at
-//! the same time.
+//! Starts `torchsnap-core` on the `app.torchsnap` profile, the one 0.16
+//! used: the data directory, `settings.json` and `control.sock` are
+//! shared with it. Returns the ports the app's models use and core's
+//! shutdown.
 //!
 //! The settings store opens first (start step 11), on its own, because
 //! the install start-up (step 12) reads it before the gadget host starts.
@@ -431,8 +428,8 @@ pub fn start(
     })
 }
 
-/// What core leaves behind at quit, in the Tauri build's order
-/// (`RunEvent::Exit` in `src-tauri/src/lib.rs`).
+/// What core leaves behind at quit, in the order of the 0.16 shutdown
+/// (`RunEvent::Exit` in `548d921b:src-tauri/src/lib.rs`).
 struct CoreShutdown {
     host: Arc<GadgetHost>,
     metadata: Arc<WebsiteMetadataService>,

@@ -4,8 +4,8 @@
 
 //! Action slots as the user sees them: the key of each slot, its label,
 //! and the footer built from an entry's filled slots. Ported from
-//! `src/launcher/actionSlots.ts` and `src/keybindings/platform.ts`
-//! (macOS glyphs only).
+//! `src/launcher/actionSlots.ts` and `src/keybindings/platform.ts` at
+//! `548d921b` (macOS glyphs only).
 
 use crate::ports::launcher::{Action, ActionSlot};
 use torchsnap_ui::keys::{Combo, Modifiers};

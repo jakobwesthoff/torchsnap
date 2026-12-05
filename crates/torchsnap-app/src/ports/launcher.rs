@@ -4,7 +4,7 @@
 
 //! What the launcher UI needs from the host, and nothing GPUI-specific.
 //!
-//! The types mirror the host's search protocol (`src-tauri/src/commands/types.rs`)
+//! The types mirror the host's search protocol (`torchsnap_core::commands::types`)
 //! in the shape the UI consumes: match positions are char indices, the
 //! actions are the filled slots only, and post actions the launcher cannot
 //! show (settings windows) are folded into the ones it can.

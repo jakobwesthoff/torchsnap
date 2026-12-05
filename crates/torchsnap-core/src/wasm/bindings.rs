@@ -213,8 +213,8 @@ fn parse_optional_json(json: Option<String>) -> Option<serde_json::Value> {
 //    reference them by relative path. We rewrite these into
 //    `torchsnap-gadget://localhost/<gadget-id>/<path>` URLs
 //    so a handler of the gadget asset URI scheme can serve
-//    them to the launcher. `torchsnap-app` has none yet and
-//    shows the fallback icon for them.
+//    them to the launcher. `torchsnap-app` reads the file from the
+//    gadget's directory and shows the fallback icon when it cannot.
 //
 // 2. `torchsnap-favicon://localhost/<key>.<ext>` URLs
 //    produced by `WebsiteMetadataService`. The host owns

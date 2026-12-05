@@ -16,7 +16,7 @@ exclude = ["gadgets", "crates/torchsnap-core/tests/fixtures"]
 
 # The one place the GPUI pin lives. `cargo add` cannot pick `gpui` out of
 # Zed's repository (it finds several copies), so these lines are written
-# by hand. Pin: plans/gpui-source.md in the experiment logbook.
+# by hand.
 [workspace.dependencies]
 gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }

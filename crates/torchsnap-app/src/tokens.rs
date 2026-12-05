@@ -14,8 +14,8 @@ pub const GADGET_DOT_COUNT: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AppColors {
-    // The console's log levels: the text colours of `LogItemRow.tsx`
-    // (`text-red-400`, `text-amber-400`, `text-blue-400`). Debug and
+    // The console's log levels: the text colours of
+    // `src/devtools/console/LogItemRow.tsx` at `548d921b` (`text-red-400`, `text-amber-400`, `text-blue-400`). Debug and
     // trace have no colour in React; they take grey steps.
     pub log_error: Hsla,
     pub log_warn: Hsla,

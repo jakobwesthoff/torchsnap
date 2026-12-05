@@ -213,7 +213,7 @@ pub fn status(cx: &mut App) -> StatusReport {
 }
 
 /// Types `text` into the launcher. Without a window it waits for the next
-/// show, as it would in the Tauri build's hidden page.
+/// show.
 pub fn set_query(text: String, cx: &mut App) {
     match launcher_window(cx) {
         Some(handle) => {

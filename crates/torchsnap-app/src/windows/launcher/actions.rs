@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The launcher's actions, their key bindings and their handlers
-//! (`useKeyboardNavigation.ts`, `actionSlots.ts`).
+//! (`useKeyboardNavigation.ts` and `actionSlots.ts` under `src/launcher/`
+//! at `548d921b`).
 //!
 //! The slot keys come from the same table as the footer's key caps
 //! (`slots::slot_key`), so a key shown in the footer is the key bound.

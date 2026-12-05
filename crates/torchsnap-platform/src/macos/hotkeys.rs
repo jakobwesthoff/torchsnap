@@ -58,7 +58,7 @@ impl MacHotkeys {
 }
 
 impl Hotkeys for MacHotkeys {
-    /// Replaces every registration, as the Tauri host does. While paused
+    /// Replaces every registration at once. While paused
     /// the new set is only stored and registers on `resume`.
     fn replace(&self, bindings: Vec<HotkeyBinding>) -> BTreeMap<String, PlatformError> {
         let paused = self.paused.get();
