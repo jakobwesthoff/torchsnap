@@ -121,7 +121,7 @@ config.
   seasonal group needs an entry in `occasions.json`, a new kind of
   timing a condition in `conditions.rs`. `place` in
   `crates/torchsnap-app/src/shared/launcher_parts/mascot.rs` places a
-  mascot by its `groundAnchor`.
+  mascot by its `ground_anchor`.
 
 ## App icon
 

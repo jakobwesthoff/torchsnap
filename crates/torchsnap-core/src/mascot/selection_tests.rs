@@ -96,8 +96,8 @@ fn pools() -> MascotPools {
     MascotPools {
         all_year: strings(&["ghost", "original", "robot", "robot-nsfw"]),
         occasions: vec![
-            occasion("FullMoon", "fullMoonNight", 90, &["wolf", "wolf-nsfw"]),
-            occasion("NewYear", "newYear", 90, &["party"]),
+            occasion("FullMoon", "full_moon_night", 90, &["wolf", "wolf-nsfw"]),
+            occasion("NewYear", "new_year", 90, &["party"]),
             occasion("Christmas", "christmas", 40, &["santa"]),
             occasion("Halloween", "halloween", 40, &["pumpkin"]),
             occasion("Easter", "easter", 40, &["bunny"]),
@@ -200,8 +200,8 @@ fn the_all_year_pool_gets_everything_when_no_condition_holds() {
 #[test]
 fn a_single_condition_gets_its_share() {
     for (condition, pool, share) in [
-        ("fullMoonNight", "FullMoon", 0.9),
-        ("newYear", "NewYear", 0.9),
+        ("full_moon_night", "FullMoon", 0.9),
+        ("new_year", "NewYear", 0.9),
         ("christmas", "Christmas", 0.4),
         ("halloween", "Halloween", 0.4),
         ("easter", "Easter", 0.4),
@@ -220,7 +220,7 @@ fn a_single_condition_gets_its_share() {
 #[test]
 fn a_full_moon_night_at_christmas_splits_90_4_6() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["fullMoonNight", "christmas"];
+    scenario.conditions = vec!["full_moon_night", "christmas"];
     let draw = scenario.draw_seeded(1);
     let names: Vec<_> = draw.shares.iter().map(|s| s.pool.as_str()).collect();
     assert_eq!(names, ["FullMoon", "Christmas", ALL_YEAR]);
@@ -233,7 +233,7 @@ fn a_full_moon_night_at_christmas_splits_90_4_6() {
 #[test]
 fn a_full_moon_night_on_new_years_eve_splits_90_9_1() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["newYear", "fullMoonNight"];
+    scenario.conditions = vec!["new_year", "full_moon_night"];
     let draw = scenario.draw_seeded(1);
     let names: Vec<_> = draw.shares.iter().map(|s| s.pool.as_str()).collect();
     assert_eq!(names, ["FullMoon", "NewYear", ALL_YEAR]);
@@ -245,7 +245,7 @@ fn a_full_moon_night_on_new_years_eve_splits_90_9_1() {
 #[test]
 fn pools_are_drawn_in_proportion_to_their_shares() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["fullMoonNight", "christmas"];
+    scenario.conditions = vec!["full_moon_night", "christmas"];
     let seen = scenario.frequencies(20_000, 7, |draw| draw.pool.clone());
     close(seen["FullMoon"], 0.9, 0.05);
     close(seen["Christmas"], 0.04, 0.05);
@@ -255,7 +255,7 @@ fn pools_are_drawn_in_proportion_to_their_shares() {
 #[test]
 fn the_walk_takes_an_occasion_when_its_roll_is_below_its_share() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["fullMoonNight", "christmas"];
+    scenario.conditions = vec!["full_moon_night", "christmas"];
     // FullMoon misses (0.95 >= 0.9), Christmas hits (0.1 < 0.4), then
     // the character and the variant.
     let draw = scenario.draw(&mut sequence(&[0.95, 0.1, 0.0, 0.0]));
@@ -275,9 +275,9 @@ fn every_occasion_missing_falls_to_the_all_year_pool() {
 #[test]
 fn an_occasion_without_an_eligible_character_passes_its_share_down() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["fullMoonNight", "christmas"];
+    scenario.conditions = vec!["full_moon_night", "christmas"];
     scenario.pools.occasions = vec![
-        occasion("FullMoon", "fullMoonNight", 90, &["wolf-nsfw"]),
+        occasion("FullMoon", "full_moon_night", 90, &["wolf-nsfw"]),
         occasion("Christmas", "christmas", 40, &["santa"]),
     ];
     scenario.allow_nsfw = false;
@@ -285,7 +285,7 @@ fn an_occasion_without_an_eligible_character_passes_its_share_down() {
     let names: Vec<_> = draw.shares.iter().map(|s| s.pool.as_str()).collect();
     assert_eq!(names, ["Christmas", ALL_YEAR]);
     close(shares_of(&draw)["Christmas"], 0.4, 1e-10);
-    assert_eq!(draw.conditions_held, ["fullMoonNight", "christmas"]);
+    assert_eq!(draw.conditions_held, ["full_moon_night", "christmas"]);
 }
 
 #[test]
@@ -321,10 +321,10 @@ fn a_condition_the_registry_lacks_does_not_hold() {
 #[test]
 fn the_conditions_that_held_come_in_the_occasions_order() {
     let mut scenario = Scenario::new();
-    scenario.conditions = vec!["easter", "fullMoonNight"];
+    scenario.conditions = vec!["easter", "full_moon_night"];
     assert_eq!(
         scenario.draw_seeded(1).conditions_held,
-        ["fullMoonNight", "easter"]
+        ["full_moon_night", "easter"]
     );
 }
 
@@ -448,7 +448,7 @@ fn a_variant_without_data_is_its_own_sfw_character() {
 fn no_nsfw_variant_is_drawn_while_nsfw_is_off() {
     let mut scenario = Scenario::new();
     scenario.allow_nsfw = false;
-    scenario.conditions = vec!["fullMoonNight"];
+    scenario.conditions = vec!["full_moon_night"];
     let mut random = seeded(9);
     for _ in 0..2_000 {
         let draw = scenario.draw(&mut random);
@@ -530,11 +530,11 @@ fn recent_characters_of_other_pools_do_not_count_against_a_thin_pool() {
     let mut scenario = Scenario::new();
     scenario.pools.occasions = vec![occasion(
         "FullMoon",
-        "fullMoonNight",
+        "full_moon_night",
         100,
         &["wolf", "wolf-nsfw"],
     )];
-    scenario.conditions = vec!["fullMoonNight"];
+    scenario.conditions = vec!["full_moon_night"];
     scenario.recent = strings(&["ghost", "robot", "wolf"]);
     let draw = scenario.draw_seeded(1);
     assert_eq!(draw.character, "wolf");

@@ -65,7 +65,6 @@ pub struct Anchor {
 /// The fields of a `mascots.json` entry the launcher reads. The draw's
 /// own view of the same file is `torchsnap_core::mascot::pools`.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MascotInfo {
     /// Shown by the info overlay.
     #[serde(default)]

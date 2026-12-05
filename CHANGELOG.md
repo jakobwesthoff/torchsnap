@@ -595,6 +595,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The mascot data the app reads names its fields `ground_anchor` and
+  `box_left`, and `occasions.json` names its conditions `full_moon_night`
+  and `new_year`, where they were `groundAnchor`, `boxLeft`,
+  `fullMoonNight` and `newYear`. The mascot set is exported again with the
+  new names.
+
 - The keys of `settings.json` are snake_case where they were camelCase,
   for example `global_shortcut`, `mascot_mode`, `updates.automatic_checks`
   and `website_metadata.cache_ttl_days`, and the bundled gadgets' keys

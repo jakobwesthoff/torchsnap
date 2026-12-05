@@ -102,10 +102,10 @@ fn fixed_date_conditions_hold_on_their_windows() {
         ("christmas", (2026, 12, 26, 23, 59), true),
         ("christmas", (2026, 12, 19, 23, 59), false),
         ("christmas", (2026, 12, 27, 0, 0), false),
-        ("newYear", (2026, 12, 31, 20, 0), true),
-        ("newYear", (2027, 1, 1, 11, 59), true),
-        ("newYear", (2026, 12, 31, 19, 59), false),
-        ("newYear", (2027, 1, 1, 12, 0), false),
+        ("new_year", (2026, 12, 31, 20, 0), true),
+        ("new_year", (2027, 1, 1, 11, 59), true),
+        ("new_year", (2026, 12, 31, 19, 59), false),
+        ("new_year", (2027, 1, 1, 12, 0), false),
         // Easter 2027 is on March 28: Good Friday March 26, Monday March 29.
         ("easter", (2027, 3, 26, 0, 0), true),
         ("easter", (2027, 3, 29, 23, 59), true),
@@ -149,14 +149,43 @@ fn full_moon_night_needs_the_moon_and_the_dark() {
             now: at(1, date),
             location: berlin,
         };
-        assert_eq!(holds("fullMoonNight", &ctx), expected, "{label}: {date:?}");
+        assert_eq!(
+            holds("full_moon_night", &ctx),
+            expected,
+            "{label}: {date:?}"
+        );
     }
 }
 
 #[test]
 fn full_moon_night_describes_both_parts_of_its_window() {
     assert_eq!(
-        condition("fullMoonNight").unwrap().description,
+        condition("full_moon_night").unwrap().description,
         "full moon within 1.5 days, dusk to dawn"
     );
+}
+
+/// `occasions.json` names its conditions in snake_case, and every name it
+/// uses is a condition the code knows.
+#[test]
+fn every_condition_of_occasions_json_exists_under_its_snake_case_name() {
+    let occasions = parse_occasions(OCCASIONS_JSON).expect("the shipped file parses");
+
+    for occasion in &occasions {
+        assert!(
+            condition(&occasion.condition).is_some(),
+            "{} names no condition",
+            occasion.condition
+        );
+    }
+    for registered in CONDITIONS {
+        assert!(
+            registered
+                .name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '_'),
+            "{} is not snake_case",
+            registered.name
+        );
+    }
 }

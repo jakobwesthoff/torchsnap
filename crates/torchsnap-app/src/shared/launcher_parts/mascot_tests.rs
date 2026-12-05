@@ -223,3 +223,43 @@ fn an_unreadable_pack_is_logged_with_its_cause() {
         "the zip error follows the colon: {message}"
     );
 }
+
+// =========================================================
+// The exported data file
+// =========================================================
+
+#[test]
+fn an_entry_of_the_data_file_gives_its_anchor_and_left_edge_by_their_snake_case_names() {
+    let entry: MascotInfo = serde_json::from_str(
+        r#"{
+            "alt": "Snappy", "nsfw": false, "character": "robot", "group": "SciFi",
+            "occasions": [],
+            "ground_anchor": {"x": 0.5183, "y": 0.928},
+            "box_left": 0.0703
+        }"#,
+    )
+    .expect("an entry the export writes parses");
+
+    assert_eq!(
+        entry.ground_anchor,
+        Some(Anchor {
+            x: 0.5183,
+            y: 0.928
+        })
+    );
+    assert_eq!(entry.box_left, Some(0.0703));
+}
+
+#[test]
+fn the_camel_case_names_of_an_older_export_are_not_read() {
+    let entry: MascotInfo = serde_json::from_str(
+        r#"{
+            "alt": "Snappy", "nsfw": false, "character": "robot", "group": "SciFi",
+            "groundAnchor": {"x": 0.5, "y": 0.9}, "boxLeft": 0.1
+        }"#,
+    )
+    .expect("unknown fields are ignored");
+
+    assert_eq!(entry.ground_anchor, None);
+    assert_eq!(entry.box_left, None);
+}

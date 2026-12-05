@@ -1,7 +1,7 @@
 {
   "occasions": [
-    { "group": "FullMoon", "condition": "fullMoonNight", "share": 90 },
-    { "group": "NewYear", "condition": "newYear", "share": 90 },
+    { "group": "FullMoon", "condition": "full_moon_night", "share": 90 },
+    { "group": "NewYear", "condition": "new_year", "share": 90 },
     { "group": "Christmas", "condition": "christmas", "share": 40 },
     { "group": "Halloween", "condition": "halloween", "share": 40 },
     { "group": "Easter", "condition": "easter", "share": 40 }

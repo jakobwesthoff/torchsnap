@@ -35,7 +35,7 @@ pub struct Condition {
 
 pub const CONDITIONS: &[Condition] = &[
     Condition {
-        name: "fullMoonNight",
+        name: "full_moon_night",
         description: "full moon within 1.5 days, dusk to dawn",
         // The distance is rounded to whole days, so 1 covers up to 1.5
         // days on either side. It only counts after dark, so the
@@ -46,7 +46,7 @@ pub const CONDITIONS: &[Condition] = &[
         },
     },
     Condition {
-        name: "newYear",
+        name: "new_year",
         description: "December 31 20:00 to January 1 12:00",
         is_active: |ctx| is_new_year(&ctx.now),
     },
