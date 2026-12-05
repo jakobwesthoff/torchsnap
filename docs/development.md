@@ -7,7 +7,7 @@ root. Setting up a checkout and the common recipes are in the
 
 ## The crates
 
-The app is four crates and the Markdown parser they share (ADR 0073).
+The host is split into the crates below (ADR 0073, ADR 0133).
 `gadgets/` is a second workspace with its own lockfile. The fixture
 crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are standalone wasm
 crates, each with a `[workspace]` of its own. The root workspace has two
@@ -17,7 +17,7 @@ and `cargo torchsnap pack`).
 
 | Crate | Holds |
 |-------|-------|
-| `torchsnap-core` | Host logic: gadget runtime and host, settings, logging collector, mascot selection. No UI toolkit. |
+| `torchsnap-core` | The facade and composition root of the host: `gadget_loader`, mascot selection and the modules of the crates below under their former paths. No UI toolkit. |
 | `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, the runtime handle. |
 | `torchsnap-console` | The dev console and log file records: `Log`, `record!`, the collector and the console view. |
 | `torchsnap-storage` | Sharded file storage and SQLite storage, with the guarded database of a gadget. |
@@ -81,7 +81,7 @@ dependencies count, not dev-dependencies and build-dependencies.
 
 | Crate | Must not depend on, even transitively | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-core` and every crate split out of it | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
 | `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
@@ -94,6 +94,12 @@ So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through
 `torchsnap-platform`. GPUI itself depends on `objc2`, which is why the
 ban is on direct dependencies only.
+
+The crates of the core family depend directly only on the crates of their row
+in `CORE_FAMILY_LAYERS` (`tests/architecture/dependencies.rs`), which is the
+layering of ADR 0133: `base` at the bottom, `torchsnap-core` on top, and
+`updates`, `control` and `install` as leaves. A new dependency between them
+fails the test until its row names it.
 
 The ui crate may use `torchsnap-markdown` (`UI_MAY_USE` in
 `tests/architecture/dependencies.rs`) and bans every other `torchsnap-*` crate by

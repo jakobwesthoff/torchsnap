@@ -8,6 +8,8 @@ Accepted
 
 Amended by [98. Harden the ui crate in place and guard its boundary](0098-harden-the-ui-crate-in-place-and-guard-its-boundary.md)
 
+Amended by [133. Split torchsnap-core into crates with a fixed layering](0133-split-torchsnap-core-into-crates-with-a-fixed-layering.md)
+
 Supersedes [4. Use multi-page Vite build for launcher and settings](0004-use-multi-page-vite-build-for-launcher-and-settings.md)
 
 Supersedes [70. Build the host library as rlib only](0070-build-the-host-library-as-rlib-only.md)

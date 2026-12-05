@@ -462,6 +462,204 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
         .collect()
 }
 
+/// The `torchsnap-*` crates each crate of the core family may depend on
+/// directly, which is the layering of ADR 133: `base` at the bottom, the
+/// foundation (`console`, `storage`, `settings`) above it, then the host
+/// contract (`host-api`), the services built on it (`images`, `network`,
+/// `caps`), the runtime and the built-in gadgets, the gadget host and, on
+/// top of all, the `torchsnap-core` facade. `updates`, `control` and
+/// `install` are leaves that nothing in the family depends on. A crate
+/// may not depend on one that sits above it, and a dependency that is not
+/// listed is a new edge that needs a decision.
+const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
+    ("torchsnap-base", &["torchsnap-gadget-manifest"]),
+    ("torchsnap-console", &["torchsnap-base"]),
+    (
+        "torchsnap-storage",
+        &[
+            "torchsnap-base",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-sql",
+        ],
+    ),
+    (
+        "torchsnap-gadget-source",
+        &["torchsnap-base", "torchsnap-gadget-manifest"],
+    ),
+    (
+        "torchsnap-settings",
+        &[
+            "torchsnap-base",
+            "torchsnap-console",
+            "torchsnap-gadget-manifest",
+        ],
+    ),
+    (
+        "torchsnap-host-api",
+        &[
+            "torchsnap-base",
+            "torchsnap-console",
+            "torchsnap-gadget-ui",
+            "torchsnap-markdown",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-images",
+        &[
+            "torchsnap-base",
+            "torchsnap-console",
+            "torchsnap-host-api",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-network",
+        &[
+            "torchsnap-base",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-caps",
+        &[
+            "torchsnap-base",
+            "torchsnap-console",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-source",
+            "torchsnap-gadget-sql",
+            "torchsnap-gadget-ui",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-network",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-gadget-runtime",
+        &[
+            "torchsnap-base",
+            "torchsnap-caps",
+            "torchsnap-console",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-source",
+            "torchsnap-gadget-sql",
+            "torchsnap-gadget-ui",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-markdown",
+            "torchsnap-network",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-builtin-gadgets",
+        &[
+            "torchsnap-base",
+            "torchsnap-caps",
+            "torchsnap-console",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-ui",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-gadget-host",
+        &[
+            "torchsnap-base",
+            "torchsnap-caps",
+            "torchsnap-console",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-runtime",
+            "torchsnap-gadget-source",
+            "torchsnap-gadget-ui",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-network",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-core",
+        &[
+            "torchsnap-base",
+            "torchsnap-builtin-gadgets",
+            "torchsnap-caps",
+            "torchsnap-console",
+            "torchsnap-gadget-host",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-runtime",
+            "torchsnap-gadget-source",
+            "torchsnap-gadget-sql",
+            "torchsnap-gadget-ui",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-markdown",
+            "torchsnap-network",
+            "torchsnap-settings",
+            "torchsnap-storage",
+        ],
+    ),
+    (
+        "torchsnap-updates",
+        &["torchsnap-base", "torchsnap-settings"],
+    ),
+    (
+        "torchsnap-control",
+        &["torchsnap-base", "torchsnap-settings"],
+    ),
+    (
+        "torchsnap-install",
+        &[
+            "torchsnap-base",
+            "torchsnap-caps",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-source",
+            "torchsnap-host-api",
+            "torchsnap-network",
+            "torchsnap-settings",
+        ],
+    ),
+];
+
+/// The direct normal dependencies of a crate of the core family that its
+/// row in [`CORE_FAMILY_LAYERS`] does not list.
+fn layering_violations(graph: &Graph, layers: &[(&str, &[&str])]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (name, allowed) in layers {
+        for dep in graph.get(*name).into_iter().flatten() {
+            if dep.starts_with("torchsnap-") && !allowed.contains(&dep.as_str()) {
+                violations.push(format!(
+                    "{name} depends on {dep}, which its layer does not allow"
+                ));
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn the_core_family_depends_only_downwards() {
+    for target in SHIPPED_TARGETS {
+        let graph = resolve_graph(target);
+        for (name, _) in CORE_FAMILY_LAYERS {
+            assert!(graph.contains_key(*name), "{name} is in the workspace");
+        }
+        let violations = layering_violations(&graph, CORE_FAMILY_LAYERS);
+        assert!(violations.is_empty(), "{target}: {violations:#?}");
+    }
+}
+
 #[test]
 fn test_support_is_a_dev_dependency_only() {
     for target in SHIPPED_TARGETS {
@@ -575,6 +773,15 @@ mod planted {
     fn a_normal_dependency_on_test_support_is_caught() {
         let graph = graph(&[("torchsnap-storage", "torchsnap-test-support")]);
         assert_eq!(test_support_users(&graph).len(), 1);
+    }
+
+    #[test]
+    fn a_dependency_against_the_layering_is_caught() {
+        let graph = graph(&[("torchsnap-base", "torchsnap-caps")]);
+        assert_eq!(
+            layering_violations(&graph, CORE_FAMILY_LAYERS),
+            ["torchsnap-base depends on torchsnap-caps, which its layer does not allow"]
+        );
     }
 
     #[test]
