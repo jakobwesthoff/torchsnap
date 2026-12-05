@@ -32,7 +32,7 @@ class DeploymentTargetTest(unittest.TestCase):
         self.assertEqual(pinned, MIN_MACOS.read_text().strip())
 
     def test_the_pin_yields_to_the_environment(self):
-        # `tauri build` sets the variable itself. A plain string value
+        # `just bundle` sets the variable itself. A plain string value
         # leaves cargo's `force` off, so that value wins over this one.
         line = re.search(r"^MACOSX_DEPLOYMENT_TARGET = .*$", self.env, re.MULTILINE)
         self.assertIsNotNone(line, "[env] does not set MACOSX_DEPLOYMENT_TARGET")

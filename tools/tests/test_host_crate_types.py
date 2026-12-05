@@ -2,9 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the crate types of the host libraries, as ADR 0070 decides
-# them for the Tauri host and ADR 0073 keeps them for the root
-# workspace. Cargo reports them through `cargo metadata`, which reads
+# Tests for the crate types of the root workspace's libraries
+# (ADR 0073). Cargo reports them through `cargo metadata`, which reads
 # the manifests without building anything.
 
 import json
@@ -14,7 +13,6 @@ import subprocess
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-MANIFEST = REPO / "src-tauri/Cargo.toml"
 ROOT_MANIFEST = REPO / "Cargo.toml"
 
 # A `[lib]` target's `kind` lists its crate types, or `lib` when the
@@ -31,28 +29,10 @@ def workspace_packages(manifest):
     return json.loads(result.stdout)["packages"]
 
 
-def host_targets():
-    """The build targets of the Tauri host package."""
-    [package] = workspace_packages(MANIFEST)
-    return package["targets"]
-
-
-class HostCrateTypesTest(unittest.TestCase):
-    def setUp(self):
-        # Without cargo the pin cannot be checked, and a skipped test
-        # would read as a pass.
-        self.assertIsNotNone(shutil.which("cargo"), "cargo is not on PATH")
-        libs = [target for target in host_targets()
-                if LIBRARY_KINDS.intersection(target["kind"])]
-        self.assertEqual([lib["name"] for lib in libs], ["torchsnap_lib"])
-        self.lib = libs[0]
-
-    def test_the_host_library_is_built_as_rlib_only(self):
-        self.assertEqual(self.lib["crate_types"], ["rlib"])
-
-
 class RootWorkspaceCrateTypesTest(unittest.TestCase):
     def setUp(self):
+        # Without cargo the crate types cannot be checked, and a skipped
+        # test would read as a pass.
         self.assertIsNotNone(shutil.which("cargo"), "cargo is not on PATH")
         self.packages = workspace_packages(ROOT_MANIFEST)
 

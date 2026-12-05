@@ -6,7 +6,7 @@
 
 # Remove all build artifacts
 clean:
-    cargo clean --manifest-path src-tauri/Cargo.toml
+    cargo clean
     cargo clean --manifest-path gadgets/gadget-sdk/Cargo.toml
     rm -rf gadgets/target
     rm -rf target/bundled-gadgets

@@ -3,9 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # This file handles launching the Torchsnap app for local development.
-# The main `start` recipe runs the Tauri dev server which combines the
-# Vite HMR frontend with the native Rust backend.
 
-# Start Torchsnap in Tauri dev mode (Vite HMR + native window)
-start:
-    bun run tauri dev
+# Run Torchsnap from the checkout (debug build)
+start *args:
+    cargo run --package torchsnap-app --bin torchsnap -- {{ args }}

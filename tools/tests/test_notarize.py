@@ -206,14 +206,6 @@ class NotarizeTest(StubbedCase):
 
 
 class EntitlementsTest(unittest.TestCase):
-    def test_the_copy_equals_the_tauri_original_while_it_exists(self):
-        original = REPO / "src-tauri/Entitlements.plist"
-        if not original.exists():
-            self.skipTest("src-tauri/Entitlements.plist is gone (R9)")
-        self.assertEqual(
-            (REPO / "packaging/macos/Entitlements.plist").read_bytes(), original.read_bytes()
-        )
-
     def test_the_entitlements_are_the_two_of_adr_0046(self):
         import plistlib
 

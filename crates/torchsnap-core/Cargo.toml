@@ -4,11 +4,8 @@ version = "0.16.0"
 description = "Launcher core of Torchsnap: search, gadgets, frecency, icons, settings and the control server, without any UI toolkit"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
-# A member of the root workspace. The Tauri host in `src-tauri` is a
-# workspace of its own and depends on this crate by path, so nothing
-# here inherits from the root workspace (`workspace = true`) until
-# `src-tauri` is gone. The version is not a release carrier; Torchsnap's
-# version is `torchsnap-app`'s.
+# A member of the root workspace. The version is not a release carrier;
+# Torchsnap's version is `torchsnap-app`'s.
 
 [features]
 # Builders for manifests and `.torchsnap` archives, for the tests of

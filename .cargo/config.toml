@@ -7,18 +7,15 @@
 # `tools/tests/test_build_environment.py` checks that this file
 # agrees with it.
 #
-# `tauri build` runs cargo with MACOSX_DEPLOYMENT_TARGET set to its
-# own minimum, `bundle.macOS.minimumSystemVersion` in
-# `src-tauri/tauri.conf.json`, and a value set in the environment
+# `just bundle` sets MACOSX_DEPLOYMENT_TARGET in the environment from
+# `packaging/macos/min-macos`, and a value set in the environment
 # takes precedence over the one here. Build scripts that compile C
-# code through `cc` rerun when the variable changes, so a switch
-# between a Tauri build and a plain cargo build recompiles them.
+# code through `cc` rerun when the variable changes.
 #
-# Cargo reads this file from every directory below the
-# repository root: `src-tauri/`, where the Tauri CLI runs
-# cargo, the recipes that pass `--manifest-path` from the root,
-# and the gadget workspace, which builds for wasm32-wasip2 and
-# so leaves the variable unused.
+# Cargo reads this file from every directory below the repository
+# root: the root workspace, the recipes that pass `--manifest-path`
+# from the root, and the gadget workspace, which builds for
+# wasm32-wasip2 and so leaves the variable unused.
 # =========================================================
 
 [env]
