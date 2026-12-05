@@ -21,6 +21,13 @@
 //! `http` without a canned response, `website-metadata` without a
 //! result for the domain) returns its service's error that says the
 //! call is not faked, never a panic.
+//!
+//! A task that awaits `http::fetch_async`, `command::run_async`,
+//! `website_metadata::lookup_async` or `time::sleep` leaves a request
+//! pending. [`pending`] lists them, and [`answer_http`],
+//! [`answer_command`], [`answer_metadata`] and [`elapse`] say how the
+//! host answers: the task wakes, its message reaches `update`, and the
+//! effects come back. [`tick`] fires a timer the gadget subscribed to.
 
 use std::path::Path;
 
@@ -31,6 +38,8 @@ use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 mod driver;
+#[cfg(test)]
+mod harness_tests;
 pub(crate) mod host;
 mod manifest;
 mod state;
@@ -209,7 +218,10 @@ impl Fakes {
     }
 
     fn hold(&self, id: u64, outcome: Held) {
-        state::with(|s| s.requests.held.insert(id, outcome));
+        state::with(|s| {
+            s.requests.answered.insert(id);
+            s.requests.held.insert(id, outcome)
+        });
     }
 
     // ---- logging ------------------------------------------

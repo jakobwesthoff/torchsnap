@@ -156,6 +156,12 @@ impl<M> Cmd<M> {
         Self::of(Vec::new())
     }
 
+    /// A command that only carries `effects`, for code that collected
+    /// them from several calls.
+    pub fn from_effects(effects: Vec<Effect>) -> Self {
+        Self::of(effects)
+    }
+
     /// All the commands, in order. A task replaces an earlier one of the
     /// batch under the same key, as it would replace a running one.
     pub fn batch(commands: impl IntoIterator<Item = Cmd<M>>) -> Self {
@@ -552,6 +558,14 @@ mod tests {
 
         assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
         assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["k"]);
+    }
+
+    #[test]
+    fn from_effects_keeps_the_effects_in_order_and_has_no_task() {
+        let cmd = Cmd::<Never>::from_effects(vec![Effect::RefreshSearch, Effect::Dismiss]);
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch, Effect::Dismiss]);
+        assert_eq!(cmd.task_keys().count(), 0);
     }
 
     #[test]

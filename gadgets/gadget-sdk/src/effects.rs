@@ -87,7 +87,16 @@ pub(crate) fn encode_subscriptions<M>(sub: Sub<M>) -> Vec<wit::Subscription> {
 }
 
 /// The effects of `cmd`, in the order the gadget asked for them.
+///
+/// A command at an entry point that runs no tasks drops them here: a
+/// warn record names each key, and a test of the gadget fails on it.
 pub(crate) fn encode_cmd<M>(cmd: Cmd<M>) -> Vec<wit::Effect> {
+    for key in cmd.task_keys() {
+        crate::warn!(
+            task = key;
+            "Dropped the task `{key}`: this entry point runs no tasks"
+        );
+    }
     encode_effects(cmd.into_effects())
 }
 

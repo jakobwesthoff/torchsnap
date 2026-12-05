@@ -16,16 +16,33 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use serde::{Serialize, de::DeserializeOwned};
-use torchsnap_gadget_ui::{Cmd, SearchResponse};
+use std::fmt;
+use std::time::Duration;
 
+use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
+
+use super::state::{self, StartedRequest};
 use super::{Fakes, manifest};
 use crate::runtime::{self, Dropped, Entry};
-use crate::{CatalogEntry, Gadget, GadgetEvent, StatsReply, data};
+use crate::torchsnap::host::command_types::{CommandError, CommandResult};
+use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
+use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
+use crate::{CatalogEntry, Gadget, GadgetEvent, StatsReply, data, executor};
 
 /// A started gadget. The value itself stays in the SDK's cell, as it
 /// does in the host; this is the handle a test passes to the drivers.
 pub struct TestGadget<G: Gadget> {
     gadget: PhantomData<fn() -> G>,
+    start_effects: Vec<Effect>,
+}
+
+impl<G: Gadget> TestGadget<G> {
+    /// The effects the start and the tasks it began asked for, which the
+    /// host reads with the first `update` after `start`: only
+    /// `refresh_search` and `report_problem` survive there.
+    pub fn start_effects(&self) -> &[Effect] {
+        &self.start_effects
+    }
 }
 
 // =========================================================
@@ -60,19 +77,29 @@ pub fn start_from_with<G: Gadget>(
     fakes.load_manifest(manifest_dir)?;
     check_prefixes::<G>(manifest_dir)?;
     setup(&fakes);
-    let dropped = runtime::start::<G>()?;
-    fail_on_drops(&dropped);
+    let start_effects = start_and_drive::<G>()?;
     Ok(TestGadget {
         gadget: PhantomData,
+        start_effects,
     })
+}
+
+/// Start the gadget and run the tasks its start began, as `enable` does,
+/// and take what that asked of the host.
+fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
+    let dropped = runtime::start::<G>()?;
+    fail_on_drops(&dropped);
+    let driven = runtime::drive::<G>();
+    fail_on_drops(&driven.dropped);
+    runtime::hold(driven.effects);
+    Ok(runtime::take_held_effects())
 }
 
 /// Stop the gadget and start a new value of it on the same fakes, as the
 /// host does when the user switches the gadget off and on.
-pub fn restart<G: Gadget>(_gadget: &mut TestGadget<G>) -> Result<(), String> {
+pub fn restart<G: Gadget>(gadget: &mut TestGadget<G>) -> Result<(), String> {
     runtime::stop();
-    let dropped = runtime::start::<G>()?;
-    fail_on_drops(&dropped);
+    gadget.start_effects = start_and_drive::<G>()?;
     Ok(())
 }
 
@@ -136,7 +163,12 @@ fn search_for<G: Gadget>(
             });
         }
     }
-    (done.value, Cmd::none())
+    // The tasks the search started run to their first wait. Their effects
+    // have no reply to ride on, so the host reads them with the next
+    // `update`; the test sees them here.
+    let driven = runtime::drive::<G>();
+    fail_on_drops(&driven.dropped);
+    (done.value, Cmd::from_effects(driven.effects))
 }
 
 /// Deliver `event` and return what the host would act on.
@@ -165,7 +197,234 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
             entry.name()
         );
     }
-    done.value
+    let driven = drive::<G>();
+    Cmd::batch([done.value, driven])
+}
+
+/// Run the tasks that are ready and return the effects their messages
+/// asked for.
+fn drive<G: Gadget>() -> Cmd<G::Msg> {
+    let driven = runtime::drive::<G>();
+    fail_on_drops(&driven.dropped);
+    Cmd::from_effects(driven.effects)
+}
+
+// =========================================================
+// Requests, time and timers
+//
+// A task that awaits a request leaves it pending. The test says how the
+// host answers it, and the answer reaches the gadget the way a
+// `completed` event does: the task wakes, its message reaches `update`,
+// and the effects of that come back.
+// =========================================================
+
+/// What a started request is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RequestKind {
+    Http,
+    Command,
+    Metadata,
+    Sleep,
+}
+
+impl fmt::Display for RequestKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            RequestKind::Http => "http",
+            RequestKind::Command => "command",
+            RequestKind::Metadata => "website-metadata",
+            RequestKind::Sleep => "sleep",
+        })
+    }
+}
+
+/// A request the gadget started that nothing answered or cancelled yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRequest {
+    pub id: u64,
+    pub kind: RequestKind,
+    /// The URL, the binary, the domain, or the time of a sleep.
+    pub target: String,
+}
+
+impl fmt::Display for PendingRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.kind, self.target)
+    }
+}
+
+/// The requests the gadget waits on, oldest first.
+pub fn pending() -> Vec<PendingRequest> {
+    state::with(|s| {
+        s.requests
+            .started
+            .iter()
+            .filter(|(id, _)| {
+                !s.requests.answered.contains(id) && !s.requests.cancelled.contains(id)
+            })
+            .map(|(id, request)| {
+                let (kind, target) = match request {
+                    StartedRequest::Http(request) => (RequestKind::Http, request.url.clone()),
+                    StartedRequest::Command { binary, .. } => {
+                        (RequestKind::Command, binary.clone())
+                    }
+                    StartedRequest::Metadata(domain) => (RequestKind::Metadata, domain.clone()),
+                    StartedRequest::Sleep(ms) => (RequestKind::Sleep, format!("{ms} ms")),
+                };
+                PendingRequest {
+                    id: *id,
+                    kind,
+                    target,
+                }
+            })
+            .collect()
+    })
+}
+
+/// Which pending request of one kind a test means: its position among
+/// the pending requests of that kind (oldest is 0), or its URL, binary or
+/// domain.
+pub trait RequestPick: fmt::Debug {
+    fn pick(&self, of_kind: &[PendingRequest]) -> Option<u64>;
+}
+
+impl RequestPick for usize {
+    fn pick(&self, of_kind: &[PendingRequest]) -> Option<u64> {
+        of_kind.get(*self).map(|request| request.id)
+    }
+}
+
+impl RequestPick for &str {
+    fn pick(&self, of_kind: &[PendingRequest]) -> Option<u64> {
+        of_kind
+            .iter()
+            .find(|request| request.target == *self)
+            .map(|request| request.id)
+    }
+}
+
+/// The pending request `pick` names, or a failed test that lists them.
+fn pick_pending(kind: RequestKind, pick: &dyn RequestPick) -> u64 {
+    let all = pending();
+    let of_kind: Vec<PendingRequest> = all
+        .iter()
+        .filter(|request| request.kind == kind)
+        .cloned()
+        .collect();
+    pick.pick(&of_kind).unwrap_or_else(|| {
+        let list: Vec<String> = all.iter().map(ToString::to_string).collect();
+        panic!(
+            "no pending {kind} request matches {pick:?}; the gadget waits on: [{}]",
+            list.join(", ")
+        )
+    })
+}
+
+/// A `200` response with `body`.
+pub fn http_ok(body: impl Into<Vec<u8>>) -> Result<HttpResponse, HttpError> {
+    Ok(HttpResponse {
+        status: 200,
+        headers: Vec::new(),
+        body: body.into(),
+    })
+}
+
+/// Tell the gadget that the host finished request `id`, and run what that
+/// wakes.
+fn deliver<G: Gadget>(id: u64) -> Cmd<G::Msg> {
+    executor::deliver(id);
+    drive::<G>()
+}
+
+/// The host answers the HTTP request `pick` names with `outcome`.
+pub fn answer_http<G: Gadget>(
+    _gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<HttpResponse, HttpError>,
+) -> Cmd<G::Msg> {
+    let id = pick_pending(RequestKind::Http, &pick);
+    Fakes::current().finish_http(id, outcome);
+    deliver::<G>(id)
+}
+
+/// The host answers the command request `pick` names with `outcome`.
+pub fn answer_command<G: Gadget>(
+    _gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<CommandResult, CommandError>,
+) -> Cmd<G::Msg> {
+    let id = pick_pending(RequestKind::Command, &pick);
+    Fakes::current().finish_command(id, outcome);
+    deliver::<G>(id)
+}
+
+/// The host answers the website-metadata request `pick` names.
+pub fn answer_metadata<G: Gadget>(
+    _gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<LookupResult, WebsiteMetadataError>,
+) -> Cmd<G::Msg> {
+    let id = pick_pending(RequestKind::Metadata, &pick);
+    Fakes::current().finish_metadata(id, outcome);
+    deliver::<G>(id)
+}
+
+/// Let `duration` pass on the test's clock: every sleep that runs out
+/// within it finishes, earliest first, and its task runs.
+pub fn elapse<G: Gadget>(_gadget: &mut TestGadget<G>, duration: Duration) -> Cmd<G::Msg> {
+    let now = state::with(|s| {
+        let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
+        s.requests.clock_ms = s.requests.clock_ms.saturating_add(advanced);
+        s.requests.clock_ms
+    });
+    let mut due: Vec<(u64, u64)> = pending()
+        .into_iter()
+        .filter(|request| request.kind == RequestKind::Sleep)
+        .filter_map(|request| {
+            state::with(|s| s.requests.due.get(&request.id).copied())
+                .filter(|due| *due <= now)
+                .map(|due| (due, request.id))
+        })
+        .collect();
+    due.sort_unstable();
+    let mut effects = Vec::new();
+    for (_, id) in due {
+        Fakes::current().finish_sleep(id);
+        effects.push(deliver::<G>(id));
+    }
+    Cmd::batch(effects)
+}
+
+/// The subscriptions of the gadget now.
+pub fn subscriptions<G: Gadget>(_gadget: &TestGadget<G>) -> Sub<G::Msg> {
+    runtime::subscriptions::<G>()
+        .unwrap_or_else(|why| panic!("the subscriptions did not reach the gadget: {why}"))
+}
+
+/// The timer `key` fires: its message reaches `update`.
+pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
+    let message = runtime::tick_message::<G>(key)
+        .unwrap_or_else(|why| panic!("the tick did not reach the gadget: {why}"))
+        .unwrap_or_else(|| {
+            let keys: Vec<String> = runtime::subscriptions::<G>()
+                .map(|sub| {
+                    sub.into_entries()
+                        .into_iter()
+                        .filter_map(|entry| match entry {
+                            torchsnap_gadget_ui::SubEntry::Every(timer) => {
+                                Some(timer.key().to_owned())
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            panic!("no timer `{key}` is subscribed; the timers are: {keys:?}")
+        });
+    let done = runtime::dispatch::<G>(Entry::Tick, GadgetEvent::Msg(message))
+        .unwrap_or_else(|why| panic!("the tick did not reach the gadget: {why}"));
+    fail_on_drops(&done.dropped);
+    Cmd::batch([done.value, drive::<G>()])
 }
 
 pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsReply, String> {

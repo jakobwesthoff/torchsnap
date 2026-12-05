@@ -369,7 +369,13 @@ pub mod requests {
     }
 
     pub fn start_sleep(milliseconds: u32) -> Result<RequestId, String> {
-        Ok(start(StartedRequest::Sleep(milliseconds.max(50))))
+        let milliseconds = milliseconds.max(50);
+        let id = start(StartedRequest::Sleep(milliseconds));
+        state::with(|s| {
+            let due = s.requests.clock_ms + u64::from(milliseconds);
+            s.requests.due.insert(id, due);
+        });
+        Ok(id)
     }
 
     pub fn cancel(request: RequestId) {

@@ -10,7 +10,7 @@
 //! what it stored until the next fresh one on its thread.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::logging::{Field, Level};
@@ -96,6 +96,12 @@ pub(crate) struct Requests {
     pub cancelled: Vec<u64>,
     /// Outcomes the host holds until the gadget takes them.
     pub held: HashMap<u64, Held>,
+    /// The ids the test finished; they are no longer pending.
+    pub answered: HashSet<u64>,
+    /// The test's clock in milliseconds, which `elapse` advances.
+    pub clock_ms: u64,
+    /// When each sleep runs out on that clock.
+    pub due: HashMap<u64, u64>,
 }
 
 pub(crate) struct State {
