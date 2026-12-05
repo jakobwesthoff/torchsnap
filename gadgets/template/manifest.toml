@@ -12,6 +12,8 @@ level = 1
 [permissions]
 settings = true
 sql-storage = true
+# The lookup task behind `tpl:` asks the host about a domain.
+website-metadata = true
 
 # `Command::OpenUrl` calls `opener::open_url` with an https URL.
 [permissions.opener]

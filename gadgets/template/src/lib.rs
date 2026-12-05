@@ -41,22 +41,29 @@
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom
 //
-// Optional capabilities (see usage snippets at the bottom of
-// this file):
-//
-// - `website-metadata::lookup` — host-shared website metadata
-//   cache. Resolves a domain to its title, description, and
-//   favicon (cached and coalesced across all gadgets). Opt in
-//   via `[permissions]\nwebsite-metadata = true` in
-//   `manifest.toml`.
+// - Work that takes time as a task: `Cmd::task` runs a future,
+//   delivers its output to `update()` as a message and the
+//   message asks the launcher to search again with
+//   `Cmd::refresh_search()`. `search()` itself never waits. The
+//   website lookup below shows the pattern with
+//   `website_metadata::lookup_async`, which needs
+//   `[permissions] website-metadata = true` in `manifest.toml`
 // =========================================================
 
-use torchsnap_gadget_sdk::prelude::*;
+use std::collections::HashMap;
 
-/// The gadget's state. This one keeps none: its data lives in the SQL
-/// table. A gadget with state puts it in fields here, and `start`
-/// builds it.
-struct TemplatePlugin;
+use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::website_metadata::{self, Metadata};
+
+/// The gadget's state. Its data lives in the SQL table, except for what
+/// the website lookups found: those answers are kept here so that
+/// `search` can show them without waiting.
+struct TemplatePlugin {
+    /// What the host knows about the domains `search` asked for, by
+    /// domain. A domain without an entry is not answered yet, or has no
+    /// usable answer.
+    sites: HashMap<String, Found>,
+}
 
 define_gadget!(TemplatePlugin);
 
@@ -91,7 +98,10 @@ impl Gadget for TemplatePlugin {
 
         // Typed fields sit next to the message in the console.
         info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
-        Ok((TemplatePlugin, Cmd::none()))
+        let plugin = TemplatePlugin {
+            sites: HashMap::new(),
+        };
+        Ok((plugin, Cmd::none()))
     }
 
     fn stop(self) {
@@ -112,6 +122,19 @@ impl Gadget for TemplatePlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
+
+            // The message of the lookup task `search` started. A site
+            // that gives a row is stored and the launcher searches
+            // again so the row appears without another keystroke; any
+            // other answer changes nothing the user could see.
+            GadgetEvent::Msg(Command::LookedUp {
+                domain,
+                found: Some(found),
+            }) => {
+                self.sites.insert(domain, found);
+                Cmd::refresh_search()
+            }
+            GadgetEvent::Msg(Command::LookedUp { found: None, .. }) => Cmd::none(),
 
             // The host coalesces rapid same-key writes (e.g. a
             // slider being dragged) before this fires, so it is
@@ -188,10 +211,21 @@ impl Gadget for TemplatePlugin {
         // Behind the "tpl:" prefix the gadget has the launcher to
         // itself: whatever it returns is the whole result list.
         if matched_prefix.is_some() {
-            return (
-                SearchResponse::results(vec![echo_entry(query)]),
-                Cmd::none(),
-            );
+            let mut rows = vec![echo_entry(query)];
+            let Some(domain) = bare_domain(query) else {
+                return (SearchResponse::results(rows), Cmd::none());
+            };
+            // A domain the host has not answered yet shows no row and
+            // starts the lookup. Typing the same domain again replaces the
+            // running task under its key, and the host coalesces the
+            // request.
+            return match self.sites.get(domain) {
+                Some(found) => {
+                    rows.push(site_entry(domain, found));
+                    (SearchResponse::results(rows), Cmd::none())
+                }
+                None => (SearchResponse::results(rows), lookup(domain)),
+            };
         }
 
         (SearchResponse::nothing(), Cmd::none())
@@ -245,8 +279,14 @@ fn logged_rows() -> Result<i64, String> {
 enum Command {
     /// The demo catalog entry's primary action.
     Demo,
-    /// Open a website, used by the website-metadata snippet.
+    /// Open a website, the primary action of a site row.
     OpenUrl(String),
+    /// What the lookup task of `domain` found, `None` when the site gives
+    /// no row.
+    LookedUp {
+        domain: String,
+        found: Option<Found>,
+    },
 }
 
 /// The row the `tpl:` prefix shows for `query`.
@@ -259,82 +299,73 @@ fn echo_entry(query: &str) -> Scored<Command> {
 }
 
 // =========================================================
-// Snippet: website-metadata host import
+// Website lookup
 //
-// Reference examples for gadgets that surface websites in
-// their results. Not wired into this template's runtime
-// search path — copy into your `search()` body when you
-// want enriched URL entries.
+// Behind `tpl:` a bare domain such as `example.org` also gets a
+// row with the site's title and favicon. The host knows sites from
+// a cache shared by all gadgets and fetches the ones it does not
+// know, which takes as long as the network does, so the lookup is
+// a task. `lookup_async` returns the answer once the host has it,
+// and the task's message `Command::LookedUp` arrives in `update`.
 //
-// Manifest opt-in (uncomment in `manifest.toml`):
-//
-// ```toml
-// [permissions]
-// website-metadata = true
-// ```
-//
-// Without that flag every lookup logs an error and falls
-// back to the supplied default — the host enforces the gate
-// before touching the cache.
-//
-// A cache entry carries its favicon as an optional asset
-// reference. `AssetIcon(reference)` turns it into a row icon,
-// and `favicon_or` does that with a fallback in one call.
-//
-// Two demos below: `favicon_or` covers the one-line
-// "give me a favicon or this fallback" case, and
-// `website_metadata_demo` shows the full `Metadata` match
-// for gadgets that also want title/description. The raw
-// WIT bindings remain available under `website_metadata_host`
-// when a gadget needs to distinguish `ReachableNoData` from
-// `Unreachable` or surface the underlying error string.
+// The grant `website-metadata = true` in `manifest.toml`'s
+// `[permissions]` is what lets the host take the request; without
+// it `lookup_async` returns `RequestError::Rejected`.
 // =========================================================
 
-/// Cache-first favicon-or-fallback — the canonical idiom for a
-/// per-keystroke search loop.
-#[allow(dead_code)]
-fn website_metadata_favicon_demo(domain: &str) -> EntryIcon {
-    website_metadata::favicon_or(domain, EntryIcon::HeroIcon("globe-alt".into()))
+/// A site the host reached and knows a title or a favicon for.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Found {
+    /// The page title, or the domain when the page has none.
+    title: String,
+    /// The favicon as the asset reference `Icon::AssetIcon` takes.
+    favicon: Option<String>,
 }
 
-/// Title- and favicon-rich metadata lookup using the wrapper's
-/// flattened `Metadata` enum.
-///
-/// Uses [`website_metadata::lookup_cached`] so the call never
-/// blocks the search loop. On a cold cache `Pending` is
-/// treated the same as "no data yet" — the result is suppressed
-/// for this render, and the next keystroke will see the
-/// populated cache. Gadgets that genuinely need to wait for the
-/// fetch should swap in [`website_metadata::lookup_blocking`].
-#[allow(dead_code)]
-fn website_metadata_demo(domain: &str) -> Option<Scored<Command>> {
-    use website_metadata::Metadata;
+/// `query` when it reads as a bare domain: letters, digits, `-` and
+/// dots, with a dot inside it.
+fn bare_domain(query: &str) -> Option<&str> {
+    let characters_fit = query
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    let dot_inside = query.contains('.') && !query.starts_with('.') && !query.ends_with('.');
+    (characters_fit && dot_inside).then_some(query)
+}
 
-    let (title, icon) = match website_metadata::lookup_cached(domain) {
-        Metadata::Found(entry) => {
-            let title = entry.title.unwrap_or_else(|| domain.to_string());
-            let icon = entry
-                .favicon
-                .map_or_else(|| Icon::HeroIcon("globe-alt".into()), Icon::AssetIcon);
-            (title, icon)
-        }
-        // No cached data yet (cold cache, no metadata, unreachable,
-        // or denied permission) — suppress the entry rather than
-        // showing a placeholder. `lookup_cached` has already
-        // scheduled the background fetch if one is warranted.
-        Metadata::NoData | Metadata::Unreachable | Metadata::Pending => return None,
-    };
+/// The task that asks the host about `domain` and reports what it found.
+fn lookup(domain: &str) -> Cmd<Command> {
+    let domain = domain.to_owned();
+    Cmd::task(format!("lookup:{domain}"), async move {
+        let found = match website_metadata::lookup_async(&domain).await {
+            Ok(Metadata::Found(entry)) => Some(Found {
+                title: entry.title.unwrap_or_else(|| domain.clone()),
+                favicon: entry.favicon,
+            }),
+            // A site without data or out of reach gets no row.
+            Ok(Metadata::NoData | Metadata::Unreachable | Metadata::Pending) => None,
+            Err(refusal) => {
+                warn!("website lookup of {domain} failed: {refusal:?}");
+                None
+            }
+        };
+        Command::LookedUp { domain, found }
+    })
+}
 
-    Some(
-        ui::item(domain, title)
-            .subtitle(format!("Open {domain}"))
-            .icon(icon)
-            .primary(
-                "Open in Browser",
-                Command::OpenUrl(format!("https://{domain}")),
-            )
-            .scored(500),
-    )
+/// The row for a site the lookup found.
+fn site_entry(domain: &str, found: &Found) -> Scored<Command> {
+    let icon = found
+        .favicon
+        .clone()
+        .map_or_else(|| Icon::HeroIcon("globe-alt".into()), Icon::AssetIcon);
+    ui::item(domain, found.title.clone())
+        .subtitle(format!("Open {domain}"))
+        .icon(icon)
+        .primary(
+            "Open in Browser",
+            Command::OpenUrl(format!("https://{domain}")),
+        )
+        .scored(500)
 }
 
 #[cfg(test)]
@@ -539,5 +570,149 @@ mod tests {
             entry.item.actions().primary,
             Some(Action::labeled("Run demo", Command::Demo))
         );
+    }
+
+    // ----- the website lookup task ---------------------------
+
+    use torchsnap_gadget_sdk::testing::RequestKind;
+    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{
+        CacheEntry, LookupResult, WebsiteMetadataError,
+    };
+
+    fn hit(title: Option<&str>, favicon: Option<&str>) -> LookupResult {
+        LookupResult::Hit(CacheEntry {
+            title: title.map(str::to_owned),
+            description: None,
+            favicon: favicon.map(str::to_owned),
+        })
+    }
+
+    fn row_titles(gadget: &testing::TestGadget<TemplatePlugin>, query: &str) -> Vec<String> {
+        testing::search_with_prefix(gadget, "tpl:", query)
+            .0
+            .rows()
+            .iter()
+            .map(|row| row.item.title_text().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_bare_domain_starts_one_lookup_and_shows_its_row_only_once_it_answers() {
+        let mut gadget = started();
+
+        assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
+        let waiting = testing::pending();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0].kind, RequestKind::Metadata);
+        assert_eq!(waiting[0].target, "example.org");
+
+        let cmd = testing::answer_metadata(
+            &mut gadget,
+            "example.org",
+            Ok(hit(
+                Some("Example Domain"),
+                Some("torchsnap-favicon://x/e.png"),
+            )),
+        );
+
+        assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
+        assert_eq!(
+            row_titles(&gadget, "example.org"),
+            ["example.org", "Example Domain"]
+        );
+        assert!(
+            testing::pending().is_empty(),
+            "an answered domain is not asked again"
+        );
+    }
+
+    #[test]
+    fn a_site_without_a_title_shows_its_domain_and_the_row_opens_it() {
+        let mut gadget = started();
+        let _ = row_titles(&gadget, "example.org");
+        let _ = testing::answer_metadata(&mut gadget, 0, Ok(hit(None, None)));
+
+        let (response, _) = testing::search_with_prefix(&gadget, "tpl:", "example.org");
+
+        let row = &response.rows()[1].item;
+        assert_eq!(row.title_text(), "example.org");
+        assert_eq!(
+            row.actions().primary,
+            Some(Action::labeled(
+                "Open in Browser",
+                Command::OpenUrl("https://example.org".into())
+            ))
+        );
+    }
+
+    #[test]
+    fn an_unreachable_or_empty_domain_stays_hidden_and_asks_for_no_refresh() {
+        for answer in [LookupResult::Unreachable, LookupResult::ReachableNoData] {
+            let mut gadget = started();
+            let _ = row_titles(&gadget, "example.org");
+
+            let cmd = testing::answer_metadata(&mut gadget, 0, Ok(answer));
+
+            assert!(cmd.effects().is_empty());
+            assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
+        }
+    }
+
+    #[test]
+    fn a_lookup_the_host_refuses_is_a_warn_record_and_shows_no_row() {
+        let mut gadget = started();
+        let _ = row_titles(&gadget, "example.org");
+
+        let cmd = testing::answer_metadata(
+            &mut gadget,
+            0,
+            Err(WebsiteMetadataError::InvalidDomain("bad".into())),
+        );
+
+        assert!(cmd.effects().is_empty());
+        assert_eq!(row_titles(&gadget, "example.org"), ["example.org"]);
+        let warnings = records_at(Level::Warn);
+        assert!(
+            warnings.iter().any(|m| m.contains("example.org")),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn a_query_that_is_no_bare_domain_starts_no_lookup() {
+        let gadget = started();
+        for query in [
+            "hello",
+            "hello world",
+            "a.b c",
+            ".org",
+            "example.",
+            "https://x.org",
+        ] {
+            let _ = row_titles(&gadget, query);
+        }
+        assert!(testing::pending().is_empty());
+    }
+
+    #[test]
+    fn the_same_domain_typed_twice_keeps_one_lookup_pending() {
+        let gadget = started();
+        let _ = row_titles(&gadget, "example.org");
+        let _ = row_titles(&gadget, "example.org");
+        assert_eq!(testing::pending().len(), 1);
+    }
+
+    #[test]
+    fn a_lookup_message_survives_the_json_the_host_carries_it_in() {
+        let message = Command::LookedUp {
+            domain: "example.org".into(),
+            found: Some(Found {
+                title: "Example Domain".into(),
+                favicon: Some("torchsnap-favicon://x/e.png".into()),
+            }),
+        };
+        let text = serde_json::to_string(&message).expect("encodes");
+        let back: Command = serde_json::from_str(&text).expect("decodes");
+        assert_eq!(back, message);
     }
 }
