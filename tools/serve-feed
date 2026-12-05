@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Serve a directory over http on 127.0.0.1 and log every request, for
+# `tools/update-rehearsal`: the feed and the update archive come from
+# here instead of torchsnap.app and GitHub.
+#
+# Every request adds one line `<METHOD> <path> <status>` to the log, so
+# a rehearsal can tell that the app asked for the feed but never
+# downloaded the archive.
+#
+# Usage:
+#   tools/serve-feed <dir> [--port N] [--port-file F] [--log F]
+#
+# `--port 0` (the default) takes a free port, which `--port-file` reports.
+
+import argparse
+import functools
+import http.server
+import pathlib
+import sys
+
+
+def make_handler(directory, log_path):
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def log_request(self, code="-", size="-"):
+            # `send_response` logs before the headers go out, so the
+            # status is known here; the line is flushed at once because
+            # the rehearsal reads the log while the server runs.
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write(f"{self.command} {self.path} {code}\n")
+
+        def log_message(self, format, *args):
+            pass
+
+    return functools.partial(Handler, directory=str(directory))
+
+
+def make_server(directory, port, log_path):
+    """A server bound to loopback only. `port` 0 picks a free one."""
+    return http.server.ThreadingHTTPServer(("127.0.0.1", port), make_handler(directory, log_path))
+
+
+def requests_in(log_path):
+    """The logged request lines, oldest first; empty when nothing was served."""
+    try:
+        return pathlib.Path(log_path).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Serve a feed directory on 127.0.0.1.")
+    parser.add_argument("directory")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--port-file", help="file the chosen port is written to")
+    parser.add_argument("--log", default="requests.log", help="request log, appended to")
+    args = parser.parse_args(argv)
+
+    server = make_server(args.directory, args.port, args.log)
+    if args.port_file:
+        pathlib.Path(args.port_file).write_text(str(server.server_address[1]), encoding="utf-8")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
