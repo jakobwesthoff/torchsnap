@@ -1147,3 +1147,28 @@ fn a_list_that_does_not_scroll_sideways_stays_put(cx: &mut TestAppContext) {
     wheel_right(cx, 120.0);
     assert_eq!(left_of(cx, "wide-0"), first);
 }
+
+#[gpui::test]
+fn a_long_virtual_list_shows_its_scrollbar(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), long_list());
+    settle(cx);
+    assert!(
+        cx.debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+            .is_some(),
+        "1 000 rows in a 100 point pane need a vertical thumb"
+    );
+}
+
+#[gpui::test]
+fn a_list_that_scrolls_sideways_shows_its_horizontal_scrollbar(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), wide_list(true));
+    // The content widens only after a frame drew the widest row, so the
+    // bar shows a frame later than a div's does.
+    settle(cx);
+    settle(cx);
+    assert!(
+        cx.debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR_HORIZONTAL)
+            .is_some(),
+        "500 point rows in a 200 point pane need a horizontal thumb"
+    );
+}

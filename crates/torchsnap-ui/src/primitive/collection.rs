@@ -13,15 +13,16 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, point, px, relative,
+    AnyElement, App, IntoElement, ParentElement, ScrollHandle, SharedString, Styled, Window, div,
+    point, px, relative,
 };
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::Section;
-use torchsnap_ui_kit::tokens::Color;
+use torchsnap_ui_kit::tokens::{Color, OverflowMode};
 
 use super::report::CollectionFrame;
 use super::{Context, TreeOwner, child_key, draw, style};
+use crate::scroll::ScrollView;
 use crate::text::label::TextStep;
 use crate::theme::Theme;
 
@@ -339,13 +340,19 @@ impl<A: Clone + 'static> Collection<'_, A> {
             Some(content_width) => content.w(px(content_width)),
             None => content.w_full(),
         };
-        let area = div().id(context.id()).size_full().min_h_0();
-        let area = if self.scroll_x {
-            area.overflow_scroll()
+        // The area is a scroll view on the collection's handle, so it draws
+        // the bars a scrolling `div` draws.
+        let x = if self.scroll_x {
+            OverflowMode::Auto
         } else {
-            area.overflow_y_scroll()
+            OverflowMode::Hidden
         };
-        area.track_scroll(&handle).child(content).into_any_element()
+        ScrollView::new(context.id())
+            .overflow(x, OverflowMode::Auto)
+            .track(&handle)
+            .size_full()
+            .child(content)
+            .into_any_element()
     }
 }
 
