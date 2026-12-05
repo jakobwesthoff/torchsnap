@@ -14,7 +14,7 @@ Found by the lead's coverage run of 2026-11-18 at 3f87d8e8 (`just coverage`): th
 
 `file_stack` in `crates/torchsnap-app/src/log.rs` skips the leading run of machinery frames by symbol path and by source path. The source-path markers (log.rs around line 134) are `torchsnap-core/src/console/stack.rs`, `torchsnap-app/src/crash.rs` and `torchsnap-app/src/log.rs`. In a cargo-llvm-cov build the hook's frame prints as `{closure#0} (./src/crash.rs:251:41)`, a path relative to the crate, so no marker matches and the hook, `Box<dyn Fn>::call`, `std::panicking::*` and `panic_fmt` stay at the top of the stack.
 
-Debug builds print the full path and release builds print `/torchsnap/crates/...` after `--remap-path-prefix` (`just/bundle.just:65`), so both still match; only builds that print crate-relative paths are affected. Seen in the coverage log, not checked in other build modes.
+Debug builds of `just fullcycle` print the full path and release builds print `/torchsnap/crates/...` after `--remap-path-prefix` (`just/bundle.just:65`), so both still match. The coverage build also printed dependency paths as `/kache/.cargo/registry/...`, so the crate-relative form most likely comes from the kache rustc wrapper remapping paths for its cache; not confirmed. A second test fails the same way: `a_real_stack_starts_at_the_code_that_captured_or_logged` (`crates/torchsnap-app/tests/stack_lines.rs:39`), whose stack starts at `capture_for (./src/log.rs:288:9)`.
 
 ## Impact
 
