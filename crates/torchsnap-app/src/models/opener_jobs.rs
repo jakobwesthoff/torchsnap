@@ -93,53 +93,14 @@ impl OpenerJobs {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
-    use std::thread::ThreadId;
 
     use futures::StreamExt as _;
-    use futures::channel::mpsc;
     use gpui::TestAppContext;
     use torchsnap_platform::PlatformError;
     use torchsnap_platform::fake::Fake;
 
     use super::*;
-
-    /// An opener that reports the thread of each call and then returns or
-    /// panics as told. It reports before it panics, so a test can wait
-    /// for the call without a sleep.
-    struct Probe {
-        seen: mpsc::UnboundedSender<ThreadId>,
-        panics: bool,
-    }
-
-    impl Probe {
-        fn new(panics: bool) -> (Arc<Self>, mpsc::UnboundedReceiver<ThreadId>) {
-            let (seen, receiver) = mpsc::unbounded();
-            (Arc::new(Self { seen, panics }), receiver)
-        }
-
-        fn call(&self) -> PlatformResult<()> {
-            torchsnap_core::best_effort::discard(
-                self.seen.unbounded_send(std::thread::current().id()),
-                "the test may be done",
-            );
-            assert!(!self.panics, "the opener exploded");
-            Ok(())
-        }
-    }
-
-    impl Opener for Probe {
-        fn open_url(&self, _: &str) -> PlatformResult<()> {
-            self.call()
-        }
-
-        fn open_path(&self, _: &Path) -> PlatformResult<()> {
-            self.call()
-        }
-
-        fn reveal_path(&self, _: &Path) -> PlatformResult<()> {
-            self.call()
-        }
-    }
+    use crate::test_support::probe_opener::ProbeOpener;
 
     fn on_test_executor(fake: &Fake) -> OpenerJobs {
         OpenerJobs::with_pool(fake.platform().opener, BlockingPool::TestExecutor)
@@ -238,7 +199,7 @@ mod tests {
     #[gpui::test]
     async fn the_call_runs_on_a_pool_thread(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
-        let (probe, mut seen) = Probe::new(false);
+        let (probe, mut seen) = ProbeOpener::new(false);
         let jobs = OpenerJobs::with_pool(probe, BlockingPool::Core);
 
         let outcome = cx
@@ -253,7 +214,7 @@ mod tests {
     #[gpui::test]
     async fn a_panicking_opener_is_a_failed_task_and_not_an_abort(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
-        let (probe, _seen) = Probe::new(true);
+        let (probe, _seen) = ProbeOpener::new(true);
         let jobs = OpenerJobs::with_pool(probe, BlockingPool::Core);
 
         let outcome = cx
@@ -266,7 +227,7 @@ mod tests {
 
     #[gpui::test]
     async fn a_pool_override_puts_the_call_on_the_test_executor(cx: &mut TestAppContext) {
-        let (probe, mut seen) = Probe::new(false);
+        let (probe, mut seen) = ProbeOpener::new(false);
         cx.update(|cx| cx.set_global(PoolOverride::test_executor()));
         let jobs = cx.update(|cx| OpenerJobs::new(probe, cx));
 

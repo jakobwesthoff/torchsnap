@@ -62,9 +62,20 @@ struct Rig {
 /// The app over a fake update port and the platform fakes, with the
 /// window registered but not open.
 fn app(phase: Phase, cx: &mut TestAppContext) -> Rig {
-    let fake = FakeUpdate::new(phase);
+    cx.update(|cx| cx.set_global(crate::models::login_item::PoolOverride::test_executor()));
     let platform = Fake::new();
     let opener = platform.platform().opener;
+    app_with_opener(phase, platform, opener, cx)
+}
+
+/// `app` with `opener` in place of the platform fake's.
+fn app_with_opener(
+    phase: Phase,
+    platform: Fake,
+    opener: Arc<dyn Opener>,
+    cx: &mut TestAppContext,
+) -> Rig {
+    let fake = FakeUpdate::new(phase);
     let state_platform = platform.platform();
     cx.update(|cx| {
         cx.set_global(AppState::new(state_platform));
@@ -386,6 +397,48 @@ fn a_failing_opener_is_survived(cx: &mut TestAppContext) {
     rig.platform.fail("Opener::open_url");
     let (_, mut cx) = open(cx);
     click(&mut cx, "update-choice-download");
+    assert!(is_open(&mut cx));
+}
+
+#[gpui::test]
+async fn the_download_reaches_the_opener_off_the_test_thread(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(false);
+    app_with_opener(
+        offer(Some(LocationProblem::DiskImage), 0),
+        Fake::new(),
+        probe,
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+
+    click(&mut cx, "update-choice-download");
+    let thread = seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
+
+    assert_ne!(thread, std::thread::current().id());
+}
+
+#[gpui::test]
+async fn a_panicking_opener_leaves_the_update_window_usable(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(true);
+    app_with_opener(
+        offer(Some(LocationProblem::DiskImage), 0),
+        Fake::new(),
+        probe,
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+
+    click(&mut cx, "update-choice-download");
+    seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
+
     assert!(is_open(&mut cx));
 }
 

@@ -26,7 +26,6 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
-use torchsnap_core::error::Chain;
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
@@ -38,6 +37,7 @@ use torchsnap_ui::prelude::*;
 use crate::app_state::AppState;
 use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::launcher_session::LauncherSession;
+use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
@@ -967,6 +967,18 @@ impl Launcher {
 // Registration
 // =========================================================
 
+/// Shows `path` in Finder. The platform call waits for Launch Services, so
+/// it runs on core's blocking pool, where a panic in it is a logged
+/// failure and not an abort.
+fn reveal_in_finder(path: &Path, cx: &App) {
+    let Some(state) = cx.try_global::<AppState>() else {
+        return;
+    };
+    OpenerJobs::new(state.platform.opener.clone(), cx)
+        .reveal_path(path, cx)
+        .detach();
+}
+
 /// Sets up the launcher over `port`: its session with the first mascot,
 /// its opener and the controls the control channel and the host use, and
 /// its key bindings.
@@ -974,23 +986,6 @@ impl Launcher {
 /// Environment, for screenshots and benchmarks without a key press:
 /// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
 /// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
-/// Shows `path` in Finder. The platform call goes through Launch Services
-/// and may take a moment, so it runs on the background executor.
-fn reveal_in_finder(path: &Path, cx: &App) {
-    let Some(state) = cx.try_global::<AppState>() else {
-        return;
-    };
-    let opener = state.platform.opener.clone();
-    let path = path.to_owned();
-    cx.background_executor()
-        .spawn(async move {
-            if let Err(error) = opener.reveal_path(&path) {
-                log::warn!("cannot show {}: {}", path.display(), Chain(&error));
-            }
-        })
-        .detach();
-}
-
 pub fn init(
     port: Arc<dyn LauncherPort>,
     launcher_session: Entity<LauncherSession>,
@@ -1844,7 +1839,10 @@ mod tests {
     fn show_file_reveals_the_moved_file(cx: &mut TestAppContext) {
         let (_launcher, cx) = recovered(cx);
         let fake = torchsnap_platform::fake::Fake::new();
-        cx.update(|_, cx| cx.set_global(AppState::new(fake.platform())));
+        cx.update(|_, cx| {
+            cx.set_global(AppState::new(fake.platform()));
+            cx.set_global(crate::models::login_item::PoolOverride::test_executor());
+        });
 
         let open = cx
             .debug_bounds("settings-notice-open")
@@ -1853,6 +1851,51 @@ mod tests {
         cx.run_until_parked();
 
         assert_eq!(fake.calls(), [format!("Opener::reveal_path {MOVED}")]);
+    }
+
+    /// The recovery notice over a platform whose opener is `opener`, on
+    /// core's blocking pool.
+    fn show_file_with(
+        opener: Arc<dyn torchsnap_platform::Opener>,
+        cx: &mut TestAppContext,
+    ) -> &mut VisualTestContext {
+        let (_launcher, cx) = recovered(cx);
+        let mut platform = torchsnap_platform::fake::Fake::new().platform();
+        platform.opener = opener;
+        cx.update(|_, cx| cx.set_global(AppState::new(platform)));
+        let open = cx
+            .debug_bounds("settings-notice-open")
+            .expect("the button is drawn");
+        cx.simulate_click(open.center(), gpui::Modifiers::none());
+        cx
+    }
+
+    #[gpui::test]
+    async fn show_file_hands_the_path_to_the_opener_off_the_test_thread(cx: &mut TestAppContext) {
+        use crate::test_support::probe_opener::ProbeOpener;
+        use futures::StreamExt as _;
+        cx.executor().allow_parking();
+        let (probe, mut seen) = ProbeOpener::new(false);
+
+        let cx = show_file_with(probe, cx);
+        let thread = seen.next().await.expect("the opener ran");
+        cx.run_until_parked();
+
+        assert_ne!(thread, std::thread::current().id());
+    }
+
+    #[gpui::test]
+    async fn a_panicking_opener_leaves_the_launcher_usable(cx: &mut TestAppContext) {
+        use crate::test_support::probe_opener::ProbeOpener;
+        use futures::StreamExt as _;
+        cx.executor().allow_parking();
+        let (probe, mut seen) = ProbeOpener::new(true);
+
+        let cx = show_file_with(probe, cx);
+        seen.next().await.expect("the opener ran");
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("settings-notice").is_some());
     }
 
     #[gpui::test]

@@ -25,7 +25,6 @@ mod screenshots;
 
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
@@ -42,6 +41,7 @@ use torchsnap_ui::theme;
 use self::words::{
     Choice, choices, download_progress, primary, retry_runs_install, state_name, subtitle, title,
 };
+use crate::models::opener_jobs::OpenerJobs;
 use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
@@ -73,7 +73,7 @@ pub fn bindings() -> Vec<KeyBinding> {
 /// What the window calls besides the model.
 #[derive(Clone)]
 struct Services {
-    opener: Arc<dyn Opener>,
+    opener: OpenerJobs,
 }
 
 impl Global for Services {}
@@ -91,6 +91,7 @@ pub fn init(cx: &mut App) {
 
 /// `init` with the opener the links and the download button use.
 pub fn init_with(opener: Arc<dyn Opener>, cx: &mut App) {
+    let opener = OpenerJobs::new(opener, cx);
     cx.set_global(Services { opener });
     registry::register::<UpdateWindow>(cx);
 }
@@ -103,7 +104,7 @@ struct NoteSection {
 
 pub struct UpdateWindow {
     model: Entity<UpdateModel>,
-    opener: Arc<dyn Opener>,
+    opener: OpenerJobs,
     focus: FocusHandle,
     notes_scroll: ScrollHandle,
     /// The notes of the offer on show and the version they belong to.
@@ -227,18 +228,10 @@ impl UpdateWindow {
     }
 }
 
-/// Opens `url` on GPUI's background pool: the platform call goes through
-/// Launch Services and may take a moment.
-fn open_url(opener: &Arc<dyn Opener>, url: &str, cx: &App) {
-    let opener = opener.clone();
-    let url = url.to_owned();
-    cx.background_executor()
-        .spawn(async move {
-            if let Err(error) = opener.open_url(&url) {
-                log::warn!("cannot open {url}: {}", Chain(&error));
-            }
-        })
-        .detach();
+/// Opens `url` through the platform's opener on core's blocking pool: the
+/// call goes through Launch Services and may take a moment.
+fn open_url(opener: &OpenerJobs, url: &str, cx: &App) {
+    opener.open_url(url, cx).detach();
 }
 
 impl Focusable for UpdateWindow {

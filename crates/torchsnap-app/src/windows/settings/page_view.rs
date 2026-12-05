@@ -15,7 +15,6 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
-use torchsnap_core::error::Chain;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
@@ -38,6 +37,7 @@ use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Theme};
 
 use crate::app_state::AppState;
+use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::PortError;
 
 mod values;
@@ -585,21 +585,12 @@ fn stored_text(source: &dyn PageSource, item: &Item, cx: &App) -> String {
     }
 }
 
-/// The system's way of opening a link: the opener of the platform, on a
-/// background thread because it waits for the system to start the handler.
+/// The system's way of opening a link: the opener of the platform, on
+/// core's blocking pool because it waits for the system to start the
+/// handler.
 fn open_in_system(url: &str, cx: &mut App) {
     let opener = cx.global::<AppState>().platform.opener.clone();
-    let url = url.to_owned();
-    cx.background_executor()
-        .spawn(async move {
-            if let Err(error) = opener.open_url(&url) {
-                log::warn!(
-                    "opening a link from a settings page failed: {}",
-                    Chain(&error)
-                );
-            }
-        })
-        .detach();
+    OpenerJobs::new(opener, cx).open_url(url, cx).detach();
 }
 
 // =========================================================

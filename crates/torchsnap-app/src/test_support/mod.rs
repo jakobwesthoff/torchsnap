@@ -12,6 +12,7 @@ pub mod log_capture;
 pub mod maintenance;
 pub mod mascot_set;
 pub mod mock_launcher;
+pub mod probe_opener;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     Context, Entity, FocusHandle, Focusable as _, IntoElement, Modifiers, MouseButton, Render,
@@ -1079,4 +1080,44 @@ fn the_view_is_released_when_the_page_is_left(cx: &mut TestAppContext) {
     let weak = rig.view.clone();
     rig.leave_the_page();
     weak.assert_released();
+}
+
+// =========================================================
+// The system's link opener
+// =========================================================
+
+/// Starts `open_in_system` over a platform whose opener is `opener`.
+fn open_in_system_over(opener: Arc<dyn torchsnap_platform::Opener>, cx: &mut TestAppContext) {
+    let mut platform = torchsnap_platform::fake::Fake::new().platform();
+    platform.opener = opener;
+    cx.update(|cx| {
+        cx.set_global(AppState::new(platform));
+        open_in_system("https://torchsnap.app/docs", cx);
+    });
+}
+
+#[gpui::test]
+async fn a_link_reaches_the_system_opener_off_the_test_thread(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(false);
+
+    open_in_system_over(probe, cx);
+    let thread = seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
+
+    assert_ne!(thread, std::thread::current().id());
+}
+
+#[gpui::test]
+async fn a_panicking_system_opener_does_not_reach_the_test_thread(cx: &mut TestAppContext) {
+    use crate::test_support::probe_opener::ProbeOpener;
+    use futures::StreamExt as _;
+    cx.executor().allow_parking();
+    let (probe, mut seen) = ProbeOpener::new(true);
+
+    open_in_system_over(probe, cx);
+    seen.next().await.expect("the opener ran");
+    cx.run_until_parked();
 }

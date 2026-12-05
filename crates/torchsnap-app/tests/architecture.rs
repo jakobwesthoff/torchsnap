@@ -830,28 +830,14 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
 
 /// The ways a window starts a task on GPUI's background executor.
 /// GPUI's macOS dispatcher does not catch a panic in such a task, so a
-/// port call that can run gadget code or decode bytes a gadget supplied
-/// goes through a model onto core's blocking pool (ADR 0102).
+/// port call that can run gadget code, decode bytes a gadget supplied or
+/// hand a link or a path to the platform's opener goes through a model onto
+/// core's blocking pool (ADR 0102, ADR 0106).
 const BACKGROUND_SPAWNS: [&str; 2] = ["background_spawn(", "background_executor().spawn("];
 
 /// The files of `src/windows` that may start one, each with how many and
 /// why. A new one in a listed file fails the count too.
 const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
-    (
-        "launcher/mod.rs",
-        1,
-        "`reveal_in_finder` hands a path to the platform's opener, which waits for Launch Services",
-    ),
-    (
-        "update/mod.rs",
-        1,
-        "`open_url` hands a link to the platform's opener, which waits for the system to start the handler",
-    ),
-    (
-        "settings/page_view.rs",
-        1,
-        "`open_in_system` hands a link to the platform's opener, which waits for the system to start the handler",
-    ),
     (
         "settings/pages/host_pages.rs",
         2,
