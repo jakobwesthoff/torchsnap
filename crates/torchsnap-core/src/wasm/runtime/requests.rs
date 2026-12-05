@@ -132,7 +132,7 @@ impl RequestAccess {
                 take: false,
                 cancel: true,
             },
-            GuestExport::HandleMessage | GuestExport::Entries => Self::NONE,
+            GuestExport::HandleMessage => Self::NONE,
         }
     }
 }
@@ -1267,7 +1267,6 @@ mod tests {
             GuestExport::Enable,
             GuestExport::Disable,
             GuestExport::HandleMessage,
-            GuestExport::Entries,
             GuestExport::Search,
             GuestExport::GadgetEventsDescribe,
             GuestExport::GadgetEventsUpdate,
@@ -1312,9 +1311,10 @@ mod tests {
 
     #[test]
     fn the_calls_the_host_no_longer_makes_touch_no_request() {
-        for export in [GuestExport::HandleMessage, GuestExport::Entries] {
-            assert_eq!(RequestAccess::of(export), RequestAccess::NONE, "{export:?}");
-        }
+        assert_eq!(
+            RequestAccess::of(GuestExport::HandleMessage),
+            RequestAccess::NONE
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

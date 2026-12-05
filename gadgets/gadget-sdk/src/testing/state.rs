@@ -13,6 +13,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use torchsnap_gadget_ui::wire::WireTree;
+
 use crate::logging::{Field, Level};
 use crate::torchsnap::host::command_types::{CommandError, CommandOptions, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
@@ -127,6 +129,9 @@ pub(crate) struct State {
     pub logs: Vec<LogRecord>,
     pub min_level: Option<Level>,
     pub sql: Option<Rc<rusqlite::Connection>>,
+    /// Every catalog the gadget published, oldest first, as the host
+    /// lifts it.
+    pub published: Vec<WireTree>,
 }
 
 impl Default for State {
@@ -152,6 +157,7 @@ impl Default for State {
             logs: Vec::new(),
             min_level: Some(Level::Trace),
             sql: None,
+            published: Vec::new(),
         }
     }
 }

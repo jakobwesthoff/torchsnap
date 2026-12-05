@@ -24,6 +24,7 @@ use wasmtime::Store;
 
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
+use crate::wasm::published_catalog::PublishedCatalog;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
@@ -67,6 +68,10 @@ pub struct WasmGadgetInstance {
     /// The guest calls that hold the store right now, whichever thread
     /// made them.
     calls: Arc<RunningCalls>,
+    /// The entries the instance published. The import writes through
+    /// the store's clone; the host reads this one, which needs no store
+    /// lock and so never waits behind a running call.
+    published: Arc<PublishedCatalog>,
 }
 
 /// How many guest calls of one instance run, with a way to wait for none.
@@ -107,6 +112,8 @@ impl WasmGadgetInstance {
         timing: Arc<CallTiming>,
     ) -> Self {
         let abort = store.data_mut().budget.abort_handle();
+        let published = Arc::new(PublishedCatalog::new(console.clone()));
+        store.data_mut().published = Some(Arc::clone(&published));
         Self {
             store: Mutex::new(store),
             exports,
@@ -115,7 +122,13 @@ impl WasmGadgetInstance {
             timing,
             abort,
             calls: Arc::default(),
+            published,
         }
+    }
+
+    /// The entries the instance published last.
+    pub(crate) fn published(&self) -> &PublishedCatalog {
+        &self.published
     }
 
     /// Waits up to `limit` until no guest call of this instance runs.
@@ -601,39 +614,6 @@ impl WasmGadgetInstance {
             ),
         }
         result
-    }
-
-    /// Call the guest's `entries` export and convert to native types.
-    pub fn entries(&self) -> anyhow::Result<Vec<crate::commands::types::CatalogEntry>> {
-        let Some(guest) = &self.exports.search else {
-            return Ok(Vec::new());
-        };
-        let op = self.console.op("gadget.entries");
-        let mut call = self.begin_call(&op, GuestExport::Entries);
-        let wit_entries = guest
-            .call_entries(&mut *call)
-            .map_err(|trap| call.trapped(&op, "call the gadget's entries()", trap));
-        drop(call);
-        match wit_entries {
-            Ok(wit_entries) => {
-                let entries: Vec<crate::commands::types::CatalogEntry> =
-                    wit_entries.into_iter().map(Into::into).collect();
-                op.field("count", entries.len());
-                op.finish(format!(
-                    "{} returned {} entries",
-                    self.gadget_name(),
-                    entries.len()
-                ));
-                Ok(entries)
-            }
-            Err(error) => {
-                op.fail(
-                    format!("{} could not list its entries", self.gadget_name()),
-                    &error,
-                );
-                Err(error)
-            }
-        }
     }
 
     /// Call the guest's `search` export and convert to native types.

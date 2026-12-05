@@ -10,7 +10,13 @@
 //!
 //! The entry points of the old exports (`execute`, `shortcut_pressed`,
 //! `on_setting_changed`, `run_task`) never drive tasks: a command of
-//! theirs that starts one drops it with a warn record.
+//! theirs that starts one drops it with a warn record. The host calls
+//! none of them, so they do not publish the catalog either.
+//!
+//! The entry points that can change the gadget's value (`enable`,
+//! `search`, `gadget-events.update` and `handle-message`) end with
+//! `runtime::end_of_call`, which publishes the catalog when the call
+//! changed it.
 
 use torchsnap_gadget_ui::Effect;
 
@@ -27,20 +33,12 @@ pub fn enable<G: Gadget>() -> Result<(), String> {
     // for the first `update`.
     let driven = runtime::drive::<G>();
     runtime::hold(driven.effects);
+    runtime::end_of_call::<G>();
     Ok(())
 }
 
 pub fn disable<G: Gadget>() {
     runtime::stop();
-}
-
-pub fn entries<G: Gadget>() -> Vec<wit_search::CatalogEntry> {
-    let Ok(entries) = runtime::catalog::<G>() else {
-        return Vec::new();
-    };
-    let (entries, errors) = search::encode_catalog_entries(entries);
-    search::log_dropped_entries(&errors);
-    entries
 }
 
 pub fn search<G: Gadget>(
@@ -58,6 +56,8 @@ pub fn search<G: Gadget>(
     // Effects that wait for the next `update` need a call to leave in.
     let calls_again = driven.more || !driven.effects.is_empty();
     runtime::hold(driven.effects);
+    // A task the search started may have changed the gadget's value.
+    runtime::end_of_call::<G>();
     let (mut response, errors) = search::encode_response(done.value);
     search::log_dropped_entries(&errors);
     if calls_again {
@@ -135,7 +135,9 @@ pub fn run_task<G: Gadget>(task_id: String) -> Result<(), String> {
 }
 
 pub fn handle_message<G: Gadget>(method: String, payload: String) -> Result<String, String> {
-    runtime::message::<G>(&method, &payload)
+    let answer = runtime::message::<G>(&method, &payload);
+    runtime::end_of_call::<G>();
+    answer
 }
 
 // =========================================================
@@ -217,6 +219,7 @@ pub fn gadget_events_update<G: Gadget>(
         match failed {
             Some(why) if alone => {
                 runtime::hold(effects);
+                runtime::end_of_call::<G>();
                 return Err(why);
             }
             Some(why) => crate::warn!("Dropped an event of the update: {why}"),
@@ -227,6 +230,9 @@ pub fn gadget_events_update<G: Gadget>(
     let subscriptions = runtime::subscriptions::<G>()
         .map(effects::encode_subscriptions)
         .unwrap_or_default();
+    // One publish for the whole batch, however many of its events
+    // changed the catalog.
+    runtime::end_of_call::<G>();
     Ok(wit_events::GadgetUpdate {
         effects: effects::encode_effects(effects),
         subscriptions,

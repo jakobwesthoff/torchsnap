@@ -16,7 +16,8 @@
 //   state, wired with `define_gadget!`. `start` builds the value,
 //   the SDK keeps it while the gadget is enabled and hands it to
 //   every call, `stop` takes it back
-// - Catalog entries via `catalog()`
+// - Always-on entries via `catalog()`, which the SDK publishes to
+//   the host whenever the list changes
 // - Prefix-triggered results via `search()`
 // - Actions in fixed slots, each carrying a message of the
 //   gadget's own `Command` type, run via `update()`; the
@@ -214,15 +215,14 @@ impl Gadget for TemplatePlugin {
         (SearchResponse::nothing(), Cmd::none())
     }
 
-    fn catalog(&self) -> Vec<CatalogEntry<Command>> {
-        vec![CatalogEntry {
-            id: "template-demo".into(),
-            title: "Template Demo".into(),
-            subtitle: Some("Template WASM gadget demo".into()),
-            icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
-            keywords: vec!["template".into(), "demo".into()],
-            actions: Actions::new().primary("Open", Command::Demo),
-        }]
+    fn catalog(&self) -> Vec<ui::Item<Command>> {
+        vec![
+            ui::item("template-demo", "Template Demo")
+                .subtitle("Template WASM gadget demo")
+                .icon(Icon::HeroIcon("puzzle-piece".into()))
+                .keywords(["template", "demo"])
+                .primary("Open", Command::Demo),
+        ]
     }
 }
 
@@ -436,7 +436,7 @@ mod tests {
     fn the_demo_catalog_entry_runs_and_dismisses() {
         let mut gadget = started();
         let entries = testing::catalog(&gadget);
-        assert_eq!(entries[0].id, "template-demo");
+        assert_eq!(entries[0].key(), "template-demo");
         let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Demo));
         assert_eq!(cmd.effects(), [Effect::Dismiss]);
     }

@@ -16,10 +16,10 @@ use std::cell::RefCell;
 use std::fmt;
 use std::marker::PhantomData;
 
-use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub, ui};
 
 use crate::executor::{self, Owner};
-use crate::{CatalogEntry, Gadget, GadgetEvent, StartContext, StatsReply};
+use crate::{Gadget, GadgetEvent, StartContext, StatsReply, catalog};
 
 #[cfg(test)]
 mod tests;
@@ -324,6 +324,10 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
         (held.stop)(held.value);
     }
     let (value, mut cmd) = G::start(StartContext::new())?;
+    // The host built a new instance for this start, which holds no
+    // catalog yet.
+    catalog::forget_published();
+    catalog::mark_dirty();
     executor::spawn_tasks::<G::Msg>(cmd.take_tasks());
     let done = gate(Entry::Start, cmd);
     hold(done.value.into_effects());
@@ -348,6 +352,7 @@ pub fn stop() {
     }
     executor::drop_owner(Owner::Gadget);
     HELD.with(|held| held.borrow_mut().clear());
+    catalog::forget_published();
     if let Some(held) = take_held() {
         (held.stop)(held.value);
     }
@@ -372,6 +377,7 @@ pub fn dispatch_untasked<G: Gadget>(
     event: GadgetEvent<G::Msg>,
 ) -> Result<Done<Cmd<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable(entry.name(), why))?;
+    catalog::mark_dirty();
     let cmd = lease.gadget().update(event);
     drop(lease);
     Ok(gate(entry, cmd))
@@ -460,7 +466,7 @@ pub fn stats<G: Gadget>(item: &str) -> Result<StatsReply, String> {
     lease.gadget().stats(item)
 }
 
-pub fn catalog<G: Gadget>() -> Result<Vec<CatalogEntry<G::Msg>>, Unavailable> {
+pub fn catalog<G: Gadget>() -> Result<Vec<ui::Item<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("catalog", why))?;
     Ok(lease.gadget().catalog())
 }
@@ -470,12 +476,22 @@ pub fn message<G: Gadget>(method: &str, payload: &str) -> Result<String, String>
         warn_unavailable("message", &why);
         why.to_string()
     })?;
+    catalog::mark_dirty();
     lease.gadget().handle_message(method, payload)
 }
 
 /// Run `f` on the started gadget, for a test that wants to look at its
-/// state.
+/// state. `f` may change the value, so the catalog is published again at
+/// the end of the next call when it changed.
 pub fn with_gadget<G: Gadget, R>(f: impl FnOnce(&mut G) -> R) -> Result<R, Unavailable> {
     let mut lease = lease::<G>()?;
+    catalog::mark_dirty();
     Ok(f(lease.gadget()))
+}
+
+/// What every call into the gadget does before it returns to the host:
+/// publish the catalog if the call changed it. The harness ends its calls
+/// the same way, so a test sees the publishes the host would.
+pub fn end_of_call<G: Gadget>() {
+    catalog::sync::<G>();
 }

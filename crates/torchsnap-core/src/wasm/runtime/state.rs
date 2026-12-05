@@ -22,6 +22,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::caps::ProvisionedCaps;
 use crate::console::{Log, OpId};
+use crate::wasm::published_catalog::PublishedCatalog;
 
 use super::epoch::CallBudget;
 use super::limits::{GuestLimiter, GuestLimits};
@@ -67,6 +68,10 @@ pub struct GadgetState {
     pub(crate) request_access: RequestAccess,
     /// The stamp requests started in the running call inherit.
     pub(crate) call_stamp: Option<Stamp>,
+    /// The entries this instance published, which `catalog.publish`
+    /// replaces. Set when the instance is built; without it a publish is
+    /// dropped with a warning.
+    pub(crate) published: Option<Arc<PublishedCatalog>>,
 }
 
 impl GadgetState {
@@ -95,6 +100,7 @@ impl GadgetState {
             requests: None,
             request_access: RequestAccess::NONE,
             call_stamp: None,
+            published: None,
         }
     }
 

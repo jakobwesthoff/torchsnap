@@ -7,15 +7,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::{Action, Actions, Cmd, Effect, SearchResponse, ui};
+use torchsnap_gadget_ui::{Action, Cmd, Effect, SearchResponse, ui};
 
 use super::*;
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::testing::{self, Fakes};
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{
-    CatalogEntry, Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, MessagingGuest,
-    SearchGuest, SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
+    Gadget, GadgetEvent, GadgetEventsGuest, LifecycleGuest, MessagingGuest, SearchGuest,
+    SettingEventsGuest, ShortcutsGuest, StartContext, StatsReply, TasksGuest, adapter,
 };
 
 thread_local! {
@@ -183,15 +183,12 @@ impl Gadget for Counter {
         }
     }
 
-    fn catalog(&self) -> Vec<CatalogEntry<Msg>> {
-        vec![CatalogEntry {
-            id: "counter".into(),
-            title: "Counter".into(),
-            subtitle: None,
-            icon: None,
-            keywords: vec!["count".into()],
-            actions: Actions::new().primary("Bump", Msg::Bump),
-        }]
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        vec![
+            ui::item("counter", "Counter")
+                .keywords(["count"])
+                .primary("Bump", Msg::Bump),
+        ]
     }
 
     fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
@@ -291,15 +288,8 @@ impl Gadget for LossyCatalogGadget {
         Ok((LossyCatalogGadget, Cmd::none()))
     }
 
-    fn catalog(&self) -> Vec<CatalogEntry<Lossy>> {
-        vec![CatalogEntry {
-            id: "lost".into(),
-            title: "Lost".into(),
-            subtitle: None,
-            icon: None,
-            keywords: Vec::new(),
-            actions: Actions::new().primary("Go", Lossy::Lost),
-        }]
+    fn catalog(&self) -> Vec<ui::Item<Lossy>> {
+        vec![ui::item("lost", "Lost").primary("Go", Lossy::Lost)]
     }
 }
 
@@ -681,7 +671,10 @@ fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     assert!(adapter::run_task::<Counter>("t".into()).is_err());
     let answer = adapter::search::<Counter>("q".into(), None);
     assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
-    assert!(adapter::entries::<Counter>().is_empty());
+    assert!(
+        Fakes::current().published_catalogs().is_empty(),
+        "a gadget that is not started publishes nothing"
+    );
     adapter::disable::<Counter>();
     assert_eq!(stops(), 0);
 }
@@ -719,10 +712,11 @@ fn enable_and_disable_start_and_stop_the_gadget() {
 
 #[test]
 fn the_catalog_and_message_hooks_reach_the_gadget() {
-    start_counter();
-    let entries = adapter::entries::<Counter>();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].id, "counter");
+    fakes_fresh();
+    adapter::enable::<Counter>().expect("starts");
+    let published = Fakes::current().published_catalogs();
+    assert_eq!(published.len(), 1, "the start publishes the catalog");
+    assert_eq!(published[0].nodes[1].key.as_deref(), Some("counter"));
     assert_eq!(
         adapter::handle_message::<Counter>("echo".into(), "{}".into()),
         Ok("echo:{}".to_string())
@@ -754,7 +748,7 @@ fn a_gadget_that_implements_only_start_answers_with_the_defaults() {
         adapter::handle_message::<Quiet>("x".into(), "{}".into()),
         Err("gadget does not handle messages: x".to_string())
     );
-    assert!(adapter::entries::<Quiet>().is_empty());
+    assert!(catalog::<Quiet>().expect("started").is_empty());
     stop();
 }
 
@@ -774,7 +768,6 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
             .results
             .is_some()
     );
-    assert_eq!(<CounterWiring as SearchGuest>::entries().len(), 1);
     assert_eq!(
         seen(),
         [
@@ -1016,7 +1009,7 @@ fn the_harness_starts_and_drives_a_gadget() {
     assert!(testing::stats(&counter, "other").is_err());
     let catalog = testing::catalog(&counter);
     assert_eq!(catalog.len(), 1);
-    assert_eq!(catalog[0].id, "counter");
+    assert_eq!(catalog[0].key(), "counter");
     let echoed = testing::message(&mut counter, "echo", "{}").expect("handled");
     assert_eq!(echoed, "echo:{}");
     let count = testing::with_gadget(&mut counter, |gadget| gadget.count);

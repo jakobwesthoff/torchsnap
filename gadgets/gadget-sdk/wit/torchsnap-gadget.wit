@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.6.0;
+package torchsnap:gadget@0.7.0;
 
 /// The generic property list the UI model builds on.
 interface tree {
@@ -282,19 +282,27 @@ interface shortcuts {
   shortcut-pressed: func(id: string) -> result<list<effect>, string>;
 }
 
+/// Imported. Ungated. The gadget's always-on entries, which the host
+/// matches against every query itself, without calling the gadget.
+interface catalog {
+  use tree.{tree};
+
+  /// Replaces the published entries: a `ts.results` tree of `ts.item`
+  /// nodes, the gadget's whole catalog. An empty tree clears it.
+  ///
+  /// The host ignores an item's `score` and highlight properties and
+  /// scores each entry against the query itself. It keeps at most 512
+  /// items and cuts the rest. A tree it refuses (another root, a broken
+  /// table, over the node, text or property caps) leaves the previous
+  /// entries in place and writes a `gadget.catalog` record. The entries
+  /// count from the next keystroke, and the host drops them when the
+  /// gadget stops.
+  publish: func(entries: tree);
+}
+
 interface search {
-  use types.{entry-icon, entry-actions};
   use ui-types.{effect};
   use tree.{tree, prop};
-
-  record catalog-entry {
-    id: string,
-    title: string,
-    subtitle: option<string>,
-    icon: option<entry-icon>,
-    keywords: list<string>,
-    actions: entry-actions,
-  }
 
   /// What a query gadget returns from `search()`: up to two trees.
   record search-response {
@@ -314,9 +322,6 @@ interface search {
     /// started were still ready when the call had to stop.
     props: list<prop>,
   }
-
-  /// Return catalog entries for host-side fuzzy matching.
-  entries: func() -> list<catalog-entry>;
 
   /// Gadget-driven search. Called on every query keystroke.
   /// Returns scored results directly (call-return, no streaming).
@@ -390,23 +395,24 @@ interface tasks {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.6.0;
-  import torchsnap:host/clipboard@0.6.0;
-  import torchsnap:host/sql-storage@0.6.0;
-  import torchsnap:host/frecency@0.6.0;
-  import torchsnap:host/settings@0.6.0;
-  import torchsnap:host/opener@0.6.0;
-  import torchsnap:host/http-types@0.6.0;
-  import torchsnap:host/filesystem@0.6.0;
-  import torchsnap:host/assets@0.6.0;
-  import torchsnap:host/command-types@0.6.0;
-  import torchsnap:host/platform@0.6.0;
-  import torchsnap:host/path-resolver@0.6.0;
-  import torchsnap:host/website-metadata@0.6.0;
-  import torchsnap:host/requests@0.6.0;
+  import torchsnap:host/logging@0.7.0;
+  import torchsnap:host/clipboard@0.7.0;
+  import torchsnap:host/sql-storage@0.7.0;
+  import torchsnap:host/frecency@0.7.0;
+  import torchsnap:host/settings@0.7.0;
+  import torchsnap:host/opener@0.7.0;
+  import torchsnap:host/http-types@0.7.0;
+  import torchsnap:host/filesystem@0.7.0;
+  import torchsnap:host/assets@0.7.0;
+  import torchsnap:host/command-types@0.7.0;
+  import torchsnap:host/platform@0.7.0;
+  import torchsnap:host/path-resolver@0.7.0;
+  import torchsnap:host/website-metadata@0.7.0;
+  import torchsnap:host/requests@0.7.0;
   import types;
   import tree;
   import ui-types;
+  import catalog;
 
   export lifecycle;
   export gadget-events;

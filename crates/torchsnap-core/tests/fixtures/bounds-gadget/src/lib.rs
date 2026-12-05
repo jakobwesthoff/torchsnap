@@ -7,7 +7,7 @@
 //
 // `search` misuses the guest on a query keyword; `enable`, the
 // `loop` action and the `loop` message compute forever on
-// demand. See README.md.
+// demand. `enable` publishes one catalog entry. See README.md.
 // =========================================================
 
 use std::hint::black_box;
@@ -21,13 +21,14 @@ wit_bindgen::generate!({
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
+use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::clipboard;
@@ -46,6 +47,8 @@ impl LifecycleGuest for BoundsGadget {
         while LOOP_ENABLE.load(Ordering::SeqCst) {
             black_box(0u64);
         }
+        // The entry a test reads while the lane runs the `loop` action.
+        publish(&rows(vec!["Bounded".to_owned()]).results.expect("rows"));
         Ok(())
     }
 
@@ -131,10 +134,6 @@ fn aliased_titles(count: usize, title_bytes: usize) -> Vec<String> {
 }
 
 impl SearchGuest for BoundsGadget {
-    fn entries() -> Vec<CatalogEntry> {
-        Vec::new()
-    }
-
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         match query.as_str() {
             "loop" => loop {

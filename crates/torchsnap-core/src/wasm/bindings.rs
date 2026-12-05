@@ -9,7 +9,7 @@
 // `wasmtime::component::bindgen!`. This produces:
 //
 // - A `Gadget` struct with methods to call guest exports
-//   (e.g., `call_enable`, `call_entries`, `call_execute`)
+//   (e.g., `call_enable`, `call_search`, `call_update`)
 // - Traits for each host import interface that we implement
 //   on the store state (e.g., `logging::Host`)
 // - Typed records/enums mirroring the WIT definitions
@@ -67,14 +67,12 @@ impl torchsnap::host::command_types::Host for GadgetState {}
 // Type Conversions: WIT types → native types
 // =========================================================
 
-// All search/UI types now live inside the `search` guest
-// interface, not a separate imported `types` interface — see
-// ADR 0029. Because `search` is a guest export from the
-// host's perspective, its generated module lives under
-// `exports::torchsnap::gadget::search` instead of the
-// import-side path the old `types` interface used.
+// `search` is a guest export from the host's perspective, so its
+// generated module lives under `exports::`. The entry icon and the
+// actions are in the imported `types` interface.
 use crate::commands::types as native;
 use exports::torchsnap::gadget::search as wit;
+use torchsnap::gadget::types as wit_types;
 
 // =========================================================
 // Frecency: host → WIT
@@ -96,26 +94,26 @@ impl From<crate::frecency::FrecencyItem> for torchsnap::host::frecency::Frecency
     }
 }
 
-impl From<wit::EntryIcon> for native::EntryIcon {
-    fn from(icon: wit::EntryIcon) -> Self {
+impl From<wit_types::EntryIcon> for native::EntryIcon {
+    fn from(icon: wit_types::EntryIcon) -> Self {
         match icon {
-            wit::EntryIcon::HeroIcon(name) => native::EntryIcon::HeroIcon(name),
-            wit::EntryIcon::DataUrl(data) => native::EntryIcon::DataUrl(data),
-            wit::EntryIcon::AssetIcon(path) => native::EntryIcon::AssetIcon(path),
-            wit::EntryIcon::Emoji(emoji) => native::EntryIcon::Emoji(emoji),
-            wit::EntryIcon::AppIcon(identifier) => native::EntryIcon::AppIcon(identifier),
+            wit_types::EntryIcon::HeroIcon(name) => native::EntryIcon::HeroIcon(name),
+            wit_types::EntryIcon::DataUrl(data) => native::EntryIcon::DataUrl(data),
+            wit_types::EntryIcon::AssetIcon(path) => native::EntryIcon::AssetIcon(path),
+            wit_types::EntryIcon::Emoji(emoji) => native::EntryIcon::Emoji(emoji),
+            wit_types::EntryIcon::AppIcon(identifier) => native::EntryIcon::AppIcon(identifier),
         }
     }
 }
 
-impl From<native::EntryIcon> for wit::EntryIcon {
+impl From<native::EntryIcon> for wit_types::EntryIcon {
     fn from(icon: native::EntryIcon) -> Self {
         match icon {
-            native::EntryIcon::HeroIcon(name) => wit::EntryIcon::HeroIcon(name),
-            native::EntryIcon::DataUrl(data) => wit::EntryIcon::DataUrl(data),
-            native::EntryIcon::AssetIcon(path) => wit::EntryIcon::AssetIcon(path),
-            native::EntryIcon::Emoji(emoji) => wit::EntryIcon::Emoji(emoji),
-            native::EntryIcon::AppIcon(identifier) => wit::EntryIcon::AppIcon(identifier),
+            native::EntryIcon::HeroIcon(name) => wit_types::EntryIcon::HeroIcon(name),
+            native::EntryIcon::DataUrl(data) => wit_types::EntryIcon::DataUrl(data),
+            native::EntryIcon::AssetIcon(path) => wit_types::EntryIcon::AssetIcon(path),
+            native::EntryIcon::Emoji(emoji) => wit_types::EntryIcon::Emoji(emoji),
+            native::EntryIcon::AppIcon(identifier) => wit_types::EntryIcon::AppIcon(identifier),
         }
     }
 }
@@ -123,8 +121,8 @@ impl From<native::EntryIcon> for wit::EntryIcon {
 // Actions carry the component's command strings unchanged; the
 // host never decodes them. Keys and default labels come from the
 // launcher's slot table, so nothing is filled in here.
-impl From<torchsnap::gadget::types::Action> for native::Action {
-    fn from(action: torchsnap::gadget::types::Action) -> Self {
+impl From<wit_types::Action> for native::Action {
+    fn from(action: wit_types::Action) -> Self {
         native::Action {
             label: action.label,
             command: action.command,
@@ -132,8 +130,8 @@ impl From<torchsnap::gadget::types::Action> for native::Action {
     }
 }
 
-impl From<wit::EntryActions> for native::EntryActions {
-    fn from(actions: wit::EntryActions) -> Self {
+impl From<wit_types::EntryActions> for native::EntryActions {
+    fn from(actions: wit_types::EntryActions) -> Self {
         native::EntryActions {
             primary: actions.primary.map(Into::into),
             secondary: actions.secondary.map(Into::into),
@@ -141,19 +139,6 @@ impl From<wit::EntryActions> for native::EntryActions {
             reveal: actions.reveal.map(Into::into),
             delete: actions.delete.map(Into::into),
             open_settings: actions.open_settings.map(Into::into),
-        }
-    }
-}
-
-impl From<wit::CatalogEntry> for native::CatalogEntry {
-    fn from(entry: wit::CatalogEntry) -> Self {
-        native::CatalogEntry {
-            id: entry.id,
-            title: entry.title,
-            subtitle: entry.subtitle,
-            icon: entry.icon.map(Into::into),
-            keywords: entry.keywords,
-            actions: entry.actions.into(),
         }
     }
 }
@@ -469,19 +454,8 @@ fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
 mod tests {
     use super::*;
 
-    fn empty_wit_actions() -> wit::EntryActions {
-        wit::EntryActions {
-            primary: None,
-            secondary: None,
-            copy: None,
-            reveal: None,
-            delete: None,
-            open_settings: None,
-        }
-    }
-
-    fn wit_action(label: Option<&str>, command: &str) -> torchsnap::gadget::types::Action {
-        torchsnap::gadget::types::Action {
+    fn wit_action(label: Option<&str>, command: &str) -> wit_types::Action {
+        wit_types::Action {
             label: label.map(str::to_string),
             command: command.to_string(),
         }
@@ -631,7 +605,7 @@ mod tests {
 
     #[test]
     fn every_wit_slot_maps_to_the_same_native_slot() {
-        let actions: native::EntryActions = wit::EntryActions {
+        let actions: native::EntryActions = wit_types::EntryActions {
             primary: Some(wit_action(None, "1")),
             secondary: Some(wit_action(None, "2")),
             copy: Some(wit_action(None, "3")),
@@ -654,35 +628,6 @@ mod tests {
                 (native::Slot::Delete, "5"),
                 (native::Slot::OpenSettings, "6"),
             ]
-        );
-    }
-
-    // =====================================================
-    // CatalogEntry conversion
-    // =====================================================
-
-    #[test]
-    fn catalog_entry_maps_all_fields() {
-        let wit_entry = wit::CatalogEntry {
-            id: "cat-1".to_string(),
-            title: "Preferences".to_string(),
-            subtitle: Some("System settings".to_string()),
-            icon: Some(wit::EntryIcon::Emoji("⚙️".to_string())),
-            keywords: vec!["settings".to_string(), "config".to_string()],
-            actions: wit::EntryActions {
-                primary: Some(wit_action(Some("Open"), "open")),
-                ..empty_wit_actions()
-            },
-        };
-        let native_entry: native::CatalogEntry = wit_entry.into();
-        assert_eq!(native_entry.id, "cat-1");
-        assert_eq!(native_entry.title, "Preferences");
-        assert_eq!(native_entry.subtitle.as_deref(), Some("System settings"));
-        assert!(matches!(native_entry.icon, Some(native::EntryIcon::Emoji(ref s)) if s == "⚙️"));
-        assert_eq!(native_entry.keywords, vec!["settings", "config"]);
-        assert_eq!(
-            native_entry.actions.primary,
-            Some(native::Action::labeled("Open", "open".to_string()))
         );
     }
 

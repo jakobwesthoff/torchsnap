@@ -26,7 +26,7 @@ use std::sync::Mutex;
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
@@ -66,10 +66,6 @@ impl ShortcutsGuest for ShortcutPlugin {
 }
 
 impl SearchGuest for ShortcutPlugin {
-    fn entries() -> Vec<CatalogEntry> {
-        Vec::new()
-    }
-
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
         SearchResponse {
             results: None,

@@ -1,0 +1,430 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Tests of publishing the catalog, through the harness and through the
+//! adapter the component's exports call.
+
+use std::cell::Cell;
+
+use serde::{Deserialize, Serialize, Serializer};
+use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::{Cmd, Icon, Value, ui};
+
+use crate::exports::torchsnap::gadget::gadget_events::GadgetEvent as Wit;
+use crate::testing::{self, Fakes};
+use crate::{Gadget, GadgetEvent, StartContext, adapter, data, runtime};
+
+thread_local! {
+    /// How often `Shelf::catalog` ran on this thread.
+    static ASKED: Cell<u32> = const { Cell::new(0) };
+    /// State outside the gadget's value, which `Peeky` reads.
+    static OUTSIDE: Cell<u32> = const { Cell::new(0) };
+    /// How many entries `Huge` declares.
+    static SIZE: Cell<usize> = const { Cell::new(0) };
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum Msg {
+    Add(String),
+    Clear,
+    Keep,
+    Open(String),
+}
+
+/// A catalog of one entry per item.
+struct Shelf {
+    items: Vec<String>,
+}
+
+impl Gadget for Shelf {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((
+            Shelf {
+                items: vec!["a".into()],
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        match event {
+            GadgetEvent::Msg(Msg::Add(item)) => self.items.push(item),
+            GadgetEvent::Msg(Msg::Clear) => self.items.clear(),
+            _ => {}
+        }
+        Cmd::none()
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        _prefix: Option<&str>,
+    ) -> (torchsnap_gadget_ui::SearchResponse<Msg>, Cmd<Msg>) {
+        let cmd = match query {
+            "later" => Cmd::task("add", async { Msg::Add("later".into()) }),
+            _ => Cmd::none(),
+        };
+        (torchsnap_gadget_ui::SearchResponse::nothing(), cmd)
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        ASKED.with(|asked| asked.set(asked.get() + 1));
+        self.items
+            .iter()
+            .map(|item| {
+                ui::item(item.clone(), format!("Item {item}"))
+                    .subtitle("on the shelf")
+                    .icon(Icon::Emoji("📦".into()))
+                    .keywords(["shelf"])
+                    .primary("Open", Msg::Open(item.clone()))
+            })
+            .collect()
+    }
+}
+
+/// A catalog that reads state outside its value, which a search changes.
+struct Peeky;
+
+impl Gadget for Peeky {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        OUTSIDE.with(|outside| outside.set(0));
+        Ok((Peeky, Cmd::none()))
+    }
+
+    fn search(
+        &self,
+        _query: &str,
+        _prefix: Option<&str>,
+    ) -> (torchsnap_gadget_ui::SearchResponse<Msg>, Cmd<Msg>) {
+        OUTSIDE.with(|outside| outside.set(outside.get() + 1));
+        (torchsnap_gadget_ui::SearchResponse::nothing(), Cmd::none())
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        let count = OUTSIDE.with(Cell::get);
+        vec![ui::item("peek", format!("Peeked {count} times"))]
+    }
+}
+
+/// A catalog of `SIZE` entries.
+struct Huge;
+
+impl Gadget for Huge {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((Huge, Cmd::none()))
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Msg>> {
+        (0..SIZE.with(Cell::get))
+            .map(|index| ui::item(format!("k{index:04}"), "Entry"))
+            .collect()
+    }
+}
+
+/// A message whose `Bad` case does not encode.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+enum Odd {
+    Fine,
+    Bad,
+}
+
+impl Serialize for Odd {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Odd::Fine => serializer.serialize_unit_variant("Odd", 0, "Fine"),
+            Odd::Bad => Err(serde::ser::Error::custom("cannot encode")),
+        }
+    }
+}
+
+struct Broken;
+
+impl Gadget for Broken {
+    type Msg = Odd;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Odd>), String> {
+        Ok((Broken, Cmd::none()))
+    }
+
+    fn catalog(&self) -> Vec<ui::Item<Odd>> {
+        vec![
+            ui::item("bad", "Bad").primary("Go", Odd::Bad),
+            ui::item("good", "Good").primary("Go", Odd::Fine),
+        ]
+    }
+}
+
+/// A gadget that declares no catalog.
+struct Bare;
+
+impl Gadget for Bare {
+    type Msg = Msg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        Ok((Bare, Cmd::none()))
+    }
+
+    fn update(&mut self, _event: GadgetEvent<Msg>) -> Cmd<Msg> {
+        Cmd::none()
+    }
+}
+
+// ---- helpers ------------------------------------------------
+
+fn published() -> Vec<WireTree> {
+    Fakes::current().published_catalogs()
+}
+
+/// The keys of the items of a published tree.
+fn keys(tree: &WireTree) -> Vec<String> {
+    tree.nodes[1..]
+        .iter()
+        .map(|node| node.key.clone().expect("an item has a key"))
+        .collect()
+}
+
+fn last_keys() -> Vec<String> {
+    keys(published().last().expect("something was published"))
+}
+
+fn asked() -> u32 {
+    ASKED.with(Cell::get)
+}
+
+fn shelf() -> testing::TestGadget<Shelf> {
+    ASKED.with(|asked| asked.set(0));
+    testing::start::<Shelf>().expect("the shelf starts")
+}
+
+fn add(item: &str) -> GadgetEvent<Msg> {
+    GadgetEvent::Msg(Msg::Add(item.into()))
+}
+
+/// An `action` event of `gadget-events.update` for `msg`.
+fn action(msg: &Msg) -> Wit {
+    Wit::Action(data::encode(msg).expect("a message encodes"))
+}
+
+/// Start `G` through the component's `enable` export on fresh fakes.
+fn enabled<G: Gadget>() {
+    testing::fakes();
+    runtime::stop();
+    adapter::enable::<G>().expect("enables");
+}
+
+// ---- when the catalog is published --------------------------
+
+#[test]
+fn a_gadget_without_a_catalog_publishes_nothing() {
+    let mut gadget = testing::start::<Bare>().expect("starts");
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Keep));
+    let _ = testing::search(&gadget, "q");
+    assert_eq!(testing::published(&gadget), 0);
+}
+
+#[test]
+fn start_publishes_the_catalog_once() {
+    let gadget = shelf();
+    assert_eq!(testing::published(&gadget), 1);
+    assert_eq!(last_keys(), ["a"]);
+}
+
+#[test]
+fn an_update_that_leaves_the_catalog_publishes_nothing() {
+    let mut gadget = shelf();
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Keep));
+    assert_eq!(testing::published(&gadget), 1);
+}
+
+#[test]
+fn an_update_that_changes_the_catalog_publishes_the_new_list() {
+    let mut gadget = shelf();
+    let _ = testing::update(&mut gadget, add("b"));
+    assert_eq!(testing::published(&gadget), 2);
+    assert_eq!(last_keys(), ["a", "b"]);
+}
+
+#[test]
+fn a_catalog_that_becomes_empty_publishes_the_empty_tree() {
+    let mut gadget = shelf();
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Clear));
+    assert_eq!(testing::published(&gadget), 2);
+    let empty = published().pop().expect("published");
+    assert_eq!(empty.nodes.len(), 1);
+    assert_eq!(empty.nodes[0].kind, "ts.results");
+
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Keep));
+    assert_eq!(testing::published(&gadget), 2, "empty stays empty");
+}
+
+#[test]
+fn a_search_that_runs_no_update_does_not_ask_the_catalog() {
+    let gadget = shelf();
+    let after_start = asked();
+    let _ = testing::search(&gadget, "q");
+    let _ = testing::search(&gadget, "qu");
+    assert_eq!(asked(), after_start);
+}
+
+#[test]
+fn a_search_whose_task_changes_the_catalog_publishes_after_the_drive() {
+    let gadget = shelf();
+    let _ = testing::search(&gadget, "later");
+    assert_eq!(testing::published(&gadget), 2);
+    assert_eq!(last_keys(), ["a", "later"]);
+}
+
+#[test]
+fn a_restart_publishes_the_catalog_again() {
+    let mut gadget = shelf();
+    testing::restart(&mut gadget).expect("restarts");
+    assert_eq!(
+        testing::published(&gadget),
+        2,
+        "the new instance on the host holds nothing until it is published to"
+    );
+}
+
+#[test]
+fn a_change_through_with_gadget_publishes_at_the_next_call() {
+    let mut gadget = shelf();
+    testing::with_gadget(&mut gadget, |shelf| shelf.items.push("z".into()));
+    assert_eq!(testing::published(&gadget), 1);
+    let entries = testing::catalog(&gadget);
+    assert_eq!(testing::published(&gadget), 2);
+    let keys: Vec<&str> = entries.iter().map(|entry| entry.key()).collect();
+    assert_eq!(keys, ["a", "z"]);
+}
+
+// ---- the adapter --------------------------------------------
+
+#[test]
+fn enable_publishes_the_catalog() {
+    enabled::<Shelf>();
+    assert_eq!(published().len(), 1);
+    assert_eq!(last_keys(), ["a"]);
+}
+
+#[test]
+fn a_batch_of_three_changing_events_publishes_once() {
+    enabled::<Shelf>();
+    adapter::gadget_events_update::<Shelf>(vec![
+        action(&Msg::Add("b".into())),
+        action(&Msg::Add("c".into())),
+        action(&Msg::Add("d".into())),
+    ])
+    .expect("the update succeeds");
+    assert_eq!(published().len(), 2);
+    assert_eq!(last_keys(), ["a", "b", "c", "d"]);
+}
+
+#[test]
+fn a_search_export_whose_task_changes_the_catalog_publishes() {
+    enabled::<Shelf>();
+    let _ = adapter::search::<Shelf>("later".into(), None);
+    assert_eq!(published().len(), 2);
+    assert_eq!(last_keys(), ["a", "later"]);
+}
+
+#[test]
+fn a_search_export_without_an_update_publishes_nothing() {
+    enabled::<Shelf>();
+    let _ = adapter::search::<Shelf>("q".into(), None);
+    assert_eq!(published().len(), 1);
+}
+
+#[test]
+fn stop_then_enable_publishes_again() {
+    enabled::<Shelf>();
+    adapter::disable::<Shelf>();
+    adapter::enable::<Shelf>().expect("enables again");
+    assert_eq!(published().len(), 2);
+}
+
+// ---- the published tree -------------------------------------
+
+#[test]
+fn the_published_tree_holds_every_field_of_an_entry_and_no_score() {
+    enabled::<Shelf>();
+    let tree = published().pop().expect("published");
+    let item = &tree.nodes[1];
+    let prop = |name: &str| {
+        item.props
+            .iter()
+            .find(|prop| prop.name == name)
+            .map(|prop| prop.value.clone())
+    };
+    assert_eq!(item.kind, "ts.item");
+    assert_eq!(prop("title"), Some(Value::Text("Item a".into())));
+    assert_eq!(prop("subtitle"), Some(Value::Text("on the shelf".into())));
+    assert_eq!(prop("icon-kind"), Some(Value::Text("emoji".into())));
+    assert_eq!(prop("keywords"), Some(Value::Texts(vec!["shelf".into()])));
+    assert_eq!(
+        prop("action.primary.label"),
+        Some(Value::Text("Open".into()))
+    );
+    assert_eq!(prop("score"), None);
+    let Some(Value::Text(command)) = prop("action.primary.command") else {
+        panic!("the primary action has a command");
+    };
+    assert_eq!(data::decode::<Msg>(&command), Ok(Msg::Open("a".into())));
+}
+
+#[test]
+fn an_entry_whose_message_does_not_encode_is_dropped_with_a_warning() {
+    enabled::<Broken>();
+    assert_eq!(last_keys(), ["good"]);
+    let warnings: Vec<String> = Fakes::current()
+        .take_logs()
+        .into_iter()
+        .filter(|record| matches!(record.level, crate::logging::Level::Warn))
+        .map(|record| record.message)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("`bad`"), "{}", warnings[0]);
+}
+
+// ---- what testing::catalog checks ---------------------------
+
+#[test]
+#[should_panic(expected = "the catalog changed since it was last published")]
+fn the_harness_fails_a_catalog_that_reads_state_outside_the_value() {
+    let gadget = testing::start::<Peeky>().expect("starts");
+    let _ = testing::search(&gadget, "q");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
+#[should_panic(expected = "does not survive its JSON")]
+fn the_harness_fails_a_catalog_entry_whose_message_does_not_encode() {
+    let gadget = testing::start::<Broken>().expect("starts");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
+#[should_panic(expected = "the host refuses the catalog")]
+fn the_harness_fails_a_catalog_the_host_refuses() {
+    SIZE.with(|size| size.set(2_000));
+    let gadget = testing::start::<Huge>().expect("starts");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
+fn the_harness_passes_a_catalog_the_host_cuts_to_512_entries() {
+    SIZE.with(|size| size.set(600));
+    let gadget = testing::start::<Huge>().expect("starts");
+    assert_eq!(testing::catalog(&gadget).len(), 600, "the declared list");
+}
+
+#[test]
+fn the_harness_passes_a_gadget_without_a_catalog() {
+    let gadget = testing::start::<Bare>().expect("starts");
+    assert!(testing::catalog(&gadget).is_empty());
+}

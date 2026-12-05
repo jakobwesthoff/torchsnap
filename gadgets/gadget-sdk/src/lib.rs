@@ -42,6 +42,9 @@ wit_bindgen::generate!({
     world: "gadget",
     // The host services live in the dependency package `torchsnap:host`.
     generate_all,
+    // No function uses the `types` interface any more, but its
+    // `EntryIcon` stays public until the step that removes `types`.
+    generate_unused_types: true,
     pub_export_macro: true,
     default_bindings_module: "::torchsnap_gadget_sdk",
 });
@@ -49,6 +52,7 @@ wit_bindgen::generate!({
 #[doc(hidden)]
 pub mod adapter;
 pub mod cache;
+mod catalog;
 pub mod command;
 mod data;
 mod effects;
@@ -93,16 +97,17 @@ pub use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
 //
 // The result rows, the actions on them and what a gadget answers to
 // a search or an action come from the model crate, which the host
-// shares. The generated `EntryIcon` stays for catalog entries.
+// shares. The generated `EntryIcon` of the `types` interface stays for
+// the gadgets and helpers that still name an icon by it.
 // =========================================================
 pub use executor::RequestError;
 pub use exports::torchsnap::gadget::search as wit_search;
-pub use exports::torchsnap::gadget::search::EntryIcon;
 pub use gadget::{Gadget, GadgetEvent, StartContext};
 pub use lifecycle::Lifecycle;
 #[allow(deprecated)]
-pub use search::{CatalogEntry, PostAction, ScoredEntry, Search};
+pub use search::{PostAction, ScoredEntry, Search};
 pub use settings_page::StatsReply;
+pub use torchsnap::gadget::types::EntryIcon;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
     Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, Sub, ViewRequest, ui,
@@ -127,6 +132,13 @@ pub use torchsnap_gadget_ui::{
 use crate::testing::host as imports;
 #[cfg(not(feature = "testing"))]
 use crate::torchsnap::host as imports;
+
+// The `catalog` import is in the gadget package, which the alias above
+// does not cover.
+#[cfg(feature = "testing")]
+use crate::testing::host::catalog as catalog_import;
+#[cfg(not(feature = "testing"))]
+use crate::torchsnap::gadget::catalog as catalog_import;
 
 pub use imports::logging as logging_host;
 pub use imports::settings as settings_host;
@@ -158,10 +170,10 @@ pub mod prelude {
         Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, RequestError, Scored, Search,
         SearchResponse, Slot, Sub, ViewRequest, ui,
     };
-    #[allow(deprecated)]
-    pub use super::{CatalogEntry, PostAction, ScoredEntry};
     pub use super::{Gadget, GadgetEvent, StartContext, StatsReply};
     pub use super::{Lifecycle, TasksGuest};
+    #[allow(deprecated)]
+    pub use super::{PostAction, ScoredEntry};
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
         website_metadata_host,
@@ -250,10 +262,6 @@ macro_rules! wire_gadget {
         }
 
         impl $crate::SearchGuest for $wiring {
-            fn entries() -> Vec<$crate::wit_search::CatalogEntry> {
-                $crate::adapter::entries::<$gadget>()
-            }
-
             fn search(
                 query: String,
                 matched_prefix: Option<String>,

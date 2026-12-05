@@ -12,7 +12,7 @@ wit_bindgen::generate!({
 });
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
-use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
@@ -32,10 +32,6 @@ impl LifecycleGuest for SearchOnly {
 }
 
 impl SearchGuest for SearchOnly {
-    fn entries() -> Vec<CatalogEntry> {
-        Vec::new()
-    }
-
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         if query != "ping" {
             return SearchResponse {

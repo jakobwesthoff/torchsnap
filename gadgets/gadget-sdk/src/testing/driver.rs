@@ -11,6 +11,10 @@
 //! gadget asks for an effect that the host drops at that entry point, and
 //! when a message of the gadget does not survive the JSON the host carries
 //! it in.
+//!
+//! Each driver ends the way a host call ends, with `runtime::end_of_call`,
+//! so the gadget publishes its catalog to the fake at the same moments it
+//! would to the host.
 
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -19,6 +23,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::time::Duration;
 
+use torchsnap_gadget_ui::ui::{self, Caps};
 use torchsnap_gadget_ui::{Cmd, Effect, SearchResponse, Sub};
 
 use super::state::{self, StartedRequest};
@@ -27,7 +32,7 @@ use crate::runtime::{self, Dropped, Entry};
 use crate::torchsnap::host::command_types::{CommandError, CommandResult};
 use crate::torchsnap::host::http_types::{HttpError, HttpResponse};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
-use crate::{CatalogEntry, Gadget, GadgetEvent, StatsReply, data, executor};
+use crate::{Gadget, GadgetEvent, StatsReply, data, executor};
 
 /// A started gadget. The value itself stays in the SDK's cell, as it
 /// does in the host; this is the handle a test passes to the drivers.
@@ -93,6 +98,7 @@ fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
+    runtime::end_of_call::<G>();
     Ok(runtime::take_held_effects())
 }
 
@@ -185,6 +191,7 @@ fn search_for<G: Gadget>(
     // `update`; the test sees them here.
     let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
+    runtime::end_of_call::<G>();
     (done.value, Cmd::from_effects(driven.effects))
 }
 
@@ -226,10 +233,11 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
 }
 
 /// Run the tasks that are ready and return the effects their messages
-/// asked for, judged as `entry`.
+/// asked for, judged as `entry`. Ends the call the way the host's does.
 fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
     let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
+    runtime::end_of_call::<G>();
     Cmd::from_effects(driven.effects)
 }
 
@@ -488,25 +496,77 @@ pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsRepl
     runtime::stats::<G>(item)
 }
 
-/// Look at, or change, the gadget's value.
+/// Look at, or change, the gadget's value. A changed catalog is published
+/// at the end of the next driver call, as it would be after the next call
+/// of the host.
 pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mut G) -> R) -> R {
     runtime::with_gadget::<G, R>(f)
         .unwrap_or_else(|why| panic!("the gadget could not be reached: {why}"))
 }
 
-/// The catalog entries the gadget gives the host to match on its own.
-#[doc(hidden)]
-pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<CatalogEntry<G::Msg>> {
+/// The gadget's catalog, as the host holds it.
+///
+/// A change made through [`with_gadget`] or [`message`] is published
+/// first, as the next host call would. The test fails when the list the
+/// gadget declares now is not the one it published last (its catalog
+/// reads state outside its value, which the host does not see change),
+/// when the host would refuse the published tree, and when an action's
+/// message does not survive its JSON. The host's repairs are printed.
+pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<ui::Item<G::Msg>> {
+    runtime::end_of_call::<G>();
     let entries = runtime::catalog::<G>()
         .unwrap_or_else(|why| panic!("the catalog call did not reach the gadget: {why}"));
     for entry in &entries {
-        for (slot, action) in entry.actions.iter() {
+        for (slot, action) in entry.actions().iter() {
             assert_survives(&action.command, || {
-                format!("the {slot:?} action of the catalog entry `{}`", entry.id)
+                format!("the {slot:?} action of the catalog entry `{}`", entry.key())
             });
         }
     }
+
+    let declared = ui::encode_catalog(&entries, data::encode);
+    if let Some(dropped) = declared.dropped.first() {
+        panic!(
+            "the catalog entry `{}` does not reach the host: {}",
+            dropped.key, dropped.error
+        );
+    }
+    let held = state::with(|s| s.published.last().cloned());
+    match &held {
+        Some(tree) => assert!(
+            *tree == declared.tree,
+            "the catalog changed since it was last published: it reads state the host does not \
+             see change; keep that state in the gadget's value and change it in `update`"
+        ),
+        None => assert!(
+            entries.is_empty(),
+            "the catalog was never published: it reads state the host does not see change"
+        ),
+    }
+
+    if let Some(tree) = &held {
+        match ui::validate_results(tree, &Caps::HOST) {
+            Ok(checked) => {
+                for diagnostic in &checked.diagnostics {
+                    eprintln!(
+                        "the host repairs the catalog: {:?} at {}: {}",
+                        diagnostic.kind, diagnostic.path, diagnostic.detail
+                    );
+                }
+            }
+            Err(refusal) => panic!(
+                "the host refuses the catalog ({:?}), its previous entries stay: {refusal}",
+                refusal.kind
+            ),
+        }
+    }
     entries
+}
+
+/// How many times the gadget published its catalog on these fakes, the
+/// publish of its start included.
+pub fn published<G: Gadget>(_gadget: &TestGadget<G>) -> usize {
+    state::with(|s| s.published.len())
 }
 
 /// A message of the host's `messaging` export, for the gadgets that
@@ -517,7 +577,9 @@ pub fn message<G: Gadget>(
     method: &str,
     payload: &str,
 ) -> Result<String, String> {
-    runtime::message::<G>(method, payload)
+    let answer = runtime::message::<G>(method, payload);
+    runtime::end_of_call::<G>();
+    answer
 }
 
 // =========================================================

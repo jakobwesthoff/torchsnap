@@ -92,15 +92,14 @@ impl Gadget for HelloWorld {
         (response, Cmd::none())
     }
 
-    fn catalog(&self) -> Vec<CatalogEntry<Command>> {
-        vec![CatalogEntry {
-            id: "greet".into(),
-            title: "Say Hello".into(),
-            subtitle: Some("Hello World WASM gadget".into()),
-            icon: Some(EntryIcon::HeroIcon("hand-raised".into())),
-            keywords: vec!["hello".into(), "greet".into(), "test".into()],
-            actions: Actions::new().primary("Run", Command::Greet),
-        }]
+    fn catalog(&self) -> Vec<ui::Item<Command>> {
+        vec![
+            ui::item("greet", "Say Hello")
+                .subtitle("Hello World WASM gadget")
+                .icon(Icon::HeroIcon("hand-raised".into()))
+                .keywords(["hello", "greet", "test"])
+                .primary("Run", Command::Greet),
+        ]
     }
 }
 
@@ -144,9 +143,10 @@ mod tests {
         let gadget = started();
         let entries = testing::catalog(&gadget);
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "greet");
+        assert_eq!(entries[0].key(), "greet");
+        assert_eq!(entries[0].title_text(), "Say Hello");
         assert_eq!(
-            entries[0].actions.primary,
+            entries[0].actions().primary,
             Some(Action::labeled("Run", Command::Greet))
         );
     }

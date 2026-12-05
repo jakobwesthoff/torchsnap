@@ -19,8 +19,8 @@
 //
 //   WasmGadgetInstance (one per gadget, owns Store + Gadget)
 //    ├── enable() / disable()
-//    ├── entries() → Vec<CatalogEntry>
-//    └── execute(entry_id, action_id) → PostAction
+//    ├── search(query) / update(events)
+//    └── published() → the entries it published
 //
 // `WasmRuntime` is a stateless compile/instantiate service.
 // `CachedComponent` wraps it with a disk-backed cache and

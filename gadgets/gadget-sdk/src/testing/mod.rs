@@ -31,6 +31,8 @@
 
 use std::path::Path;
 
+use torchsnap_gadget_ui::wire::WireTree;
+
 use crate::torchsnap::host::command_types::{CommandError, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
 use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
@@ -234,6 +236,14 @@ impl Fakes {
     /// Take the records the gadget wrote so far.
     pub fn take_logs(&self) -> Vec<LogRecord> {
         state::with(|s| std::mem::take(&mut s.logs))
+    }
+
+    // ---- catalog ------------------------------------------
+
+    /// Every catalog the gadget published, oldest first, as the host
+    /// lifts it.
+    pub fn published_catalogs(&self) -> Vec<WireTree> {
+        state::with(|s| s.published.clone())
     }
 }
 

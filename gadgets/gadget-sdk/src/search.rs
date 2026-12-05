@@ -48,7 +48,6 @@ pub use torchsnap_gadget_ui::{Action, Actions, Slot};
 use torchsnap_gadget_ui::{Cmd, Icon, Never, Scored, SearchResponse};
 
 use crate::exports::torchsnap::gadget::search as wit;
-use crate::torchsnap::gadget::types as wit_types;
 use crate::wit_ui_types::Effect;
 use crate::{EntryIcon, SearchGuest, data};
 
@@ -83,18 +82,6 @@ impl From<EntryIcon> for Icon {
 // =========================================================
 // Entries and responses
 // =========================================================
-
-/// An entry for the host's fuzzy matching, returned by
-/// [`Search::entries`].
-#[derive(Debug, Clone)]
-pub struct CatalogEntry<C> {
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub icon: Option<EntryIcon>,
-    pub keywords: Vec<String>,
-    pub actions: Actions<C>,
-}
 
 /// A scored result as earlier SDK versions built it. Build rows with
 /// `ui::item(..).scored(..)` instead; the conversion below keeps old
@@ -197,12 +184,6 @@ pub trait Search {
     /// gadget and decoded when the user runs an action.
     type Command: Serialize + DeserializeOwned;
 
-    /// Entries for the host's fuzzy matching. Called on every
-    /// search without a prefix.
-    fn entries() -> Vec<CatalogEntry<Self::Command>> {
-        Vec::new()
-    }
-
     /// Gadget-driven search, called on every query keystroke.
     fn search(query: String, matched_prefix: Option<String>) -> SearchResponse<Self::Command>;
 
@@ -212,12 +193,6 @@ pub trait Search {
 }
 
 impl<T: Search> SearchGuest for T {
-    fn entries() -> Vec<wit::CatalogEntry> {
-        let (entries, errors) = encode_catalog_entries(T::entries());
-        log_dropped_entries(&errors);
-        entries
-    }
-
     fn search(query: String, matched_prefix: Option<String>) -> wit::SearchResponse {
         let (response, errors) = encode_response(T::search(query, matched_prefix));
         log_dropped_entries(&errors);
@@ -246,63 +221,6 @@ pub(crate) fn log_dropped_entries(errors: &[String]) {
 // its primary action. The errors go back to the caller for
 // logging.
 // =========================================================
-
-fn encode_action<C: Serialize>(action: Action<C>) -> Result<wit_types::Action, String> {
-    Ok(wit_types::Action {
-        label: action.label,
-        command: data::encode(&action.command)?,
-    })
-}
-
-fn encode_slot<C: Serialize>(
-    action: Option<Action<C>>,
-) -> Result<Option<wit_types::Action>, String> {
-    action.map(encode_action).transpose()
-}
-
-fn encode_actions<C: Serialize>(actions: Actions<C>) -> Result<wit::EntryActions, String> {
-    Ok(wit::EntryActions {
-        primary: encode_slot(actions.primary)?,
-        secondary: encode_slot(actions.secondary)?,
-        copy: encode_slot(actions.copy)?,
-        reveal: encode_slot(actions.reveal)?,
-        delete: encode_slot(actions.delete)?,
-        open_settings: encode_slot(actions.open_settings)?,
-    })
-}
-
-fn encode_catalog_entry<C: Serialize>(entry: CatalogEntry<C>) -> Result<wit::CatalogEntry, String> {
-    Ok(wit::CatalogEntry {
-        actions: encode_actions(entry.actions)?,
-        id: entry.id,
-        title: entry.title,
-        subtitle: entry.subtitle,
-        icon: entry.icon,
-        keywords: entry.keywords,
-    })
-}
-
-/// Encode every entry, dropping the ones that fail.
-fn encode_all<E, W>(
-    entries: Vec<E>,
-    encode: impl Fn(E) -> Result<W, String>,
-) -> (Vec<W>, Vec<String>) {
-    let mut encoded = Vec::with_capacity(entries.len());
-    let mut errors = Vec::new();
-    for entry in entries {
-        match encode(entry) {
-            Ok(entry) => encoded.push(entry),
-            Err(error) => errors.push(error),
-        }
-    }
-    (encoded, errors)
-}
-
-pub(crate) fn encode_catalog_entries<C: Serialize>(
-    entries: Vec<CatalogEntry<C>>,
-) -> (Vec<wit::CatalogEntry>, Vec<String>) {
-    encode_all(entries, encode_catalog_entry)
-}
 
 /// A search response that takes no part: no rows, no inline view, no wake.
 pub(crate) fn nothing() -> wit::SearchResponse {
@@ -441,21 +359,6 @@ mod tests {
         assert_eq!(encoded.score, 7);
         assert_eq!(encoded.title_highlights, vec![0]);
         assert_eq!(encoded.subtitle_highlights, vec![1, 2]);
-    }
-
-    #[test]
-    fn catalog_entry_keeps_its_keywords() {
-        let (entries, errors) = encode_catalog_entries(vec![CatalogEntry {
-            id: "c".into(),
-            title: "Quit".into(),
-            subtitle: None,
-            icon: None,
-            keywords: vec!["exit".into()],
-            actions: Actions::new().primary("Quit", Command::Open("quit".into())),
-        }]);
-        assert!(errors.is_empty());
-        assert_eq!(entries[0].keywords, vec!["exit".to_string()]);
-        assert!(entries[0].actions.primary.is_some());
     }
 
     #[test]
@@ -702,10 +605,5 @@ mod tests {
         let error = <TestGadget as SearchGuest>::execute(r#"{"Unknown":1}"#.to_string())
             .expect_err("not a Command");
         assert!(error.starts_with("command decode:"), "{error}");
-    }
-
-    #[test]
-    fn entries_default_to_none() {
-        assert!(<TestGadget as Search>::entries().is_empty());
     }
 }

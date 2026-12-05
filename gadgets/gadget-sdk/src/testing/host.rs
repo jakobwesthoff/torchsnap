@@ -109,6 +109,18 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
     segments(&pattern, &path)
 }
 
+/// The `catalog` import of the gadget package: the tree is kept as the
+/// host lifts it.
+pub mod catalog {
+    use super::state;
+    use crate::torchsnap::gadget::tree::Tree;
+
+    pub fn publish(entries: &Tree) {
+        let tree = crate::tree::from_wit(entries);
+        state::with(|s| s.published.push(tree));
+    }
+}
+
 pub mod logging {
     pub use crate::torchsnap::host::logging::*;
 

@@ -209,7 +209,8 @@ impl<M> Cmd<M> {
     }
 
     /// Gadget scope: ask the gadget's `search` again for the query on
-    /// screen.
+    /// screen. The host does not match the gadget's catalog again: a new
+    /// catalog shows from the next keystroke.
     pub fn refresh_search() -> Self {
         Self::of(vec![Effect::RefreshSearch])
     }

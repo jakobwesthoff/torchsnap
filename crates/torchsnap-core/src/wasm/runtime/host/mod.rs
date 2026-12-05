@@ -18,6 +18,7 @@
 // =========================================================
 
 pub mod assets;
+pub mod catalog;
 pub mod clipboard;
 pub mod command;
 pub mod frecency;

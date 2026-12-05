@@ -19,6 +19,9 @@ keyword, so the host tests can check each bound the host puts on a guest.
 | `clip2` | writes 30 MiB to the clipboard twice in one call |
 | anything else | returns nothing |
 
+`enable()` publishes one catalog entry titled `Bounded`, so a test can read
+the published list while the lane runs a call that never ends.
+
 A `setting-changed` event of `gadget-events.update` with the key
 `loop_enable` makes the next `enable()` compute forever. An `action`
 event with the command `loop` computes forever.

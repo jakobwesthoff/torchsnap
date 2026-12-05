@@ -29,7 +29,7 @@ pub(crate) fn to_wit(tree: WireTree) -> wit_tree::Tree {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 fn decode_value(value: &wit_tree::Value) -> torchsnap_gadget_ui::Value {
     use torchsnap_gadget_ui::Value;
     match value {
@@ -47,7 +47,7 @@ fn decode_value(value: &wit_tree::Value) -> torchsnap_gadget_ui::Value {
 
 /// The record as the table the host validates, for tests that read what a
 /// gadget sent.
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub(crate) fn from_wit(tree: &wit_tree::Tree) -> WireTree {
     use torchsnap_gadget_ui::Prop;
     use torchsnap_gadget_ui::wire::WireNode;

@@ -93,8 +93,8 @@ pub struct WasmGadgetBridge {
     /// Resolves WIT `app-icon` entry icons to cached icon paths.
     /// Present iff the gadget holds the `icon-cache` capability;
     /// `None` otherwise, in which case `AppIcon` entries are
-    /// dropped with a warning at the `entries()`/`search()` call
-    /// sites in `super::bindings`.
+    /// dropped with a warning when the catalog is read and when a
+    /// search answer is converted.
     app_icon_resolver: Option<crate::icons::AppIconResolver>,
     /// Keeps the repair records of a gadget's search answers to one per
     /// window.
@@ -115,9 +115,6 @@ pub struct WasmGadgetBridge {
     /// How long a running lane call may last before the host stops
     /// waiting behind it.
     busy_times: BusyTimes,
-    /// The list the last successful `entries()` call returned, for the
-    /// time the lane is too busy to ask again.
-    last_entries: Mutex<Vec<CatalogEntry>>,
     /// Runs in `enable()` before the instance exists, so a test can make
     /// something happen in the window a cold compile opens.
     #[cfg(test)]
@@ -136,15 +133,12 @@ const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
 struct BusyTimes {
     /// A search is skipped, and a quitting app cuts the call at once.
     skip: std::time::Duration,
-    /// `entries()` answers with the last good list.
-    entries: std::time::Duration,
 }
 
 impl Default for BusyTimes {
     fn default() -> Self {
         Self {
             skip: std::time::Duration::from_secs(2),
-            entries: std::time::Duration::from_millis(250),
         }
     }
 }
@@ -622,8 +616,8 @@ impl WasmGadgetBridge {
 
     /// Replaces the times a busy lane is waited behind.
     #[cfg(test)]
-    fn with_busy_times(mut self, skip: std::time::Duration, entries: std::time::Duration) -> Self {
-        self.busy_times = BusyTimes { skip, entries };
+    fn with_busy_times(mut self, skip: std::time::Duration) -> Self {
+        self.busy_times = BusyTimes { skip };
         self
     }
 
@@ -732,7 +726,6 @@ impl WasmGadgetBridge {
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
-            last_entries: Mutex::new(Vec::new()),
             #[cfg(test)]
             before_instance: Mutex::new(None),
         })
@@ -1547,41 +1540,27 @@ impl Gadget for WasmGadgetBridge {
 /// component encoded them in `search()` and decodes them itself in
 /// `execute()`.
 impl ErasedSearch for WasmGadgetBridge {
+    /// The list the running instance published, read without a guest
+    /// call and without the store lock, so it answers at once even while
+    /// a lane call runs. A gadget that is not running has no list.
     fn entries(&self) -> Vec<CatalogEntry> {
         let Some(instance) = self.current_instance() else {
-            self.log_dispatched_while_disabled("entries()");
-            return vec![];
+            return Vec::new();
         };
-        // The call below would queue for the store behind a lane call that
-        // may never end, and the catalog asks on its own refresh thread.
-        if self.lane_busy_longer_than(self.busy_times.entries) {
-            return self
-                .last_entries
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-        }
-        match self.guest_result(&instance, instance.entries()) {
-            Ok(mut entries) => {
-                let warnings = super::bindings::resolve_catalog_entries_asset_icons(
-                    &mut entries,
+        let resolver = self
+            .app_icon_resolver
+            .as_ref()
+            .map(|r| r as &dyn super::bindings::ResolveAppIcon);
+        instance
+            .published()
+            .snapshot(|entries| {
+                super::bindings::resolve_catalog_entries_asset_icons(
+                    entries,
                     &self.gadget_id,
-                    self.app_icon_resolver
-                        .as_ref()
-                        .map(|r| r as &dyn super::bindings::ResolveAppIcon),
-                );
-                for w in warnings {
-                    self.log(Level::Warn, "gadget.entries", w);
-                }
-                *self
-                    .last_entries
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = entries.clone();
-                entries
-            }
-            // The instance wrote the Error.
-            Err(_) => vec![],
-        }
+                    resolver,
+                )
+            })
+            .to_vec()
     }
 
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
@@ -1697,7 +1676,6 @@ mod tests {
     //! driven directly instead.
 
     use super::*;
-    use crate::commands::types::EntryActions;
     use crate::wasm::logging::channel::LogContext;
     use crate::wasm::runtime::WasmRuntime;
     use crate::wasm::runtime::lane::{Event, Queued};
@@ -1928,7 +1906,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.2, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
+                "built for gadget API 0.2, this Torchsnap needs 0.7, rebuild the gadget against the current SDK"
             ],
             "developers find the versions in the log"
         );
@@ -1937,9 +1915,9 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.7", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.8", tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.7 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("0.8 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -1947,14 +1925,14 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.7, this Torchsnap supports up to 0.6, update Torchsnap"]
+            ["built for gadget API 0.8, this Torchsnap supports up to 0.7, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.6", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.7", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -1988,7 +1966,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.1, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
+                "built for gadget API 0.1, this Torchsnap needs 0.7, rebuild the gadget against the current SDK"
             ]
         );
     }
@@ -2886,7 +2864,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.6.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.7.0"),
             "{error:#}"
         );
         assert!(
@@ -2909,7 +2887,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.6.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.7.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2923,7 +2901,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no search export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/search@0.6.0"),
+            format!("{error:#}").contains("torchsnap:gadget/search@0.7.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2965,7 +2943,7 @@ mod tests {
             let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
             let message = format!("{error:#}");
             assert!(
-                message.contains("torchsnap:gadget/gadget-events@0.6.0")
+                message.contains("torchsnap:gadget/gadget-events@0.7.0")
                     && message.contains("settings page stats or action items"),
                 "{item:?}: {message}"
             );
@@ -2996,20 +2974,20 @@ mod tests {
             ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
             format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.6.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.7.0"),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
             format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.6.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.7.0"),
             "{press:#}"
         );
         let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
         let message = Gadget::handle_message(&bridge, "m", serde_json::Value::Null, sink)
             .expect_err("no messaging export");
         assert!(
-            format!("{message:#}").contains("torchsnap:gadget/messaging@0.6.0"),
+            format!("{message:#}").contains("torchsnap:gadget/messaging@0.7.0"),
             "{message:#}"
         );
     }
@@ -3122,7 +3100,7 @@ mod tests {
 
         assert!(
             format!("{error:#}")
-                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.6.0"),
+                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.7.0"),
             "{error:#}"
         );
     }
@@ -3136,7 +3114,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/search@0.6.0"),
+            chain.contains("type-checking export torchsnap:gadget/search@0.7.0"),
             "{chain}"
         );
     }
@@ -3151,7 +3129,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.6.0"),
+            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.7.0"),
             "{chain}"
         );
         assert!(!bridge.instance_is_some());
@@ -3850,18 +3828,6 @@ migrations = ["migrations/001_init.sql"]
     }
 
     #[test]
-    fn a_trap_in_entries_turns_the_gadget_off() {
-        a_trap_turns_the_gadget_off(|bridge| {
-            // The change is queued: entries must see it, so the lane runs it
-            // first.
-            let lane = bridge.lane().expect("an enabled gadget has a lane");
-            bridge.setting_changed("trap_entries", serde_json::json!(true));
-            assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
-            assert!(bridge.entries().is_empty());
-        });
-    }
-
-    #[test]
     fn a_trap_in_execute_turns_the_gadget_off() {
         a_trap_turns_the_gadget_off(|bridge| {
             bridge.execute("trap").expect_err("the call traps");
@@ -4070,6 +4036,187 @@ migrations = ["migrations/001_init.sql"]
         );
     }
 
+    // ---- the published catalog ---------------------------
+
+    /// The ids of the entries `bridge` answers the catalog search with.
+    fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
+        ErasedSearch::entries(bridge)
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect()
+    }
+
+    fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, crate::console::Collector) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("catalog-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge =
+            WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
+                .expect("bridge");
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, collector)
+    }
+
+    fn catalog_records(collector: &crate::console::Collector, level: Level) -> Vec<String> {
+        collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.catalog" && record.level == level)
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+
+        let entries = ErasedSearch::entries(&bridge);
+
+        assert_eq!(entries.len(), 1);
+        let greet = &entries[0];
+        assert_eq!(greet.id, "greet");
+        assert_eq!(greet.title, "Say Hello");
+        assert_eq!(greet.subtitle.as_deref(), Some("Hello World WASM gadget"));
+        assert_eq!(
+            greet.icon,
+            Some(crate::commands::types::EntryIcon::HeroIcon(
+                "hand-raised".into()
+            ))
+        );
+        assert_eq!(greet.keywords, ["hello", "greet", "test"]);
+        assert_eq!(
+            greet.actions.primary,
+            Some(crate::commands::types::Action::labeled(
+                "Run",
+                "\"Greet\"".to_owned()
+            ))
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_publish_from_search_replaces_the_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+
+        assert!(bridge.search("replace", None).is_none());
+
+        assert_eq!(catalog_ids(&bridge), ["replaced"]);
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_publish_from_an_update_replaces_the_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+        bridge.setting_changed("publish_key", serde_json::json!("b"));
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        assert_eq!(catalog_ids(&bridge), ["b"]);
+        bridge.disable();
+    }
+
+    #[test]
+    fn an_empty_publish_clears_the_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+
+        bridge.search("clear", None);
+
+        assert!(catalog_ids(&bridge).is_empty());
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_refused_publish_keeps_the_list_and_the_gadget_running() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = catalog_bridge(tmp.path());
+
+        bridge.search("refuse", None);
+
+        assert_eq!(catalog_ids(&bridge), ["greet"]);
+        let warnings = catalog_records(&collector, Level::Warn);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("ts.results"), "{}", warnings[0]);
+        assert!(bridge.instance_is_some(), "a refusal is no crash");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_flood_of_publishes_ends_with_the_last_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+
+        bridge.search("flood", None);
+
+        assert_eq!(catalog_ids(&bridge), ["flood-99"]);
+        assert!(bridge.instance_is_some(), "the call ended inside its limit");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        bridge.search("replace", None);
+
+        bridge.disable();
+        assert!(
+            catalog_ids(&bridge).is_empty(),
+            "a stopped gadget has no list"
+        );
+
+        Gadget::enable(&bridge).expect("enables again");
+        assert_eq!(
+            catalog_ids(&bridge),
+            ["greet"],
+            "the new instance published"
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_crash_drops_the_list() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        bridge.set_crash_hook(Arc::new(|_cause| true));
+        assert_eq!(catalog_ids(&bridge), ["greet"]);
+
+        assert!(bridge.search("trap", None).is_none());
+
+        assert!(!bridge.instance_is_some(), "the trap took the instance");
+        assert!(catalog_ids(&bridge).is_empty());
+    }
+
+    #[test]
+    fn a_publish_into_a_replaced_instance_does_not_reach_the_new_one() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector) = catalog_bridge(tmp.path());
+        let old = bridge.current_instance().expect("an instance");
+        bridge.disable();
+        Gadget::enable(&bridge).expect("enables again");
+
+        old.with_state_mut(|state| {
+            let catalog = state.published.clone().expect("the old store");
+            catalog.replace(
+                &torchsnap_gadget_ui::ui::encode_catalog::<&str>(
+                    &[torchsnap_gadget_ui::ui::item("late", "Late")],
+                    |m| Ok((*m).to_owned()),
+                )
+                .tree,
+                None,
+            );
+        });
+
+        assert_eq!(catalog_ids(&bridge), ["greet"]);
+        bridge.disable();
+    }
+
     /// A bounds-gadget bridge whose lane runs a looping action, with the busy
     /// times scaled down to `busy`. Returns once the call has run for longer
     /// than `busy`.
@@ -4081,7 +4228,7 @@ migrations = ["migrations/001_init.sql"]
         let bridge = Arc::new(
             Arc::try_unwrap(bridge)
                 .unwrap_or_else(|_| panic!("the bridge has one owner"))
-                .with_busy_times(busy, busy)
+                .with_busy_times(busy)
                 .with_teardown_times(
                     std::time::Duration::from_secs(5),
                     std::time::Duration::from_secs(1),
@@ -4130,24 +4277,19 @@ migrations = ["migrations/001_init.sql"]
     }
 
     #[test]
-    fn entries_answers_the_last_good_list_while_the_lane_call_has_run_too_long() {
+    fn the_published_list_answers_while_the_lane_call_runs_long() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
-        let remembered = CatalogEntry {
-            id: "kept".to_owned(),
-            title: "Kept".to_owned(),
-            subtitle: None,
-            icon: None,
-            keywords: Vec::new(),
-            actions: EntryActions::default(),
-        };
-        *bridge.last_entries.lock().expect("not poisoned") = vec![remembered];
         let asking = Arc::clone(&bridge);
 
         let listed = answers_within_three_seconds(move || ErasedSearch::entries(&*asking));
 
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].id, "kept");
+        let titles: Vec<&str> = listed.iter().map(|entry| entry.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            ["Bounded"],
+            "the entry bounds-gadget published at enable"
+        );
         bridge.disable();
     }
 

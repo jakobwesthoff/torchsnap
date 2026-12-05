@@ -2054,9 +2054,9 @@ impl GadgetHost {
     /// Catalog search as a static method so it can run on
     /// `spawn_blocking` without borrowing `&self`.
     ///
-    /// Calls `entries()` on every gadget — catalog-only gadgets
-    /// return their entry list, query-only gadgets return the
-    /// default empty vec (zero cost).
+    /// Calls `entries()` on every gadget. A native gadget returns its
+    /// list, a WASM gadget the list it published last, without a call
+    /// into the guest; query-only gadgets return the default empty vec.
     fn search_catalogs_static(
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
@@ -2787,6 +2787,84 @@ pub(super) mod tests {
             subtitle_positions: Utf16Positions::empty(),
             actions: EntryActions::new(),
         }
+    }
+
+    // ---- the catalog of a WASM gadget -----------------------
+
+    /// hello-world's catalog entry, as a native gadget returns it.
+    fn greeting_entry() -> CatalogEntry {
+        CatalogEntry {
+            id: "greet".to_owned(),
+            title: "Say Hello".to_owned(),
+            subtitle: Some("Hello World WASM gadget".to_owned()),
+            icon: Some(crate::commands::types::EntryIcon::HeroIcon(
+                "hand-raised".to_owned(),
+            )),
+            keywords: vec!["hello".into(), "greet".into(), "test".into()],
+            actions: EntryActions::new().primary("Run", "\"Greet\"".to_owned()),
+        }
+    }
+
+    /// The committed catalog-gadget fixture, enabled: it publishes the same
+    /// entry at enable.
+    fn catalog_fixture(dir: &std::path::Path) -> crate::wasm::bridge::WasmGadgetBridge {
+        use crate::wasm::source::GadgetSource;
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalog-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            crate::wasm::source::DirectorySource::open(&fixture).expect("open the fixture"),
+        );
+        let bridge = crate::wasm::bridge::WasmGadgetBridge::new(
+            source.manifest().clone(),
+            crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+            crate::wasm::logging::channel::LogContext::test_context(),
+            source,
+            dir,
+            no_caps(),
+        )
+        .expect("bridge");
+        Gadget::enable(&bridge).expect("the fixture enables");
+        bridge
+    }
+
+    #[test]
+    fn a_published_wasm_catalog_matches_like_the_same_native_catalog() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mut native = MockGadget::new("catalog-gadget");
+        native.catalog_entries = vec![greeting_entry()];
+        let native: Arc<dyn Gadget> = Arc::new(native);
+        let wasm = catalog_fixture(tmp.path());
+        let wasm: Arc<dyn Gadget> = Arc::new(wasm);
+        let (frecency, _dir) = FrecencyStore::for_tests();
+        frecency.record("catalog-gadget", "greet");
+
+        let search = |gadget: &Arc<dyn Gadget>, query: &str| {
+            let hits =
+                GadgetHost::search_catalogs_static(std::slice::from_ref(gadget), &frecency, query);
+            serde_json::to_value(&hits).expect("serializes")
+        };
+        for query in ["hello", "say", "greet", "test", "sh", "nothing-like-it"] {
+            assert_eq!(search(&wasm, query), search(&native, query), "{query}");
+        }
+
+        // The values the native path gives, pinned: a title match is
+        // highlighted, a keyword match is not, and the use above lifts the
+        // score.
+        let hits = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "hello");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].source, "catalog-gadget");
+        assert_eq!(hits[0].inner.title_positions.0, vec![4, 5, 6, 7, 8]);
+        let unlifted = {
+            let (fresh, _fresh_dir) = FrecencyStore::for_tests();
+            GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &fresh, "hello")[0]
+                .inner
+                .score
+        };
+        assert!(hits[0].inner.score > unlifted, "the use lifts the score");
+        let keyword = GadgetHost::search_catalogs_static(&[Arc::clone(&wasm)], &frecency, "test");
+        assert_eq!(keyword.len(), 1);
+        assert!(keyword[0].inner.title_positions.0.is_empty());
+        wasm.disable();
     }
 
     // ---- resolve_command -------------------------------------

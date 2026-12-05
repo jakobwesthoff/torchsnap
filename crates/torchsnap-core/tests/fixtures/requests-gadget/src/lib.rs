@@ -22,7 +22,7 @@ use exports::torchsnap::gadget::gadget_events::{
 };
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
+use exports::torchsnap::gadget::search::{Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
@@ -81,10 +81,6 @@ impl ShortcutsGuest for RequestsGadget {
 }
 
 impl SearchGuest for RequestsGadget {
-    fn entries() -> Vec<CatalogEntry> {
-        Vec::new()
-    }
-
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         if query == "go" {
             try_sleep();

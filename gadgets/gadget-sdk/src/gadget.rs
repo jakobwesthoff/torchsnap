@@ -45,9 +45,8 @@
 //! `start` has a default.
 
 use serde::{Serialize, de::DeserializeOwned};
-use torchsnap_gadget_ui::{Cmd, SearchResponse, Sub};
+use torchsnap_gadget_ui::{Cmd, SearchResponse, Sub, ui};
 
-use crate::CatalogEntry;
 use crate::settings_page::StatsReply;
 
 /// A WASM gadget's state and its gadget-wide behaviour.
@@ -122,11 +121,25 @@ pub trait Gadget: Sized + 'static {
         StatsReply::unknown_item(item)
     }
 
-    /// The entries the host matches on its own, without calling
-    /// `search`. Interim: the published catalog of a later step replaces
-    /// it, and this method goes with `search.entries`.
-    #[doc(hidden)]
-    fn catalog(&self) -> Vec<CatalogEntry<Self::Msg>> {
+    /// The gadget's always-on entries: the host matches them against
+    /// every query without a prefix itself, without calling the gadget.
+    ///
+    /// The SDK asks for the list after `start` and at the end of every
+    /// call that ran `update`, and publishes it to the host when it
+    /// differs from the list it published last. The list is a function of
+    /// the gadget's value as `update` leaves it: a list that reads state a
+    /// `search` changes, a setting read through `settings_host` or the
+    /// clock is not published again by itself. Keep such state in the
+    /// value and change it in `update`. A list that depends on the query
+    /// belongs in `search`.
+    ///
+    /// The host scores each entry against the query itself, so a score
+    /// and highlights set on an entry are ignored. It keeps at most 512
+    /// entries and refuses a list over 2 000 nodes or 2 MiB of text, in
+    /// which case the entries it had stay. A new list shows from the next
+    /// keystroke: `Cmd::refresh_search` asks `search` again and does not
+    /// match the catalog again.
+    fn catalog(&self) -> Vec<ui::Item<Self::Msg>> {
         Vec::new()
     }
 

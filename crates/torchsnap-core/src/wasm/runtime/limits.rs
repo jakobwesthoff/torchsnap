@@ -174,7 +174,6 @@ pub enum GuestExport {
     Enable,
     Disable,
     HandleMessage,
-    Entries,
     Search,
     GadgetEventsDescribe,
     GadgetEventsUpdate,
@@ -184,11 +183,10 @@ pub enum GuestExport {
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 8] = [
+    const ALL: [GuestExport; 7] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::HandleMessage,
-        GuestExport::Entries,
         GuestExport::Search,
         GuestExport::GadgetEventsDescribe,
         GuestExport::GadgetEventsUpdate,
@@ -199,7 +197,7 @@ impl GuestExport {
     /// export fail to compile until it has a class.
     pub fn class(self) -> CallClass {
         match self {
-            GuestExport::Search | GuestExport::Entries | GuestExport::Disable => CallClass::Quick,
+            GuestExport::Search | GuestExport::Disable => CallClass::Quick,
             GuestExport::Enable
             | GuestExport::HandleMessage
             | GuestExport::GadgetEventsDescribe
@@ -258,7 +256,6 @@ mod tests {
             (GuestExport::Enable, Long),
             (GuestExport::Disable, Quick),
             (GuestExport::HandleMessage, Long),
-            (GuestExport::Entries, Quick),
             (GuestExport::Search, Quick),
             (GuestExport::GadgetEventsDescribe, Long),
             (GuestExport::GadgetEventsUpdate, Long),

@@ -21,7 +21,8 @@
 // command type; a blanket impl provides `ErasedSearch` by
 // encoding commands to JSON. The WASM bridge implements
 // `ErasedSearch` directly and passes the component's command
-// strings through. `Gadget` has `ErasedSearch` as a supertrait,
+// strings through; its `entries()` is the catalog the component
+// published. `Gadget` has `ErasedSearch` as a supertrait,
 // so the host keeps holding object-safe `Arc<dyn Gadget>`.
 //
 // Gadgets receive `Arc<ProvisionedCaps>` at construction
@@ -341,6 +342,9 @@ pub struct SettingsActionReply {
 
 /// Search as the host calls it. Commands are opaque strings.
 pub trait ErasedSearch: Send + Sync {
+    /// The entries the host matches against every query without a prefix.
+    /// It is asked once per keystroke, so it answers from what the gadget
+    /// holds and never waits on the gadget.
     fn entries(&self) -> Vec<CatalogEntry> {
         vec![]
     }
