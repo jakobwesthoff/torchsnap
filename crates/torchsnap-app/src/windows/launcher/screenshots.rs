@@ -405,6 +405,10 @@ enum ViewScene {
     CalcHint,
     /// The calculator's error for `=s` over its history.
     CalcError,
+    /// Notes beside the detail of the selected one: its text in code.
+    SplitText,
+    /// Photos beside the detail of the selected one: its picture.
+    SplitImage,
 }
 
 /// The query that opens the view `scene` shows.
@@ -418,7 +422,9 @@ fn scene_query(scene: ViewScene) -> &'static str {
         | ViewScene::Empty
         | ViewScene::Confirm
         | ViewScene::Placeholders
-        | ViewScene::RowsDouble => "notes ",
+        | ViewScene::RowsDouble
+        | ViewScene::SplitText
+        | ViewScene::SplitImage => "notes ",
     }
 }
 
@@ -602,6 +608,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 .into()
         }
         ViewScene::CalcHint => calculator_tree(None),
+        ViewScene::SplitText | ViewScene::SplitImage => split_tree(scene),
         ViewScene::CalcError => calculator_tree(Some(
             "Variable identifier is not bound to anything by context: \"s\".",
         )),
@@ -616,6 +623,68 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 _ => None,
             }),
     )
+}
+
+/// A list of three entries beside the detail of the first, which the
+/// launcher selects when the view opens.
+fn split_tree(scene: ViewScene) -> torchsnap_gadget_ui::ui::Node<String> {
+    use torchsnap_gadget_ui::ui;
+    let entries = [
+        ("Meeting notes", "Copied 2 minutes ago"),
+        ("Grocery list", "Copied yesterday"),
+        ("Address", "Copied last week"),
+    ];
+    let detail = match scene {
+        ViewScene::SplitImage => ui::detail(
+            "Meeting notes",
+            ui::vstack()
+                .gap(ui::Gap::Medium)
+                .child(ui::image(
+                    ui::ImageRef::key("photo"),
+                    ui::Alt::text("A gradient"),
+                ))
+                .child(ui::facts([("Size", "64 x 48")])),
+        ),
+        _ => ui::detail(
+            "Meeting notes",
+            ui::vstack()
+                .gap(ui::Gap::Medium)
+                .child(ui::text("Meeting notes").title())
+                .child(
+                    ui::code("- ship the detail pane\n- review the grid\n- write the docs")
+                        .key("text"),
+                ),
+        ),
+    };
+    ui::with_detail(
+        ui::list("History").items(
+            &entries,
+            |(title, _)| *title,
+            |(title, subtitle)| {
+                ui::item(*title, *title)
+                    .subtitle(*subtitle)
+                    .icon(torchsnap_gadget_ui::Icon::HeroIcon("document-text".into()))
+                    .primary("Copy", format!("copy {title}"))
+            },
+        ),
+        Some(detail),
+    )
+    .into()
+}
+
+/// A PNG of a 64 by 48 gradient, the picture of the image scene.
+fn gradient_png() -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(64, 48, |x, y| {
+        image::Rgba([(x * 4) as u8, (y * 5) as u8, 160, 255])
+    });
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgba8(picture)
+        .write_to(
+            &mut std::io::Cursor::new(&mut bytes),
+            image::ImageFormat::Png,
+        )
+        .expect("encoding to memory cannot fail");
+    bytes
 }
 
 fn scene_update(
@@ -705,8 +774,58 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 | ViewScene::Empty
                 | ViewScene::RowsDouble
                 | ViewScene::CalcHint
-                | ViewScene::CalcError => {
+                | ViewScene::CalcError
+                | ViewScene::SplitText => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                }
+                ViewScene::SplitImage => {
+                    let crate::ports::launcher::ViewMessage::Update {
+                        session,
+                        version,
+                        tree,
+                        refused,
+                        failed,
+                        covered,
+                        effects,
+                        stamp,
+                        answers_input,
+                        entry,
+                        subscribes_selection,
+                        markdown,
+                        ..
+                    } = scene_update(1, Some(scene_tree(scene)), None, 0)
+                    else {
+                        unreachable!("built as an update");
+                    };
+                    let images = std::collections::HashMap::from([(
+                        torchsnap_gadget_ui::ui::ImageSource::Key("photo".into()),
+                        std::sync::Arc::<[u8]>::from(gradient_png()),
+                    )]);
+                    backend.deliver(crate::ports::launcher::ViewMessage::Update {
+                        session,
+                        version,
+                        tree,
+                        refused,
+                        failed,
+                        covered,
+                        effects,
+                        stamp,
+                        answers_input,
+                        entry,
+                        subscribes_selection,
+                        images: Arc::new(images),
+                        markdown,
+                    });
+                    // One frame measures the picture's box, the next asks
+                    // for its decode, whose end draws it.
+                    for _ in 0..3 {
+                        cx.run_until_parked();
+                        handle
+                            .update(cx, |_, window, cx| {
+                                window.simulate_next_frame(cx);
+                            })
+                            .expect("the window is open");
+                    }
                 }
                 ViewScene::Placeholders => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
@@ -1612,6 +1731,46 @@ fn launcher_view_calc_error_dark() {
         &references(),
         "launcher-view-calc-error-dark",
         &launcher_view(WindowAppearance::Dark, ViewScene::CalcError),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_text_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-text-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::SplitText),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_text_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-text-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::SplitText),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_image_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-image-light",
+        &launcher_view(WindowAppearance::Light, ViewScene::SplitImage),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_view_split_image_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-view-split-image-dark",
+        &launcher_view(WindowAppearance::Dark, ViewScene::SplitImage),
         Tolerance::EXACT,
     );
 }
