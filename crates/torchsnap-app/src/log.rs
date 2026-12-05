@@ -34,8 +34,8 @@ use std::sync::{Arc, OnceLock};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 use torchsnap_core::console::{
-    CaptureBudget, FileRecord, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin, Stack, Value,
-    file_fields, file_text, record_key_values,
+    CaptureBudget, FileRecord, LOG_STACK_ANCHOR, Level as ConsoleLevel, MAX_MESSAGE_BYTES, Origin,
+    Stack, Value, file_fields, file_text, record_key_values,
 };
 
 use crate::file_log::{FILE_NAME, FileSink, LogFile, MAX_BYTES, StackKind, stderr_report};
@@ -147,18 +147,20 @@ const FRAME_SEPARATOR: &str = " | ";
 /// name and a position, a build with only a symbol table prints the full
 /// path. So the list holds symbol paths and source paths.
 ///
-/// A record written through core's `console::Log` captures its stack inside
-/// the collector, called straight from the caller's code, so no runtime frame
-/// sits below that machinery and [`ANCHORS`] cannot find its end. Its frames
-/// are `capture_stack`, `capture_within`, `capture_unbudgeted` and
-/// `capture_for` (names that carry no position when std prints an inlined
-/// function whose line is unknown, so no path can mark them) and the
-/// functions of `console/log.rs` and `console/stack.rs`, which hold the
-/// logging API only.
-/// The entries start at `/console/` so that the path matches whether std
-/// prints it absolute, remapped or relative to the working directory, and
-/// only `torchsnap-core` has such a directory.
-const MACHINERY: [&str; 23] = [
+/// A record written through core's `console::Log` is captured in a
+/// function named [`LOG_STACK_ANCHOR`], which [`ANCHORS`] lists, so the
+/// frames above it need no entry here. The capture names
+/// (`capture_stack`, `capture_within`, `capture_unbudgeted`, `capture_for`)
+/// and `/console/stack.rs` stay for a capture with no anchor below it, such
+/// as a direct `Stack::capture_unbudgeted`. Core's `console/log.rs` holds
+/// the logging API only, so its frames are machinery too: by source path
+/// in a build with line tables, by symbol path in a build with only a
+/// symbol table.
+///
+/// The path entries start at `/console/` so that the path matches whether
+/// std prints it absolute, remapped or relative to the working directory,
+/// and only `torchsnap-core` has such a directory.
+const MACHINERY: [&str; 24] = [
     "std::backtrace",
     "std::panicking",
     "core::panicking",
@@ -167,6 +169,7 @@ const MACHINERY: [&str; 23] = [
     "core::ops::function",
     "alloc::boxed",
     "torchsnap_core::console::stack::",
+    "torchsnap_core::console::log::",
     "torchsnap_app::crash::install",
     "torchsnap_app::log::Logger",
     "<torchsnap_app::log::Logger",
@@ -201,9 +204,10 @@ const MACHINERY: [&str; 23] = [
 /// Limit: a capture on a thread that unwinds a panic, through no `log`
 /// frame, lies above the `panic_with_hook` of that panic, so its stack
 /// starts at the panic's site. The app captures only in the panic hook,
-/// through the `log` macros and through core's `console::Log` (whose frames
-/// [`MACHINERY`] marks).
-const ANCHORS: [&str; 6] = [
+/// through the `log` macros and through core's `console::Log`, whose
+/// capture function [`LOG_STACK_ANCHOR`] names.
+const ANCHORS: [&str; 7] = [
+    LOG_STACK_ANCHOR,
     "std::panicking::panic_with_hook",
     "std::panicking::panic_handler",
     "rust_begin_unwind",
@@ -1806,6 +1810,136 @@ mod tests {
     #[test]
     fn capture_for_without_a_position_does_not_lead_a_console_log_stack() {
         assert_a_capture_frame_without_a_position_does_not_lead("capture_for");
+    }
+
+    // ---- the anchor of core's console log ---------------------------
+
+    const ANCHOR: &str = torchsnap_core::console::LOG_STACK_ANCHOR;
+
+    #[test]
+    fn a_frame_above_the_console_log_anchor_does_not_lead_whatever_it_is_called() {
+        // A function added to the capture later needs no entry in
+        // `MACHINERY`: it sits above the anchor.
+        let stack = file_stack(&backtrace_of(&[
+            ("some_new_capture_helper", String::new()),
+            (ANCHOR, String::new()),
+            (
+                "write<&str, &str>",
+                PathForm::Remapped.core("src/console/log.rs:85:36"),
+            ),
+            (
+                "the_logging_function",
+                PathForm::Remapped.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    #[test]
+    fn a_frame_above_the_console_log_anchor_does_not_lead_in_a_file_no_marker_names() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "some_new_capture_helper",
+                PathForm::Remapped.core("src/console/collector.rs:518:9"),
+            ),
+            (ANCHOR, PathForm::Remapped.core("src/console/log.rs:87:36")),
+            (
+                "write<&str, &str>",
+                PathForm::Remapped.core("src/console/log.rs:95:36"),
+            ),
+            (
+                "the_logging_function",
+                PathForm::Remapped.app("src/lib.rs:7:5"),
+            ),
+        ]));
+        assert_first_frame(&stack, "the_logging_function (");
+    }
+
+    // A release build keeps the symbol table only: no positions, and every
+    // frame prints its full symbol path.
+
+    #[test]
+    fn the_symbol_paths_of_core_s_log_frames_do_not_lead_a_stack() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Log::write::<&str, alloc::string::String>",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Operation::write_end",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Operation::fail::<&str>",
+                String::new(),
+            ),
+            ("the_logging_function", String::new()),
+        ]));
+        assert_first_frame(&stack, "the_logging_function");
+    }
+
+    #[test]
+    fn the_symbol_path_of_an_operation_drop_does_not_lead_a_stack() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Log::write::<&str, alloc::string::String>",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Operation::write_end",
+                String::new(),
+            ),
+            (
+                "<torchsnap_core::console::log::Operation as core::ops::drop::Drop>::drop",
+                String::new(),
+            ),
+            (
+                "core::ptr::drop_in_place<torchsnap_core::console::log::Operation>",
+                String::new(),
+            ),
+            ("the_logging_function", String::new()),
+        ]));
+        assert_first_frame(&stack, "the_logging_function");
+    }
+
+    #[test]
+    fn the_anchor_in_a_symbol_path_ends_the_machinery() {
+        let stack = file_stack(&backtrace_of(&[
+            ("some_new_capture_helper", String::new()),
+            (
+                "torchsnap_core::console::log::Log::console_log_stack_anchor",
+                String::new(),
+            ),
+            (
+                "torchsnap_core::console::log::Log::write::<&str, &str>",
+                String::new(),
+            ),
+            ("the_logging_function", String::new()),
+        ]));
+        assert_first_frame(&stack, "the_logging_function");
+    }
+
+    // A pin: passes without the new marker too. The marker names core's
+    // module `console::log`, so a caller's own function called `fail` stays.
+    #[test]
+    fn a_callers_symbol_path_ending_in_fail_stays_on_the_stack() {
+        let stack = file_stack(&backtrace_of(&[
+            (
+                "torchsnap_core::console::stack::Stack::capture_unbudgeted",
+                String::new(),
+            ),
+            ("torchsnap_app::gadgets::host::fail::<&str>", String::new()),
+            ("the_calling_function", String::new()),
+        ]));
+        assert_first_frame(&stack, "torchsnap_app::gadgets::host::fail");
     }
 
     #[test]

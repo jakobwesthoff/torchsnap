@@ -13,10 +13,19 @@ use super::collector::{Collector, FileEntry};
 use super::detail::Detail;
 use super::file_fields::{HIDDEN_VALUE, field_cap, file_key, is_hidden};
 use super::record::{Level, MAX_FIELDS, OpId, Origin, Record, ToValue, Value, cut_middle};
+use super::stack::Stack;
 
 // =========================================================
 // Log
 // =========================================================
+
+/// The name of the function that captures the stack of every record this
+/// module writes. A stack is text, so the app finds where the logging code
+/// ends by matching this name in a frame: everything above that frame is
+/// the console's own, whatever the build prints for it. The function is
+/// `Log::console_log_stack_anchor`; renaming it takes this constant along,
+/// which a test of each record path checks against a real capture.
+pub const LOG_STACK_ANCHOR: &str = "console_log_stack_anchor";
 
 /// A cheap clone of the collector's entry for host code. It carries
 /// the gadget and the operation that the records it writes are about.
@@ -84,7 +93,7 @@ impl Log {
         }
         let target = target.into();
         let message = message.into();
-        let stack = self.collector.capture_stack(level, self.gadget.is_some());
+        let stack = self.console_log_stack_anchor(level);
         self.collector.file_feed(FileEntry {
             origin: Origin::Host,
             gadget: self.gadget(),
@@ -144,6 +153,16 @@ impl Log {
         }
     }
 
+    /// The one function every record's stack is captured through, named by
+    /// [`LOG_STACK_ANCHOR`]. It stays a frame of its own (`inline(never)`)
+    /// and is not a tail call (`black_box` runs after the capture returns),
+    /// so the frames above it are the console's machinery and the frames
+    /// below it are the caller's code.
+    #[inline(never)]
+    fn console_log_stack_anchor(&self, level: Level) -> Option<Stack> {
+        std::hint::black_box(self.collector.capture_stack(level, self.gadget.is_some()))
+    }
+
     /// Writes to the log file only, never to the console: the end of an
     /// operation that began while the console was off.
     fn write_to_file(
@@ -154,7 +173,7 @@ impl Log {
         fields: &[(String, Value)],
         duration: Option<Duration>,
     ) {
-        let stack = self.collector.capture_stack(level, self.gadget.is_some());
+        let stack = self.console_log_stack_anchor(level);
         self.collector.file_feed(FileEntry {
             origin: Origin::Host,
             gadget: self.gadget(),
@@ -642,6 +661,7 @@ mod tests {
     // ---- operations and the log file -------------------------------
 
     use super::super::collector::FileRecord;
+    use super::super::stack::serial;
 
     fn file_mirrored(enabled: bool) -> (Collector, Arc<Mutex<Vec<FileRecord>>>) {
         let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();
@@ -873,6 +893,102 @@ mod tests {
             last(&collector).fields.len(),
             1,
             "the ring keeps every field"
+        );
+    }
+
+    // ---- the anchor of a record's stack ----------------------------
+
+    /// The frame of the anchor lies above the frame of the code that wrote
+    /// the record: the console's frames end at the anchor.
+    fn assert_anchored_above(stack_text: &str, caller: &str) {
+        let anchor = stack_text
+            .find(LOG_STACK_ANCHOR)
+            .unwrap_or_else(|| panic!("no {LOG_STACK_ANCHOR} frame in the stack: {stack_text}"));
+        let caller_at = stack_text
+            .find(caller)
+            .unwrap_or_else(|| panic!("no frame of {caller} in the stack: {stack_text}"));
+        assert!(
+            anchor < caller_at,
+            "{LOG_STACK_ANCHOR} must lie above {caller}: {stack_text}"
+        );
+    }
+
+    fn stack_text_of(record: &Record) -> String {
+        record
+            .details
+            .iter()
+            .find(|detail| detail.is_lazy())
+            .expect("an error or warn record carries a stack")
+            .text()
+            .to_string()
+    }
+
+    #[test]
+    fn a_direct_write_goes_through_the_named_anchor() {
+        let _serial = serial();
+        let collector = on();
+        collector
+            .log()
+            .write(Level::Error, "t", "direct", vec![], None);
+
+        assert_anchored_above(
+            &stack_text_of(&last(&collector)),
+            "a_direct_write_goes_through_the_named_anchor",
+        );
+    }
+
+    #[test]
+    fn a_failed_operation_goes_through_the_named_anchor() {
+        let _serial = serial();
+        let collector = on();
+        collector.log().op("t.fail").fail("failed", &"cause");
+
+        assert_anchored_above(
+            &stack_text_of(&last(&collector)),
+            "a_failed_operation_goes_through_the_named_anchor",
+        );
+    }
+
+    #[test]
+    fn a_finished_operation_goes_through_the_named_anchor() {
+        let _serial = serial();
+        let collector = on();
+        collector
+            .log()
+            .op("t.finish")
+            .finish_at(Level::Warn, "finished with a warning");
+
+        assert_anchored_above(
+            &stack_text_of(&last(&collector)),
+            "a_finished_operation_goes_through_the_named_anchor",
+        );
+    }
+
+    #[test]
+    fn a_dropped_operation_goes_through_the_named_anchor() {
+        let _serial = serial();
+        let collector = on();
+        drop(collector.log().op("t.drop"));
+
+        assert_anchored_above(
+            &stack_text_of(&last(&collector)),
+            "a_dropped_operation_goes_through_the_named_anchor",
+        );
+    }
+
+    #[test]
+    fn a_file_only_record_goes_through_the_named_anchor() {
+        let _serial = serial();
+        // The console is off, so the operation is inert and writes through
+        // `write_to_file`, a different path than `write`.
+        let (collector, seen) = file_mirrored(false);
+        collector.log().op("t.file").fail("failed", &"cause");
+
+        let records = written(&seen);
+        let stack = records[0].stack.as_ref().expect("an error carries a stack");
+        assert_anchored_above(
+            &stack.text(),
+            "a_file_only_record_goes_through_the_named_anchor",
         );
     }
 }
