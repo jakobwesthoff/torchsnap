@@ -3148,4 +3148,221 @@ mod tests {
         assert_eq!(&*shown[&StoreKey::Bytes("asset:a.png".into())], b"bytes");
         assert_eq!(&*shown[&StoreKey::Asset("a.png".into())], b"file");
     }
+
+    #[test]
+    fn a_picture_a_newer_tree_names_again_survives_the_paint_of_that_tree() {
+        let mut sessions = one_open();
+        images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+        // Version 2 names the held key and sends no bytes for it.
+        images_after(&mut sessions, pictures(Some(&["a"]), Vec::new()));
+
+        sessions.report_painted(SessionId(1), 2);
+
+        let shown = images_after(&mut sessions, pictures(None, Vec::new()));
+        assert_eq!(keys_of(&shown), ["a"]);
+    }
+
+    #[test]
+    fn bytes_sent_again_for_a_held_key_do_not_replace_the_held_ones() {
+        let mut sessions = one_open();
+        let first = images_after(&mut sessions, pictures(Some(&["a"]), vec![("a", mib(1))]));
+        let again = images_after(&mut sessions, pictures(None, vec![("a", mib(1))]));
+
+        let key = StoreKey::Bytes("a".into());
+        assert!(Arc::ptr_eq(&first[&key], &again[&key]));
+    }
+
+    // ----- phases the table answers nothing in ----------------------------
+
+    /// Whether session 1 is in the phase `test` names.
+    fn phase_is(sessions: &Sessions, test: fn(&Phase) -> bool) -> bool {
+        test(&sessions.slots[&SessionId(1)].phase)
+    }
+
+    #[test]
+    fn a_paint_of_an_unknown_session_makes_no_work() {
+        let mut sessions = Sessions::default();
+
+        assert!(!sessions.report_painted(SessionId(1), 1));
+    }
+
+    #[test]
+    fn a_second_close_leaves_a_closing_session_closing_and_tells_nothing() {
+        let mut sessions = one_open();
+        sessions.close(SessionId(1));
+        assert_eq!(sessions.take_marks(), [Mark::Closed(SessionId(1))]);
+
+        sessions.close(SessionId(1));
+
+        assert!(phase_is(&sessions, |phase| matches!(phase, Phase::Closing)));
+        assert!(sessions.take_marks().is_empty());
+    }
+
+    #[test]
+    fn a_close_while_the_close_call_runs_changes_nothing() {
+        let mut sessions = one_open();
+        sessions.close(SessionId(1));
+        sessions.take_marks();
+        assert!(matches!(
+            sessions.take_work(SessionId(1)),
+            Some(SessionWork::Close)
+        ));
+
+        sessions.close(SessionId(1));
+
+        assert!(phase_is(&sessions, |phase| matches!(
+            phase,
+            Phase::CloseRunning
+        )));
+        assert!(sessions.take_marks().is_empty());
+    }
+
+    #[test]
+    fn a_second_close_while_the_open_runs_keeps_the_session_closed_while_running() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        sessions.take_work(SessionId(1)).expect("the open");
+        sessions.close(SessionId(1));
+        sessions.take_marks();
+
+        sessions.close(SessionId(1));
+
+        assert!(phase_is(&sessions, |phase| matches!(
+            phase,
+            Phase::ClosedWhileRunning
+        )));
+        assert!(sessions.take_marks().is_empty());
+    }
+
+    #[test]
+    fn a_close_of_an_orphaned_session_changes_nothing() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        sessions.take_work(SessionId(1)).expect("the open");
+        sessions.close_all(EndReason::Disabled);
+        assert!(phase_is(&sessions, |phase| matches!(
+            phase,
+            Phase::Orphaned
+        )));
+
+        sessions.close(SessionId(1));
+
+        assert!(phase_is(&sessions, |phase| matches!(
+            phase,
+            Phase::Orphaned
+        )));
+        assert!(sessions.take_marks().is_empty());
+    }
+
+    #[test]
+    fn a_notify_to_one_session_reaches_it_while_it_takes_calls_and_not_after() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        let queued = Notified {
+            queued: 1,
+            ..Notified::default()
+        };
+        assert_eq!(
+            sessions.notify(Some(SessionId(1)), "opening", false),
+            queued,
+            "an open that waits for its turn"
+        );
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        assert_eq!(
+            sessions.notify(Some(SessionId(1)), "running", false),
+            queued,
+            "an open that runs"
+        );
+        sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+        assert_eq!(
+            sessions.notify(Some(SessionId(1)), "open", false),
+            queued,
+            "an open session"
+        );
+        assert_eq!(
+            sessions.notify(Some(SessionId(2)), "other", false),
+            Notified::default(),
+            "another session"
+        );
+
+        sessions.close(SessionId(1));
+
+        assert_eq!(
+            sessions.notify(Some(SessionId(1)), "closing", false),
+            Notified::default()
+        );
+    }
+
+    #[test]
+    fn a_call_that_ends_after_its_slot_left_the_table_reports_nothing_for_a_host_panic() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        sessions.slots.remove(&SessionId(1));
+
+        let finished = sessions.finish(SessionId(1), &work, Err(()), false);
+
+        assert!(finished.message.is_none());
+        assert!(!finished.wake);
+        assert!(finished.wake_sessions.is_empty());
+        assert!(finished.warnings.is_empty());
+    }
+
+    #[test]
+    fn a_call_that_ends_after_its_slot_left_the_table_still_passes_on_its_wakes() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        sessions.slots.remove(&SessionId(1));
+        let woken: Vec<SessionId> = (2..2 + MOST_WOKEN as u64 + 3).map(SessionId).collect();
+        let outcome = SessionOutcome {
+            reply: Ok(SessionReply {
+                wake: woken.clone(),
+                ..SessionReply::default()
+            }),
+            wake_gadget: true,
+        };
+
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(outcome)), false);
+
+        assert!(finished.message.is_none());
+        assert!(finished.wake);
+        assert_eq!(finished.wake_sessions, woken[..MOST_WOKEN]);
+    }
+
+    #[test]
+    fn only_an_open_session_takes_a_woken_mark_or_a_floor_timer() {
+        let mut sessions = Sessions::default();
+        assert!(!sessions.mark_woken(SessionId(1)), "unknown");
+        assert!(!sessions.arm_wake_timer(SessionId(1)), "unknown");
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        assert!(!sessions.mark_woken(SessionId(1)), "opening");
+        assert!(!sessions.arm_wake_timer(SessionId(1)), "opening");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+
+        assert!(sessions.arm_wake_timer(SessionId(1)), "open");
+        assert!(
+            !sessions.arm_wake_timer(SessionId(1)),
+            "one timer runs already"
+        );
+        assert!(sessions.mark_woken(SessionId(1)), "open");
+
+        sessions.close(SessionId(1));
+
+        assert!(!sessions.mark_woken(SessionId(1)), "closing");
+        assert!(!sessions.arm_wake_timer(SessionId(1)), "closing");
+    }
 }
