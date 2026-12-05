@@ -146,6 +146,12 @@ fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> (PathBuf, Soc
 /// The user id a directory of ours belongs to and a peer must have: the
 /// effective one, since that is the owner of what this process creates and
 /// what the kernel reports for a connecting process.
+/// The device and inode of the file at `path`, not following a link.
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    let metadata = fs::symlink_metadata(path).ok()?;
+    Some((metadata.dev(), metadata.ino()))
+}
+
 fn own_uid() -> u32 {
     // SAFETY: `geteuid` has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
@@ -524,6 +530,10 @@ pub struct MacSingleInstance {
     timing: Timing,
     shared: Arc<Shared>,
     primary: AtomicBool,
+    /// The device and inode of the socket file this primary bound. A
+    /// successor that took the path over binds a file of its own there,
+    /// which this primary must leave alone.
+    bound: Mutex<Option<(u64, u64)>>,
     /// The effective uid a peer must have to be served.
     owner: u32,
 }
@@ -565,6 +575,7 @@ impl MacSingleInstance {
                 stopped: AtomicBool::new(false),
             }),
             primary: AtomicBool::new(false),
+            bound: Mutex::new(None),
             owner: own_uid(),
         }
     }
@@ -653,17 +664,8 @@ impl MacSingleInstance {
 
 impl Drop for MacSingleInstance {
     fn drop(&mut self) {
-        if !self.primary.load(Ordering::Acquire) {
-            return;
-        }
-        if let Err(error) = fs::remove_file(&self.endpoint) {
-            log::debug!("cannot remove {}: {error}", self.endpoint.display());
-        }
-        // The accept loop sleeps in `accept`; a connection wakes it to
-        // see the flag.
-        self.shared.stopped.store(true, Ordering::Release);
-        if let Err(error) = UnixStream::connect(&self.endpoint) {
-            log::debug!("cannot wake the accept loop: {error}");
+        if let Err(error) = self.release_endpoint() {
+            log::debug!("single instance: {error:#}");
         }
     }
 }
@@ -682,6 +684,7 @@ impl MacSingleInstance {
                 Ok(listener) => {
                     fs::set_permissions(&self.endpoint, Permissions::from_mode(0o600))
                         .context("restrict the endpoint to its owner")?;
+                    *self.bound_file() = file_id(&self.endpoint);
                     self.primary.store(true, Ordering::Release);
                     self.serve(listener);
                     return Ok(InstanceRole::Primary);
@@ -741,9 +744,24 @@ impl MacSingleInstance {
         if !self.primary.swap(false, Ordering::AcqRel) {
             return Ok(());
         }
+        self.shared.stopped.store(true, Ordering::Release);
+        // A successor that found this primary silent may have removed its
+        // socket file and bound its own at the path. Under the lock no
+        // start is between those two steps, so the file at the path is
+        // either still this primary's or the successor's for good. The
+        // successor's is left alone, and not connected to either; this
+        // primary's accept loop then sleeps on until the process ends.
+        let _lock = self.lock_endpoint()?;
+        let bound = *self.bound_file();
+        if bound.is_none() || file_id(&self.endpoint) != bound {
+            log::info!(
+                "single instance: {} belongs to a successor, leaving it",
+                self.endpoint.display()
+            );
+            return Ok(());
+        }
         // The accept loop sleeps in `accept`; a connection wakes it to see
         // the flag, so it connects before the endpoint goes.
-        self.shared.stopped.store(true, Ordering::Release);
         if let Err(error) = UnixStream::connect(&self.endpoint) {
             log::debug!("cannot wake the accept loop: {error}");
         }
@@ -752,6 +770,12 @@ impl MacSingleInstance {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error).with_context(|| format!("remove {}", self.endpoint.display())),
         }
+    }
+
+    fn bound_file(&self) -> MutexGuard<'_, Option<(u64, u64)>> {
+        self.bound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn remove_stale_endpoint(&self) -> anyhow::Result<()> {
@@ -1348,6 +1372,58 @@ mod tests {
         assert!(endpoint.exists());
         drop(primary);
         assert!(!endpoint.exists());
+    }
+
+    /// What a successor does that found the primary silent: it removes
+    /// the socket file and binds its own at the same path. The listener
+    /// does not block, so the test can ask whether anyone connected.
+    fn take_over(endpoint: &Path) -> UnixListener {
+        fs::remove_file(endpoint).expect("the successor removes the old file");
+        let listener = UnixListener::bind(endpoint).expect("the successor binds its own");
+        listener
+            .set_nonblocking(true)
+            .expect("the listener can stop blocking");
+        listener
+    }
+
+    /// The successor's socket is still at the path and nobody connected
+    /// to it.
+    fn assert_untouched(endpoint: &Path, successor: &UnixListener, id: Option<(u64, u64)>) {
+        assert!(endpoint.exists(), "the successor's endpoint was removed");
+        assert_eq!(file_id(endpoint), id, "the endpoint is another file");
+        let accepted = successor.accept();
+        assert!(
+            matches!(&accepted, Err(error) if error.kind() == io::ErrorKind::WouldBlock),
+            "the successor got a connection: {accepted:?}"
+        );
+    }
+
+    #[test]
+    fn release_leaves_the_endpoint_of_a_successor_that_took_the_path_over() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let successor = take_over(&endpoint);
+        let id = file_id(&endpoint);
+
+        primary.release().expect("releases");
+
+        assert_untouched(&endpoint, &successor, id);
+    }
+
+    #[test]
+    fn dropping_a_primary_leaves_the_endpoint_of_a_successor_that_took_the_path_over() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("acquires");
+        let successor = take_over(&endpoint);
+        let id = file_id(&endpoint);
+
+        drop(primary);
+
+        assert_untouched(&endpoint, &successor, id);
     }
 
     #[test]

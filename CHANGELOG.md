@@ -571,6 +571,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget whose shutdown panics while the app quits no longer keeps the
   gadgets after it from being turned off. The panic is written as an
   error with the console target `gadget.disable`.
+- A Torchsnap that stopped answering and was taken over by a newer start
+  no longer removes the newer one's single-instance socket when it quits
+  at last. Before, the next launch started a third instance instead of
+  reaching the running one.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one
