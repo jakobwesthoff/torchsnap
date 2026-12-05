@@ -159,20 +159,18 @@ pub fn load_wasm_gadgets(
     let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut count: usize = 0;
 
-    let bundled = BundledGadgets::embedded();
     // Bundled gadgets load first, so their names are protected for the
     // user's gadgets by the time those are checked.
     let mut protected = crate::gadget_name::fixed_protected_names();
-    let mut ctx = GadgetLoadContext {
-        bundled_prefixes: bundled.all_prefixes(),
-        bundled_ids: bundled.gadgets,
+    let mut ctx = GadgetLoadContext::new(
+        BundledGadgets::embedded(),
         runtime,
         host,
         log_ctx,
         source_registry,
         app_data_dir,
         prov_ctx,
-    };
+    );
 
     for (source_kind, root) in roots {
         for path in crate::wasm::discovery::scan_gadget_entries(&root) {
@@ -398,6 +396,29 @@ struct GadgetLoadContext<'a> {
     prov_ctx: &'a crate::gadget_host::ProvisioningContext,
 }
 
+impl<'a> GadgetLoadContext<'a> {
+    fn new(
+        bundled: BundledGadgets,
+        runtime: Arc<crate::wasm::runtime::WasmRuntime>,
+        host: &'a mut crate::gadget_host::GadgetHost,
+        log_ctx: &'a crate::wasm::logging::channel::LogContext,
+        source_registry: &'a crate::wasm::source_registry::GadgetSourceRegistry,
+        app_data_dir: &'a std::path::Path,
+        prov_ctx: &'a crate::gadget_host::ProvisioningContext,
+    ) -> Self {
+        Self {
+            bundled_prefixes: bundled.all_prefixes(),
+            bundled_ids: bundled.gadgets,
+            runtime,
+            host,
+            log_ctx,
+            source_registry,
+            app_data_dir,
+            prov_ctx,
+        }
+    }
+}
+
 fn load_single_wasm_gadget(
     ctx: &mut GadgetLoadContext,
     source: Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>,
@@ -568,17 +589,22 @@ mod tests {
 
     // ---- prefix context ------------------------------------
 
+    /// The loader's context over the embedded bundled list, with
+    /// `bundled_ids` as the ids of the bundled gadgets.
     fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoadContext<'a> {
-        GadgetLoadContext {
-            bundled_prefixes: BundledGadgets::embedded().all_prefixes(),
-            bundled_ids: bundled_ids.iter().map(|id| (*id).to_owned()).collect(),
-            runtime: crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
-            host: &mut fixture.host,
-            log_ctx: Box::leak(Box::new(LogContext::test_context())),
-            source_registry: Box::leak(Box::new(new_registry())),
-            app_data_dir: fixture.dir.path(),
-            prov_ctx: &fixture.context,
-        }
+        let bundled = BundledGadgets {
+            gadgets: bundled_ids.iter().map(|id| (*id).to_owned()).collect(),
+            ..BundledGadgets::embedded()
+        };
+        GadgetLoadContext::new(
+            bundled,
+            crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+            &mut fixture.host,
+            Box::leak(Box::new(LogContext::test_context())),
+            Box::leak(Box::new(new_registry())),
+            fixture.dir.path(),
+            &fixture.context,
+        )
     }
 
     #[test]
@@ -917,6 +943,45 @@ mod tests {
                 .read()
                 .expect("not poisoned")
                 .contains_key("minimal-gadget")
+        );
+    }
+
+    #[test]
+    fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
+        let mut fixture = fixture();
+        let target = fixture.dir.path().join("gadgets/under-bundled-gadget");
+        std::fs::create_dir_all(&target).expect("create gadget dir");
+        let source =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/under-bundled-gadget");
+        for file in ["manifest.toml", "under_bundled_gadget.wasm"] {
+            std::fs::copy(source.join(file), target.join(file)).expect("copy fixture file");
+        }
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+        fixture.context.store.set(
+            "enabled.under-bundled-gadget",
+            serde_json::Value::Bool(true),
+        );
+
+        fixture
+            .host
+            .retry_enable("under-bundled-gadget")
+            .expect("the switch is on");
+
+        let failures = fixture.host.enable_failures();
+        let failure = failures
+            .get("under-bundled-gadget")
+            .expect("the gadget failed to start");
+        assert!(
+            failure.contains("`=x`") && failure.contains("`=`"),
+            "{failure}"
         );
     }
 
