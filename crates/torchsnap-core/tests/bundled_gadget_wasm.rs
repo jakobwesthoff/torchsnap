@@ -778,7 +778,7 @@ fn open_url_answers_a_known_site_with_its_title() {
         assert_eq!(
             answered_rows(bridge, "example.com", None),
             Some(vec![
-                r#"url | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.com | Example Domain | Some("Open https://example.com") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.com\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.com\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });
@@ -795,7 +795,7 @@ fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
         assert_eq!(
             answered_rows(bridge, "https://example.org", None),
             Some(vec![
-                r#"url | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+                r#"example.org | example.org | Some("Open https://example.org/") | Some(HeroIcon("globe-alt")) | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Open in Browser"), command: "{\"OpenUrl\":\"https://example.org/\"}" }), secondary: None, copy: Some(Action { label: Some("Copy URL"), command: "{\"CopyUrl\":\"https://example.org/\"}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
             ])
         );
     });

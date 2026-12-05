@@ -693,6 +693,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   revealing an app and opening a System Settings pane from the launcher
   give up after 30 seconds too, and the launcher shows the action as
   failed.
+- The Open URL row ranks by how often and how recently each domain was
+  opened again. Before, every opened URL counted toward one shared row, so
+  opening github.com raised whatever domain was typed next.
 - A gadget icon or website icon whose file declares a huge picture is no
   longer decoded: a raster picture wider or taller than 4096 pixels, or one
   whose decoding would take more than 64 MiB, is refused from its header

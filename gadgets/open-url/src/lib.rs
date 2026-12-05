@@ -65,7 +65,7 @@ struct DetectedUrl {
     /// Full URL including scheme.
     full_url: String,
     /// Bare host (e.g. `github.com`), used for the metadata
-    /// lookup and for frecency tracking via the entry id.
+    /// lookup and, through [`row_key`], for frecency tracking.
     domain: String,
     /// `true` if the user typed an explicit `http(s)://`.
     /// Drives the asymmetric handling of `Unreachable` in
@@ -207,9 +207,36 @@ async fn look_up(domain: String) -> Command {
     Command::Looked(domain, site)
 }
 
-/// The key of the one row the gadget shows. A domain can be over the
-/// 128 bytes a key may have, and a key over that drops the row.
-const URL_ROW_KEY: &str = "url";
+/// The bytes a row key may have. The host drops a row with a longer key.
+const MAX_KEY_BYTES: usize = 128;
+
+/// The key of `domain`'s row. The host counts and stores frecency by row
+/// key, so every domain gets its own: the domain itself, or for a domain
+/// over [`MAX_KEY_BYTES`] its start, `~` and a hash of the whole domain.
+/// The hash must stay the same across builds or a stored count loses its
+/// row, which rules out `std`'s `DefaultHasher`.
+fn row_key(domain: &str) -> String {
+    if domain.len() <= MAX_KEY_BYTES {
+        return domain.to_owned();
+    }
+    let hash = format!("~{:016x}", fnv1a(domain.as_bytes()));
+    // Hosts are ASCII after the URL parser's IDNA step, but the cut
+    // backs off to a char boundary so no host can make it panic.
+    let mut cut = MAX_KEY_BYTES - hash.len();
+    while !domain.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{hash}", &domain[..cut])
+}
+
+/// The 64-bit FNV-1a hash, whose output is fixed by its definition.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    bytes.iter().fold(OFFSET_BASIS, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+    })
+}
 
 /// The row for a detected URL: Enter opens it, Cmd+C copies it.
 fn url_row(key: String, title: String, url: &str, icon: Icon) -> ui::Item<Command> {
@@ -298,7 +325,7 @@ impl Gadget for OpenUrlPlugin {
                 // so the row shows its fallback until the lookup
                 // answers.
                 let row = url_row(
-                    URL_ROW_KEY.to_owned(),
+                    row_key(&detected.domain),
                     detected.domain,
                     &detected.full_url,
                     site_icon(None),
@@ -328,7 +355,7 @@ impl Gadget for OpenUrlPlugin {
         };
 
         let entry =
-            url_row(URL_ROW_KEY.to_owned(), title, &detected.full_url, icon).scored(URL_SCORE);
+            url_row(row_key(&detected.domain), title, &detected.full_url, icon).scored(URL_SCORE);
 
         (SearchResponse::results(vec![entry]), Cmd::none())
     }
@@ -395,7 +422,7 @@ mod tests {
         let rows = response.rows();
         assert_eq!(rows.len(), 1);
         let row = &rows[0].item;
-        assert_eq!(row.key(), URL_ROW_KEY);
+        assert_eq!(row.key(), "example.com");
         assert_eq!(row.title_text(), "Example Domain");
         assert_eq!(row.subtitle_text(), Some("Open https://example.com/page"));
         assert_eq!(
@@ -450,24 +477,92 @@ mod tests {
         assert_eq!(rows[0].item.title_text(), "localhost");
     }
 
-    /// The row of a very long domain still reaches the launcher: the
-    /// host drops a row whose key is over 128 bytes, and the key must not
-    /// follow the domain.
+    /// The host counts frecency by row key, so each domain's row has a
+    /// key of its own.
     #[test]
-    fn a_domain_of_200_bytes_still_yields_a_row_the_host_accepts() {
+    fn two_domains_get_two_keys() {
+        let gadget = started();
+        Fakes::current().set_website("github.com", hit(Some("GitHub"), None));
+        Fakes::current().set_website("example.com", hit(Some("Example"), None));
+        let github = answer(&gadget, "github.com");
+        let example = answer(&gadget, "example.com/page");
+        assert_eq!(github.rows()[0].item.key(), "github.com");
+        assert_eq!(example.rows()[0].item.key(), "example.com");
+    }
+
+    /// A domain of 200 bytes: three labels of 63 letters and `abcd.com`.
+    fn long_domain(tail: &str) -> String {
+        let domain = format!(
+            "{}.{}.{}.{tail}",
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63)
+        );
+        assert_eq!(domain.len(), 200);
+        domain
+    }
+
+    /// The row a typed URL to `domain` gets, as the host takes it.
+    fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> String {
         use torchsnap_gadget_sdk::prelude::ui;
 
-        let domain = format!("{0}.{0}.{0}.com", "a".repeat(63));
-        assert!(domain.len() > 128, "{}", domain.len());
-        let gadget = started();
-        Fakes::current().set_website(&domain, LookupResult::Unreachable);
-        let response = answer(&gadget, &format!("https://{domain}"));
-
-        let rows = response.results.expect("the typed scheme commits to a row");
+        Fakes::current().set_website(domain, LookupResult::Unreachable);
+        let rows = answer(gadget, &format!("https://{domain}"))
+            .results
+            .expect("the typed scheme commits to a row");
         let encoded = ui::encode_results(&rows, |command| Ok(format!("{command:?}")));
         let checked =
             ui::validate_results(&encoded.tree, &ui::Caps::HOST).expect("the rows validate");
-        assert_eq!(checked.value.items().len(), 1, "{:?}", checked.diagnostics);
+        let items = checked.value.items();
+        assert_eq!(items.len(), 1, "{:?}", checked.diagnostics);
+        items[0].key().to_owned()
+    }
+
+    /// The host drops a row whose key is over 128 bytes, so a long
+    /// domain's key is its first 111 bytes, `~` and the hash of the whole
+    /// domain. The key is pinned: frecency is stored by it, and a
+    /// different key would lose what the user opened.
+    #[test]
+    fn a_domain_of_200_bytes_gets_one_valid_key_of_its_own() {
+        let gadget = started();
+        let domain = long_domain("abcd.com");
+        let key = validated_key(&gadget, &domain);
+        assert_eq!(key, format!("{}~4dbe6b0d6d4e62ac", &domain[..111]));
+        assert_eq!(key.len(), 128);
+    }
+
+    #[test]
+    fn a_long_key_is_cut_at_a_char_boundary() {
+        // 100 two-byte letters: byte 111 falls inside one of them.
+        let host = "é".repeat(100);
+        let key = row_key(&host);
+        assert_eq!(
+            key,
+            format!("{}~{:016x}", "é".repeat(55), fnv1a(host.as_bytes()))
+        );
+        assert_eq!(key.len(), 127);
+    }
+
+    #[test]
+    fn fnv1a_gives_the_published_test_vectors() {
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert_eq!(fnv1a(b"foobar"), 0x8594_4171_f739_67e8);
+    }
+
+    #[test]
+    fn a_domain_of_exactly_128_bytes_is_its_own_key() {
+        let domain = format!("{}.{}.com", "a".repeat(63), "b".repeat(60));
+        assert_eq!(domain.len(), 128);
+        assert_eq!(row_key(&domain), domain);
+    }
+
+    #[test]
+    fn two_long_domains_sharing_a_prefix_get_different_keys() {
+        let gadget = started();
+        let first = validated_key(&gadget, &long_domain("abcd.com"));
+        let second = validated_key(&gadget, &long_domain("efgh.com"));
+        assert_ne!(first, second);
     }
 
     #[test]
@@ -559,6 +654,7 @@ mod tests {
         cold("example.com");
         let first = answer(&gadget, "https://example.com");
         assert_eq!(first.rows()[0].item.title_text(), "example.com");
+        assert_eq!(first.rows()[0].item.key(), "example.com");
         assert_eq!(waiting_for(), ["example.com"]);
         let cmd = answer_metadata(&mut gadget, "example.com", Ok(hit(Some("Example"), None)));
         assert_eq!(cmd.effects(), [Effect::RefreshSearch]);
