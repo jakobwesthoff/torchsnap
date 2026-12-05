@@ -373,6 +373,49 @@ fn a_statement_past_the_memory_budget_fails_as_out_of_memory_and_the_database_go
     assert_eq!(count(&database), [[SqlValue::Integer(1)]]);
 }
 
+/// A new page cache first asks for room for 20 pages at once and makes do
+/// with one page at a time when it does not get it. The statement's first
+/// look at the temporary schema opens the temporary database with such a
+/// cache, and the statement then fails on the key, which is the error the
+/// gadget gets.
+#[test]
+fn a_statement_that_fails_on_its_own_after_a_refusal_sqlite_made_do_without_keeps_its_error() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec!["CREATE TABLE ids (id INTEGER PRIMARY KEY);".to_owned()],
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        GADGET_BUDGET,
+    )
+    .expect("open the database");
+    run(&database, "INSERT INTO ids (id) VALUES (1)").expect("insert");
+    let refused_before = database.memory_refusals();
+    let held = database.leave_room(48 * 1024);
+
+    let inserted = run(
+        &database,
+        "INSERT INTO ids (id) SELECT 1 FROM temp.sqlite_schema UNION ALL SELECT 1",
+    );
+
+    database.give_back(held);
+    assert!(
+        database.memory_refusals() > refused_before,
+        "the budget refused nothing"
+    );
+    match inserted {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("UNIQUE constraint failed"),
+            "{error:#}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM ids").expect("the database goes on"),
+        [[SqlValue::Integer(1)]]
+    );
+}
+
 #[test]
 fn a_failure_of_another_kind_is_not_reported_as_out_of_memory() {
     let dir = tempfile::tempdir().expect("create temp dir");

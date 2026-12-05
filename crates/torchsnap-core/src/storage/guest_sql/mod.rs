@@ -412,11 +412,7 @@ impl GuestDatabase {
         // SQLite reports a statement past its instruction limit as out of
         // memory too, and a refusal of the system's allocator looks the
         // same; neither is the gadget's memory budget.
-        let out_of_memory = error
-            .chain()
-            .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>())
-            .any(|cause| cause.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory));
-        if out_of_memory {
+        if is_out_of_memory(&error) {
             return GuestSqlError::Failed(error.context(TOO_LARGE));
         }
         GuestSqlError::Failed(error)
@@ -426,6 +422,31 @@ impl GuestDatabase {
     #[cfg(test)]
     pub(crate) fn memory_used(&self) -> usize {
         self.owner.used()
+    }
+
+    /// Charges the connection with memory no block holds until `room`
+    /// bytes are left of its budget, and returns how much it charged.
+    #[cfg(test)]
+    pub(crate) fn leave_room(&self, room: usize) -> usize {
+        let held = self
+            .owner
+            .budget()
+            .saturating_sub(self.owner.used())
+            .saturating_sub(room);
+        self.owner.hold(held);
+        held
+    }
+
+    /// Takes back what [`GuestDatabase::leave_room`] charged.
+    #[cfg(test)]
+    pub(crate) fn give_back(&self, held: usize) {
+        self.owner.unhold(held);
+    }
+
+    /// How many allocations the connection's budget refused so far.
+    #[cfg(test)]
+    pub(crate) fn memory_refusals(&self) -> usize {
+        self.owner.refusals()
     }
 
     /// Gives the running job up. The worker stops at its next look at
@@ -532,15 +553,27 @@ impl Drop for GuestDatabase {
 // The worker
 // =========================================================
 
-/// Runs `work` and marks its failure as the budget's when the budget
-/// refused an allocation meanwhile: SQLite reports that as out of memory,
-/// the same as a failure of the system's allocator.
+/// Runs `work` and marks its failure as the budget's when it failed out of
+/// memory and the budget refused an allocation meanwhile: SQLite reports
+/// that the same as a failure of the system's allocator. SQLite makes do
+/// without some allocations (a page cache's first batch of pages), so a
+/// refusal alone does not make a failure for another reason the budget's.
 fn charged<T>(owner: &alloc::Owner, work: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     let refused_before = owner.refusals();
     match work() {
-        Err(error) if owner.refusals() > refused_before => Err(error.context(BudgetRefused)),
+        Err(error) if owner.refusals() > refused_before && is_out_of_memory(&error) => {
+            Err(error.context(BudgetRefused))
+        }
         other => other,
     }
+}
+
+/// Whether SQLite reported `error` as out of memory.
+fn is_out_of_memory(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<rusqlite::Error>())
+        .any(|cause| cause.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory))
 }
 
 /// Opens the connection with the guest's allowlists and functions, and

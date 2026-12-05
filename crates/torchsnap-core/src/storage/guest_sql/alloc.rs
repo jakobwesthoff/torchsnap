@@ -10,11 +10,14 @@
 // every other database in the app fail. So every SQLite allocation goes
 // through a wrapper around SQLite's own allocator that writes a 16-byte
 // header in front of the block: the owner the block is charged to, and
-// the size charged. The owner is whatever the allocating thread names in
-// a thread-local; a gadget's database worker names its gadget's owner for
-// its whole life, so everything SQLite allocates for that connection is
-// the gadget's, and the host's own threads name nobody. A free or realloc
-// credits the owner in the header, on whatever thread it runs.
+// the size charged. The size charged is what the block takes of the heap,
+// the header and the allocator's rounding included: SQLite asks how large
+// a block came out and uses all of it. The owner is whatever the
+// allocating thread names in a thread-local; a gadget's database worker
+// names its gadget's owner for its whole life, so everything SQLite
+// allocates for that connection is the gadget's, and the host's own
+// threads name nobody. A free or realloc credits the owner in the header,
+// on whatever thread it runs.
 //
 // An allocation that would take an owner past its budget fails, which
 // SQLite reports as out of memory to that statement only.
@@ -66,6 +69,19 @@ impl Owner {
         self.used.load(Ordering::SeqCst)
     }
 
+    /// Charges `bytes` that no block holds, for a test that brings the
+    /// owner near its budget.
+    #[cfg(test)]
+    pub(crate) fn hold(&self, bytes: usize) {
+        self.used.fetch_add(bytes, Ordering::SeqCst);
+    }
+
+    /// Takes back what [`Owner::hold`] charged.
+    #[cfg(test)]
+    pub(crate) fn unhold(&self, bytes: usize) {
+        self.credit(bytes);
+    }
+
     /// How many allocations this owner's budget refused so far.
     pub(crate) fn refusals(&self) -> usize {
         self.refusals.load(Ordering::SeqCst)
@@ -90,6 +106,17 @@ impl Owner {
                 Ok(_) => return true,
                 Err(actual) => used = actual,
             }
+        }
+    }
+
+    /// Turns the `held` charge of a block that is already allocated into
+    /// what it takes of the heap, `charged`, whatever the budget says: the
+    /// difference is the allocator's rounding.
+    fn settle(&self, held: usize, charged: usize) {
+        if charged > held {
+            self.used.fetch_add(charged - held, Ordering::SeqCst);
+        } else {
+            self.credit(held - charged);
         }
     }
 
@@ -164,38 +191,60 @@ unsafe fn header(user: *mut c_void) -> (*mut c_void, *mut *const Owner, *mut usi
     (raw, owner, size)
 }
 
+/// What the block at `raw`, which the base allocator returned, takes of
+/// the heap; `fallback` when the base allocator cannot tell.
+///
+/// SAFETY: `raw` must be a live block of the base allocator.
+unsafe fn heap_size(raw: *mut c_void, fallback: usize) -> usize {
+    match base().xSize {
+        // SAFETY: the caller's.
+        Some(base_size) => usize::try_from(unsafe { base_size(raw) }).unwrap_or(fallback),
+        None => fallback,
+    }
+}
+
 unsafe extern "C" fn x_malloc(n: c_int) -> *mut c_void {
     let Ok(size) = usize::try_from(n) else {
         return std::ptr::null_mut();
     };
+    let asked = size + HEADER;
     let owner = current_owner();
     // SAFETY: a non-null owner pointer comes from a live `ThreadCharge`
     // on this thread, or from a header whose block holds a strong count.
-    if let Some(owner) = unsafe { owner.as_ref() }
-        && !owner.charge(size)
+    let owner_ref = unsafe { owner.as_ref() };
+    // The block is charged before it is allocated, so a refused one never
+    // reaches the heap; the allocator's rounding is only known afterwards
+    // and charged then.
+    if let Some(owner) = owner_ref
+        && !owner.charge(asked)
     {
         return std::ptr::null_mut();
     }
     let Some(base_malloc) = base().xMalloc else {
+        if let Some(owner) = owner_ref {
+            owner.credit(asked);
+        }
         return std::ptr::null_mut();
     };
     // SAFETY: SQLite's own allocator, asked for the block plus the header.
     let raw = unsafe { base_malloc(n.saturating_add(HEADER as c_int)) };
     if raw.is_null() {
-        // SAFETY: as above.
-        if let Some(owner) = unsafe { owner.as_ref() } {
-            owner.credit(size);
+        if let Some(owner) = owner_ref {
+            owner.credit(asked);
         }
         return std::ptr::null_mut();
     }
-    if !owner.is_null() {
+    // SAFETY: `raw` is the block just allocated.
+    let charged = unsafe { heap_size(raw, asked) };
+    if let Some(record) = owner_ref {
+        record.settle(asked, charged);
         // SAFETY: the block keeps its owner alive until it is freed.
         unsafe { Arc::increment_strong_count(owner) };
     }
     // SAFETY: `raw` has room for the header in front of the block.
     unsafe {
         raw.cast::<*const Owner>().write(owner);
-        raw.cast::<u8>().add(8).cast::<usize>().write(size);
+        raw.cast::<u8>().add(8).cast::<usize>().write(charged);
         raw.cast::<u8>().add(HEADER).cast::<c_void>()
     }
 }
@@ -228,39 +277,41 @@ unsafe extern "C" fn x_realloc(user: *mut c_void, n: c_int) -> *mut c_void {
     // SAFETY: SQLite reallocates only blocks this allocator returned.
     let (raw, owner_slot, size_slot) = unsafe { header(user) };
     // SAFETY: the header was written at allocation.
-    let (owner, old_size) = unsafe { (owner_slot.read(), size_slot.read()) };
-    // A block keeps the owner it was charged to; growth is charged before
-    // the block moves, so a refusal leaves the old block as it was.
+    let (owner, old_charged) = unsafe { (owner_slot.read(), size_slot.read()) };
     // SAFETY: the block holds a strong count of its owner.
-    if let Some(owner) = unsafe { owner.as_ref() }
-        && new_size > old_size
-        && !owner.charge(new_size - old_size)
+    let owner = unsafe { owner.as_ref() };
+    // A block keeps the owner it was charged to. Its growth is charged
+    // before the block moves, so a refusal leaves the old block as it was;
+    // the allocator's rounding is only known afterwards and charged then.
+    let growth = (new_size + HEADER).saturating_sub(old_charged);
+    if let Some(owner) = owner
+        && growth > 0
+        && !owner.charge(growth)
     {
         return std::ptr::null_mut();
     }
     let Some(base_realloc) = base().xRealloc else {
+        if let Some(owner) = owner {
+            owner.credit(growth);
+        }
         return std::ptr::null_mut();
     };
     // SAFETY: `raw` is the block the base allocator returned.
     let moved = unsafe { base_realloc(raw, n.saturating_add(HEADER as c_int)) };
-    // SAFETY: as above.
-    let owner_ref = unsafe { owner.as_ref() };
     if moved.is_null() {
-        if let Some(owner) = owner_ref
-            && new_size > old_size
-        {
-            owner.credit(new_size - old_size);
+        if let Some(owner) = owner {
+            owner.credit(growth);
         }
         return std::ptr::null_mut();
     }
-    if let Some(owner) = owner_ref
-        && new_size < old_size
-    {
-        owner.credit(old_size - new_size);
+    // SAFETY: `moved` is the block just reallocated.
+    let charged = unsafe { heap_size(moved, new_size + HEADER) };
+    if let Some(owner) = owner {
+        owner.settle(old_charged + growth, charged);
     }
     // SAFETY: `moved` starts with the header the old block carried.
     unsafe {
-        moved.cast::<u8>().add(8).cast::<usize>().write(new_size);
+        moved.cast::<u8>().add(8).cast::<usize>().write(charged);
         moved.cast::<u8>().add(HEADER).cast::<c_void>()
     }
 }

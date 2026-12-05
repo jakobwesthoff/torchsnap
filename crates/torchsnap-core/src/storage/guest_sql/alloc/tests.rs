@@ -33,6 +33,14 @@ fn realloc(block: Block, size: c_int) -> Option<Block> {
     (!ptr.is_null()).then_some(Block(ptr as usize))
 }
 
+/// What `block` takes of the heap: the size SQLite reads back, which
+/// leaves the header out, and the header.
+fn heap_taken(block: Block) -> usize {
+    // SAFETY: the block came from `sqlite3_malloc` or `sqlite3_realloc`.
+    let size = unsafe { ffi::sqlite3_msize(block.ptr()) };
+    usize::try_from(size).expect("a block fits in memory") + HEADER
+}
+
 /// Runs `work` on a thread whose SQLite allocations are charged to `owner`.
 fn as_owner<T: Send + 'static>(owner: &Arc<Owner>, work: impl FnOnce() -> T + Send + 'static) -> T {
     let owner = Arc::clone(owner);
@@ -44,12 +52,15 @@ fn as_owner<T: Send + 'static>(owner: &Arc<Owner>, work: impl FnOnce() -> T + Se
     .expect("the owner's thread does not panic")
 }
 
+/// The allocator rounds 1000 bytes and the header up, and SQLite uses what
+/// it reads back, so the owner is charged all of it.
 #[test]
-fn a_block_is_charged_to_the_owner_of_its_thread_and_credited_on_any_thread() {
+fn a_block_is_charged_the_heap_it_takes_to_the_owner_of_its_thread_and_credited_on_any_thread() {
     let owner = Owner::new(1 << 20);
 
     let block = as_owner(&owner, || malloc(1000)).expect("the block fits");
-    assert_eq!(owner.used(), 1000);
+    assert!(heap_taken(block) >= 1000 + HEADER);
+    assert_eq!(owner.used(), heap_taken(block));
 
     free(block);
     assert_eq!(owner.used(), 0);
@@ -61,9 +72,9 @@ fn a_realloc_on_another_thread_moves_the_size_in_the_owner_s_record() {
     let block = as_owner(&owner, || malloc(1000)).expect("the block fits");
 
     let grown = realloc(block, 5000).expect("the growth fits");
-    assert_eq!(owner.used(), 5000);
+    assert_eq!(owner.used(), heap_taken(grown));
     let shrunk = realloc(grown, 96).expect("shrinking fits");
-    assert_eq!(owner.used(), 96);
+    assert_eq!(owner.used(), heap_taken(shrunk));
 
     free(shrunk);
     assert_eq!(owner.used(), 0);
@@ -75,10 +86,11 @@ fn an_allocation_past_the_budget_is_refused_and_counted() {
 
     let (kept, refused) = as_owner(&owner, || (malloc(3000), malloc(2000)));
 
+    let kept = kept.expect("the first block fits");
     assert!(refused.is_none(), "the second block passes the budget");
     assert_eq!(owner.refusals(), 1);
-    assert_eq!(owner.used(), 3000);
-    free(kept.expect("the first block fits"));
+    assert_eq!(owner.used(), heap_taken(kept));
+    free(kept);
 }
 
 #[test]
@@ -91,7 +103,7 @@ fn a_refused_growth_leaves_the_old_block_as_it_was() {
     let grown = realloc(block, 8000);
 
     assert!(grown.is_none(), "the growth passes the budget");
-    assert_eq!(owner.used(), 1000);
+    assert_eq!(owner.used(), heap_taken(block));
     // SAFETY: a refused realloc leaves the block in place.
     let kept = unsafe { std::slice::from_raw_parts(block.ptr().cast::<u8>(), 1000) };
     assert!(kept.iter().all(|byte| *byte == 7));
@@ -106,7 +118,10 @@ fn each_owner_is_charged_for_its_own_blocks_only() {
     let a = as_owner(&first, || malloc(3000)).expect("fits");
     let b = as_owner(&second, || malloc(504)).expect("fits");
 
-    assert_eq!((first.used(), second.used()), (3000, 504));
+    assert_eq!(
+        (first.used(), second.used()),
+        (heap_taken(a), heap_taken(b))
+    );
     free(a);
     free(b);
 }
