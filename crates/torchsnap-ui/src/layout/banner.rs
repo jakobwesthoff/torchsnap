@@ -14,9 +14,10 @@ use gpui::{
     SharedString, Styled, Window, div, px, svg,
 };
 
-use super::{Handler, tab_stop_button};
+use super::Handler;
 use crate::a11y::{Accessible, Role};
 use crate::controls::Ring;
+use crate::controls::interaction::{interactive, stop_activation_keys};
 use crate::theme;
 
 const ERROR_ICON: &str = "heroicons/exclamation-circle.svg";
@@ -162,40 +163,44 @@ impl RenderOnce for Banner {
         let selector = self.selector;
         let action = self.action.map(|(label, handler)| {
             let action_ring = Ring::kept((self.id.clone(), "action-focus"), 6., window, cx);
-            Accessible::labelled(Role::Button, label.clone())
-                .apply(tab_stop_button(
-                    ("action", 0_usize),
-                    handler,
-                    action_ring,
-                    cx,
-                ))
-                .debug_selector(move || format!("{selector}-action"))
-                .flex_none()
-                .h(px(Self::BUTTON_SIZE))
-                .px(px(6.))
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .text_step(TextStep::Xs, &crate::theme::metrics(cx))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(tint)
-                .hover(|style| style.bg(tint.opacity(0.12)))
-                .child(label)
+            stop_activation_keys(interactive(
+                div().id(("action", 0_usize)),
+                Accessible::labelled(Role::Button, label.clone()),
+                Some(handler),
+                action_ring,
+                cx,
+            ))
+            .debug_selector(move || format!("{selector}-action"))
+            .flex_none()
+            .h(px(Self::BUTTON_SIZE))
+            .px(px(6.))
+            .flex()
+            .items_center()
+            .rounded(px(6.))
+            .text_step(TextStep::Xs, &crate::theme::metrics(cx))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(tint)
+            .hover(|style| style.bg(tint.opacity(0.12)))
+            .child(label)
         });
         let dismiss = self.dismiss.map(|(label, handler)| {
             let dismiss_ring = Ring::kept((self.id.clone(), "dismiss-focus"), 6., window, cx);
-            Accessible::labelled(Role::Button, label).apply(
-                tab_stop_button(("dismiss", 0_usize), handler, dismiss_ring, cx)
-                    .debug_selector(move || format!("{selector}-dismiss"))
-                    .flex_none()
-                    .size(px(Self::BUTTON_SIZE))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .hover(|style| style.bg(tint.opacity(0.12)))
-                    .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(tint)),
-            )
+            stop_activation_keys(interactive(
+                div().id(("dismiss", 0_usize)),
+                Accessible::labelled(Role::Button, label),
+                Some(handler),
+                dismiss_ring,
+                cx,
+            ))
+            .debug_selector(move || format!("{selector}-dismiss"))
+            .flex_none()
+            .size(px(Self::BUTTON_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .hover(|style| style.bg(tint.opacity(0.12)))
+            .child(svg().path(DISMISS_ICON).size(px(14.)).text_color(tint))
         });
 
         let (row_id, message_id) = ids(&self.id, self.announcement);

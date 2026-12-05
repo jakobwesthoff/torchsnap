@@ -10,8 +10,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Canvas, Div, ElementId, FocusHandle, InteractiveElement, ParentElement, Stateful,
-    StatefulInteractiveElement, Styled, Window,
+    App, Canvas, Div, ElementId, FocusHandle, InteractiveElement, KeyDownEvent, ParentElement,
+    Stateful, StatefulInteractiveElement, Styled, Window,
 };
 
 use crate::a11y::Accessible;
@@ -84,6 +84,26 @@ impl Ring {
             None => focus_ring(&self.handle, self.radius, self.placement, cx),
         }
     }
+}
+
+/// Whether a key press activates the focused control: Enter or Space,
+/// with no modifier held, as a click does.
+pub(crate) fn is_activation(event: &KeyDownEvent) -> bool {
+    let keystroke = &event.keystroke;
+    !keystroke.modifiers.modified() && matches!(keystroke.key.as_str(), "enter" | "space")
+}
+
+/// Keeps Enter and Space from reaching the ancestors of `element` while it
+/// has focus. GPUI turns the press into a click on the key up, so the key
+/// down only has to keep ancestors from reacting to the same press;
+/// running the handler here too would run it twice. A control opts in
+/// when an ancestor of it binds Enter or Space.
+pub(crate) fn stop_activation_keys(element: Stateful<Div>) -> Stateful<Div> {
+    element.on_key_down(|event, _, cx| {
+        if is_activation(event) {
+            cx.stop_propagation();
+        }
+    })
 }
 
 /// Describes `element` to assistive technology as `accessible` and makes

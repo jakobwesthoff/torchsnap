@@ -20,9 +20,9 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::layout::{Handler, tab_stop_button};
+use crate::layout::Handler;
 
-use super::interaction::Ring;
+use super::interaction::{Ring, interactive, stop_activation_keys};
 use crate::theme;
 
 /// Receives the new open state after each toggle.
@@ -110,29 +110,33 @@ impl RenderOnce for Disclosure {
         });
 
         let ring = Ring::kept((self.id.clone(), "header-focus"), 6., window, cx);
-        let header = accessible(&self.label).apply(
-            tab_stop_button((self.id.clone(), "header"), toggle, ring, cx)
-                .debug_selector(|| "disclosure-header".into())
-                .aria_expanded(open)
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .h(px(Self::HEIGHT))
-                .px(px(6.))
-                .rounded(px(6.))
-                .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
-                .line_height(px(20.))
-                .text_color(palette.text_secondary)
-                .hover(|style| style.bg(palette.selection.opacity(0.5)))
-                .child(
-                    svg()
-                        .path(chevron(open))
-                        .size(px(14.))
-                        .flex_none()
-                        .text_color(palette.text_muted),
-                )
-                .child(self.label),
-        );
+        let header = stop_activation_keys(interactive(
+            div().id((self.id.clone(), "header")),
+            accessible(&self.label),
+            Some(toggle),
+            ring,
+            cx,
+        ))
+        .debug_selector(|| "disclosure-header".into())
+        .aria_expanded(open)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .h(px(Self::HEIGHT))
+        .px(px(6.))
+        .rounded(px(6.))
+        .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
+        .line_height(px(20.))
+        .text_color(palette.text_secondary)
+        .hover(|style| style.bg(palette.selection.opacity(0.5)))
+        .child(
+            svg()
+                .path(chevron(open))
+                .size(px(14.))
+                .flex_none()
+                .text_color(palette.text_muted),
+        )
+        .child(self.label);
 
         div()
             .id(self.id)

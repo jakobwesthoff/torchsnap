@@ -15,10 +15,11 @@ use gpui::{
     Text, Window, WindowControlArea, div, px,
 };
 
-use super::{Handler, tab_stop_button};
+use super::Handler;
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::controls::Ring;
+use crate::controls::interaction::{interactive, stop_activation_keys};
 use crate::focus_ring::{REACH, RingGroup};
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
@@ -424,7 +425,13 @@ impl RenderOnce for SidebarItem {
             .in_group(&roving.ring_group, roving.index),
             None => Ring::kept((self.id.clone(), "focus"), ITEM_RADIUS, window, cx),
         };
-        let button = tab_stop_button(self.id, handler, ring, cx);
+        let button = stop_activation_keys(interactive(
+            div().id(self.id),
+            accessible,
+            Some(handler),
+            ring,
+            cx,
+        ));
         let button = match self.roving {
             Some(Roving {
                 index,
@@ -449,35 +456,33 @@ impl RenderOnce for SidebarItem {
             None => button,
         };
 
-        accessible.apply(
-            button
-                .debug_selector(move || selector)
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .h(px(Self::HEIGHT))
-                .px(px(8.))
-                .rounded(px(ITEM_RADIUS))
-                .text_step(TextStep::Sm, &crate::theme::metrics(cx))
-                .font_weight(label_weight)
-                .text_color(label_colour)
-                .when(self.selected, |item| item.bg(palette.sidebar_selection))
-                .when(!self.selected, |item| {
-                    item.hover(|style| style.bg(palette.sidebar_hover))
-                })
-                .children(self.icon.map(|icon| icon.size(16.)))
-                // A name wider than the entry is cut to one line, and the
-                // tooltip carries the whole of it.
-                .tooltip(Tooltip::text(self.label.clone()))
-                .child(
-                    div()
-                        .debug_selector(move || label_selector)
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(self.label),
-                ),
-        )
+        button
+            .debug_selector(move || selector)
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .h(px(Self::HEIGHT))
+            .px(px(8.))
+            .rounded(px(ITEM_RADIUS))
+            .text_step(TextStep::Sm, &crate::theme::metrics(cx))
+            .font_weight(label_weight)
+            .text_color(label_colour)
+            .when(self.selected, |item| item.bg(palette.sidebar_selection))
+            .when(!self.selected, |item| {
+                item.hover(|style| style.bg(palette.sidebar_hover))
+            })
+            .children(self.icon.map(|icon| icon.size(16.)))
+            // A name wider than the entry is cut to one line, and the
+            // tooltip carries the whole of it.
+            .tooltip(Tooltip::text(self.label.clone()))
+            .child(
+                div()
+                    .debug_selector(move || label_selector)
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.label),
+            )
     }
 }
 
