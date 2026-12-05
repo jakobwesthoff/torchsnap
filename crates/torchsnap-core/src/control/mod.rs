@@ -623,6 +623,12 @@ pub struct ControlHandle {
 }
 
 impl ControlHandle {
+    fn new() -> Self {
+        Self {
+            server: Arc::default(),
+        }
+    }
+
     /// Stops the server and removes its socket file, unless another
     /// process has bound the path since: a predecessor that quits after
     /// an update restarted the app must leave its successor's socket.
@@ -643,50 +649,62 @@ pub fn start_control_server_reactor(
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or(false);
 
-    let mut enabled_watch: SettingsWatch<bool> =
+    let enabled_watch: SettingsWatch<bool> =
         notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
 
-    let server: Arc<std::sync::Mutex<Option<ControlServer>>> = Arc::default();
-    let handle = ControlHandle {
-        server: Arc::clone(&server),
-    };
+    let handle = ControlHandle::new();
+    crate::runtime::spawn(run_reactor(
+        handle.clone(),
+        host,
+        enabled_watch,
+        initial_enabled,
+    ));
+    handle
+}
 
-    crate::runtime::spawn(async move {
-        // Build the handler registry once and share it across
-        // server restarts.
-        let mut registry = HandlerRegistry::new();
-        handlers::register_all(&mut registry);
-        let registry = Arc::new(registry);
+/// The reactor task: it keeps the server in `handle` running exactly
+/// while the setting is on, until the notifier is dropped.
+async fn run_reactor(
+    handle: ControlHandle,
+    host: Arc<dyn ControlHost>,
+    mut enabled_watch: SettingsWatch<bool>,
+    initial_enabled: bool,
+) {
+    let server = &handle.server;
 
-        // Start immediately if the setting is already enabled. The lock is
-        // held from before the bind until the server is stored, so a
-        // `ControlHandle::stop` that comes while the socket file appears
-        // waits and then stops this server instead of finding none.
-        if initial_enabled {
-            let mut current = server.lock().expect("not poisoned");
+    // Build the handler registry once and share it across
+    // server restarts.
+    let mut registry = HandlerRegistry::new();
+    handlers::register_all(&mut registry);
+    let registry = Arc::new(registry);
+
+    // Start immediately if the setting is already enabled. The lock is
+    // held from before the bind until the server is stored, so a
+    // `ControlHandle::stop` that comes while the socket file appears
+    // waits and then stops this server instead of finding none.
+    if initial_enabled {
+        let mut current = server.lock().expect("not poisoned");
+        *current = start_server(&registry, &host);
+    }
+
+    // React to setting changes for the lifetime of the app.
+    loop {
+        let Some(new_enabled) = enabled_watch.changed().await else {
+            break; // Notifier dropped, the app is shutting down.
+        };
+
+        let mut current = server.lock().expect("not poisoned");
+        if new_enabled && current.is_none() {
             *current = start_server(&registry, &host);
-        }
-
-        // React to setting changes for the lifetime of the app.
-        loop {
-            let Some(new_enabled) = enabled_watch.changed().await else {
-                break; // Notifier dropped — app shutting down.
-            };
-
-            let mut current = server.lock().expect("not poisoned");
-            if new_enabled && current.is_none() {
-                *current = start_server(&registry, &host);
-            } else if !new_enabled && let Some(mut s) = current.take() {
-                s.stop();
-            }
-        }
-
-        // Final cleanup on exit.
-        if let Some(mut s) = server.lock().expect("not poisoned").take() {
+        } else if !new_enabled && let Some(mut s) = current.take() {
             s.stop();
         }
-    });
-    handle
+    }
+
+    // Final cleanup on exit.
+    if let Some(mut s) = server.lock().expect("not poisoned").take() {
+        s.stop();
+    }
 }
 
 #[cfg(all(test, unix))]
