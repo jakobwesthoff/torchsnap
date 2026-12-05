@@ -190,15 +190,28 @@ impl<I> ValidSplit<I> {
     }
 }
 
-/// What stands in a split's second pane.
+/// What stands in a split's second pane. Building one forges nothing:
+/// its detail and its node come from the validator alone.
+///
+/// ```
+/// // A host matches the panes and the slots by their variants.
+/// use torchsnap_gadget_ui::ui::{ValidPane, ValidSlot};
+/// fn detail_key<I>(pane: &ValidPane<I>) -> Option<&str> {
+///     match pane {
+///         ValidPane::Detail(detail) => detail.for_key(),
+///         _ => None,
+///     }
+/// }
+/// fn is_inert<I>(slot: &ValidSlot<I>) -> bool {
+///     matches!(slot, ValidSlot::Inert)
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ValidPane<I> {
     /// The detail of the collection's selected item.
-    #[non_exhaustive]
     Detail(ValidDetail<I>),
     /// Display content of its own.
-    #[non_exhaustive]
     Content(ValidNode<I>),
 }
 
@@ -248,9 +261,7 @@ pub enum Filter {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ValidSlot<I> {
-    #[non_exhaustive]
     Item(Box<ValidItem<I>>),
-    #[non_exhaustive]
     Inert,
 }
 
