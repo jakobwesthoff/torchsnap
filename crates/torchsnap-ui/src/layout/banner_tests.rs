@@ -15,7 +15,7 @@ fn centre(bounds: Bounds<Pixels>) -> Point<Pixels> {
 }
 
 #[test]
-fn an_error_banner_writes_in_the_error_text_on_tints_of_the_error_fill() {
+fn an_error_and_an_info_banner_write_in_their_text_colour_on_tints_of_their_fill() {
     for palette in [theme::Colors::light(), theme::Colors::dark()] {
         assert_eq!(
             colours(BannerKind::Error, &palette),
@@ -23,7 +23,7 @@ fn an_error_banner_writes_in_the_error_text_on_tints_of_the_error_fill() {
         );
         assert_eq!(
             colours(BannerKind::Info, &palette),
-            (palette.accent, palette.accent)
+            (palette.accent_text, palette.accent)
         );
         assert_eq!(
             colours(BannerKind::Notice, &palette),

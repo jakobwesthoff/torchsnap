@@ -514,7 +514,7 @@ fn record_row(
                 .debug_selector(cell_selector("console-op", seq))
                 .flex_none()
                 .cursor_pointer()
-                .text_color(palette.accent)
+                .text_color(palette.accent_text)
                 .on_click(move |_, _, cx| {
                     op_model.update(cx, |model, cx| model.set_operation(Some(op), cx));
                 })

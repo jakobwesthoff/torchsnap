@@ -152,12 +152,12 @@ fn ids(id: &ElementId, announcement: Option<u64>) -> (ElementId, ElementId) {
 }
 
 /// The colour of a banner's icon and button labels, and the colour its
-/// fill, edge and button hovers are tints of. An error's text takes the
-/// error text colour, its tints the solid error colour.
+/// fill, edge and button hovers are tints of. An error's and an info's
+/// text take the text colour of their hue, their tints the solid colour.
 fn colours(kind: BannerKind, palette: &theme::Palette) -> (gpui::Hsla, gpui::Hsla) {
     match kind {
         BannerKind::Error => (palette.error_text, palette.error),
-        BannerKind::Info => (palette.accent, palette.accent),
+        BannerKind::Info => (palette.accent_text, palette.accent),
         BannerKind::Notice => (palette.text_secondary, palette.text_secondary),
     }
 }

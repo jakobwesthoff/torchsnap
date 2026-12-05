@@ -385,11 +385,11 @@ fn a_neutral_badge_writes_its_label_in_the_secondary_text() {
     assert_eq!(color, Some(Color::TextSecondary));
 }
 
-/// The label of a danger badge is error text, so it takes the red's text
-/// step, as the host's error text does; the accent badge keeps the solid
-/// accent.
+/// The label of a danger badge is error text and that of an accent badge
+/// accent text, so each takes its scale's text step, as the host's error
+/// and accent text do.
 #[test]
-fn a_danger_badge_writes_its_label_on_the_text_step_of_the_red() {
+fn a_danger_and_an_accent_badge_write_their_label_on_the_text_step() {
     let label_colour = |scale| {
         let tree: Tree = badge(line("Failed"), scale);
         nodes(&tree).into_iter().find_map(|node| match node {
@@ -403,7 +403,7 @@ fn a_danger_badge_writes_its_label_on_the_text_step_of_the_red() {
     );
     assert_eq!(
         label_colour(Scale::Accent),
-        Some(Color::Accent(Step::of(9)))
+        Some(Color::Accent(Step::of(11)))
     );
 }
 

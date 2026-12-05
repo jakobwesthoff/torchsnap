@@ -593,6 +593,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out more than the one under the pointer.
 - For gadget authors: the label of a `ui::badge` on the danger scale is on
   danger step 11, the red of the host's error text.
+- Text in the accent colour is a darker orange (accent step 11) where it
+  reads on the window or on a faint tint of the accent: the badge, the
+  active filter pill, the info banner's text and button, the operation
+  number in the console, the match in a search title, a link in rendered
+  Markdown, the rejected-key hint of the shortcut recorder and the
+  pending-change line of the settings. In the light theme it reaches 4.4:1
+  on the window surface, not yet the 4.5:1 of WCAG. Fills, borders, the
+  switch and the selection keep the bright orange. For gadget authors:
+  the label of a `ui::badge` on the accent scale is on accent step 11, and
+  the calculator's `true` and `false` answers are drawn on it.
 - For gadget authors: a `ui::badge` in a selected row is filled with step
   4 of its scale instead of step 3. In the light theme the selection
   fill is nearly step 3 of the accent, so an accent badge showed only

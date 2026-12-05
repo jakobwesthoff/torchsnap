@@ -46,7 +46,11 @@ fn success_and_warning_have_their_own_text_colour() {
     let palette = Colors::light();
     assert_eq!(Tone::Success.colours(&palette).0, palette.success);
     assert_eq!(Tone::Warning.colours(&palette).0, palette.warning);
-    let others = [palette.text_secondary, palette.accent, palette.error_text];
+    let others = [
+        palette.text_secondary,
+        palette.accent_text,
+        palette.error_text,
+    ];
     assert!(!others.contains(&palette.success));
 }
 
@@ -63,10 +67,23 @@ fn an_error_badge_writes_in_the_error_text_on_a_tint_of_the_error_fill() {
     }
 }
 
+/// An accent badge reads in the accent text colour on a tint and an
+/// outline of the solid accent.
+#[test]
+fn an_accent_badge_writes_in_the_accent_text_on_a_tint_of_the_accent_fill() {
+    for palette in [Colors::light(), Colors::dark()] {
+        assert_eq!(Tone::Accent.hue(&palette), palette.accent);
+        assert_eq!(
+            Tone::Accent.colours(&palette),
+            (palette.accent_text, palette.accent.opacity(0.15))
+        );
+    }
+}
+
 #[test]
 fn the_other_tones_tint_in_their_text_colour() {
     let palette = Colors::light();
-    for tone in [Tone::Neutral, Tone::Accent, Tone::Success, Tone::Warning] {
+    for tone in [Tone::Neutral, Tone::Success, Tone::Warning] {
         let (text, tint) = tone.colours(&palette);
         assert_eq!(tone.hue(&palette), text, "{tone:?}");
         assert_eq!(tint, text.opacity(0.15), "{tone:?}");

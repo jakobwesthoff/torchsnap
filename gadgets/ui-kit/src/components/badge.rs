@@ -17,13 +17,13 @@ pub const BADGE_HEIGHT: f32 = 20.0;
 /// step 3 of the accent and would swallow the badge. The label takes the colour text and icons of that scale take
 /// elsewhere: the secondary text on a neutral badge, the plain text on a
 /// warning one, as the amber is too light to read on its own fill, and the
-/// red's text step on a danger one, as the host's error text.
+/// text step 11 of the scale on an accent, danger, success or info one, as
+/// the host's accent and error text.
 pub fn badge<A>(label: impl Into<Line>, scale: Scale) -> Primitive<A> {
     let text_color = match scale {
         Scale::Neutral => Color::TextSecondary,
         Scale::Warning => Color::Text,
-        Scale::Accent => scale.step(Step::of(9)),
-        Scale::Danger | Scale::Success | Scale::Info => scale.step(Step::of(11)),
+        Scale::Accent | Scale::Danger | Scale::Success | Scale::Info => scale.step(Step::of(11)),
     };
     let text = line_text(&label.into(), TextSize::Xs, Weight::Medium, text_color);
     let mut props = flex(Axis::Horizontal, 0.0, vec![text]);

@@ -76,7 +76,9 @@ The roles whose step was chosen against their contrast:
 | `text_muted` | neutral 11, the step of `text_secondary` |
 | `placeholder`, the placeholder of an empty text field or select | neutral 10 |
 | `error_text`, error text and the icon beside it | danger 11 |
+| `accent_text`, accent text and the icon beside it | accent 11 |
 | `error`, the error fills and borders | danger 9 |
+| `accent`, the accent fills and borders | accent 9 |
 | `focus_ring` | accent 10 |
 | `sidebar_selection` in light | accent 4 |
 | `sidebar_hover` in light | neutral 3 |
@@ -108,7 +110,8 @@ way: the theme's `placeholder` at 15 %.
 
 A badge sits on step 3 of its scale, the fill of an element at rest, and
 on step 4 in a selected row, as the light selection fill is nearly step 3
-of the accent. The label of a danger badge is on danger 11, as the host's error text is.
+of the accent. The label of a danger badge is on danger 11, as the host's error text is,
+and that of an accent badge on accent 11, as the host's accent text is.
 
 ### Themes
 
@@ -121,8 +124,9 @@ come from the Radix tables and stay the same under an installed theme.
   colour on that step, in one place.
 - Some contrast pairs fall short of their WCAG floor with these steps:
   the placeholder on the surface (3.7:1 in light, 4.2:1 in dark), white on
-  accent 9 and on danger 9, the amber `warning` as text, and the green
-  `success` text on the light selection and on the light
-  `surface_subtle`. The contrast tests in `theme/colors_tests.rs` pin each
+  accent 9 and on danger 9, the accent text of the light theme (4.395:1 on
+  the surface, 3.553:1 on the accent at 20 %), the amber `warning` as
+  text, and the green `success` text on the light selection and on the
+  light `surface_subtle`. The contrast tests in `theme/colors_tests.rs` pin each
   such pair with its ratio, so any change to it shows there.
 - `Tone`, `Fill` and `Border` are gone from the kit.

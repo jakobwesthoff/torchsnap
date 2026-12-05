@@ -76,10 +76,10 @@ pub(crate) fn style_inlines(
             run.background_color = Some(colors.surface_subtle);
         }
         if let Some(url) = &inline.link {
-            run.color = colors.accent;
+            run.color = colors.accent_text;
             run.underline = Some(UnderlineStyle {
                 thickness: px(1.),
-                color: Some(colors.accent),
+                color: Some(colors.accent_text),
                 wavy: false,
             });
             let start = out.text.len();
@@ -180,7 +180,7 @@ fn highlight_link(styled: &mut StyledInlines, index: usize, colors: &Colors) {
     run.background_color = Some(colors.accent.opacity(0.2));
     run.underline = Some(UnderlineStyle {
         thickness: px(2.),
-        color: Some(colors.accent),
+        color: Some(colors.accent_text),
         wavy: false,
     });
 }

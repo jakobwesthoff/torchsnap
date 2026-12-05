@@ -48,7 +48,7 @@ fn text(content: &str, size: TextSize, weight: Weight, color: Color) -> Tree {
 /// points apart, the value of a comparison in the accent colour.
 fn answer(value: &str, expression: &str, boolean: bool) -> Tree {
     let colour = if boolean {
-        Color::Accent(Step::of(9))
+        Color::Accent(Step::of(11))
     } else {
         Color::Text
     };

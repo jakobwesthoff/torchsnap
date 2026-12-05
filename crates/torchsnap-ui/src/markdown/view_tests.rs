@@ -56,13 +56,14 @@ fn runs_cover_the_text_exactly_and_links_know_their_byte_range() {
 }
 
 #[test]
-fn a_link_is_underlined_in_the_accent_colour_and_plain_text_is_not() {
+fn a_link_is_underlined_in_the_accent_text_colour_and_plain_text_is_not() {
     let out = styled(&[plain("a"), linked("b", "https://example.com")]);
     assert!(out.runs[0].underline.is_none());
-    assert_eq!(out.runs[1].color, Colors::light().accent);
+    assert_eq!(out.runs[1].color, Colors::light().accent_text);
     assert!(matches!(
         out.runs[1].underline,
-        Some(UnderlineStyle { thickness, .. }) if thickness > px(0.)
+        Some(UnderlineStyle { thickness, color, .. })
+            if thickness > px(0.) && color == Some(Colors::light().accent_text)
     ));
 }
 

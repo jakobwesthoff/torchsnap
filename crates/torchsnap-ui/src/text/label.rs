@@ -76,7 +76,7 @@ impl LabelTone {
             LabelTone::Primary => palette.text_primary,
             LabelTone::Secondary => palette.text_secondary,
             LabelTone::Muted => palette.text_muted,
-            LabelTone::Accent => palette.accent,
+            LabelTone::Accent => palette.accent_text,
             LabelTone::Error => palette.error_text,
         }
     }

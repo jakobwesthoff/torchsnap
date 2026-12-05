@@ -160,6 +160,8 @@ fn the_muted_placeholder_error_and_focus_roles_take_their_steps() {
         assert_eq!(colors.text_muted, NEUTRAL.step(11, dark));
         assert_eq!(colors.placeholder, NEUTRAL.step(10, dark));
         assert_eq!(colors.error_text, DANGER.step(11, dark));
+        assert_eq!(colors.accent_text, ACCENT.step(11, dark));
+        assert_eq!(colors.accent, ACCENT.step(9, dark));
         assert_eq!(colors.error, DANGER.step(9, dark));
         assert_eq!(colors.focus_ring, ACCENT.step(10, dark));
     }
@@ -206,6 +208,24 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             colors.surface_subtle,
             4.5,
         ),
+        on(
+            "accent_text on surface",
+            colors.accent_text,
+            colors.surface,
+            4.5,
+        ),
+        on(
+            "accent_text on surface_subtle",
+            colors.accent_text,
+            colors.surface_subtle,
+            4.5,
+        ),
+        on(
+            "accent_text on selection",
+            colors.accent_text,
+            colors.selection,
+            4.5,
+        ),
         on("error on surface", colors.error, colors.surface, 3.0),
         on("warning on surface", colors.warning, colors.surface, 4.5),
         on("success on surface", colors.success, colors.surface, 4.5),
@@ -238,6 +258,21 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
             3.0,
         ),
     ]);
+    // The tints a badge, a banner and a link focus put under accent text,
+    // painted over the surface: 10 % (banner action hover is 12 %), 15 %
+    // and 20 %.
+    for opacity in [0.1, 0.15, 0.2] {
+        let tint = Hsla::from(over(
+            colors.accent.opacity(opacity),
+            gpui::Rgba::from(colors.surface),
+        ));
+        pairs.push(on(
+            &format!("accent_text on accent at {opacity}"),
+            colors.accent_text,
+            tint,
+            4.5,
+        ));
+    }
     pairs
 }
 
@@ -246,14 +281,22 @@ fn required_pairs(theme: &str, colors: &Colors) -> Vec<(String, Hsla, Hsla, f32)
 /// than read text, as Radix Themes sets it on step 10; white on the solid
 /// accent and danger steps is Radix's contrast colour there; the amber
 /// `warning` is a fill colour, not a text one. The green success text on
-/// the light selection and on the light card is open. A pair that reaches
-/// its floor must not be listed, and a listed one must keep its ratio, so
-/// a change to either shows here.
+/// the light selection and on the light card is open, as is the light
+/// accent text (orange step 11, chosen in round 94): 4.395 on the surface
+/// down to 3.553 on the 20 % tint. A pair that reaches its floor must not
+/// be listed, and a listed one must keep its ratio, so a change to either
+/// shows here.
 const KNOWN_MISSES: &[(&str, f32)] = &[
     ("light placeholder on surface", 3.695),
     ("light warning on surface", 1.538),
     ("light success on selection", 4.171),
     ("light success on surface_subtle", 4.480),
+    ("light accent_text on surface", 4.395),
+    ("light accent_text on surface_subtle", 4.283),
+    ("light accent_text on selection", 3.987),
+    ("light accent_text on accent at 0.1", 3.956),
+    ("light accent_text on accent at 0.15", 3.750),
+    ("light accent_text on accent at 0.2", 3.553),
     ("light on_accent on error", 3.914),
     ("light on_accent on accent", 2.971),
     ("dark placeholder on surface", 4.154),
@@ -263,24 +306,31 @@ const KNOWN_MISSES: &[(&str, f32)] = &[
 
 #[test]
 fn every_required_pair_reaches_its_floor_unless_it_is_a_known_miss() {
+    // Every pair is checked before the test fails, so one run lists all
+    // the pairs a palette change moves.
+    let mut wrong = Vec::new();
     for (theme, colors) in both() {
         for (name, fg, bg, floor) in required_pairs(theme, &colors) {
             let measured = ratio(fg, bg);
             match KNOWN_MISSES.iter().find(|(known, _)| *known == name) {
                 Some((_, pinned)) => {
-                    assert!(
-                        measured < floor,
-                        "{name} reaches {floor} now: {measured:.2}"
-                    );
-                    assert!(
-                        (measured - pinned).abs() < 0.006,
-                        "{name} was pinned at {pinned}, measured {measured:.3}"
-                    );
+                    if measured >= floor {
+                        wrong.push(format!("{name} reaches {floor} now: {measured:.3}"));
+                    } else if (measured - pinned).abs() >= 0.006 {
+                        wrong.push(format!(
+                            "{name} was pinned at {pinned}, measured {measured:.3}"
+                        ));
+                    }
                 }
-                None => assert!(measured >= floor, "{name}: {measured:.2} < {floor}"),
+                None => {
+                    if measured < floor {
+                        wrong.push(format!("{name}: {measured:.3} < {floor}"));
+                    }
+                }
             }
         }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Every text token on every other fill that stays below 4.5:1, with its

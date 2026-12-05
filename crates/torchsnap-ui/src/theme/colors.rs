@@ -50,6 +50,9 @@ pub struct Colors {
     // Accent
     pub accent: Hsla,
     pub accent_hover: Hsla,
+    /// Text in the accent colour, on the surface and on a faint tint of the
+    /// accent. The fill keeps `accent`.
+    pub accent_text: Hsla,
     /// Text and thumb colour on an accent or error fill.
     pub on_accent: Hsla,
     /// Background of the selected row.
@@ -122,6 +125,7 @@ impl Colors {
 
             accent: accent(9),
             accent_hover: accent(10),
+            accent_text: accent(11),
             on_accent: ACCENT.contrast(),
             selection: if dark { neutral(4) } else { accent(3) },
             row_hover: neutral(3),

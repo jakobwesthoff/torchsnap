@@ -59,7 +59,7 @@ fn pill_colors(palette: &Palette, tint: Option<Hsla>, active: bool) -> PillColor
             text: if tint.is_some() {
                 palette.text_primary
             } else {
-                colour
+                palette.accent_text
             },
         }
     } else {

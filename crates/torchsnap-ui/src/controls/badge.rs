@@ -32,7 +32,7 @@ impl Tone {
     pub(crate) fn colours(self, palette: &Palette) -> (Hsla, Hsla) {
         let text = match self {
             Tone::Neutral => palette.text_secondary,
-            Tone::Accent => palette.accent,
+            Tone::Accent => palette.accent_text,
             Tone::Error => palette.error_text,
             Tone::Success => palette.success,
             Tone::Warning => palette.warning,
@@ -41,8 +41,8 @@ impl Tone {
     }
 
     /// The colour the tint and the outline are made of. It is the text
-    /// colour, except for an error, whose text takes the error text colour
-    /// and whose fills the solid error colour.
+    /// colour, except for an error and an accent, whose text takes the text
+    /// colour of the hue and whose fills the solid colour.
     pub(crate) fn hue(self, palette: &Palette) -> Hsla {
         match self {
             Tone::Neutral => palette.text_secondary,

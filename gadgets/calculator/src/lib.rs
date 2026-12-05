@@ -273,7 +273,7 @@ fn copy_actions<M: Clone>(copy: M) -> Actions<M> {
 /// `false` stands in the accent colour, so it does not read as a number.
 fn result_content<M>(expression: &str, result: &EvalResult) -> ui::Primitive<M> {
     let value_colour = if result.result_type == "boolean" {
-        Color::Accent(Step::of(9))
+        Color::Accent(Step::of(11))
     } else {
         Color::Text
     };

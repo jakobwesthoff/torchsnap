@@ -61,7 +61,7 @@ pub(super) fn render<A: Clone + 'static>(
     }
     // The look of a match in a list row's title.
     let highlight = gpui::HighlightStyle {
-        color: Some(theme.colors.accent),
+        color: Some(theme.colors.accent_text),
         font_weight: Some(gpui::FontWeight::SEMIBOLD),
         ..Default::default()
     };

@@ -25,7 +25,7 @@ fn red() -> Hsla {
 }
 
 #[test]
-fn an_untinted_active_pill_keeps_the_accent_in_both_themes() {
+fn an_untinted_active_pill_takes_the_accent_and_writes_in_the_accent_text() {
     for palette in [Palette::light(), Palette::dark()] {
         assert_eq!(
             pill_colors(&palette, None, true),
@@ -33,7 +33,7 @@ fn an_untinted_active_pill_keeps_the_accent_in_both_themes() {
                 border: palette.accent.opacity(0.5),
                 fill: Some(palette.accent.opacity(0.1)),
                 hover: palette.accent.opacity(0.2),
-                text: palette.accent,
+                text: palette.accent_text,
             }
         );
     }

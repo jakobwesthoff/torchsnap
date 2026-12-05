@@ -465,7 +465,7 @@ impl Render for ShortcutRecorder {
 
         let hint = recording.then(|| {
             let colour = if self.recorder.is_rejected() {
-                palette.accent
+                palette.accent_text
             } else {
                 palette.text_muted
             };
