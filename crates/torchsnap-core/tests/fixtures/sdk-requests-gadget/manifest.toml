@@ -1,0 +1,13 @@
+[gadget]
+id = "sdk-requests-gadget"
+name = "SDK Requests Test Gadget"
+description = "Test-only fixture that starts a sleep and an HTTP fetch and declares no permission"
+version = "0.0.0"
+wasm = "sdk_requests_gadget.wasm"
+icon = "heroicons:clock"
+
+[permissions.http]
+origins = ["http://127.0.0.1:1"]
+
+[shortcuts]
+ping = { label = "Ping", default = "Alt+P" }

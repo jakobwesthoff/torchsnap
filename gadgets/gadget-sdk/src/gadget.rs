@@ -83,13 +83,14 @@ pub trait Gadget: Sized + 'static {
     /// started the task is recent.
     ///
     /// A settings page `action` item (`GadgetEvent::SettingsAction`) takes
-    /// two effects. `Cmd::show_message(text)` is the action's failure: the
+    /// four effects. `Cmd::show_message(text)` is the action's failure: the
     /// page shows the text as the item's error. A blank text gives the
     /// error "The settings action failed", and when the answer holds
-    /// several messages the first counts. `Cmd::open_settings()` does
-    /// nothing, since the user is in Settings already. Every other effect
-    /// is dropped with a warn record. An action that succeeds returns
-    /// `Cmd::none()`.
+    /// several messages the first counts. `Cmd::refresh_search()` and
+    /// `Cmd::report_problem(text)` reach the host as they do from any call.
+    /// `Cmd::open_settings()` does nothing, since the user is in Settings
+    /// already. Every other effect is dropped with a warn record. An action
+    /// that succeeds returns `Cmd::none()`.
     fn update(&mut self, _event: GadgetEvent<Self::Msg>) -> Cmd<Self::Msg> {
         Cmd::none()
     }

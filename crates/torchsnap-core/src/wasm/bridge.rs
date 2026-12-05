@@ -38,6 +38,7 @@ use crate::console::{Level, Log};
 use super::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use super::bindings::outcome_of;
 use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
+use super::judge::judge_settings_action;
 use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
 use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget, Queued};
@@ -114,7 +115,18 @@ pub struct WasmGadgetBridge {
     /// The list the last successful `entries()` call returned, for the
     /// time the lane is too busy to ask again.
     last_entries: Mutex<Vec<CatalogEntry>>,
+    /// Runs in `enable()` before the instance exists, so a test can make
+    /// something happen in the window a cold compile opens.
+    #[cfg(test)]
+    before_instance: Mutex<Option<BeforeInstance>>,
 }
+
+/// What a test runs in `enable()` before the instance exists.
+#[cfg(test)]
+type BeforeInstance = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
+
+/// What a settings page shows for an action that failed without saying why.
+const SETTINGS_ACTION_FAILED: &str = "The settings action failed";
 
 /// How long a lane call has run when the host stops waiting behind it.
 #[derive(Clone, Copy)]
@@ -213,6 +225,14 @@ struct InstanceSlot {
     /// Set while `enable()` runs, so a switch that goes off meanwhile can
     /// cut the start.
     starting: AtomicBool,
+    /// Set by a cut of the running start. The start may be building its
+    /// instance, which no cut can reach yet, so it looks here once the
+    /// instance is in the slot.
+    abort_requested: AtomicBool,
+    /// The request table of every instance this slot built, kept so a test
+    /// can look into one after its start failed and the lane is gone.
+    #[cfg(test)]
+    built_tables: Mutex<Vec<Arc<RequestTable>>>,
 }
 
 impl InstanceSlot {
@@ -245,6 +265,11 @@ impl InstanceSlot {
             },
         ));
         instance.set_requests(Arc::clone(&table));
+        #[cfg(test)]
+        self.built_tables
+            .lock()
+            .expect("not poisoned")
+            .push(Arc::clone(&table));
         let arc = Arc::new(instance);
         let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
         // Held until the gadget has started and answered its first update,
@@ -680,6 +705,9 @@ impl WasmGadgetBridge {
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
             starting: AtomicBool::new(false),
+            abort_requested: AtomicBool::new(false),
+            #[cfg(test)]
+            built_tables: Mutex::new(Vec::new()),
         });
 
         Ok(Self {
@@ -695,6 +723,8 @@ impl WasmGadgetBridge {
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             last_entries: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            before_instance: Mutex::new(None),
         })
     }
 
@@ -1008,6 +1038,11 @@ impl WasmGadgetBridge {
             prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
         }
 
+        #[cfg(test)]
+        if let Some(hook) = &*self.before_instance.lock().expect("not poisoned") {
+            hook(self);
+        }
+
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance().map_err(|error| {
             // A component without `api` that was built for another WIT
@@ -1023,6 +1058,11 @@ impl WasmGadgetBridge {
                 None => error,
             }
         })?;
+
+        if self.slot.abort_requested.load(Ordering::SeqCst) {
+            self.slot.fail_start(instance, false);
+            anyhow::bail!("the gadget was turned off while it started");
+        }
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
             self.slot.fail_start(instance, false);
@@ -1163,6 +1203,7 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        self.slot.abort_requested.store(false, Ordering::SeqCst);
         self.slot.starting.store(true, Ordering::SeqCst);
         let started = self.start_up();
         self.slot.starting.store(false, Ordering::SeqCst);
@@ -1173,12 +1214,18 @@ impl Gadget for WasmGadgetBridge {
         if !self.slot.starting.load(Ordering::SeqCst) {
             return;
         }
+        // The flag first: a start that has not put its instance into the
+        // slot yet finds it there, and one that has is cut below.
+        self.slot.abort_requested.store(true, Ordering::SeqCst);
         if let Some(instance) = self.current_instance() {
             instance.abort();
         }
     }
 
     fn begin_shutdown(&self) {
+        // A start that still runs would hold the lifecycle lock that the
+        // disable waits for until its time limit.
+        self.abort_start();
         self.stop_scheduler();
         if let Some(lane) = self.slot.lane() {
             lane.close();
@@ -1278,21 +1325,39 @@ impl Gadget for WasmGadgetBridge {
             .collect())
     }
 
-    /// The text of the `show-message` effect is the failure the action
-    /// reports; no other effect has a place on a settings page.
+    /// The text of the first `show-message` is the failure the action
+    /// reports. A problem report and a request to search again go to the
+    /// host as the effects of a call with no user stamp. The other effects
+    /// have no place on a settings page.
     fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
             None,
         )?;
-        let message = outcome_of(update.effects, &self.console)
-            .effects
-            .into_iter()
-            .find_map(|effect| match effect {
-                crate::commands::types::Effect::ShowMessage(text) => Some(text),
-                _ => None,
-            });
+        let judged = judge_settings_action(outcome_of(update.effects, &self.console).effects);
+        for (name, count) in &judged.dropped {
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.effect",
+                effect = *name,
+                count = *count as u64;
+                "Dropped {count} {name} effect(s) of a settings action: they have no meaning there"
+            );
+        }
+        if !judged.honoured.is_empty() {
+            self.slot.honour(None, judged.honoured);
+        }
+        // A blank text would read as success on the page, which shows the
+        // message as the item's error only when there is one.
+        let message = judged.message.map(|text| {
+            if text.trim().is_empty() {
+                SETTINGS_ACTION_FAILED.to_owned()
+            } else {
+                text
+            }
+        });
         Ok(crate::gadgets::SettingsActionReply { message })
     }
 
@@ -2143,6 +2208,152 @@ mod tests {
         (bridge, receiver)
     }
 
+    /// The requests fixture `fixture`, enabled, with an http cap open to
+    /// every origin and a sink that records what the gadget's background
+    /// calls ask the host to do.
+    fn requests_bridge(
+        fixture: &str,
+        dir: &std::path::Path,
+        context: LogContext,
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            http: Some(Arc::new(crate::caps::HttpCap::with_client(
+                vec!["*".into()],
+                Arc::new(crate::network::Http::new()),
+            ))),
+            ..test_caps_inner()
+        });
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
+                .expect("open the fixture"),
+        );
+        let manifest = source.manifest().clone();
+        let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
+            .expect("bridge construction");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, receiver)
+    }
+
+    #[test]
+    fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = requests_bridge(
+            "sdk-requests-gadget",
+            tmp.path(),
+            LogContext::test_context(),
+        );
+        let stamp = crate::gadgets::UserStamp {
+            value: 9,
+            user_event_at: std::time::Instant::now(),
+        };
+
+        Gadget::handle_shortcut_stamped(&bridge, "ping", Some(stamp)).expect("the shortcut runs");
+
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the dismiss of the finished request arrives");
+        assert_eq!(gadget, "sdk-requests-gadget");
+        assert_eq!(applied, Some(stamp));
+        assert_eq!(effects, vec![Effect::Dismiss]);
+    }
+
+    /// The warnings the console holds about effects.
+    fn effect_warnings(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.level == Level::Warn && record.target == "gadget.effect")
+            .map(|record| record.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn a_settings_action_that_reports_a_problem_hands_it_to_the_host() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) =
+            requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+
+        let reply = Gadget::settings_action(&bridge, "problem").expect("the action runs");
+
+        assert_eq!(reply.message, None, "a problem is no failure of the action");
+        let (gadget, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the problem reaches the host");
+        assert_eq!(gadget, "requests-gadget");
+        assert_eq!(applied, None);
+        assert_eq!(effects, vec![Effect::ReportProblem("it broke".to_owned())]);
+    }
+
+    #[test]
+    fn a_settings_action_that_asks_to_search_again_hands_it_to_the_host() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) =
+            requests_bridge("requests-gadget", tmp.path(), LogContext::test_context());
+
+        Gadget::settings_action(&bridge, "refresh").expect("the action runs");
+
+        let (_, applied, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh reaches the host");
+        assert_eq!(applied, None);
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_settings_action_drops_an_effect_it_has_no_use_for_and_warns_once_by_kind() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+
+        let reply = Gadget::settings_action(&bridge, "dismiss").expect("the action runs");
+
+        assert_eq!(reply.message, None);
+        assert!(receiver.try_recv().is_err(), "a dismiss reaches nobody");
+        let warned = effect_warnings(&collector);
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("dismiss"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_second_message_of_a_settings_action_is_dropped_with_a_warning() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (context, collector) = LogContext::test_context_collecting();
+        let (bridge, _receiver) = requests_bridge("requests-gadget", tmp.path(), context);
+
+        let reply = Gadget::settings_action(&bridge, "two-messages").expect("the action runs");
+
+        assert_eq!(reply.message.as_deref(), Some("first failure"));
+        let warned = effect_warnings(&collector);
+        assert_eq!(warned.len(), 1, "{warned:?}");
+        assert!(warned[0].contains("show-message"), "{warned:?}");
+    }
+
+    #[test]
+    fn a_blank_message_of_a_settings_action_is_still_a_failure() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let reply = Gadget::settings_action(&bridge, "blank").expect("the action runs");
+
+        assert_eq!(reply.message.as_deref(), Some("The settings action failed"));
+    }
+
+    #[test]
+    fn stats_wait_behind_the_setting_change_queued_before_them() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        // No wait for the lane to go idle: the stats call has to queue
+        // behind the change.
+        Gadget::setting_changed(&bridge, "volume", serde_json::json!(7));
+        let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+
+        let logged: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
+        assert_eq!(logged, ["setting volume=7"]);
+    }
+
     #[test]
     fn the_effects_held_from_start_arrive_with_the_first_update() {
         let tmp = tempfile::tempdir().expect("tempdir");
@@ -2191,12 +2402,50 @@ mod tests {
         assert!(bridge.lane().is_none(), "the lane is gone");
     }
 
+    /// [`test_bridge`] with a console the test reads.
+    fn test_bridge_collecting(
+        fixture: &str,
+        app_data_dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
+        let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
+            DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
+                .expect("open the fixture"),
+        );
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            context,
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction");
+        (bridge, collector)
+    }
+
+    /// How often the host called the guest's `disable`, whether it ran or
+    /// failed: either way the call writes a record about it.
+    fn guest_disables(collector: &crate::console::Collector) -> usize {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.message.contains("isabled"))
+            .count()
+    }
+
     #[test]
     fn a_describe_that_traps_fails_the_enable_and_undoes_the_start() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = test_bridge("describe-trap-gadget", tmp.path()).expect("bridge");
+        let (bridge, collector) = test_bridge_collecting("describe-trap-gadget", tmp.path());
 
         let error = Gadget::enable(&bridge).expect_err("the describe traps");
+        assert_eq!(
+            guest_disables(&collector),
+            0,
+            "a trap poisons the store, so the guest's disable cannot run"
+        );
 
         assert!(
             format!("{error:#}").contains("ask the gadget to describe itself"),
@@ -2208,9 +2457,14 @@ mod tests {
     #[test]
     fn a_first_update_that_fails_fails_the_enable_and_undoes_the_start() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = test_bridge("first-update-fails-gadget", tmp.path()).expect("bridge");
+        let (bridge, collector) = test_bridge_collecting("first-update-fails-gadget", tmp.path());
 
         let error = Gadget::enable(&bridge).expect_err("the first update answers an error");
+        assert_eq!(
+            guest_disables(&collector),
+            1,
+            "the store is healthy, so the guest gets to stop what it started"
+        );
 
         assert!(
             format!("{error:#}").contains("the gadget's first update failed"),
@@ -2221,6 +2475,80 @@ mod tests {
             "{error:#}"
         );
         assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_start_that_fails_after_the_guest_began_a_request_cancels_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("bad-prefix-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the prefix is refused");
+
+        assert!(
+            format!("{error:#}").contains("check the prefixes the gadget describes"),
+            "{error:#}"
+        );
+        assert_eq!(
+            bridge.slot.request_ids.load(Ordering::SeqCst),
+            1,
+            "the guest's start began a request"
+        );
+        let tables = bridge.slot.built_tables.lock().expect("not poisoned");
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0].open_requests(), 0, "the sleep is cancelled");
+        assert_start_undone(&bridge);
+    }
+
+    // A call may start a request only in the exports made for the gadget's
+    // own work. The fixture tries from `describe` and from `stats` and
+    // records what the host answered.
+
+    const REFUSED_START: &str = "a request can only start from a call made for the gadget";
+
+    #[test]
+    fn a_stats_call_may_not_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "start").expect("the fixture answers stats");
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].value, REFUSED_START);
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 0, "nothing was started");
+    }
+
+    #[test]
+    fn a_describe_call_may_not_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        let rows = Gadget::stats(&bridge, "log").expect("the fixture answers stats");
+
+        let described: Vec<&str> = rows.iter().map(|row| row.value.as_str()).collect();
+        assert_eq!(described, [format!("describe: {REFUSED_START}")]);
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 0, "nothing was started");
+    }
+
+    #[test]
+    fn a_search_may_start_a_request() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("requests-gadget", tmp.path());
+
+        ErasedSearch::search(&bridge, "go", None);
+
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 1);
+    }
+
+    #[test]
+    fn a_gadget_that_uses_requests_and_no_website_metadata_enables_without_that_grant() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("sdk-requests-gadget", tmp.path());
+
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert_eq!(lane.target().open_requests(), 1, "its start sleeps");
     }
 
     #[test]
@@ -2317,17 +2645,22 @@ mod tests {
         do_mode(&bridge, "fast-timer:0");
         let lane = bridge.lane().expect("an enabled gadget has a lane");
         assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
-        // A tick that was already queued may still arrive.
+
+        assert_no_more_ticks(&receiver);
+        assert_eq!(lane.target().running_timers(), 0);
+    }
+
+    /// Takes the ticks that were already on their way, then expects
+    /// silence. A timer that still ticks never lets the receiver rest, so
+    /// the wait is bounded and the test fails and does not hang.
+    fn assert_no_more_ticks(receiver: &std::sync::mpsc::Receiver<Applied>) {
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while receiver
             .recv_timeout(std::time::Duration::from_millis(200))
             .is_ok()
-        {}
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_millis(300))
-                .is_err(),
-            "the stopped timer ticks no more"
-        );
+        {
+            assert!(std::time::Instant::now() < give_up, "the timer still ticks");
+        }
     }
 
     #[test]
@@ -2338,19 +2671,14 @@ mod tests {
         receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("a tick arrives");
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
 
         Gadget::disable(&bridge);
 
-        while receiver
-            .recv_timeout(std::time::Duration::from_millis(200))
-            .is_ok()
-        {}
-        assert!(
-            receiver
-                .recv_timeout(std::time::Duration::from_millis(300))
-                .is_err(),
-            "a closed lane takes no tick"
-        );
+        // The lane's own check would end a timer on its next fire as well,
+        // so the set itself is asked.
+        assert_eq!(lane.target().running_timers(), 0);
+        assert_no_more_ticks(&receiver);
     }
 
     #[test]
@@ -3677,19 +4005,99 @@ migrations = ["migrations/001_init.sql"]
         assert!(!bridge.instance_is_some());
     }
 
+    /// The start-looping fixture, its `enable()` running on its own thread
+    /// once the guest computes. Returns the bridge and what `enable()`
+    /// answers when it ends.
+    fn bridge_whose_start_loops(
+        tmp: &std::path::Path,
+    ) -> (
+        Arc<WasmGadgetBridge>,
+        std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let bridge = Arc::new(test_bridge("loop-at-enable", tmp).expect("bridge"));
+        let (sender, answer) = std::sync::mpsc::channel();
+        let starting = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                sender.send(Gadget::enable(&*starting)),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let waiting_since = std::time::Instant::now();
+        loop {
+            let guest_runs = bridge
+                .current_instance()
+                .is_some_and(|instance| !instance.wait_no_calls(std::time::Duration::ZERO));
+            if guest_runs {
+                break;
+            }
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the guest never began its start"
+            );
+            std::thread::yield_now();
+        }
+        (bridge, answer)
+    }
+
+    /// Expects the start to end in an error within three seconds, far
+    /// short of the time limit, with the instance and the lane gone.
+    fn assert_start_was_cut(
+        bridge: &WasmGadgetBridge,
+        answer: &std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let started = answer
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("the start ran on to its time limit");
+        assert!(started.is_err(), "a cut start does not enable the gadget");
+        assert_start_undone(bridge);
+    }
+
     #[test]
-    fn a_switch_that_goes_off_while_the_gadget_starts_aborts_its_instance() {
+    fn a_switch_that_goes_off_while_the_gadget_starts_cuts_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+
+        Gadget::abort_start(&*bridge);
+
+        assert_start_was_cut(&bridge, &answer);
+    }
+
+    #[test]
+    fn a_quit_cuts_a_start_that_still_runs() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+
+        Gadget::begin_shutdown(&*bridge);
+
+        assert_start_was_cut(&bridge, &answer);
+    }
+
+    #[test]
+    fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+        *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_gadget_that_is_not_starting_ignores_an_abort() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = enabled_bridge("minimal-gadget", tmp.path());
-        let instance = bridge.current_instance().expect("an enabled gadget lives");
-        let aborted = || instance.with_state_mut(|state| state.budget.aborted());
 
         Gadget::abort_start(&bridge);
-        assert!(!aborted(), "a gadget that is not starting is left alone");
+        Gadget::disable(&bridge);
+        Gadget::enable(&bridge).expect("an abort of no start leaves the next one alone");
 
-        bridge.slot.starting.store(true, Ordering::SeqCst);
-        Gadget::abort_start(&bridge);
-        assert!(aborted());
+        assert!(bridge.instance_is_some());
     }
 
     #[test]

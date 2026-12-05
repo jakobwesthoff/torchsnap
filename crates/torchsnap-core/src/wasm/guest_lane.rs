@@ -25,7 +25,9 @@ use crate::wasm::bindings::outcome_of;
 use super::judge::judge_background;
 use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
-use super::runtime::lane::{Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp};
+use super::runtime::lane::{
+    Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp,
+};
 use super::runtime::requests::{Completion, RequestId, RequestTable};
 use super::timer_set::{Fire, TimerSet};
 use crate::gadgets::UserStamp;
@@ -78,6 +80,12 @@ impl GuestTarget {
     #[cfg(test)]
     pub(crate) fn open_requests(&self) -> usize {
         self.table.open_requests()
+    }
+
+    /// How many timers run.
+    #[cfg(test)]
+    pub(crate) fn running_timers(&self) -> usize {
+        self.timers.keys().len()
     }
 
     /// Ends what the gadget started: its timers stop and its requests are
@@ -271,11 +279,13 @@ impl LaneTarget for GuestTarget {
 pub(crate) struct RuntimeTimers;
 
 impl Timers for RuntimeTimers {
-    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
-        crate::runtime::spawn(async move {
+    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel {
+        let task = crate::runtime::spawn(async move {
             tokio::time::sleep(delay).await;
             job();
         });
+        let abort = task.abort_handle();
+        TimerCancel::new(move || abort.abort())
     }
 }
 

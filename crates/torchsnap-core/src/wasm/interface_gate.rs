@@ -232,6 +232,9 @@ mod tests {
     const OPENER_HTTP_GADGET_WASM: &[u8] =
         include_bytes!("../../tests/fixtures/opener-http-gadget/opener_http_gadget.wasm");
 
+    const SDK_REQUESTS_GADGET_WASM: &[u8] =
+        include_bytes!("../../tests/fixtures/sdk-requests-gadget/sdk_requests_gadget.wasm");
+
     fn test_runtime() -> Arc<WasmRuntime> {
         WasmRuntime::new().expect("WasmRuntime::new")
     }
@@ -422,6 +425,31 @@ mod tests {
         let component = runtime.compile(MINIMAL_GADGET_WASM).expect("compile");
         validate(&component, runtime.engine(), &empty_caps(), "minimal")
             .expect("minimal gadget should pass with no caps");
+    }
+
+    /// A gadget built on the SDK that sleeps and fetches through the
+    /// `requests` import needs no website metadata grant: each `start-*`
+    /// checks the grant of the capability it starts.
+    #[test]
+    fn a_gadget_that_uses_requests_and_no_website_metadata_passes_without_that_grant() {
+        let runtime = test_runtime();
+        let component = runtime.compile(SDK_REQUESTS_GADGET_WASM).expect("compile");
+        let imports: Vec<String> = component
+            .component_type()
+            .imports(runtime.engine())
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        assert!(
+            imports.iter().any(|name| name.contains("host/requests@")),
+            "{imports:?}"
+        );
+        assert!(
+            !imports.iter().any(|name| name.contains("website-metadata")),
+            "{imports:?}"
+        );
+
+        validate(&component, runtime.engine(), &empty_caps(), "sdk-requests")
+            .expect("the requests import is open to every gadget");
     }
 
     /// The opener-http fixture imports `opener` and `path-resolver`.

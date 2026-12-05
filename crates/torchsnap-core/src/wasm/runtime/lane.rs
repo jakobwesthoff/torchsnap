@@ -97,7 +97,30 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
 /// Runs a closure after a delay. The host's runtime in production, a test's
 /// hand in tests.
 pub(crate) trait Timers: Send + Sync {
-    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>);
+    /// Arms `job` and returns the handle that ends it before it fires.
+    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel;
+}
+
+/// Ends a timer that has not fired yet, so its task does not sleep out
+/// the rest of a long delay. Dropping the handle leaves the timer armed.
+pub(crate) struct TimerCancel(Option<Box<dyn FnOnce() + Send>>);
+
+impl TimerCancel {
+    pub(crate) fn new(cancel: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(cancel)))
+    }
+
+    /// For a fake timer nobody needs to end early.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self(None)
+    }
+
+    pub(crate) fn cancel(self) {
+        if let Some(cancel) = self.0 {
+            cancel();
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -333,13 +356,18 @@ impl<T: LaneTarget> GadgetLane<T> {
     /// How many jobs wait in the queue.
     #[cfg(test)]
     fn wait_pending(&self, count: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
         let mut state = self.shared.lock();
         while state.pending.len() < count {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .unwrap_or_else(|| panic!("{count} jobs should have queued"));
             state = self
                 .shared
                 .changed
-                .wait(state)
-                .expect("the lane lock is never poisoned");
+                .wait_timeout(state, left)
+                .expect("the lane lock is never poisoned")
+                .0;
         }
     }
 
@@ -462,7 +490,10 @@ impl<R> Waiting<R> {
         // Started, or turned away by `close`, which answers at once.
         match self.reply.recv_timeout(limit + config.answer_margin) {
             Ok(result) => result,
-            Err(_) => {
+            // The job dropped its half of the channel without answering:
+            // host code panicked after the guest call, in settling.
+            Err(RecvTimeoutError::Disconnected) => Err(LaneError::Panicked),
+            Err(RecvTimeoutError::Timeout) => {
                 self.state.store(ABANDONED, Ordering::SeqCst);
                 Err(LaneError::NoAnswer)
             }
@@ -689,6 +720,9 @@ mod tests {
         gone: Mutex<HashSet<RequestId>>,
         hold: Mutex<Option<Hold>>,
         panic_on: Mutex<Option<Event>>,
+        panic_in_settle_on: Mutex<Option<Event>>,
+        /// How many updates had run when each stats call ran.
+        stats_after_updates: Mutex<Vec<usize>>,
         wakes_to_ask: AtomicUsize,
         warns: Mutex<Vec<String>>,
         debugs: Mutex<Vec<String>>,
@@ -748,6 +782,8 @@ mod tests {
         }
 
         fn stats(&self, item: &str) -> Result<String, String> {
+            let updates = self.calls.lock().unwrap().len();
+            self.stats_after_updates.lock().unwrap().push(updates);
             Ok(format!("stats of {item}"))
         }
 
@@ -756,6 +792,12 @@ mod tests {
         }
 
         fn settle(&self, events: &[Queued], _result: &Result<Echo, String>) {
+            let trigger = self.panic_in_settle_on.lock().unwrap().clone();
+            if let Some(trigger) = trigger
+                && events.iter().any(|queued| queued.event == trigger)
+            {
+                panic!("settle panics on {trigger:?}");
+            }
             self.settled
                 .lock()
                 .unwrap()
@@ -788,8 +830,9 @@ mod tests {
     }
 
     impl Timers for ManualTimers {
-        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+        fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel {
             self.jobs.lock().unwrap().push((delay, job));
+            TimerCancel::none()
         }
     }
 
@@ -1191,6 +1234,23 @@ mod tests {
     }
 
     #[test]
+    fn a_panic_in_settle_answers_the_caller_as_a_panic_and_not_as_silence() {
+        let rig = rig_with(LaneConfig {
+            start_wait: Duration::from_secs(5),
+            answer_margin: Duration::from_millis(50),
+            wake_floor: Duration::from_millis(50),
+        });
+        *rig.fake.panic_in_settle_on.lock().unwrap() = Some(action("boom"));
+
+        let result = rig
+            .lane
+            .run_awaited(queued(action("boom")), Duration::from_millis(10));
+
+        assert_eq!(result.unwrap_err(), LaneError::Panicked);
+        assert!(rig.lane.wait_idle(WAIT));
+    }
+
+    #[test]
     fn close_answers_waiting_callers_and_the_target_is_not_called_again() {
         let rig = rig();
         let release = hold_lane(&rig);
@@ -1214,6 +1274,29 @@ mod tests {
         assert_eq!(
             rig.fake.calls_so_far(),
             vec![vec![Event::Shortcut("hold".into())]]
+        );
+    }
+
+    #[test]
+    fn a_stats_call_waits_its_turn_behind_the_updates_queued_before_it() {
+        let rig = rig();
+        let release = hold_lane(&rig);
+        rig.lane.enqueue(queued(action("update")));
+        let lane = Arc::clone(&rig.lane);
+        let asking = thread::spawn(move || lane.run_stats("log", WAIT));
+
+        rig.lane.wait_pending(2);
+        assert!(
+            rig.fake.stats_after_updates.lock().unwrap().is_empty(),
+            "stats ran while the lane was held"
+        );
+        release.send(()).unwrap();
+
+        assert_eq!(asking.join().unwrap().unwrap(), "stats of log");
+        assert_eq!(
+            *rig.fake.stats_after_updates.lock().unwrap(),
+            vec![2],
+            "the held call and the update ran before the stats"
         );
     }
 

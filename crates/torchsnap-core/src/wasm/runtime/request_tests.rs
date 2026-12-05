@@ -140,6 +140,13 @@ impl Rig {
             .collect()
     }
 
+    /// The table the instance's requests live in.
+    fn table(&self) -> Arc<RequestTable> {
+        self.instance
+            .with_state_mut(|state| state.requests.clone())
+            .expect("the rig installs a table")
+    }
+
     fn stamp(&self, value: u64) -> Stamp {
         Stamp {
             value,
@@ -190,6 +197,39 @@ fn a_sleep_completes_and_its_message_runs_in_the_call_that_is_told_of_it() {
 
     assert!(matches!(update.effects.as_slice(), [Effect::Dismiss]));
     assert_eq!(rig.log(), vec!["slept".to_owned()]);
+}
+
+#[test]
+fn a_completion_whose_request_was_cancelled_after_the_lane_looked_never_reaches_the_guest() {
+    let rig = rig();
+    rig.act("sleep-dismiss");
+    let completion = rig.next_completion();
+    // The lane looked at the table and queued the completion. The cancel
+    // lands before the call holds the store.
+    rig.table().cancel(completion.id);
+
+    let update = rig.deliver(completion);
+
+    assert!(update.effects.is_empty(), "{:?}", update.effects);
+    assert!(rig.log().is_empty(), "the guest was told: {:?}", rig.log());
+}
+
+#[test]
+fn a_cancelled_completion_does_not_hide_the_ones_told_with_it() {
+    let rig = rig();
+    rig.act("sleep-dismiss");
+    let cancelled = rig.next_completion();
+    rig.act("sleep-refresh");
+    let alive = rig.next_completion();
+    rig.table().cancel(cancelled.id);
+
+    let update = rig.update(&[
+        queued(Event::Completed(cancelled.id), None),
+        queued(Event::Completed(alive.id), None),
+    ]);
+
+    assert!(matches!(update.effects.as_slice(), [Effect::RefreshSearch]));
+    assert_eq!(rig.log(), vec!["slept refresh".to_owned()]);
 }
 
 #[test]

@@ -1,0 +1,7 @@
+[gadget]
+id = "loop-at-enable"
+name = "Loop At Enable Test Gadget"
+description = "Test-only fixture whose start never returns"
+version = "0.0.0"
+wasm = "loop_at_enable.wasm"
+icon = "heroicons:arrow-path"

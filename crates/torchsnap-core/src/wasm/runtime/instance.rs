@@ -30,7 +30,7 @@ use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp};
 use super::limits::GuestExport;
-use super::requests::{RequestAccess, RequestTable, Stamp};
+use super::requests::{RequestAccess, RequestTable};
 use super::state::GadgetState;
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 
@@ -317,16 +317,6 @@ impl WasmGadgetInstance {
     /// The call's time limit starts here, once the mutex is held: the wait
     /// behind another call is not guest compute.
     fn begin_call(&self, op: &Operation, export: GuestExport) -> GuestCall<'_> {
-        self.begin_call_stamped(op, export, None)
-    }
-
-    /// `begin_call` for a call whose requests inherit `stamp`.
-    fn begin_call_stamped(
-        &self,
-        op: &Operation,
-        export: GuestExport,
-        stamp: Option<Stamp>,
-    ) -> GuestCall<'_> {
         let asked = Instant::now();
         let mut store = self.store.lock().expect("store not poisoned");
         let waited = asked.elapsed();
@@ -336,7 +326,7 @@ impl WasmGadgetInstance {
         store.data_mut().current_op = op.id();
         store.data_mut().limiter.reset_denied();
         store.data_mut().request_access = RequestAccess::of(export);
-        store.data_mut().call_stamp = stamp;
+        store.data_mut().call_stamp = None;
         let running = self.timing.begin(&mut store, export.class());
         let counted = CountedCall::new(&self.calls);
         GuestCall {
@@ -395,22 +385,27 @@ impl WasmGadgetInstance {
     ) -> anyhow::Result<Result<wit_events::GadgetUpdate, String>> {
         let guest = self.gadget_events()?;
         let op = self.console.op("gadget.update");
-        op.field("events", events.len());
-        let mut call =
-            self.begin_call_stamped(&op, GuestExport::GadgetEventsUpdate, call_stamp(events));
+        let mut call = self.begin_call(&op, GuestExport::GadgetEventsUpdate);
         // The completions are handed over now that the store is held: a
-        // search that runs in between cannot end the call that was told.
-        if let Some(requests) = call.data().requests.clone() {
-            for queued in events {
-                if let Event::Completed(id) = queued.event {
-                    requests.deliver(id);
-                }
-            }
-        }
-        let wit: Vec<wit_events::GadgetEvent> = events
-            .iter()
-            .map(|queued| wit_event(&queued.event))
-            .collect();
+        // search that runs in between cannot end the call that was told. A
+        // request that a cancel removed after the lane looked is not told.
+        // The guest is called even when that leaves no event, as the call
+        // still reports the subscriptions and the wishes the gadget has.
+        let told: Vec<Queued> = match call.data().requests.clone() {
+            Some(requests) => events
+                .iter()
+                .filter(|queued| match queued.event {
+                    Event::Completed(id) => requests.deliver(id),
+                    _ => true,
+                })
+                .cloned()
+                .collect(),
+            None => events.to_vec(),
+        };
+        op.field("events", told.len());
+        call.data_mut().call_stamp = call_stamp(&told);
+        let wit: Vec<wit_events::GadgetEvent> =
+            told.iter().map(|queued| wit_event(&queued.event)).collect();
         let result = guest
             .call_update(&mut *call, &wit)
             .map_err(|trap| call.trapped(&op, "call the gadget's update()", trap));
@@ -418,7 +413,7 @@ impl WasmGadgetInstance {
         match &result {
             Ok(Ok(_)) => op.finish_at(
                 Level::Debug,
-                format!("{} took {} events", self.gadget_name(), events.len()),
+                format!("{} took {} events", self.gadget_name(), told.len()),
             ),
             Ok(Err(message)) => op.fail(
                 format!("{} answered an update with an error", self.gadget_name()),
