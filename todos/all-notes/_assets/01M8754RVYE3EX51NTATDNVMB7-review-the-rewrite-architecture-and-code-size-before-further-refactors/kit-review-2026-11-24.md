@@ -47,7 +47,7 @@ Lines are production lines from the fact pack. Effort is the cost of adopting th
 | our module (lines) | Kit counterpart (lines) | verdict | effort | deltas and evidence |
 |---|---|---|---|---|
 | a11y, a11y_text (219) | no shared builder; `accessibility_label`, `RoleOverride` per control in `base/src`, `a11y_disabled.rs` (305) | keep | | One `Accessible` struct (`a11y.rs`) for every control. Kit sets roles per component (input has 73 role/aria hits, `component/src/input/input.rs`). |
-| actions, keys, roving, traits, prelude, released, lib (368) | `kbd.rs` format only (224) | keep | | Our one key vocabulary (ADR 98). Trial B3: Kit labels `⏎`, `⎋` where we show `↵`, `Esc`. |
+| actions, keys, roving, traits, prelude, released, lib (368) | `kbd.rs` format only (224) | keep | | Our one key vocabulary (ADR 73). Trial B3: Kit labels `⏎`, `⎋` where we show `↵`, `Esc`. |
 | assets, icon (209) | `gpui-kit-assets` Lucide, ISC, 101 default icons (`assets/`); `icon.rs` (219) | keep | | We ship our own icon set and fonts. |
 | svg_policy (874) | none | keep | | No counterpart. |
 | image (445) | none | keep | | Decode cache on `gpui::ImageFormat`. |
@@ -72,7 +72,7 @@ Lines are production lines from the fact pack. Effort is the cost of adopting th
 | overlay/popover (191) | `popover.rs` (354), `base/src/popover.rs` (754), `positioner.rs` (848) | building-block | M | Kit's popover does not use `Root` (rg). Ours picks the side from trigger bounds, ignores the trigger's own outside click (`popover.rs:1-20`). Compare placement. |
 | overlay/tooltip (95) | `tooltip.rs` (360), `base/src/tooltip.rs` (609) | building-block | M | Kit renders tooltips in `Root`'s overlay (`component/src/root.rs:28-35`); needs `Root` as every window's root. Ours caps width, shows on keyboard focus (`tooltip.rs:1-10`). |
 | overlay/modal, focus_trap (300) | `dialog/` (1 374), `base/src/dialog.rs` (944), `alert_dialog` (352), `focus_trap.rs` (278) | building-block | M to L | Needs `Root` (`root.rs` holds `active_dialogs`, `active_sheet`). Ours: scrim click does nothing, primary button focused, focus returns, `BehindModal` hides the rest from AT (`modal.rs:1-25`). Kit has the same Tab-walk trick (`base/src/root.rs:12-35`). |
-| layout/banner (199) | `alert.rs` (217), `notification.rs` (843) | keep | | The launcher notice stays its own (ADR 98). |
+| layout/banner (199) | `alert.rs` (217), `notification.rs` (843) | keep | | The launcher notice stays its own (ADR 73). |
 | layout/card, row, row_note, section, stat_row, search_row, selectable (654) | `group_box` 152, `description_list` 295, `form` 412, `setting/item` 329 | keep | | Our `Section` is a titled card with hairlines of fixed heights (`section.rs:25-30`). Kit's `Settings` builds pages from data (`setting/settings.rs`); see render test 1. |
 | layout/sidebar (366) | `sidebar/` (1 138), `setting/settings.rs` (491) | keep | | Kit's sidebar is a menu tree with header/footer/collapse. Ours is the settings card sidebar with roving focus and traffic-light room (`sidebar.rs:25-40`). |
 | layout/detail_pane, split_pane, hint_bar (400) | `resizable.rs` (100), `base/src/resizable/`, `status_bar` (76) | keep | | Detail pane scrolls by half pages from outside while focus stays in the list (`detail_pane.rs:1-8`); no Kit counterpart. |
@@ -97,7 +97,7 @@ Totals. Rows marked `building-block` cover slider 328, select 544, text 1 455, s
 | `setting/` (1 820), `form` (412), `number_input` (537) | settings pages from data | Our settings window is 4 527 lines of mostly domain rows (fact pack in step brief). Could shrink if pages become data. Unverified. |
 | `table` (3 459) | console if rows become uniform | Not fit for wrapped rows today. |
 | `highlighter` (3 393) | JSON and code in console and gadget logs | Off by default, optional syntect (MIT). |
-| `hover_card`, `breadcrumb`, `tab`, `pagination`, `rating`, `color_picker`, `calendar`/`date_picker`, `resizable` | gadget UI nodes or settings | Only if gadget UI (ADR 114, launcher only) grows to need them. |
+| `hover_card`, `breadcrumb`, `tab`, `pagination`, `rating`, `color_picker`, `calendar`/`date_picker`, `resizable` | gadget UI nodes or settings | Only if gadget UI (ADR 78, launcher only) grows to need them. |
 | `resizable` (100 + base) | console split | |
 
 Not plausible for this app: `chart`, `diff`, `dock`, `carousel`, `questionnaire`, `speech`, `shell`, `webview`, `command`.

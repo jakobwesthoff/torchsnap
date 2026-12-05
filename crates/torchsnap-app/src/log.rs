@@ -12,7 +12,7 @@
 //!   own crates at every level, dependencies from `warn` up (LG1 design
 //!   4.3), so GPUI's or wasmtime's debug output does not fill the ring.
 //! - the log file, in release builds: `warn` and `error` of every target,
-//!   whether the console is on or not (ADR 0091, [`crate::file_log`]).
+//!   whether the console is on or not (ADR 0089, [`crate::file_log`]).
 //!
 //! The collector lives in core and belongs to the console package. This
 //! module only knows [`RecordSink`], which the console adapter implements

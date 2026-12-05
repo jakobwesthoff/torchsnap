@@ -8,7 +8,7 @@ Accepted
 
 Amends [31. WASM plugin SQL storage API](0031-wasm-plugin-sql-storage-api.md) (gadget SQL no longer has full SQL access)
 
-Amended by [118. Bound what a gadget guest may use](0118-bound-what-a-gadget-guest-may-use.md)
+Amended by [102. Bound what a gadget guest may use](0102-bound-what-a-gadget-guest-may-use.md)
 
 ## Context
 

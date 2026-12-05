@@ -4,9 +4,7 @@ Date: 2026-03-26
 
 ## Status
 
-Superseded by [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
-
-Superseded by [114. Describe gadget UI as a declarative tree of generic host components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
+Superseded by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 Amended by [21. Extend SearchResponse with inline UI and structured variants](0021-extend-search-response-with-inline-ui-and-structured-variants.md)
 

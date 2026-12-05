@@ -37,8 +37,8 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 ## Trees (`tree` interface)
 
 Rows, a catalog, an inline view and the rows of a stats item cross the
-boundary as trees (ADR 0114, ADR 0120). In WIT a tree is `type tree = string`:
-the JSON text of the tree (ADR 0136). A node is an object with an optional
+boundary as trees (ADR 0078). In WIT a tree is `type tree = string`:
+the JSON text of the tree (ADR 0113). A node is an object with an optional
 `key` (its identity among its siblings) and a `kind` object that holds one
 entry, the kind's name and its fields:
 
@@ -54,7 +54,7 @@ know is ignored. The SDK writes the text; a gadget in another language writes
 it by the schema in `gadgets/gadget-ui-host/vocabulary.json`, which is generated
 from the Rust types.
 
-The host decodes strictly (ADR 0136). Text that is not JSON, a wrong type, a
+The host decodes strictly (ADR 0113). Text that is not JSON, a wrong type, a
 number outside the width of its field, a missing required field, a value
 outside a closed set and an unknown kind refuse the tree, and the gadget's
 console shows the root, the path and the reason, such as
@@ -62,7 +62,7 @@ console shows the root, the path and the reason, such as
 text over 16 MiB (`Caps::json_bytes`) and text with more objects or list
 elements than the node and list limits allow, and the parser refuses nesting
 past 127 levels. The model crate's validator then checks every tree with one
-set of limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule
+set of limits (`Caps::HOST`, the table of ADR 0078): a broken structural rule
 refuses the tree, a broken data rule is repaired and reported as a
 diagnostic.
 
@@ -113,7 +113,7 @@ such as a macOS bundle id), with the value as a string. The SDK's `Icon` has
 the same five cases, and the host maps them to `EntryIcon`. A favicon
 reference is a `torchsnap-favicon://` URL or a path the host serves:
 `website-metadata.cache-entry.favicon` is an `option<string>`, since
-`torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0117).
+`torchsnap:host` may not use a `torchsnap:gadget` type (ADR 0100).
 `app-icon` requires the `app-icons` permission in the manifest; the
 host resolves it to an `asset-icon` pointing at the cached image, or
 drops the icon if the application cannot be found or the permission is
@@ -160,7 +160,7 @@ slot order, without the command.
 
 A WASM gadget publishes its catalog with the imported, ungated
 `catalog.publish(entries: tree)`: a tree `{"items": [...]}`, the whole list, which replaces the one published before; an
-empty tree clears it (ADR 0121). The host validates the tree like the
+empty tree clears it (ADR 0103). The host validates the tree like the
 rows of a search answer, keeps the entries per instance in a
 `PublishedCatalog` and drops them when the gadget stops. A refused tree
 leaves the previous entries in place and writes a `gadget.catalog` warn
@@ -288,13 +288,13 @@ adapter turns the kept effects into its `PostAction`
 (`convert_effects`): `dismiss` hides the launcher, and `open-view` opens
 the gadget's view in the result list's place, or says
 `<gadget>: this view is not available` for one the gadget does not list
-(ADR 0124). A `show-message` is the action's failure: the launcher shows
+(ADR 0105). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
 point is in the author guide,
 [Effects](../api/gadget-development.md#effects).
 
 `view-request` carries `view`, `argument`, `query` and `props`; the
-launcher opens the view with the argument and the query (ADR 0124).
+launcher opens the view with the argument and the query (ADR 0105).
 
 A failure of the call itself (an `err` from `update`, a trap, a call
 that does not answer in time) reaches the launcher as the error of the
@@ -366,7 +366,7 @@ extension kinds are dropped with a warn record (`wasm/timer_set.rs`).
 
 `extension { kind, args: list<prop> }` carries a kind that a typed case
 does not cover, and several records end in `props: list<prop>` so they
-can grow (ADR 0115). A `prop` is a `name` and a `value` of the `tree`
+can grow (ADR 0100). A `prop` is a `name` and a `value` of the `tree`
 interface (`text`, `int`, `float`, `flag`, `nodes`, `texts`, `ints`,
 `floats`, `data`). The records of the host package end in `props` too,
 with the host package's own `prop` (`text`, `int`, `float`, `flag`,
@@ -593,7 +593,7 @@ stale, until it arrives or `Done` does. `Note` is a line for the footer
 about something the host refused, such as an inline view, naming the
 gadget. `Refreshed` is a gadget's answer to its own `rerun-query`:
 its entries replace the ones the launcher holds for that gadget
-(ADR 0119). `Inline` is not serialized, since an inline view's
+(ADR 0101). `Inline` is not serialized, since an inline view's
 commands never reach the launcher, and `Note` is not either.
 
 ## Settings

@@ -13,7 +13,7 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S3-2, a
 ## Trade-off
 
 - For a full strip: a smaller DMG and update archive, as 0.16 shipped. On an experiment build of 2026-11-15 (logbook `benchmarks/kit-trial/comparison.md`) the binary was 47.4 MB with symbols and 35.4 MB fully stripped; the current app was not measured.
-- Against: `crates/torchsnap-app/src/crash.rs` writes a `std::backtrace::Backtrace` into `crash.log`, and error records of the console and the log file carry the stack of the code that logged them (ADR 0109). With a full strip those frames are bare addresses, readable only with an unstripped copy or a dSYM kept per release.
+- Against: `crates/torchsnap-app/src/crash.rs` writes a `std::backtrace::Backtrace` into `crash.log`, and error records of the console and the log file carry the stack of the code that logged them (ADR 0089). With a full strip those frames are bare addresses, readable only with an unstripped copy or a dSYM kept per release.
 
 ## When it is picked up
 

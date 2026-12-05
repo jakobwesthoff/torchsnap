@@ -4,7 +4,7 @@ Date: 2026-03-29
 
 ## Status
 
-Superseded by [78. Custom gadget views are out of scope until their UI is designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
+Superseded by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 

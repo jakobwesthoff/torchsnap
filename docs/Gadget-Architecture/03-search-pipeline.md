@@ -61,7 +61,7 @@ gadgets claim the same prefix: a gadget that ships with the app
 (`Builtin` or `System`, or a `Dev` gadget that `gadgets/bundled.toml`
 lists, `GadgetSourceKind::ships_with_app`) wins, else the one that
 started first, else
-the earlier slot; the other keeps its other prefixes (ADR 0119). The
+the earlier slot; the other keeps its other prefixes (ADR 0101). The
 longest prefix that is a literal `starts_with` match wins; ties are not
 possible because length is the sole key and disabled slots are skipped.
 
@@ -99,7 +99,7 @@ to `spawn_blocking`. Inside the blocking task:
 - A nucleo `Matcher` with `Config::DEFAULT { prefer_prefix: true }` and
   a smart-case, smart-normalization `Pattern` are built once.
 - For each gadget, `entries()` is called: a native gadget returns its
-  list, a WASM gadget the list it published last (ADR 0121), without a
+  list, a WASM gadget the list it published last (ADR 0103), without a
   call into the guest. Every `CatalogEntry` is scored title-first via `Pattern::indices`. On a title miss, the
   gadget's `keywords` are appended to the title and re-scored with
   `Pattern::score` (no positions kept).
@@ -148,7 +148,7 @@ After the `JoinSet` drains, the host emits `Done`.
 - A WASM gadget whose guest call has held the store for more than 500 ms,
   or whose start still runs, is skipped: `WasmGadgetBridge::search`
   answers `None` without calling the guest (`BusyTimes::skip_search` in
-  `wasm/bridge.rs`, ADR 0119). The skip is owed: when that call or the
+  `wasm/bridge.rs`, ADR 0101). The skip is owed: when that call or the
   start ends, the bridge raises a `rerun-query` for the gadget
   (`owe_search`). Its catalog still matches, since `entries()` reads the
   published list without a call.
@@ -193,7 +193,7 @@ Turns the rows of a `GadgetResponse` (host-internal, in
 
 ## Inline view
 
-Every gadget of a search may offer one inline view (ADR 0120). The host
+Every gadget of a search may offer one inline view (ADR 0078). The host
 keeps the latest offer of each gadget in an `InlinePool`
 (`crates/torchsnap-host-api/src/inline_pool.rs`) and picks the winner: the
 highest score (0 to 1 000), a tie to a bundled gadget, then to the lower
@@ -221,7 +221,7 @@ as none, so an answer still under way when the gadget stopped cannot
 bring it back. The view leaves once the gadget's `disable()` returned,
 which waits only while a call of the gadget still runs.
 
-## Rerun (ADR 0119)
+## Rerun (ADR 0101)
 
 `gadget_host/search_refresh.rs` holds `RefreshHub`, which remembers the search on
 screen. A gadget that answers a call with `rerun-query` asks the hub

@@ -4,7 +4,7 @@
 
 //! Details a record carries beyond its line: named, multi-line text that
 //! the row does not show but a copy of the record includes. The stack of
-//! an error is the first kind (ADR 0109).
+//! an error is the first kind (ADR 0089).
 
 use std::borrow::Cow;
 use std::sync::Arc;

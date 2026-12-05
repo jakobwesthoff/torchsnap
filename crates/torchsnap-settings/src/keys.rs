@@ -176,7 +176,7 @@ impl From<torchsnap_console::Level> for FileLevel {
 }
 
 setting_key!(
-    /// The most verbose level the log file records (ADR 0111).
+    /// The most verbose level the log file records (ADR 0089).
     LogFileLevel,
     "logFile.level",
     FileLevel,

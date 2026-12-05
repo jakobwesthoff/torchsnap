@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Pack the mascot set into one archive, `mascots.pack` (ADR 0092).
+# Pack the mascot set into one archive, `mascots.pack` (ADR 0081).
 #
 # The pack is a zip whose entries are stored uncompressed: the WebP
 # files are compressed already, and a stored entry is a plain byte range

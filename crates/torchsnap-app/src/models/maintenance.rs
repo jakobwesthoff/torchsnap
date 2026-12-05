@@ -13,7 +13,7 @@
 
 #![expect(
     clippy::disallowed_types,
-    reason = "a model over core handles that need no fake (ADR 0090)"
+    reason = "a model over core handles that need no fake (ADR 0088)"
 )]
 
 use std::sync::Arc;

@@ -12,21 +12,21 @@ tags: [gpui-rewrite, api-design]
 Gadget views are to be built from layout primitives the host renders,
 with the higher components shared by host and SDK. The design was settled
 with Jakob in eleven asqr rounds on 2026-11-26 and 2026-11-27. The result
-is `docs/spec/gadget-ui.md` and ADR 0140, and the order of the work is in
+is `docs/spec/gadget-ui.md` and ADR 0078, and the order of the work is in
 `docs/spec/gadget-ui-plan.md`. Nothing is built before Jakob has read the
 specification and the ADR.
 
 ## What remains
 
-- Jakob's review of `docs/spec/gadget-ui.md`, ADR 0140 and the plan.
+- Jakob's review of `docs/spec/gadget-ui.md`, ADR 0078 and the plan.
 - The points the specification lists under "Not yet decided": the names
   of the trait methods, props and fields; the spacing steps; the bounds of
   `row_height` and `section_height`; whether `time` takes text props; the
   name and place of the GPUI-free crate; whether hovering a row selects
   it; scrolling a box from the search field (today Ctrl+D and Ctrl+U for
-  the detail, ADR 0125); which of ADR 0129's detail and image rules the
-  shared components keep; whether placeholders wait and follow Reduce
-  Motion.
+  the detail, ADR 0106); which looks of the API 0.11 detail pane (facts
+  footer, image width in stacks) the shared components keep; whether
+  placeholders wait and follow Reduce Motion.
 - Two questions Jakob asked in the last round, answered in chat on
   2026-11-27: what `section_height` is and what `accepted-breaks.toml` is.
 
@@ -36,7 +36,7 @@ line to a plan todo, and this investigation is closed.
 ## Decisions
 
 - 2026-11-26 to 2026-11-27, Jakob: every decision in
-  `docs/spec/gadget-ui.md` and ADR 0140. The lead's ledger with the round
+  `docs/spec/gadget-ui.md` and ADR 0078. The lead's ledger with the round
   of each decision is in the logbook
   `~/playground/2026_11_25_torchsnap-rewrite-linux/design/ui-primitives/decisions.md`.
 - 2026-11-27, Jakob: code size has no fixed budget. Count before and

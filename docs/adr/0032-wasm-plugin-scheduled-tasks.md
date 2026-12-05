@@ -10,10 +10,9 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [33. WASM plugin bridge owns instance lifecycle with compile-at-load and instantiate-on-enable](0033-wasm-plugin-bridge-owns-instance-lifecycle-with-compile-at-load-and-instantiate-on-enable.md)
 
-Amended by [122. Take search prefixes from gadget code and remove the 0.7
-gadget interfaces](0122-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
+Amended by [104. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0104-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
-Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

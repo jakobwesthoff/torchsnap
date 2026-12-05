@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for tools/generate-licences and the packaging files around it
-# (ADR 0099). The generation tests run the real cargo-about against
+# (ADR 0094). The generation tests run the real cargo-about against
 # fixture crates without dependencies, so they need no network; they
 # skip when the pinned cargo-about is not installed.
 

@@ -6,11 +6,7 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [91. Write warn and error records to a log file in release builds](0091-write-warn-and-error-records-to-a-log-file-in-release-builds.md)
-
-Amended by [107. Watch operations for the log file while the console is off](0107-watch-operations-for-the-log-file-while-the-console-is-off.md)
-
-Amended by [111. Make the log file level a setting and add the Developer page](0111-make-the-log-file-level-a-setting-and-add-the-developer-page.md)
+Amended by [89. Write records at the chosen level to a log file in release builds](0089-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
 ## Context
 
@@ -81,11 +77,12 @@ a result. The durations of its steps are fields of that record. Records
 written while an operation runs carry its id.
 
 While records are collected, an operation that has been open for 5 s
-gets one Warn record saying that it is still running.
+gets one Warn record saying that it is still running. With the console
+off this also holds when a log file mirror is set (ADR 89).
 
-A message is cut to 4 KiB, a text value to 512 bytes and a key to 64
+A message of a console record is cut to 4 KiB, a text value to 512 bytes and a key to 64
 bytes, and a record takes at most 16 fields. Cut content keeps its head
-and its tail.
+and its tail. The caps of the log file lines are in ADR 89.
 
 ### Ways in
 
@@ -122,17 +119,15 @@ interface logging {
 
 Durations are microseconds. `span-start`, `span-end` and the `span`
 parameter of `log` are removed, and the host keeps no open spans for
-gadgets. `torchsnap:gadget` and the SDKs become 0.3.0 (ADR 56). No
-compatibility layer for 0.2.0 is kept.
-
+gadgets. 
 The Rust SDK offers `trace!`, `debug!`, `info!`, `warn!` and `error!`
 with the `log` crate's syntax (`key = value` pairs, a semicolon, a
 format string with arguments) and `logging::op(message)` with `finish`,
 `fail` and `run`, which writes one record with the duration. The macros
 ask `enabled(level)` with their own level first and format nothing when
 it is false. The host answers per level: yes for every level while the
-console collects, and otherwise for the levels a mirror of guest
-records takes. `log_info!`
+console collects, and otherwise for the levels a mirror of guest records
+takes, which includes the levels the log file takes (ADR 89). `log_info!`
 and its siblings and the span functions are removed.
 
 ### Opt-in and bound
@@ -140,8 +135,9 @@ and its siblings and the span functions are removed.
 The setting `devConsole.enabled` (bool, default false) is a switch on
 the Developer page of the settings window.
 
-While it is off, the collector holds no buffer and every entry returns
-after reading one flag. The tray item "Developer Tools..." and the
+While it is off, the collector holds no buffer and keeps no record in
+memory. An entry returns after reading one flag unless the log file takes
+the record (ADR 89). The tray item "Developer Tools..." and the
 launcher entry "Developer Tools" are not offered, and a host effect
 that asks for the console is ignored.
 
@@ -195,13 +191,11 @@ producer of records.
 
 ## Consequences
 
-- A gadget built against WIT 0.2.0 does not load and has to be rebuilt
-  against 0.3.0. Every gadget in the repository is rebuilt and its log
-  calls are converted.
 - Nothing from before the setting was turned on can be read. To see a
   problem that happens at start, the setting has to be on and the app
   started again.
-- Nothing is written to disk except `crash.log`.
+- Nothing is written to disk except `crash.log` and, in release builds,
+  the log file (ADR 89).
 - An operation's row comes after the rows of what happened inside it,
   since it is written at the end. Its duration says when it began.
 - The order of an operation's steps is visible only as the order of
@@ -221,5 +215,4 @@ producer of records.
   gadget runtime's records. F11 builds the app's logger and the panic
   hook. WC builds the port, the model and the window. Every other
   package writes the records of its own area.
-- Left open, each as a todo: gadget stdout and stderr as records, a
-  rate limit per gadget, saving the log to a file.
+- Left open as a todo: gadget stdout and stderr as records.

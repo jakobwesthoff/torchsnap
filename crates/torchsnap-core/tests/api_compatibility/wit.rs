@@ -4,7 +4,7 @@
 
 //! Compares two WIT contracts: the released one and the live one.
 //!
-//! The rules are those of ADR 0126:
+//! The rules are those of ADR 0100:
 //!
 //! - R1 an interface of the released package is gone.
 //! - R2 a function of an interface that remains is gone or has another

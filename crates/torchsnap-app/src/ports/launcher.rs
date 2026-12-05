@@ -86,7 +86,7 @@ pub struct SourcedEntry {
 /// Highlights of a text are char indices into it, like a row's matches.
 pub type InlineContent = torchsnap_gadget_ui_host::model::ValidNode<EntryIcon>;
 
-/// The one gadget-drawn view above the rows (ADR 0120). It is a stop of
+/// The one gadget-drawn view above the rows (ADR 0078). It is a stop of
 /// the selection like a row, with its own actions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineView {

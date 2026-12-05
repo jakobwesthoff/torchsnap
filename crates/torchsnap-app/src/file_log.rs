@@ -6,7 +6,7 @@
 //!
 //! A packaged app has no stderr, and the console collects nothing while
 //! its setting is off, so without a file a failure in the field leaves no
-//! trace (ADR 0091). A file holds at most [`MAX_BYTES`] plus one line.
+//! trace (ADR 0089). A file holds at most [`MAX_BYTES`] plus one line.
 //! [`KEPT_FILES`] files stay: `torchsnap.log`, the newest finished file
 //! `torchsnap.log.1` as plain text, and `torchsnap.log.2.gz` to
 //! `torchsnap.log.9.gz`, gzip-compressed.

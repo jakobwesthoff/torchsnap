@@ -410,7 +410,7 @@ does not block them later.
 - A failed guest call poisons the component: wasmtime 49 marks the store as
   trapped, and every later call fails with `Trap::CannotEnterComponent`.
   The bridge tears the instance down at once and the host turns the gadget
-  off (ADR 0112); the guest's `disable()` does not run on that instance.
+  off (ADR 0098); the guest's `disable()` does not run on that instance.
 - `clear_caps` (`wasm/runtime/instance.rs`) is the only cleanup hook that
   runs synchronously at disable before the store is freed, and it only
   knows SQL handles. The host's resource `drop` (when the guest drops a

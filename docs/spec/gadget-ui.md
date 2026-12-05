@@ -2,9 +2,9 @@
 
 This specification describes the gadget UI of gadget API 0.12: a small set
 of layout primitives that the host renders, and components built from
-them that host and gadgets share. ADR 0140 records the decision. Until
+them that host and gadgets share. ADR 0078 records the decision. Until
 the steps of [the plan](gadget-ui-plan.md) are done, the code implements
-the node kinds of API 0.11 (ADR 0114, 0125, 0136).
+the high-level node kinds of API 0.11.
 
 ## Structure
 
@@ -78,7 +78,7 @@ pub fn render_node(ui: &mut GpuiUi<'_, WireCommand>, node: &ValidNode) -> AnyEle
   handle, comes from `window.use_keyed_state(id, …)`. GPUI keeps it while
   the element is drawn in consecutive frames and drops it after. The id
   is the view session and the node's key path, the keys of its keyed
-  ancestors and its own key (ADR 0125). A gadget gives every element with
+  ancestors and its own key (ADR 0106). A gadget gives every element with
   state (scrolling box, actionable, tab group) a key that stays the same
   from tree to tree.
 - **State the owner reads**, which is the selection of each tab group and
@@ -339,9 +339,9 @@ props as its value. Fields left out take their defaults.
 ```
 
 - Every wire type refuses unknown fields (`deny_unknown_fields`). A gadget
-  for a newer API is already refused at load (ADR 0093), and dropping a
-  field is a break the released-API check reports (ADR 0126).
-- The types use no `#[serde(flatten)]` (ADR 0136).
+  for a newer API is already refused at load (ADR 0090), and dropping a
+  field is a break the released-API check reports (ADR 0100).
+- The types use no `#[serde(flatten)]` (ADR 0113).
 - `vocabulary.json` is generated from the types, as in API 0.11.
 
 ## Versioning
@@ -371,8 +371,10 @@ switch.
 - The name and place of the GPUI-free crate.
 - Whether hovering a row selects it.
 - How a scrolling box is scrolled while the search field keeps focus.
-  Today Ctrl+D and Ctrl+U scroll the detail pane (ADR 0125).
-- Which of ADR 0129's rules for a detail's facts and for images in stacks
-  the shared components keep.
+  Today Ctrl+D and Ctrl+U scroll the detail pane (ADR 0106).
+- Which looks of the API 0.11 detail pane the shared components keep: its
+  facts as a footer at the bottom of the pane, and images in a stack at
+  most a third of the row and 240 points wide.
 - Whether placeholders wait before they show and follow Reduce Motion, as
-  the loading state of ADR 0129 does.
+  the loading state of API 0.11 does (150 ms, no shimmer under Reduce
+  Motion).

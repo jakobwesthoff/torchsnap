@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The inline frame: a gadget-drawn view of one answer, above the rows
-//! of a search or above a view's list (ADR 0120).
+//! of a search or above a view's list (ADR 0078).
 //!
 //! The frame is as tall as its content, between 56 and 140 points, and
 //! clips what does not fit. Text wraps at the frame's width; the gadget

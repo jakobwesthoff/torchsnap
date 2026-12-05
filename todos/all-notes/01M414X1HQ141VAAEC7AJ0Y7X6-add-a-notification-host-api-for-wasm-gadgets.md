@@ -35,7 +35,7 @@ GPUI rewrite's gadget plan:
 - Gadget code runs when the host calls one of its exports. Since R3 that
   includes `gadget-events.update`, which the host also calls when a
   request the gadget started finishes or a timer it subscribed to fires
-  (ADR 0116, ADR 0119). A gadget can wait in a task with
+  (ADR 0101). A gadget can wait in a task with
   `time::sleep(duration)` (`gadgets/gadget-sdk/src/time.rs`) or keep a
   `Sub::every` timer, and its code runs again when that ends. WASM
   gadgets still cannot push to the frontend on their own (ADR 0030).
@@ -74,7 +74,7 @@ that.
   lists the Notifications permission for its end-of-timer note.
 - Shape of the call: title and body at least; whether a gadget icon,
   sound or click action belongs in it.
-- A new WIT interface needs an ADR (ADR 0036). Since ADR 0117 it would
+- A new WIT interface needs an ADR (ADR 0036). Since ADR 0100 it would
   go into the `torchsnap:host` package, and the interface gate
   (`crates/torchsnap-core/src/wasm/interface_gate.rs`) needs its
   permission rule.

@@ -65,7 +65,7 @@ fn every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature() {
 /// a task, so a port call that can run gadget code or hand a link or a
 /// path to the platform's opener goes through a model onto core's
 /// blocking pool, and one that decodes bytes a gadget supplied onto the
-/// image pool (ADR 0102, ADR 0106).
+/// image pool (ADR 0095).
 ///
 /// The rule cannot be a clippy `disallowed-methods` entry: `models/` and
 /// `bridge/` call the same methods, and clippy cannot scope a ban to a

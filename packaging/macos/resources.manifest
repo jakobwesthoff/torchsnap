@@ -18,7 +18,7 @@ assets/document-icon/gadget-document.icns gadget-document.icns
 target/bundled-gadgets/*.torchsnap gadgets
 
 # The mascot set as one archive, built by `just stage-mascot-pack` from
-# assets/mascot/ (ADR 0092). occasions.json is compiled into the binary
+# assets/mascot/ (ADR 0081). occasions.json is compiled into the binary
 # and stays out of the pack.
 target/mascot/mascots.pack mascots.pack
 
@@ -33,7 +33,7 @@ crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt licenses/GeistMono-OFL.txt
 crates/torchsnap-ui/assets/heroicons/LICENSE licenses/Heroicons-MIT.txt
 
 # The licence texts of the Rust crates linked into the binary or compiled
-# into the gadgets, collected by `just stage-rust-licences` (ADR 0099).
+# into the gadgets, collected by `just stage-rust-licences` (ADR 0094).
 target/licences/rust-crates.txt licenses/Rust-crates.txt
 
 # The notices for code and data compiled into the binary that is not
@@ -43,5 +43,5 @@ THIRD-PARTY-NOTICES THIRD-PARTY-NOTICES
 
 # Everything above that is a notice or a licence, joined into one text
 # file for the Acknowledgements row in Settings, About by
-# `just stage-acknowledgements` (ADR 0099). The files above ship as well.
+# `just stage-acknowledgements` (ADR 0094). The files above ship as well.
 target/acknowledgements/ACKNOWLEDGEMENTS.txt ACKNOWLEDGEMENTS.txt

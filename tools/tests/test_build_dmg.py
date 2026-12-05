@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for tools/build-dmg and packaging/macos/dmg-settings.py (ADR 0087).
+# Tests for tools/build-dmg and packaging/macos/dmg-settings.py (ADR 0080).
 #
 # The layout tests build a real image from a stub app with `hdiutil`,
 # mount it read-only and read the `.DS_Store` dmgbuild wrote, so nothing
@@ -36,7 +36,7 @@ WINDOW_SIZE = (640, 500)
 APP_POSITION = (150, 250)
 APPLICATIONS_POSITION = (490, 250)
 
-# Versions are pinned in `tools/build-dmg` (ADR 0087); the reader needs
+# Versions are pinned in `tools/build-dmg` (ADR 0080); the reader needs
 # the same ds-store and mac-alias to decode what dmgbuild wrote.
 READER_DEPENDENCIES = ["ds-store==1.3.4", "mac-alias==2.2.4"]
 

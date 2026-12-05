@@ -6,9 +6,9 @@ tags: [logging]
 ---
 # Route gadget stdout and stderr to the host logging pipeline
 
-Gadget WASM components are instantiated with `.inherit_stdout()` and `.inherit_stderr()`, so any `println!` or `eprintln!` in a gadget goes straight to the host terminal. That is convenient during development, but it bypasses the structured log pipeline (the console collector, `Collector::record_guest`, which the console window and the log file read; ADR 0084, ADR 0091). In a bundled app nobody reads the terminal, so the output is lost. Still so on R3's branch `rw-r3async` (2026-11-20), where the `WasiCtxBuilder` block carries a `TODO(redirect-gadget-stdout)` comment citing this todo.
+Gadget WASM components are instantiated with `.inherit_stdout()` and `.inherit_stderr()`, so any `println!` or `eprintln!` in a gadget goes straight to the host terminal. That is convenient during development, but it bypasses the structured log pipeline (the console collector, `Collector::record_guest`, which the console window and the log file read; ADR 0084, ADR 0089). In a bundled app nobody reads the terminal, so the output is lost. Still so on R3's branch `rw-r3async` (2026-11-20), where the `WasiCtxBuilder` block carries a `TODO(redirect-gadget-stdout)` comment citing this todo.
 
-There is a second reason since step U2: ADR 0118 lists "a write to a full stdout or stderr pipe" among the things the call ceiling does not shorten. A gadget that prints while the host's stdout is a full pipe blocks its call past the ceiling; a sink of the host's own that never blocks closes that.
+There is a second reason since step U2: ADR 0102 lists "a write to a full stdout or stderr pipe" among the things the call ceiling does not shorten. A gadget that prints while the host's stdout is a full pipe blocks its call past the ceiling; a sink of the host's own that never blocks closes that.
 
 ## Intent
 

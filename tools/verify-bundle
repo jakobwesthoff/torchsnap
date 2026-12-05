@@ -30,7 +30,7 @@
 # of `packaging/macos/path-allowlist.txt`. A release binary carries the
 # maintainer's home path into every download otherwise. Nor do they hold
 # `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
-# `test-update-trust` feature has (ADR 0089).
+# `test-update-trust` feature has (ADR 0079).
 #
 # Usage:
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]

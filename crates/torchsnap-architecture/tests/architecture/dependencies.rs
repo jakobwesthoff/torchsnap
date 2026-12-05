@@ -108,7 +108,7 @@ struct CrateRule {
 }
 
 /// What every crate split out of core bans, as core itself does: no UI
-/// toolkit and none of the crates that sit above core (ADR 73, ADR 133).
+/// toolkit and none of the crates that sit above core (ADR 73).
 const CORE_FAMILY_BANS: &[&str] = &[
     "gpui*",
     "tauri*",
@@ -119,7 +119,7 @@ const CORE_FAMILY_BANS: &[&str] = &[
 
 /// What the crates of the core family may not link themselves: the
 /// operating system's frameworks come in through `torchsnap-platform`
-/// and the app (ADR 133). `gpui` depends on `objc2` itself, which is why
+/// and the app (ADR 73). `gpui` depends on `objc2` itself, which is why
 /// this is a direct ban.
 const CORE_FAMILY_DIRECT_BANS: &[&str] = &["objc2*"];
 
@@ -191,7 +191,7 @@ const CRATE_RULES: &[CrateRule] = &[
     // The host's side of gadget UI reads what the model crate writes and
     // nothing else of the product, so it names every other `torchsnap-*`
     // crate as banned; `rule_gaps` fails on a crate the list does not
-    // name. No gadget may depend on it (ADR 135): the root graph holds no
+    // name. No gadget may depend on it (ADR 112): the root graph holds no
     // gadget, so `manifests.rs` checks the gadgets' manifests for that.
     CrateRule {
         name: "torchsnap-gadget-ui-host",
@@ -522,7 +522,7 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 }
 
 /// The `torchsnap-*` crates each crate of the core family may depend on
-/// directly, which is the layering of ADR 133: `base` at the bottom, the
+/// directly, which is the layering of ADR 73: `base` at the bottom, the
 /// foundation (`console`, `storage`, `settings`) above it, then the host
 /// contract (`host-api`), the services built on it (`images`, `network`,
 /// `caps`), the runtime and the built-in gadgets, the gadget host and, on

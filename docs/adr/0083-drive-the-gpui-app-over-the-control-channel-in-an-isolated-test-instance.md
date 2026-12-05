@@ -82,7 +82,7 @@ Screenshots. The app has a Cargo feature `window-screenshot` that turns on
 `gpui/test-support` and `gpui_platform/test-support`. Only a build with it
 answers `window.screenshot`; every other build answers error `-1` naming
 the feature. No default feature and no normal dependency of any crate
-enables it, `tests/architecture/manifests.rs` checks that, and only the
+enables it, `crates/torchsnap-architecture/tests/architecture/manifests.rs` checks that, and only the
 `test-control` recipe builds with it. The documentation's screenshots are
 taken from such a build.
 
@@ -99,6 +99,3 @@ temporary directory so that one machine runs one at a time.
   GPUI's test platform code.
 - `docs/control-api.md` documents the methods, the variables and the
   socket takeover.
-- The Tauri host implements `ControlHost` itself and keeps the trait's
-  defaults for the `window.*` methods, so it answers them with an error,
-  and it reports no `shownCount`.

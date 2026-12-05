@@ -6,7 +6,7 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 
@@ -183,7 +183,10 @@ older host refuses a gadget that uses a newer item type.
   `show-message` effect of an action is its failure: the page shows the
   text in red under the row, and it stays until the next run. A blank
   text becomes "The settings action failed". A gadget error shows the
-  same way. A call without an answer after 10 seconds counts as failed.
+  same way. A call without an answer after 10 seconds counts as failed
+  ("The gadget did not answer in time"), and a stats call has the same 10
+  seconds. The call goes on in the gadget, and ADR 101 says what happens to
+  its effects.
 - The button of an action item says its `button` text, or "Run" when
   the item sets none. The same text is the button's accessible name.
 

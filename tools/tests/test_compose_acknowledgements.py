@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Tests for tools/compose-acknowledgements and the packaging files around
-# it (ADR 0099): the one text file the Settings page opens.
+# it (ADR 0094): the one text file the Settings page opens.
 
 import pathlib
 import re

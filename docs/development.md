@@ -7,7 +7,7 @@ root. Setting up a checkout and the common recipes are in the
 
 ## The crates
 
-The host is split into the crates below (ADR 0073, ADR 0133).
+The host is split into the crates below (ADR 0073).
 `gadgets/` is a second workspace with its own lockfile. The fixture
 crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are standalone wasm
 crates, each with a `[workspace]` of its own. The root workspace has two
@@ -100,7 +100,7 @@ ban is on direct dependencies only.
 
 The crates of the core family depend directly only on the crates of their row
 in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
-layering of ADR 0133: `base` at the bottom, `torchsnap-core` on top, and
+layering of ADR 0073: `base` at the bottom, `torchsnap-core` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
 
@@ -111,7 +111,7 @@ is added to one of the two lists.
 
 Other rules the test checks:
 
-- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0135). The graph
+- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0112). The graph
   above holds no gadget, so `tests/architecture/manifests.rs` reads the
   `Cargo.toml` of every crate in `gadgets/`. Only `gadget-sdk` may name it,
   as an optional dependency that its `testing` feature alone turns on.
@@ -141,7 +141,7 @@ Other rules the test checks:
   `TextStep` in a `LabelTone`, and `.text_step(step, &metrics)` sets a step
   on a container. `torchsnap-ui` has a ceiling of its own for the glyph
   sizes of icons.
-- The layout engine sizes everything drawn inside a window (ADR 0132). Five
+- The layout engine sizes everything drawn inside a window (ADR 0111). Five
   source rules in `tests/architecture/geometry.rs` ban `fit_content`, a
   `room` name, a sum of `*HEIGHT` constants, arithmetic in a size call
   and a measured value written back into one. What stays is on the list
@@ -208,7 +208,7 @@ a scan for colour literals, then the test-support check, then
   `best_effort::remove_file` or `remove_dir_all` (leftovers), or
   `torchsnap_ui::released::ignore_released` (an update of a view that may
   be gone). The lints do not see an `Option` dropped with `.ok()`; a
-  reviewer checks those. Errors follow ADR 0095: thiserror types at crate
+  reviewer checks those. Errors follow ADR 0092: thiserror types at crate
   boundaries, `anyhow` with a `.context()` before every `?` inside.
 - A justified exception is an `#[expect(lint, reason = "...")]`, never an
   `#[allow]`.
@@ -232,7 +232,7 @@ a scan for colour literals, then the test-support check, then
 
 ## Errors
 
-ADR 0095 sets the structure. These points belong to it.
+ADR 0092 sets the structure. These points belong to it.
 
 - The texts a user or a gadget reads keep their wording: the system
   commands footer, the install review, the WIT errors a gadget receives
@@ -267,7 +267,7 @@ ADR 0095 sets the structure. These points belong to it.
 
 ## The log file
 
-ADR 0091 and ADR 0101 set what reaches `torchsnap.log`. Code that
+ADR 0089 set what reaches `torchsnap.log`. Code that
 writes records follows these points.
 
 - Core builds a `FileRecord` for every `warn` and `error` record of the
@@ -355,7 +355,7 @@ in three places:
    a manifest destination and a required path.
 
 The mascot set is the exception to the one-file-per-line rule: the
-bundle holds it as the single file `mascots.pack` (ADR 92). `just
+bundle holds it as the single file `mascots.pack` (ADR 81). `just
 stage-mascot-pack` builds it from `assets/mascot/` with
 `tools/build-mascot-pack` into `target/mascot/mascots.pack`, and `just
 bundle` and `just bundle-smoke` run that recipe first. The pack holds
@@ -372,7 +372,7 @@ no pack build there.
 after their builds. It calls `tools/generate-licences`, which runs
 cargo-about for the app crate and the `gadgets/` workspace and writes
 `target/licences/rust-crates.txt`, shipped as
-`licenses/Rust-crates.txt` (ADR 99). `just install` installs the pinned
+`licenses/Rust-crates.txt` (ADR 94). `just install` installs the pinned
 cargo-about, as does `just install-cargo-about` alone; the version is in
 `packaging/licences/cargo-about-version`. The allow-list is
 `packaging/licences/about.toml`. A crate whose licence is not on it fails
@@ -599,7 +599,7 @@ efficiently](../README.md#building-and-testing-efficiently) has the
 measurements.
 
 `just test-workspace` and `just test-affected` run the tests under
-cargo-nextest through `tools/nextest` (ADR 0139). nextest starts each
+cargo-nextest through `tools/nextest` (ADR 0115). nextest starts each
 test as a process of its own, so a test cannot rely on state another
 test of the same executable left behind, and a lock that keeps two tests
 apart works only inside one process. `tools/nextest` leaves kache's test

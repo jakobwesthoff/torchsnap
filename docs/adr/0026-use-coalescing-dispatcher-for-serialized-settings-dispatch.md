@@ -10,7 +10,7 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [67. Drain a gadget's settings changes through one handler without a lost wakeup](0067-drain-a-gadget-s-settings-changes-through-one-handler-without-a-lost-wakeup.md)
 
-Amended by [90. Cross threads through a main-thread queue and reach core through one port per model](0090-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
+Amended by [88. Cross threads through a main-thread queue and reach core through one port per model](0088-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
 
 ## Context
 

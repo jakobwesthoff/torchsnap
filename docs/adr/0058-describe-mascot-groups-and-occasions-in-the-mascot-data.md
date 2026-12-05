@@ -10,7 +10,7 @@ Amends [57. Deliver the mascot set from the torchsnap-mascot repository](0057-de
 
 Amended by [59. Pick the mascot by character in two layers](0059-pick-the-mascot-by-character-in-two-layers.md)
 
-Amended by [81. Keep the mascot set in assets/mascot](0081-keep-the-mascot-set-in-assets-mascot.md)
+Amended by [81. Keep the mascot set in assets/mascot and ship it as one stored zip archive](0081-keep-the-mascot-set-in-assets-mascot-and-ship-it-as-one-stored-zip-archive.md)
 
 ## Context
 

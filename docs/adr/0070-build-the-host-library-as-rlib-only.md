@@ -4,7 +4,7 @@ Date: 2026-10-23
 
 ## Status
 
-Superseded by [73. Build the UI in GPUI and split the host into four crates without Tauri](0073-build-the-ui-in-gpui-and-split-the-host-into-four-crates-without-tauri.md)
+Superseded by [73. Build the UI in GPUI and split the host into crates with a fixed layering](0073-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
 ## Context
 

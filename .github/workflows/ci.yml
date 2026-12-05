@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # cargo-nextest runs the workspace's tests (ADR 0139); a prebuilt
+      # cargo-nextest runs the workspace's tests (ADR 0115); a prebuilt
       # one here saves `just install` building it.
       - uses: taiki-e/install-action@v2
         with:
@@ -64,7 +64,7 @@ jobs:
 
       # Also installs the cargo-about version pinned in packaging/licences,
       # which `just bundle-smoke` uses to collect the Rust crates' licence
-      # texts (ADR 0099).
+      # texts (ADR 0094).
       - run: just install
 
       - run: just fullcycle

@@ -1,0 +1,236 @@
+# 73. Build the UI in GPUI and split the host into crates with a fixed layering
+
+Date: 2026-11-25
+
+## Status
+
+Accepted
+
+Supersedes [4. Use multi-page Vite build for launcher and settings](0004-use-multi-page-vite-build-for-launcher-and-settings.md)
+
+Supersedes [70. Build the host library as rlib only](0070-build-the-host-library-as-rlib-only.md)
+
+Amends [6. Use cross-window settings store with event-based sync](0006-use-cross-window-settings-store-with-event-based-sync.md)
+
+Amends [11. Use Tauri channels for streaming search results from catalog and query plugins](0011-use-tauri-channels-for-streaming-search-results-from-catalog-and-query-plugins.md)
+
+Amends [69. Ask the launcher frontend for its state through the control channel](0069-ask-the-launcher-frontend-for-its-state-through-the-control-channel.md)
+
+Supersedes [5. Use Tailwind CSS v4 with CSS-based configuration](0005-use-tailwind-css-v4-with-css-based-configuration.md)
+
+## Context
+
+Torchsnap's windows were React pages in Tauri WebViews, built by a
+multi-page Vite build (ADR 4). An experiment crate rendered the launcher
+with GPUI over the host logic in one binary crate.
+
+The rewrite replaces the Tauri app and its React windows with GPUI
+windows written in Rust. Its packages are built by several agents at
+once, each in its own part of the tree.
+
+`torchsnap-core` was one crate. Every change rebuilt all of it,
+including every mutant of a mutation run, and its tests could not run
+apart. Its macOS code called `objc2` itself, and `torchsnap-platform`
+held a second macOS clipboard, because core must not depend on
+`torchsnap-platform`.
+
+Jakob asked whether Torchsnap should have a crate for its reusable
+components. `torchsnap-ui` already is one. He decided on 2026-11-16 to
+harden it in place for Torchsnap's own sake, and to add seams that only
+another project needs (icon and font injection, per-platform keymaps, a
+rename, the gallery behind a feature) when a second consumer exists,
+since moving the crate later is a path move.
+
+## Decision
+
+### Crates
+
+The GPUI build of Torchsnap is a Cargo workspace at the repository root.
+`gadgets/` is a workspace of its own with its own lockfile.
+
+- `torchsnap-platform`: operating system services, each behind a trait
+  with a macOS implementation, a recording fake and an implementation
+  that refuses every call. Services that AppKit ties to the main thread
+  (windows, hotkeys, the status item, key capture) form a separate
+  bundle from the `Send + Sync` ones.
+- `torchsnap-ui`: GPUI components and the theme.
+- `torchsnap-app`: windows, models, ports, the adapters over core, the
+  bridge between core's threads and the GPUI foreground, and the binary
+  `torchsnap`.
+- `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
+  that core, the app and the gadget SDK share, which every gadget builds
+  for `wasm32-wasip2`.
+- `torchsnap-markdown`: the Markdown parser that core and the ui crate
+  both use, host-only and without GPUI.
+- `torchsnap-core`: the facade and the composition root of the host
+  logic, without a UI toolkit. It keeps `gadget_loader` and `mascot` and
+  re-exports the modules of the crates below under their former paths.
+  The app imports `torchsnap-updates`, `torchsnap-control` and
+  `torchsnap-install` directly.
+
+The host logic is split into crates named `torchsnap-<module>`, each
+with a `README.md` in its directory:
+
+| Crate | Holds |
+|---|---|
+| `torchsnap-base` | error chains, best-effort helpers, panic marks, path resolution, unicode helpers, the app directories, bounded file reads, the runtime handle |
+| `torchsnap-console` | the console and log file records, the `record!` macro, the collector |
+| `torchsnap-storage` | sharded file storage, SQLite storage and the guarded database of a gadget |
+| `torchsnap-settings` | the settings store, the typed keys, the change notifier, the console start |
+| `torchsnap-host-api` | the contract between the host and its gadgets: commands, views, host services, the `Gadget` trait, frecency, status notes |
+| `torchsnap-images` | the image decode pool, the icon cache, the application icons |
+| `torchsnap-network` | the guarded HTTP client and the website metadata service |
+| `torchsnap-gadget-source` | where a gadget's files come from, path safety, the argument rules of commands |
+| `torchsnap-caps` | the capabilities a gadget can be granted |
+| `torchsnap-gadget-runtime` | the WASM gadget runtime with its fixtures |
+| `torchsnap-builtin-gadgets` | the gadgets compiled into the app and the platform traits they take |
+| `torchsnap-gadget-host` | registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets |
+| `torchsnap-updates` | the updater and the welcome state |
+| `torchsnap-control` | the control server |
+| `torchsnap-install` | gadget installation |
+| `torchsnap-test-support` | helpers shared by the tests of the crates |
+
+### Layering and bans
+
+Each crate of the family may depend on the `torchsnap-*` crates of its
+row in `CORE_FAMILY_LAYERS`
+(`crates/torchsnap-architecture/tests/architecture/dependencies.rs`) and
+on no other. The order from the bottom is `base`, then `console`,
+`storage` and `gadget-source`, then `settings`, `host-api`, then `images`
+then `network`, then `caps`, then `gadget-runtime` and
+`builtin-gadgets`, then `gadget-host` and last `torchsnap-core`.
+`updates`, `control` and `install` are leaves that no crate of the
+family depends on. `test-support` depends on no other `torchsnap-*`
+crate and only dev-dependencies name it.
+
+Allowed dependencies of the other crates:
+
+| Crate | Must not depend on, transitively | Must not depend on, directly |
+|---|---|---|
+| every crate of the core family, `torchsnap-core` included | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
+| `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-markdown` | `objc2*` |
+| `torchsnap-app` | `tauri*` | `objc2*` |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, `torchsnap-*` | |
+| `torchsnap-markdown` | `gpui*`, `tauri*`, `torchsnap-*` | |
+
+`gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
+dependency. `torchsnap-ui` depends on `torchsnap-markdown` and on no
+other `torchsnap-*` crate. The test names every other `torchsnap-*`
+crate of the workspace as one of its bans, and a crate in neither list
+fails the test.
+
+Platform services reach core through traits. `torchsnap-platform` stays
+free of the crates of the family. The traits that gadgets and the icon
+cache need from the system (`ClipboardPlatform`, `ScriptRunner`,
+`AppDiscovery`, `SettingsDiscovery`, `AppLookup`) are defined next to
+their users, and `torchsnap-app` implements them over the services of
+`torchsnap-platform` (`ApplicationLookup`, `Scripts`, `Clipboard`,
+`Icons`, the discoveries) and hands them to `register_builtin_gadgets`.
+The icon of an application comes from `Icons::file_icon_png`, which
+draws the representation AppKit picks for 256 points.
+
+A seam that other crates' tests need is a `test-support` feature of the
+crate that owns the code. Only dev-dependencies enable it, which the
+manifest rule of the architecture test and the recipe
+`lint-workspace-test-features` check. Helpers that need no type of
+another crate of the family live in `torchsnap-test-support`.
+
+### Rules inside `torchsnap-app`
+
+A window module under `windows/` imports no other window, no adapter and
+nothing of the bridge; `shared/` imports no window. Only `adapters/`
+names core handle types such as `GadgetHost` or the settings store,
+except in a model over a core handle that needs no fake, which carries
+an `#[expect]` with its reason. Only the window registry calls GPUI's
+`remove_window`.
+
+### Checks
+
+`crates/torchsnap-architecture/tests/architecture/` checks the
+dependency table over `cargo metadata` and the module rules over the
+source parsed with `syn`. Each of `torchsnap-ui`, `torchsnap-app` and
+`torchsnap-platform` has a `clippy.toml` with `disallowed-methods`
+(blocking process, sleep and channel calls, GPUI's
+`Window::remove_window` and `UserActivation::from_user_input`),
+`disallowed-macros` (`println!`, `eprintln!`, `dbg!`) and, in the app
+crate, `disallowed-types` for the core handle types; every exception is
+an `#[expect]` with a reason. `unwrap_used` is denied. `just
+lint-workspace` also fails on colour literals outside
+`crates/torchsnap-ui/src/theme/`.
+
+The GPUI revision is pinned once, in the root `Cargo.toml`. Only
+`torchsnap-app`'s version is Torchsnap's version.
+
+### The ui crate
+
+`torchsnap-ui` is hardened in place.
+
+- Keys have one vocabulary in `torchsnap_ui::keys`. A key is named by the
+  accelerator (W3C code) name the platform's key capture produces. Caps,
+  spoken names, accelerator strings and GPUI keystrokes derive from that
+  name, the keystroke through an explicit table because GPUI names
+  punctuation by its character. The launcher draws `ShortcutKeys`.
+  Punctuation keys show their character on a cap, so the settings
+  recorder shows `,` instead of `Comma`.
+- `Theme::install(ThemeSet, cx)` replaces the colours of both
+  appearances. `ThemeSet` holds colours only; metrics and fonts stay the
+  standard ones. Colours that only the app uses (the console's log levels
+  and gadget dots) live in the app's `tokens.rs`, which the colour scan
+  exempts. The ui crate's card tokens are generic `elevation_*` tokens.
+  The ui crate's own components read the installed colours through
+  `theme::palette`.
+- Generic parts live in ui with gallery stories and references: `Card`,
+  `highlight_ranges`, a filled `Tag`, `RowNote`, `ErrorDetails`,
+  `selectable`, and image decoding with a bounded `ImageCache`
+  (`torchsnap_ui::image`, on `gpui::ImageFormat`). The launcher keeps its
+  domain wiring, and the ports keep their own icon types.
+- `ShortcutRecorder` takes a `RecorderText` for every string it shows or
+  speaks. The key names of a spoken combination stay English in
+  `torchsnap_ui::keys`.
+- The launcher's notice stays its own component: `Banner` is a rounded,
+  tinted box that wraps its message, and the notice is a flat bar of one
+  truncated line with two buttons, so reusing `Banner` changes the
+  launcher's look.
+
+The architecture test guards the boundary. The ui crate names none of
+the words Torchsnap, gadget, launcher, React and Tailwind outside its
+gallery, test support, theme, `lib.rs`, `assets.rs`, `released.rs` and
+test modules. `src/shared` of the app names `crate::ports` or
+`crate::models` only in listed files, each with a reason, and the list
+may only shrink. `src/ports` names neither `torchsnap_ui` nor `gpui`. The
+app's windows and shared components hold no raw
+`text_size(px(<number>))`, and the ui components hold none either. The
+windows and shared components hold at most `RAW_ROUNDED_CEILING` raw
+`rounded(px(<number>))` sites, and the ceiling may only go down.
+
+## Consequences
+
+- ADR 4: the multi-page Vite build ends with the React windows; the GPUI
+  build has no web build.
+- ADR 70: every library of the root workspace is a plain Rust library;
+  `tools/tests/test_host_crate_types.py` checks it.
+- ADR 5: Tailwind and its CSS tokens end with the React windows. The
+  theme is light or dark by the window's appearance, there is no theme
+  setting, and the colours live in `torchsnap-ui/src/theme/`.
+- ADR 6: the TypeScript settings layer and its cross-window events end
+  with the React windows; the Rust settings store stays.
+- ADR 11: search results reach the GPUI launcher through the
+  `LauncherPort`'s result sink instead of a Tauri channel.
+- ADR 69: the control channel's launcher state comes from the GPUI
+  launcher window instead of the React frontend; the protocol stays.
+- The repository-root `target/` is the root workspace's build directory
+  and also holds the bundled-gadget staging directory.
+- The dependency check resolves the graph for `aarch64-apple-darwin`,
+  the one shipped target. A crate that only another platform pulls in
+  is not checked until that target is added to `SHIPPED_TARGETS` in the
+  architecture test.
+- An edit in the gadget runtime rebuilds `torchsnap-gadget-runtime`,
+  `torchsnap-gadget-host`, `torchsnap-core` and the app. The tests of
+  each crate run alone with `cargo test -p <crate>`.
+- Several items are `pub` instead of `pub(crate)` where another crate of
+  the family uses them.
+- One place changes a key name, glyph or spoken name, and the launcher
+  hint strip, the console strip and the recorder agree.
+- Boundary drift shows up as a failing test instead of in review.
+  Allowlists and the size ceiling record today's exceptions.

@@ -104,7 +104,7 @@ fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String
 }
 
 /// What the log file takes of a record: warn and error, with every
-/// piece of text already through [`file_text`] (ADR 0101), so the app only
+/// piece of text already through [`file_text`] (ADR 0089), so the app only
 /// puts the pieces on a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRecord {
@@ -140,7 +140,7 @@ pub(super) struct FileEntry<'a> {
 }
 
 /// Takes the warn and error records of the gadget runtime and of
-/// gadgets. The app writes them into its log file (ADR 0091, 0101).
+/// gadgets. The app writes them into its log file (ADR 0089).
 type FileMirror = Box<dyn Fn(&FileRecord) + Send + Sync>;
 
 /// The longest message of a host record in the log file.

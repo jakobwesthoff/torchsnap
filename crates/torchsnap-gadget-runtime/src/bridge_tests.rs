@@ -3316,7 +3316,7 @@ fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
     );
 }
 
-/// ADR 0101: with the console off, the trap's backtrace still reaches
+/// ADR 0089: with the console off, the trap's backtrace still reaches
 /// the log file, and what the person typed does not.
 #[test]
 fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_the_command() {

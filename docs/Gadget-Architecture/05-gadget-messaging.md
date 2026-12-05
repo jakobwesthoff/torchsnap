@@ -46,7 +46,7 @@ as a `PortError` with the `anyhow` chain as its detail.
 `settings_action` answers a `SettingsActionReply { message }`: `None`
 when the action worked, the failure text otherwise. The page shows the
 message as a red error under the item until the action runs again
-(ADR 0119).
+(ADR 0101).
 
 ## WASM bridge
 
@@ -143,7 +143,7 @@ no statistics "<item>"` and `the gadget has no action "<item>"`.
 
 No gadget has a message channel: settings page items take the path
 above, and a gadget's
-own UI is a view (ADR 0124). The clipboard history, for one, reloads
+own UI is a view (ADR 0105). The clipboard history, for one, reloads
 its open sessions with `ViewHost::notify_all` when the history changes.
 
 ## Control Channel (out of scope)

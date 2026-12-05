@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The inline view of a search: the one gadget-drawn view above the rows
-//! (ADR 0120). The shared renderer draws its frame
+//! (ADR 0078). The shared renderer draws its frame
 //! (`gadget_view`); what the frame says, its option key and its
 //! icons are the launcher's, since they read the port's `InlineView`.
 //!

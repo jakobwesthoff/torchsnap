@@ -10,11 +10,9 @@ Amended by [42. Rename plugins to gadgets](0042-rename-plugins-to-gadgets.md)
 
 Amended by [66. Bind command grants to what the install review shows](0066-bind-command-grants-to-what-the-install-review-shows.md)
 
-Amended by [113. Look up a bare command binary on the fixed PATH at each spawn](0113-look-up-a-bare-command-binary-on-the-fixed-path-at-each-spawn.md)
+Amended by [99. Resolve a command rule's program once and refuse an opener as its program](0099-resolve-a-command-rule-s-program-once-and-refuse-an-opener-as-its-program.md)
 
-Amended by [123. Refuse an opener as a command's program and run the file that was checked](0123-refuse-an-opener-as-a-commands-program-and-run-the-file-that-was-checked.md)
-
-Amended by [130. Give the gadget API 0.11 its shape and the manifest ids and permissions](0130-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
+Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
 
 ## Context
 

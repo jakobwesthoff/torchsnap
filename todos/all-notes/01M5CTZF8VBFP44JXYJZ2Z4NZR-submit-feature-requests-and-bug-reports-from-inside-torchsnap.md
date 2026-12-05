@@ -40,5 +40,5 @@ These need answers before anyone starts:
 - Where the entry point lives: the tray menu, the settings window, a
   launcher command, or several of these.
 - Which diagnostics a bug report attaches (app version, macOS version,
-  enabled gadgets, recent logs from the dev console collector or the log file of ADR 0091), and how
+  enabled gadgets, recent logs from the dev console collector or the log file of ADR 0089), and how
   the user reviews them before sending. This touches privacy.

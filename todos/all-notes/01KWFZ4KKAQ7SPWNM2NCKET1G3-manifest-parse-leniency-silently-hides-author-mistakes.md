@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Manifest parse leniency silently hides author mistakes
 
-Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. The rest of the original list is done (ADR 0127): unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
+Three kinds of author mistake in a gadget manifest still pass the parse and surface later, far from the typo. The rest of the original list is done (ADR 0107): unknown `[permissions]` keys refuse the manifest, unknown keys at the top and in `[gadget]` warn in the gadget's console, and `version` must be a semantic version.
 
 ## Problem
 

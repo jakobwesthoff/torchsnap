@@ -103,7 +103,7 @@ config.
   `zone.tab`.
 - The bundle holds the set as one stored zip, `mascots.pack`, built by
   `just stage-mascot-pack` (`tools/build-mascot-pack`) from
-  `assets/mascot/`; it is a build output and is not tracked (ADR 92).
+  `assets/mascot/`; it is a build output and is not tracked (ADR 81).
   The app reads mascot files through `torchsnap_platform::MascotStore`,
   which opens the pack or, in debug builds outside a bundle, the
   `assets/mascot/` directory. A new mascot file type that the app reads
@@ -175,11 +175,11 @@ Record decisions in `docs/adr/`:
   `tools/notarize`; it submits nothing for an ad-hoc identity or
   without credentials (ADR 0049, 0080). Variables and checks: README,
   "Signing macOS builds".
-- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0087). The layout
+- `tools/build-dmg` builds the DMG with dmgbuild (ADR 0080). The layout
   is `packaging/macos/dmg-settings.py`.
 - `packaging/macos/min-macos` is the one source of the minimum macOS: the
   build's deployment target, `LSMinimumSystemVersion` and the feed's
-  `min_macos` (ADR 0088).
+  `min_macos` (ADR 0087).
 - The release commit runs `just api-snapshot` and commits the gadget API
   copy in `gadgets/released-api/` (its README, "Changing the gadget API");
   `release-build` refuses a copy that differs from the live contract and
@@ -221,7 +221,7 @@ Record decisions in `docs/adr/`:
 - Everyday builds make no update archive. `just rehearse-update` tries
   an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
   needs a build with the `test-update-trust` feature, which no release
-  recipe enables (ADR 0089). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
+  recipe enables (ADR 0079). `TORCHSNAP_UPDATE_INTERVAL` (seconds)
   replaces the 24 hours between automatic update checks.
   `TORCHSNAP_UPDATE_FEED` points an installed
   build at another https feed; start the app with

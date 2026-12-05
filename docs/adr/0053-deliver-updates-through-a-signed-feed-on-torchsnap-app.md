@@ -8,7 +8,7 @@ Accepted
 
 Amends [50. Build and publish releases locally](0050-build-and-publish-releases-locally.md)
 
-Amended by [79. Update through the existing feed with an own client](0079-update-through-the-existing-feed-with-an-own-client.md)
+Amended by [79. Update through the existing feed with an own client and a trust override absent from releases](0079-update-through-the-existing-feed-with-an-own-client-and-a-trust-override-absent-from-releases.md)
 
 ## Context
 
