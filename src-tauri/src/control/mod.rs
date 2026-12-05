@@ -213,7 +213,7 @@ impl ControlServer {
         let registry = Arc::clone(&self.registry);
         let app_handle = app.clone();
 
-        tauri::async_runtime::spawn(async move {
+        crate::runtime::spawn(async move {
             loop {
                 tokio::select! {
                     result = listener.accept() => {
@@ -328,10 +328,9 @@ async fn handle_connection(
                 // launcher's search run on (ADR 69).
                 let registry = Arc::clone(&registry);
                 let app = app.clone();
-                let dispatched = tauri::async_runtime::spawn_blocking(move || {
-                    process_request(&line, &registry, &app)
-                })
-                .await;
+                let dispatched =
+                    crate::runtime::spawn_blocking(move || process_request(&line, &registry, &app))
+                        .await;
                 // A handler that panicked ends the connection without a
                 // response, as the panic did when it ran on this task.
                 let Ok(response) = dispatched else {
@@ -484,7 +483,7 @@ pub fn start_control_server_reactor(
 
     let app_handle = app.clone();
 
-    tauri::async_runtime::spawn(async move {
+    crate::runtime::spawn(async move {
         // Build the handler registry once and share it across
         // server restarts.
         let mut registry = HandlerRegistry::new();

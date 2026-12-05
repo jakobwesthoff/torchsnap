@@ -167,10 +167,10 @@ impl LoggingSystem {
         let task_storage = Arc::clone(&storage);
         let task_broadcast = broadcast_tx.clone();
 
-        // Use Tauri's async runtime spawn instead of tokio::spawn
-        // directly, because setup() runs before the tokio runtime
-        // context is available on the current thread.
-        tauri::async_runtime::spawn(logging_task(rx, task_storage, task_broadcast));
+        // Spawn through the host runtime rather than `tokio::spawn`,
+        // because the logging system starts before any tokio runtime
+        // context exists on the current thread.
+        crate::runtime::spawn(logging_task(rx, task_storage, task_broadcast));
 
         Self {
             sender: LogSender { tx, dropped },

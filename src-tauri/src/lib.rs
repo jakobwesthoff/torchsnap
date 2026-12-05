@@ -17,6 +17,7 @@ mod navigation_guard;
 mod network;
 mod paths;
 mod platform;
+mod runtime;
 mod settings;
 mod shortcuts;
 mod storage;
@@ -838,6 +839,10 @@ fn control_subscribe(channel: Channel<control::ControlCommand>, app: tauri::AppH
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Core code reaches the async runtime through this handle. Tauri's
+    // runtime is the one the app's own async commands run on.
+    runtime::init(tauri::async_runtime::handle().inner().clone());
+
     // The install queue exists before the app does: on macOS a
     // double-clicked archive can arrive before `setup` has run, and the
     // queue buffers it until `setup` starts it (see

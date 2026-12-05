@@ -23,7 +23,7 @@ use std::time::SystemTime;
 use anyhow::Context;
 use chrono::Utc;
 use cron::Schedule;
-use tauri::async_runtime::JoinHandle;
+use tokio::task::JoinHandle;
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction};
 use crate::gadgets::{ErasedSearch, Gadget};
@@ -363,7 +363,7 @@ impl WasmGadgetBridge {
             .map(|t| (t.id.clone(), t.schedule.clone()))
             .collect();
 
-        let handle = tauri::async_runtime::spawn(async move {
+        let handle = crate::runtime::spawn(async move {
             scheduler_loop(instance, schedules, shutdown, log_sender, gadget_id).await;
         });
 

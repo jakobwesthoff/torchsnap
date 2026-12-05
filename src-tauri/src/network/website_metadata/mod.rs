@@ -398,7 +398,7 @@ impl WebsiteMetadataService {
                 // for the same domain.
                 let svc = Arc::clone(self);
                 let d = domain.to_string();
-                tauri::async_runtime::spawn_blocking(move || {
+                crate::runtime::spawn_blocking(move || {
                     let _ = svc.fetch_coalesced(&d);
                 });
                 Ok(LookupResult::Pending)

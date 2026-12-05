@@ -638,7 +638,7 @@ impl GadgetHost {
             }
         });
 
-        let runtime = tauri::async_runtime::handle();
+        let runtime = crate::runtime::handle();
         for slot in &self.slots {
             if !slot.enabled.load(Ordering::Relaxed) {
                 continue;
@@ -670,7 +670,7 @@ impl GadgetHost {
         let host = Arc::clone(self);
         let handle = app.clone();
 
-        tauri::async_runtime::spawn(async move {
+        crate::runtime::spawn(async move {
             let mut rx = rx;
             while rx.recv().await.is_some() {
                 // Drain any additional queued signals to coalesce

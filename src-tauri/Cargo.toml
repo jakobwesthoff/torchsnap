@@ -57,6 +57,7 @@ tokio = { version = "1.50.0", default-features = false, features = [
     "io-util",
     "process",
     "rt",
+    "rt-multi-thread",
 ] }
 tauri-plugin-autostart = "2.5.1"
 evalexpr = "13.1.0"

@@ -66,7 +66,7 @@ impl<T: DeserializeOwned> SettingsWatch<T> {
     ///
     /// Returns `None` if the sender was dropped (notifier shut down).
     pub fn blocking_changed(&mut self) -> Option<T> {
-        tauri::async_runtime::block_on(self.rx.changed()).ok()?;
+        crate::runtime::block_on(self.rx.changed()).ok()?;
         Some(self.get())
     }
 }
