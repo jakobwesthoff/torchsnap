@@ -83,25 +83,42 @@ again before acting on one.
 
 ## Components
 
-- `gadget-host`: the gadget runtime in `crates/torchsnap-core`: the WASM
-  runtime (`crates/torchsnap-core/src/wasm/`), capability implementations
-  (`crates/torchsnap-core/src/caps/`), install and uninstall
-  (`crates/torchsnap-core/src/gadget_install/`), host APIs, its memory
-  footprint and its architecture
+- `gadget-host`: everything a gadget runs in and against, its memory
+  footprint and its architecture: the WASM runtime and the host API
+  (`crates/torchsnap-gadget-runtime`), registration, lifecycle and
+  dispatch (`crates/torchsnap-gadget-host`), the host-gadget contract
+  (`crates/torchsnap-host-api`), the capabilities
+  (`crates/torchsnap-caps`), install and uninstall
+  (`crates/torchsnap-install`), gadget sources
+  (`crates/torchsnap-gadget-source`), and the rule crates in `gadgets/`
+  the host uses: `gadget-manifest`, `gadget-sql`, `gadget-ui`,
+  `gadget-ui-host`
 - `gadget-sdk`: the SDK for gadget authors, Rust in `gadgets/gadget-sdk/`
-  (which owns the WIT world)
-- `backend`: Rust host code outside the gadget runtime: search, settings,
-  storage, the control API, metadata, errors (`crates/torchsnap-core`,
-  the bridge and models in `crates/torchsnap-app`)
+  (which owns the WIT world in `gadgets/gadget-sdk/wit/`), the released
+  API in `gadgets/released-api/` and the gadget template in
+  `gadgets/template/`
+- `backend`: Rust host code outside the gadget runtime: storage
+  (`crates/torchsnap-storage`), settings (`crates/torchsnap-settings`),
+  the control API (`crates/torchsnap-control`), HTTP and website
+  metadata (`crates/torchsnap-network`), images and icons
+  (`crates/torchsnap-images`), updates (`crates/torchsnap-updates`), the
+  console records (`crates/torchsnap-console`), Markdown
+  (`crates/torchsnap-markdown`), errors and paths
+  (`crates/torchsnap-base`), the facade `crates/torchsnap-core`, and the
+  bridge and models in `crates/torchsnap-app`
 - `ui`: the GPUI side: the component crate `crates/torchsnap-ui` and the
   windows of `crates/torchsnap-app` (launcher, settings, console,
   welcome, update), shared UI infrastructure
 - `gadgets`: work on a single gadget, WASM (`gadgets/<id>/`) or built-in
-  (`crates/torchsnap-core/src/gadgets/`), and ideas for gadgets that do
+  (`crates/torchsnap-builtin-gadgets`), and ideas for gadgets that do
   not exist yet; the gadget is named in the title
-- `platform`: OS-specific bugs and integrations (macOS, Linux, Windows)
-- `project`: build, CI, release, repository-wide docs and product
-  decisions; only when no other component fits
+- `platform`: OS-specific bugs and integrations (macOS, Linux, Windows),
+  `crates/torchsnap-platform` and the adapters over it in
+  `crates/torchsnap-app/src/adapters/`
+- `project`: build, CI, release, repository-wide docs, product
+  decisions, the workspace's architecture rules
+  (`crates/torchsnap-architecture`) and the shared test helpers
+  (`crates/torchsnap-test-support`); only when no other component fits
 
 ## Tags
 
