@@ -44,9 +44,6 @@ way to opt out. A child that has to reach the card's edge needs a new
 decision, filed as
 `01M8RVHG5Y5W24CX71DFN0G4RZ-let-a-section-child-reach-the-card-edge-with-a-full-bleed-placement.md`.
 
-`StatRow` pads itself and is not used in a section. In one it would double
-its inset.
-
 Gadgets that call `ui::status_line` stand 16 points further left on the
 launcher than before until they pad the line themselves. The gadget API
 0.12 is unreleased, so there is no version bump (ADR 0015).

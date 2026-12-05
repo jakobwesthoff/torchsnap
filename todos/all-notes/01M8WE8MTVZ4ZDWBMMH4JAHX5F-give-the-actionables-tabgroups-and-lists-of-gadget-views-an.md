@@ -11,7 +11,7 @@ The renderer of gadget view trees gives an accessibility role only to the overla
 
 ## Problem
 
-In the launcher, assistive technology hears a view's selection through the search field's active option (ADR 101 before the consolidation of 2026-12-02; search `active option` in `docs/adr/`). A Tab onto a group or a list moves the real focus from the field to a node without a role, so VoiceOver probably announces less after the Tab than before it. Read in the code, not checked with VoiceOver (needs the Mac).
+In the launcher, assistive technology hears a view's selection through the search field's active option (`crates/torchsnap-ui/src/text/text_field.rs`, around lines 328-339 and 1361-1364 on 2026-12-02). A Tab onto a group or a list moves the real focus from the field to a node without a role, so VoiceOver probably announces less after the Tab than before it. Read in the code, not checked with VoiceOver (needs the Mac).
 
 ## Suggested fix
 
