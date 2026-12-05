@@ -16,6 +16,7 @@ pub mod commands;
 pub mod console;
 pub mod control;
 pub mod entry_store;
+pub mod error;
 pub mod frecency;
 pub mod gadget_host;
 pub mod gadget_install;
