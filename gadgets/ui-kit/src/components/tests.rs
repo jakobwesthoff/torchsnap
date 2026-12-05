@@ -342,6 +342,38 @@ fn a_badge_is_its_label_on_step_3_of_its_scale() {
     assert!(checks_clean(&tree));
 }
 
+/// The light selection fill is step 3 of the accent too, so a badge on
+/// step 3 would vanish in a selected row. Only that state moves up a step.
+#[test]
+fn a_badge_in_a_selected_row_takes_step_4_of_its_scale() {
+    for (scale, step_3, step_4) in [
+        (
+            Scale::Accent,
+            Color::Accent(Step::of(3)),
+            Color::Accent(Step::of(4)),
+        ),
+        (
+            Scale::Warning,
+            Color::Warning(Step::of(3)),
+            Color::Warning(Step::of(4)),
+        ),
+    ] {
+        let tree: Tree = badge(line("Team"), scale);
+        let Primitive::Div(frame) = &tree else {
+            panic!("a badge is a div");
+        };
+        assert_eq!(frame.look.base.fill, Some(step_3));
+        let selected = frame
+            .look
+            .selected
+            .as_ref()
+            .expect("a badge styles its selected state");
+        assert_eq!(selected.fill, Some(step_4));
+        assert_eq!(frame.look.hover, None);
+        assert_eq!(frame.look.pressed, None);
+    }
+}
+
 #[test]
 fn a_neutral_badge_writes_its_label_in_the_secondary_text() {
     let tree: Tree = badge(line("Draft"), Scale::Neutral);

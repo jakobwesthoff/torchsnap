@@ -184,7 +184,8 @@ fn fields_text(record: &Record) -> String {
         .join(" ")
 }
 
-/// A duration's colour step: dim under 1 ms, then plain, amber from
+/// A duration's colour step: the placeholder gray under 1 ms, which sits
+/// a step fainter than the secondary text of 1 to 10 ms, then amber from
 /// 10 ms and red from 100 ms.
 fn duration_color(
     palette: &Palette,
@@ -199,7 +200,7 @@ fn duration_color(
     } else if millis >= 1.0 {
         palette.text_secondary
     } else {
-        palette.text_muted
+        palette.placeholder
     }
 }
 
@@ -284,9 +285,9 @@ fn gap_text(missed: u64) -> String {
     format!("{missed} {noun} dropped before this point")
 }
 
-/// The text runs of a field text `key=value`. Key and sign are the dimmest
-/// tone and the value one step above it, so a field reads as detail under
-/// the message, which is in the primary tone.
+/// The text runs of a field text `key=value`. Key, sign and value all take
+/// the muted tone, so a field reads as detail under the message, which is
+/// in the primary tone.
 ///
 /// The tones are runs of their own instead of highlights: a highlight
 /// blends its colour over the element's, and the dark palette's text tones

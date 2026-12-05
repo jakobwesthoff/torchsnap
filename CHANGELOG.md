@@ -584,6 +584,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   out more than the one under the pointer.
 - For gadget authors: the label of a `ui::badge` on the danger scale is on
   danger step 11, the red of the host's error text.
+- For gadget authors: a `ui::badge` in a selected row is filled with step
+  4 of its scale instead of step 3. In the light theme the selection
+  fill is nearly step 3 of the accent, so an accent badge showed only
+  its label there.
+- In the console, a duration under 1 ms is written in the placeholder
+  gray, a step fainter than the 1 to 10 ms band, which had the same gray
+  as it.
 - For gadget authors: a `text` that wraps shrinks in a row to the room
   the other children leave and wraps there, instead of keeping its whole
   line and running past the row's edge. A short label beside it breaks

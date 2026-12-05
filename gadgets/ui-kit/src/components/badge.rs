@@ -13,7 +13,8 @@ use crate::{Primitive, Size};
 pub const BADGE_HEIGHT: f32 = 20.0;
 
 /// A badge reading `label` on step 3 of `scale`, the fill of an element at
-/// rest. The label takes the colour text and icons of that scale take
+/// rest, and on step 4 in a selected row, where the light selection fill is
+/// step 3 of the accent and would swallow the badge. The label takes the colour text and icons of that scale take
 /// elsewhere: the secondary text on a neutral badge, the plain text on a
 /// warning one, as the amber is too light to read on its own fill, and the
 /// red's text step on a danger one, as the host's error text.
@@ -34,6 +35,10 @@ pub fn badge<A>(label: impl Into<Line>, scale: Scale) -> Primitive<A> {
             radius: Some(Radius::Sm),
             ..Style::default()
         },
+        selected: Some(Style {
+            fill: Some(scale.step(Step::of(4))),
+            ..Style::default()
+        }),
         ..Look::default()
     };
     Primitive::from(props)

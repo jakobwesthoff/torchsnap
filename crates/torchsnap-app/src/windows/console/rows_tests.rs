@@ -135,8 +135,21 @@ fn durations_change_colour_at_one_ten_and_one_hundred_milliseconds() {
     let palette = Palette::light();
     let colors = AppColors::light();
     let at = |ms: u64| duration_color(&palette, &colors, Duration::from_millis(ms));
-    assert_eq!(at(0), palette.text_muted);
+    assert_eq!(at(0), palette.placeholder);
     assert_eq!(at(1), palette.text_secondary);
     assert_eq!(at(10), colors.log_warn);
     assert_eq!(at(100), colors.log_error);
+}
+
+#[test]
+fn under_one_millisecond_reads_fainter_than_one_to_ten() {
+    for (palette, colors) in [
+        (Palette::light(), AppColors::light()),
+        (Palette::dark(), AppColors::dark()),
+    ] {
+        let at = |micros: u64| duration_color(&palette, &colors, Duration::from_micros(micros));
+        assert_eq!(at(999), palette.placeholder);
+        assert_ne!(at(999), at(1_000));
+        assert_ne!(at(0), at(5_000));
+    }
 }
