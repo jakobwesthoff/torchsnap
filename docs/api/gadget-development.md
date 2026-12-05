@@ -2134,8 +2134,10 @@ model.
 
 Writing the command's stdin, waiting for it and reading its output
 share the command's timeout. A process that outlives the command and
-holds its output pipes ends the request with `Timeout` 500 ms after the
-command exits. When the request ends, and when it is cancelled, the
+holds its output pipes does not hold the request: 500 ms after the
+command exits, the request ends with the command's exit status and the
+output read so far, and the host logs a warning. The result does not say
+that its output may be short. When the request ends, and when it is cancelled, the
 command's process group is killed, so a background process that stays
 in the group ends with it.
 

@@ -68,6 +68,9 @@ impl From<CommandCapError> for bindings::torchsnap::host::command_types::Command
 
 pub(super) const TARGET: &str = "gadget.cap.command";
 
+/// Why the log calls a command's output incomplete.
+const INCOMPLETE_OUTPUT: &str = "a process it started still held the output pipes";
+
 /// What the gadget and the record say when the gadget has no command rules.
 pub(super) const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
 
@@ -84,11 +87,20 @@ pub(super) fn emit_command_audit(
         bindings::torchsnap::host::command_types::CommandError,
     >,
     error: Option<String>,
+    output_incomplete: bool,
     started: std::time::Instant,
 ) {
     use bindings::torchsnap::host::command_types::CommandError as WitErr;
 
     let duration = started.elapsed();
+
+    // A result that carries output the call stopped waiting for is logged
+    // as a failure's record would be, since the gadget cannot see the
+    // difference.
+    let error = match (outcome, output_incomplete) {
+        (Ok(_), true) => Some(INCOMPLETE_OUTPUT.to_owned()),
+        _ => error,
+    };
 
     let (status_label, exit_label, output_label) = match outcome {
         Ok(result) => {
@@ -98,7 +110,12 @@ pub(super) fn emit_command_audit(
                 .or_else(|| result.signal.clone())
                 .unwrap_or_else(|| "?".to_string());
             (
-                "ok".to_string(),
+                if output_incomplete {
+                    "incomplete-output"
+                } else {
+                    "ok"
+                }
+                .to_string(),
                 exit,
                 format!(
                     "stdout={}b stderr={}b",
@@ -205,6 +222,7 @@ mod tests {
             &[],
             &outcome,
             None,
+            false,
             std::time::Instant::now(),
         );
 
@@ -223,6 +241,43 @@ mod tests {
     }
 
     #[test]
+    fn a_command_with_incomplete_output_writes_a_warn_record_that_says_so() {
+        let collector = Collector::new(true);
+        let outcome = Ok(WitResult {
+            exit_code: Some(0),
+            signal: None,
+            timed_out: false,
+            stdout: b"done\n".to_vec(),
+            stderr: Vec::new(),
+        });
+
+        emit_command_audit(
+            &collector.log().for_gadget("test-gadget"),
+            "/bin/sh",
+            &[],
+            &outcome,
+            None,
+            true,
+            std::time::Instant::now(),
+        );
+
+        let records = audit(&collector);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(
+            records[0].message,
+            "/bin/sh incomplete-output: a process it started still held the output pipes"
+        );
+        assert_eq!(field(&records[0], "status"), "incomplete-output");
+        assert_eq!(field(&records[0], "exit"), "0");
+        assert_eq!(field(&records[0], "output"), "stdout=5b stderr=0b");
+        assert_eq!(
+            field(&records[0], "error"),
+            "a process it started still held the output pipes"
+        );
+    }
+
+    #[test]
     fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operation() {
         let collector = Collector::new(true);
 
@@ -232,6 +287,7 @@ mod tests {
             &[],
             &denied(),
             Some("permission denied: no `[[permissions.command]]` rule accepts `/bin/ls` with the given argv".into()),
+            false,
             std::time::Instant::now(),
         );
 
@@ -266,6 +322,7 @@ mod tests {
             &["--secret-argument".to_owned()],
             &denied(),
             Some("permission denied".into()),
+            false,
             std::time::Instant::now(),
         );
 

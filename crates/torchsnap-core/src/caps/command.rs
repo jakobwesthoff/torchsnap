@@ -183,8 +183,9 @@ pub struct CommandOptions {
     pub max_output_bytes: Option<u64>,
 }
 
-/// Result of a successful `command::run` call. Maps 1:1 to
-/// the WIT `command-result` record.
+/// Result of a successful `command::run` call. The WIT `command-result`
+/// record is built from every field but `output_incomplete`, which the host
+/// keeps for its own log.
 #[derive(Debug)]
 pub struct CommandResult {
     pub exit_code: Option<i32>,
@@ -192,6 +193,10 @@ pub struct CommandResult {
     pub timed_out: bool,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// The command exited, but a process it started still held its output
+    /// pipes when the drain grace ended, so `stdout` and `stderr` hold what
+    /// was read until then.
+    pub output_incomplete: bool,
 }
 
 // =========================================================
@@ -1258,8 +1263,18 @@ async fn run_child_with_caps(
     // while it is still being fed fills its stdout pipe, and nothing
     // drains it otherwise. The writer is a task of its own because a
     // child that never reads stdin blocks the write for good.
-    let mut stdout_task = tokio::spawn(read_capped(stdout, max_output_bytes));
-    let mut stderr_task = tokio::spawn(read_capped(stderr, max_output_bytes));
+    let stdout_capture = SharedCapture::default();
+    let stderr_capture = SharedCapture::default();
+    let mut stdout_task = tokio::spawn(read_capped(
+        stdout,
+        max_output_bytes,
+        std::sync::Arc::clone(&stdout_capture),
+    ));
+    let mut stderr_task = tokio::spawn(read_capped(
+        stderr,
+        max_output_bytes,
+        std::sync::Arc::clone(&stderr_capture),
+    ));
     let mut stdin_task = stdin_bytes.and_then(|bytes| {
         child
             .stdin
@@ -1325,15 +1340,27 @@ async fn run_child_with_caps(
     };
 
     let outcome = match finished {
-        Some(Ok(Ok((status, Some((stdout_join, stderr_join)))))) => {
+        Some(Ok(Ok((status, Some((stdout_end, stderr_end)))))) => {
             abort_pipes(&stdin_task);
-            finished_call(status, stdout_join, stderr_join)
+            finished_call(
+                status,
+                take_capture(&stdout_capture, Some(stdout_end)),
+                take_capture(&stderr_capture, Some(stderr_end)),
+                false,
+            )
         }
-        Some(Ok(Ok((_, None)))) => {
-            // The child exited but something it started still holds
-            // its pipes, so the output is not complete.
+        Some(Ok(Ok((status, None)))) => {
+            // The child exited but something it started still holds its
+            // pipes, or a reader got no time to reach the end of its file.
+            // The status is the child's own, so it is the result; the
+            // output is what the readers had by now.
             abort_pipes(&stdin_task);
-            Err(CommandCapError::Timeout)
+            finished_call(
+                status,
+                take_capture(&stdout_capture, None),
+                take_capture(&stderr_capture, None),
+                true,
+            )
         }
         Some(Ok(Err(e))) => {
             abort_pipes(&stdin_task);
@@ -1387,21 +1414,22 @@ fn cancelled() -> CommandCapError {
     CommandCapError::spawn_failed("the command was cancelled")
 }
 
-/// The result of a command that exited and let go of its pipes.
+/// The result of a command that exited. `output_incomplete` says the readers
+/// had not reached the end of the pipes when the call stopped waiting for them.
 fn finished_call(
     status: std::process::ExitStatus,
-    stdout_join: Result<std::io::Result<(Vec<u8>, bool, String)>, tokio::task::JoinError>,
-    stderr_join: Result<std::io::Result<(Vec<u8>, bool, String)>, tokio::task::JoinError>,
+    stdout: Captured,
+    stderr: Captured,
+    output_incomplete: bool,
 ) -> Result<CommandResult, CommandCapError> {
-    let stdout_join = stdout_join
-        .unwrap_or_else(|e| Ok((Vec::new(), false, format!("stdout reader panicked: {e}"))));
-    let stderr_join = stderr_join
-        .unwrap_or_else(|e| Ok((Vec::new(), false, format!("stderr reader panicked: {e}"))));
-
-    let (stdout_bytes, stdout_over, _) =
-        stdout_join.unwrap_or_else(|e| (Vec::new(), false, format!("stdout read error: {e}")));
-    let (stderr_bytes, stderr_over, _) =
-        stderr_join.unwrap_or_else(|e| (Vec::new(), false, format!("stderr read error: {e}")));
+    let Captured {
+        bytes: stdout_bytes,
+        overflowed: stdout_over,
+    } = stdout;
+    let Captured {
+        bytes: stderr_bytes,
+        overflowed: stderr_over,
+    } = stderr;
 
     if stdout_over || stderr_over {
         return Err(CommandCapError::OutputTooLarge(stdout_bytes, stderr_bytes));
@@ -1421,6 +1449,7 @@ fn finished_call(
         timed_out: false,
         stdout: stdout_bytes,
         stderr: stderr_bytes,
+        output_incomplete,
     })
 }
 
@@ -1428,25 +1457,59 @@ fn finished_call(
 /// a process the child started.
 const PIPE_DRAIN_GRACE: tokio::time::Duration = tokio::time::Duration::from_millis(500);
 
-async fn read_capped<R>(reader: R, cap: u64) -> std::io::Result<(Vec<u8>, bool, String)>
+/// What a pipe reader has read so far. The reader fills it while it runs,
+/// so output read before the call gave up on the pipe is still there.
+#[derive(Default)]
+struct Captured {
+    bytes: Vec<u8>,
+    /// More than the cap arrived; `bytes` holds the first `cap` of them.
+    overflowed: bool,
+}
+
+type SharedCapture = std::sync::Arc<std::sync::Mutex<Captured>>;
+
+/// The two ways a reader task ends: its own result, or the join error of a
+/// task that panicked or was aborted.
+type ReaderEnd = Result<std::io::Result<()>, tokio::task::JoinError>;
+
+/// Takes what `capture` holds. A reader that failed leaves nothing, as a
+/// command whose pipe cannot be read has no output to report. A reader that
+/// is still running (`end` is `None`) may append after this; the lines it
+/// adds to the emptied buffer are never looked at.
+fn take_capture(capture: &std::sync::Mutex<Captured>, end: Option<ReaderEnd>) -> Captured {
+    let taken = std::mem::take(&mut *capture.lock().expect("no code panics under the lock"));
+    match end {
+        None | Some(Ok(Ok(()))) => taken,
+        Some(Ok(Err(_)) | Err(_)) => Captured::default(),
+    }
+}
+
+/// Reads `reader` into `capture` until its end, or until more than `cap`
+/// bytes have arrived: reading one byte past the cap is how an overflow is
+/// told from an output of exactly `cap` bytes.
+async fn read_capped<R>(reader: R, cap: u64, capture: SharedCapture) -> std::io::Result<()>
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
     use tokio::io::AsyncReadExt;
 
-    let mut buf = Vec::new();
+    let mut reader = reader;
     let cap_usize = cap.try_into().unwrap_or(usize::MAX);
-
-    let probe_limit = cap.saturating_add(1);
-    let mut limited = reader.take(probe_limit);
-    limited.read_to_end(&mut buf).await?;
-
-    let overflowed = buf.len() as u64 > cap;
-    if overflowed {
-        buf.truncate(cap_usize);
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read = reader.read(&mut chunk).await?;
+        if read == 0 {
+            return Ok(());
+        }
+        // The lock is never held across an await.
+        let mut captured = capture.lock().expect("no code panics under the lock");
+        captured.bytes.extend_from_slice(&chunk[..read]);
+        if captured.bytes.len() > cap_usize {
+            captured.bytes.truncate(cap_usize);
+            captured.overflowed = true;
+            return Ok(());
+        }
     }
-
-    Ok((buf, overflowed, String::new()))
 }
 
 /// What to send to a command's process group.
@@ -3612,6 +3675,10 @@ end if";
         );
     }
 
+    /// A process the command started still holds the pipes when the drain
+    /// grace ends. The command's own status and the output it wrote are
+    /// the result; the call does not report a timeout for a command that
+    /// exited.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_background_process_holding_stdout_does_not_hold_the_call() {
@@ -3622,12 +3689,64 @@ end if";
             10_000,
             1024,
         )
+        .await
+        .expect("the shell exited, so its status is the result");
+
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout, b"done\n");
+        assert!(result.output_incomplete);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_background_process_holding_only_stderr_keeps_what_both_pipes_delivered() {
+        let result = run_raw(
+            "/bin/sh",
+            &["-c", "echo out; echo err >&2; sleep 20 >/dev/null &"],
+            None,
+            10_000,
+            1024,
+        )
+        .await
+        .expect("the shell exited, so its status is the result");
+
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout, b"out\n");
+        assert_eq!(result.stderr, b"err\n");
+        assert!(result.output_incomplete);
+    }
+
+    /// The stdout reader ends at the first byte past the cap even though
+    /// its pipe stays open, so the overflow is known while the stderr
+    /// reader still waits for the background process.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn too_much_output_while_a_background_process_holds_a_pipe_is_output_too_large() {
+        let result = run_raw(
+            "/bin/sh",
+            &["-c", "head -c 2000 /dev/zero; sleep 20 >/dev/null &"],
+            None,
+            10_000,
+            1024,
+        )
         .await;
 
         assert!(
-            matches!(result, Err(CommandCapError::Timeout)),
+            matches!(result, Err(CommandCapError::OutputTooLarge(..))),
             "{result:?}"
         );
+    }
+
+    /// Pins the flag against being set on every result.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_that_lets_go_of_its_pipes_has_complete_output() {
+        let result = run_raw("/bin/sh", &["-c", "echo done"], None, 10_000, 1024)
+            .await
+            .expect("the shell runs");
+
+        assert_eq!(result.stdout, b"done\n");
+        assert!(!result.output_incomplete);
     }
 
     #[cfg(unix)]
@@ -3905,6 +4024,81 @@ end if";
             Heard::End,
             "the detached process outlived the call"
         );
+    }
+
+    // ─── what a pipe reader keeps ─────────────────────────
+
+    /// A reader that yields `bytes`, then fails.
+    struct FailsAfter {
+        bytes: Option<Vec<u8>>,
+    }
+
+    impl tokio::io::AsyncRead for FailsAfter {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            match self.bytes.take() {
+                Some(bytes) => {
+                    buf.put_slice(&bytes);
+                    std::task::Poll::Ready(Ok(()))
+                }
+                None => std::task::Poll::Ready(Err(std::io::Error::other("the pipe broke"))),
+            }
+        }
+    }
+
+    /// Feeds `bytes` through a pipe that stays open after them, which is
+    /// how the reader of a held pipe looks, and returns what was captured
+    /// once the reader finished or, when it did not, as it stands.
+    async fn captured_from(bytes: &[u8], cap: u64) -> Captured {
+        use tokio::io::AsyncWriteExt;
+        let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+        let capture = SharedCapture::default();
+        let reading = tokio::spawn(read_capped(reader, cap, std::sync::Arc::clone(&capture)));
+        writer.write_all(bytes).await.expect("the pipe takes it");
+        // Closing the pipe is the end of file the reader waits for. An
+        // overflowing reader has already returned and the close is no news
+        // to it.
+        drop(writer);
+        reading
+            .await
+            .expect("the reader does not panic")
+            .expect("the pipe reads");
+        take_capture(&capture, None)
+    }
+
+    #[tokio::test]
+    async fn output_of_exactly_the_cap_does_not_overflow() {
+        let captured = captured_from(&[b'x'; 1024], 1024).await;
+
+        assert_eq!(captured.bytes.len(), 1024);
+        assert!(!captured.overflowed);
+    }
+
+    #[tokio::test]
+    async fn one_byte_past_the_cap_overflows_and_is_cut_to_the_cap() {
+        let captured = captured_from(&[b'x'; 1025], 1024).await;
+
+        assert_eq!(captured.bytes.len(), 1024);
+        assert!(captured.overflowed);
+    }
+
+    #[tokio::test]
+    async fn a_reader_that_fails_leaves_what_it_read_in_the_capture() {
+        let capture = SharedCapture::default();
+        let reader = FailsAfter {
+            bytes: Some(b"partial".to_vec()),
+        };
+
+        let outcome = read_capped(reader, 1024, std::sync::Arc::clone(&capture)).await;
+
+        assert!(outcome.is_err());
+        assert_eq!(capture.lock().unwrap().bytes, b"partial");
+        // A failed reader's output is not reported, as before.
+        let reported = take_capture(&capture, Some(Ok(outcome)));
+        assert!(reported.bytes.is_empty());
     }
 
     // ─── the awaited twin ─────────────────────────────────

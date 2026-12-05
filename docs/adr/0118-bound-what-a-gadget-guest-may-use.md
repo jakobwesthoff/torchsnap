@@ -64,7 +64,10 @@ left the group and keeps the pipes open cannot hold the call. That kill
 sequence adds up to 500 ms beyond the timeout. After the command exits, the
 stdin write and the pipe drain each get 500 ms more, inside the timeout. A
 command that exits while another process still holds its pipes open ends the
-call with a timeout, since its output is incomplete. A command does not
+call after that grace with the command's exit status and the output read so
+far, and the host logs a warning on `gadget.cap.command`, since the output may
+be incomplete. The result carries no marker for it. The call's timeout is
+the only thing that ends a call with `Timeout`. A command does not
 outlive its call: the process group is killed whenever the call ends, so a
 background process that stays in the command's process group ends with it.
 

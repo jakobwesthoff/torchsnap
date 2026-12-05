@@ -104,7 +104,7 @@ impl Host for GadgetState {
                 let chain = error.log_text();
                 let message = error.guest_message();
                 let wit: Result<CommandResult, CommandError> = Err(error.into());
-                emit_command_audit(&console, &binary, &argv, &wit, Some(chain), began);
+                emit_command_audit(&console, &binary, &argv, &wit, Some(chain), false, began);
                 return Err(message);
             }
         };
@@ -113,9 +113,18 @@ impl Host for GadgetState {
             future: Box::pin(async move {
                 let outcome = future.await;
                 let chain = outcome.as_ref().err().map(CommandCapError::log_text);
+                let output_incomplete = outcome.as_ref().is_ok_and(|done| done.output_incomplete);
                 let wit: Result<CommandResult, CommandError> =
                     outcome.map(Into::into).map_err(Into::into);
-                emit_command_audit(&console, &binary, &argv, &wit, chain, began);
+                emit_command_audit(
+                    &console,
+                    &binary,
+                    &argv,
+                    &wit,
+                    chain,
+                    output_incomplete,
+                    began,
+                );
                 Outcome::Command(wit)
             }),
             stop: Stop::Kill(kill),

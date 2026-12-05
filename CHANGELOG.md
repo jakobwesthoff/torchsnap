@@ -774,6 +774,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command that exited is no longer reported to the gadget as timed
+  out when a process it started still held its output pipes 500 ms
+  later, or the machine was too busy to read them in time. The gadget
+  gets the command's exit status and the output read so far, and the
+  log records a warning on `gadget.cap.command`. A command that runs
+  past its own timeout still ends with `Timeout`.
 - A gadget's SQL call with many statements in its text, such as 100 000
   times `SELECT(1);`, no longer crashes Torchsnap; it fails with "Multiple
   statements provided" like a call with two, and the gadget's database
