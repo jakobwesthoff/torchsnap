@@ -32,7 +32,7 @@ use super::runtime::lane::{
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::{UiRecordLimiter, convert_view};
-use crate::gadget_contract::UserStamp;
+use crate::user_stamp::UserStamp;
 use crate::views::{
     HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
 };

@@ -24,8 +24,8 @@ use torchsnap_gadget_ui::Effect;
 
 use crate::caps::HttpCap;
 use crate::console::Collector;
-use crate::gadget_contract::UserStamp;
 use crate::test_support::quiet_console;
+use crate::user_stamp::UserStamp;
 use crate::views::{OpenView, SessionId, UiEvent, ViewMessage, ViewSessions, ViewSink};
 use crate::wasm::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, ViewTrees};
 
@@ -504,7 +504,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
     let (session, mut messages) = rig.open(None, None);
     let old = stamp(&rig.clock, 7);
     rig.clock
-        .advance(crate::gadget_contract::UserStamp::LIFETIME + Duration::from_millis(1));
+        .advance(crate::user_stamp::UserStamp::LIFETIME + Duration::from_millis(1));
 
     rig.act(
         session,

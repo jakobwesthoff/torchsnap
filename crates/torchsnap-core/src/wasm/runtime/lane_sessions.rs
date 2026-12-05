@@ -29,7 +29,7 @@ use crate::commands::types::EntryIcon;
 use crate::wasm::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
 use super::Timers;
-use crate::gadget_contract::UserStamp;
+use crate::user_stamp::UserStamp;
 use crate::views::{
     Activated, CallKind, CollectionWindow, EndReason, HostView, LinkRefused, MAX_SESSIONS,
     MOST_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome, StoreKey, TreeReply,

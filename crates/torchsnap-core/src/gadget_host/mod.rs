@@ -41,7 +41,7 @@ use crate::console::{Collector, Log};
 use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration, SearchOrder};
 use crate::error::SharedError;
 use crate::frecency::FrecencyStore;
-use crate::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
+use crate::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim};
 use crate::gadget_source::source::GadgetSourceKind;
 use crate::gadget_status::{CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
@@ -57,6 +57,7 @@ use crate::shortcuts::{
 };
 use crate::sinks::ResultSink;
 use crate::unicode::Utf16Positions;
+use crate::user_stamp::UserStamp;
 use crate::wasm::gadget_notes::GadgetNotes;
 
 use lifecycle::{apply_enabled_setting, retry_with, start_gadget};

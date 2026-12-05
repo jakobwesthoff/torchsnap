@@ -726,7 +726,7 @@ impl ErasedSearch for StampGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen
             .lock()
@@ -753,7 +753,7 @@ impl Gadget for StampGadget {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.seen.lock().expect("not poisoned").push(format!(
             "shortcut {shortcut_id} {:?}",
@@ -781,8 +781,8 @@ fn stamp_fixture() -> (Fixture, Arc<Mutex<Vec<String>>>, SinkSlot) {
     (fixture, seen, sink)
 }
 
-fn stamp_of(value: u64, age: std::time::Duration) -> crate::gadget_contract::UserStamp {
-    crate::gadget_contract::UserStamp {
+fn stamp_of(value: u64, age: std::time::Duration) -> crate::user_stamp::UserStamp {
+    crate::user_stamp::UserStamp {
         value,
         user_event_at: std::time::Instant::now()
             .checked_sub(age)
@@ -875,7 +875,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::gadget_contract::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            crate::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
     );
@@ -900,7 +900,7 @@ fn an_expired_stamp_still_lets_the_other_effects_through() {
         "stamper",
         Some(stamp_of(
             7,
-            crate::gadget_contract::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            crate::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
         )),
         vec![
             Effect::ShowMessage("late".into()),
@@ -2405,7 +2405,7 @@ impl ErasedSearch for ScriptedGadget {
     fn execute_stamped(
         &self,
         command: &str,
-        _stamp: Option<crate::gadget_contract::UserStamp>,
+        _stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         self.ran
             .lock()

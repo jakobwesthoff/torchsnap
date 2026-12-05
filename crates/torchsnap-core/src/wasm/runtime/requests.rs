@@ -54,7 +54,7 @@ pub(crate) const WAITING_NETWORK_REQUESTS: usize = 32;
 const SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.
 const HELD_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) use crate::gadget_contract::UserStamp as Stamp;
+pub(crate) use crate::user_stamp::UserStamp as Stamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {

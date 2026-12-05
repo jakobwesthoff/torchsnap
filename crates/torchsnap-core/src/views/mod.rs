@@ -20,7 +20,7 @@ use torchsnap_gadget_ui::model::ValidView;
 use torchsnap_gadget_ui::{Effect, Slot};
 
 use crate::commands::types::EntryIcon;
-use crate::gadget_contract::UserStamp;
+use crate::user_stamp::UserStamp;
 
 pub(crate) mod native;
 

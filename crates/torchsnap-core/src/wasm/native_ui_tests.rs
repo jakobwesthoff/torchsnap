@@ -431,15 +431,7 @@ fn stop_aborts_the_tasks_of_a_view_whose_call_outlasts_the_deadline() {
 // ----- warnings, effects and the lane target's fixed answers -------------------
 
 /// What the host's effect sink was handed, in order.
-type Applied = Arc<
-    Mutex<
-        Vec<(
-            String,
-            Option<crate::gadget_contract::UserStamp>,
-            Vec<Effect>,
-        )>,
-    >,
->;
+type Applied = Arc<Mutex<Vec<(String, Option<crate::user_stamp::UserStamp>, Vec<Effect>)>>>;
 
 struct RecordingSink {
     applied: Applied,
@@ -450,7 +442,7 @@ impl GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
         gadget_id: &str,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.applied

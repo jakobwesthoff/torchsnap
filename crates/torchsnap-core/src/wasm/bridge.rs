@@ -717,7 +717,7 @@ impl SlotLinks for InstanceSlot {
 
     fn honour(
         &self,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         match self.effect_sink.get() {
@@ -1292,7 +1292,7 @@ impl WasmGadgetBridge {
         &self,
         call: &str,
         event: Event,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<GadgetUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
@@ -1900,7 +1900,7 @@ impl Gadget for WasmGadgetBridge {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone(
             "handle_shortcut",
@@ -1967,7 +1967,7 @@ impl ErasedSearch for WasmGadgetBridge {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<crate::gadget_contract::UserStamp>,
+        stamp: Option<crate::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
         Ok(outcome_of(update.effects, &self.console))
