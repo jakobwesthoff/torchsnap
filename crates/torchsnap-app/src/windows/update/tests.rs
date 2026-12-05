@@ -13,6 +13,7 @@ use torchsnap_core::updates::location::LocationProblem;
 use torchsnap_core::updates::release_notes::ReleaseNotes;
 use torchsnap_core::updates::state::{Available, InstallOutcome, Phase};
 use torchsnap_platform::fake::Fake;
+use torchsnap_ui::a11y::{Accessible, Role};
 
 use super::*;
 use crate::app_state::AppState;
@@ -557,6 +558,14 @@ fn tab_walks_the_notes_copy_and_the_buttons_in_order_and_back(cx: &mut TestAppCo
     let mut backward = testing::tab_order(&mut cx, false);
     backward.reverse();
     assert_eq!(forward, backward);
+}
+
+#[test]
+fn a_failure_is_an_alert_that_carries_its_reason() {
+    assert_eq!(
+        body::failure_accessible("no network"),
+        Accessible::labelled(Role::Alert, "no network")
+    );
 }
 
 #[gpui::test]

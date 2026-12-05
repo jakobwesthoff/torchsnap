@@ -10,6 +10,7 @@ use gpui::{
     SharedString, Styled, Window, div, px,
 };
 use torchsnap_core::updates::state::{Available, Phase};
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ProgressBar};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
@@ -106,6 +107,12 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
     .into_any_element()
 }
 
+/// The failure interrupts a screen reader and carries the reason as its
+/// name, since the message is a string child it cannot see.
+pub(super) fn failure_accessible(message: &str) -> Accessible {
+    Accessible::labelled(Role::Alert, message.to_owned())
+}
+
 /// The reason of a failure and a button that copies it, so a user can
 /// send it along.
 fn failed_view(message: &str, cx: &App) -> impl IntoElement {
@@ -115,7 +122,8 @@ fn failed_view(message: &str, cx: &App) -> impl IntoElement {
         .flex_col()
         .gap(px(8.))
         .child(
-            div()
+            failure_accessible(message)
+                .apply(div().id("update-failure"))
                 .debug_selector(|| "update-failure".into())
                 .p(px(12.))
                 .rounded(px(6.))

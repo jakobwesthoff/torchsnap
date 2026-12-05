@@ -10,6 +10,7 @@ use gpui::{App, Div, SharedString, Window, div, prelude::*, px, svg};
 
 use super::KeyBindingPill;
 use crate::shared::launcher_parts::slots::{FooterState, Hint};
+use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::overlay::tooltip::Tooltip;
 use torchsnap_ui::theme::{self, Palette};
 
@@ -90,6 +91,12 @@ fn hint(hint: Hint, palette: &Palette) -> Div {
         .child(SharedString::from(hint.label))
 }
 
+/// The line is cut to one row, so the label carries the whole message
+/// for assistive technology.
+fn error_accessible(message: &SharedString) -> Accessible {
+    Accessible::labelled(Role::Alert, message.clone())
+}
+
 /// `border-t px-5 py-2.5 text-xs text-red-500`, `leading-5` so the line
 /// is as high as the key caps.
 fn error_footer(message: SharedString, palette: &Palette) -> Div {
@@ -114,8 +121,8 @@ fn error_footer(message: SharedString, palette: &Palette) -> Div {
         // The line is cut to one row, so the tooltip carries the whole
         // message.
         .child(
-            div()
-                .id("footer-error")
+            error_accessible(&message)
+                .apply(div().id("footer-error"))
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -168,6 +175,15 @@ mod tests {
             .advance_clock(std::time::Duration::from_secs(2));
         cx.run_until_parked();
         assert!(cx.debug_bounds("tooltip").is_some(), "no tooltip on hover");
+    }
+
+    #[test]
+    fn the_error_line_is_an_alert_that_carries_the_whole_message() {
+        let message: SharedString = "Safari failed: no such file or directory".into();
+        assert_eq!(
+            error_accessible(&message),
+            Accessible::labelled(Role::Alert, message)
+        );
     }
 
     #[gpui::test]

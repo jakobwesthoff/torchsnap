@@ -454,6 +454,7 @@ fn render_row(
 /// Undo, Uninstall or the source badge.
 fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) -> AnyElement {
     let id = row.id.clone();
+    let name = &row.name;
     match trailing(row) {
         Trailing::Undo => {
             let installs = installs.cloned();
@@ -466,6 +467,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 })
                 .child(
                     Button::new(SharedString::from(format!("undo-{id}")), "Undo")
+                        .aria_label(format!("Undo the change to {name}"))
                         .variant(ButtonVariant::Outline)
                         .size(ButtonSize::Small)
                         .on_click(move |_, cx| {
@@ -487,6 +489,7 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
                 })
                 .child(
                     Button::new(SharedString::from(format!("uninstall-{id}")), "Uninstall")
+                        .aria_label(format!("Uninstall {name}"))
                         .variant(ButtonVariant::Quiet)
                         .size(ButtonSize::Small)
                         .on_click(move |_, cx| {
