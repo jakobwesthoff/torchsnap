@@ -12,7 +12,7 @@ use gpui::{
 
 use super::*;
 
-const FADE: Duration = Duration::from_millis(100);
+const FADE_DURATION: Duration = Duration::from_millis(100);
 
 /// The alpha the window was last drawn at, or `None` for a window that
 /// is not faded.
@@ -75,13 +75,13 @@ fn open(
 
 #[gpui::test]
 fn a_window_fades_out_from_the_fade_out_until_it_fades_in(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
+    let (_, _, cx) = open(FADE_DURATION, cx);
     assert!(!cx.update(|window, cx| fading_out(window, cx)));
 
-    cx.update(|window, cx| fade_out(window, FADE, cx));
+    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
     assert!(cx.update(|window, cx| fading_out(window, cx)));
 
-    cx.update(|window, cx| fade_in(window, FADE, cx));
+    cx.update(|window, cx| fade_in(window, FADE_DURATION, cx));
     assert!(!cx.update(|window, cx| fading_out(window, cx)));
 }
 
@@ -111,7 +111,7 @@ fn painted_alpha(cx: &mut VisualTestContext) -> f32 {
 
 #[gpui::test]
 fn a_window_that_fades_in_is_transparent_in_its_first_frame(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
+    let (_, _, cx) = open(FADE_DURATION, cx);
     assert_eq!(painted_alpha(cx), 0.0);
     assert_eq!(alpha(cx), 0.0);
 }
@@ -131,19 +131,19 @@ fn a_hidden_window_stays_transparent_and_asks_for_no_frames_until_it_fades_in(
     draw(cx);
     let frames = cx.update(|window, cx| window.simulate_next_frame(cx));
     assert_eq!(frames, 0, "a hidden window requested frames");
-    cx.executor().advance_clock(FADE * 10);
+    cx.executor().advance_clock(FADE_DURATION * 10);
     draw(cx);
     assert_eq!(painted_alpha(cx), 0.0);
 
     // The window is shown a long time after it was built.
-    cx.update(|window, cx| fade_in(window, FADE, cx));
+    cx.update(|window, cx| fade_in(window, FADE_DURATION, cx));
     draw(cx);
     assert_eq!(
         alpha(cx),
         0.0,
         "the delay before the fade-in used up the fade"
     );
-    cx.executor().advance_clock(FADE / 2);
+    cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
     let midway = alpha(cx);
     assert!(midway > 0.5 && midway < 1.0, "{midway}");
@@ -151,15 +151,15 @@ fn a_hidden_window_stays_transparent_and_asks_for_no_frames_until_it_fades_in(
 
 #[gpui::test]
 fn the_fade_in_follows_the_clock_and_ends_opaque(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
-    cx.executor().advance_clock(FADE / 2);
+    let (_, _, cx) = open(FADE_DURATION, cx);
+    cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
     let midway = painted_alpha(cx);
     assert!(
         midway > 0.5 && midway < 1.0,
         "an ease-out is past the middle at half time: {midway}"
     );
-    cx.executor().advance_clock(FADE);
+    cx.executor().advance_clock(FADE_DURATION);
     draw(cx);
     assert_eq!(painted_alpha(cx), 1.0);
     assert_eq!(alpha(cx), 1.0);
@@ -167,10 +167,10 @@ fn the_fade_in_follows_the_clock_and_ends_opaque(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_running_fade_asks_for_the_next_frame_and_a_finished_one_does_not(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
+    let (_, _, cx) = open(FADE_DURATION, cx);
     let running = cx.update(|window, cx| window.simulate_next_frame(cx));
     assert!(running > 0, "the fade requested no frame");
-    cx.executor().advance_clock(FADE * 2);
+    cx.executor().advance_clock(FADE_DURATION * 2);
     draw(cx);
     cx.update(|window, cx| window.simulate_next_frame(cx));
     draw(cx);
@@ -186,14 +186,14 @@ fn a_zero_duration_fade_in_is_opaque_at_once(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_fade_out_starts_from_where_the_fade_in_is(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
-    cx.executor().advance_clock(FADE / 2);
+    let (_, _, cx) = open(FADE_DURATION, cx);
+    cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
     let midway = alpha(cx);
-    cx.update(|window, cx| fade_out(window, FADE, cx));
+    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
     draw(cx);
     assert_eq!(alpha(cx), midway, "the fade-out did not jump");
-    cx.executor().advance_clock(FADE * 2);
+    cx.executor().advance_clock(FADE_DURATION * 2);
     draw(cx);
     assert_eq!(alpha(cx), 0.0);
     assert_eq!(painted_alpha(cx), 0.0);
@@ -202,16 +202,16 @@ fn a_fade_out_starts_from_where_the_fade_in_is(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_fade_in_after_a_fade_out_turns_around_from_the_current_alpha(cx: &mut TestAppContext) {
     let (_, _, cx) = open(Duration::ZERO, cx);
-    cx.update(|window, cx| fade_out(window, FADE, cx));
+    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
     draw(cx);
-    cx.executor().advance_clock(FADE / 2);
+    cx.executor().advance_clock(FADE_DURATION / 2);
     draw(cx);
     let midway = alpha(cx);
     assert!(midway < 1.0 && midway > 0.0);
-    cx.update(|window, cx| fade_in(window, FADE, cx));
+    cx.update(|window, cx| fade_in(window, FADE_DURATION, cx));
     draw(cx);
     assert_eq!(alpha(cx), midway, "the fade-in did not jump");
-    cx.executor().advance_clock(FADE * 2);
+    cx.executor().advance_clock(FADE_DURATION * 2);
     draw(cx);
     assert_eq!(alpha(cx), 1.0);
 }
@@ -223,7 +223,7 @@ fn a_fade_out_takes_the_focus_and_the_clicks_of_the_window(cx: &mut TestAppConte
     cx.simulate_click(point(px(10.), px(10.)), gpui::Modifiers::none());
     assert_eq!(clicks.get(), 1, "the box takes clicks before the fade-out");
 
-    cx.update(|window, cx| fade_out(window, FADE, cx));
+    cx.update(|window, cx| fade_out(window, FADE_DURATION, cx));
     draw(cx);
     assert!(
         !cx.update(|window, _| focus.is_focused(window)),
@@ -235,7 +235,7 @@ fn a_fade_out_takes_the_focus_and_the_clicks_of_the_window(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_fade_state_goes_with_the_window(cx: &mut TestAppContext) {
-    let (_, _, cx) = open(FADE, cx);
+    let (_, _, cx) = open(FADE_DURATION, cx);
     assert!(cx.update(|_, cx| !cx.global::<Fades>().map.is_empty()));
     cx.update(|window, _| window.remove_window());
     cx.run_until_parked();
@@ -245,8 +245,8 @@ fn the_fade_state_goes_with_the_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn reduce_motion_makes_the_duration_zero(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        assert_eq!(crate::motion::duration(FADE, cx), FADE);
+        assert_eq!(crate::motion::duration(FADE_DURATION, cx), FADE_DURATION);
         crate::theme::Theme::set_reduce_motion(true, cx);
-        assert_eq!(crate::motion::duration(FADE, cx), Duration::ZERO);
+        assert_eq!(crate::motion::duration(FADE_DURATION, cx), Duration::ZERO);
     });
 }

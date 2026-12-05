@@ -14,8 +14,9 @@ fn answer(count: c_int) -> c_int {
 
 #[test]
 fn a_statement_waits_again_while_its_wait_is_under_the_budget() {
-    let last_step =
-        i32::try_from(LOCK_WAIT.as_millis() / STEP.as_millis()).expect("a few steps") - 1;
+    let last_step = i32::try_from(LOCK_TIMEOUT.as_millis() / STEP_INTERVAL.as_millis())
+        .expect("a few steps")
+        - 1;
 
     assert_eq!(answer(0), 1);
     assert_eq!(answer(last_step), 1);
@@ -23,7 +24,8 @@ fn a_statement_waits_again_while_its_wait_is_under_the_budget() {
 
 #[test]
 fn a_statement_gives_up_once_it_waited_the_whole_budget() {
-    let all_steps = i32::try_from(LOCK_WAIT.as_millis() / STEP.as_millis()).expect("a few steps");
+    let all_steps =
+        i32::try_from(LOCK_TIMEOUT.as_millis() / STEP_INTERVAL.as_millis()).expect("a few steps");
 
     assert_eq!(answer(all_steps), 0);
     assert_eq!(answer(all_steps + 1), 0);

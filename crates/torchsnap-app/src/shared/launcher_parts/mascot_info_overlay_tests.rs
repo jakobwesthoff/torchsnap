@@ -28,7 +28,7 @@ fn the_text_stays_three_seconds_then_fades_for_a_short_while(cx: &mut TestAppCon
     assert_eq!(phase(&overlay, cx), Phase::Shown);
 
     cx.executor()
-        .advance_clock(VISIBLE_FOR - Duration::from_millis(1));
+        .advance_clock(VISIBLE_DURATION - Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(phase(&overlay, cx), Phase::Shown);
 
@@ -36,7 +36,7 @@ fn the_text_stays_three_seconds_then_fades_for_a_short_while(cx: &mut TestAppCon
     cx.run_until_parked();
     assert_eq!(phase(&overlay, cx), Phase::FadingOut);
 
-    cx.executor().advance_clock(FADE);
+    cx.executor().advance_clock(FADE_DURATION);
     cx.run_until_parked();
     assert_eq!(phase(&overlay, cx), Phase::Hidden);
 }
@@ -45,7 +45,7 @@ fn the_text_stays_three_seconds_then_fades_for_a_short_while(cx: &mut TestAppCon
 fn reduced_motion_hides_in_one_step(cx: &mut TestAppContext) {
     let overlay = overlay(true, cx);
     show(&overlay, cx);
-    cx.executor().advance_clock(VISIBLE_FOR);
+    cx.executor().advance_clock(VISIBLE_DURATION);
     cx.run_until_parked();
     assert_eq!(phase(&overlay, cx), Phase::Hidden);
 }
@@ -74,7 +74,7 @@ fn hiding_by_hand_fades_out_and_ignores_a_hidden_overlay(cx: &mut TestAppContext
     show(&overlay, cx);
     overlay.update(cx, |overlay, cx| overlay.hide(cx));
     assert_eq!(phase(&overlay, cx), Phase::FadingOut);
-    cx.executor().advance_clock(FADE);
+    cx.executor().advance_clock(FADE_DURATION);
     cx.run_until_parked();
     assert_eq!(phase(&overlay, cx), Phase::Hidden);
 }

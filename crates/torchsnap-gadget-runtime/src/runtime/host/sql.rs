@@ -88,11 +88,11 @@ pub(crate) const MAX_RESULT_BYTES: usize = torchsnap_gadget_ui::limits::SQL_RESU
 
 /// How long a statement may run when no call is running, which a guest
 /// cannot reach.
-const NO_CALL_STATEMENT: std::time::Duration = std::time::Duration::from_secs(60);
+const NO_CALL_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long the host's look at what a statement is may take: a query of the
 /// schema, which runs in microseconds.
-const CHECK_STATEMENT: std::time::Duration = std::time::Duration::from_secs(2);
+const CHECK_STATEMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What a statement says that SQLite stopped at its deadline.
 const DEADLINE_TEXT: &str = "ran past the call's time limit";
@@ -117,7 +117,7 @@ impl GadgetState {
         let guest_left = self.budget.guest_time_left(now);
         let (left, ends_at_ceiling) = match (ceiling_left, guest_left) {
             (Some(ceiling), Some(guest)) => (ceiling.min(guest), ceiling < guest),
-            _ => (NO_CALL_STATEMENT, false),
+            _ => (NO_CALL_STATEMENT_TIMEOUT, false),
         };
         CallStatement {
             bounds: StatementBounds {
@@ -144,7 +144,7 @@ impl GadgetState {
             return Ok(ordinary);
         }
         let check = StatementBounds {
-            deadline: std::time::Instant::now() + CHECK_STATEMENT,
+            deadline: std::time::Instant::now() + CHECK_STATEMENT_TIMEOUT,
             max_result_bytes: MAX_RESULT_BYTES,
             abort: self.budget.abort_flag(),
         };

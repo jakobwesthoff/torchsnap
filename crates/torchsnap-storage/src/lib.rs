@@ -16,7 +16,7 @@ mod guest_sql;
 mod sql_storage;
 
 pub use file_storage::{FileStorage, StorageKey};
-pub use guest_sql::LONG_SQL_TIME;
+pub use guest_sql::LONG_SQL_TIMEOUT;
 pub use guest_sql::{
     DatabaseLimits, GADGET_BUDGET, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
     SqlMemoryBound,

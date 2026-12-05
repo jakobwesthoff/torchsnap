@@ -311,7 +311,7 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
     );
 
     cx.executor()
-        .advance_clock(MIN_RETRY_DISPLAY - Duration::from_millis(1));
+        .advance_clock(MIN_RETRY_DISPLAY_DURATION - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(retrying(cx));
 
@@ -333,7 +333,7 @@ fn a_second_retry_while_one_runs_does_nothing(cx: &mut TestAppContext) {
         model.retry_enable(&gid("app-launcher"), cx);
         model.retry_enable(&gid("app-launcher"), cx);
     });
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     let retries = rig
         .gadgets
@@ -355,7 +355,7 @@ fn a_failed_retry_shows_the_hosts_reason(cx: &mut TestAppContext) {
     rig.model.update(cx, |model, cx| {
         model.retry_enable(&gid("clipboard-manager"), cx)
     });
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
@@ -375,7 +375,7 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
     );
     rig.model
         .update(cx, |model, cx| model.retry_enable(&gid("nonexistent"), cx));
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
@@ -391,7 +391,7 @@ fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAp
     rig.model.update(cx, |model, cx| {
         model.retry_enable(&gid("clipboard-manager"), cx)
     });
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
@@ -612,10 +612,10 @@ fn a_gadget_without_an_icon_file_stays_without_a_picture(cx: &mut TestAppContext
 
 use std::time::Duration;
 
-use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER, MAX_PENDING};
+use torchsnap_core::image_pool::{DecodeSource, HUNG_THRESHOLD, MAX_PENDING};
 use torchsnap_core::runtime::IMAGE_DECODE_THREAD;
 
-use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
+use crate::test_support::gate::{Gate, HANDOVER_TIMEOUT};
 use crate::test_support::pools::PrivatePool;
 
 /// A rig whose retries run on `pool` and whose icon reads run on
@@ -952,11 +952,11 @@ async fn an_icon_queued_behind_a_hung_decode_loads_once_the_hung_ones_deadline_p
     });
     icon_image(&rig, "app-launcher", 24, cx);
 
-    clock.advance(HUNG_AFTER + Duration::from_secs(1));
+    clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
     cx.run_until_parked();
 
-    waiting_arrivals.wait_within(1, HANDOVER_LIMIT);
+    waiting_arrivals.wait_within(1, HANDOVER_TIMEOUT);
     let drawn = next_notification(&rig, cx);
     waiting.open();
     within_ten_seconds(drawn, cx).await;
@@ -999,11 +999,11 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     });
     icon_image(&rig, "app-launcher", 24, cx);
 
-    clock.advance(HUNG_AFTER + Duration::from_secs(1));
+    clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
     cx.run_until_parked();
 
-    next_arrivals.wait_within(1, HANDOVER_LIMIT);
+    next_arrivals.wait_within(1, HANDOVER_TIMEOUT);
     hang.open();
     queued.await.expect("the queued job ends");
     private.wait_idle();

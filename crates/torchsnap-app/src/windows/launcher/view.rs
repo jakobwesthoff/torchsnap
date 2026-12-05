@@ -37,7 +37,7 @@ use super::results::HoverGate;
 use super::view_excerpts::CollectionAsks;
 use super::view_stack::{OpenOrigin, RequestedView};
 use super::{
-    CHANGE_DWELL, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
+    CHANGE_DELAY, CHANGED_NOTICE, FooterLine, Launcher, Runnable, gadget_effects, session,
 };
 use crate::ports::launcher::{Action, ActionSlot};
 use crate::ports::launcher::{
@@ -54,12 +54,12 @@ use crate::views::owner;
 
 /// How long a view may work on what the user sent before the launcher
 /// shows that it is busy.
-pub(super) const BUSY_AFTER: Duration = Duration::from_millis(150);
+pub(super) const BUSY_DELAY: Duration = Duration::from_millis(150);
 
 /// How long the selection rests on an actionable before the view hears of
 /// it, so arrowing through a list sends one `selection-changed`, not one
 /// per row.
-pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
+pub(super) const SELECTION_DELAY: Duration = Duration::from_millis(50);
 
 // =========================================================
 // What the view still owes
@@ -114,7 +114,7 @@ impl Outstanding {
     /// Whether the launcher shows the view as busy at `now`.
     pub(super) fn busy(&self, now: Instant) -> bool {
         self.waiting_since()
-            .is_some_and(|since| now.saturating_duration_since(since) >= BUSY_AFTER)
+            .is_some_and(|since| now.saturating_duration_since(since) >= BUSY_DELAY)
     }
 }
 
@@ -205,7 +205,7 @@ pub(super) struct OpenedView {
     told_selection: Option<Option<Selection>>,
     /// The selection waiting for its rest, with the stamp of the move.
     held_selection: Option<(Option<Selection>, Option<UserStamp>)>,
-    /// Sends the held selection once it rested for [`SELECTION_REST`].
+    /// Sends the held selection once it rested for [`SELECTION_DELAY`].
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
     pub(super) painted: Option<(u64, Arc<ViewTree>)>,
@@ -223,7 +223,7 @@ pub(super) struct OpenedView {
     /// input: a `select`, or a tree the gadget made on its own that took
     /// the selected key away.
     host_moved: bool,
-    /// Draws the busy indicator once [`BUSY_AFTER`] has passed.
+    /// Draws the busy indicator once [`BUSY_DELAY`] has passed.
     busy_timer: Option<Task<()>>,
     /// The launcher hid and closed the session in the host. The view stays
     /// drawn while the window fades out and hears nothing more.
@@ -425,14 +425,14 @@ impl OpenedView {
     /// Whether running the selected stop at `now` is held back, as what it
     /// shows may have changed under the user's key (R3's dwell). Only a
     /// change the user did not cause counts: an update the gadget made on
-    /// its own, less than [`CHANGE_DWELL`] ago, with no input of
+    /// its own, less than [`CHANGE_DELAY`] ago, with no input of
     /// theirs since. It holds while the selected stop reads or runs
     /// otherwise than before such an update, also through later trees that
     /// leave it as it is, or when something other than the user moved the
     /// selection. The first tree of a session has nothing to compare with.
     pub(super) fn in_dwell(&self, now: Instant, window: Option<&Window>) -> bool {
         let recent = |at: Instant| {
-            now.saturating_duration_since(at) < CHANGE_DWELL
+            now.saturating_duration_since(at) < CHANGE_DELAY
                 && !self.input_at.is_some_and(|input| input >= at)
         };
         let moved = self.host_moved
@@ -740,11 +740,11 @@ impl Launcher {
         cx.notify();
     }
 
-    /// A task that redraws once the view has worked for [`BUSY_AFTER`],
+    /// A task that redraws once the view has worked for [`BUSY_DELAY`],
     /// so the busy indicator shows.
     fn busy_timer(&self, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(BUSY_AFTER).await;
+            cx.background_executor().timer(BUSY_DELAY).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
         })
     }
@@ -788,7 +788,7 @@ impl Launcher {
     }
 
     /// Tells the view where the selection that counts in `window` rests,
-    /// once it rested for [`SELECTION_REST`] and only when the view asks
+    /// once it rested for [`SELECTION_DELAY`] and only when the view asks
     /// for it and the stop or the key changed. `stamp` is the user's move,
     /// `None` for a
     /// move of the host.
@@ -820,7 +820,7 @@ impl Launcher {
         let id = open.session.id;
         // A newer selection drops the task of the older one.
         open.rest = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SELECTION_REST).await;
+            cx.background_executor().timer(SELECTION_DELAY).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.send_held_selection(id, cx);
             }));

@@ -257,7 +257,7 @@ fn turning_the_switch_on_applies_at_once_and_activates_the_app(cx: &mut TestAppC
     let before = recorder.activations();
 
     choose_in_dock(&settings, true, cx);
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
 
     assert_eq!(fake.calls(), [REGULAR]);
     assert!(cx.update(|cx| shown(cx)));
@@ -281,7 +281,7 @@ fn an_active_app_that_becomes_regular_is_bounced_after_its_menu_bar_is_set(
         "the activation waits for a later turn of the run loop"
     );
 
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
     assert_eq!(
         logged(&events),
         ["regular true", "set_menus", "deactivate", "activate"]
@@ -293,7 +293,7 @@ fn an_inactive_app_is_activated_without_a_deactivation(cx: &mut TestAppContext) 
     let (settings, events) = started_ordered(&[], false, cx);
 
     choose_in_dock(&settings, true, cx);
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
 
     assert_eq!(logged(&events), ["regular true", "set_menus", "activate"]);
 }
@@ -303,7 +303,7 @@ fn a_reloaded_switch_sets_the_menu_bar_and_nothing_more(cx: &mut TestAppContext)
     let (settings, events) = started_ordered(&[], true, cx);
 
     reload_show_in_dock(&settings, true, cx);
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
 
     assert_eq!(logged(&events), ["regular true", "set_menus"]);
 }
@@ -313,7 +313,7 @@ fn a_start_with_the_switch_on_bounces_an_active_app(cx: &mut TestAppContext) {
     let (_, events) = started_ordered(&[("showInDock", json!(true))], true, cx);
     assert_eq!(logged(&events), ["regular true", "set_menus", "deactivate"]);
 
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
     assert_eq!(
         logged(&events),
         ["regular true", "set_menus", "deactivate", "activate"]
@@ -323,7 +323,7 @@ fn a_start_with_the_switch_on_bounces_an_active_app(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_start_with_the_switch_on_leaves_an_inactive_app_alone(cx: &mut TestAppContext) {
     let (_, events) = started_ordered(&[("showInDock", json!(true))], false, cx);
-    cx.executor().advance_clock(REACTIVATE_AFTER);
+    cx.executor().advance_clock(REACTIVATE_DELAY);
     assert_eq!(logged(&events), ["regular true", "set_menus"]);
 }
 

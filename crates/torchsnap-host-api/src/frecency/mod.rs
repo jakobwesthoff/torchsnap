@@ -26,10 +26,10 @@ pub use gadget_frecency::GadgetFrecency;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use serde::Serialize;
+use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_settings::SettingsStore;
 
@@ -182,7 +182,7 @@ impl FrecencyStore {
             return;
         }
 
-        let now = now_ms();
+        let now = now_unix_ms();
 
         // INSERT OR IGNORE handles the (practically impossible)
         // same-millisecond collision gracefully.
@@ -230,7 +230,7 @@ impl FrecencyStore {
             return 0;
         }
 
-        let now = now_ms();
+        let now = now_unix_ms();
         let timestamps = self
             .db
             .query_map(
@@ -266,7 +266,7 @@ impl FrecencyStore {
             return HashMap::new();
         }
 
-        let now = now_ms();
+        let now = now_unix_ms();
         let mut result = HashMap::new();
 
         for chunk in item_ids.chunks(IN_CLAUSE_CHUNK_SIZE) {
@@ -321,7 +321,7 @@ impl FrecencyStore {
             return Vec::new();
         }
 
-        let now = now_ms();
+        let now = now_unix_ms();
 
         let rows = self
             .db
@@ -465,7 +465,7 @@ impl FrecencyStore {
 
     /// Startup sweep: delete events older than 90 days.
     fn sweep_old_events(&self) -> Result<()> {
-        let cutoff = now_ms() - MAX_AGE_MS;
+        let cutoff = now_unix_ms() - MAX_AGE_MS;
         self.db
             .execute(
                 "DELETE FROM frecency_events WHERE timestamp < ?",
@@ -522,20 +522,6 @@ fn compute_score(timestamps: &[i64], now: i64) -> u32 {
             bucket_weight(age)
         })
         .sum()
-}
-
-/// Current time as milliseconds since Unix epoch.
-fn now_ms() -> i64 {
-    millis_since_epoch(SystemTime::now())
-}
-
-/// `time` in milliseconds since the Unix epoch. A clock set before 1970
-/// reads as time 0: every event then looks brand new, which is the
-/// harmless way to be wrong, and the ranking recovers once the clock is
-/// right.
-fn millis_since_epoch(time: SystemTime) -> i64 {
-    time.duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 // =========================================================

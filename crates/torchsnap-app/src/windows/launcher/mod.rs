@@ -149,11 +149,11 @@ const CHANGED_NOTICE: &str = "Changed, press again";
 /// How long a row or inline view that changed under the selection is not
 /// run. A key press that was meant for what was there before lands
 /// within this time.
-const CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
+const CHANGE_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// How long the footer shows a gadget's note, unless a key clears it
 /// first.
-const NOTE_TIME: std::time::Duration = std::time::Duration::from_secs(4);
+const NOTE_DURATION: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// Whether `a` and `b` show the user the same inline view: what they read
 /// and what they can do with it. The serial names a showing, not a view.
@@ -384,7 +384,7 @@ pub struct Launcher {
     /// press meant for what was selected before runs nothing. A view the
     /// search itself answers follows the user's key and holds nothing back.
     inline_changed_at: Option<std::time::Instant>,
-    /// Takes the note in the footer away after [`NOTE_TIME`]. A newer note
+    /// Takes the note in the footer away after [`NOTE_DURATION`]. A newer note
     /// replaces it, and with it the older note's timer.
     note_timer: Option<Task<()>>,
     /// The line that names gadgets which failed to start, until the
@@ -947,13 +947,13 @@ impl Launcher {
     }
 
     /// Shows the host's note about `gadget` in the footer for
-    /// [`NOTE_TIME`], or until the next key.
+    /// [`NOTE_DURATION`], or until the next key.
     fn show_note(&mut self, gadget: &GadgetId, text: &str, cx: &mut Context<Self>) {
         let name = gadget_effects::gadget_name(gadget, cx);
         let line = FooterLine::error(format!("{name}: {text}"));
         self.footer_line = Some(line.clone());
         self.note_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(NOTE_TIME).await;
+            cx.background_executor().timer(NOTE_DURATION).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 // A line that came after the note is not the note's to
                 // take away.
@@ -1057,7 +1057,7 @@ impl Launcher {
     }
 
     /// Whether `target` changed under the selection less than
-    /// [`CHANGE_DWELL`] ago: a row by a refresh, the inline view by a
+    /// [`CHANGE_DELAY`] ago: a row by a refresh, the inline view by a
     /// refresh or by taking the selection late.
     fn changed_just_now(&self, target: &Runnable, cx: &App) -> bool {
         let changed_at = match target.address {
@@ -1068,7 +1068,7 @@ impl Launcher {
             cx.background_executor()
                 .now()
                 .saturating_duration_since(changed)
-                < CHANGE_DWELL
+                < CHANGE_DELAY
         })
     }
 

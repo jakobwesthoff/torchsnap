@@ -91,19 +91,19 @@ pub(crate) fn install_app_services(
 /// from a notification and reads the policy when it handles it, so a
 /// switch back within the same run loop turn goes unseen (measured: 0 ms
 /// and 1 ms fail, 10 ms to 100 ms succeed).
-const REGULAR_PHASE: Duration = Duration::from_millis(100);
+const REGULAR_DURATION: Duration = Duration::from_millis(100);
 
 /// The app runs as an Accessory app from the first moment (`main.rs`), and
 /// tiling window managers such as yabai only attach to apps they have seen
 /// as Regular. Windows of an app they never attached to stay unmanaged, so
-/// the app is Regular for [`REGULAR_PHASE`] before it drops back to
+/// the app is Regular for [`REGULAR_DURATION`] before it drops back to
 /// Accessory. With "Show in Dock" on it stays Regular: the phase ends in
 /// the state `dock::shown` holds, which `dock::init` sets while the phase
 /// runs.
 fn announce_to_window_managers(window: Rc<dyn NativeWindow>, cx: &mut App) {
     window.set_regular_activation(true);
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(REGULAR_PHASE).await;
+        cx.background_executor().timer(REGULAR_DURATION).await;
         cx.update(|cx| window.set_regular_activation(crate::dock::shown(cx)));
     })
     .detach();

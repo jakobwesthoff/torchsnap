@@ -76,7 +76,7 @@ fn the_update_text_says_what_the_request_carries() {
 
 #[test]
 fn a_page_fades_in_over_280_ms_from_six_points_below() {
-    assert_eq!(FADE, Duration::from_millis(280));
+    assert_eq!(PAGE_FADE_DURATION, Duration::from_millis(280));
     assert_eq!(fade_step(0.0), (0.0, 6.0));
     assert_eq!(fade_step(1.0), (1.0, 0.0));
     let (opacity, offset) = fade_step(0.5);

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: `time::now_unix_ms()` and `time::now_unix_seconds()`
+  return the current time as an `i64` count since the Unix epoch.
+
 - For gadget authors: a gadget's settings page can show one of its views.
   A `type = "view"` item names the view (`view = "tools"`, with an optional
   `label`), and the page draws the view's tree of primitives at that place,
@@ -586,6 +589,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local network" for other private addresses.
 
 ### Changed
+
+- For gadget authors: `command::CommandOptions::timeout_ms` is now
+  `timeout: Option<Duration>`, as `Request::timeout` of the HTTP import
+  is. The `CommandBuilder::timeout` call and the host's `timeout-ms` field
+  are unchanged.
 
 - For gadget authors: when a view sends other bytes under an image key
   the host holds, the new bytes replace the old picture and the view

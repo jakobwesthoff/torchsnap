@@ -17,7 +17,7 @@
 //! `torchsnap-app` crate) supplies windows, shortcuts and the
 //! launcher's view through the traits the host crates define.
 
-pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
+pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, time, unicode};
 pub use torchsnap_builtin_gadgets as gadgets;
 pub use torchsnap_builtin_gadgets::platform;
 pub use torchsnap_caps as caps;

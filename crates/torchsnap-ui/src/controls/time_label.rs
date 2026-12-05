@@ -134,7 +134,7 @@ pub fn format_time(style: TimeStyle, unix_seconds: i64, now: Now) -> String {
 }
 
 /// How often a relative label redraws.
-const TICK: Duration = Duration::from_secs(60);
+const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
 
 /// A time as text. Create it as an entity, so its timer lives as long as
 /// it is shown.
@@ -143,7 +143,7 @@ pub struct TimeLabel {
     unix_seconds: i64,
     style: TimeStyle,
     source: Arc<dyn TimeSource>,
-    /// Redraws a relative label every [`TICK`]. Dropping the label drops
+    /// Redraws a relative label every [`REDRAW_INTERVAL`]. Dropping the label drops
     /// the task and with it the timer.
     _tick: Option<Task<()>>,
 }
@@ -160,7 +160,7 @@ impl TimeLabel {
         let tick = (style == TimeStyle::Relative).then(|| {
             cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(TICK).await;
+                    cx.background_executor().timer(REDRAW_INTERVAL).await;
                     let alive = this.update(cx, |_, cx| cx.notify());
                     if alive.is_err() {
                         break;

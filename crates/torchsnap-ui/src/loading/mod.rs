@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The loading wait every placeholder of the host keeps: a placeholder
-//! shows only once the wait has lasted [`LOADING_AFTER`], so an answer that
+//! shows only once the wait has lasted [`LOADING_DELAY`], so an answer that
 //! comes quickly never flashes it.
 //!
 //! The wait starts when its element is first drawn and ends when its owner
@@ -17,7 +17,7 @@ use gpui::{App, Task};
 use crate::released::ignore_released;
 
 /// How long a wait must last before the loading state shows.
-pub const LOADING_AFTER: Duration = Duration::from_millis(150);
+pub const LOADING_DELAY: Duration = Duration::from_millis(150);
 
 /// How strongly a skeleton's shapes show against the surface.
 pub const SKELETON_OPACITY: f32 = 0.15;
@@ -29,7 +29,7 @@ pub const SKELETON_OPACITY: f32 = 0.15;
 /// The loading wait of one element: when it began, and the timer that
 /// redraws the element once it is over. Every loading state of the host
 /// counts its wait through this, so all of them show after the same
-/// [`LOADING_AFTER`]. It reads the executor's clock, which a test advances.
+/// [`LOADING_DELAY`]. It reads the executor's clock, which a test advances.
 #[derive(Default)]
 pub(crate) struct Debounce {
     /// When the wait began, set by the first frame that draws it.
@@ -39,7 +39,7 @@ pub(crate) struct Debounce {
 }
 
 impl Debounce {
-    /// Whether the wait has lasted [`LOADING_AFTER`] at `now`. Until then
+    /// Whether the wait has lasted [`LOADING_DELAY`] at `now`. Until then
     /// `redraw_in` is asked once for a task that redraws the element when
     /// the rest of the wait is over.
     fn waited(
@@ -49,9 +49,9 @@ impl Debounce {
     ) -> bool {
         let since = *self.since.get_or_insert(now);
         let waited = now.saturating_duration_since(since);
-        if waited < LOADING_AFTER {
+        if waited < LOADING_DELAY {
             if self.timer.is_none() {
-                self.timer = Some(redraw_in(LOADING_AFTER - waited));
+                self.timer = Some(redraw_in(LOADING_DELAY - waited));
             }
             return false;
         }

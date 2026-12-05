@@ -13,7 +13,7 @@ use torchsnap_platform::Platform;
 
 use super::*;
 use crate::app_state::{AppState, Models};
-use crate::models::gadgets::MIN_RETRY_DISPLAY;
+use crate::models::gadgets::MIN_RETRY_DISPLAY_DURATION;
 use crate::models::launcher_session::LauncherSession;
 use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
@@ -258,7 +258,7 @@ fn a_failed_gadget_shows_its_reason_and_retry_starts_it_again(cx: &mut TestAppCo
         cx.debug_bounds("banner-action").is_none(),
         "Retrying... has no button"
     );
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert!(cx.debug_bounds("banner-action").is_some());
 }
@@ -900,7 +900,7 @@ fn an_ordinary_change_that_fails_again_after_the_interval_is_a_new_alert(cx: &mu
     let failed = shown_save_bar(handle, &mut cx).expect("the bar shows");
 
     cx.executor()
-        .advance_clock(crate::models::settings::REALERT_AFTER);
+        .advance_clock(crate::models::settings::REALERT_DELAY);
     change_a_setting_to(true, &mut cx);
 
     let again = shown_save_bar(handle, &mut cx).expect("the bar shows");
@@ -928,7 +928,7 @@ fn a_new_alert_keeps_the_focus_on_retry(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     cx.executor()
-        .advance_clock(crate::models::settings::REALERT_AFTER);
+        .advance_clock(crate::models::settings::REALERT_DELAY);
     change_a_setting_to(true, &mut cx);
     run_writes(&mut cx);
     let again = shown_save_bar(handle, &mut cx).expect("the bar shows");

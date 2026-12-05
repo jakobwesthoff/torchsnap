@@ -244,7 +244,7 @@ pub fn menu_actions_enabled(cx: &App) -> bool {
 // =========================================================
 
 /// How long [`reactivate`] keeps the app deactivated: one timer tick.
-const REACTIVATE_AFTER: Duration = Duration::from_millis(1);
+const REACTIVATE_DELAY: Duration = Duration::from_millis(1);
 
 /// Sets "Show in Dock" the way the General page does: a switch the user
 /// turns on also activates the app (see [`follow`]).
@@ -342,7 +342,7 @@ fn reactivate(window: &dyn NativeWindow, cx: &mut App) {
         window.deactivate_app();
     }
     cx.spawn(async move |cx| {
-        cx.background_executor().timer(REACTIVATE_AFTER).await;
+        cx.background_executor().timer(REACTIVATE_DELAY).await;
         cx.update(|cx| present::activate_app(cx));
     })
     .detach();

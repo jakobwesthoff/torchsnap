@@ -24,7 +24,7 @@ use torchsnap_console::Level;
 use torchsnap_console::testing::collecting_console;
 use torchsnap_gadget_source::source::DirectorySource;
 
-use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_HOLD};
+use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
 use crate::runtime::requests::{RUNNING_NETWORK_REQUESTS, WAITING_NETWORK_REQUESTS};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIST_ITEMS, LIVE_IMAGE_BYTES, TREE_NODES};
 
@@ -499,7 +499,7 @@ fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told
     );
 
     // The notifies of a UI call are held while views run and for
-    // `NOTIFY_HOLD` after, and a view call made meanwhile starts the hold
+    // `NOTIFY_DELAY` after, and a view call made meanwhile starts the hold
     // over. So the count is asked for at intervals longer than the hold,
     // until the view took what the session held.
     let mut taken_by_now = || -> usize {
@@ -522,7 +522,7 @@ fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told
     let mut taken = taken_by_now();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while taken < MAX_UNDELIVERED && std::time::Instant::now() < deadline {
-        std::thread::sleep(NOTIFY_HOLD * 2);
+        std::thread::sleep(NOTIFY_DELAY * 2);
         taken = taken_by_now();
     }
 

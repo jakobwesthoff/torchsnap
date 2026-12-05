@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// The longest a gate holds a job when nobody opens it. Dropping the
 /// gate's sender opens it at once, so tests end well before this.
-const GATE_LIMIT: Duration = Duration::from_secs(30);
+const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Moment {
@@ -26,7 +26,7 @@ fn logged(log: Sender<Moment>, id: u32, gate: Receiver<()>) -> impl FnOnce() + S
     move || {
         torchsnap_base::best_effort::discard(log.send(Moment::Entered(id)), "the test may be over");
         torchsnap_base::best_effort::discard(
-            gate.recv_timeout(GATE_LIMIT),
+            gate.recv_timeout(GATE_TIMEOUT),
             "an opened or dropped gate",
         );
         torchsnap_base::best_effort::discard(log.send(Moment::Left(id)), "the test may be over");
@@ -37,7 +37,7 @@ fn logged(log: Sender<Moment>, id: u32, gate: Receiver<()>) -> impl FnOnce() + S
 fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
         torchsnap_base::best_effort::discard(
-            gate.recv_timeout(GATE_LIMIT),
+            gate.recv_timeout(GATE_TIMEOUT),
             "an opened or dropped gate",
         );
     }
@@ -47,7 +47,7 @@ fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
 /// pool's own, within a bound.
 fn finished<R>(job: PoolJob<R>) -> R {
     block_on(async {
-        tokio::time::timeout(GATE_LIMIT, job)
+        tokio::time::timeout(GATE_TIMEOUT, job)
             .await
             .expect("the job ends")
             .expect("the job does not panic")
@@ -57,7 +57,7 @@ fn finished<R>(job: PoolJob<R>) -> R {
 /// Awaits a core-pool job from the default runtime within a bound.
 fn core_finished<R>(job: JoinHandle<R>) -> R {
     block_on(async {
-        tokio::time::timeout(GATE_LIMIT, job)
+        tokio::time::timeout(GATE_TIMEOUT, job)
             .await
             .expect("the job ends")
             .expect("the job does not panic")
@@ -88,7 +88,11 @@ fn at_most_the_given_number_of_jobs_run_at_once() {
                 .expect("the pool has room"),
         );
     }
-    let next = || moments.recv_timeout(GATE_LIMIT).expect("a moment arrives");
+    let next = || {
+        moments
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("a moment arrives")
+    };
     let mut started = [next(), next()];
     started.sort_by_key(|moment| format!("{moment:?}"));
     assert_eq!(started, [Moment::Entered(1), Moment::Entered(2)]);
@@ -184,7 +188,7 @@ fn abandoned_queued_jobs_give_their_slots_back() {
 fn a_blocking_run_returns_the_output() {
     let pool = ImagePool::new(2);
     assert_eq!(
-        pool.run_blocking(website("t.example"), || 3, GATE_LIMIT),
+        pool.run_blocking(website("t.example"), || 3, GATE_TIMEOUT),
         Ok(3)
     );
 }
@@ -195,7 +199,7 @@ fn a_blocking_run_of_a_panicking_job_has_failed() {
     let outcome = pool.run_blocking(
         website("t.example"),
         || -> u8 { panic!("the decode fails") },
-        GATE_LIMIT,
+        GATE_TIMEOUT,
     );
     assert_eq!(outcome, Err(ImageDecodeError::Failed));
 }
@@ -240,10 +244,12 @@ fn a_job_that_ran_for_the_grace_when_the_wait_gives_up_is_hung() {
         website("t.example"),
         move || {
             torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
-            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_TIMEOUT), "an opened gate");
         },
         |_receiver, _probe| {
-            entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+            entered_at
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the job starts");
             Err(RecvTimeoutError::Timeout)
         },
     );
@@ -262,10 +268,12 @@ fn a_job_that_started_a_moment_before_the_wait_gave_up_is_not_hung() {
         website("t.example"),
         move || {
             torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
-            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_TIMEOUT), "an opened gate");
         },
         |_receiver, _probe| {
-            entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+            entered_at
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the job starts");
             Err(RecvTimeoutError::Timeout)
         },
     );
@@ -410,7 +418,7 @@ fn a_blocking_run_beyond_the_limit_is_refused_at_once() {
         jobs.push(pool.spawn(held(held_at)).expect("room"));
     }
     assert_eq!(
-        pool.run_blocking(website("t.example"), || (), GATE_LIMIT),
+        pool.run_blocking(website("t.example"), || (), GATE_TIMEOUT),
         Err(ImageDecodeError::Refused)
     );
     drop(gates);
@@ -423,8 +431,8 @@ fn a_blocking_run_beyond_the_limit_is_refused_at_once() {
 // ---------------------------------------------------------
 
 /// How long a test waits for a job it expects to end. A job held
-/// behind a hung one would wait for `GATE_LIMIT` instead.
-const SHORT: Duration = Duration::from_secs(5);
+/// behind a hung one would wait for `GATE_TIMEOUT` instead.
+const SHORT_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn gadget(id: &str) -> DecodeSource {
     DecodeSource::Gadget(gid(id))
@@ -434,9 +442,9 @@ fn website(host: &str) -> DecodeSource {
     DecodeSource::Website(host.to_owned())
 }
 
-/// Awaits `job` for at most [`SHORT`]; `None` when it did not end.
+/// Awaits `job` for at most [`SHORT_TIMEOUT`]; `None` when it did not end.
 fn ended_soon<R>(job: PoolJob<R>) -> Option<Result<R, JobEnd>> {
-    block_on(async { tokio::time::timeout(SHORT, job).await.ok() })
+    block_on(async { tokio::time::timeout(SHORT_TIMEOUT, job).await.ok() })
 }
 
 /// A clock the test moves on by hand.
@@ -457,7 +465,7 @@ fn entering(entered: Sender<()>, gate: Receiver<()>) -> impl FnOnce() + Send + '
     move || {
         torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
         torchsnap_base::best_effort::discard(
-            gate.recv_timeout(GATE_LIMIT),
+            gate.recv_timeout(GATE_TIMEOUT),
             "an opened or dropped gate",
         );
     }
@@ -494,7 +502,11 @@ fn a_websites_second_job_waits_until_its_first_ends() {
     let second = pool
         .spawn_for(website("a.example"), logged(log.clone(), 2, second_at))
         .expect("room");
-    let next = || moments.recv_timeout(GATE_LIMIT).expect("a moment arrives");
+    let next = || {
+        moments
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("a moment arrives")
+    };
     assert_eq!(next(), Moment::Entered(1));
 
     // A free thread runs another source's job while the second one
@@ -557,11 +569,11 @@ fn two_hung_sources_do_not_stop_a_third() {
     ];
     for _ in 0..2 {
         entered_at
-            .recv_timeout(GATE_LIMIT)
+            .recv_timeout(GATE_TIMEOUT)
             .expect("both jobs start");
     }
 
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     let third = pool.spawn_for(website("c.example"), || 7).expect("room");
     assert_eq!(
         ended_soon(third),
@@ -592,8 +604,10 @@ fn past_max_hung_a_newly_hung_job_keeps_its_turn() {
             )
             .expect("room"),
         );
-        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
-        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        entered_at
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("the job starts");
+        advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     }
     // The last submit found the job before it hung; one more submit
     // finds the last one hung, with `MAX_HUNG` threads replaced.
@@ -623,8 +637,10 @@ fn a_hung_job_that_ends_gives_no_second_turn_back() {
     let hung = pool
         .spawn_for(website("a.example"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     finished(pool.spawn_for(website("b.example"), || ()).expect("room"));
     assert_eq!(pool.free_turns(), 2, "the hung job gave its turn back");
 
@@ -643,8 +659,10 @@ fn hang(pool: &ImagePool, now: &Mutex<Instant>, source: DecodeSource) -> (PoolJo
     let (entered, entered_at) = channel();
     let (gate, at) = channel();
     let job = pool.spawn_for(source, entering(entered, at)).expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
-    advance(now, HUNG_AFTER + Duration::from_secs(1));
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
+    advance(now, HUNG_THRESHOLD + Duration::from_secs(1));
     pool.check_overdue();
     (job, gate)
 }
@@ -675,7 +693,9 @@ fn running(pool: &ImagePool, source: DecodeSource) -> (PoolJob<()>, Sender<()>) 
     let (entered, entered_at) = channel();
     let (gate, at) = channel();
     let job = pool.spawn_for(source, entering(entered, at)).expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
     (job, gate)
 }
 
@@ -692,7 +712,11 @@ fn two_jobs_of_a_gadget_run_at_once_and_a_third_waits_for_one_to_end() {
                 .expect("room")
         })
         .collect();
-    let next = || moments.recv_timeout(GATE_LIMIT).expect("a moment arrives");
+    let next = || {
+        moments
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("a moment arrives")
+    };
     let mut first_two = [next(), next()];
     first_two.sort_by_key(|moment| format!("{moment:?}"));
     assert_eq!(first_two, [Moment::Entered(1), Moment::Entered(2)]);
@@ -735,7 +759,11 @@ fn gadgets_with_queued_jobs_take_turns_one_job_at_a_time() {
     // runs before a's second.
     drop(first_turn.1);
     finished(first_turn.0);
-    let next = || moments.recv_timeout(GATE_LIMIT).expect("a moment arrives");
+    let next = || {
+        moments
+            .recv_timeout(GATE_TIMEOUT)
+            .expect("a moment arrives")
+    };
     assert_eq!(next(), Moment::Entered(1));
     drop(second_turn.1);
     finished(second_turn.0);
@@ -769,7 +797,7 @@ fn a_gadget_with_one_hung_decode_goes_on_with_its_other_place() {
     drop(second_gate);
     finished(second);
     entered_at
-        .recv_timeout(GATE_LIMIT)
+        .recv_timeout(GATE_TIMEOUT)
         .expect("the queued job takes the freed place");
     drop((third_gate, hung_gate));
     finished(third);
@@ -785,7 +813,7 @@ fn a_gadget_with_both_decodes_hung_loses_its_queue_and_gets_no_job() {
     let (second, second_gate) = running(&pool, gadget("g"));
     let queued = pool.spawn_for(gadget("g"), || 1).expect("room");
 
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     pool.check_overdue();
 
     assert_eq!(ended_soon(queued), Some(Err(JobEnd::Cancelled)));
@@ -880,7 +908,7 @@ fn a_start_judges_decodes_that_ran_too_long_before_it_frees_their_places() {
     let (first, first_gate) = running(&pool, gadget("g"));
     let (second, second_gate) = running(&pool, gadget("g"));
     // Nothing judged the jobs since they passed the mark.
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
 
     pool.gadget_started(&gid("g"));
 
@@ -904,7 +932,7 @@ fn two_overdue_decodes_of_one_gadget_are_judged_in_one_check() {
     let pool = ImagePool::new(2).with_clock(clock);
     let (first, first_gate) = running(&pool, gadget("g"));
     let (second, second_gate) = running(&pool, gadget("g"));
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
 
     pool.check_overdue();
 
@@ -1007,7 +1035,7 @@ fn a_waiter_woken_by_the_counter_finds_the_place_free() {
     ));
     let (taken, taken_at) = channel();
     std::thread::spawn(move || {
-        let woke = block_on(async { tokio::time::timeout(GATE_LIMIT, freed.changed()).await });
+        let woke = block_on(async { tokio::time::timeout(GATE_TIMEOUT, freed.changed()).await });
         let outcome = match woke {
             Ok(_) if pool.spawn_for(gadget("g"), || ()).is_ok() => "taken",
             Ok(_) => "refused after the wake",
@@ -1018,7 +1046,7 @@ fn a_waiter_woken_by_the_counter_finds_the_place_free() {
 
     drop(first_gate);
     finished(first);
-    assert_eq!(taken_at.recv_timeout(GATE_LIMIT * 2), Ok("taken"));
+    assert_eq!(taken_at.recv_timeout(GATE_TIMEOUT * 2), Ok("taken"));
     drop(second_gate);
     finished(second);
 }
@@ -1147,14 +1175,16 @@ fn a_note_that_calls_into_the_pool_does_not_deadlock_it() {
     let job = pool
         .spawn_for(gadget("g"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
 
     // The check runs on a thread of its own, so a deadlock fails the
     // test at the timeout instead of hanging it.
     std::thread::spawn(move || pool.check_overdue());
 
-    assert_eq!(called_at.recv_timeout(SHORT), Ok(true));
+    assert_eq!(called_at.recv_timeout(SHORT_TIMEOUT), Ok(true));
     drop(gate);
     finished(job);
 }
@@ -1168,13 +1198,15 @@ fn a_website_whose_decode_hung_keeps_its_queue_until_that_decode_ends() {
     let hung = pool
         .spawn_for(website("w.example"), entering(entered.clone(), at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
     let (queued_gate, queued_at) = channel();
     let queued = pool
         .spawn_for(website("w.example"), entering(entered, queued_at))
         .expect("room");
 
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     finished(
         pool.spawn_for(website("other.example"), || ())
             .expect("room"),
@@ -1196,7 +1228,7 @@ fn a_website_whose_decode_hung_keeps_its_queue_until_that_decode_ends() {
     drop(gate);
     finished(hung);
     entered_at
-        .recv_timeout(GATE_LIMIT)
+        .recv_timeout(GATE_TIMEOUT)
         .expect("the queued job starts once the hung one ended");
     drop(queued_gate);
     finished(queued);
@@ -1215,17 +1247,19 @@ fn a_check_hands_the_turn_of_a_hung_job_to_a_queued_one() {
     let hung = pool
         .spawn_for(website("a.example"), entering(entered.clone(), at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
     let (queued_gate, queued_at) = channel();
     let queued = pool
         .spawn_for(website("b.example"), entering(entered, queued_at))
         .expect("room");
 
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     pool.check_overdue();
 
     entered_at
-        .recv_timeout(SHORT)
+        .recv_timeout(SHORT_TIMEOUT)
         .expect("the queued job got the hung job's turn");
     assert_eq!(pool.replaced(), 1);
     drop((gate, queued_gate));
@@ -1242,9 +1276,11 @@ fn a_check_leaves_a_job_that_has_run_for_less_than_hung_after() {
     let slow = pool
         .spawn_for(gadget("g"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
 
-    advance(&now, HUNG_AFTER - Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD - Duration::from_secs(1));
     pool.check_overdue();
 
     assert_eq!(pool.replaced(), 0);
@@ -1258,7 +1294,7 @@ fn a_check_leaves_a_job_that_has_run_for_less_than_hung_after() {
 }
 
 /// A job counts as hung after the pool's own limit, which a pool can
-/// set shorter than [`HUNG_AFTER`].
+/// set shorter than [`HUNG_THRESHOLD`].
 #[test]
 fn a_pool_with_its_own_hung_after_judges_a_job_by_that_limit() {
     let (clock, now) = manual_clock();
@@ -1269,7 +1305,9 @@ fn a_pool_with_its_own_hung_after_judges_a_job_by_that_limit() {
     let slow = pool
         .spawn_for(website("a.example"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
 
     advance(&now, limit - Duration::from_secs(1));
     pool.check_overdue();
@@ -1343,7 +1381,9 @@ fn a_pool_debug_shows_the_jobs_it_holds() {
     let job = pool
         .spawn_for(website("a.example"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
 
     assert_eq!(format!("{pool:?}"), "ImagePool { pending: 1, .. }");
     drop(gate);
@@ -1363,7 +1403,7 @@ fn a_mark_that_comes_after_its_job_ended_leaves_the_next_job_alone() {
         .spawn_for(source.clone(), entering(entered.clone(), first_at))
         .expect("room");
     entered_at
-        .recv_timeout(GATE_LIMIT)
+        .recv_timeout(GATE_TIMEOUT)
         .expect("the first job starts");
     let first_id = pool.running_id(&source).expect("the first job runs");
     let (second_gate, second_at) = channel();
@@ -1376,7 +1416,7 @@ fn a_mark_that_comes_after_its_job_ended_leaves_the_next_job_alone() {
         .expect("the first job waits at its gate");
     finished(first);
     entered_at
-        .recv_timeout(GATE_LIMIT)
+        .recv_timeout(GATE_TIMEOUT)
         .expect("the second job starts");
     assert_ne!(pool.running_id(&source), Some(first_id));
 
@@ -1403,10 +1443,12 @@ fn a_gadget_whose_wait_gave_up_after_a_short_run_is_not_refused() {
         gadget("g"),
         move || {
             torchsnap_base::best_effort::discard(entered.send(()), "the test may be over");
-            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
+            torchsnap_base::best_effort::discard(at.recv_timeout(GATE_TIMEOUT), "an opened gate");
         },
         |_receiver, _probe| {
-            entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+            entered_at
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the job starts");
             advance(&now, Duration::from_secs(2));
             Err(RecvTimeoutError::Timeout)
         },
@@ -1431,13 +1473,15 @@ fn a_wait_that_gives_up_on_a_queued_job_hands_on_the_turns_of_hung_ones() {
     let hung = pool
         .spawn_for(website("a.example"), entering(entered, at))
         .expect("room");
-    entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+    entered_at
+        .recv_timeout(GATE_TIMEOUT)
+        .expect("the job starts");
 
     let outcome = pool.run_blocking_with(
         website("b.example"),
         || (),
         |_receiver, _probe| {
-            advance(&now, HUNG_AFTER + Duration::from_secs(1));
+            advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
             Err(RecvTimeoutError::Timeout)
         },
     );
@@ -1478,7 +1522,7 @@ fn a_cancelled_jobs_closure_may_submit_to_the_pool_as_it_is_dropped() {
     // The next submit finds both of the gadget's jobs hung and cancels
     // its queue. It runs on a thread of its own, so a deadlock fails the
     // test at the timeout instead of hanging it.
-    advance(&now, HUNG_AFTER + Duration::from_secs(1));
+    advance(&now, HUNG_THRESHOLD + Duration::from_secs(1));
     std::thread::spawn(move || {
         torchsnap_base::best_effort::discard(
             pool.spawn_for(gadget("other"), || ()),
@@ -1487,7 +1531,7 @@ fn a_cancelled_jobs_closure_may_submit_to_the_pool_as_it_is_dropped() {
     });
 
     let taken = submitted_at
-        .recv_timeout(SHORT)
+        .recv_timeout(SHORT_TIMEOUT)
         .expect("the dropped closure's submit returned");
     assert!(
         taken,

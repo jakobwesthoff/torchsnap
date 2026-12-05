@@ -6,12 +6,12 @@ use super::*;
 use tempfile::TempDir;
 use torchsnap_gadget_manifest::test_support::gid;
 
-const LIMIT: Duration = Duration::from_secs(10);
+const STATEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The bounds of a statement that has time enough.
 fn roomy() -> StatementBounds {
     StatementBounds {
-        deadline: Instant::now() + LIMIT,
+        deadline: Instant::now() + STATEMENT_TIMEOUT,
         max_result_bytes: torchsnap_gadget_ui::limits::SQL_RESULT_BYTES,
         abort: None,
     }
@@ -21,7 +21,7 @@ fn items_cap(dir: &TempDir) -> SqlStorageCap {
     SqlStorageCap::new(
         dir.path().join("sql").join("storage.sqlite3"),
         vec!["CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);".into()],
-        LIMIT,
+        STATEMENT_TIMEOUT,
     )
 }
 
@@ -501,7 +501,7 @@ fn an_abort_ends_the_migrations_long_before_their_limit() {
                  (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;"
                 .into(),
         ],
-        LIMIT,
+        STATEMENT_TIMEOUT,
     );
     let started = Instant::now();
 

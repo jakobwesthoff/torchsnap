@@ -866,19 +866,13 @@ fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
 /// ages keep the events apart: the store's key is gadget, item and
 /// timestamp, so two uses in one millisecond would be one.
 fn seed_frecency(data: &Path, gadget: &str, uses: &[(&str, i64)]) {
-    let now_ms = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("the clock is after 1970")
-            .as_millis(),
-    )
-    .expect("the time fits in i64");
+    let now_unix_ms = torchsnap_base::time::now_unix_ms();
     let db = rusqlite::Connection::open(data.join("frecency.sqlite3"))
         .expect("the frecency database opens");
     for (item, age_ms) in uses {
         db.execute(
             "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?1, ?2, ?3)",
-            (gadget, item, now_ms - age_ms),
+            (gadget, item, now_unix_ms - age_ms),
         )
         .expect("a frecency event inserts");
     }
@@ -1205,7 +1199,7 @@ mod awake_with_a_backend {
     use super::*;
 
     /// How long the test waits for the gadget's background work.
-    const WAIT: Duration = Duration::from_secs(10);
+    const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
     /// The status script of `gadgets/awake/src/backend/amphetamine.rs`.
     const STATUS_SCRIPT: &str = "\
@@ -1405,12 +1399,14 @@ end if";
         // starts the probe, whose answer asks for a new search.
         assert_eq!(answered_rows(&bridge, "awake", None), None);
         assert_eq!(
-            calls.recv_timeout(WAIT).expect("the probe runs osascript"),
+            calls
+                .recv_timeout(WAIT_TIMEOUT)
+                .expect("the probe runs osascript"),
             format!("-e\n{STATUS_SCRIPT}")
         );
         assert_eq!(
             applied
-                .recv_timeout(WAIT)
+                .recv_timeout(WAIT_TIMEOUT)
                 .expect("the probe's answer arrives"),
             ("awake".to_owned(), vec![Effect::RerunQuery])
         );
@@ -1441,7 +1437,9 @@ end if";
         let outcome = ErasedSearch::execute(&bridge, start).expect("the start command runs");
         assert_eq!(outcome.effects, [Effect::Dismiss]);
         assert_eq!(
-            calls.recv_timeout(WAIT).expect("the start runs osascript"),
+            calls
+                .recv_timeout(WAIT_TIMEOUT)
+                .expect("the start runs osascript"),
             "-e\ntell application \"Amphetamine\" to start new session with options \
              {duration:0, interval:0, displaySleepAllowed:false}"
         );

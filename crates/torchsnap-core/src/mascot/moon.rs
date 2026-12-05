@@ -39,8 +39,8 @@ fn moon_coords(d: f64) -> MoonCoords {
 
 /// The lunar phase of an instant in [0, 1): 0 is a new moon, 0.25 the
 /// first quarter, 0.5 a full moon and 0.75 the last quarter.
-pub fn lunar_phase(epoch_millis: i64) -> f64 {
-    let d = to_days(epoch_millis);
+pub fn lunar_phase(unix_ms: i64) -> f64 {
+    let d = to_days(unix_ms);
     let s = sun_coords(d);
     let m = moon_coords(d);
 
@@ -57,8 +57,8 @@ pub fn lunar_phase(epoch_millis: i64) -> f64 {
 
 /// Whole days to the nearest full moon, rounded: 0 on the day of a full
 /// moon.
-pub fn full_moon_distance(epoch_millis: i64) -> u32 {
-    let phase_distance = (lunar_phase(epoch_millis) - 0.5).abs();
+pub fn full_moon_distance(unix_ms: i64) -> u32 {
+    let phase_distance = (lunar_phase(unix_ms) - 0.5).abs();
     (phase_distance * SYNODIC_MONTH).round() as u32
 }
 

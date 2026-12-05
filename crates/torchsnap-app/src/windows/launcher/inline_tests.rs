@@ -337,7 +337,7 @@ fn answered<'a>(
         cx,
     );
     send(port, SearchMessage::Inline(view.map(Box::new)), cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     (launcher, cx)
 }
 

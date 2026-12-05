@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::*;
 use crate::runtime::clock::FakeClock;
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Harness {
     table: RequestTable,
@@ -67,7 +67,7 @@ struct Probe {
 impl Probe {
     fn wait_started(&self) {
         self.started
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("the work should have started");
     }
 
@@ -77,7 +77,7 @@ impl Probe {
 
     fn wait_ended(&self) {
         self.ended
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("the work should have ended");
     }
 
@@ -187,7 +187,7 @@ fn stamp_at(clock: &FakeClock, value: u64) -> Stamp {
 
 fn next(completions: &mpsc::Receiver<Completion>) -> Completion {
     completions
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("a completion should arrive")
 }
 
@@ -356,7 +356,9 @@ async fn at_most_four_network_requests_run_at_once_and_the_rest_wait() {
 
     probes[0].finish_with(body_of(1));
 
-    let next_in_line = order.recv_timeout(WAIT).expect("a waiting request starts");
+    let next_in_line = order
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("a waiting request starts");
     assert_eq!(
         h.table.free_permits(),
         0,
@@ -731,7 +733,7 @@ async fn a_command_cancelled_while_it_waits_for_a_slot_never_runs() {
     // The future is dropped before its first poll, so the guard it
     // would have created never exists and the channel just closes.
     assert_eq!(
-        queued.ended.recv_timeout(WAIT),
+        queued.ended.recv_timeout(WAIT_TIMEOUT),
         Err(mpsc::RecvTimeoutError::Disconnected),
         "the queued command should have been dropped unstarted"
     );
@@ -767,7 +769,7 @@ async fn a_lookup_cancelled_while_it_waits_for_a_slot_ends_at_once_and_never_run
     running[0].finish_with(body_of(1));
     next(&h.completions);
     assert_eq!(
-        queued.ended.recv_timeout(WAIT),
+        queued.ended.recv_timeout(WAIT_TIMEOUT),
         Err(mpsc::RecvTimeoutError::Disconnected),
         "the queued lookup should have been dropped unstarted"
     );
@@ -918,7 +920,7 @@ async fn a_completion_after_the_stamp_expired_carries_none() {
         .expect("starts");
     probe.wait_started();
 
-    h.clock.advance(Stamp::LIFETIME + Duration::from_millis(1));
+    h.clock.advance(Stamp::TTL + Duration::from_millis(1));
     probe.finish_with(body_of(1));
 
     assert_eq!(next(&h.completions).stamp, None);
@@ -934,7 +936,7 @@ async fn a_completion_at_the_end_of_the_ten_seconds_still_carries_the_stamp() {
         .expect("starts");
     probe.wait_started();
 
-    h.clock.advance(Stamp::LIFETIME);
+    h.clock.advance(Stamp::TTL);
     probe.finish_with(body_of(1));
 
     assert_eq!(next(&h.completions).stamp, Some(stamp));

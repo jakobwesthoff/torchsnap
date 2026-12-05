@@ -86,7 +86,7 @@ fn top_items_sorted() {
 
     // Insert events with distinct timestamps to avoid INSERT
     // OR IGNORE collisions from same-millisecond record() calls.
-    let now = now_ms();
+    let now = now_unix_ms();
     for i in 0..3 {
         torchsnap_base::best_effort::discard(
             store.db.execute(
@@ -207,7 +207,7 @@ fn a_result_row_in_the_prefix_of_the_views_takes_no_bonus_from_a_view_item() {
 /// `n` events of `item` for `gadget`, a millisecond apart, so the item
 /// scores by its count.
 fn record_events(store: &FrecencyStore, gadget: &str, item: &str, n: i64) {
-    let now = now_ms();
+    let now = now_unix_ms();
     for k in 0..n {
         torchsnap_base::best_effort::discard(
             store.db.execute(
@@ -252,21 +252,6 @@ fn the_limit_counts_after_the_scope_filter() {
 }
 
 #[test]
-fn a_clock_before_the_epoch_reads_as_time_zero() {
-    let before_epoch = UNIX_EPOCH - std::time::Duration::from_secs(5);
-
-    assert_eq!(millis_since_epoch(before_epoch), 0);
-}
-
-#[test]
-fn a_clock_after_the_epoch_reads_in_milliseconds() {
-    assert_eq!(
-        millis_since_epoch(UNIX_EPOCH + std::time::Duration::from_millis(1_500)),
-        1_500
-    );
-}
-
-#[test]
 fn stats_counts() {
     let (store, _dir) = test_store();
     store.record(&address("p1", "a"));
@@ -295,7 +280,7 @@ fn stats_skip_and_log_a_row_with_an_invalid_gadget_id() {
                 &[
                     SqlValue::from(gadget),
                     SqlValue::from("x"),
-                    SqlValue::from(now_ms()),
+                    SqlValue::from(now_unix_ms()),
                 ],
             )
             .expect("a row is written");
@@ -367,7 +352,7 @@ fn per_item_cap_prunes_oldest() {
     // Insert MAX_EVENTS_PER_ITEM + 5 events with distinct timestamps.
     // We insert directly to control timestamps.
     let count = MAX_EVENTS_PER_ITEM as usize + 5;
-    let base_ts = now_ms() - 1000;
+    let base_ts = now_unix_ms() - 1000;
     for i in 0..count {
         torchsnap_base::best_effort::discard(
             store.db.execute(

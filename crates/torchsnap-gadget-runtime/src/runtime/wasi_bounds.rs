@@ -30,7 +30,7 @@ use super::state::GadgetState;
 const POLL_INTERFACE: &str = "wasi:io/poll@0.2.12";
 
 /// A wait outside any call, which cannot happen while a guest runs.
-const NO_CALL_WAIT: Duration = Duration::from_secs(3600);
+const NO_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 
 /// A wait of the table, which the guest asked for.
 type Wait<'a, T> = Pin<Box<dyn Future<Output = wasmtime::Result<T>> + 'a>>;
@@ -70,7 +70,7 @@ fn wait_within_ceiling<T>(
     let left = state
         .budget
         .remaining_ceiling(Instant::now())
-        .unwrap_or(NO_CALL_WAIT);
+        .unwrap_or(NO_CALL_TIMEOUT);
     // A wait that is turned off ends the same way as a wait that ran into
     // the ceiling: a trap the budget explains by its abort flag.
     let signal = state.budget.abort_signal();

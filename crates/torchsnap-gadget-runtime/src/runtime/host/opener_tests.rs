@@ -33,20 +33,20 @@ fn state_with_opener(collector: &Collector, schemes: &[&str]) -> GadgetState {
 // Time spent waiting on the opener
 // =========================================================
 
-const LIMIT: Duration = Duration::from_secs(10);
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the fake opener waits. The wait itself is what the tests
 /// measure, so it is a real sleep.
-const OPENER_WAIT: Duration = Duration::from_millis(30);
+const OPENER_DELAY: Duration = Duration::from_millis(30);
 
 /// A state whose opener allows everything and whose every backend call
-/// waits `OPENER_WAIT` and then answers `outcome`.
+/// waits `OPENER_DELAY` and then answers `outcome`.
 fn state_with_slow_opener(
     collector: &Collector,
     outcome: fn() -> Result<(), HostError>,
 ) -> GadgetState {
     let mut state = state_with_console(collector);
     let slow = move |_: &str, _: &OpenLimit| {
-        std::thread::sleep(OPENER_WAIT);
+        std::thread::sleep(OPENER_DELAY);
         outcome()
     };
     edit_caps(&mut state, |caps| {
@@ -65,11 +65,11 @@ fn state_with_slow_opener(
 }
 
 /// Runs `call` in a started budget and checks that the opener's wait
-/// was not charged to the guest: the guest has at least `OPENER_WAIT`
+/// was not charged to the guest: the guest has at least `OPENER_DELAY`
 /// more left than if the whole call had counted as guest time.
 fn assert_the_wait_is_credited(mut state: GadgetState, call: impl FnOnce(&mut GadgetState)) {
     let started = Instant::now();
-    state.budget.start(started, LIMIT, LIMIT);
+    state.budget.start(started, CALL_TIMEOUT, CALL_TIMEOUT);
 
     call(&mut state);
 
@@ -78,10 +78,10 @@ fn assert_the_wait_is_credited(mut state: GadgetState, call: impl FnOnce(&mut Ga
         .budget
         .guest_time_left(ended)
         .expect("the call's budget is started");
-    let left_if_charged = LIMIT - ended.duration_since(started);
+    let left_if_charged = CALL_TIMEOUT - ended.duration_since(started);
     assert!(
-        left >= left_if_charged + OPENER_WAIT,
-        "{left:?} of guest time left: the {OPENER_WAIT:?} wait on the opener was charged"
+        left >= left_if_charged + OPENER_DELAY,
+        "{left:?} of guest time left: the {OPENER_DELAY:?} wait on the opener was charged"
     );
 }
 
@@ -267,7 +267,7 @@ fn a_relative_path_reaches_the_gadget_as_a_backend_failure_without_the_path() {
 // The limit of the wait: the call's ceiling and its abort flag
 // =========================================================
 
-const ALLOWANCE: Duration = Duration::from_secs(30);
+const CALL_GRACE: Duration = Duration::from_secs(30);
 
 /// The limits the backend of `state_with_recording_opener` was given.
 type Seen = std::sync::Arc<std::sync::Mutex<Vec<OpenLimit>>>;
@@ -339,7 +339,7 @@ fn an_open_waits_until_the_ceiling_of_its_call() {
         let collector = Collector::new(true);
         let (mut state, seen) = state_with_recording_opener(&collector, || Ok(()));
         let started = Instant::now();
-        state.budget.start(started, LIMIT, ALLOWANCE);
+        state.budget.start(started, CALL_TIMEOUT, CALL_GRACE);
 
         call(&mut state, which)
             .expect("the call goes on")
@@ -347,7 +347,7 @@ fn an_open_waits_until_the_ceiling_of_its_call() {
 
         assert_eq!(
             only_limit(&seen).deadline,
-            Some(started + LIMIT + ALLOWANCE),
+            Some(started + CALL_TIMEOUT + CALL_GRACE),
             "{which:?}"
         );
     }
@@ -358,7 +358,7 @@ fn an_open_is_cancelled_by_the_abort_flag_of_its_call() {
     for which in CALLS {
         let collector = Collector::new(true);
         let (mut state, seen) = state_with_recording_opener(&collector, || Ok(()));
-        state.budget.start(Instant::now(), LIMIT, ALLOWANCE);
+        state.budget.start(Instant::now(), CALL_TIMEOUT, CALL_GRACE);
         let _abort = state.budget.abort_handle();
 
         call(&mut state, which)
@@ -392,7 +392,7 @@ fn assert_a_cut_open_stops_the_call(which: Call) {
     let (mut state, _seen) = state_with_recording_opener(&collector, || {
         Err(HostError::OpenUrl("open was cancelled and stopped".into()))
     });
-    state.budget.start(Instant::now(), LIMIT, ALLOWANCE);
+    state.budget.start(Instant::now(), CALL_TIMEOUT, CALL_GRACE);
     state.budget.abort_handle().set();
 
     let error = call(&mut state, which).expect_err("the call stops");
@@ -447,7 +447,7 @@ fn an_open_that_succeeds_at_the_ceiling_or_after_the_cut_reaches_the_gadget() {
         .budget
         .start(Instant::now(), Duration::ZERO, Duration::ZERO);
     let (mut cut, _seen) = state_with_recording_opener(&collector, || Ok(()));
-    cut.budget.start(Instant::now(), LIMIT, ALLOWANCE);
+    cut.budget.start(Instant::now(), CALL_TIMEOUT, CALL_GRACE);
     cut.budget.abort_handle().set();
 
     for state in [&mut past_ceiling, &mut cut] {
@@ -463,7 +463,7 @@ fn a_failing_open_within_the_ceiling_reaches_the_gadget() {
     let collector = Collector::new(true);
     let (mut state, _seen) =
         state_with_recording_opener(&collector, || Err(HostError::OpenUrl("no handler".into())));
-    state.budget.start(Instant::now(), LIMIT, ALLOWANCE);
+    state.budget.start(Instant::now(), CALL_TIMEOUT, CALL_GRACE);
     let _abort = state.budget.abort_handle();
 
     let error = call(&mut state, Call::OpenUrl)

@@ -27,10 +27,10 @@ use crate::bridge::call::DecodeJob;
 use crate::bridge::main_thread::BridgeError;
 
 /// How long a picture may take from submission to its decoded image.
-pub const DECODE_DEADLINE: Duration = Duration::from_secs(15);
+pub const DECODE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// How long a view that gave up on a picture waits before it asks again.
-pub const DECODE_RETRY_AFTER: Duration = Duration::from_secs(60);
+pub const DECODE_RETRY_DELAY: Duration = Duration::from_secs(60);
 
 /// How a decode job ended.
 pub enum Decoded<T> {

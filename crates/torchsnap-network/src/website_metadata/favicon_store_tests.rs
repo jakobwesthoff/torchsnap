@@ -403,7 +403,7 @@ use std::sync::mpsc::{Receiver, channel};
 use torchsnap_images::image_pool::MAX_PENDING;
 
 /// The longest a held pool job waits when nobody opens its gate.
-const GATE_LIMIT: Duration = Duration::from_secs(30);
+const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A pool of the test's own that counts a job as hanging as soon as it
 /// runs.
@@ -445,7 +445,7 @@ fn counting_decoder(calls: &Arc<AtomicUsize>) -> Decoder {
 fn held(gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
     move || {
         torchsnap_base::best_effort::discard(
-            gate.recv_timeout(GATE_LIMIT),
+            gate.recv_timeout(GATE_TIMEOUT),
             "an opened or dropped gate",
         );
     }
@@ -584,7 +584,7 @@ fn a_decode_that_hangs_is_not_attempted_again() {
             torchsnap_base::best_effort::discard(
                 at.lock()
                     .expect("no panic holds it")
-                    .recv_timeout(GATE_LIMIT),
+                    .recv_timeout(GATE_TIMEOUT),
                 "an opened or dropped gate",
             );
             None
@@ -595,7 +595,7 @@ fn a_decode_that_hangs_is_not_attempted_again() {
         entered_at
             .lock()
             .expect("no panic holds it")
-            .recv_timeout(GATE_LIMIT)
+            .recv_timeout(GATE_TIMEOUT)
             .expect("the decoder starts");
         Err(std::sync::mpsc::RecvTimeoutError::Timeout)
     }));
@@ -630,7 +630,7 @@ fn a_decode_that_never_left_the_queue_is_attempted_again_later() {
             if counted_waits.fetch_add(1, Ordering::SeqCst) == 0 {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             } else {
-                receiver.recv_timeout(GATE_LIMIT)
+                receiver.recv_timeout(GATE_TIMEOUT)
             }
         },
     ));

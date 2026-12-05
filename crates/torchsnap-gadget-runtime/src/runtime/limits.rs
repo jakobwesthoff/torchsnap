@@ -64,7 +64,7 @@ impl Default for GuestLimits {
             long_slow: Duration::from_secs(10),
             tick: Duration::from_millis(50),
             host_allowance: Duration::from_secs(30),
-            rebuild: torchsnap_storage::LONG_SQL_TIME,
+            rebuild: torchsnap_storage::LONG_SQL_TIMEOUT,
         }
     }
 }

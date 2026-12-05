@@ -191,7 +191,7 @@ fn the_trait_methods_run_the_system_open_and_report_its_exit_status() {
 
 /// How long a test waits for anything before it fails. Every wait ends
 /// far sooner when the code works.
-const GUARD: Duration = Duration::from_secs(10);
+const GUARD_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the reader of the stand-in's FIFO saw.
 #[derive(Debug, PartialEq, Eq)]
@@ -310,15 +310,15 @@ fn report<T>(sender: &mpsc::Sender<T>, value: T) {
 }
 
 /// The next message on `receiver`, or a failure that names `what`
-/// after `GUARD`, killing the stand-in first.
+/// after `GUARD_TIMEOUT`, killing the stand-in first.
 #[expect(
     clippy::disallowed_methods,
     reason = "a test thread waits for another thread's report, bounded by a guard"
 )]
 fn within<T>(receiver: &mpsc::Receiver<T>, blocker: &Blocker, what: &str) -> T {
-    receiver.recv_timeout(GUARD).unwrap_or_else(|_| {
+    receiver.recv_timeout(GUARD_TIMEOUT).unwrap_or_else(|_| {
         blocker.kill();
-        panic!("{what} did not happen within {GUARD:?}")
+        panic!("{what} did not happen within {GUARD_TIMEOUT:?}")
     })
 }
 
@@ -466,7 +466,7 @@ fn an_open_without_a_limit_stays_in_the_callers_process_group() {
 fn an_open_with_a_limit_gets_a_process_group_of_its_own() {
     let reporter = GroupReporter::new();
     let limit = OpenLimit {
-        deadline: Some(Instant::now() + GUARD),
+        deadline: Some(Instant::now() + GUARD_TIMEOUT),
         cancel: None,
     };
 
@@ -514,7 +514,7 @@ fn an_open_whose_deadline_has_passed_runs_nothing() {
 fn limits_with_time_to_spare() -> [OpenLimit; 2] {
     [
         OpenLimit {
-            deadline: Some(Instant::now() + GUARD),
+            deadline: Some(Instant::now() + GUARD_TIMEOUT),
             cancel: Some(Arc::new(AtomicBool::new(false))),
         },
         OpenLimit {

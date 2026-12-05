@@ -213,7 +213,7 @@ impl Opener for LimitRecorder {
 }
 
 /// Starts `open` on the `Deferred` pool, runs its job a moment later
-/// and checks that the open waits for the system at most `OPEN_WAIT`
+/// and checks that the open waits for the system at most `OPEN_TIMEOUT`
 /// from the start of the job. The lower bound says the time between
 /// the click and the job does not count.
 async fn assert_waits_at_most_open_wait(
@@ -233,8 +233,8 @@ async fn assert_waits_at_most_open_wait(
     assert!(limit.cancel.is_none(), "nothing cancels the open");
     let deadline = limit.deadline.expect("the open has a deadline");
     assert!(
-        started + OPEN_WAIT <= deadline && deadline <= ended + OPEN_WAIT,
-        "the deadline is OPEN_WAIT after the job started"
+        started + OPEN_TIMEOUT <= deadline && deadline <= ended + OPEN_TIMEOUT,
+        "the deadline is OPEN_TIMEOUT after the job started"
     );
 }
 

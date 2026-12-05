@@ -355,7 +355,7 @@ pub(crate) fn take_images(
 
 /// How long the system may take to open a view's link before the host
 /// stops waiting for it. A first value; the open itself goes on.
-const LINK_OPEN_WAIT: Duration = Duration::from_secs(10);
+const LINK_OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Open a view's markdown link through `views`' opener, which checks the
 /// schemes the gadget may open. The scheme is checked here, so a refused
@@ -376,7 +376,7 @@ pub(crate) fn open_view_link(
     let url = link.url().to_owned();
     torchsnap_base::runtime::spawn_blocking(move || {
         let limit = torchsnap_host_api::host::OpenLimit {
-            deadline: Some(std::time::Instant::now() + LINK_OPEN_WAIT),
+            deadline: Some(std::time::Instant::now() + LINK_OPEN_TIMEOUT),
             cancel: None,
         };
         if let Err(error) = opener.open_url(&url, &limit) {

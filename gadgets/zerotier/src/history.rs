@@ -33,10 +33,10 @@ pub struct HistoryRow {
 }
 
 /// Insert or update a row from a live daemon observation.
-/// `now_ms` is injected rather than read from a clock so tests
+/// `now_unix_ms` is injected rather than read from a clock so tests
 /// stay deterministic and the gadget doesn't need a wall-clock
 /// host import for what is really just a free-running counter.
-pub fn upsert_observed(db: &SqlHandle, net: &Network, now_ms: i64) -> Result<(), String> {
+pub fn upsert_observed(db: &SqlHandle, net: &Network, now_unix_ms: i64) -> Result<(), String> {
     let snapshot =
         serde_json::to_string(net).map_err(|e| format!("serialize network snapshot: {e}"))?;
     // `INSERT ... ON CONFLICT(id) DO UPDATE` keeps `first_seen`
@@ -65,8 +65,8 @@ pub fn upsert_observed(db: &SqlHandle, net: &Network, now_ms: i64) -> Result<(),
         &[
             SqlValue::from(net.id.as_str()),
             SqlValue::from(net.name.as_str()),
-            SqlValue::from(now_ms),
-            SqlValue::from(now_ms),
+            SqlValue::from(now_unix_ms),
+            SqlValue::from(now_unix_ms),
             SqlValue::from(serde_json::to_string(&net.status).unwrap_or_default()),
             SqlValue::from(snapshot),
         ],
@@ -112,7 +112,11 @@ pub fn forget(db: &SqlHandle, id: &str) -> Result<(), String> {
 /// gadget already knows about are not overwritten so daemon
 /// observations remain authoritative once we have them.
 /// Returns the number of newly-inserted rows.
-pub fn import_saved_networks(db: &SqlHandle, json: &str, now_ms: i64) -> Result<usize, String> {
+pub fn import_saved_networks(
+    db: &SqlHandle,
+    json: &str,
+    now_unix_ms: i64,
+) -> Result<usize, String> {
     let entries = parse_saved_networks(json)?;
     let mut inserted = 0;
     for entry in entries {
@@ -124,8 +128,8 @@ pub fn import_saved_networks(db: &SqlHandle, json: &str, now_ms: i64) -> Result<
                 &[
                     SqlValue::from(entry.id.as_str()),
                     SqlValue::from(entry.name.as_str()),
-                    SqlValue::from(now_ms),
-                    SqlValue::from(now_ms),
+                    SqlValue::from(now_unix_ms),
+                    SqlValue::from(now_unix_ms),
                 ],
             )
             .map_err(|e| e.to_string())?;

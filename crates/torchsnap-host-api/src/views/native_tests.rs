@@ -231,7 +231,7 @@ fn a_notify_reaches_only_its_own_view() {
 
 // ----- tasks -----
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the host's tasks told the lane, in order.
 type Signals = std::sync::mpsc::Receiver<(SessionId, TaskSignal)>;
@@ -252,14 +252,14 @@ fn watching(host: &ViewHost<NotesView>) -> Signals {
 /// The task was dropped: its guard, held across its await, is gone.
 fn assert_dropped(planned: &PlannedTask) {
     assert_eq!(
-        planned.dropped.recv_timeout(WAIT),
+        planned.dropped.recv_timeout(WAIT_TIMEOUT),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
         "the task was dropped"
     );
 }
 
 fn done(signals: &Signals) -> u64 {
-    match signals.recv_timeout(WAIT).expect("a task reports") {
+    match signals.recv_timeout(WAIT_TIMEOUT).expect("a task reports") {
         (ONE, TaskSignal::Done(task)) => task,
         other => panic!("a finished task, got {other:?}"),
     }
@@ -337,7 +337,10 @@ fn a_replaced_key_aborts_the_first_task_and_drops_its_output() {
     let first = notes.plan_task(NotesMsg::Add("first".into()));
     let second = notes.plan_task(NotesMsg::Add("second".into()));
     hold(&host, "k");
-    first.started.recv_timeout(WAIT).expect("the task started");
+    first
+        .started
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the task started");
 
     hold(&host, "k");
 
@@ -401,7 +404,7 @@ fn a_cancelled_task_is_dropped() {
     hold(&host, "k");
     planned
         .started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the task started");
 
     host.update(
@@ -421,7 +424,7 @@ fn closing_a_native_session_aborts_its_tasks() {
     hold(&host, "k");
     planned
         .started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the task started");
 
     host.close(ONE);
@@ -436,7 +439,7 @@ fn a_panicking_update_still_aborts_the_sessions_tasks() {
     hold(&host, "k");
     planned
         .started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the task started");
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         host.update(ONE, &[action(&NotesMsg::Panic)], &HostView::default())
@@ -462,8 +465,12 @@ fn abort_tasks_stops_the_tasks_of_every_session() {
         &HostView::default(),
     )
     .expect("updates");
-    one.started.recv_timeout(WAIT).expect("the task started");
-    two.started.recv_timeout(WAIT).expect("the task started");
+    one.started
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the task started");
+    two.started
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the task started");
 
     host.abort_tasks();
 
@@ -485,7 +492,9 @@ fn a_native_task_panic_tells_the_lane() {
     planned.release.send(()).unwrap();
 
     assert_eq!(
-        signals.recv_timeout(WAIT).expect("the panic is reported"),
+        signals
+            .recv_timeout(WAIT_TIMEOUT)
+            .expect("the panic is reported"),
         (ONE, TaskSignal::Panicked)
     );
 }
@@ -501,7 +510,10 @@ fn a_native_run_error_is_a_warning_naming_its_key() {
     )
     .expect("updates");
 
-    match signals.recv_timeout(WAIT).expect("the error is reported") {
+    match signals
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the error is reported")
+    {
         (ONE, TaskSignal::Warn(text)) => {
             assert!(
                 text.contains("sync") && text.contains("the work failed"),
@@ -813,7 +825,9 @@ fn a_run_task_that_panics_tells_the_lane() {
     planned.release.send(()).unwrap();
 
     assert_eq!(
-        signals.recv_timeout(WAIT).expect("the panic is reported"),
+        signals
+            .recv_timeout(WAIT_TIMEOUT)
+            .expect("the panic is reported"),
         (ONE, TaskSignal::Panicked)
     );
 }
@@ -825,7 +839,7 @@ fn a_run_task_that_succeeds_reports_nothing_and_leaves_its_key_free() {
     hold_run(&host, "k");
     planned.release.send(()).unwrap();
     assert_eq!(
-        planned.dropped.recv_timeout(WAIT),
+        planned.dropped.recv_timeout(WAIT_TIMEOUT),
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
         "the task ran to its end"
     );
@@ -838,7 +852,10 @@ fn a_run_task_that_succeeds_reports_nothing_and_leaves_its_key_free() {
         &HostView::default(),
     )
     .expect("updates");
-    match signals.recv_timeout(WAIT).expect("the error is reported") {
+    match signals
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the error is reported")
+    {
         (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
         other => panic!("the warning of the later task, got {other:?}"),
     }
@@ -852,7 +869,7 @@ fn a_cancelled_run_task_is_dropped_and_reports_nothing() {
     hold_run(&host, "k");
     planned
         .started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the task started");
 
     host.update(
@@ -869,7 +886,10 @@ fn a_cancelled_run_task_is_dropped_and_reports_nothing() {
         &HostView::default(),
     )
     .expect("updates");
-    match signals.recv_timeout(WAIT).expect("the error is reported") {
+    match signals
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the error is reported")
+    {
         (ONE, TaskSignal::Warn(text)) => assert!(text.contains("after"), "{text}"),
         other => panic!("the warning of the later task, got {other:?}"),
     }

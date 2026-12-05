@@ -9,7 +9,7 @@
 /// A user interaction with the launcher (a key press, a typed character, a
 /// shortcut), numbered by the app. A call a gadget runs for the user carries
 /// its stamp, and so do the requests that call starts, until
-/// [`UserStamp::LIFETIME`] after the interaction.
+/// [`UserStamp::TTL`] after the interaction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserStamp {
     pub value: u64,
@@ -24,10 +24,10 @@ impl UserStamp {
     /// late one from reaching a launcher the user went on in. The window is
     /// for those two effects only; a check that an opener or clipboard call
     /// answers a user action needs a short window of its own.
-    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+    pub const TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
     pub fn is_alive(&self, now: std::time::Instant) -> bool {
-        now.saturating_duration_since(self.user_event_at) <= Self::LIFETIME
+        now.saturating_duration_since(self.user_event_at) <= Self::TTL
     }
 }
 

@@ -12,7 +12,7 @@ use super::*;
 use crate::runtime::clock::FakeClock;
 use torchsnap_host_api::views::{QueuedEvent, SessionReply, TreeReply, ViewMessage};
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the fake target answers every call with: the events it got.
 #[derive(Debug, PartialEq)]
@@ -100,7 +100,7 @@ impl Fake {
 
     fn wait_for_calls(&self, count: usize) -> Vec<Vec<Event>> {
         let mut calls = self.calls.lock().unwrap();
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + WAIT_TIMEOUT;
         while calls.len() < count {
             let left = deadline
                 .checked_duration_since(Instant::now())
@@ -121,7 +121,7 @@ impl Fake {
 
     fn wait_order(&self, count: usize) -> Vec<String> {
         let mut order = self.order.lock().unwrap();
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + WAIT_TIMEOUT;
         while order.len() < count {
             let left = deadline
                 .checked_duration_since(Instant::now())
@@ -143,7 +143,9 @@ impl Fake {
     fn session_call(&self, call: String) -> SessionOutcome {
         if let Some(hold) = self.hold.lock().unwrap().take() {
             hold.entered.send(()).unwrap();
-            hold.release.recv_timeout(WAIT).expect("the test lets go");
+            hold.release
+                .recv_timeout(WAIT_TIMEOUT)
+                .expect("the test lets go");
         }
         if self.panic_on_session.swap(false, Ordering::SeqCst) {
             panic!("the target panics in {call}");
@@ -178,7 +180,9 @@ impl LaneTarget for Fake {
         let events: Vec<Event> = events.iter().map(|q| q.event.clone()).collect();
         if let Some(hold) = self.hold.lock().unwrap().take() {
             hold.entered.send(()).unwrap();
-            hold.release.recv_timeout(WAIT).expect("the test lets go");
+            hold.release
+                .recv_timeout(WAIT_TIMEOUT)
+                .expect("the test lets go");
         }
         let trigger = self.panic_on.lock().unwrap().clone();
         if let Some(trigger) = trigger
@@ -267,7 +271,9 @@ impl LaneTarget for Fake {
     fn stats(&self, item: &str) -> Result<String, String> {
         if let Some(hold) = self.hold.lock().unwrap().take() {
             hold.entered.send(()).unwrap();
-            hold.release.recv_timeout(WAIT).expect("the test lets go");
+            hold.release
+                .recv_timeout(WAIT_TIMEOUT)
+                .expect("the test lets go");
         }
         if self.panic_in_stats.swap(false, Ordering::SeqCst) {
             panic!("the target panics in stats of {item}");
@@ -441,7 +447,9 @@ fn action(command: &str) -> Event {
 fn hold_lane(rig: &Rig) -> mpsc::Sender<()> {
     let (entered, release) = rig.fake.hold_next_call();
     rig.lane.enqueue(queued(Event::Shortcut("hold".into())));
-    entered.recv_timeout(WAIT).expect("the call is inside");
+    entered
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the call is inside");
     release
 }
 
@@ -635,7 +643,7 @@ fn an_awaited_event_returns_the_result_of_its_own_call() {
     let release = hold_lane(&rig);
     rig.lane.enqueue(queued(tick("noise")));
     let lane = Arc::clone(&rig.lane);
-    let waiter = thread::spawn(move || lane.run_awaited(queued(action("mine")), WAIT));
+    let waiter = thread::spawn(move || lane.run_awaited(queued(action("mine")), WAIT_TIMEOUT));
     // The waiter's job queues behind the held call and the tick.
     release.send(()).unwrap();
 
@@ -649,7 +657,7 @@ fn the_target_settles_an_awaited_call_before_the_caller_gets_its_result() {
     let rig = rig();
 
     rig.lane
-        .run_awaited(queued(action("mine")), WAIT)
+        .run_awaited(queued(action("mine")), WAIT_TIMEOUT)
         .expect("the call answers");
 
     assert_eq!(
@@ -662,7 +670,10 @@ fn the_target_settles_an_awaited_call_before_the_caller_gets_its_result() {
 fn stats_serialise_with_updates_and_return_their_own_answer() {
     let rig = rig();
 
-    let stats = rig.lane.run_stats("item", WAIT).expect("stats answer");
+    let stats = rig
+        .lane
+        .run_stats("item", WAIT_TIMEOUT)
+        .expect("stats answer");
 
     assert_eq!(stats, "stats of item");
 }
@@ -676,7 +687,7 @@ fn an_awaiting_caller_gives_up_when_its_job_does_not_start_and_the_job_never_run
     });
     let release = hold_lane(&rig);
 
-    let result = rig.lane.run_awaited(queued(action("late")), WAIT);
+    let result = rig.lane.run_awaited(queued(action("late")), WAIT_TIMEOUT);
     release.send(()).unwrap();
     rig.lane.enqueue(queued(action("marker")));
 
@@ -736,14 +747,16 @@ fn an_awaiting_caller_gives_up_on_a_call_that_does_not_answer_in_time() {
 
     let waiter =
         thread::spawn(move || lane.run_awaited(queued(action("slow")), Duration::from_millis(10)));
-    entered.recv_timeout(WAIT).expect("the call is inside");
+    entered
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the call is inside");
     let result = waiter.join().unwrap();
     release.send(()).unwrap();
 
     assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
     // The answer goes to the target after the call returned and found
     // nobody waiting; the lane is idle only once that is done.
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         *rig.fake.late.lock().unwrap(),
         [(
@@ -765,12 +778,12 @@ fn a_panic_in_the_target_answers_the_caller_and_the_next_job_still_runs() {
     let rig = rig();
     *rig.fake.panic_on.lock().unwrap() = Some(action("boom"));
 
-    let result = rig.lane.run_awaited(queued(action("boom")), WAIT);
+    let result = rig.lane.run_awaited(queued(action("boom")), WAIT_TIMEOUT);
     rig.lane.enqueue(queued(action("fine")));
 
     assert_eq!(result.unwrap_err(), LaneError::Panicked);
     assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
 }
 
@@ -788,7 +801,7 @@ fn a_panic_in_settle_answers_the_caller_as_a_panic_and_not_as_silence() {
         .run_awaited(queued(action("boom")), Duration::from_millis(10));
 
     assert_eq!(result.unwrap_err(), LaneError::Panicked);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 }
 
 #[test]
@@ -796,7 +809,7 @@ fn close_answers_waiting_callers_and_the_target_is_not_called_again() {
     let rig = rig();
     let release = hold_lane(&rig);
     let lane = Arc::clone(&rig.lane);
-    let waiter = thread::spawn(move || lane.run_awaited(queued(action("queued")), WAIT));
+    let waiter = thread::spawn(move || lane.run_awaited(queued(action("queued")), WAIT_TIMEOUT));
     // The waiter's job is pending behind the held call.
     rig.lane.wait_pending(1);
 
@@ -804,11 +817,11 @@ fn close_answers_waiting_callers_and_the_target_is_not_called_again() {
     release.send(()).unwrap();
 
     assert_eq!(waiter.join().unwrap().unwrap_err(), LaneError::Closed);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.lane.enqueue(queued(action("after close")));
     assert_eq!(
         rig.lane
-            .run_awaited(queued(action("later")), WAIT)
+            .run_awaited(queued(action("later")), WAIT_TIMEOUT)
             .unwrap_err(),
         LaneError::Closed
     );
@@ -824,7 +837,7 @@ fn a_stats_call_waits_its_turn_behind_the_updates_queued_before_it() {
     let release = hold_lane(&rig);
     rig.lane.enqueue(queued(action("update")));
     let lane = Arc::clone(&rig.lane);
-    let asking = thread::spawn(move || lane.run_stats("log", WAIT));
+    let asking = thread::spawn(move || lane.run_stats("log", WAIT_TIMEOUT));
 
     rig.lane.wait_pending(2);
     assert!(
@@ -850,7 +863,7 @@ fn a_call_that_ends_after_the_lane_closed_is_not_settled_and_asks_for_no_wake() 
     rig.lane.close();
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.fake.settled.lock().unwrap().is_empty(),
         "a gadget that was turned off has no effects to carry out"
@@ -863,8 +876,10 @@ fn a_caller_waiting_for_a_call_that_ends_after_the_close_is_told_the_gadget_is_o
     let rig = rig();
     let (entered, release) = rig.fake.hold_next_call();
     let lane = Arc::clone(&rig.lane);
-    let waiter = thread::spawn(move || lane.run_awaited(queued(action("run")), WAIT));
-    entered.recv_timeout(WAIT).expect("the call is inside");
+    let waiter = thread::spawn(move || lane.run_awaited(queued(action("run")), WAIT_TIMEOUT));
+    entered
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the call is inside");
 
     rig.lane.close();
     release.send(()).unwrap();
@@ -881,7 +896,7 @@ fn wait_idle_returns_when_the_call_ends_and_times_out_while_it_runs() {
     assert!(!rig.lane.wait_idle(Duration::from_millis(30)));
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 }
 
 // ─── wakes ───────────────────────────────────────────
@@ -897,7 +912,7 @@ fn two_wake_requests_make_one_call_with_no_events() {
 
     let calls = after_hold(rig.fake.wait_for_calls(2));
     assert_eq!(calls, vec![Vec::<Event>::new()]);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.calls_so_far().len(), 2);
 }
 
@@ -919,7 +934,9 @@ fn a_call_that_asks_to_be_called_again_is_woken_no_sooner_than_the_floor() {
     let rig = rig();
     rig.fake.wakes_to_ask.store(1, Ordering::SeqCst);
 
-    rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+    rig.lane
+        .run_awaited(queued(action("a")), WAIT_TIMEOUT)
+        .unwrap();
 
     assert_eq!(rig.timers.delays(), vec![Duration::from_millis(50)]);
     assert_eq!(rig.fake.calls_so_far().len(), 1, "no call before the timer");
@@ -932,12 +949,14 @@ fn a_call_that_asks_to_be_called_again_is_woken_no_sooner_than_the_floor() {
 fn two_hundred_consecutive_self_wakes_write_one_warning() {
     let rig = rig();
     rig.fake.wakes_to_ask.store(250, Ordering::SeqCst);
-    rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+    rig.lane
+        .run_awaited(queued(action("a")), WAIT_TIMEOUT)
+        .unwrap();
 
     for round in 1..=210 {
         rig.timers.fire_all();
         rig.fake.wait_for_calls(round + 1);
-        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     }
 
     let warns = rig.fake.warns.lock().unwrap().clone();
@@ -949,10 +968,12 @@ fn two_hundred_consecutive_self_wakes_write_one_warning() {
 fn a_call_that_does_not_ask_for_a_wake_ends_the_run_of_self_wakes() {
     let rig = rig();
     rig.fake.wakes_to_ask.store(1, Ordering::SeqCst);
-    rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
+    rig.lane
+        .run_awaited(queued(action("a")), WAIT_TIMEOUT)
+        .unwrap();
     rig.timers.fire_all();
     rig.fake.wait_for_calls(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert!(rig.timers.delays().is_empty(), "no further wake is due");
 }
@@ -985,7 +1006,7 @@ fn a_held_lane_that_closes_never_runs_what_it_queued() {
     rig.lane.close();
     rig.lane.open();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.calls_so_far().is_empty());
 }
 
@@ -1008,7 +1029,7 @@ struct Received {
 
 impl Received {
     fn wait(&self, count: usize) -> Vec<String> {
-        let deadline = Instant::now() + WAIT;
+        let deadline = Instant::now() + WAIT_TIMEOUT;
         let arrived = self.arrived.lock().unwrap();
         let mut seen = self.seen.lock().unwrap();
         while seen.len() < count {
@@ -1114,7 +1135,7 @@ fn open_then_update_then_close_reach_the_target_in_order() {
 
     assert_eq!(rig.fake.wait_order(3), ["open:1", "update:1", "close:1"]);
     assert_eq!(received.so_far()[1], "update 1 v0 c1 Update");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
 }
 
@@ -1176,7 +1197,7 @@ fn a_paint_that_makes_room_starts_a_call_that_lists_the_missing_image() {
         .answer_sessions_with(picture_reply(&names, &names, &four));
     ViewSessions::send(&*rig.lane, id, query("x"), None);
     received.wait(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.session_updates.lock().unwrap().len(), 1);
 
     ViewSessions::report_painted(&*rig.lane, id, 2);
@@ -1288,11 +1309,11 @@ fn a_link_opens_at_once_while_a_view_call_runs() {
     let (id, _received) = open_session(&rig);
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("x"), None);
-    entered.recv_timeout(WAIT).expect("the call runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the call runs");
     ViewSessions::open_link(&*rig.lane, id, 1, "/#0", 0, user())
         .expect("opens while the call is held");
     release.send(()).expect("lets go");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 }
 
 #[test]
@@ -1311,7 +1332,7 @@ fn an_excerpt_ask_on_a_closed_lane_does_nothing() {
             visible: 0..8,
         },
     );
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.session_updates.lock().unwrap().is_empty());
     assert_eq!(received.wait(2).len(), 2, "the open and the end");
 }
@@ -1324,7 +1345,7 @@ fn a_close_while_opening_calls_nothing() {
     ViewSessions::close(&*rig.lane, id);
     rig.lane.open();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.order_so_far().is_empty());
     assert!(received.so_far().is_empty());
     assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
@@ -1336,12 +1357,12 @@ fn a_close_during_a_running_open_calls_close_after_it() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     ViewSessions::close(&*rig.lane, id);
     release.send(()).unwrap();
 
     assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         received.so_far().is_empty(),
         "a closed session hears nothing"
@@ -1359,11 +1380,11 @@ fn a_close_during_an_open_that_fails_calls_nothing_after_it() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     ViewSessions::close(&*rig.lane, id);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.order_so_far(), ["open:1"]);
     assert!(received.so_far().is_empty());
     assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
@@ -1479,7 +1500,7 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
     });
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    entered.recv_timeout(WAIT).expect("the update runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
     ViewSessions::close(&*rig.lane, id);
     release.send(()).unwrap();
 
@@ -1490,7 +1511,7 @@ fn a_result_of_a_session_closed_meanwhile_is_discarded_but_its_wake_runs() {
         order[2..].contains(&"gadget".to_owned()),
         "the wake ran: {order:?}"
     );
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(received.so_far(), ["update 1 v0 c0 OpenUser"]);
 }
 
@@ -1501,7 +1522,7 @@ fn open_then_close_in_one_frame_leaves_no_session() {
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
     ViewSessions::close(&*rig.lane, id);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let order = rig.fake.order_so_far();
     // The open either never reached the guest or was closed after it.
     assert!(
@@ -1559,7 +1580,7 @@ fn sessions_and_the_gadget_scope_take_turns_on_the_lane() {
 
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, a, query("a1"), None);
-    entered.recv_timeout(WAIT).expect("a's call runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("a's call runs");
     // While a's call runs: more for a, one for b, one for the gadget.
     ViewSessions::send(&*rig.lane, a, query("a2"), None);
     ViewSessions::send(&*rig.lane, b, query("b1"), None);
@@ -1592,7 +1613,7 @@ fn session_ids_grow_per_gadget_and_are_never_reused() {
     let (sink, _r) = view_sink();
     let one = ViewSessions::open(&first, request("list"), sink.clone()).expect("opens");
     ViewSessions::close(&first, one);
-    assert!(first.wait_idle(WAIT));
+    assert!(first.wait_idle(WAIT_TIMEOUT));
     first.close_with(EndReason::Disabled);
 
     // The next instance's lane counts on.
@@ -1615,7 +1636,7 @@ fn closing_the_lane_ends_every_session_and_names_the_ones_owed_a_close() {
 
     rig.lane.close_with(EndReason::Crashed);
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(rig.lane.take_owed_closes(), [open, SessionId(7)]);
     assert_eq!(received.wait(2)[1], "ended 1 Crashed");
@@ -1634,11 +1655,11 @@ fn no_update_follows_the_end_of_a_session() {
     let (id, received) = open_session(&rig);
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    entered.recv_timeout(WAIT).expect("the update runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
     rig.lane.close_with(EndReason::Disabled);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         received.wait(2),
         ["update 1 v0 c0 OpenUser", "ended 1 Disabled"]
@@ -1681,7 +1702,7 @@ fn the_target_hears_a_launcher_close_at_once_and_the_forgetting_after_the_close_
 
     assert_eq!(marks(&rig), ["closed:1"], "before the guest's close runs");
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
     assert_eq!(
         rig.fake.order_so_far().last().map(String::as_str),
@@ -1695,7 +1716,7 @@ fn a_close_while_the_open_runs_is_told_at_once_and_forgotten_after_the_close_cal
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
 
     ViewSessions::close(&*rig.lane, id);
 
@@ -1705,7 +1726,7 @@ fn a_close_while_the_open_runs_is_told_at_once_and_forgotten_after_the_close_cal
         "the open is still inside the guest"
     );
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
     assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
 }
@@ -1719,7 +1740,7 @@ fn a_session_closed_before_its_open_ran_is_never_told_to_the_target() {
     ViewSessions::close(&*rig.lane, id);
     rig.lane.open();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(marks(&rig).is_empty(), "{:?}", marks(&rig));
     assert!(rig.fake.order_so_far().is_empty(), "no call ever ran");
 }
@@ -1733,7 +1754,7 @@ fn a_host_panic_in_a_session_call_is_told_as_a_close_and_forgotten_after_its_clo
     ViewSessions::send(&*rig.lane, id, query("a"), None);
 
     assert_eq!(received.wait(2)[1], "ended 1 Failed");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
 }
 
@@ -1748,7 +1769,7 @@ fn an_open_that_fails_is_told_closed_and_forgotten() {
     ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
 
     assert_eq!(received.wait(1)[0], "failed 1 cannot open");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
 }
 
@@ -1762,12 +1783,12 @@ fn an_open_that_fails_after_the_launcher_closed_is_told_closed_once() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     ViewSessions::close(&*rig.lane, id);
 
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
     assert_eq!(rig.fake.order_so_far(), ["open:1"], "the view never opened");
 }
@@ -1779,7 +1800,7 @@ fn closing_the_lane_tells_the_target_nothing_about_its_sessions() {
 
     rig.lane.close();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         marks(&rig).is_empty(),
         "the target cancels everything itself"
@@ -1806,12 +1827,12 @@ fn a_completion_that_lands_while_the_open_runs_reaches_the_session_after_the_ope
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
 
     rig.lane.session_completed(id, 7, None);
 
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(batches(&rig), [[completed(7)]]);
     assert!(dropped(&rig).is_empty());
 }
@@ -1822,13 +1843,13 @@ fn a_completion_that_lands_while_an_update_runs_waits_for_the_next_call() {
     let (id, _received) = open_session(&rig);
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    entered.recv_timeout(WAIT).expect("the update runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
 
     rig.lane.session_completed(id, 7, None);
     ViewSessions::send(&*rig.lane, id, query("b"), None);
 
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         batches(&rig),
         [
@@ -1847,7 +1868,7 @@ fn a_completion_is_a_stamped_event_of_its_own_and_moves_no_seq() {
 
     received.wait(2);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(received.so_far()[1], "update 1 v0 c0 Update", "covered 0");
     assert_eq!(
         ViewSessions::send(&*rig.lane, id, query("a"), None),
@@ -1866,7 +1887,7 @@ fn a_completion_for_a_closed_unknown_or_ended_session_is_left_to_the_target() {
     rig.lane.session_completed(id, 7, None);
     rig.lane.session_completed(SessionId(99), 8, None);
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.lane.close();
     rig.lane.session_completed(id, 9, None);
 
@@ -1882,7 +1903,7 @@ fn a_batch_of_only_stale_completions_runs_no_call() {
 
     rig.lane.session_completed(id, 7, None);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(batches(&rig).is_empty(), "no guest call for nothing");
     assert_eq!(rig.fake.order_so_far(), ["open:1"]);
     assert!(dropped(&rig).is_empty(), "the table already forgot it");
@@ -1899,7 +1920,7 @@ fn a_wake_that_waits_beside_only_stale_completions_still_gets_its_call() {
 
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         batches(&rig),
         [Vec::<QueuedEvent>::new()],
@@ -1919,7 +1940,7 @@ fn a_stale_completion_beside_a_live_event_is_dropped_before_the_call() {
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         batches(&rig),
         [vec![completed(8), QueuedEvent::Ui(query("a"))]]
@@ -1930,7 +1951,7 @@ fn a_stale_completion_beside_a_live_event_is_dropped_before_the_call() {
 fn a_notify_during_a_turn_of_only_stale_completions_still_reaches_the_view() {
     let rig = rig();
     let (id, _received) = open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.clock.advance(Duration::from_secs(1));
     rig.fake.gone.lock().unwrap().insert(7);
     // The notify arrives while the turn's calls are being looked at.
@@ -1942,7 +1963,7 @@ fn a_notify_during_a_turn_of_only_stale_completions_still_reaches_the_view() {
     }));
 
     rig.lane.session_completed(id, 7, None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     *rig.fake.on_deliver.lock().unwrap() = None;
 
     // No view call ran, so the hold since the last one is long over.
@@ -1952,7 +1973,7 @@ fn a_notify_during_a_turn_of_only_stale_completions_still_reaches_the_view() {
         "the release is armed"
     );
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         batches(&rig),
         [vec![QueuedEvent::Ui(UiEvent::Message("changed".into()))]]
@@ -1999,7 +2020,7 @@ fn a_gadget_call_that_woke_a_session_gets_the_session_a_call_with_no_events() {
 
     rig.lane.enqueue(queued(action("go")));
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(batches(&rig), [Vec::<QueuedEvent>::new()]);
     assert_eq!(rig.fake.order_so_far(), ["open:1", "gadget:go", "update:1"]);
 }
@@ -2014,12 +2035,12 @@ fn wake_honours_only_the_first_eight_entries() {
     *rig.fake.sessions_to_wake.lock().unwrap() = padded;
 
     rig.lane.enqueue(queued(action("padded")));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:9"), 0, "the ninth entry is not read");
 
     rig.fake.sessions_to_wake.lock().unwrap().push(SessionId(9));
     rig.lane.enqueue(queued(action("honest")));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:9"), 1);
 }
 
@@ -2034,7 +2055,7 @@ fn an_unknown_foreign_or_closed_session_in_wake_is_ignored() {
     rig.lane.enqueue(queued(action("go")));
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:1"), 0);
     assert_eq!(calls_of(&rig, "update:99"), 0);
 }
@@ -2057,12 +2078,12 @@ fn a_discarded_result_still_applies_its_wake_but_not_its_subscriptions() {
     });
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, first, query("a"), None);
-    entered.recv_timeout(WAIT).expect("the update runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
     ViewSessions::close(&*rig.lane, first);
 
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:2"), 1, "the other session was woken");
     assert!(
         rig.timers.delays().is_empty(),
@@ -2077,12 +2098,12 @@ fn a_session_naming_itself_is_called_again_after_the_floor() {
     rig.fake.answer_sessions_with(waking(&[id.0]));
 
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(calls_of(&rig, "update:1"), 1, "not again at once");
     assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:1"), 2);
     assert_eq!(batches(&rig).last(), Some(&Vec::new()), "no events");
 }
@@ -2098,13 +2119,13 @@ fn two_sessions_waking_each_other_run_eight_calls_at_once_and_wait_for_the_floor
     }
 
     ViewSessions::send(&*rig.lane, first, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     let updates = calls_of(&rig, "update:1") + calls_of(&rig, "update:2");
     assert_eq!(updates, 9, "the query's call and eight wakes");
     assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:1") + calls_of(&rig, "update:2"), 10);
 }
 
@@ -2118,11 +2139,11 @@ fn a_call_that_carries_an_event_starts_the_count_of_cross_wakes_again() {
             .answer_sessions_with(waking(&[if call % 2 == 0 { 2 } else { 1 }]));
     }
     ViewSessions::send(&*rig.lane, first, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.lane.shared.lock().cross_wakes, 3);
 
     ViewSessions::send(&*rig.lane, first, query("b"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(rig.lane.shared.lock().cross_wakes, 0);
 }
@@ -2137,11 +2158,11 @@ fn two_hundred_cross_wakes_write_one_warning() {
             .answer_sessions_with(waking(&[if call % 2 == 0 { 2 } else { 1 }]));
     }
     ViewSessions::send(&*rig.lane, first, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     for _ in 0..205 {
         rig.timers.fire_all();
-        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     }
 
     let warns = rig.fake.warns.lock().unwrap().clone();
@@ -2158,11 +2179,11 @@ fn a_view_that_never_settles_writes_one_warning_at_two_hundred_wakes_of_itself()
         rig.fake.answer_sessions_with(waking(&[id.0]));
     }
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     for _ in 0..205 {
         rig.timers.fire_all();
-        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     }
 
     let warns = rig.fake.warns.lock().unwrap().clone();
@@ -2181,7 +2202,7 @@ fn a_close_the_target_wants_a_gadget_call_after_makes_exactly_one() {
 
     ViewSessions::close(&*rig.lane, id);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.calls_so_far(), [Vec::<Event>::new()]);
 }
 
@@ -2192,7 +2213,7 @@ fn a_close_the_target_wants_no_gadget_call_after_makes_none() {
 
     ViewSessions::close(&*rig.lane, id);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.calls_so_far().is_empty());
 }
 
@@ -2206,7 +2227,7 @@ fn an_update_without_launcher_events_reports_the_last_covered_as_zero() {
 
     rig.lane.enqueue(queued(action("go")));
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(received.wait(3)[2], "update 1 v0 c0 Update");
 }
 
@@ -2219,7 +2240,7 @@ fn a_native_task_done_reaches_the_session_in_its_next_call() {
 
     rig.lane.native_task(id, TaskSignal::Done(5));
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(batches(&rig), [vec![QueuedEvent::TaskDone(5)]]);
 }
 
@@ -2231,7 +2252,7 @@ fn a_native_task_panic_ends_the_session_failed_and_its_view_hears_its_close() {
     rig.lane.native_task(id, TaskSignal::Panicked);
 
     assert_eq!(received.wait(2)[1], "ended 1 Failed");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
     assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
 }
@@ -2271,7 +2292,7 @@ fn an_open_running_when_the_lane_closes_is_owed_a_close_once_it_returns() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     rig.lane.close_with(EndReason::Disabled);
     assert!(
         rig.lane.take_owed_closes().is_empty(),
@@ -2279,7 +2300,7 @@ fn an_open_running_when_the_lane_closes_is_owed_a_close_once_it_returns() {
     );
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.lane.take_owed_closes(), [id]);
     assert_eq!(received.wait(1), ["ended 1 Disabled"]);
     assert!(rig.lane.take_owed_closes().is_empty(), "taken once");
@@ -2311,7 +2332,7 @@ fn a_dropped_activation_is_written_down_without_the_lanes_lock() {
     });
 
     assert_eq!(
-        finished.recv_timeout(WAIT),
+        finished.recv_timeout(WAIT_TIMEOUT),
         Ok(true),
         "the record of the drop takes the lane's lock again"
     );
@@ -2324,13 +2345,13 @@ fn a_second_close_of_the_lane_keeps_the_close_an_open_still_running_is_owed() {
     let (sink, received) = view_sink();
     let marker = sink.clone();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     // The quit ends the sessions, then the gadget's stop ends them again.
     rig.lane.close_with(EndReason::Disabled);
     rig.lane.close_with(EndReason::Disabled);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.lane.take_owed_closes(), [id]);
     // The lane has sent all it will send. The marker follows it through
     // the same channel, so when the marker has arrived, every end of
@@ -2358,11 +2379,11 @@ fn an_open_that_fails_after_the_lane_closed_is_owed_nothing() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
     ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     rig.lane.close_with(EndReason::Disabled);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.lane.take_owed_closes().is_empty());
 }
 
@@ -2372,11 +2393,11 @@ fn a_close_running_when_the_lane_closes_is_not_owed_again() {
     let (id, _received) = open_session(&rig);
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::close(&*rig.lane, id);
-    entered.recv_timeout(WAIT).expect("the close runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the close runs");
     rig.lane.close_with(EndReason::Disabled);
     release.send(()).unwrap();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.lane.take_owed_closes().is_empty());
     assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
 }
@@ -2392,7 +2413,7 @@ fn a_second_close_of_the_lane_sends_no_second_end() {
         received.wait(2),
         ["update 1 v0 c0 OpenUser", "ended 1 Disabled"]
     );
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(received.so_far().len(), 2, "no second end");
 }
 
@@ -2419,7 +2440,7 @@ fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
     ViewSessions::open(&*rig.lane, open, sink).expect("opens");
 
     received.wait(1);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let message = received.so_far();
     assert_eq!(message, ["update 1 v0 c0 Rebuild"]);
     assert_eq!(
@@ -2456,7 +2477,7 @@ fn a_held_back_footer_line_of_a_view_is_recorded() {
     open.rebuild = true;
 
     ViewSessions::open(&*rig.lane, open, sink).expect("opens");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     let warns = rig.fake.warns.lock().unwrap().clone();
     assert!(
@@ -2486,10 +2507,10 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_view_closes() 
     let mut open = request("list");
     open.rebuild = true;
     let id = ViewSessions::open(&*rig.lane, open, sink).expect("opens");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     ViewSessions::close(&*rig.lane, id);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     let warns = rig.fake.warns.lock().unwrap().clone();
     assert!(
@@ -2519,7 +2540,7 @@ fn the_footer_lines_held_since_the_last_record_are_named_when_the_gadget_goes() 
     let mut open = request("list");
     open.rebuild = true;
     ViewSessions::open(&*rig.lane, open, sink).expect("opens");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.lane.close();
 
@@ -2546,7 +2567,7 @@ fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
     // Neither a rebuild nor stamped: no user asked for this open.
     ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let Ok(ViewMessage::Update { effects, .. }) = messages.try_recv() else {
         panic!("an update");
     };
@@ -2625,14 +2646,14 @@ fn every_is_clamped_to_50_ms_and_keeps_its_phase() {
         .answer_sessions_with(subscribing(vec![every("t", 10)]));
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     received.wait(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.timers.delays().len(), 1, "the same key keeps its timer");
 
     rig.fake
         .answer_sessions_with(subscribing(vec![every("t", 10)]));
     rig.timers.fire_all();
     received.wait(3);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         updates_of(&rig),
         [vec![query("a")], vec![UiEvent::Tick("t".into())]]
@@ -2648,7 +2669,7 @@ fn a_seventeenth_session_timer_is_dropped_with_a_warning() {
             .collect(),
     ));
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(rig.timers.delays().len(), 16);
     let warns = rig.fake.warns.lock().unwrap().clone();
@@ -2669,7 +2690,7 @@ fn a_closed_session_hears_no_tick() {
     assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
 
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
     assert!(
         rig.timers.delays().is_empty(),
@@ -2685,12 +2706,12 @@ fn a_result_of_a_session_closed_meanwhile_arms_no_timer() {
     let (entered, release) = rig.fake.hold_next_call();
     let (sink, _received) = view_sink();
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
-    entered.recv_timeout(WAIT).expect("the open runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the open runs");
     ViewSessions::close(&*rig.lane, id);
     release.send(()).unwrap();
 
     assert_eq!(rig.fake.wait_order(2), ["open:1", "close:1"]);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.timers.delays().is_empty());
 }
 
@@ -2707,7 +2728,7 @@ fn a_refused_tree_still_updates_the_subscriptions() {
         wake_gadget: false,
     });
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.timers.delays(), [Duration::from_millis(500)]);
 }
 
@@ -2719,7 +2740,7 @@ fn an_update_tells_the_launcher_whether_the_view_subscribes_to_the_selection() {
         .answer_sessions_with(subscribing(vec![ViewSubscription::Selection]));
     let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
     rig.fake.wait_order(1);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let subscribes = |message: ViewMessage| match message {
         ViewMessage::Update {
             subscribes_selection,
@@ -2737,12 +2758,12 @@ fn an_update_tells_the_launcher_whether_the_view_subscribes_to_the_selection() {
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     rig.fake.wait_order(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(subscribes(messages.try_recv().expect("the failed update")));
 
     ViewSessions::send(&*rig.lane, id, query("b"), None);
     rig.fake.wait_order(3);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(!subscribes(messages.try_recv().expect("the next update")));
 }
 
@@ -2752,7 +2773,7 @@ fn a_setting_reaches_a_subscribed_view_after_the_gadget_scope() {
     rig.fake
         .answer_sessions_with(subscribing(vec![ViewSubscription::Setting("theme".into())]));
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.lane.enqueue(queued(setting("theme", "dark")));
     assert_eq!(rig.fake.wait_order(3), ["open:1", "gadget", "update:1"]);
@@ -2766,7 +2787,7 @@ fn a_setting_reaches_a_subscribed_view_after_the_gadget_scope() {
 
     rig.lane.enqueue(queued(setting("other", "x")));
     rig.fake.wait_order(4);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         rig.fake.order_so_far(),
         ["open:1", "gadget", "update:1", "gadget"],
@@ -2778,11 +2799,11 @@ fn a_setting_reaches_a_subscribed_view_after_the_gadget_scope() {
 fn notify_waits_50_ms_after_a_ui_call_of_the_same_gadget() {
     let rig = rig();
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.lane.notify(None, "changed");
-    assert!(rig.lane.wait_idle(WAIT));
-    assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
+    assert_eq!(rig.timers.delays(), [NOTIFY_DELAY]);
     assert!(updates_of(&rig).is_empty(), "held during the hold");
 
     // A release before the hold passed waits for the rest of it.
@@ -2794,7 +2815,7 @@ fn notify_waits_50_ms_after_a_ui_call_of_the_same_gadget() {
     rig.clock.advance(Duration::from_millis(30));
     rig.timers.fire_all();
     rig.fake.wait_order(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(updates_of(&rig), [vec![UiEvent::Message("changed".into())]]);
 }
 
@@ -2802,22 +2823,22 @@ fn notify_waits_50_ms_after_a_ui_call_of_the_same_gadget() {
 fn notify_during_a_ui_call_waits_for_its_end_and_the_hold() {
     let rig = rig();
     let (id, _received) = open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.clock.advance(Duration::from_secs(1));
     let (entered, release) = rig.fake.hold_next_call();
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    entered.recv_timeout(WAIT).expect("the update runs");
+    entered.recv_timeout(WAIT_TIMEOUT).expect("the update runs");
 
     rig.lane.notify(Some(id), "changed");
     assert!(rig.timers.delays().is_empty(), "armed when the call ends");
     release.send(()).unwrap();
-    assert!(rig.lane.wait_idle(WAIT));
-    assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
+    assert_eq!(rig.timers.delays(), [NOTIFY_DELAY]);
 
-    rig.clock.advance(NOTIFY_HOLD);
+    rig.clock.advance(NOTIFY_DELAY);
     rig.timers.fire_all();
     rig.fake.wait_order(3);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         updates_of(&rig),
         [vec![query("a")], vec![UiEvent::Message("changed".into())]]
@@ -2828,12 +2849,12 @@ fn notify_during_a_ui_call_waits_for_its_end_and_the_hold() {
 fn notify_long_after_a_ui_call_is_queued_at_once() {
     let rig = rig();
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.clock.advance(Duration::from_secs(1));
 
     rig.lane.notify(None, "changed");
     rig.fake.wait_order(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.timers.delays().is_empty());
     assert_eq!(updates_of(&rig), [vec![UiEvent::Message("changed".into())]]);
 }
@@ -2842,7 +2863,7 @@ fn notify_long_after_a_ui_call_is_queued_at_once() {
 fn the_65th_undelivered_message_is_dropped() {
     let rig = rig();
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     for index in 0..65 {
         rig.lane.notify(None, &format!("m{index}"));
@@ -2853,10 +2874,10 @@ fn the_65th_undelivered_message_is_dropped() {
         ["Dropped a notify for 1 sessions: each holds 64 undelivered messages"]
     );
 
-    rig.clock.advance(NOTIFY_HOLD);
+    rig.clock.advance(NOTIFY_DELAY);
     rig.timers.fire_all();
     rig.fake.wait_order(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let updates = updates_of(&rig);
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].len(), 64);
@@ -2867,11 +2888,11 @@ fn the_65th_undelivered_message_is_dropped() {
 fn notify_to_a_foreign_session_does_nothing() {
     let rig = rig();
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.clock.advance(Duration::from_secs(1));
 
     rig.lane.notify(Some(SessionId(99)), "changed");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.timers.delays().is_empty());
     assert!(updates_of(&rig).is_empty());
     let debugs = rig.fake.debugs.lock().unwrap().clone();
@@ -2959,7 +2980,7 @@ fn a_stats_call_of_a_closed_lane_answers_closed() {
     rig.lane.close();
 
     assert_eq!(
-        rig.lane.run_stats("item", WAIT).unwrap_err(),
+        rig.lane.run_stats("item", WAIT_TIMEOUT).unwrap_err(),
         LaneError::Closed
     );
     assert!(rig.fake.stats_after_updates.lock().unwrap().is_empty());
@@ -2970,14 +2991,14 @@ fn close_answers_a_waiting_stats_caller_with_closed() {
     let rig = rig();
     let release = hold_lane(&rig);
     let lane = Arc::clone(&rig.lane);
-    let waiter = thread::spawn(move || lane.run_stats("item", WAIT));
+    let waiter = thread::spawn(move || lane.run_stats("item", WAIT_TIMEOUT));
     rig.lane.wait_pending(1);
 
     rig.lane.close();
     release.send(()).unwrap();
 
     assert_eq!(waiter.join().unwrap().unwrap_err(), LaneError::Closed);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.fake.stats_after_updates.lock().unwrap().is_empty(),
         "the stats call never ran"
@@ -3002,7 +3023,7 @@ fn a_native_task_panic_after_the_lane_closed_ends_nothing_twice() {
     let (id, received) = open_session(&rig);
     rig.lane.close();
     assert_eq!(received.wait(2)[1], "ended 1 Disabled");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.lane.native_task(id, TaskSignal::Panicked);
 
@@ -3038,13 +3059,13 @@ fn a_stats_call_whose_caller_gave_up_before_it_started_never_runs() {
     });
     let release = hold_lane(&rig);
 
-    let result = rig.lane.run_stats("late", WAIT);
+    let result = rig.lane.run_stats("late", WAIT_TIMEOUT);
     release.send(()).unwrap();
     rig.lane.enqueue(queued(action("marker")));
 
     assert_eq!(result.unwrap_err(), LaneError::NotStarted);
     rig.fake.wait_for_calls(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.fake.stats_after_updates.lock().unwrap().is_empty(),
         "the abandoned stats call ran"
@@ -3056,12 +3077,12 @@ fn a_panic_in_a_stats_call_answers_the_caller_and_the_next_job_still_runs() {
     let rig = rig();
     rig.fake.panic_in_stats.store(true, Ordering::SeqCst);
 
-    let result = rig.lane.run_stats("item", WAIT);
+    let result = rig.lane.run_stats("item", WAIT_TIMEOUT);
     rig.lane.enqueue(queued(action("fine")));
 
     assert_eq!(result.unwrap_err(), LaneError::Panicked);
     assert_eq!(rig.fake.wait_for_calls(1), vec![vec![action("fine")]]);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.ends.load(Ordering::SeqCst), 2, "end_call per call");
 }
 
@@ -3076,13 +3097,13 @@ fn a_stats_caller_that_gave_up_while_the_call_ran_is_written_down() {
     let lane = Arc::clone(&rig.lane);
     let waiter = thread::spawn(move || lane.run_stats("slow", Duration::from_millis(10)));
     entered
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the stats call is inside");
     let result = waiter.join().unwrap();
     release.send(()).unwrap();
 
     assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         *rig.fake.debugs.lock().unwrap(),
         ["a stats caller gave up before the answer"]
@@ -3093,9 +3114,12 @@ fn a_stats_caller_that_gave_up_while_the_call_ran_is_written_down() {
 fn a_stats_caller_that_waits_gets_its_answer_and_no_record() {
     let rig = rig();
 
-    assert_eq!(rig.lane.run_stats("item", WAIT).unwrap(), "stats of item");
+    assert_eq!(
+        rig.lane.run_stats("item", WAIT_TIMEOUT).unwrap(),
+        "stats of item"
+    );
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.debugs.lock().unwrap().is_empty());
 }
 
@@ -3111,12 +3135,14 @@ fn a_failed_call_whose_caller_gave_up_reaches_the_target_as_a_late_error() {
     let lane = Arc::clone(&rig.lane);
     let waiter =
         thread::spawn(move || lane.run_awaited(queued(action("slow")), Duration::from_millis(10)));
-    entered.recv_timeout(WAIT).expect("the call is inside");
+    entered
+        .recv_timeout(WAIT_TIMEOUT)
+        .expect("the call is inside");
     let result = waiter.join().unwrap();
     release.send(()).unwrap();
 
     assert_eq!(result.unwrap_err(), LaneError::NoAnswer);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     let late = rig.fake.late.lock().unwrap();
     assert_eq!(late.len(), 1);
     assert_eq!(late[0].0, vec![action("slow")]);
@@ -3135,10 +3161,10 @@ fn a_failed_call_answers_a_waiting_caller_with_the_error_and_no_late_answer() {
     let rig = rig();
     *rig.fake.fail_on.lock().unwrap() = Some(action("bad"));
 
-    let result = rig.lane.run_awaited(queued(action("bad")), WAIT);
+    let result = rig.lane.run_awaited(queued(action("bad")), WAIT_TIMEOUT);
 
     assert!(matches!(result, Err(LaneError::Failed(_))), "{result:?}");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.fake.late.lock().unwrap().is_empty());
 }
 
@@ -3156,7 +3182,7 @@ fn a_close_during_settle_stops_the_wakes_and_the_settings_the_call_would_tell() 
 
     rig.lane.enqueue(queued(setting("units", "1")));
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(received.wait(2)[1], "ended 1 Disabled");
     assert_eq!(rig.fake.calls_so_far().len(), 1, "the gadget call ran");
     assert_eq!(
@@ -3172,14 +3198,18 @@ fn a_second_wake_while_the_floor_timer_waits_arms_no_second_timer() {
     let rig = rig();
     rig.fake.wakes_to_ask.store(2, Ordering::SeqCst);
 
-    rig.lane.run_awaited(queued(action("a")), WAIT).unwrap();
-    rig.lane.run_awaited(queued(action("b")), WAIT).unwrap();
+    rig.lane
+        .run_awaited(queued(action("a")), WAIT_TIMEOUT)
+        .unwrap();
+    rig.lane
+        .run_awaited(queued(action("b")), WAIT_TIMEOUT)
+        .unwrap();
 
     assert_eq!(rig.timers.delays(), vec![Duration::from_millis(50)]);
     rig.timers.fire_all();
     let calls = rig.fake.wait_for_calls(3);
     assert_eq!(calls[2], Vec::<Event>::new());
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.fake.calls_so_far().len(), 3, "one wake call");
 }
 
@@ -3191,13 +3221,13 @@ fn a_session_that_names_itself_twice_before_the_floor_gets_one_call() {
     rig.fake.answer_sessions_with(waking(&[id.0]));
 
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     ViewSessions::send(&*rig.lane, id, query("b"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(rig.timers.delays(), [Duration::from_millis(50)]);
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:1"), 3, "two queries and one wake");
 }
 
@@ -3207,13 +3237,13 @@ fn a_floor_timer_of_a_session_does_nothing_once_the_lane_closed() {
     let (id, _received) = open_session(&rig);
     rig.fake.answer_sessions_with(waking(&[id.0]));
     ViewSessions::send(&*rig.lane, id, query("a"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(rig.timers.delays().len(), 1);
 
     rig.lane.close();
     rig.timers.fire_all();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(calls_of(&rig, "update:1"), 1);
 }
 
@@ -3228,13 +3258,13 @@ fn a_tick_timer_ends_when_the_lane_closed() {
     rig.lane.close();
     rig.timers.fire_all();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(rig.timers.delays().is_empty(), "no new timer");
     assert!(updates_of(&rig).is_empty(), "no tick reached the view");
     // A timer job that was already running when the lane closed asks
     // the lane directly and is told to stop.
     assert!(!rig.lane.shared.tick_session(SessionId(1), "t"));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(updates_of(&rig).is_empty());
 }
 
@@ -3242,15 +3272,15 @@ fn a_tick_timer_ends_when_the_lane_closed() {
 fn a_release_of_held_notifies_does_nothing_once_the_lane_closed() {
     let rig = rig();
     open_session(&rig);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     rig.lane.notify(None, "changed");
-    assert_eq!(rig.timers.delays(), [NOTIFY_HOLD]);
+    assert_eq!(rig.timers.delays(), [NOTIFY_DELAY]);
 
     rig.lane.close();
-    rig.clock.advance(NOTIFY_HOLD);
+    rig.clock.advance(NOTIFY_DELAY);
     rig.timers.fire_all();
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.timers.delays().is_empty(),
         "the hold is not armed again"
@@ -3277,7 +3307,7 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
     });
     ViewSessions::send(&*rig.lane, id, query("a"), None);
     received.wait(2);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     let activated = ViewSessions::activate(
         &*rig.lane,
@@ -3291,7 +3321,7 @@ fn an_activation_of_a_painted_action_is_taken_and_reaches_the_view_as_an_action(
 
     assert_eq!(activated.view, "list");
     assert_eq!(activated.item_key, None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         updates_of(&rig),
         [vec![query("a")], vec![UiEvent::Action("go".into())]]

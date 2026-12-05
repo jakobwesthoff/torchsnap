@@ -64,6 +64,41 @@ fn the_options_of_a_start_read_back_from_the_host_record() {
 }
 
 #[test]
+fn the_timeout_is_a_duration_and_the_host_record_counts_milliseconds() {
+    let (_, options) = run("osascript")
+        .timeout(Duration::from_millis(1500))
+        .into_parts();
+    assert_eq!(options.timeout, Some(Duration::from_millis(1500)));
+    assert_eq!(wit::CommandOptions::from(options).timeout_ms, Some(1500));
+
+    let (_, options) = run("osascript").into_parts();
+    assert_eq!(options.timeout, None);
+    assert_eq!(wit::CommandOptions::from(options).timeout_ms, None);
+}
+
+#[test]
+fn a_timeout_beyond_the_host_record_saturates_to_its_largest_value() {
+    let (_, options) = run("osascript")
+        .timeout(Duration::from_secs(u64::from(u32::MAX)))
+        .into_parts();
+    assert_eq!(
+        wit::CommandOptions::from(options).timeout_ms,
+        Some(u32::MAX)
+    );
+}
+
+#[test]
+fn a_host_record_timeout_reads_back_as_a_duration() {
+    let (_, options) = run("osascript").into_parts();
+    let mut wit = wit::CommandOptions::from(options);
+    wit.timeout_ms = Some(250);
+    assert_eq!(
+        CommandOptions::from(wit).timeout,
+        Some(Duration::from_millis(250))
+    );
+}
+
+#[test]
 fn a_failure_says_what_went_wrong() {
     assert_eq!(CommandError::Timeout.to_string(), "the command timed out");
 }

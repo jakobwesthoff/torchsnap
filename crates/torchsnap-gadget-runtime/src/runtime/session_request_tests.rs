@@ -43,7 +43,7 @@ use crate::runtime::clock::FakeClock;
 
 const WASM: &[u8] = include_bytes!("../../tests/fixtures/async-view-gadget/async_view_gadget.wasm");
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the slot of a bridge does for its lane, as far as these tests see
 /// it: it writes down what the lane asks of it.
@@ -195,7 +195,7 @@ type Messages = UnboundedReceiver<ViewMessage>;
 
 fn next(messages: &mut Messages) -> ViewMessage {
     torchsnap_base::runtime::block_on(async {
-        tokio::time::timeout(WAIT, messages.recv())
+        tokio::time::timeout(WAIT_TIMEOUT, messages.recv())
             .await
             .expect("a message comes")
             .expect("the lane keeps the channel open")
@@ -391,7 +391,7 @@ fn closing_a_session_cancels_its_requests_even_when_its_close_never_runs() {
         "the host cancelled it at once"
     );
     rig.lane.open();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.links
             .failures
@@ -455,7 +455,7 @@ fn a_sleep_then_dismiss_in_a_call_without_user_events_is_dropped_with_a_record()
         unreachable!("matched above");
     };
     assert_eq!(effects, [], "a sleep never lends a stamp");
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.records().iter().any(|line| line
             .contains("Dropped the dismiss effect of a view's update without a user event")),
@@ -485,7 +485,7 @@ fn open_settings_after_a_task_is_dropped_with_a_record_though_the_call_is_stampe
                 gadget_initiated: false,
                 ..
             }
-        ) && rig.lane.wait_idle(WAIT)
+        ) && rig.lane.wait_idle(WAIT_TIMEOUT)
             && rig
                 .records()
                 .iter()
@@ -508,7 +508,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
     let (session, mut messages) = rig.open(None, None);
     let old = stamp(&rig.clock, 7);
     rig.clock
-        .advance(torchsnap_host_api::user_stamp::UserStamp::LIFETIME + Duration::from_millis(1));
+        .advance(torchsnap_host_api::user_stamp::UserStamp::TTL + Duration::from_millis(1));
 
     rig.act(
         session,
@@ -519,7 +519,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
     let answered = until(&mut messages, |message| {
         matches!(message, ViewMessage::Update { entry, stamp: None, .. }
             if *entry == torchsnap_host_api::views::UpdateEntry::Update)
-            && rig.lane.wait_idle(WAIT)
+            && rig.lane.wait_idle(WAIT_TIMEOUT)
             && rig
                 .records()
                 .iter()
@@ -633,7 +633,7 @@ fn a_gadget_task_that_wakes_a_session_gets_the_session_a_call_with_no_events() {
     let rig = rig();
     let (session, mut messages) = rig.open(None, None);
     rig.act(session, json!("WaitForGate"), None);
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.gadget_acts(json!("OpenGate"));
 
@@ -646,7 +646,7 @@ fn a_gadget_task_woken_by_a_closing_session_runs_in_the_next_gadget_call() {
     let (session, _messages) = rig.open(None, None);
     rig.act(session, json!("HoldClose"), None);
     rig.gadget_acts(json!("WaitForClose"));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert!(
         rig.links
             .honoured
@@ -657,7 +657,7 @@ fn a_gadget_task_woken_by_a_closing_session_runs_in_the_next_gadget_call() {
 
     ViewSessions::close(&*rig.lane, session);
 
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         *rig.links.honoured.lock().expect("never poisoned"),
         [Effect::RerunQuery],
@@ -671,10 +671,10 @@ fn two_owners_waking_each_other_with_no_request_between_are_paced_by_the_floor()
     let (session, _messages) = rig.open(None, None);
     rig.act(session, json!("Ping"), None);
     rig.gadget_acts(json!("Pong"));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     rig.gadget_acts(json!("Kick"));
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
 
     assert_eq!(
         rig.timers.delays(),
@@ -682,7 +682,7 @@ fn two_owners_waking_each_other_with_no_request_between_are_paced_by_the_floor()
         "the spin stopped at the floor after eight wakes"
     );
     rig.timers.fire_all();
-    assert!(rig.lane.wait_idle(WAIT));
+    assert!(rig.lane.wait_idle(WAIT_TIMEOUT));
     assert_eq!(
         rig.timers.delays(),
         [Duration::from_millis(50)],

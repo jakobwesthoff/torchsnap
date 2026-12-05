@@ -53,7 +53,7 @@ fn copied_ends_after_the_delay(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(copy_button("key")));
     click_selector(cx, "copy-idle");
     cx.executor()
-        .advance_clock(COPIED_FOR - Duration::from_millis(1));
+        .advance_clock(COPIED_DURATION - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(shows_copied(cx));
     cx.executor().advance_clock(Duration::from_millis(1));
@@ -65,16 +65,16 @@ fn copied_ends_after_the_delay(cx: &mut TestAppContext) {
 fn a_second_copy_restarts_the_delay(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(copy_button("key")));
     click_selector(cx, "copy-idle");
-    cx.executor().advance_clock(COPIED_FOR / 2);
+    cx.executor().advance_clock(COPIED_DURATION / 2);
     click_selector(cx, "copy-copied");
     cx.executor()
-        .advance_clock(COPIED_FOR / 2 + Duration::from_millis(1));
+        .advance_clock(COPIED_DURATION / 2 + Duration::from_millis(1));
     cx.run_until_parked();
     assert!(
         shows_copied(cx),
         "the first timer must not end the second copy"
     );
-    cx.executor().advance_clock(COPIED_FOR / 2);
+    cx.executor().advance_clock(COPIED_DURATION / 2);
     cx.run_until_parked();
     assert!(!shows_copied(cx));
 }
@@ -138,7 +138,7 @@ fn clicking_an_icon_button_copies_and_shows_copied(cx: &mut TestAppContext) {
     click_selector(cx, "copy-idle");
     assert_eq!(clipboard(cx).as_deref(), Some("ssh-ed25519 AAAA"));
     assert!(shows_copied(cx));
-    cx.executor().advance_clock(COPIED_FOR);
+    cx.executor().advance_clock(COPIED_DURATION);
     cx.run_until_parked();
     assert!(!shows_copied(cx), "the check mark goes after the delay");
 }

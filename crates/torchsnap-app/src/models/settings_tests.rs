@@ -1023,7 +1023,7 @@ fn an_ordinary_save_that_fails_again_after_the_interval_is_announced_again(
     let clock = Clock::start(cx);
     let (rig, t0) = failing_from_t0(&fake, &clock, cx);
 
-    clock.change_at(&rig, t0 + REALERT_AFTER, "b", json!(1), cx);
+    clock.change_at(&rig, t0 + REALERT_DELAY, "b", json!(1), cx);
 
     assert_eq!(alerts(&rig, cx), 1);
 }
@@ -1052,8 +1052,8 @@ fn the_interval_starts_at_the_first_failure(cx: &mut TestAppContext) {
     // Two rigs, since the second change of one rig cannot end a
     // millisecond after the first: its set starts a quiet period.
     for (after, expected) in [
-        (REALERT_AFTER - Duration::from_millis(1), 0),
-        (REALERT_AFTER, 1),
+        (REALERT_DELAY - Duration::from_millis(1), 0),
+        (REALERT_DELAY, 1),
     ] {
         let fake = FakeSettings::new([]);
         let clock = Clock::start(cx);
@@ -1109,7 +1109,7 @@ fn a_save_that_works_forgets_the_interval(cx: &mut TestAppContext) {
 fn a_drain_that_fails_while_a_retry_waits_is_not_announced_on_its_own(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = failed_on_deferred(&fake, cx);
-    cx.executor().advance_clock(REALERT_AFTER);
+    cx.executor().advance_clock(REALERT_DELAY);
     rig.model.update(cx, |model, cx| {
         model.set_raw("b", json!(2), cx);
         model.flush(cx);
@@ -1146,7 +1146,7 @@ fn an_alert_for_the_same_error_tells_the_observers(cx: &mut TestAppContext) {
         })
     });
 
-    clock.change_at(&rig, t0 + REALERT_AFTER, "b", json!(1), cx);
+    clock.change_at(&rig, t0 + REALERT_DELAY, "b", json!(1), cx);
 
     assert_eq!(seen.borrow().last(), Some(&1), "seen: {:?}", seen.borrow());
 }

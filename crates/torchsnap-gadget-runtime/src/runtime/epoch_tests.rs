@@ -6,13 +6,13 @@ use super::*;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
-const TICK: Duration = Duration::from_millis(5);
+const TICK_INTERVAL: Duration = Duration::from_millis(5);
 
 /// A ticker whose ticks arrive on a channel, each stamped with the
 /// time it ran. The tick action ends when the receiver is gone.
 fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<Instant>) {
     let (sender, receiver) = mpsc::channel();
-    let ticker = EpochTicker::start(TICK, move || sender.send(Instant::now()).is_ok())
+    let ticker = EpochTicker::start(TICK_INTERVAL, move || sender.send(Instant::now()).is_ok())
         .expect("the ticker thread starts");
     (ticker, receiver)
 }
@@ -22,7 +22,7 @@ fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<Instant>) {
 fn joinable_ticker_with_channel() -> (EpochTicker, JoinHandle<()>, mpsc::Receiver<Instant>) {
     let (sender, receiver) = mpsc::channel();
     let (ticker, thread) =
-        EpochTicker::start_joinable(TICK, move || sender.send(Instant::now()).is_ok())
+        EpochTicker::start_joinable(TICK_INTERVAL, move || sender.send(Instant::now()).is_ok())
             .expect("the ticker thread starts");
     (ticker, thread, receiver)
 }
@@ -45,14 +45,14 @@ fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
         .expect("the work did not finish in time")
 }
 
-const LIMIT: Duration = Duration::from_millis(100);
-const ALLOWANCE: Duration = Duration::from_millis(1_000);
+const CALL_TIMEOUT: Duration = Duration::from_millis(100);
+const CALL_GRACE: Duration = Duration::from_millis(1_000);
 
 /// A budget for a call that starts at the returned instant.
 fn budget() -> (CallBudget, Instant) {
     let t0 = Instant::now();
     let mut budget = CallBudget::new(Duration::from_millis(5));
-    budget.start(t0, LIMIT, ALLOWANCE);
+    budget.start(t0, CALL_TIMEOUT, CALL_GRACE);
     (budget, t0)
 }
 
@@ -62,12 +62,12 @@ fn after(t0: Instant, millis: u64) -> Instant {
 
 // ---- FTS5 rebuilds ------------------------------------------
 
-const REBUILD: Duration = Duration::from_millis(10_000);
+const REBUILD_DURATION: Duration = Duration::from_millis(10_000);
 
 #[test]
 fn a_rebuild_is_not_guest_time_and_lifts_the_ceiling_by_what_it_ran() {
     let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD);
+    budget.allow_rebuilds(REBUILD_DURATION);
 
     budget.rebuild_ran(Duration::from_millis(5_000));
 
@@ -87,7 +87,7 @@ fn a_rebuild_is_not_guest_time_and_lifts_the_ceiling_by_what_it_ran() {
 #[test]
 fn a_call_still_stops_at_its_ceiling_after_a_rebuild() {
     let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD);
+    budget.allow_rebuilds(REBUILD_DURATION);
     budget.rebuild_ran(Duration::from_millis(5_000));
 
     assert_eq!(budget.verdict(after(t0, 6_100)), Verdict::Stop);
@@ -112,11 +112,11 @@ fn a_rebuild_that_ran_past_its_time_credits_only_the_time_it_had() {
 #[test]
 fn the_ceiling_a_stop_names_does_not_count_the_rebuild_time() {
     let (mut budget, _t0) = budget();
-    budget.allow_rebuilds(REBUILD);
+    budget.allow_rebuilds(REBUILD_DURATION);
 
     budget.rebuild_ran(Duration::from_millis(5_000));
 
-    assert_eq!(budget.ceiling(), LIMIT + ALLOWANCE);
+    assert_eq!(budget.ceiling(), CALL_TIMEOUT + CALL_GRACE);
 }
 
 #[test]
@@ -132,13 +132,13 @@ fn a_call_that_may_not_rebuild_credits_nothing() {
 #[test]
 fn the_time_for_rebuilds_belongs_to_one_call() {
     let (mut budget, t0) = budget();
-    budget.allow_rebuilds(REBUILD);
+    budget.allow_rebuilds(REBUILD_DURATION);
     budget.rebuild_ran(Duration::from_millis(500));
     budget.mark_rebuild_ran_out();
-    assert_eq!(budget.rebuild_total(), REBUILD);
+    assert_eq!(budget.rebuild_total(), REBUILD_DURATION);
     assert!(budget.rebuild_ran_out());
 
-    budget.start(after(t0, 100), LIMIT, ALLOWANCE);
+    budget.start(after(t0, 100), CALL_TIMEOUT, CALL_GRACE);
 
     assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
     assert!(!budget.rebuild_ran_out());
@@ -163,7 +163,7 @@ impl SlowCallReport for HeardRebuilds {
 /// The timing of a ticker that always goes on, and the ticker's thread.
 fn timing() -> (CallTiming, JoinHandle<()>) {
     let (ticker, thread) =
-        EpochTicker::start_joinable(TICK, || true).expect("the ticker thread starts");
+        EpochTicker::start_joinable(TICK_INTERVAL, || true).expect("the ticker thread starts");
     (
         CallTiming::new(ticker, GuestLimits::default(), Arc::default()),
         thread,
@@ -429,7 +429,7 @@ fn a_new_call_starts_with_a_clean_budget() {
     budget.returned_from_host(after(t0, 1_100));
     assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
 
-    budget.start(after(t0, 2_000), LIMIT, ALLOWANCE);
+    budget.start(after(t0, 2_000), CALL_TIMEOUT, CALL_GRACE);
 
     assert_eq!(budget.verdict(after(t0, 2_040)), Verdict::Continue(13));
     assert!(!budget.stopped_at_ceiling());
@@ -456,7 +456,7 @@ fn the_ceiling_left_shrinks_with_the_call() {
 #[test]
 fn the_ceiling_deadline_is_the_start_plus_the_ceiling_and_outlasts_the_call() {
     let (mut budget, t0) = budget();
-    let deadline = Some(t0 + LIMIT + ALLOWANCE);
+    let deadline = Some(t0 + CALL_TIMEOUT + CALL_GRACE);
 
     assert_eq!(budget.ceiling_deadline(), deadline);
     assert_eq!(budget.verdict(after(t0, 5_000)), Verdict::Stop);
@@ -501,7 +501,7 @@ fn it_stops_ticking_when_the_last_call_ends() {
     // Ticks that ran before the drop may still sit in the channel. Of
     // the ones that ran after it, the tick under way at the drop may be
     // one, and none may follow it.
-    let late_ticks = std::iter::from_fn(|| ticks.recv_timeout(TICK * 20).ok())
+    let late_ticks = std::iter::from_fn(|| ticks.recv_timeout(TICK_INTERVAL * 20).ok())
         .take(10)
         .filter(|ran_at| *ran_at > dropped_at)
         .count();
@@ -537,15 +537,16 @@ fn an_idle_ticker_thread_ends_when_its_owner_drops() {
 /// it looks again can only be cut short by being told. Half of it is the
 /// bound for the thread's exit, which takes microseconds, so it leaves
 /// room for a loaded machine.
-const LONG_TICK: Duration = Duration::from_secs(1);
+const LONG_TICK_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Runs a ticker of [`LONG_TICK`] through its first tick, so its thread now
+/// Runs a ticker of [`LONG_TICK_INTERVAL`] through its first tick, so its thread now
 /// waits a whole interval for the next one. `end` then ends the ticker, and
 /// the thread must follow within half an interval.
 fn assert_the_thread_leaves_its_wait_when(end: impl FnOnce(EpochTicker)) {
     let (sender, ticks) = mpsc::channel();
-    let (ticker, thread) = EpochTicker::start_joinable(LONG_TICK, move || sender.send(()).is_ok())
-        .expect("the ticker thread starts");
+    let (ticker, thread) =
+        EpochTicker::start_joinable(LONG_TICK_INTERVAL, move || sender.send(()).is_ok())
+            .expect("the ticker thread starts");
     let _call = ticker.call_started();
     ticks
         .recv_timeout(Duration::from_secs(10))
@@ -556,7 +557,7 @@ fn assert_the_thread_leaves_its_wait_when(end: impl FnOnce(EpochTicker)) {
     join(thread);
 
     assert!(
-        ended_at.elapsed() < LONG_TICK / 2,
+        ended_at.elapsed() < LONG_TICK_INTERVAL / 2,
         "the thread waited for its next tick: {:?}",
         ended_at.elapsed()
     );

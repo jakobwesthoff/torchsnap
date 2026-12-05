@@ -1201,7 +1201,7 @@ fn told_selections(port: &ViewPort) -> Vec<Option<(String, String)>> {
 fn the_selection_a_view_hears_names_its_stop_s_key_path(cx: &mut TestAppContext) {
     let port = calc();
     let (_launcher, cx) = on_fruit(&port, true, cx);
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(
         told_selections(&port),
@@ -1279,7 +1279,7 @@ fn the_selection_reaches_a_subscribed_view_after_it_rested_50_ms(cx: &mut TestAp
     port.state()
         .calls
         .retain(|call| matches!(call, ViewCall::Send(..)));
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(
         selections(&port),
@@ -1289,11 +1289,11 @@ fn the_selection_reaches_a_subscribed_view_after_it_rested_50_ms(cx: &mut TestAp
 
     cx.simulate_keystrokes("down");
     cx.executor()
-        .advance_clock(SELECTION_REST - Duration::from_millis(1));
+        .advance_clock(SELECTION_DELAY - Duration::from_millis(1));
     cx.run_until_parked();
     assert!(selections(&port).is_empty(), "not before the rest");
     cx.simulate_keystrokes("down");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     let sent = selections(&port);
     assert_eq!(sent.len(), 1, "a newer move restarts the rest: {sent:?}");
@@ -1306,11 +1306,11 @@ fn the_selection_reaches_a_subscribed_view_after_it_rested_50_ms(cx: &mut TestAp
         1,
         tree_update(1, 2, calc_tree(&["apple", "banana"], true), 0),
     );
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert!(selections(&port).is_empty());
     port.deliver(1, tree_update(1, 3, calc_tree(&["apple"], true), 0));
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(selections(&port), [(Some("apple".to_owned()), None)]);
 }
@@ -1320,7 +1320,7 @@ fn a_view_that_does_not_subscribe_hears_no_selection(cx: &mut TestAppContext) {
     let port = calc();
     let (_launcher, cx) = on_fruit(&port, false, cx);
     cx.simulate_keystrokes("down");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert!(selections(&port).is_empty());
 }
@@ -1329,16 +1329,16 @@ fn a_view_that_does_not_subscribe_hears_no_selection(cx: &mut TestAppContext) {
 fn typing_a_new_query_tells_a_subscribed_view_the_first_row(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_fruit(&port, true, cx);
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     selections(&port);
     cx.simulate_keystrokes("down down");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(selections(&port)[0].0.as_deref(), Some("banana"));
 
     type_query(&launcher, "=ch", cx);
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(
         selections(&port),
@@ -1994,7 +1994,7 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
 // Running a view's actions and the dwell (A28, A41)
 // =========================================================
 
-use super::super::{CHANGE_DWELL, CHANGED_NOTICE};
+use super::super::{CHANGE_DELAY, CHANGED_NOTICE};
 
 /// Who caused the call an update answers, as the host's lane tells it.
 #[derive(Debug, Clone, Copy)]
@@ -2108,7 +2108,7 @@ fn on_fruit_view<'a>(
         ),
     );
     settle(cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     (launcher, cx)
@@ -2425,9 +2425,9 @@ fn a_click_on_an_unselected_actionable_runs_with_the_latest_stamp(cx: &mut TestA
 fn a_resting_selection_reaches_the_view_before_the_action(cx: &mut TestAppContext) {
     let port = calc();
     let (_launcher, cx) = on_fruit(&port, true, cx);
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     port.calls();
 
     press(cx, "down enter");
@@ -2442,7 +2442,7 @@ fn a_resting_selection_reaches_the_view_before_the_action(cx: &mut TestAppContex
         .position(|call| matches!(call, ViewCall::Activate { .. }))
         .expect("the action ran");
     assert!(selected_at < activated_at, "{calls:?}");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert!(
         !port
@@ -2471,7 +2471,7 @@ fn a_changed_actionable_holds_enter_for_the_dwell_then_runs(cx: &mut TestAppCont
     port.calls();
 
     cx.executor()
-        .advance_clock(CHANGE_DWELL - Duration::from_millis(1));
+        .advance_clock(CHANGE_DELAY - Duration::from_millis(1));
     press(cx, "enter");
     assert!(activations(&port.calls()).is_empty());
     assert_eq!(
@@ -2594,7 +2594,7 @@ fn a_changed_actionable_holds_enter_through_a_later_tree_that_leaves_it_as_it_is
     port.calls();
 
     cx.executor()
-        .advance_clock(CHANGE_DWELL - Duration::from_millis(101));
+        .advance_clock(CHANGE_DELAY - Duration::from_millis(101));
     press(cx, "enter");
     assert!(activations(&port.calls()).is_empty(), "held");
     assert_eq!(
@@ -2612,7 +2612,7 @@ fn another_item_under_an_unmoved_selection_holds_enter(cx: &mut TestAppContext) 
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple", "banana", "cherry"], cx);
     press(cx, "down down");
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     port.deliver(
         1,
         view_update(
@@ -3470,7 +3470,7 @@ fn a_dismissed_view_opens_again_on_the_next_show(cx: &mut TestAppContext) {
 
     cx.update(session::dismiss);
     cx.executor()
-        .advance_clock(super::super::window::FADE_OUT * 2);
+        .advance_clock(super::super::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     cx.update(session::show);
     cx.run_until_parked();
@@ -3500,7 +3500,7 @@ fn a_view_hidden_past_the_fade_opens_again_with_the_kept_query(cx: &mut TestAppC
 
     cx.update(session::hide);
     cx.executor()
-        .advance_clock(super::super::window::FADE_OUT * 2);
+        .advance_clock(super::super::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert!(port.calls().contains(&ViewCall::Close(session(1))));
     cx.update(session::show);
@@ -3632,7 +3632,7 @@ fn on_trash<'a>(
         ),
     );
     settle(cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     (launcher, cx)
@@ -3999,7 +3999,7 @@ fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_
         ),
     );
     cx.run_until_parked();
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     // A tree that changes the actionable arrives, and the click comes
@@ -4359,14 +4359,14 @@ fn an_excerpt_that_no_longer_holds_the_selected_item_keeps_its_place_and_tells_n
     let port = calc();
     let (launcher, cx) = on_letters(&port, cx);
     press(cx, "down down down down down");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(selected(&launcher, cx).as_deref(), Some("l5"));
     port.calls();
 
     port.deliver(1, tree_update(1, 2, letters_tree(100, 50), 0));
     cx.run_until_parked();
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(selected_index(&launcher, cx), Some(5));
     assert!(
@@ -5159,7 +5159,7 @@ fn a_link_waits_out_the_dwell_of_a_change_the_user_did_not_make(cx: &mut TestApp
     settle(cx);
 
     cx.executor()
-        .advance_clock(CHANGE_DWELL - Duration::from_millis(1));
+        .advance_clock(CHANGE_DELAY - Duration::from_millis(1));
     click_second_link(cx);
     assert!(opened_links(&port.calls()).is_empty());
     assert_eq!(
@@ -5790,7 +5790,7 @@ fn on_tools<'a>(
     type_query(&launcher, "=", cx);
     port.deliver(1, update(1, 1, Some(tools_view()), None, None, 0));
     settle(cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     (launcher, cx)
@@ -6696,7 +6696,7 @@ fn placeholder_rows_stand_in_for_the_first_tree_until_it_arrives(cx: &mut TestAp
     let (launcher, cx) = launcher(&port, cx);
     type_query(&launcher, "=", cx);
     cx.executor()
-        .advance_clock(torchsnap_ui::loading::LOADING_AFTER);
+        .advance_clock(torchsnap_ui::loading::LOADING_DELAY);
     settle(cx);
     assert!(
         cx.debug_bounds(PLACEHOLDER_ROWS_KEY).is_some(),
@@ -6971,7 +6971,7 @@ fn on_two_lists<'a>(
     type_query(&launcher, "=", cx);
     port.deliver(1, tree_update(1, 1, (two_lists(), subscribes), 0));
     settle(cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     port.state().stamps.clear();
@@ -6985,7 +6985,7 @@ fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut
     tab(cx);
     tab(cx);
     assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     assert_eq!(
         selections(&port),
@@ -6994,7 +6994,7 @@ fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut
     );
 
     press(cx, "down");
-    cx.executor().advance_clock(SELECTION_REST);
+    cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
     let sent = selections(&port);
     assert_eq!(sent.len(), 1, "{sent:?}");
@@ -7473,7 +7473,7 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
     let tree = checked(rows_list("notes", vec![off, opening_row("on", true)]));
     port.deliver(1, update(1, 1, Some(tree), None, None, 0));
     settle(cx);
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     port.calls();
     assert_eq!(

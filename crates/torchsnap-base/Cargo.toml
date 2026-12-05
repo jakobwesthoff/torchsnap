@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads and the async runtime handle"
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, the clock and the async runtime handle"
 
 [dependencies]
 anyhow = "1"

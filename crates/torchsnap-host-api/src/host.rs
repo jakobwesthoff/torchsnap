@@ -112,7 +112,7 @@ pub struct OpenLimit {
 /// built-in gadget, waits for the system, so that an open that does not
 /// return holds its thread no longer than this. The cut ends only the
 /// wait: what the system already started may still open.
-pub const OPEN_WAIT: Duration = Duration::from_secs(30);
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl OpenLimit {
     /// No limit: the open waits as long as the system takes.
@@ -206,14 +206,14 @@ pub trait HostServices: Send + Sync + 'static {
     /// host numbers every interaction with the launcher, and the press
     /// counts as one. The stamp rides on the call the gadget runs for the
     /// press and on the requests it starts, so a request that finishes
-    /// within [`UserStamp::LIFETIME`] may still dismiss the launcher. `None`
+    /// within [`UserStamp::TTL`] may still dismiss the launcher. `None`
     /// when the host keeps no count.
     fn interaction_stamp(&self) -> Option<UserStamp>;
 
     /// Effects a gadget's background call asked for and the core let
     /// through: `dismiss`, `show-message`. `stamp` is the interaction the
     /// call descends from, `None` once it is older than
-    /// [`UserStamp::LIFETIME`] or when there never was one. The host acts
+    /// [`UserStamp::TTL`] or when there never was one. The host acts
     /// on an effect only while the launcher is on screen, and on a
     /// `dismiss` only while no later interaction happened. May be called
     /// from any thread.

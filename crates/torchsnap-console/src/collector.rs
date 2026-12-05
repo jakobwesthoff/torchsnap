@@ -65,7 +65,7 @@ impl Default for Limits {
 
 /// An operation that is open for this long gets one "still running"
 /// record.
-pub const STUCK_AFTER: Duration = Duration::from_secs(5);
+pub const STUCK_THRESHOLD: Duration = Duration::from_secs(5);
 
 /// Open operations the collector tracks for the "still running" check.
 const MAX_TRACKED_OPERATIONS: usize = 256;
@@ -812,7 +812,7 @@ impl Collector {
     /// One look of the watchdog: report what is stuck at `now`.
     pub fn watchdog_tick(&self, now: Instant) {
         if self.watches() {
-            self.report_stuck_operations(now, STUCK_AFTER);
+            self.report_stuck_operations(now, STUCK_THRESHOLD);
         }
     }
 

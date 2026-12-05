@@ -65,7 +65,7 @@ pub const OPEN_LAUNCHER: &str = "Open the launcher";
 pub const GO_BACK_TO_SHORTCUT: &str = "Go back to choose another shortcut";
 
 /// How long a page takes to fade in.
-pub const FADE: Duration = Duration::from_millis(280);
+pub const PAGE_FADE_DURATION: Duration = Duration::from_millis(280);
 
 /// What a screen reader is told when `page` appears.
 ///

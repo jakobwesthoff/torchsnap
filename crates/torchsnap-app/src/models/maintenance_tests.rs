@@ -66,7 +66,7 @@ fn usage(oldest: Option<i64>) -> FrecencyUsage {
         total_events: 12,
         unique_items: 5,
         by_gadget: vec![(gid("calculator"), 8), (gid("bangs"), 4)],
-        oldest_event_ms: oldest,
+        oldest_event_unix_ms: oldest,
     }
 }
 
@@ -98,7 +98,7 @@ fn an_empty_frecency_store_has_no_oldest_event_row() {
         total_events: 0,
         unique_items: 0,
         by_gadget: Vec::new(),
-        oldest_event_ms: None,
+        oldest_event_unix_ms: None,
     };
     assert_eq!(
         labels(&frecency_lines(&empty, NOW)),

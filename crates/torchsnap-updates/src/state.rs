@@ -179,7 +179,7 @@ struct Inner {
     /// The offer behind `Phase::Available`, needed to install it.
     update: Option<Offer>,
     /// Last failed check in this process, for the retry floor.
-    last_failure: Option<i64>,
+    last_failure_unix_seconds: Option<i64>,
     /// The version "Skip This Version" was pressed for in this process.
     /// The settings hold it across restarts, but they are written after
     /// the transition, so a check that ends in between would still see
@@ -233,7 +233,7 @@ impl Inner {
         Self {
             phase: Phase::Idle,
             update: None,
-            last_failure: None,
+            last_failure_unix_seconds: None,
             skipped: None,
             check: None,
         }
@@ -278,7 +278,12 @@ impl Inner {
 
     /// Apply the outcome of the running check. `stored_skip` is the
     /// skipped version the settings held when the check ended.
-    fn finish_check(&mut self, end: CheckEnd, stored_skip: Option<&str>, now: i64) -> Effects {
+    fn finish_check(
+        &mut self,
+        end: CheckEnd,
+        stored_skip: Option<&str>,
+        now_unix_seconds: i64,
+    ) -> Effects {
         let skipped = self.skipped.as_deref().or(stored_skip);
         let trigger = self.check.take().expect("a check ends only after it began");
         let manual = trigger == Trigger::Manual;
@@ -287,11 +292,11 @@ impl Inner {
         if installing(&self.phase) {
             return match end {
                 CheckEnd::Failed(_) => {
-                    self.last_failure = Some(now);
+                    self.last_failure_unix_seconds = Some(now_unix_seconds);
                     Effects::default()
                 }
                 _ => {
-                    self.last_failure = None;
+                    self.last_failure_unix_seconds = None;
                     Effects {
                         record_last_check: true,
                         ..Effects::default()
@@ -301,7 +306,7 @@ impl Inner {
         }
         match end {
             CheckEnd::Found { offer, available } => {
-                self.last_failure = None;
+                self.last_failure_unix_seconds = None;
                 if !offers(trigger, &available.version, skipped) {
                     return Effects {
                         record_last_check: true,
@@ -316,7 +321,7 @@ impl Inner {
                 }
             }
             CheckEnd::NothingNew { installed } => {
-                self.last_failure = None;
+                self.last_failure_unix_seconds = None;
                 Effects {
                     phase: manual.then_some(Phase::UpToDate { installed }),
                     record_last_check: true,
@@ -327,7 +332,7 @@ impl Inner {
                 version,
                 needs_macos,
             } => {
-                self.last_failure = None;
+                self.last_failure_unix_seconds = None;
                 Effects {
                     phase: manual.then_some(Phase::Unsupported {
                         version,
@@ -338,7 +343,7 @@ impl Inner {
                 }
             }
             CheckEnd::Failed(error) => {
-                self.last_failure = Some(now);
+                self.last_failure_unix_seconds = Some(now_unix_seconds);
                 Effects {
                     phase: manual.then_some(Phase::Failed {
                         step: FailedStep::Check,
@@ -505,7 +510,7 @@ pub struct UpdateConfig {
     /// Gadget installs and uninstalls the restart will also apply.
     pub pending_gadget_changes: Box<dyn Fn() -> usize + Send + Sync>,
     /// Unix seconds.
-    pub now: Box<dyn Fn() -> i64 + Send + Sync>,
+    pub now_unix_seconds: Box<dyn Fn() -> i64 + Send + Sync>,
     /// Called in the order the machine took its phases, while the machine
     /// holds its announcement lock. It may read the machine (`phase`); a
     /// call of a method that changes it panics, as it would wait for that
@@ -527,7 +532,7 @@ impl UpdateConfig {
             data_dir,
             context,
             pending_gadget_changes: Box::new(|| 0),
-            now: Box::new(|| chrono::Utc::now().timestamp()),
+            now_unix_seconds: Box::new(torchsnap_base::time::now_unix_seconds),
             events: Box::new(|_| {}),
         }
     }
@@ -626,8 +631,8 @@ impl UpdateMachine {
         // in it, or the backend call below, must not leave a run open and
         // the window on "Checking".
         let started = Cell::new(false);
-        let began_at = (self.config.now)();
-        let mut open_run = RunGuard::new(&started, || self.abandon_check(began_at));
+        let began_at_unix_seconds = (self.config.now_unix_seconds)();
+        let mut open_run = RunGuard::new(&started, || self.abandon_check(began_at_unix_seconds));
         self.step(|inner| match inner.begin_check(trigger) {
             Begin::Started(effects) => {
                 started.set(true);
@@ -661,18 +666,18 @@ impl UpdateMachine {
             }
         };
         let skipped = self.skipped_version();
-        let now = (self.config.now)();
+        let now_unix_seconds = (self.config.now_unix_seconds)();
         // From here the run ends below. A panic out of this step must not
         // make the guard end it a second time while the stack unwinds.
         open_run.close();
-        self.end_check(end, skipped.as_deref(), now);
+        self.end_check(end, skipped.as_deref(), now_unix_seconds);
     }
 
     /// End the check that stopped without an answer.
-    fn abandon_check(&self, now: i64) {
+    fn abandon_check(&self, now_unix_seconds: i64) {
         log::error!("the update check stopped unexpectedly");
         let error = SharedError::from(anyhow::anyhow!("the update check stopped unexpectedly"));
-        self.end_check(CheckEnd::Failed(error), None, now);
+        self.end_check(CheckEnd::Failed(error), None, now_unix_seconds);
     }
 
     /// End the install that stopped without an answer, in a failure the
@@ -696,13 +701,13 @@ impl UpdateMachine {
     }
 
     /// End the running check with `end` and remember a successful one.
-    fn end_check(&self, end: CheckEnd, skipped: Option<&str>, now: i64) {
+    fn end_check(&self, end: CheckEnd, skipped: Option<&str>, now_unix_seconds: i64) {
         let record = self.step(|inner| {
-            let effects = inner.finish_check(end, skipped, now);
+            let effects = inner.finish_check(end, skipped, now_unix_seconds);
             (effects.record_last_check, effects)
         });
         if record {
-            self.store(LAST_CHECK_KEY, now.into());
+            self.store(LAST_CHECK_KEY, now_unix_seconds.into());
         }
     }
 
@@ -832,13 +837,18 @@ impl UpdateMachine {
         if !automatic_checks_enabled(self.config.settings.get(AUTOMATIC_CHECKS_KEY).as_ref()) {
             return;
         }
-        let last_check = self
+        let last_check_unix_seconds = self
             .config
             .settings
             .get(LAST_CHECK_KEY)
             .and_then(|v| v.as_i64());
-        let last_failure = self.lock().last_failure;
-        if schedule::check_is_due((self.config.now)(), last_check, last_failure, interval) {
+        let last_failure_unix_seconds = self.lock().last_failure_unix_seconds;
+        if schedule::check_is_due(
+            (self.config.now_unix_seconds)(),
+            last_check_unix_seconds,
+            last_failure_unix_seconds,
+            interval,
+        ) {
             self.run_check(Trigger::Automatic);
         }
     }

@@ -86,7 +86,7 @@ fn the_app_is_regular_for_a_moment_and_then_accessory_again(cx: &mut TestAppCont
     assert_eq!(fake.calls(), ["NativeWindow::set_regular_activation true"]);
 
     cx.executor()
-        .advance_clock(REGULAR_PHASE - Duration::from_millis(1));
+        .advance_clock(REGULAR_DURATION - Duration::from_millis(1));
     assert_eq!(fake.calls().len(), 1, "still Regular before the phase ends");
 
     cx.executor().advance_clock(Duration::from_millis(1));
@@ -111,7 +111,7 @@ fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestA
         crate::dock::start(fake.main_thread().window, settings, cx);
     });
 
-    cx.executor().advance_clock(REGULAR_PHASE);
+    cx.executor().advance_clock(REGULAR_DURATION);
 
     assert_eq!(
         fake.calls(),
@@ -133,7 +133,7 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
         crate::dock::start(fake.main_thread().window, settings.clone(), cx);
         settings
     });
-    cx.executor().advance_clock(REGULAR_PHASE / 2);
+    cx.executor().advance_clock(REGULAR_DURATION / 2);
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
             settings.set::<torchsnap_core::settings::keys::ShowInDock>(true, cx);
@@ -141,7 +141,7 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
     });
     cx.run_until_parked();
 
-    cx.executor().advance_clock(REGULAR_PHASE);
+    cx.executor().advance_clock(REGULAR_DURATION);
 
     assert_eq!(
         fake.calls(),

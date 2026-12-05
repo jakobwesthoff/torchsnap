@@ -172,9 +172,9 @@ fn the_bar_fades_once_the_pointer_has_left() {
     let left = start + Duration::from_secs(60);
     state.hover(false, left);
     assert_eq!(opacity(&state, left, true), 1.0, "it stays a moment");
-    let halfway = left + IDLE_BEFORE_FADE + FADE_DURATION / 2;
+    let halfway = left + FADE_DELAY + FADE_DURATION / 2;
     assert!((opacity(&state, halfway, true) - 0.5).abs() < 1e-3);
-    let gone = left + IDLE_BEFORE_FADE + FADE_DURATION;
+    let gone = left + FADE_DELAY + FADE_DURATION;
     assert_eq!(opacity(&state, gone, true), 0.0);
 }
 
@@ -189,7 +189,7 @@ fn the_bar_fades_after_a_drag_that_ended_outside_the_strip() {
     let released = start + Duration::from_secs(10);
     state.release(released);
     assert_eq!(opacity(&state, released, true), 1.0);
-    let gone = released + IDLE_BEFORE_FADE + FADE_DURATION;
+    let gone = released + FADE_DELAY + FADE_DURATION;
     assert_eq!(opacity(&state, gone, true), 0.0);
 }
 

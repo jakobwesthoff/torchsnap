@@ -28,13 +28,13 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
 use torchsnap_base::fs_read::{self, FileReadError};
 use torchsnap_base::paths::{PathResolver, Platform, is_for_other_system};
+use torchsnap_base::time::unix_ms;
 use torchsnap_gadget_manifest::PermissionError;
 
 // =========================================================
@@ -258,10 +258,7 @@ impl FilesystemCap {
 
             let modified_unix_ms = meta
                 .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
+                .map_or(0, |modified| u64::try_from(unix_ms(modified)).unwrap_or(0));
 
             Ok(FileMetadata {
                 size: meta.len(),

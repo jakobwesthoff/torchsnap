@@ -627,7 +627,7 @@ fn history_entry(
         icon: Some(Icon::HeroIcon("clock".into())),
         subtitle: Some(ui::Subtitle::Text(shown.result.clone())),
         accessories: vec![ui::Accessory::Time {
-            unix_seconds: row.computed_at_unix,
+            unix_seconds: row.computed_at_unix_seconds,
         }],
         actions: copy_actions(calc_copy(row.copy_payload()))
             .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone())),
@@ -744,7 +744,7 @@ impl View for EntryView {
                 fact(
                     "Calculated",
                     ui::FactValue::Time {
-                        unix_seconds: row.computed_at_unix,
+                        unix_seconds: row.computed_at_unix_seconds,
                     },
                 ),
             ],
@@ -1089,7 +1089,7 @@ struct HistoryRow {
     expression: String,
     result: String,
     result_type: &'static str,
-    computed_at_unix: i64,
+    computed_at_unix_seconds: i64,
 }
 
 impl HistoryRow {
@@ -1119,7 +1119,7 @@ impl HistoryRow {
             expression: expect_text(columns.get(1))?,
             result: expect_text(columns.get(2))?,
             result_type: result_kind(&expect_text(columns.get(3)).unwrap_or_default()),
-            computed_at_unix: integer(columns.get(4)).unwrap_or_default(),
+            computed_at_unix_seconds: integer(columns.get(4)).unwrap_or_default(),
         })
     }
 }

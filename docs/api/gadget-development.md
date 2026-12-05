@@ -983,7 +983,7 @@ makes without events and without a stamp.
 A request a task starts inherits the stamp of the call that started it,
 which is the newest stamp among the call's events (a completion's
 included) and the open's stamp for an `open`. The stamp lives 30 minutes
-(`UserStamp::LIFETIME`). A sleep never lends one, so a task that sleeps and
+(`UserStamp::TTL`). A sleep never lends one, so a task that sleeps and
 then asks for `dismiss` is dropped. A task's message is judged like an
 update with a user event while it still carries a stamp, that is while the
 request was started by a user event less than 30 minutes ago, except that
@@ -1788,6 +1788,10 @@ move the values in and return a message. Tasks are not `Send`; a
 component has one thread. A task is cancelled when it is dropped: by a
 replacement, by `Cmd::cancel` or when the gadget is turned off. A panic
 in a task is a [crash](#crashes).
+
+`time::now_unix_ms()` and `time::now_unix_seconds()` read the clock as an
+`i64` count since the Unix epoch. They wait for nothing and need no
+permission. A clock set before 1970 reads as 0.
 
 ### What a task can await
 

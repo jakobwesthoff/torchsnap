@@ -92,7 +92,7 @@ pub struct ProvisioningContext {
     pub icon_cache: Arc<IconCache>,
     pub metadata_service: Arc<WebsiteMetadataService>,
     /// How long the migrations of one open of a gadget's database may run.
-    /// The app passes [`MIGRATION_TIME_LIMIT`].
+    /// The app passes [`MIGRATION_TIMEOUT`].
     pub migration_limit: std::time::Duration,
 }
 
@@ -233,7 +233,7 @@ struct ServicesSink {
 }
 
 impl GadgetEffectSink for ServicesSink {
-    /// A stamp that outlived [`UserStamp::LIFETIME`] while the effects
+    /// A stamp that outlived [`UserStamp::TTL`] while the effects
     /// travelled is no stamp, and without a live stamp the launcher may
     /// neither be dismissed nor get a line: both would answer an
     /// interaction that is long over.
@@ -612,7 +612,7 @@ impl GadgetSlot {
             lifecycle: std::sync::Mutex::new(()),
             shutting_down,
             console,
-            native_views_wait: NATIVE_VIEWS_WAIT,
+            native_views_wait: NATIVE_VIEWS_TIMEOUT,
             bundled_dev_ids,
             refresh,
         }
@@ -1055,7 +1055,7 @@ async fn run_shortcut_reactor(
 /// cuts them between statements and inside a statement that loops, so this
 /// holds nothing the user cannot stop, and a rebuild of a large database
 /// gets its time.
-pub const MIGRATION_TIME_LIMIT: std::time::Duration = torchsnap_storage::LONG_SQL_TIME;
+pub const MIGRATION_TIMEOUT: std::time::Duration = torchsnap_storage::LONG_SQL_TIMEOUT;
 
 impl GadgetHost {
     pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
@@ -2667,7 +2667,7 @@ impl GadgetHost {
 
 /// How long switching a native gadget off waits for a running call of its
 /// views.
-const NATIVE_VIEWS_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const NATIVE_VIEWS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Disable every gadget for the exit of the app.
 ///
@@ -2681,7 +2681,7 @@ const NATIVE_VIEWS_WAIT: std::time::Duration = std::time::Duration::from_secs(3)
 /// the rest: left to unwind, it would skip the `disable()` of every gadget
 /// after it.
 fn disable_slots(slots: &[GadgetSlot]) {
-    disable_slots_within(slots, QUIT_WAIT);
+    disable_slots_within(slots, QUIT_TIMEOUT);
 }
 
 /// `disable_slots` with `quit_wait` as the time the calls still running get
@@ -2771,7 +2771,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
 
 /// How long a quitting app waits for the calls gadgets still run before it
 /// cuts them.
-const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const QUIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Hand a settings change to the slot of the gadget its key belongs
 /// to; keys of no registered gadget are ignored.

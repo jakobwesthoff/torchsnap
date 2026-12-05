@@ -62,7 +62,7 @@ pub const MAX_HUNG: usize = 6;
 
 /// How long a job runs before the pool counts it as hung. It equals the
 /// app's deadline for a picture, after which nobody waits for the job.
-pub const HUNG_AFTER: Duration = Duration::from_secs(15);
+pub const HUNG_THRESHOLD: Duration = Duration::from_secs(15);
 
 /// The `Pictures` note of a gadget with one hung decode.
 pub const ONE_PICTURE_HANGS: &str = "A picture has been decoding for over 15 seconds. Until it \
@@ -810,7 +810,7 @@ impl ImagePool {
                 detached: HashMap::new(),
             }),
             handle: runtime.handle().clone(),
-            hung_after: HUNG_AFTER,
+            hung_after: HUNG_THRESHOLD,
             clock,
             replacement_limit_logged: AtomicBool::new(false),
             freed: tokio::sync::watch::Sender::new(0),
@@ -842,7 +842,7 @@ impl ImagePool {
         self
     }
 
-    /// The pool with `hung_after` in place of [`HUNG_AFTER`]. Set before
+    /// The pool with `hung_after` in place of [`HUNG_THRESHOLD`]. Set before
     /// the first job.
     #[must_use]
     pub fn with_hung_after(mut self, hung_after: Duration) -> Self {
@@ -933,7 +933,7 @@ impl ImagePool {
     }
 
     /// Judges every running job by how long it has run: one that has run
-    /// for [`HUNG_AFTER`] counts as hung and its turn goes on. The pool
+    /// for [`HUNG_THRESHOLD`] counts as hung and its turn goes on. The pool
     /// checks this on every submit and every end of a job; a waiter whose
     /// deadline passed calls it too, so jobs queued behind hung ones need
     /// not wait for the next submit. The waiter names no job: a deadline

@@ -97,7 +97,7 @@ fn history_entry(
     id: &str,
     expression: &str,
     result: &str,
-    computed_at_unix: i64,
+    computed_at_unix_seconds: i64,
     title_highlights: Vec<u32>,
     subtitle_highlights: Vec<u32>,
 ) -> Tree {
@@ -105,7 +105,7 @@ fn history_entry(
         icon: Some(hero("clock")),
         subtitle: Some(ui::Subtitle::Text(result.into())),
         accessories: vec![ui::Accessory::Time {
-            unix_seconds: computed_at_unix,
+            unix_seconds: computed_at_unix_seconds,
         }],
         actions: copying(&copy_message(expression, result, "number"))
             .secondary("Show Details", encoded(&CalcMsg::ShowEntry(id.into()))),
@@ -1134,7 +1134,7 @@ fn the_list_s_source_puts_the_result_before_the_matching_history() {
             expression: "2+2".into(),
             result: "4".into(),
             result_type: "number",
-            computed_at_unix: SEEDED_AT,
+            computed_at_unix_seconds: SEEDED_AT,
         })
         .collect();
     let view = CalcView {
@@ -1342,7 +1342,7 @@ fn the_entry_view_lists_the_expression_its_kind_and_when_it_was_copied() {
     let copied_at = load_history_row(&sql_storage::connection(), &key)
         .expect("the row reads")
         .expect("the row is there")
-        .computed_at_unix;
+        .computed_at_unix_seconds;
 
     let facts = ui::facts(
         vec![

@@ -39,7 +39,7 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
 
 use self::model::{Page, WelcomeModel};
-use self::pages::{FADE, fade_step};
+use self::pages::{PAGE_FADE_DURATION, fade_step};
 use crate::app_state::{self, AppState};
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
@@ -349,7 +349,7 @@ impl Welcome {
         }
         area.with_animation(
             ElementId::from(("welcome-fade", page.number())),
-            Animation::new(FADE),
+            Animation::new(PAGE_FADE_DURATION),
             |area, progress| {
                 let (opacity, offset) = fade_step(progress);
                 area.opacity(opacity).top(px(offset))

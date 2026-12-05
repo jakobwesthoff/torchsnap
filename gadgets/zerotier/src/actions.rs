@@ -36,7 +36,7 @@ pub async fn connect(
     db: &SqlHandle,
     id: &str,
     name_hint: &str,
-    now_ms: i64,
+    now_unix_ms: i64,
 ) -> Result<(), String> {
     client.join_network(id).await.map_err(|e| e.to_string())?;
     // Seed a placeholder row so the launcher can show the
@@ -58,7 +58,7 @@ pub async fn connect(
         routes: vec![],
         dns: None,
     };
-    history::upsert_observed(db, &placeholder, now_ms)?;
+    history::upsert_observed(db, &placeholder, now_unix_ms)?;
     Ok(())
 }
 

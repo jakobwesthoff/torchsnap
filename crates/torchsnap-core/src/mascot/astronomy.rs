@@ -33,8 +33,8 @@ pub const CIVIL_TWILIGHT_ALTITUDE: f64 = RAD * -6.0;
 
 /// Days since J2000.0 of an instant given in milliseconds since the
 /// Unix epoch.
-pub fn to_days(epoch_millis: i64) -> f64 {
-    epoch_millis as f64 / MS_PER_DAY - 0.5 + J1970 - J2000
+pub fn to_days(unix_ms: i64) -> f64 {
+    unix_ms as f64 / MS_PER_DAY - 0.5 + J1970 - J2000
 }
 
 /// Declination from ecliptic longitude and latitude, in radians.
@@ -87,8 +87,8 @@ pub enum HourAngle {
 /// The offset from solar noon, in hours, at which the sun crosses
 /// `altitude` at latitude `lat_deg` on the day of the instant. Sunset is
 /// solar noon plus the angle, sunrise solar noon minus it.
-pub fn sun_altitude_hour_angle(epoch_millis: i64, lat_deg: f64, altitude: f64) -> HourAngle {
-    let dec = sun_coords(to_days(epoch_millis)).dec;
+pub fn sun_altitude_hour_angle(unix_ms: i64, lat_deg: f64, altitude: f64) -> HourAngle {
+    let dec = sun_coords(to_days(unix_ms)).dec;
     let lat = lat_deg * RAD;
     let cos_h = (altitude.sin() - lat.sin() * dec.sin()) / (lat.cos() * dec.cos());
 

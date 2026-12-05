@@ -156,7 +156,7 @@ fn install_with_mascots(cx: &mut App) {
 /// Lets a window that fades out finish and be removed.
 fn finish_fade(cx: &mut TestAppContext) {
     cx.executor()
-        .advance_clock(crate::windows::launcher::window::FADE_OUT * 2);
+        .advance_clock(crate::windows::launcher::window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
 }
 

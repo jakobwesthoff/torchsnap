@@ -312,7 +312,7 @@ impl CommandCap {
         let mut load_notes = Vec::new();
         let rules = compile_checked_rules(rules_raw, resolver, &writable, &mut load_notes)?;
         let spawn_base = default_spawn_base();
-        sweep_stale_spawn_dirs(&spawn_base, STALE_SPAWN_DIR_AGE);
+        sweep_stale_spawn_dirs(&spawn_base, STALE_SPAWN_DIR_TTL);
         Ok(Self {
             rules,
             writable,
@@ -875,7 +875,7 @@ fn default_spawn_base() -> PathBuf {
 
 /// Spawn directories older than this are left over from a host that
 /// exited without removing them; a call lasts at most a minute.
-const STALE_SPAWN_DIR_AGE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+const STALE_SPAWN_DIR_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Remove spawn directories in `base` that a crashed or killed host
 /// left behind: entries with the spawn prefix that are directories

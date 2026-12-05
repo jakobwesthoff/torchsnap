@@ -238,7 +238,7 @@ keystroke's, marked as refreshed. A rerun carries no stamp, and the host
 acts on no effect of it.
 
 When a rerun changes the selected row or the selected inline view,
-the launcher drops an Enter or slot key within 400 ms (`CHANGE_DWELL`) and
+the launcher drops an Enter or slot key within 400 ms (`CHANGE_DELAY`) and
 its footer says "Changed, press again".
 
 ## Sort comparator

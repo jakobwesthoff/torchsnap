@@ -12,7 +12,7 @@ use torchsnap_platform::Platform as AppPlatform;
 
 use super::*;
 use crate::app_state::{AppState, Models};
-use crate::models::gadgets::MIN_RETRY_DISPLAY;
+use crate::models::gadgets::MIN_RETRY_DISPLAY_DURATION;
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::PortError;
 use crate::shell::registry;
@@ -545,7 +545,7 @@ fn a_gadget_that_failed_to_start_shows_a_card_whose_retry_starts_it_again(cx: &m
         cx.debug_bounds("banner-action").is_none(),
         "Retrying... has no button"
     );
-    cx.executor().advance_clock(MIN_RETRY_DISPLAY);
+    cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert!(cx.debug_bounds("banner-action").is_some());
 }

@@ -57,19 +57,20 @@ fn a_slide_runs_from_one_end_to_the_other_in_its_time() {
     let start = Instant::now();
     let mut thumb = resting(false);
     assert_eq!(
-        thumb_position(&mut thumb, false, SLIDE, start),
+        thumb_position(&mut thumb, false, SLIDE_DURATION, start),
         (0.0, false)
     );
-    let (position, sliding) = thumb_position(&mut thumb, true, SLIDE, start);
+    let (position, sliding) = thumb_position(&mut thumb, true, SLIDE_DURATION, start);
     assert_eq!((position, sliding), (0.0, true));
-    let (middle, sliding) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
+    let (middle, sliding) =
+        thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION / 2);
     assert!(sliding && middle > 0.5 && middle < 1.0, "{middle}");
     assert_eq!(
-        thumb_position(&mut thumb, true, SLIDE, start + SLIDE),
+        thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION),
         (1.0, false)
     );
     assert_eq!(
-        thumb_position(&mut thumb, true, SLIDE, start + SLIDE * 3),
+        thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION * 3),
         (1.0, false)
     );
 }
@@ -78,13 +79,23 @@ fn a_slide_runs_from_one_end_to_the_other_in_its_time() {
 fn a_toggle_mid_slide_turns_around_from_where_the_thumb_is() {
     let start = Instant::now();
     let mut thumb = resting(false);
-    thumb_position(&mut thumb, true, SLIDE, start);
-    let (middle, _) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
-    let (turned, sliding) = thumb_position(&mut thumb, false, SLIDE, start + SLIDE / 2);
+    thumb_position(&mut thumb, true, SLIDE_DURATION, start);
+    let (middle, _) = thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION / 2);
+    let (turned, sliding) = thumb_position(
+        &mut thumb,
+        false,
+        SLIDE_DURATION,
+        start + SLIDE_DURATION / 2,
+    );
     assert!(sliding);
     assert_eq!(turned, middle);
     assert_eq!(
-        thumb_position(&mut thumb, false, SLIDE, start + SLIDE * 2),
+        thumb_position(
+            &mut thumb,
+            false,
+            SLIDE_DURATION,
+            start + SLIDE_DURATION * 2
+        ),
         (0.0, false)
     );
 }
@@ -103,7 +114,7 @@ fn reduced_motion_puts_the_thumb_at_its_end_without_frames() {
     );
     // Motion turned on again in the middle of nothing starts no slide.
     assert_eq!(
-        thumb_position(&mut thumb, false, SLIDE, start),
+        thumb_position(&mut thumb, false, SLIDE_DURATION, start),
         (0.0, false)
     );
 }
@@ -112,10 +123,10 @@ fn reduced_motion_puts_the_thumb_at_its_end_without_frames() {
 fn reduced_motion_in_the_middle_of_a_slide_ends_it_at_once() {
     let start = Instant::now();
     let mut thumb = resting(false);
-    thumb_position(&mut thumb, true, SLIDE, start);
-    thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 4);
+    thumb_position(&mut thumb, true, SLIDE_DURATION, start);
+    thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION / 4);
     assert_eq!(
-        thumb_position(&mut thumb, true, Duration::ZERO, start + SLIDE / 2),
+        thumb_position(&mut thumb, true, Duration::ZERO, start + SLIDE_DURATION / 2),
         (1.0, false)
     );
 }
@@ -124,12 +135,13 @@ fn reduced_motion_in_the_middle_of_a_slide_ends_it_at_once() {
 fn a_repeated_render_does_not_restart_the_slide() {
     let start = Instant::now();
     let mut thumb = resting(false);
-    thumb_position(&mut thumb, true, SLIDE, start);
-    let (middle, _) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
-    let (again, sliding) = thumb_position(&mut thumb, true, SLIDE, start + SLIDE / 2);
+    thumb_position(&mut thumb, true, SLIDE_DURATION, start);
+    let (middle, _) = thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION / 2);
+    let (again, sliding) =
+        thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION / 2);
     assert_eq!((again, sliding), (middle, true));
     assert_eq!(
-        thumb_position(&mut thumb, true, SLIDE, start + SLIDE),
+        thumb_position(&mut thumb, true, SLIDE_DURATION, start + SLIDE_DURATION),
         (1.0, false)
     );
 }
@@ -165,14 +177,14 @@ fn a_slide_follows_the_executor_clock(cx: &mut TestAppContext) {
     // value.
     redraw(cx);
     assert_eq!(thumb_left(cx), THUMB_OFF);
-    cx.executor().advance_clock(SLIDE / 2);
+    cx.executor().advance_clock(SLIDE_DURATION / 2);
     redraw(cx);
     let middle = thumb_left(cx);
     assert!(
         middle > THUMB_OFF && middle < THUMB_ON,
         "half way through the slide the thumb is at {middle}"
     );
-    cx.executor().advance_clock(SLIDE);
+    cx.executor().advance_clock(SLIDE_DURATION);
     redraw(cx);
     assert_eq!(thumb_left(cx), THUMB_ON);
     // Frames asked for while the slide ran are delivered first; the

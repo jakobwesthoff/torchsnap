@@ -178,10 +178,10 @@ pub trait PageSource {
 }
 
 /// How long a message an action returned stays fully visible.
-pub const MESSAGE_SHOWN: Duration = Duration::from_secs(6);
+pub const MESSAGE_SHOWN_DURATION: Duration = Duration::from_secs(6);
 
 /// How long the message takes to fade out after that.
-pub const MESSAGE_FADE: Duration = Duration::from_millis(300);
+pub const MESSAGE_FADE_DURATION: Duration = Duration::from_millis(300);
 
 /// The most options a choice shows as segments. More go into a select.
 const MAX_SEGMENTS: usize = 4;
@@ -606,7 +606,7 @@ impl PageView {
 
     fn fade_message_later(&mut self, pos: Pos, cx: &mut Context<Self>) {
         let fade = cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MESSAGE_SHOWN).await;
+            cx.background_executor().timer(MESSAGE_SHOWN_DURATION).await;
             let fading = this
                 .update(cx, |this, cx| {
                     let reduce_motion = Theme::of(cx).reduce_motion;
@@ -623,7 +623,7 @@ impl PageView {
             if !fading {
                 return;
             }
-            cx.background_executor().timer(MESSAGE_FADE).await;
+            cx.background_executor().timer(MESSAGE_FADE_DURATION).await;
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 this.actions.entry(pos).or_default().message = None;
                 cx.notify();
@@ -1146,7 +1146,7 @@ impl PageView {
         let note = if message.fading {
             note.with_animation(
                 self.element_id(pos, "fade"),
-                Animation::new(MESSAGE_FADE),
+                Animation::new(MESSAGE_FADE_DURATION),
                 |note, progress| note.opacity(1.0 - progress),
             )
             .into_any_element()

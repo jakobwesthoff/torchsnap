@@ -38,7 +38,7 @@ use crate::macos::is_main_thread;
 use crate::{AppDiscovery, DiscoveredApp, PlatformError, PlatformResult};
 
 /// How long an `mdfind` run may take before it counts as failed.
-const MDFIND_TIME_LIMIT: Duration = Duration::from_secs(30);
+const MDFIND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often `output_within` looks at the child.
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
@@ -201,7 +201,7 @@ struct Mdfind;
 impl Mdfind {
     /// Run a Spotlight query and return one path per result line.
     fn query(predicate: &str) -> anyhow::Result<Vec<PathBuf>> {
-        query_command(Command::new("mdfind").arg(predicate), MDFIND_TIME_LIMIT)
+        query_command(Command::new("mdfind").arg(predicate), MDFIND_TIMEOUT)
     }
 }
 

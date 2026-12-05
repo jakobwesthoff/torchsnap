@@ -463,7 +463,7 @@ fn held_notes<'a>(
         },
         cx,
     );
-    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.executor().advance_clock(CHANGE_DELAY);
     cx.run_until_parked();
     (launcher, cx)
 }

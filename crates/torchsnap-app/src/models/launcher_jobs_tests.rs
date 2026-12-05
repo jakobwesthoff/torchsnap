@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 
 use gpui::TestAppContext;
-use torchsnap_core::image_pool::{DecodeSource, HUNG_AFTER};
+use torchsnap_core::image_pool::{DecodeSource, HUNG_THRESHOLD};
 use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
 
 use super::*;
 use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
-use crate::test_support::gate::{Gate, HANDOVER_LIMIT};
+use crate::test_support::gate::{Gate, HANDOVER_TIMEOUT};
 use crate::test_support::pools::PrivatePool;
 
 /// A port whose calls would fail the test if they ran.
@@ -599,7 +599,7 @@ impl LauncherPort for SomeHung {
 
 /// The pool's only turn is held by gadget A's hung decode and gadget
 /// B's icon waits for it. A's deadline passes first: A's waiter has
-/// the pool judge its jobs, A's decode has run past `HUNG_AFTER`, so B
+/// the pool judge its jobs, A's decode has run past `HUNG_THRESHOLD`, so B
 /// gets the turn, and A's next icon decodes in A's other place.
 #[gpui::test]
 async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_icon(
@@ -624,13 +624,13 @@ async fn a_hung_icon_decode_of_one_gadget_does_not_delay_anothers_or_its_next_ic
     hung_arrivals.wait(1);
     let other = cx.update(|cx| jobs_b.icon(&gid("gadget-b"), icon("b.png"), 36, cx));
 
-    clock.advance(HUNG_AFTER + Duration::from_secs(1));
+    clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
 
     assert!(matches!(hung.await, IconLoad::Failed));
     // B never getting the turn fails here, before A's gate would let
     // A end by itself.
-    quick_arrivals.wait_within(1, HANDOVER_LIMIT);
+    quick_arrivals.wait_within(1, HANDOVER_TIMEOUT);
     assert!(matches!(other.await, IconLoad::Ready(_)));
     let again = cx
         .update(|cx| jobs_a.icon(&gid("gadget-a"), icon("a.png"), 36, cx))
@@ -678,11 +678,11 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
         .expect("the pool has room");
     let waiting = cx.update(|cx| jobs_short.icon(&gid("gadget-b"), icon("b.png"), 36, cx));
 
-    clock.advance(HUNG_AFTER + Duration::from_secs(1));
+    clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
 
     assert!(matches!(waiting.await, IconLoad::Unavailable));
-    next_arrivals.wait_within(1, HANDOVER_LIMIT);
+    next_arrivals.wait_within(1, HANDOVER_TIMEOUT);
     hang.open();
     queued.await.expect("the queued job ends");
     assert!(matches!(hung.await, IconLoad::Failed));

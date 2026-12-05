@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 use torchsnap_caps::OpenerCap;
 use torchsnap_host_api::commands::types::Action;
 use torchsnap_host_api::host::HostError;
@@ -45,7 +46,7 @@ fn app_opens_on_enter_and_reveals_on_cmd_enter() {
 /// How long a test waits for the refresh thread to announce a
 /// call before it fails, so a refresh that never starts fails the
 /// test and does not hang the suite.
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Answers `discover` from a script, one entry per call. Once
 /// the script is empty every call fails, so a refresh the test
@@ -248,7 +249,7 @@ fn gadget_keeping_limits() -> (AppLauncherGadget, Arc<Mutex<Vec<OpenLimit>>>) {
 }
 
 /// Runs `command` and checks that its open waits for the system at
-/// most `OPEN_WAIT` from the call.
+/// most `OPEN_TIMEOUT` from the call.
 fn assert_waits_at_most_open_wait(command: Command) {
     let (gadget, limits) = gadget_keeping_limits();
 
@@ -261,8 +262,8 @@ fn assert_waits_at_most_open_wait(command: Command) {
     assert!(limits[0].cancel.is_none(), "nothing cancels the open");
     let deadline = limits[0].deadline.expect("the open has a deadline");
     assert!(
-        before + OPEN_WAIT <= deadline && deadline <= after + OPEN_WAIT,
-        "the deadline is OPEN_WAIT after the call"
+        before + OPEN_TIMEOUT <= deadline && deadline <= after + OPEN_TIMEOUT,
+        "the deadline is OPEN_TIMEOUT after the call"
     );
 }
 
@@ -368,8 +369,10 @@ fn trigger_and_join(gadget: &AppLauncherGadget) {
 
 /// Clear both gates so the next trigger is due.
 fn make_due(gadget: &AppLauncherGadget) {
-    gadget.last_refresh.store(0, Ordering::SeqCst);
-    gadget.retry_not_before.store(0, Ordering::SeqCst);
+    gadget.last_refresh_unix_seconds.store(0, Ordering::SeqCst);
+    gadget
+        .retry_not_before_unix_seconds
+        .store(0, Ordering::SeqCst);
 }
 
 /// Whether a discovery holds the gadget's gate.
@@ -403,11 +406,11 @@ fn a_failed_refresh_sets_the_retry_stamp_thirty_seconds_ahead() {
     let (discovery, _) = ScriptedDiscovery::new(vec![failure()]);
     let gadget = gadget_with(dir.path(), discovery);
 
-    let before = unix_now();
+    let before = now_unix_seconds();
     trigger_and_join(&gadget);
-    let after = unix_now();
+    let after = now_unix_seconds();
 
-    let stamp = gadget.retry_not_before.load(Ordering::SeqCst);
+    let stamp = gadget.retry_not_before_unix_seconds.load(Ordering::SeqCst);
     assert!(
         (before + RETRY_INTERVAL_SECS..=after + RETRY_INTERVAL_SECS).contains(&stamp),
         "stamp {stamp} outside [{before}+30, {after}+30]"
@@ -419,11 +422,11 @@ fn a_failed_refresh_leaves_the_last_success_time_alone() {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let (discovery, _) = ScriptedDiscovery::new(vec![failure()]);
     let gadget = gadget_with(dir.path(), discovery);
-    gadget.last_refresh.store(1, Ordering::SeqCst);
+    gadget.last_refresh_unix_seconds.store(1, Ordering::SeqCst);
 
     trigger_and_join(&gadget);
 
-    assert_eq!(gadget.last_refresh.load(Ordering::SeqCst), 1);
+    assert_eq!(gadget.last_refresh_unix_seconds.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -433,8 +436,8 @@ fn a_failed_refresh_is_retried_once_the_stamp_has_passed() {
     let gadget = gadget_with(dir.path(), discovery);
     trigger_and_join(&gadget);
     gadget
-        .retry_not_before
-        .store(unix_now() - 1, Ordering::SeqCst);
+        .retry_not_before_unix_seconds
+        .store(now_unix_seconds() - 1, Ordering::SeqCst);
 
     trigger_and_join(&gadget);
 
@@ -470,13 +473,13 @@ fn the_first_search_retries_a_failed_startup_discovery() {
         .enable()
         .expect("a failed discovery is logged, not raised");
     started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("enable() called discover");
 
     gadget.entries();
 
     started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the search started a second discovery");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
@@ -493,13 +496,16 @@ fn a_search_during_a_running_refresh_spawns_nothing() {
         .maybe_trigger_background_refresh()
         .expect("the first search starts a refresh");
     started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the refresh reached discover");
     assert!(
         a_discovery_runs(&gadget),
         "the flag is held while the refresh runs"
     );
-    assert_eq!(gadget.retry_not_before.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        gadget.retry_not_before_unix_seconds.load(Ordering::SeqCst),
+        0
+    );
     let second = gadget.maybe_trigger_background_refresh();
     release.send(()).expect("the refresh is waiting");
     running.join().expect("refresh thread does not panic");
@@ -529,13 +535,13 @@ fn panicking_refresh() -> (AppLauncherGadget, i64, i64) {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let gadget = AppLauncherGadget::new(caps_with_icons_in(dir.path()), PanickingDiscovery);
 
-    let before = unix_now();
+    let before = now_unix_seconds();
     let handle = gadget
         .maybe_trigger_background_refresh()
         .expect("the first search starts a refresh");
     assert!(handle.join().is_err(), "the refresh thread did not panic");
 
-    (gadget, before, unix_now())
+    (gadget, before, now_unix_seconds())
 }
 
 #[test]
@@ -552,7 +558,7 @@ fn a_panicking_refresh_releases_the_refresh_flag() {
 fn a_panicking_refresh_sets_the_retry_stamp() {
     let (gadget, before, after) = panicking_refresh();
 
-    let stamp = gadget.retry_not_before.load(Ordering::SeqCst);
+    let stamp = gadget.retry_not_before_unix_seconds.load(Ordering::SeqCst);
     assert!(
         (before + RETRY_INTERVAL_SECS..=after + RETRY_INTERVAL_SECS).contains(&stamp),
         "stamp {stamp} outside [{before}+30, {after}+30]"
@@ -576,8 +582,8 @@ fn a_search_inside_the_retry_window_releases_the_refresh_flag() {
         "a search inside the window spawned a refresh"
     );
     gadget
-        .retry_not_before
-        .store(unix_now() - 1, Ordering::SeqCst);
+        .retry_not_before_unix_seconds
+        .store(now_unix_seconds() - 1, Ordering::SeqCst);
 
     trigger_and_join(&gadget);
 }
@@ -668,16 +674,19 @@ fn a_successful_refresh_after_a_failure_waits_the_long_interval() {
     trigger_and_join(&gadget);
     make_due(&gadget);
 
-    let before = unix_now();
+    let before = now_unix_seconds();
     trigger_and_join(&gadget);
-    let after = unix_now();
+    let after = now_unix_seconds();
 
-    let last = gadget.last_refresh.load(Ordering::SeqCst);
+    let last = gadget.last_refresh_unix_seconds.load(Ordering::SeqCst);
     assert!(
         (before..=after).contains(&last),
-        "last_refresh {last} outside [{before}, {after}]"
+        "last_refresh_unix_seconds {last} outside [{before}, {after}]"
     );
-    assert_eq!(gadget.retry_not_before.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        gadget.retry_not_before_unix_seconds.load(Ordering::SeqCst),
+        0
+    );
     assert!(gadget.maybe_trigger_background_refresh().is_none());
 }
 
@@ -884,14 +893,14 @@ fn a_successful_rescan_restarts_the_refresh_interval() {
     let (discovery, calls) = ScriptedDiscovery::new(vec![Ok(vec![app("One")])]);
     let gadget = gadget_with(dir.path(), discovery);
 
-    let before = unix_now();
+    let before = now_unix_seconds();
     rescan(&gadget);
-    let after = unix_now();
+    let after = now_unix_seconds();
 
-    let last = gadget.last_refresh.load(Ordering::SeqCst);
+    let last = gadget.last_refresh_unix_seconds.load(Ordering::SeqCst);
     assert!(
         (before..=after).contains(&last),
-        "last_refresh {last} outside [{before}, {after}]"
+        "last_refresh_unix_seconds {last} outside [{before}, {after}]"
     );
     assert!(gadget.maybe_trigger_background_refresh().is_none());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -966,7 +975,7 @@ fn a_rescan_during_a_background_refresh_runs_after_it() {
         .maybe_trigger_background_refresh()
         .expect("the first search starts a refresh");
     started
-        .recv_timeout(WAIT)
+        .recv_timeout(WAIT_TIMEOUT)
         .expect("the refresh reached discover");
 
     let (rescan_waited, reply) = thread::scope(|scope| {
@@ -1003,7 +1012,7 @@ fn a_rescan_during_the_start_runs_after_the_starts_discovery() {
     let (rescan_waited, reply) = thread::scope(|scope| {
         let start = scope.spawn(|| gadget.enable());
         started
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("the start reached discover");
         let rescan = scope.spawn(|| rescan(&gadget));
         let waited = started.recv_timeout(NO_CALL_WINDOW).is_err();
@@ -1037,7 +1046,7 @@ fn a_search_during_a_rescan_starts_no_refresh() {
     let search_spawned = thread::scope(|scope| {
         let rescan = scope.spawn(|| rescan(&gadget));
         started
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("the rescan reached discover");
         let search = gadget.maybe_trigger_background_refresh();
         release.send(()).expect("the rescan is waiting");

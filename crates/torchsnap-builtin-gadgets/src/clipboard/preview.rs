@@ -162,7 +162,9 @@ impl Previews {
             pool: ImagePool::shared(),
             decode: Arc::new(read_preview),
             deadline: Arc::new(|| {
-                Box::pin(tokio::time::sleep(torchsnap_images::image_pool::HUNG_AFTER))
+                Box::pin(tokio::time::sleep(
+                    torchsnap_images::image_pool::HUNG_THRESHOLD,
+                ))
             }),
         }
     }

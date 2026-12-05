@@ -11,7 +11,7 @@
 //! a panic comes back as a failed task. A failure is logged here, once,
 //! and also returned so a test can see it.
 //!
-//! Each call waits for the system at most [`OPEN_WAIT`], counted from the
+//! Each call waits for the system at most [`OPEN_TIMEOUT`], counted from the
 //! start of its job, so an open(1) that does not return holds a pool
 //! thread no longer than that. Nothing cancels a call earlier.
 //!
@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use gpui::{App, Task};
 use torchsnap_core::error::SharedError;
-use torchsnap_core::host::OPEN_WAIT;
+use torchsnap_core::host::OPEN_TIMEOUT;
 use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 use crate::bridge::call::BlockingPool;
@@ -111,7 +111,7 @@ impl OpenerJobs {
             // Taken when the job starts, so the time the job waited in the
             // pool's queue does not count against it.
             let limit = OpenLimit {
-                deadline: Some(Instant::now() + OPEN_WAIT),
+                deadline: Some(Instant::now() + OPEN_TIMEOUT),
                 cancel: None,
             };
             call(opener.as_ref(), limit)

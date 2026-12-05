@@ -33,7 +33,7 @@ use anyhow::Context;
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
-use torchsnap_host_api::host::{OPEN_WAIT, OpenLimit};
+use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
@@ -287,7 +287,7 @@ impl Search for SystemPreferencesGadget {
             .context("resolve the settings pane")?;
         self.caps
             .opener()
-            .open_url(&url, &OpenLimit::within(OPEN_WAIT))
+            .open_url(&url, &OpenLimit::within(OPEN_TIMEOUT))
             .context("open settings pane")?;
         Ok(NativeOutcome::dismiss())
     }

@@ -891,13 +891,13 @@ fn a_returned_message_shows_and_fades_away(cx: &mut TestAppContext) {
     );
     assert!(rig.has("action-message-0-0"));
 
-    rig.cx.executor().advance_clock(MESSAGE_SHOWN);
+    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
     rig.cx.run_until_parked();
     assert!(
         rig.action_message((0, 0)).is_some(),
         "still there while it fades"
     );
-    rig.cx.executor().advance_clock(MESSAGE_FADE);
+    rig.cx.executor().advance_clock(MESSAGE_FADE_DURATION);
     rig.cx.run_until_parked();
     assert_eq!(rig.action_message((0, 0)), None);
 }
@@ -915,7 +915,7 @@ fn with_reduce_motion_a_message_goes_without_fading(cx: &mut TestAppContext) {
         message: Some("Updated 42 entries".to_owned()),
     }));
     rig.click("control-0-0");
-    rig.cx.executor().advance_clock(MESSAGE_SHOWN);
+    rig.cx.executor().advance_clock(MESSAGE_SHOWN_DURATION);
     rig.cx.run_until_parked();
     assert_eq!(rig.action_message((0, 0)), None);
 }

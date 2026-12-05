@@ -262,7 +262,7 @@ fn dropping_a_busy_database_nobody_waited_for_returns_within_its_wait() {
 
     let elapsed = started.elapsed();
     assert!(
-        elapsed < CLOSE_WAIT + Duration::from_millis(300),
+        elapsed < CLOSE_TIMEOUT + Duration::from_millis(300),
         "the drop took {elapsed:?}"
     );
 }
@@ -2403,7 +2403,7 @@ fn an_answer_that_arrived_at_the_deadline_is_taken_for_a_success_and_a_failure()
     let cut = Arc::new(AtomicBool::new(false));
     let past = StatementBounds {
         deadline: Instant::now()
-            .checked_sub(GRACE + Duration::from_secs(1))
+            .checked_sub(ABORT_GRACE + Duration::from_secs(1))
             .expect("the clock has run for a few seconds"),
         max_result_bytes: 0,
         abort: None,

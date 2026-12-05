@@ -58,7 +58,7 @@ pub(super) fn render<A: Clone + 'static>(
     look::with_pointer_colours(frame.child(label), &props.color_in, context, &theme)
 }
 
-/// A relative time that redraws every [`TICK`] while it is drawn, read
+/// A relative time that redraws every [`REDRAW_INTERVAL`] while it is drawn, read
 /// from the owner's clock and the value of the latest tree.
 pub(super) struct LiveTime {
     pub(super) unix_seconds: i64,
@@ -69,13 +69,13 @@ pub(super) struct LiveTime {
 
 /// How often a relative time redraws: the finest step it writes is a
 /// minute.
-const TICK: Duration = Duration::from_secs(60);
+const REDRAW_INTERVAL: Duration = Duration::from_secs(60);
 
 impl LiveTime {
     pub(super) fn new(now: Rc<dyn Fn() -> Now>, cx: &mut gpui::Context<Self>) -> Self {
         let tick = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(TICK).await;
+                cx.background_executor().timer(REDRAW_INTERVAL).await;
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }

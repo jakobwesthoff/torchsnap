@@ -25,7 +25,7 @@ use crate::scroll::child_id;
 use crate::traits::{ControlSize, Disableable, Sizable};
 
 /// How long "copied" shows.
-pub const COPIED_FOR: Duration = Duration::from_millis(1500);
+pub const COPIED_DURATION: Duration = Duration::from_millis(1500);
 
 /// Whether the confirmation shows, and the timer that ends it.
 #[derive(Default)]
@@ -51,7 +51,7 @@ impl CopyButton {
     pub const ICON_SIZE: f32 = 14.0;
 
     /// A button showing `label` that copies `text`, then shows
-    /// `copied_label` for [`COPIED_FOR`].
+    /// `copied_label` for [`COPIED_DURATION`].
     pub fn new(
         id: impl Into<ElementId>,
         text: impl Into<SharedString>,
@@ -101,7 +101,7 @@ impl RenderOnce for CopyButton {
                 // Replacing the task cancels the previous timer, so the
                 // newest copy always gets the full delay.
                 state.reset = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(COPIED_FOR).await;
+                    cx.background_executor().timer(COPIED_DURATION).await;
                     crate::released::ignore_released(this.update(cx, |state, cx| {
                         state.copied = false;
                         state.reset = None;

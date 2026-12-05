@@ -19,7 +19,7 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Minimum time between a failed check and the next attempt, so an
 /// offline Mac retries within the hour instead of waiting a whole day,
 /// without asking the feed on every tick.
-pub const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(60 * 60);
+pub const FAILURE_RETRY_DELAY: Duration = Duration::from_secs(60 * 60);
 
 /// Whether an automatic check should run now.
 ///
@@ -31,21 +31,23 @@ pub const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(60 * 60);
 /// due, otherwise the check would stay silent until the clock caught
 /// up again.
 pub fn check_is_due(
-    now: i64,
-    last_check: Option<i64>,
-    last_failure: Option<i64>,
+    now_unix_seconds: i64,
+    last_check_unix_seconds: Option<i64>,
+    last_failure_unix_seconds: Option<i64>,
     interval: Duration,
 ) -> bool {
-    if let Some(failed_at) = last_failure
-        && failed_at <= now
-        && now - failed_at < RETRY_AFTER_FAILURE.as_secs() as i64
+    if let Some(failed_at_unix_seconds) = last_failure_unix_seconds
+        && failed_at_unix_seconds <= now_unix_seconds
+        && now_unix_seconds - failed_at_unix_seconds < FAILURE_RETRY_DELAY.as_secs() as i64
     {
         return false;
     }
-    match last_check {
+    match last_check_unix_seconds {
         None => true,
-        Some(checked_at) if checked_at > now => true,
-        Some(checked_at) => now - checked_at >= interval.as_secs() as i64,
+        Some(checked_at_unix_seconds) if checked_at_unix_seconds > now_unix_seconds => true,
+        Some(checked_at_unix_seconds) => {
+            now_unix_seconds - checked_at_unix_seconds >= interval.as_secs() as i64
+        }
     }
 }
 
@@ -54,7 +56,7 @@ pub fn check_is_due(
 pub const STARTUP_DELAY: Duration = Duration::from_secs(10);
 
 /// How often the scheduler asks [`check_is_due`].
-pub const SCHEDULER_TICK: Duration = Duration::from_secs(15 * 60);
+pub const SCHEDULER_INTERVAL: Duration = Duration::from_secs(15 * 60);
 
 /// Environment variable that shortens or lengthens [`CHECK_INTERVAL`]
 /// for testing, in seconds.

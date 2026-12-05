@@ -19,7 +19,7 @@ pub mod testing;
 mod view;
 
 pub use collector::{
-    Batch, Closed, Collector, FileRecord, Limits, RingLimits, STUCK_AFTER, Subscription,
+    Batch, Closed, Collector, FileRecord, Limits, RingLimits, STUCK_THRESHOLD, Subscription,
 };
 pub use detail::{Detail, DetailBody, MAX_DETAIL_NAME_BYTES, MAX_DETAIL_TEXT_BYTES, MAX_DETAILS};
 pub use file_fields::{

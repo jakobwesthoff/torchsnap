@@ -25,9 +25,9 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::theme::Theme;
 
 /// How long the text stays after the last double click.
-pub const VISIBLE_FOR: Duration = Duration::from_secs(3);
+pub const VISIBLE_DURATION: Duration = Duration::from_secs(3);
 /// Length of the fade in and the fade out.
-pub const FADE: Duration = Duration::from_millis(150);
+pub const FADE_DURATION: Duration = Duration::from_millis(150);
 
 /// Opacity of the card's surface colour behind the text.
 const BACKDROP_OPACITY: f32 = 0.9;
@@ -64,14 +64,14 @@ impl MascotInfoOverlay {
         self.phase
     }
 
-    /// Shows `text` for [`VISIBLE_FOR`], starting the time again when it
+    /// Shows `text` for [`VISIBLE_DURATION`], starting the time again when it
     /// is already shown.
     pub fn show(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.text = text.into();
         self.phase = Phase::Shown;
         self.step += 1;
         self.timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(VISIBLE_FOR).await;
+            cx.background_executor().timer(VISIBLE_DURATION).await;
             torchsnap_ui::released::ignore_released(
                 this.update(cx, |overlay, cx| overlay.hide(cx)),
             );
@@ -91,7 +91,7 @@ impl MascotInfoOverlay {
         } else {
             self.phase = Phase::FadingOut;
             self.timer = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(FADE).await;
+                cx.background_executor().timer(FADE_DURATION).await;
                 torchsnap_ui::released::ignore_released(this.update(cx, |overlay, cx| {
                     overlay.phase = Phase::Hidden;
                     cx.notify();
@@ -173,7 +173,7 @@ impl Render for MascotInfoOverlay {
         overlay
             .with_animation(
                 ("mascot-info-fade", self.step),
-                Animation::new(FADE),
+                Animation::new(FADE_DURATION),
                 move |element, progress| {
                     element.opacity(if fading_out { 1.0 - progress } else { progress })
                 },

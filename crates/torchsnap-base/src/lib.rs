@@ -4,8 +4,8 @@
 
 //! The foundation every other Torchsnap host crate builds on: error
 //! chains, best-effort helpers, panic recovery, path resolution, unicode
-//! helpers, the app directories, bounded file reads and the handle of the
-//! async runtime.
+//! helpers, the app directories, bounded file reads, the clock and the
+//! handle of the async runtime.
 //!
 //! The crate depends on no other Torchsnap host crate, only on the
 //! manifest rules of `torchsnap-gadget-manifest`.
@@ -17,4 +17,5 @@ pub mod fs_read;
 pub mod panics;
 pub mod paths;
 pub mod runtime;
+pub mod time;
 pub mod unicode;

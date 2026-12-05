@@ -2340,7 +2340,7 @@ async fn a_child_that_closes_stdin_and_keeps_running_reports_the_write_error() {
 /// How long a test waits for a child before it fails. It only ends a
 /// test that would otherwise hang, so it is generous.
 #[cfg(unix)]
-const CHILD_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+const CHILD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[cfg(unix)]
 fn make_fifo(path: &std::path::Path) {
@@ -2352,7 +2352,7 @@ fn make_fifo(path: &std::path::Path) {
 }
 
 /// Runs the blocking `wait` and returns what it returns, failing with
-/// `what` after `CHILD_GUARD`. The guard is real time, so a paused
+/// `what` after `CHILD_TIMEOUT`. The guard is real time, so a paused
 /// clock does not end it early.
 #[cfg(unix)]
 async fn wait_blocking<T: Send + 'static>(
@@ -2367,7 +2367,7 @@ async fn wait_blocking<T: Send + 'static>(
                 "a test that gave up no longer listens",
             );
         });
-        done_rx.recv_timeout(CHILD_GUARD).expect(what)
+        done_rx.recv_timeout(CHILD_TIMEOUT).expect(what)
     })
     .await
     .expect("the waiting task does not panic")
@@ -2979,7 +2979,7 @@ async fn firing_the_kill_ends_the_child_and_keeps_the_dirs_until_it_has_exited()
         "the terminate signal ended the child"
     );
     assert_eq!(entries(&base).len(), 1, "the dirs outlast the child");
-    let ended = tokio::time::timeout(CHILD_GUARD, call)
+    let ended = tokio::time::timeout(CHILD_TIMEOUT, call)
         .await
         .expect("the kill ends the call");
 

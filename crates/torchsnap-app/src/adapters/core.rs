@@ -365,7 +365,7 @@ pub fn start(
         frecency,
         icon_cache: Arc::clone(&icon_cache),
         metadata_service: Arc::clone(&metadata_service),
-        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIME_LIMIT,
+        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,

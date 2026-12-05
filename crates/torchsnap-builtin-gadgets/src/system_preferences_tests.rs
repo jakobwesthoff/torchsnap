@@ -158,8 +158,8 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
     assert!(limits[0].cancel.is_none(), "nothing cancels the open");
     let deadline = limits[0].deadline.expect("the open has a deadline");
     assert!(
-        before + OPEN_WAIT <= deadline && deadline <= after + OPEN_WAIT,
-        "the deadline is OPEN_WAIT after the call"
+        before + OPEN_TIMEOUT <= deadline && deadline <= after + OPEN_TIMEOUT,
+        "the deadline is OPEN_TIMEOUT after the call"
     );
 }
 
@@ -219,7 +219,7 @@ fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
 /// How long a test waits for a discovery to announce a call before it
 /// fails, so a call that never comes fails the test and does not hang
 /// the suite.
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a test watches for a call that must wait not to reach
 /// `discover`. A call that does not wait reaches it at once.
@@ -526,7 +526,7 @@ fn a_rescan_during_the_start_runs_after_the_starts_discovery() {
     let (rescan_waited, reply) = thread::scope(|scope| {
         let start = scope.spawn(|| gadget.enable());
         started
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("the start reached discover");
         let rescan = scope.spawn(|| rescan(&gadget));
         let waited = started.recv_timeout(NO_CALL_WINDOW).is_err();

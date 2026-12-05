@@ -14,12 +14,12 @@ use std::time::{Duration, Instant};
 
 /// The longest a call waits when the test never opens the gate, so a
 /// forgotten gate ends the test binary instead of hanging it.
-pub const GATE_LIMIT: Duration = Duration::from_secs(30);
+pub const GATE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long a test waits for a call that starts only once a held call hands
-/// its turn on: well below [`GATE_LIMIT`], after which the held call would
+/// its turn on: well below [`GATE_TIMEOUT`], after which the held call would
 /// end by itself and let the awaited one through anyway.
-pub const HANDOVER_LIMIT: Duration = Duration::from_secs(10);
+pub const HANDOVER_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Gate {
     open: Mutex<bool>,
@@ -41,7 +41,7 @@ impl Gate {
     }
 
     /// Reports the call and blocks until the gate is open or
-    /// [`GATE_LIMIT`] passed.
+    /// [`GATE_TIMEOUT`] passed.
     pub fn pass(&self) {
         torchsnap_core::best_effort::discard(
             self.entered
@@ -50,7 +50,7 @@ impl Gate {
                 .send(()),
             "the test may be over",
         );
-        let deadline = Instant::now() + GATE_LIMIT;
+        let deadline = Instant::now() + GATE_TIMEOUT;
         let mut open = self.open.lock().expect("open is never held across a panic");
         while !*open {
             let Some(left) = deadline.checked_duration_since(Instant::now()) else {
@@ -76,14 +76,14 @@ pub struct Arrivals(Receiver<()>);
 
 impl Arrivals {
     /// Blocks the test thread until `count` more calls reached the gate.
-    /// Panics after [`GATE_LIMIT`] so a call that never comes ends the test
+    /// Panics after [`GATE_TIMEOUT`] so a call that never comes ends the test
     /// instead of hanging it.
     pub fn wait(&self, count: usize) {
-        self.wait_within(count, GATE_LIMIT);
+        self.wait_within(count, GATE_TIMEOUT);
     }
 
     /// [`wait`](Self::wait) with `limit` per call, such as
-    /// [`HANDOVER_LIMIT`].
+    /// [`HANDOVER_TIMEOUT`].
     #[expect(
         clippy::disallowed_methods,
         reason = "the test thread waits for pool threads, which no GPUI executor drives"

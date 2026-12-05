@@ -19,7 +19,7 @@ use gpui::{App, AppContext as _, Entity, Global};
 use torchsnap_core::error::Chain;
 use torchsnap_updates::marker;
 use torchsnap_updates::schedule::{
-    INTERVAL_OVERRIDE_VAR, SCHEDULER_TICK, STARTUP_DELAY, interval_from_env,
+    INTERVAL_OVERRIDE_VAR, SCHEDULER_INTERVAL, STARTUP_DELAY, interval_from_env,
 };
 
 use crate::adapters::update::{
@@ -186,7 +186,7 @@ pub fn take_marker_with(data_dir: &Path, show: impl FnOnce(&mut App), cx: &mut A
 /// then one look at the clock every tick.
 pub fn start_schedule(cx: &mut App) {
     let interval = interval_from_env(std::env::var(INTERVAL_OVERRIDE_VAR).ok().as_deref());
-    schedule_after_welcome(STARTUP_DELAY, interval, SCHEDULER_TICK, cx);
+    schedule_after_welcome(STARTUP_DELAY, interval, SCHEDULER_INTERVAL, cx);
 }
 
 /// Runs the schedule with `startup_delay`, unless the welcome is open: a

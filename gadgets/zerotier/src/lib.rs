@@ -22,7 +22,7 @@
 //!   dismiss the launcher and run in a task.
 
 use std::cell::RefCell;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::platform::Os;
@@ -266,14 +266,7 @@ fn merge_saved_networks() -> Result<usize, String> {
         torchsnap_gadget_sdk::filesystem::read(&path).map_err(|e| format!("read: {e:?}"))?;
     let json = String::from_utf8(bytes).map_err(|e| format!("utf8: {e}"))?;
     let db = history::connection();
-    history::import_saved_networks(&db, &json, now_ms())
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+    history::import_saved_networks(&db, &json, time::now_unix_ms())
 }
 
 // =========================================================
@@ -432,7 +425,7 @@ impl ZeroTierPlugin {
             // one, so seeing every poll is safe, and polls come at most
             // once a second.
             let db = history::connection();
-            let now = now_ms();
+            let now = time::now_unix_ms();
             for network in networks {
                 let _ = history::upsert_observed(&db, network, now);
             }
@@ -481,7 +474,7 @@ async fn apply_change(client: Client, network_id: &str, change: Change) -> Resul
         Change::Toggle if joined => actions::disconnect(&client, network_id).await,
         Change::Toggle => {
             let name_hint = lookup_name_hint(&live, network_id);
-            actions::connect(&client, &db, network_id, &name_hint, now_ms()).await
+            actions::connect(&client, &db, network_id, &name_hint, time::now_unix_ms()).await
         }
         Change::Forget => actions::forget(&client, &db, network_id, joined).await,
     };

@@ -1073,10 +1073,10 @@ fn an_operation_open_for_five_seconds_is_reported_once_with_its_op() {
     let collector = on();
     collector.track_operation(9, "gadget.task", Some("hello-world"));
     let start = Instant::now();
-    collector.report_stuck_operations(start + Duration::from_secs(4), STUCK_AFTER);
+    collector.report_stuck_operations(start + Duration::from_secs(4), STUCK_THRESHOLD);
     assert!(collector.records().iter().all(|r| r.level != Level::Warn));
-    collector.report_stuck_operations(start + Duration::from_secs(6), STUCK_AFTER);
-    collector.report_stuck_operations(start + Duration::from_secs(9), STUCK_AFTER);
+    collector.report_stuck_operations(start + Duration::from_secs(6), STUCK_THRESHOLD);
+    collector.report_stuck_operations(start + Duration::from_secs(9), STUCK_THRESHOLD);
     let warns: Vec<_> = collector
         .records()
         .into_iter()
@@ -1097,7 +1097,7 @@ fn an_operation_that_ended_is_not_reported() {
     let collector = on();
     collector.track_operation(3, "gadget.task", None);
     collector.untrack_operation(3);
-    collector.report_stuck_operations(Instant::now() + Duration::from_secs(60), STUCK_AFTER);
+    collector.report_stuck_operations(Instant::now() + Duration::from_secs(60), STUCK_THRESHOLD);
     assert!(collector.records().iter().all(|r| r.level != Level::Warn));
 }
 
@@ -1120,7 +1120,7 @@ fn watched(enabled: bool) -> (Collector, SeenRecords) {
 
 /// A time at which an operation started just now counts as stuck.
 fn when_stuck() -> Instant {
-    Instant::now() + STUCK_AFTER + Duration::from_secs(1)
+    Instant::now() + STUCK_THRESHOLD + Duration::from_secs(1)
 }
 
 fn still_running(seen: &SeenRecords) -> Vec<FileRecord> {

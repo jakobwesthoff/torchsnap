@@ -15,7 +15,7 @@ use super::*;
 use torchsnap_base::runtime::IMAGE_DECODE_THREAD;
 
 /// Long enough for any job of these tests; only reached when one hangs.
-const PATIENCE: Duration = Duration::from_secs(10);
+const JOB_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn save_png(dir: &Path, name: &str, image: &DynamicImage) -> PathBuf {
     let path = dir.join(name);
@@ -230,7 +230,7 @@ fn a_preview_is_decoded_on_the_pool_and_handed_over() {
     let (job, outcomes) = start(&previews);
 
     let preview = outcomes
-        .recv_timeout(PATIENCE)
+        .recv_timeout(JOB_TIMEOUT)
         .expect("an outcome")
         .expect("a preview");
     assert_eq!(&preview.png[..], b"png");
@@ -248,7 +248,7 @@ fn a_decode_that_fails_or_panics_hands_over_no_preview() {
     let (_job, outcomes) = start(&failing);
     assert!(
         outcomes
-            .recv_timeout(PATIENCE)
+            .recv_timeout(JOB_TIMEOUT)
             .expect("an outcome")
             .is_none()
     );
@@ -261,7 +261,7 @@ fn a_decode_that_fails_or_panics_hands_over_no_preview() {
     let (_job, outcomes) = start(&panicking);
     assert!(
         outcomes
-            .recv_timeout(PATIENCE)
+            .recv_timeout(JOB_TIMEOUT)
             .expect("an outcome")
             .is_none()
     );
@@ -289,7 +289,7 @@ fn a_decode_past_the_deadline_hands_over_no_preview() {
 
     assert!(
         outcomes
-            .recv_timeout(PATIENCE)
+            .recv_timeout(JOB_TIMEOUT)
             .expect("an outcome")
             .is_none()
     );
@@ -321,7 +321,7 @@ fn a_dropped_job_that_waited_for_its_turn_never_runs_and_reports_nothing() {
     drop(release);
     // A later job of the clipboard's share runs after the dropped one would
     // have.
-    pool.run_blocking(DecodeSource::Gadget(ID.clone()), || (), PATIENCE)
+    pool.run_blocking(DecodeSource::Gadget(ID.clone()), || (), JOB_TIMEOUT)
         .expect("the share runs on");
 
     assert_eq!(decoded.load(Ordering::SeqCst), 0);

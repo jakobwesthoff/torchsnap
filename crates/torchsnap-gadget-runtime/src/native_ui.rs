@@ -213,7 +213,7 @@ pub fn native_lane(
 
 /// How long a disable waits for a native view's running call before it
 /// leaves the views without their `close`.
-const IDLE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// The views of one native gadget as its slot in the host keeps them: the
 /// gadget's `ErasedUi`, and the lane while the gadget runs.
@@ -326,7 +326,7 @@ impl NativeViews {
         self.ui.abort_tasks();
         let wait = deadline
             .saturating_duration_since(Instant::now())
-            .min(IDLE_WAIT);
+            .min(IDLE_TIMEOUT);
         if !lane.wait_idle(wait) {
             torchsnap_console::record!(
                 self.console,

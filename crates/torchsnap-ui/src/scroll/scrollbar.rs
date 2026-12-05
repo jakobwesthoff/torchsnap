@@ -29,10 +29,10 @@ pub const MIN_THUMB_LEN: f32 = 24.0;
 
 /// How long the thumb stays fully visible after the pointer left the
 /// bar or a drag of the thumb ended.
-pub const IDLE_BEFORE_FADE: Duration = Duration::from_millis(900);
+pub const FADE_DELAY: Duration = Duration::from_millis(900);
 
 /// How long the fade-out takes. With Reduce Motion on there is no fade:
-/// the thumb vanishes once [`IDLE_BEFORE_FADE`] has passed.
+/// the thumb vanishes once [`FADE_DELAY`] has passed.
 pub const FADE_DURATION: Duration = Duration::from_millis(250);
 
 /// What a scroll source reports, in pixels along the scrolling axis.
@@ -117,13 +117,13 @@ pub fn thumb_opacity(
         return 1.0;
     }
     if reduce_motion {
-        return if since_activity < IDLE_BEFORE_FADE {
+        return if since_activity < FADE_DELAY {
             1.0
         } else {
             0.0
         };
     }
-    let fading = since_activity.saturating_sub(IDLE_BEFORE_FADE);
+    let fading = since_activity.saturating_sub(FADE_DELAY);
     1.0 - (fading.as_secs_f32() / FADE_DURATION.as_secs_f32()).min(1.0)
 }
 
@@ -150,7 +150,7 @@ pub(crate) const TRACK_OPACITY: f32 = 0.08;
 #[derive(Default)]
 struct ScrollbarState {
     /// When the pointer last left the bar or ended a drag, from which the
-    /// bar stays for [`IDLE_BEFORE_FADE`] and then fades.
+    /// bar stays for [`FADE_DELAY`] and then fades.
     last_activity: Option<Instant>,
     hovering: bool,
     /// How far below the thumb's top edge the pointer grabbed it. `Some`
@@ -281,7 +281,7 @@ impl RenderOnce for Scrollbar {
             if reduce_motion {
                 // No frames are requested, so a timer renders once more
                 // when the thumb is due to go.
-                let remaining = since_activity.and_then(|d| IDLE_BEFORE_FADE.checked_sub(d));
+                let remaining = since_activity.and_then(|d| FADE_DELAY.checked_sub(d));
                 let timer = remaining.map(|remaining| {
                     let state = state.clone();
                     window.spawn(cx, async move |cx| {
@@ -292,7 +292,7 @@ impl RenderOnce for Scrollbar {
                     })
                 });
                 state.update(cx, |s, _| s.hide_timer = timer);
-            } else if since_activity.is_some_and(|d| d < IDLE_BEFORE_FADE + FADE_DURATION) {
+            } else if since_activity.is_some_and(|d| d < FADE_DELAY + FADE_DURATION) {
                 // Nothing else renders while the thumb fades out.
                 window.request_animation_frame();
             }

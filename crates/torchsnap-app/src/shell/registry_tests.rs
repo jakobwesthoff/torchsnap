@@ -158,7 +158,7 @@ thread_local! {
     static BEFORE_OPENS: Cell<usize> = const { Cell::new(0) };
 }
 
-const FADE_OUT: Duration = Duration::from_millis(100);
+const FADE_OUT_DURATION: Duration = Duration::from_millis(100);
 
 /// A panel that fades, like the launcher.
 struct FadePanel;
@@ -174,7 +174,7 @@ impl WindowSpec for FadePanel {
     const PRESENTATION: Presentation = Presentation::Panel;
     const FADE: Option<FadeSpec> = Some(FadeSpec {
         fade_in: Duration::from_millis(80),
-        fade_out: FADE_OUT,
+        fade_out: FADE_OUT_DURATION,
     });
     type Params = ();
 
@@ -252,7 +252,7 @@ fn a_faded_close_removes_the_window_when_the_fade_ends(cx: &mut TestAppContext) 
     );
 
     cx.executor()
-        .advance_clock(FADE_OUT - Duration::from_millis(1));
+        .advance_clock(FADE_OUT_DURATION - Duration::from_millis(1));
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 1, "removed before the fade ended");
 
@@ -301,7 +301,7 @@ fn opening_a_closing_window_revives_it_without_a_second_window(cx: &mut TestAppC
     assert_eq!(REVIVES.with(Cell::get), 1);
     assert_eq!(show_count(&fake), shown + 1, "the panel is presented again");
 
-    cx.executor().advance_clock(FADE_OUT * 3);
+    cx.executor().advance_clock(FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
         cx.windows().len(),
@@ -368,11 +368,11 @@ fn reopening_a_window_that_is_not_closing_does_not_revive_it(cx: &mut TestAppCon
 fn a_second_faded_close_does_not_restart_the_fade_out(cx: &mut TestAppContext) {
     open_fading(cx);
     close_faded(cx);
-    cx.executor().advance_clock(FADE_OUT / 2);
+    cx.executor().advance_clock(FADE_OUT_DURATION / 2);
     close_faded(cx);
 
     cx.executor()
-        .advance_clock(FADE_OUT / 2 + Duration::from_millis(1));
+        .advance_clock(FADE_OUT_DURATION / 2 + Duration::from_millis(1));
     cx.run_until_parked();
 
     assert!(
@@ -388,7 +388,7 @@ fn a_forced_close_during_the_fade_removes_the_window(cx: &mut TestAppContext) {
     cx.update(|cx| force_close(WindowId::Launcher, cx));
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
-    cx.executor().advance_clock(FADE_OUT * 3);
+    cx.executor().advance_clock(FADE_OUT_DURATION * 3);
     cx.run_until_parked();
 }
 
@@ -416,7 +416,7 @@ fn a_window_gpui_closes_during_the_fade_leaves_no_stale_timer(cx: &mut TestAppCo
 
     // The next show creates a new window, which the old timer must not close.
     cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens"));
-    cx.executor().advance_clock(FADE_OUT * 3);
+    cx.executor().advance_clock(FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
         cx.windows().len(),

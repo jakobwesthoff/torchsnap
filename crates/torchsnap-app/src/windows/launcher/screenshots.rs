@@ -1202,7 +1202,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     // frame that draws them; the busy delay is as long.
                     draw_frames(cx, handle, 1);
                     cx.advance_clock(
-                        super::view::BUSY_AFTER.max(torchsnap_ui::loading::LOADING_AFTER),
+                        super::view::BUSY_DELAY.max(torchsnap_ui::loading::LOADING_DELAY),
                     );
                 }
                 ViewScene::Error => {
@@ -1255,7 +1255,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         draw_frames(cx, handle, 1);
                     }
                     draw_frames(cx, handle, 2);
-                    cx.advance_clock(torchsnap_ui::loading::LOADING_AFTER);
+                    cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY);
                 }
                 ViewScene::ListWithDetailImage => {
                     let ViewMessage::Update {
@@ -1318,7 +1318,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                     // The placeholders start their wait in the first frame
                     // that draws them and show once it is over.
                     draw_frames(cx, handle, 2);
-                    cx.advance_clock(torchsnap_ui::loading::LOADING_AFTER);
+                    cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY);
                 }
                 ViewScene::ListEnd => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));

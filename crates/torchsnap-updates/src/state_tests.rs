@@ -159,7 +159,7 @@ fn macos_versions_drop_a_zero_patch_level() {
 
 // ---- transitions ----
 
-const NOW: i64 = 1_790_000_000;
+const NOW_UNIX_SECONDS: i64 = 1_790_000_000;
 
 fn found(version: &str) -> CheckEnd {
     let Phase::Available(available) = available(version, None) else {
@@ -289,13 +289,13 @@ fn a_request_for_a_check_by_situation() {
 fn found_update_is_offered_and_kept() {
     let mut inner = Inner::new();
     inner.begin_check(Trigger::Automatic);
-    inner.last_failure = Some(NOW - 10);
-    let effects = inner.finish_check(found("0.12.0"), None, NOW);
+    inner.last_failure_unix_seconds = Some(NOW_UNIX_SECONDS - 10);
+    let effects = inner.finish_check(found("0.12.0"), None, NOW_UNIX_SECONDS);
     assert_eq!(effects.phase, Some(available("0.12.0", None)));
     assert!(effects.record_last_check);
     assert!(effects.show_window);
     assert_eq!(inner.update.map(|o| o.version), Some(v("0.12.0")));
-    assert_eq!(inner.last_failure, None);
+    assert_eq!(inner.last_failure_unix_seconds, None);
     assert_eq!(inner.check, None);
 }
 
@@ -303,7 +303,7 @@ fn found_update_is_offered_and_kept() {
 fn automatic_check_keeps_a_skipped_update_to_itself() {
     let mut inner = Inner::new();
     inner.begin_check(Trigger::Automatic);
-    let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW);
+    let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW_UNIX_SECONDS);
     assert_eq!(
         effects,
         Effects {
@@ -319,7 +319,7 @@ fn automatic_check_keeps_a_skipped_update_to_itself() {
 fn manual_check_offers_a_skipped_update() {
     let mut inner = Inner::new();
     inner.begin_check(Trigger::Manual);
-    let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW);
+    let effects = inner.finish_check(found("0.12.0"), Some("0.12.0"), NOW_UNIX_SECONDS);
     assert_eq!(effects.phase, Some(available("0.12.0", None)));
     assert!(inner.update.is_some());
 }
@@ -333,7 +333,7 @@ fn manual_check_reports_up_to_date() {
             installed: "0.12.0".into(),
         },
         None,
-        NOW,
+        NOW_UNIX_SECONDS,
     );
     assert_eq!(
         effects,
@@ -356,7 +356,7 @@ fn automatic_check_without_news_changes_nothing_visible() {
             installed: "0.12.0".into(),
         },
         None,
-        NOW,
+        NOW_UNIX_SECONDS,
     );
     assert_eq!(effects.phase, None);
     assert!(effects.record_last_check);
@@ -372,7 +372,7 @@ fn manual_check_reports_a_release_this_mac_is_too_old_for() {
             needs_macos: "15.0".into(),
         },
         None,
-        NOW,
+        NOW_UNIX_SECONDS,
     );
     assert_eq!(
         effects,
@@ -398,7 +398,7 @@ fn automatic_check_stays_quiet_about_an_unsupported_release() {
             needs_macos: "15.0".into(),
         },
         None,
-        NOW,
+        NOW_UNIX_SECONDS,
     );
     assert_eq!(effects.phase, None);
     assert!(effects.record_last_check);
@@ -410,7 +410,7 @@ fn manual_failure_is_shown_and_remembered() {
     let mut inner = Inner::new();
     inner.begin_check(Trigger::Manual);
     let error = SharedError::from(anyhow::anyhow!("offline: dns"));
-    let effects = inner.finish_check(CheckEnd::Failed(error.clone()), None, NOW);
+    let effects = inner.finish_check(CheckEnd::Failed(error.clone()), None, NOW_UNIX_SECONDS);
     assert_eq!(
         effects,
         Effects {
@@ -422,7 +422,7 @@ fn manual_failure_is_shown_and_remembered() {
             show_window: false
         }
     );
-    assert_eq!(inner.last_failure, Some(NOW));
+    assert_eq!(inner.last_failure_unix_seconds, Some(NOW_UNIX_SECONDS));
     assert_eq!(inner.check, None);
 }
 
@@ -433,10 +433,10 @@ fn automatic_failure_is_only_remembered() {
     let effects = inner.finish_check(
         CheckEnd::Failed(SharedError::from(anyhow::anyhow!("offline: dns"))),
         None,
-        NOW,
+        NOW_UNIX_SECONDS,
     );
     assert_eq!(effects, Effects::default());
-    assert_eq!(inner.last_failure, Some(NOW));
+    assert_eq!(inner.last_failure_unix_seconds, Some(NOW_UNIX_SECONDS));
 }
 
 #[test]
@@ -493,7 +493,7 @@ fn a_skipped_version_is_not_offered_to_a_check_that_read_the_settings_earlier() 
     inner.skip("0.12.0");
     inner.begin_check(Trigger::Automatic);
 
-    let effects = inner.finish_check(found("0.12.0"), None, NOW);
+    let effects = inner.finish_check(found("0.12.0"), None, NOW_UNIX_SECONDS);
 
     assert_eq!(effects.phase, None);
     assert!(!effects.show_window);
@@ -740,7 +740,7 @@ fn rig_with(
             .expect("opens settings"),
     );
     let events = Arc::new(Mutex::new(Vec::new()));
-    let clock = Arc::new(Mutex::new(NOW));
+    let clock = Arc::new(Mutex::new(NOW_UNIX_SECONDS));
     let mut config = UpdateConfig::new(
         backend.clone(),
         wrap(settings.clone()),
@@ -756,7 +756,7 @@ fn rig_with(
         observe(&event);
     });
     let time = clock.clone();
-    config.now = Box::new(move || *time.lock().unwrap());
+    config.now_unix_seconds = Box::new(move || *time.lock().unwrap());
     config.pending_gadget_changes = Box::new(|| 2);
     Rig {
         machine: Arc::new(UpdateMachine::new(config)),
@@ -889,7 +889,10 @@ fn a_manual_check_without_news_walks_checking_then_up_to_date() {
             }),
         ]
     );
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS))
+    );
 }
 
 #[test]
@@ -905,7 +908,10 @@ fn a_found_update_is_offered_with_its_notes_and_the_gadget_hint() {
     assert_eq!(available.pending_gadget_changes, 2);
     assert_eq!(available.releases.len(), 1);
     assert!(rig.events().contains(&UpdateEvent::ShowWindow));
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS))
+    );
 }
 
 #[test]
@@ -971,7 +977,10 @@ fn an_unsupported_release_is_reported_manually_and_never_installable() {
         rig.machine.install(Some("0.12.0")),
         InstallOutcome::NothingToInstall
     );
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS))
+    );
 }
 
 #[test]
@@ -1210,19 +1219,28 @@ fn a_found_update_during_an_install_changes_nothing_visible() {
         Value::Null,
         None,
     ))));
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW + 100)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS + 100))
+    );
 }
 
 #[test]
 fn a_check_without_news_during_an_install_changes_nothing_visible() {
     let rig = check_ends_during_an_install(Ok(CheckOutcome::UpToDate));
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW + 100)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS + 100))
+    );
 }
 
 #[test]
 fn a_failed_check_during_an_install_changes_nothing_visible() {
     let rig = check_ends_during_an_install(Err(unreachable_feed()));
-    assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
+    assert_eq!(
+        rig.settings.get(LAST_CHECK_KEY),
+        Some(json!(NOW_UNIX_SECONDS))
+    );
 }
 
 #[test]
@@ -1826,7 +1844,7 @@ fn a_check_and_a_skip_announce_their_keys() {
         announced.try_recv().expect("lastCheck announced"),
         torchsnap_settings::store::SettingChange {
             key: LAST_CHECK_KEY.to_string(),
-            value: json!(NOW),
+            value: json!(NOW_UNIX_SECONDS),
             writer: None,
         }
     );
@@ -1912,7 +1930,8 @@ fn the_scheduler_holds_back_for_an_hour_after_a_failure() {
 fn a_stored_last_check_postpones_the_first_scheduled_check() {
     let rig = rig();
     rig.settings.set(AUTOMATIC_CHECKS_KEY, json!(true));
-    rig.settings.set(LAST_CHECK_KEY, json!(NOW - 3600));
+    rig.settings
+        .set(LAST_CHECK_KEY, json!(NOW_UNIX_SECONDS - 3600));
     rig.machine.check_if_due(schedule::CHECK_INTERVAL);
     assert_eq!(rig.checks_made(), 0);
 }

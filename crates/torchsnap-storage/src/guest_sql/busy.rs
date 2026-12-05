@@ -22,17 +22,17 @@ use super::super::sql_storage::{ClockSlot, LockWait};
 
 /// How long a statement waits for a lock in all, as long as the host's own
 /// stores wait.
-const LOCK_WAIT: Duration = Duration::from_secs(5);
+const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long one step of the wait sleeps.
-const STEP: Duration = Duration::from_millis(10);
+const STEP_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Waits a step by sleeping it.
 pub(crate) struct SleepStep;
 
 impl LockWait for SleepStep {
     fn pause(&self) {
-        std::thread::sleep(STEP);
+        std::thread::sleep(STEP_INTERVAL);
     }
 }
 
@@ -72,8 +72,8 @@ unsafe extern "C" fn wait_for_lock(slot: *mut c_void, count: c_int) -> c_int {
             clock.mark_interrupted();
             return false;
         }
-        let waited = STEP.saturating_mul(u32::try_from(count).unwrap_or(u32::MAX));
-        if waited >= LOCK_WAIT {
+        let waited = STEP_INTERVAL.saturating_mul(u32::try_from(count).unwrap_or(u32::MAX));
+        if waited >= LOCK_TIMEOUT {
             return false;
         }
         slot.pause_for_lock();

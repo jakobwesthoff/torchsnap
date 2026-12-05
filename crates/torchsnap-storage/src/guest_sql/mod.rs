@@ -73,23 +73,23 @@ impl DatabaseLimits {
 /// How long work of a gadget's database that grows with the size of the
 /// database may run without a deadline of a call to keep it short: its
 /// migrations when it opens, and its FTS5 rebuilds within a call.
-pub const LONG_SQL_TIME: Duration = Duration::from_secs(300);
+pub const LONG_SQL_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// How long a caller waits past a statement's deadline, or past the abort,
 /// for the statement to answer: the progress handler stops a loop at its
 /// next look, which comes well within this.
-const GRACE: Duration = Duration::from_millis(250);
+const ABORT_GRACE: Duration = Duration::from_millis(250);
 
 /// How often a waiting caller looks at the abort flag.
-const POLL: Duration = Duration::from_millis(10);
+const ABORT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// How long a statement the host itself sends (the rollback of a
 /// transaction the gadget left open) may run.
-const HOST_STATEMENT: Duration = Duration::from_secs(2);
+const HOST_STATEMENT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long dropping a database waits for its worker to close the
 /// connection.
-const CLOSE_WAIT: Duration = Duration::from_millis(500);
+const CLOSE_TIMEOUT: Duration = Duration::from_millis(500);
 
 // =========================================================
 // Errors
@@ -471,7 +471,7 @@ impl GuestDatabase {
     /// The bytes the database takes: its pages times their size.
     pub fn database_bytes(&self) -> Result<u64, GuestSqlError> {
         let bounds = StatementBounds {
-            deadline: Instant::now() + HOST_STATEMENT,
+            deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
             abort: None,
         };
@@ -521,7 +521,7 @@ impl GuestDatabase {
             return Ok(false);
         }
         let bounds = StatementBounds {
-            deadline: Instant::now() + HOST_STATEMENT,
+            deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
             abort: None,
         };
@@ -579,7 +579,7 @@ impl GuestDatabase {
         bounds: &StatementBounds,
         cut: &Arc<AtomicBool>,
     ) -> Result<T, GuestSqlError> {
-        let mut give_up_at = bounds.deadline + GRACE;
+        let mut give_up_at = bounds.deadline + ABORT_GRACE;
         let mut turned_off = false;
         loop {
             let now = Instant::now();
@@ -589,7 +589,7 @@ impl GuestDatabase {
                 .is_some_and(|abort| abort.load(Ordering::SeqCst));
             if aborted && !turned_off {
                 turned_off = true;
-                give_up_at = give_up_at.min(now + GRACE);
+                give_up_at = give_up_at.min(now + ABORT_GRACE);
             }
             if now >= give_up_at {
                 // An answer that came in the last step is taken: a write
@@ -599,7 +599,7 @@ impl GuestDatabase {
                 }
                 return Err(self.abandon(cut, turned_off));
             }
-            match answer.recv_timeout(POLL.min(give_up_at - now)) {
+            match answer.recv_timeout(ABORT_POLL_INTERVAL.min(give_up_at - now)) {
                 Ok(result) => return result.map_err(|error| self.failed(error)),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -667,7 +667,7 @@ impl GuestDatabase {
     #[cfg(any(test, feature = "test-support"))]
     pub fn size_bounds(&self) -> size::SizeBounds {
         let bounds = StatementBounds {
-            deadline: Instant::now() + HOST_STATEMENT,
+            deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
             abort: None,
         };
@@ -682,7 +682,7 @@ impl GuestDatabase {
     #[cfg(test)]
     pub(crate) fn functions_listed(&self, name: &'static str) -> Vec<(bool, i32)> {
         let bounds = StatementBounds {
-            deadline: Instant::now() + HOST_STATEMENT,
+            deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
             max_result_bytes: 0,
             abort: None,
         };
@@ -782,7 +782,7 @@ impl GuestDatabase {
     pub fn run_panicking(&self) -> Result<(), GuestSqlError> {
         self.run(
             StatementBounds {
-                deadline: Instant::now() + HOST_STATEMENT,
+                deadline: Instant::now() + HOST_STATEMENT_TIMEOUT,
                 max_result_bytes: 0,
                 abort: None,
             },
@@ -815,11 +815,11 @@ impl Drop for GuestDatabase {
             .exited
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
-            .recv_timeout(CLOSE_WAIT);
+            .recv_timeout(CLOSE_TIMEOUT);
         if matches!(exited, Err(mpsc::RecvTimeoutError::Timeout)) {
             log::warn!(
                 "a gadget's database did not close within {} ms; its thread is left to end",
-                CLOSE_WAIT.as_millis()
+                CLOSE_TIMEOUT.as_millis()
             );
         }
     }

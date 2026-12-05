@@ -34,7 +34,7 @@ use crate::runtime::clock::FakeClock;
 const ASYNC_GADGET_WASM: &[u8] =
     include_bytes!("../../tests/fixtures/async-gadget/async_gadget.wasm");
 
-const WAIT: Duration = Duration::from_secs(10);
+const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Rig {
     _runtime: Arc<WasmRuntime>,
@@ -130,7 +130,7 @@ impl Rig {
 
     fn next_completion(&self) -> Completion {
         self.completions
-            .recv_timeout(WAIT)
+            .recv_timeout(WAIT_TIMEOUT)
             .expect("a completion should arrive")
     }
 

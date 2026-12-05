@@ -131,7 +131,7 @@ impl Fixture {
                 WebsiteMetadataService::new(self._dir.path().join("metadata"), &notifier, 30)
                     .expect("metadata service"),
             ),
-            migration_limit: super::MIGRATION_TIME_LIMIT,
+            migration_limit: super::MIGRATION_TIMEOUT,
         }
     }
 }
@@ -634,11 +634,11 @@ fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
 #[test]
 fn the_migrations_of_a_gadget_get_five_minutes() {
     assert_eq!(
-        super::MIGRATION_TIME_LIMIT,
+        super::MIGRATION_TIMEOUT,
         std::time::Duration::from_secs(300)
     );
     assert_eq!(
-        super::MIGRATION_TIME_LIMIT,
+        super::MIGRATION_TIMEOUT,
         torchsnap_gadget_runtime::runtime::limits::GuestLimits::default().rebuild
     );
 }
@@ -891,7 +891,7 @@ fn a_stamp_older_than_its_lifetime_reaches_the_host_as_none() {
         &gid("stamper"),
         Some(stamp_of(
             7,
-            torchsnap_host_api::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            torchsnap_host_api::user_stamp::UserStamp::TTL + std::time::Duration::from_secs(1),
         )),
         vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
     );
@@ -916,7 +916,7 @@ fn an_expired_stamp_still_lets_the_other_effects_through() {
         &gid("stamper"),
         Some(stamp_of(
             7,
-            torchsnap_host_api::user_stamp::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            torchsnap_host_api::user_stamp::UserStamp::TTL + std::time::Duration::from_secs(1),
         )),
         vec![
             Effect::ShowMessage("late".into()),

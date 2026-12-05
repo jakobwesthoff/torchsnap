@@ -31,15 +31,16 @@ use std::panic;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, RwLock};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use anyhow::Context;
 
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
+use torchsnap_base::time::now_unix_seconds;
 use torchsnap_caps::{CapRequest, OpenerPermissions, ProvisionedCaps};
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, EntryIcon, NativeOutcome};
-use torchsnap_host_api::host::{OPEN_WAIT, OpenLimit};
+use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
@@ -62,8 +63,8 @@ const RETRY_INTERVAL_SECS: i64 = 30;
 pub struct AppLauncherGadget {
     caps: Arc<ProvisionedCaps>,
     cache: Arc<RwLock<Vec<DiscoveredApp>>>,
-    last_refresh: Arc<AtomicI64>,
-    retry_not_before: Arc<AtomicI64>,
+    last_refresh_unix_seconds: Arc<AtomicI64>,
+    retry_not_before_unix_seconds: Arc<AtomicI64>,
     discovering: Arc<DiscoveryGate>,
     discovery: Arc<dyn AppDiscovery>,
 }
@@ -86,8 +87,8 @@ impl AppLauncherGadget {
         Self {
             caps,
             cache: Arc::new(RwLock::new(Vec::new())),
-            last_refresh: Arc::new(AtomicI64::new(0)),
-            retry_not_before: Arc::new(AtomicI64::new(0)),
+            last_refresh_unix_seconds: Arc::new(AtomicI64::new(0)),
+            retry_not_before_unix_seconds: Arc::new(AtomicI64::new(0)),
             discovering: Arc::new(DiscoveryGate::default()),
             discovery: Arc::new(discovery),
         }
@@ -110,18 +111,18 @@ impl AppLauncherGadget {
         // sees the stamps the discovery before it wrote before it gave
         // the gate back.
         let due = refresh_is_due(
-            unix_now(),
-            self.last_refresh.load(Ordering::SeqCst),
-            self.retry_not_before.load(Ordering::SeqCst),
+            now_unix_seconds(),
+            self.last_refresh_unix_seconds.load(Ordering::SeqCst),
+            self.retry_not_before_unix_seconds.load(Ordering::SeqCst),
         );
         if !due {
             return None;
         }
 
         let cache = Arc::clone(&self.cache);
-        let timestamp = Arc::clone(&self.last_refresh);
+        let timestamp = Arc::clone(&self.last_refresh_unix_seconds);
         let end = RefreshEnd {
-            retry_not_before: Arc::clone(&self.retry_not_before),
+            retry_not_before_unix_seconds: Arc::clone(&self.retry_not_before_unix_seconds),
             failed: true,
             _gate: entry,
         };
@@ -163,7 +164,7 @@ impl AppLauncherGadget {
         // waits for it to end and then discovers on its own, rather
         // than answering with that refresh's list.
         let mut end = RefreshEnd {
-            retry_not_before: Arc::clone(&self.retry_not_before),
+            retry_not_before_unix_seconds: Arc::clone(&self.retry_not_before_unix_seconds),
             failed: true,
             _gate: self.discovering.enter(),
         };
@@ -171,7 +172,7 @@ impl AppLauncherGadget {
             &*self.discovery,
             self.caps.icon_cache(),
             &self.cache,
-            &self.last_refresh,
+            &self.last_refresh_unix_seconds,
             "rescan",
         );
         match replaced {
@@ -200,7 +201,7 @@ fn replace_apps(
     discovery: &dyn AppDiscovery,
     icon_cache: &IconCache,
     cache: &RwLock<Vec<DiscoveredApp>>,
-    last_refresh: &AtomicI64,
+    last_refresh_unix_seconds: &AtomicI64,
     kind: &str,
 ) -> anyhow::Result<usize> {
     let mut apps = discover_logged(discovery, kind)?;
@@ -210,7 +211,7 @@ fn replace_apps(
     let found = apps.len();
     let mut guard = cache.write().expect("app cache not poisoned");
     *guard = apps;
-    last_refresh.store(unix_now(), Ordering::Relaxed);
+    last_refresh_unix_seconds.store(now_unix_seconds(), Ordering::Relaxed);
     Ok(found)
 }
 
@@ -273,7 +274,7 @@ fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<V
 /// that takes the gate sees the stamp. Without this, a panic would keep
 /// the gate and stop all refreshes until the app restarts.
 struct RefreshEnd {
-    retry_not_before: Arc<AtomicI64>,
+    retry_not_before_unix_seconds: Arc<AtomicI64>,
     /// Cleared once the new list is published.
     failed: bool,
     _gate: GateEntry,
@@ -282,8 +283,8 @@ struct RefreshEnd {
 impl Drop for RefreshEnd {
     fn drop(&mut self) {
         if self.failed {
-            self.retry_not_before
-                .store(unix_now() + RETRY_INTERVAL_SECS, Ordering::SeqCst);
+            self.retry_not_before_unix_seconds
+                .store(now_unix_seconds() + RETRY_INTERVAL_SECS, Ordering::SeqCst);
         }
     }
 }
@@ -348,11 +349,15 @@ impl Drop for GateEntry {
 /// ahead: a stamp further out means the clock was set back since it
 /// was written, and it must not hold a retry for longer than a
 /// failure ever does.
-fn refresh_is_due(now: i64, last_refresh: i64, retry_not_before: i64) -> bool {
-    let retry_wait = retry_not_before - now;
+fn refresh_is_due(
+    now_unix_seconds: i64,
+    last_refresh_unix_seconds: i64,
+    retry_not_before_unix_seconds: i64,
+) -> bool {
+    let retry_wait = retry_not_before_unix_seconds - now_unix_seconds;
     let in_retry_window = (1..=RETRY_INTERVAL_SECS).contains(&retry_wait);
 
-    now - last_refresh >= REFRESH_INTERVAL_SECS && !in_retry_window
+    now_unix_seconds - last_refresh_unix_seconds >= REFRESH_INTERVAL_SECS && !in_retry_window
 }
 
 /// Run icon extraction for each discovered app, populating their
@@ -438,7 +443,8 @@ impl Gadget for AppLauncherGadget {
                     let mut guard = self.cache.write().expect("app cache not poisoned");
                     *guard = apps.clone();
                 }
-                self.last_refresh.store(unix_now(), Ordering::Relaxed);
+                self.last_refresh_unix_seconds
+                    .store(now_unix_seconds(), Ordering::Relaxed);
 
                 // Now extract icons (the slow part). Once done,
                 // swap the cache with icon-enriched entries.
@@ -516,30 +522,18 @@ impl Search for AppLauncherGadget {
         match command {
             Command::Open(id) => {
                 opener
-                    .open_path(&id, &OpenLimit::within(OPEN_WAIT))
+                    .open_path(&id, &OpenLimit::within(OPEN_TIMEOUT))
                     .context("open application")?;
             }
             Command::Reveal(id) => {
                 opener
-                    .reveal_path(&id, &OpenLimit::within(OPEN_WAIT))
+                    .reveal_path(&id, &OpenLimit::within(OPEN_TIMEOUT))
                     .context("reveal application in file manager")?;
             }
         }
 
         Ok(NativeOutcome::dismiss())
     }
-}
-
-/// Current unix timestamp in seconds.
-///
-/// Returns 0 on clock skew (system clock before the Unix epoch), which
-/// causes the affected entries to sort as if last-used in 1970 rather
-/// than panicking.
-fn unix_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or(Duration::ZERO)
-        .as_secs() as i64
 }
 
 #[cfg(test)]

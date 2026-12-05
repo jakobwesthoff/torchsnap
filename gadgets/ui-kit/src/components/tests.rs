@@ -1390,7 +1390,7 @@ fn a_long_text_from_a_source_builds_only_the_lines_asked_for() {
 
     let rows = list.rows.clone().into_range(5_000_000..5_000_003);
     assert_eq!(built.load(Ordering::SeqCst), 3, "only the range is built");
-    let shown: Vec<String> = rows.iter().flat_map(|row| texts(row)).collect();
+    let shown: Vec<String> = rows.iter().flat_map(texts).collect();
     assert_eq!(shown, ["line 5000000", "line 5000001", "line 5000002"]);
     assert!(rows.iter().all(checks_clean));
     assert_eq!(

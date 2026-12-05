@@ -79,16 +79,16 @@ impl MaintenanceStores {
         self.dir.path().join("website-metadata")
     }
 
-    /// An event of `gadget` on `item` at `timestamp_ms`, as if it had
+    /// An event of `gadget` on `item` at `timestamp_unix_ms`, as if it had
     /// happened then.
-    pub fn add_event(&self, gadget: &str, item: &str, timestamp_ms: i64) {
+    pub fn add_event(&self, gadget: &str, item: &str, timestamp_unix_ms: i64) {
         self.frecency_db()
             .execute(
                 "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
                 &[
                     SqlValue::Text(gadget.to_owned()),
                     SqlValue::Text(item.to_owned()),
-                    SqlValue::Integer(timestamp_ms),
+                    SqlValue::Integer(timestamp_unix_ms),
                 ],
             )
             .expect("the event is stored");
@@ -129,14 +129,16 @@ impl MaintenanceStores {
 }
 
 /// A maintenance model over `stores`, its calls on GPUI's test executor
-/// and its clock fixed at `now_ms`.
+/// and its clock fixed at `now_unix_ms`.
 pub fn maintenance_model(
     stores: &MaintenanceStores,
-    now_ms: fn() -> i64,
+    now_unix_ms: fn() -> i64,
     cx: &mut App,
 ) -> Entity<MaintenanceModel> {
     let (frecency, metadata) = (stores.frecency.clone(), stores.metadata.clone());
-    cx.new(|_| MaintenanceModel::with_pool(frecency, metadata, BlockingPool::TEST_EXECUTOR, now_ms))
+    cx.new(|_| {
+        MaintenanceModel::with_pool(frecency, metadata, BlockingPool::TEST_EXECUTOR, now_unix_ms)
+    })
 }
 
 /// Keeps the stores of [`install_stores`] alive with the app.

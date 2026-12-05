@@ -13,7 +13,7 @@ Found in the simplification review of 2026-11-29. Every open of a URL or a path,
 ## Finding
 
 - `crates/torchsnap-platform/src/macos/opener.rs` (235 lines, tests 558): `open_with`, `wait_within` (poll every `POLL_INTERVAL` = 10 ms), `stop_open` (`killpg(SIGKILL)` with a `SAFETY` block), `reap_in_background`, `Stop::{Cancelled, OutOfTime}`, the `--` end-of-options guard.
-- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs:134` and `crates/torchsnap-host-api/src/host.rs:105`, with `OPEN_WAIT` (30 s) at `host.rs:114`; passed through `HostServices::open_*`, `torchsnap-caps/src/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host-api/src/host_testing.rs`), the headless example, `builtin-gadgets/src/app_launcher.rs:509-514`, `system_preferences.rs:278`.
+- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs:134` and `crates/torchsnap-host-api/src/host.rs:105`, with `OPEN_TIMEOUT` (30 s) at `host.rs:114`; passed through `HostServices::open_*`, `torchsnap-caps/src/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host-api/src/host_testing.rs`), the headless example, `builtin-gadgets/src/app_launcher.rs:509-514`, `system_preferences.rs:278`.
 - The guest side: `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` builds the limit from the call's ceiling and the abort flag, holds a `host_wait` guard so the wait is not charged as compute, and turns a cut or a ceiling into a trap (`opened`).
 - The app side: `crates/torchsnap-app/src/models/opener_jobs.rs` (135 lines, tests 371) runs every opener call of a window on the blocking pool so the wait holds no GPUI thread (ADR 0092, run gadget, untrusted-input and opener calls of windows on core's blocking pools).
 

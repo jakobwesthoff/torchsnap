@@ -24,11 +24,11 @@ fn a_wait_holds_until_the_loading_wait_has_passed() {
     assert!(!waits(&mut debounce, start, &redraws));
     assert!(!waits(
         &mut debounce,
-        start + LOADING_AFTER - Duration::from_millis(1),
+        start + LOADING_DELAY - Duration::from_millis(1),
         &redraws
     ));
-    assert!(waits(&mut debounce, start + LOADING_AFTER, &redraws));
-    assert!(waits(&mut debounce, start + LOADING_AFTER * 3, &redraws));
+    assert!(waits(&mut debounce, start + LOADING_DELAY, &redraws));
+    assert!(waits(&mut debounce, start + LOADING_DELAY * 3, &redraws));
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn a_wait_asks_once_for_the_redraw_at_its_end() {
     let mut debounce = Debounce::default();
     waits(&mut debounce, start, &redraws);
     waits(&mut debounce, start + Duration::from_millis(50), &redraws);
-    assert_eq!(redraws.take(), [LOADING_AFTER]);
+    assert_eq!(redraws.take(), [LOADING_DELAY]);
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn a_new_wait_counts_from_its_own_start() {
     let (start, redraws) = (Instant::now(), Cell::new(Vec::new()));
     let mut first = Debounce::default();
     waits(&mut first, start, &redraws);
-    let later = start + LOADING_AFTER * 2;
+    let later = start + LOADING_DELAY * 2;
     let mut second = Debounce::default();
     assert!(waits(&mut first, later, &redraws));
     assert!(

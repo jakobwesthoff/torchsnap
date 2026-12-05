@@ -338,7 +338,7 @@ impl WasmGadgetInstance {
 // =========================================================
 
 /// Waits shorter than this are not worth a field.
-const REPORTED_WAIT: Duration = Duration::from_millis(1);
+const REPORTED_WAIT_THRESHOLD: Duration = Duration::from_millis(1);
 
 /// The store mutex, held for one guest call, with the call's
 /// operation written into the store's state.
@@ -640,7 +640,7 @@ impl WasmGadgetInstance {
             .lock()
             .expect("call start not poisoned") = Some(Instant::now());
         let waited = asked.elapsed();
-        if waited > REPORTED_WAIT {
+        if waited > REPORTED_WAIT_THRESHOLD {
             op.field("wait", waited);
         }
         store.data_mut().current_op = op.id();

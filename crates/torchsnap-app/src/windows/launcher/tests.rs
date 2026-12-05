@@ -1221,7 +1221,7 @@ fn an_ordinary_change_that_fails_again_after_the_interval_alerts_again(cx: &mut 
     let failed = shown_alerts(&launcher, cx);
 
     cx.executor()
-        .advance_clock(crate::models::settings::REALERT_AFTER);
+        .advance_clock(crate::models::settings::REALERT_DELAY);
     change_a_setting(true, cx);
 
     assert_eq!(
@@ -3148,7 +3148,7 @@ fn dismissing_twice_removes_the_window_once(cx: &mut TestAppContext) {
         session::dismiss(cx);
     });
     assert!(!cx.update(|cx| session::is_visible(cx)));
-    cx.executor().advance_clock(window::FADE_OUT * 2);
+    cx.executor().advance_clock(window::FADE_OUT_DURATION * 2);
     cx.run_until_parked();
     assert!(
         cx.windows()
@@ -3179,10 +3179,10 @@ fn hiding_fades_the_window_out_before_removing_it(cx: &mut TestAppContext) {
     assert!(!cx.update(|cx| session::is_visible(cx)), "hidden at once");
     assert_eq!(windows_of_the_launcher(cx), 1, "still drawn while it fades");
 
-    cx.executor().advance_clock(window::FADE_OUT / 2);
+    cx.executor().advance_clock(window::FADE_OUT_DURATION / 2);
     cx.run_until_parked();
     assert_eq!(windows_of_the_launcher(cx), 1);
-    cx.executor().advance_clock(window::FADE_OUT);
+    cx.executor().advance_clock(window::FADE_OUT_DURATION);
     cx.run_until_parked();
     assert_eq!(windows_of_the_launcher(cx), 0);
 }
@@ -3215,7 +3215,7 @@ fn a_show_during_the_fade_out_brings_the_same_window_back(cx: &mut TestAppContex
         "the panel was not presented again"
     );
 
-    cx.executor().advance_clock(window::FADE_OUT * 3);
+    cx.executor().advance_clock(window::FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
         windows_of_the_launcher(cx),

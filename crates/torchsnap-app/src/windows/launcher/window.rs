@@ -20,16 +20,16 @@ use super::{
 use crate::shell::spec::{FadeSpec, OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// How long the launcher takes to fade in when it opens.
-pub(super) const FADE_IN: Duration = Duration::from_millis(80);
+pub(super) const FADE_IN_DURATION: Duration = Duration::from_millis(80);
 /// How long it takes to fade out before it closes.
-pub(super) const FADE_OUT: Duration = Duration::from_millis(100);
+pub(super) const FADE_OUT_DURATION: Duration = Duration::from_millis(100);
 
 impl WindowSpec for Launcher {
     const ID: WindowId = WindowId::Launcher;
     const PRESENTATION: Presentation = Presentation::Panel;
     const FADE: Option<FadeSpec> = Some(FadeSpec {
-        fade_in: FADE_IN,
-        fade_out: FADE_OUT,
+        fade_in: FADE_IN_DURATION,
+        fade_out: FADE_OUT_DURATION,
     });
     type Params = ();
 

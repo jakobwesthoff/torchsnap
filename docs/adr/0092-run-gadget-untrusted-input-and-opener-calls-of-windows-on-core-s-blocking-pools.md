@@ -50,7 +50,7 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   warning by `OpenerJobs` ("cannot open <link>", "cannot open <path>" or
   "cannot show <path>", then the cause). No window shows a message for
   them.
-- Each opener call waits for the system at most 30 seconds (`OPEN_WAIT`
+- Each opener call waits for the system at most 30 seconds (`OPEN_TIMEOUT`
   in `torchsnap_host_api::host`), counted from the start of its job on the
   pool, so time in the pool's queue does not count. At that point the
   platform's opener ends open(1) and its process group, and the call fails
@@ -176,7 +176,7 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   seconds, and the lookups in that time wait for nothing.
 - A `Dismiss` that arrives after its launcher closed no longer closes the
   launcher shown next or clears the query a hide kept.
-- An opener job ends at most `OPEN_WAIT` after it started.
+- An opener job ends at most `OPEN_TIMEOUT` after it started.
 - A second open while one waits runs as a job of its own with its own
   bound.
 - Ending open(1) ends only the wait: a link or file that LaunchServices

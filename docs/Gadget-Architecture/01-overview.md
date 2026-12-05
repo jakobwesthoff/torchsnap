@@ -315,7 +315,7 @@ only a disk-cached compiled artifact, not a live store.
    `CachedComponent`'s disk-backed mmap stays so a later re-enable
    doesn't re-compile. At quit `GadgetHost` begins the shutdown of every
    gadget first and waits for all of them under one shared deadline of
-   3 seconds (`QUIT_WAIT`).
+   3 seconds (`QUIT_TIMEOUT`).
 5. **The lane.** Everything that reaches a running gadget goes through
    its lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`, `crates/torchsnap-gadget-runtime/src/guest_lane.rs`): actions,
    settings actions, shortcuts, setting changes, timer ticks, scheduled

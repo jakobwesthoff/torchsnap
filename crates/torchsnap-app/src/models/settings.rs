@@ -34,7 +34,7 @@
 //!   so the next successful save carries the failed values too. A save is
 //!   tried again by the next change, by `retry_save` and at quit. A window
 //!   announces the failure when it appears, after each failed Retry, and
-//!   after a save that fails again at most once per `REALERT_AFTER`
+//!   after a save that fails again at most once per `REALERT_DELAY`
 //!   (`SaveState::alerts`).
 //! - The quit write repeats the values of the running drain only while
 //!   its job has not written them; a job that wrote leaves them to the
@@ -100,7 +100,7 @@ pub struct SaveState {
     pub retrying: bool,
     /// How many times the failure that shows was announced again: once for
     /// each Retry that ended in a failure, and once for an ordinary save
-    /// that failed again when [`REALERT_AFTER`] has passed since the
+    /// that failed again when [`REALERT_DELAY`] has passed since the
     /// failure appeared or was last announced. A window keys its alert by
     /// it, so assistive technology announces the failure again although
     /// the message is the same.
@@ -113,7 +113,7 @@ pub const RETRYING_SAVE: &str = "Retrying to save the settings...";
 /// The shortest time between two announcements of a failed save that
 /// nobody retried, so a run of changes on a failing disk is announced once
 /// in this time, not with every change.
-pub const REALERT_AFTER: Duration = Duration::from_secs(30);
+pub const REALERT_DELAY: Duration = Duration::from_secs(30);
 
 /// Adds `more` to `batch`; a value replaces one of the same key.
 fn merge_values(batch: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
@@ -225,7 +225,7 @@ pub struct SettingsModel {
     /// See [`SaveState::alerts`].
     alerts: u64,
     /// When the failure that shows was last announced: when it appeared, a
-    /// Retry failed or it was announced again. [`REALERT_AFTER`] counts
+    /// Retry failed or it was announced again. [`REALERT_DELAY`] counts
     /// from here. On the executor's clock, so tests can move it.
     last_alert: Option<Instant>,
     /// The values of a drain whose job was lost (cancelled or panicked),
@@ -692,7 +692,7 @@ impl SettingsModel {
                 self.last_alert = Some(now);
             } else if self
                 .last_alert
-                .is_none_or(|last| now.saturating_duration_since(last) >= REALERT_AFTER)
+                .is_none_or(|last| now.saturating_duration_since(last) >= REALERT_DELAY)
             {
                 self.alerts += 1;
                 self.last_alert = Some(now);

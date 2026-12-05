@@ -25,7 +25,7 @@ use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
-use crate::models::decode_job::{DECODE_DEADLINE, Decoded, within};
+use crate::models::decode_job::{DECODE_TIMEOUT, Decoded, within};
 use crate::ports::launcher::{ActionSlot, EntryIcon, LauncherPort, PostAction};
 use crate::shared::gadget_icon;
 use crate::shared::launcher_parts::icons;
@@ -80,7 +80,7 @@ impl LauncherJobs {
             port,
             pool,
             decode_pool,
-            icon_deadline: DECODE_DEADLINE,
+            icon_deadline: DECODE_TIMEOUT,
         }
     }
 

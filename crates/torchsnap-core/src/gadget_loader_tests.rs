@@ -127,7 +127,7 @@ fn fixture() -> Fixture {
             WebsiteMetadataService::new(dir.path().join("metadata"), &notifier, 30)
                 .expect("metadata service"),
         ),
-        migration_limit: crate::gadget_host::MIGRATION_TIME_LIMIT,
+        migration_limit: crate::gadget_host::MIGRATION_TIMEOUT,
     };
     Fixture {
         host: GadgetHost::new(store, frecency),

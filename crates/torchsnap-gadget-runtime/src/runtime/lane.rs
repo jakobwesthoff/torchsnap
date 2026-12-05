@@ -52,7 +52,7 @@ use sessions::{Mark, SessionTimers, SessionWork, Sessions};
 
 /// How long a `notify` waits after a UI call of the gadget ended, so a view
 /// that notifies from its own call does not drive itself in a loop.
-pub const NOTIFY_HOLD: Duration = Duration::from_millis(50);
+pub const NOTIFY_DELAY: Duration = Duration::from_millis(50);
 
 /// What reaches the guest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -454,7 +454,7 @@ impl<T: LaneTarget> GadgetLane<T> {
 
     /// A `notify` of the gadget for its session `session`, or for every
     /// open session when `None`. Returns at once. While a view call of the
-    /// gadget runs, and for `NOTIFY_HOLD` after it ended, the message waits.
+    /// gadget runs, and for `NOTIFY_DELAY` after it ended, the message waits.
     pub fn notify(&self, session: Option<SessionId>, message: &str) {
         let mut state = self.shared.lock();
         if state.closed {
@@ -464,7 +464,7 @@ impl<T: LaneTarget> GadgetLane<T> {
         let hold = state.ui_call_running
             || state
                 .ui_call_ended
-                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_HOLD);
+                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_DELAY);
         let notified = state.sessions.notify(session, message, hold);
         if notified.held > 0 {
             self.shared.arm_release(&mut state, now);
@@ -1052,13 +1052,13 @@ impl<T: LaneTarget> Shared<T> {
         }
         let passed = state
             .ui_call_ended
-            .map_or(NOTIFY_HOLD, |ended| now.saturating_duration_since(ended));
+            .map_or(NOTIFY_DELAY, |ended| now.saturating_duration_since(ended));
         state.release_armed = true;
         let shared = Arc::clone(self);
         // The handle is not kept: a release that fires on a closed lane
         // finds nothing to do.
         let _release = self.timers.after(
-            NOTIFY_HOLD.saturating_sub(passed),
+            NOTIFY_DELAY.saturating_sub(passed),
             Box::new(move || shared.release_held()),
         );
     }
@@ -1073,7 +1073,7 @@ impl<T: LaneTarget> Shared<T> {
         let holding = state.ui_call_running
             || state
                 .ui_call_ended
-                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_HOLD);
+                .is_some_and(|ended| now.saturating_duration_since(ended) < NOTIFY_DELAY);
         // A view call ran since the release was armed: the hold starts over.
         if holding {
             self.arm_release(&mut state, now);

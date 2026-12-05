@@ -20,7 +20,7 @@ use crate::traits::Disableable;
 use super::interaction::{Handler, Ring, interactive};
 
 /// How long the thumb takes to cross the track.
-const SLIDE: Duration = Duration::from_millis(150);
+const SLIDE_DURATION: Duration = Duration::from_millis(150);
 
 /// The thumb position to draw for a switch showing `checked`, and
 /// whether the thumb still needs frames. `0.0` is the off end of the
@@ -96,7 +96,7 @@ impl RenderOnce for Switch {
         // The executor's clock is the one the fade and the window timers
         // use, so a test that advances it moves the thumb as well.
         let now = cx.background_executor().now();
-        let slide = motion::duration(SLIDE, cx);
+        let slide = motion::duration(SLIDE_DURATION, cx);
         let (position, sliding) =
             thumb.update(cx, |thumb, _| thumb_position(thumb, checked, slide, now));
         if sliding {

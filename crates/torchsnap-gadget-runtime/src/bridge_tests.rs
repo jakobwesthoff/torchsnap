@@ -1489,7 +1489,7 @@ fn next_record_matching(
 #[test]
 fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow() {
     use torchsnap_host_api::views::LinkRefused;
-    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+    const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
     let tmp = tempfile::tempdir().expect("tempdir");
     let host = Arc::new(torchsnap_host_api::host::testing::RecordingHost::rooted_at(
@@ -1565,7 +1565,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
         .open_link(id, version, "/#0/md/#0", 0, user())
         .expect("the https link opens");
     assert_eq!(opened.host(), "example.com");
-    assert!(host.wait_for_call("open_url https://example.com/docs", WAIT));
+    assert!(host.wait_for_call("open_url https://example.com/docs", WAIT_TIMEOUT));
     assert_eq!(
         sessions.open_link(id, version, "/#0/md/#0", 1, user()),
         Err(LinkRefused::NoSuchLink),

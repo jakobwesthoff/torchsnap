@@ -21,6 +21,7 @@ use std::sync::Arc;
 use gpui::{App, AppContext as _, Entity, Global, Task};
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::time::now_unix_ms;
 use torchsnap_core::wasm::manifest::GadgetId;
 
 use crate::bridge::call::BlockingPool;
@@ -48,7 +49,7 @@ struct FrecencyUsage {
     /// Events per gadget id, most events first; equal counts by id.
     by_gadget: Vec<(GadgetId, u64)>,
     /// Unix milliseconds of the oldest event. `None` for an empty store.
-    oldest_event_ms: Option<i64>,
+    oldest_event_unix_ms: Option<i64>,
 }
 
 /// What the website metadata cache holds.
@@ -70,7 +71,7 @@ pub struct MaintenanceModel {
 
 impl MaintenanceModel {
     pub fn new(frecency: Arc<FrecencyStore>, metadata: Arc<WebsiteMetadataService>) -> Self {
-        Self::with_pool(frecency, metadata, BlockingPool::Core, unix_ms_now)
+        Self::with_pool(frecency, metadata, BlockingPool::Core, now_unix_ms)
     }
 
     /// A model whose calls run on `pool` and whose ages count from
@@ -105,7 +106,7 @@ impl MaintenanceModel {
                         total_events: stats.total_events,
                         unique_items: stats.unique_items,
                         by_gadget,
-                        oldest_event_ms: stats.oldest_event,
+                        oldest_event_unix_ms: stats.oldest_event,
                     },
                     now,
                 ))
@@ -180,7 +181,7 @@ pub fn model(cx: &App) -> Entity<MaintenanceModel> {
 // Wording
 // =========================================================
 
-fn frecency_lines(usage: &FrecencyUsage, now_ms: i64) -> Vec<Line> {
+fn frecency_lines(usage: &FrecencyUsage, now_unix_ms: i64) -> Vec<Line> {
     let mut lines = vec![
         line("Total events", usage.total_events.to_string()),
         line("Unique items", usage.unique_items.to_string()),
@@ -191,8 +192,8 @@ fn frecency_lines(usage: &FrecencyUsage, now_ms: i64) -> Vec<Line> {
             .iter()
             .map(|(gadget, events)| line(gadget.to_string(), events.to_string())),
     );
-    if let Some(oldest) = usage.oldest_event_ms {
-        lines.push(line("Oldest event", format_age(now_ms, oldest)));
+    if let Some(oldest) = usage.oldest_event_unix_ms {
+        lines.push(line("Oldest event", format_age(now_unix_ms, oldest)));
     }
     lines
 }
@@ -206,10 +207,10 @@ fn metadata_lines(usage: &MetadataUsage) -> Vec<Line> {
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// How long ago `then_ms` was at `now_ms`: today, whole days up to 29,
+/// How long ago `then_unix_ms` was at `now_unix_ms`: today, whole days up to 29,
 /// then whole months of 30 days. A time in the future counts as today.
-pub fn format_age(now_ms: i64, then_ms: i64) -> String {
-    let days = (now_ms - then_ms).max(0) / DAY_MS;
+pub fn format_age(now_unix_ms: i64, then_unix_ms: i64) -> String {
+    let days = (now_unix_ms - then_unix_ms).max(0) / DAY_MS;
     match days {
         0 => "today".to_owned(),
         1 => "1 day ago".to_owned(),
@@ -234,12 +235,6 @@ pub fn format_bytes(bytes: u64) -> String {
         MB..GB => scaled(MB, "MB"),
         _ => scaled(GB, "GB"),
     }
-}
-
-fn unix_ms_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 
 #[cfg(test)]

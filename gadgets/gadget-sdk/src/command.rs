@@ -118,7 +118,7 @@ pub struct CommandOptions {
     pub cwd: Option<String>,
     pub env: Vec<(String, String)>,
     pub stdin: Option<Vec<u8>>,
-    pub timeout_ms: Option<u32>,
+    pub timeout: Option<Duration>,
     pub max_output_bytes: Option<u64>,
 }
 
@@ -129,7 +129,9 @@ impl From<CommandOptions> for wit::CommandOptions {
             cwd: options.cwd,
             env: options.env,
             stdin: options.stdin,
-            timeout_ms: options.timeout_ms,
+            timeout_ms: options
+                .timeout
+                .map(|timeout| u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX)),
             max_output_bytes: options.max_output_bytes,
             props: Vec::new(),
         }
@@ -143,7 +145,9 @@ impl From<wit::CommandOptions> for CommandOptions {
             cwd: options.cwd,
             env: options.env,
             stdin: options.stdin,
-            timeout_ms: options.timeout_ms,
+            timeout: options
+                .timeout_ms
+                .map(|millis| Duration::from_millis(u64::from(millis))),
             max_output_bytes: options.max_output_bytes,
         }
     }
@@ -162,7 +166,7 @@ pub fn run(binary: impl Into<String>) -> CommandBuilder {
         cwd: None,
         env: Vec::new(),
         stdin: None,
-        timeout_ms: None,
+        timeout: None,
         max_output_bytes: None,
     }
 }
@@ -189,7 +193,7 @@ pub struct CommandBuilder {
     cwd: Option<String>,
     env: Vec<(String, String)>,
     stdin: Option<Vec<u8>>,
-    timeout_ms: Option<u32>,
+    timeout: Option<Duration>,
     max_output_bytes: Option<u64>,
 }
 
@@ -247,8 +251,7 @@ impl CommandBuilder {
     /// Wall-clock timeout for the call. Capped by the rule's
     /// `timeout-ms-max` and the host's ceiling of 30 minutes.
     pub fn timeout(mut self, duration: Duration) -> Self {
-        let millis = duration.as_millis().min(u32::MAX as u128) as u32;
-        self.timeout_ms = Some(millis);
+        self.timeout = Some(duration);
         self
     }
 
@@ -278,7 +281,7 @@ impl CommandBuilder {
             cwd: self.cwd,
             env: self.env,
             stdin: self.stdin,
-            timeout_ms: self.timeout_ms,
+            timeout: self.timeout,
             max_output_bytes: self.max_output_bytes,
         };
         (self.binary, options)

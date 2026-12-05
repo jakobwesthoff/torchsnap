@@ -36,7 +36,7 @@ registers both.
 The `test-support` feature exposes `GadgetHost::bundled_dev_ids` for the tests
 of `torchsnap-core`. Only dev-dependencies enable it. The time limit of a
 gadget's database migrations is `ProvisioningContext::migration_limit`; the app
-passes `MIGRATION_TIME_LIMIT`.
+passes `MIGRATION_TIMEOUT`.
 
 ## Getting started
 

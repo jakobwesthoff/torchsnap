@@ -857,7 +857,7 @@ fn a_pulse_shows_its_child_only_after_the_loading_wait(cx: &mut TestAppContext) 
     assert!(!paints_background(cx, accent), "hidden during the wait");
     // The wait reads the executor's clock, which a test advances.
     cx.executor()
-        .advance_clock(crate::loading::LOADING_AFTER + std::time::Duration::from_millis(50));
+        .advance_clock(crate::loading::LOADING_DELAY + std::time::Duration::from_millis(50));
     cx.update(|window, cx| window.simulate_next_frame(cx));
     cx.run_until_parked();
     assert!(paints_background(cx, accent), "shown after the wait");
@@ -2307,7 +2307,7 @@ fn framed_picture_icon() -> Primitive<String> {
 /// Past the loading wait every placeholder keeps, one frame drawn.
 fn past_the_wait(cx: &mut VisualTestContext) {
     cx.executor()
-        .advance_clock(crate::loading::LOADING_AFTER + std::time::Duration::from_millis(50));
+        .advance_clock(crate::loading::LOADING_DELAY + std::time::Duration::from_millis(50));
     cx.update(|window, cx| window.simulate_next_frame(cx));
     cx.run_until_parked();
 }

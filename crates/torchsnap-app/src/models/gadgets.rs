@@ -23,7 +23,7 @@ use torchsnap_core::wasm::manifest::GadgetId;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
-use crate::models::decode_job::{DECODE_DEADLINE, DECODE_RETRY_AFTER, Decoded, within};
+use crate::models::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, StatsTree};
@@ -31,7 +31,7 @@ use crate::shared::gadget_icon;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
 /// still reads as one instead of a flicker.
-pub const MIN_RETRY_DISPLAY: Duration = Duration::from_millis(600);
+pub const MIN_RETRY_DISPLAY_DURATION: Duration = Duration::from_millis(600);
 
 /// How long a settings page message may take. The slowest known one is
 /// a list download in the bangs gadget.
@@ -143,8 +143,8 @@ impl GadgetsModel {
             retrying: HashMap::new(),
             pool,
             decode_pool,
-            icon_deadline: DECODE_DEADLINE,
-            icon_retry_after: DECODE_RETRY_AFTER,
+            icon_deadline: DECODE_TIMEOUT,
+            icon_retry_after: DECODE_RETRY_DELAY,
             icons_loading: HashSet::new(),
             icons_hung: HashSet::new(),
             icons: HashMap::new(),
@@ -343,7 +343,7 @@ impl GadgetsModel {
     }
 
     /// Starts the gadget again. "Retrying..." shows until the host
-    /// answered and at least [`MIN_RETRY_DISPLAY`] passed. A second retry
+    /// answered and at least [`MIN_RETRY_DISPLAY_DURATION`] passed. A second retry
     /// of the same gadget meanwhile does nothing.
     pub fn retry_enable(&mut self, id: &GadgetId, cx: &mut Context<Self>) {
         if self.retrying.contains_key(id) {
@@ -356,7 +356,7 @@ impl GadgetsModel {
         });
         let gadget = id.clone();
         let task = cx.spawn(async move |this, cx| {
-            let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY);
+            let shown = cx.background_executor().timer(MIN_RETRY_DISPLAY_DURATION);
             let result = job.await;
             shown.await;
             torchsnap_ui::released::ignore_released(
