@@ -42,6 +42,10 @@ fn panics_when_asked() {
             // it: the logger must not capture a second one. A failed
             // assertion is a crash, which the parent test looks for.
             assert_eq!(torchsnap_core::console::Stack::captured_by_this_thread(), 1);
+            // A recovered panic is not worth a cold symbol resolution on the
+            // thread that panicked: the log file's writer thread resolves it.
+            assert_eq!(torchsnap_core::console::Stack::resolved_by_this_thread(), 0);
+            log::logger().flush();
         }
         "recovered-only" => {
             in_scope("recovered in a scope");
@@ -258,7 +262,7 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
 
     assert!(
         !crash::crash_file(scratch.path()).exists(),
-        "the child's own check that one panic captures one stack failed"
+        "the child's own checks failed: one capture per panic, no resolution on the panicking thread"
     );
 
     let log = std::fs::read_to_string(scratch.path().join("torchsnap.log"))
@@ -280,6 +284,85 @@ fn a_recovered_panic_leaves_exactly_one_log_line_with_its_stack() {
         lines[0].contains("in_scope"),
         "the stack names the panicking function: {}",
         lines[0]
+    );
+}
+
+/// Runs the child like `run_child`, and gives up on it after `limit`: a hook
+/// that waits for a lock its own thread holds never exits.
+fn run_child_bounded(dir: &Path, mode: &str, limit: std::time::Duration) -> String {
+    use std::io::Read as _;
+    use std::process::Stdio;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test starts its own binary once to observe a panic hook"
+    )]
+    let mut child = Command::new(std::env::current_exe().expect("a test binary knows its path"))
+        .args([
+            "--exact",
+            "panics_when_asked",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(DIR_VAR, dir)
+        .env(MODE_VAR, mode)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the test binary starts");
+    let mut stderr = child.stderr.take().expect("stderr is piped");
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        torchsnap_core::best_effort::discard(
+            stderr.read_to_string(&mut text),
+            "a child that dies badly leaves whatever it wrote",
+        );
+        torchsnap_core::best_effort::discard(done.send(text), "the test may have given up");
+    });
+    // The pipe closes when the child exits, so the text arrives then.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test waits for its child for at most `limit`"
+    )]
+    let received = finished.recv_timeout(limit);
+    let Ok(text) = received else {
+        torchsnap_core::best_effort::discard(child.kill(), "the child may have just exited");
+        panic!("the child did not exit within {limit:?}");
+    };
+    torchsnap_core::best_effort::discard(child.wait(), "the exit status does not matter");
+    text
+}
+
+/// A panic raised inside std's backtrace code holds std's backtrace lock,
+/// and std's default hook takes the same lock. User code cannot raise such
+/// a panic for real: std's lock is private and resolution calls no
+/// user code. So the test sets the flag the hook asks (`in_backtrace`) and
+/// checks what the hook must then do: not call the default hook, print its
+/// own line, still write the report and exit.
+#[test]
+fn a_panic_inside_backtrace_code_skips_the_default_hook_and_still_exits() {
+    let scratch = recovered_dir();
+
+    let stderr = run_child_bounded(
+        scratch.path(),
+        "in-backtrace",
+        std::time::Duration::from_secs(30),
+    );
+
+    assert!(
+        !stderr.contains("panicked at"),
+        "the default hook ran: {stderr}"
+    );
+    assert!(
+        stderr.contains("panic inside backtrace code: inside backtrace code"),
+        "the hook prints its own line: {stderr}"
+    );
+    let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
+        .expect("the hook wrote crash.log");
+    assert!(
+        report.contains("backtrace:\nunavailable (panic inside backtrace code)\n"),
+        "{report}"
     );
 }
 

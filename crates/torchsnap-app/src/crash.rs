@@ -59,6 +59,7 @@
 //! keep their names.
 
 use std::collections::VecDeque;
+use std::io::Write as _;
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -244,10 +245,8 @@ pub fn install(dir: PathBuf) {
         let kind = classify(thread.name());
         // A panic raised inside std's backtrace code holds its lock, and a
         // capture of the hook's own would wait for it forever.
-        let stack = (!panics::in_backtrace()).then(Stack::capture_unbudgeted);
-        let backtrace = stack
-            .as_ref()
-            .map_or_else(|| BACKTRACE_UNAVAILABLE.to_owned(), Stack::text);
+        let inside_backtrace = panics::in_backtrace();
+        let stack = (!inside_backtrace).then(Stack::capture_unbudgeted);
         let entry = PanicEntry {
             time: chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false),
             thread: thread.name().unwrap_or("unnamed").to_owned(),
@@ -259,11 +258,34 @@ pub fn install(dir: PathBuf) {
         };
         let earlier = remember(entry.clone());
         if kind == Kind::Crash {
+            // Only a crash is worth a symbol resolution on the panicking
+            // thread: the report is the only place its stack survives. A
+            // recovered panic leaves its stack to the log file's writer.
+            let backtrace = stack
+                .as_ref()
+                .map_or_else(|| BACKTRACE_UNAVAILABLE.to_owned(), Stack::text);
             write_report(&dir, &entry, &backtrace, &earlier);
         }
-        previous(info);
+        if inside_backtrace {
+            // The default hook prints a backtrace under the lock that this
+            // thread holds, so it would wait for itself. Its message line
+            // is all that is left to print.
+            torchsnap_core::best_effort::discard(
+                writeln!(
+                    std::io::stderr().lock(),
+                    "panic inside backtrace code: {} ({})",
+                    entry.message,
+                    entry.location
+                ),
+                "a panic hook has nowhere to report a failed write",
+            );
+        } else {
+            previous(info);
+        }
         crate::log::panic_record(&entry.message, &entry.location, stack.as_ref());
-        crate::log::flush_for_crash();
+        if kind == Kind::Crash {
+            crate::log::flush_for_crash();
+        }
     }));
 }
 

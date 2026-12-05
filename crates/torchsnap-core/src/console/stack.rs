@@ -28,6 +28,12 @@ use crate::panics::{self, BacktraceGuard};
 static RESOLVING: AtomicUsize = AtomicUsize::new(0);
 
 thread_local! {
+    /// How many stacks this thread resolved to text, for tests that look
+    /// at where a resolution happens.
+    static RESOLVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+thread_local! {
     /// How many stacks this thread captured, for tests that count. A
     /// thread's own count cannot be moved by a test on another thread.
     static CAPTURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -156,6 +162,11 @@ impl Stack {
         Self(Arc::new(Backtrace::force_capture()))
     }
 
+    /// How many times the calling thread turned a stack into text so far.
+    pub fn resolved_by_this_thread() -> usize {
+        RESOLVED.with(std::cell::Cell::get)
+    }
+
     /// How many stacks the calling thread captured so far.
     pub fn captured_by_this_thread() -> usize {
         CAPTURED.with(std::cell::Cell::get)
@@ -166,6 +177,7 @@ impl Stack {
     /// symbols and is slow; later calls reuse the result. Call it off the
     /// threads that log or draw.
     pub fn text(&self) -> String {
+        RESOLVED.with(|count| count.set(count.get() + 1));
         let _resolving = Resolving::begin();
         let _inside = BacktraceGuard::enter();
         self.0.to_string()
