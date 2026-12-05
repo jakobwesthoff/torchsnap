@@ -4292,7 +4292,7 @@ pub(super) mod tests {
     // `handle_setting_changed` apart from the slot lookup.
     // =======================================================
 
-    mod setting_dispatch {
+    pub(in crate::gadget_host) mod setting_dispatch {
         use std::sync::Mutex;
         use std::sync::atomic::AtomicUsize;
         use std::sync::mpsc as std_mpsc;
@@ -4353,7 +4353,7 @@ pub(super) mod tests {
 
         /// Spins until `condition` holds, failing after [`GATE_TIMEOUT`]
         /// instead of hanging the test binary.
-        fn wait_until(what: &str, condition: impl Fn() -> bool) {
+        pub(in crate::gadget_host) fn wait_until(what: &str, condition: impl Fn() -> bool) {
             let deadline = std::time::Instant::now() + GATE_TIMEOUT;
             while !condition() {
                 assert!(
@@ -7468,6 +7468,542 @@ mod host_services_tests {
             value: 1,
             user_event_at: std::time::Instant::now(),
         }
+    }
+
+    // -------------------------------------------------------
+    // The views and settings page of a native gadget, driven
+    // through the host
+    // -------------------------------------------------------
+
+    /// A native view that is one markdown link, and reports a problem as
+    /// it opens.
+    struct DocsView;
+
+    impl torchsnap_gadget_ui::View for DocsView {
+        const NAME: &'static str = "docs";
+        type Context = ();
+        type Msg = ();
+
+        fn open(
+            _context: &(),
+            _request: torchsnap_gadget_ui::OpenRequest,
+        ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
+            Ok((
+                DocsView,
+                torchsnap_gadget_ui::Cmd::report_problem("the docs are stale"),
+            ))
+        }
+
+        fn update(
+            &mut self,
+            _context: &(),
+            _event: torchsnap_gadget_ui::Event<()>,
+        ) -> torchsnap_gadget_ui::Cmd<()> {
+            torchsnap_gadget_ui::Cmd::none()
+        }
+
+        fn view(&self) -> torchsnap_gadget_ui::ui::Node<()> {
+            torchsnap_gadget_ui::ui::markdown("[docs](https://example.com/docs)")
+                .key("md")
+                .into()
+        }
+    }
+
+    /// A native view of one item, whose activation the host does not
+    /// record as a use.
+    struct PlainListView;
+
+    impl torchsnap_gadget_ui::View for PlainListView {
+        const NAME: &'static str = "plain";
+        type Context = ();
+        type Msg = ();
+
+        fn open(
+            _context: &(),
+            _request: torchsnap_gadget_ui::OpenRequest,
+        ) -> Result<(Self, torchsnap_gadget_ui::Cmd<()>), String> {
+            Ok((PlainListView, torchsnap_gadget_ui::Cmd::none()))
+        }
+
+        fn update(
+            &mut self,
+            _context: &(),
+            _event: torchsnap_gadget_ui::Event<()>,
+        ) -> torchsnap_gadget_ui::Cmd<()> {
+            torchsnap_gadget_ui::Cmd::none()
+        }
+
+        fn view(&self) -> torchsnap_gadget_ui::ui::Node<()> {
+            torchsnap_gadget_ui::ui::list("Items")
+                .items(
+                    &["one"],
+                    |item| *item,
+                    |item| torchsnap_gadget_ui::ui::item(*item, *item).primary("Run", ()),
+                )
+                .into()
+        }
+    }
+
+    /// A native gadget that runs `ui` as its views and answers one
+    /// statistics item (`totals`) and one action item (`clear`) of its
+    /// settings page. The action reports a failure.
+    struct NativeGadget {
+        id: &'static str,
+        ui: Option<Arc<dyn crate::views::ErasedUi>>,
+    }
+
+    impl ErasedSearch for NativeGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for NativeGadget {
+        fn id(&self) -> &str {
+            self.id
+        }
+
+        fn ui(&self) -> Option<Arc<dyn crate::views::ErasedUi>> {
+            self.ui.clone()
+        }
+
+        fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+            anyhow::ensure!(item == "totals", "no statistics \"{item}\"");
+            Ok(vec![crate::gadgets::StatLine {
+                label: "Entries".into(),
+                value: "3".into(),
+            }])
+        }
+
+        fn settings_action(
+            &self,
+            item: &str,
+        ) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+            anyhow::ensure!(item == "clear", "no action \"{item}\"");
+            Ok(crate::gadgets::SettingsActionReply {
+                message: Some("the cache is locked".into()),
+            })
+        }
+    }
+
+    /// A host over native gadgets, each started, as `(id, views)`.
+    fn native_fixture(
+        gadgets: Vec<(&'static str, Option<Arc<dyn crate::views::ErasedUi>>)>,
+    ) -> Fixture {
+        let mut fixture = fixture();
+        for (id, ui) in gadgets {
+            fixture.add_gadget(Arc::new(NativeGadget { id, ui }));
+        }
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        for slot in &fixture.host.slots {
+            slot.start();
+        }
+        fixture
+    }
+
+    fn notes_fixture(notes: &Arc<crate::views::native::tests::Notes>) -> Fixture {
+        let views = crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(
+            Arc::clone(notes),
+        );
+        native_fixture(vec![("notes", Some(Arc::new(views)))])
+    }
+
+    type ViewMessages = tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>;
+
+    /// The next message of a session, waited for at most ten seconds.
+    fn next_view_message(messages: &mut ViewMessages) -> crate::views::ViewMessage {
+        crate::runtime::block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(10), messages.recv())
+                .await
+                .expect("a message comes")
+                .expect("the lane keeps the channel open")
+        })
+    }
+
+    /// The next message, which must be an update: its tree version and the
+    /// tree when it changed.
+    fn next_update(
+        messages: &mut ViewMessages,
+    ) -> (
+        u64,
+        Option<Arc<torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>>>,
+    ) {
+        match next_view_message(messages) {
+            crate::views::ViewMessage::Update { version, tree, .. } => (version, tree),
+            other => panic!("an update, got {other:?}"),
+        }
+    }
+
+    /// Where the item `key` of the first tree of a list stands.
+    fn item_path(
+        tree: &torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>,
+        key: &str,
+    ) -> String {
+        tree.collection()
+            .expect("a list")
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .find(|item| item.key() == key)
+            .unwrap_or_else(|| panic!("the list holds {key}"))
+            .path()
+            .to_owned()
+    }
+
+    fn open_notes(
+        host: &GadgetHost,
+    ) -> (
+        crate::views::SessionId,
+        ViewMessages,
+        u64,
+        Arc<torchsnap_gadget_ui::model::ValidView<crate::commands::types::EntryIcon>>,
+    ) {
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        let session = host
+            .open_view(
+                "notes",
+                crate::views::native::tests::request("notes", ""),
+                sink,
+            )
+            .expect("the running gadget opens its view");
+        let (version, tree) = next_update(&mut messages);
+        (session, messages, version, tree.expect("the first tree"))
+    }
+
+    #[test]
+    fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
+        let notes = crate::views::native::tests::Notes::with(&["milk", "bread"]);
+        let fixture = notes_fixture(&notes);
+
+        let (_session, _messages, version, tree) = open_notes(&fixture.host);
+
+        assert_eq!(version, 1);
+        let keys: Vec<&str> = tree
+            .collection()
+            .expect("a list")
+            .items()
+            .iter()
+            .filter_map(|slot| slot.item())
+            .map(|item| item.key())
+            .collect();
+        assert_eq!(keys, ["milk", "bread"]);
+        assert!(notes.take_log().iter().any(|line| line == "open:"));
+    }
+
+    #[test]
+    fn activating_a_view_item_runs_its_action_and_records_its_use() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let fixture = notes_fixture(&notes);
+        let host = &fixture.host;
+        let (session, mut messages, version, tree) = open_notes(host);
+        let milk = item_path(&tree, "milk");
+
+        assert!(host.activate_view("notes", session, version, &milk, Slot::Primary, stamp_now()));
+
+        next_update(&mut messages);
+        assert!(
+            notes
+                .take_log()
+                .iter()
+                .any(|line| line.contains("Add(\"milk\")")),
+            "the view heard its action"
+        );
+        // The write goes to the blocking pool, so it lands after the call.
+        super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
+            host.frecency.score("notes", "view:notes:milk") > 0
+        });
+    }
+
+    #[test]
+    fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let views = crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(
+            Arc::clone(&notes),
+        );
+        let plain = crate::views::ViewHost::<PlainListView>::new(Arc::new(()));
+        let fixture = native_fixture(vec![
+            ("lists", Some(Arc::new(plain))),
+            ("notes", Some(Arc::new(views))),
+        ]);
+        let host = &fixture.host;
+        let open = |gadget: &str, view: &str| {
+            let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+            let session = host
+                .open_view(gadget, crate::views::native::tests::request(view, ""), sink)
+                .expect("opens");
+            let (version, tree) = next_update(&mut messages);
+            (session, version, tree.expect("a tree"), messages)
+        };
+        let (plain_session, plain_version, plain_tree, _plain_messages) = open("lists", "plain");
+        let (notes_session, notes_version, notes_tree, _notes_messages) = open("notes", "notes");
+
+        assert!(host.activate_view(
+            "lists",
+            plain_session,
+            plain_version,
+            &item_path(&plain_tree, "one"),
+            Slot::Primary,
+            stamp_now()
+        ));
+        assert!(host.activate_view(
+            "notes",
+            notes_session,
+            notes_version,
+            &item_path(&notes_tree, "milk"),
+            Slot::Primary,
+            stamp_now()
+        ));
+
+        // Both writes go to the blocking pool; once the one that is due has
+        // landed, the one that is not due had its chance to as well.
+        super::tests::setting_dispatch::wait_until("the frecency write of the item", || {
+            host.frecency.score("notes", "view:notes:milk") > 0
+        });
+        assert_eq!(host.frecency.score("lists", "view:plain:one"), 0);
+    }
+
+    #[test]
+    fn an_activation_the_session_cannot_take_is_dropped() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let fixture = notes_fixture(&notes);
+        let host = &fixture.host;
+        let (session, _messages, version, tree) = open_notes(host);
+        let milk = item_path(&tree, "milk");
+
+        for (version, path, slot) in [
+            (version + 1, milk.as_str(), Slot::Primary),
+            (version, "/nowhere", Slot::Primary),
+            (version, milk.as_str(), Slot::Delete),
+        ] {
+            assert!(
+                !host.activate_view("notes", session, version, path, slot, stamp_now()),
+                "{version} {path} {slot:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let fixture = notes_fixture(&notes);
+        let host = &fixture.host;
+        let (session, mut messages, first, tree) = open_notes(host);
+        let milk = item_path(&tree, "milk");
+        assert!(
+            host.send_view(
+                "notes",
+                session,
+                crate::views::UiEvent::Query("zz".into()),
+                None
+            )
+            .is_some()
+        );
+        let (second, _) = next_update(&mut messages);
+        assert!(second > first);
+        assert!(
+            host.activate_view("notes", session, first, &milk, Slot::Primary, stamp_now()),
+            "the first tree is held until a later one is painted"
+        );
+
+        host.report_view_painted("notes", session, second);
+
+        assert!(!host.activate_view("notes", session, first, &milk, Slot::Primary, stamp_now()));
+    }
+
+    #[test]
+    fn the_window_the_launcher_shows_makes_the_view_call_again() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let fixture = notes_fixture(&notes);
+        let host = &fixture.host;
+        let (session, mut messages, _version, _tree) = open_notes(host);
+
+        host.want_view_window(
+            "notes",
+            session,
+            crate::views::CollectionWindow {
+                start: 0,
+                count: 50,
+                selected: None,
+                visible: 0..8,
+            },
+        );
+
+        next_update(&mut messages);
+    }
+
+    #[test]
+    fn closing_a_view_ends_its_session() {
+        let notes = crate::views::native::tests::Notes::with(&["milk"]);
+        let fixture = notes_fixture(&notes);
+        let host = &fixture.host;
+        let (session, _messages, _version, _tree) = open_notes(host);
+        let query = || crate::views::UiEvent::Query("m".into());
+        assert!(host.send_view("notes", session, query(), None).is_some());
+
+        host.close_view("notes", session);
+
+        assert_eq!(host.send_view("notes", session, query(), None), None);
+    }
+
+    #[test]
+    fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_services() {
+        let docs = Arc::new(crate::views::ViewHost::<DocsView>::new(Arc::new(())));
+        let fixture = native_fixture(vec![("docs", Some(docs))]);
+        let host = &fixture.host;
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        let session = host
+            .open_view(
+                "docs",
+                crate::views::native::tests::request("docs", ""),
+                sink,
+            )
+            .expect("opens");
+        let (version, _) = next_update(&mut messages);
+        // The lane honours the effects of a call before it takes the next
+        // one, so the answer to a second call says the first is done.
+        assert!(
+            host.send_view(
+                "docs",
+                session,
+                crate::views::UiEvent::Query("q".into()),
+                None
+            )
+            .is_some()
+        );
+        next_update(&mut messages);
+
+        assert_eq!(
+            host.problems().get("docs").map(String::as_str),
+            Some("the docs are stale"),
+            "the effects of the view reach the host's sink"
+        );
+        let opened = host
+            .open_view_link("docs", session, version, "/md#link0", stamp_now())
+            .expect("the https link opens");
+        assert_eq!(opened.host(), "example.com");
+        assert!(
+            fixture.services.wait_for_call(
+                "open_url https://example.com/docs",
+                std::time::Duration::from_secs(10)
+            ),
+            "{:?}",
+            fixture.services.calls()
+        );
+        assert_eq!(
+            host.open_view_link("docs", session, version, "/md#link1", stamp_now()),
+            Err(crate::views::LinkRefused::NoSuchLink)
+        );
+    }
+
+    #[test]
+    fn the_stats_and_actions_of_a_settings_page_go_to_the_gadget_that_owns_them() {
+        let fixture = native_fixture(vec![("pager", None)]);
+        let host = &fixture.host;
+
+        let lines = host.stats("pager", "totals").expect("the gadget answers");
+        assert_eq!(
+            lines,
+            [crate::gadgets::StatLine {
+                label: "Entries".into(),
+                value: "3".into()
+            }]
+        );
+        let error = host.stats("pager", "other").expect_err("no such item");
+        assert_eq!(format!("{error:#}"), "no statistics \"other\"");
+
+        let reply = host.settings_action("pager", "clear").expect("answers");
+        assert_eq!(reply.message.as_deref(), Some("the cache is locked"));
+        let error = host
+            .settings_action("pager", "other")
+            .expect_err("no such item");
+        assert_eq!(format!("{error:#}"), "no action \"other\"");
+    }
+
+    #[test]
+    fn the_stats_and_actions_of_a_gadget_that_is_unknown_or_off_are_refused() {
+        let fixture = native_fixture(vec![("pager", None)]);
+        let host = &fixture.host;
+
+        let unknown = host.stats("ghost", "totals").expect_err("unknown");
+        assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
+        let unknown = host.settings_action("ghost", "clear").expect_err("unknown");
+        assert_eq!(unknown.to_string(), "unknown gadget source: ghost");
+
+        host.slots[0].enabled.store(false, Ordering::SeqCst);
+        let off = host.stats("pager", "totals").expect_err("off");
+        assert_eq!(off.to_string(), "gadget `pager` is disabled");
+        let off = host.settings_action("pager", "clear").expect_err("off");
+        assert_eq!(off.to_string(), "gadget `pager` is disabled");
+    }
+
+    #[test]
+    fn an_effect_dropped_for_want_of_a_stamp_is_named_in_the_console() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let collector = Collector::new(true);
+        fixture.host.set_console(collector.log());
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            None,
+            vec![Effect::Dismiss, Effect::ShowMessage("lone".into())],
+        );
+
+        let dropped: Vec<String> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.effect")
+            .map(|record| record.message.clone())
+            .collect();
+        assert_eq!(dropped.len(), 2, "{dropped:?}");
+        assert!(dropped[0].contains("the dismiss effect"), "{dropped:?}");
+        assert!(
+            dropped[1].contains("the show-message effect"),
+            "{dropped:?}"
+        );
+    }
+
+    #[test]
+    fn an_inline_answer_for_a_search_that_is_over_still_reports_a_closed_sink() {
+        let fixture = fixture();
+        let generation = fixture.host.entry_store.begin_search();
+        let closed: Arc<dyn ResultSink> = Arc::new(
+            |_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> {
+                Err(crate::sinks::SinkClosed)
+            },
+        );
+        let open: Arc<dyn ResultSink> =
+            Arc::new(|_message: SearchMessage| -> Result<(), crate::sinks::SinkClosed> { Ok(()) });
+        let refused = |reason: &str| InlineAnswer::Refused(reason.into());
+
+        assert!(
+            fixture
+                .host
+                .update_inline(generation, "a", refused("too wide"), false, &*closed),
+            "the note for the refusal met the closed sink"
+        );
+        assert!(
+            !fixture
+                .host
+                .update_inline(generation, "b", refused("too wide"), false, &*open),
+            "an open sink stays open"
+        );
+    }
+
+    #[test]
+    fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
+        let records = records_of_executing("e1", Slot::Secondary);
+
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Error);
+        assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
+        assert_eq!(records[0].target, "gadget.execute");
+        assert!(
+            records[0].message.contains("no action in slot Secondary"),
+            "{}",
+            records[0].message
+        );
     }
 
     #[test]
