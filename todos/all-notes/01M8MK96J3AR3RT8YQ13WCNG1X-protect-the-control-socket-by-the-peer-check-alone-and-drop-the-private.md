@@ -18,7 +18,7 @@ The control server lets only the user's own processes talk to it. It reaches tha
 - `bind_restricted`, `bind_restricted_with`, `bind_and_move`, `private_dir` (lines 509-581): bind inside `.control-<pid>.tmp` (mode 0700), chmod the socket to 0600, read its device and inode, hard-link it to the final path (a link and not a rename, so an existing file is not replaced), remove the private directory.
 - `sweep_stale_private_dirs` and `process_runs` (lines 583-640): remove the private directories of crashed runs, judged by name pattern, owner, file type and whether a process with that pid exists (`kill(pid, 0)`).
 - `SocketId`, `remove_socket_if`, `bind_over`, `bind_over_with`, `rebind` (lines 66-160) and the tick arm of `serve` (lines 272-303): remember which file the server bound, remove only that one at stop, and every `RECHECK_INTERVAL` (2 s) look whether the path still exists and bind again when it does not, after preparing the directory again. The doc gives the case: "a predecessor that quits late can unlink the path after this process bound it".
-- Tests: `takeover_tests.rs` has 529 lines; the open todo `01M8A3Q3JCPC6FVQRD7GT49ARG-a-control-takeover-test-races-the-rebind-when-it-deletes-the-socket.md` is a race in one of them.
+- Tests: `takeover_tests.rs` has about 530 lines; one of them had a race with the rebind, fixed on 2026-11-30 by holding the rebind's tick in the mock host's `prepare_hook` while the test deletes the directory. Removing the rebind removes that test and its gate.
 
 The socket lives in the app data directory (`<app data dir>/control.sock`), and on macOS the host prepares that directory through `single_instance::prepare_socket_dir`.
 
@@ -50,4 +50,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 
 - Verdict: do. Effort: small to medium, mostly removal.
 - Holds as written. The rebind serves only the one upgrade from 0.16.x with the control channel on; a predecessor built from this code removes only its own file.
-- Gain beyond lines: it removes the code behind the flaky takeover test todo `01M8A3Q3JCPC6FVQRD7GT49ARG`, which is queued in the logbook's Next. Do this first and close or rewrite that todo, rather than fixing the race. Decide 01KWH4J9BPTRAYF451YZD2145V (Linux socket) with the peer check as the rule.
+- Gain beyond lines: it removes the rebind code and the test gate that the takeover race needed (the race itself was fixed in the test on 2026-11-30, since this todo waits with round 97). Decide 01KWH4J9BPTRAYF451YZD2145V (Linux socket) with the peer check as the rule.

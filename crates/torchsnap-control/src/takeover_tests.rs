@@ -181,8 +181,16 @@ async fn a_directory_that_cannot_be_prepared_keeps_the_server_from_starting() {
     assert!(!socket.exists());
 }
 
+/// The server's tick that finds the socket gone prepares the directory
+/// and binds again. The directory is removed while that tick waits in
+/// the host's preparation, so the removal is complete before the rebind
+/// recreates anything. Removing it with a tick free to run lets the
+/// rebind put a file into the directory the removal is still emptying,
+/// and the final `rmdir` fails with "Directory not empty".
 #[tokio::test]
 async fn a_missing_socket_prepares_the_directory_before_it_is_bound_again() {
+    use std::sync::mpsc::channel;
+
     let dir = tempfile::tempdir().expect("temp dir");
     let short = dir.path().join("short");
     let socket = short.join("control.sock");
@@ -193,7 +201,32 @@ async fn a_missing_socket_prepares_the_directory_before_it_is_bound_again() {
         .expect("starts");
     let before = prepare_calls(&host);
 
-    std::fs::remove_dir_all(&short).expect("the directory goes with the file");
+    // The hook holds the first preparation after the start, which is the
+    // rebind's, until the directory is gone.
+    let (entered_tx, entered_rx) = channel::<()>();
+    let (release_tx, release_rx) = channel::<()>();
+    let release_rx = std::sync::Mutex::new(release_rx);
+    let first = std::sync::atomic::AtomicBool::new(true);
+    *host.prepare_hook.lock().expect("not poisoned") = Some(Arc::new(move || {
+        if !first.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        entered_tx.send(()).expect("the test waits for it");
+        release_rx
+            .lock()
+            .expect("not poisoned")
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the test releases the rebind");
+    }));
+
+    // The socket goes first, so the tick has a reason to rebind. The
+    // directory goes only once the tick is held in the preparation.
+    std::fs::remove_file(&socket).expect("the file goes");
+    entered_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the server starts to rebind");
+    std::fs::remove_dir(&short).expect("the directory goes");
+    release_tx.send(()).expect("the rebind waits for it");
     wait_until(|| socket.exists()).await;
 
     assert!(prepare_calls(&host) > before);
