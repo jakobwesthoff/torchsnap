@@ -6,7 +6,7 @@
 //! were dropped. Rows are flat. Everything a record says is on screen,
 //! so a row never expands.
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
@@ -15,12 +15,19 @@ use gpui::{
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::{ButtonSize, CopyButton};
+use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::theme::{self, Palette};
 
 use super::model::ConsoleModel;
 
 /// The row at `index` of the visible list.
-pub(super) fn row(model: &Entity<ConsoleModel>, index: usize, cx: &mut App) -> AnyElement {
+pub(super) fn row(
+    model: &Entity<ConsoleModel>,
+    columns: &Entity<ColumnLayout>,
+    zone: ClockZone,
+    index: usize,
+    cx: &mut App,
+) -> AnyElement {
     let (row, hovered, selected) = {
         let model = model.read(cx);
         (model.row(index).cloned(), model.hovered(), model.selected())
@@ -28,7 +35,15 @@ pub(super) fn row(model: &Entity<ConsoleModel>, index: usize, cx: &mut App) -> A
     match row {
         Some(Row::Record(record)) => {
             let show_copy = hovered == Some(record.seq) || selected == Some(record.seq);
-            record_row(model, &record, show_copy, selected == Some(record.seq), cx)
+            record_row(
+                model,
+                columns,
+                zone,
+                &record,
+                show_copy,
+                selected == Some(record.seq),
+                cx,
+            )
         }
         Some(Row::Gap { missed }) => gap_row(index, missed, cx),
         None => div().into_any_element(),
@@ -53,11 +68,35 @@ pub(super) fn row_background(palette: &Palette, selected: bool) -> Option<gpui::
     selected.then_some(palette.selection)
 }
 
-/// `HH:MM:SS.mmm` in the local time zone.
-fn clock(record: &Record) -> String {
-    DateTime::<Local>::from(record.time)
-        .format("%H:%M:%S%.3f")
-        .to_string()
+/// The time zone the clock column shows. The machine's own, unless a window
+/// is opened with a fixed offset, which tests and screenshots do so that the
+/// same record reads the same everywhere.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ClockZone {
+    #[default]
+    Local,
+    Fixed(FixedOffset),
+}
+
+impl gpui::Global for ClockZone {}
+
+impl ClockZone {
+    /// `HH:MM:SS.mmm` of `time` in this zone.
+    fn format(self, time: std::time::SystemTime) -> String {
+        const CLOCK: &str = "%H:%M:%S%.3f";
+        match self {
+            ClockZone::Local => DateTime::<Local>::from(time).format(CLOCK).to_string(),
+            ClockZone::Fixed(offset) => DateTime::<chrono::Utc>::from(time)
+                .with_timezone(&offset)
+                .format(CLOCK)
+                .to_string(),
+        }
+    }
+}
+
+/// `HH:MM:SS.mmm` of the record in `zone`.
+fn clock(record: &Record, zone: ClockZone) -> String {
+    zone.format(record.time)
 }
 
 /// The fields of a record as `key=value`, in the order they were written.
@@ -85,6 +124,21 @@ fn duration_color(palette: &Palette, duration: std::time::Duration) -> gpui::Hsl
     }
 }
 
+/// The width of the colour stripe at a row's left edge.
+pub(super) const ROW_STRIPE: f32 = 2.0;
+/// The padding between the stripe or the window edge and the cells.
+const ROW_PAD: f32 = 12.0;
+/// Where the cells of a row start and how far apart they are, which the
+/// header above the list takes as well.
+pub(super) const INSETS: ColumnInsets = ColumnInsets {
+    leading: px(ROW_STRIPE + ROW_PAD),
+    gap: px(8.0),
+};
+
+/// The size of the row's text in points. The column widths are measured at
+/// this size, so it is the one value that has to match the row.
+pub(super) const ROW_TEXT_SIZE: f32 = 12.0;
+
 /// `INFO` as `Info`, so a reader says a word instead of spelling capitals.
 fn level_word(level: Level) -> String {
     let label = level.label();
@@ -103,10 +157,10 @@ fn level_word(level: Level) -> String {
 /// One record as a list option. The cells are drawn text no reader sees,
 /// so the label spells out the whole line: level, time, source, message,
 /// duration, fields and operation.
-fn row_accessible(record: &Record) -> Accessible {
+fn row_accessible(record: &Record, zone: ClockZone) -> Accessible {
     let mut parts = vec![
         level_word(record.level),
-        clock(record),
+        clock(record, zone),
         Source::of(record).label().to_owned(),
         record.message.clone(),
     ];
@@ -139,6 +193,11 @@ fn gap_text(missed: u64) -> String {
     format!("{missed} {noun} dropped before this point")
 }
 
+/// The debug selector of a cell of record `seq`, which tests find it by.
+fn cell_selector(name: &'static str, seq: u64) -> impl Fn() -> String + 'static {
+    move || format!("{name}-{seq}")
+}
+
 fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let theme = theme::Theme::of(cx);
@@ -163,6 +222,8 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
 
 fn record_row(
     model: &Entity<ConsoleModel>,
+    columns: &Entity<ColumnLayout>,
+    zone: ClockZone,
     record: &Record,
     show_copy: bool,
     selected: bool,
@@ -181,10 +242,14 @@ fn record_row(
     let source_target = source.clone();
     let id = ElementId::NamedInteger("console-row".into(), seq);
 
+    let columns = columns.read(cx);
     let source_cell = source_accessible(&source)
-        .apply(div().id(ElementId::NamedInteger("console-source".into(), seq)))
-        .flex_none()
-        .w(px(96.))
+        .apply(
+            columns
+                .cell("source")
+                .id(ElementId::NamedInteger("console-source".into(), seq)),
+        )
+        .debug_selector(cell_selector("console-source", seq))
         .overflow_hidden()
         .text_ellipsis()
         .whitespace_nowrap()
@@ -236,7 +301,7 @@ fn record_row(
     }
     let has_detail = !record.fields.is_empty() || record.op.is_some();
 
-    let mut row = row_accessible(record)
+    let mut row = row_accessible(record, zone)
         .apply(div().id(id))
         .aria_selected(selected)
         .when(selected, |row| row.aria_active_descendant())
@@ -245,39 +310,41 @@ fn record_row(
         .flex()
         .flex_row()
         .items_start()
-        .gap(px(8.))
+        .gap(INSETS.gap)
         .w_full()
-        .px(px(12.))
+        .px(px(ROW_PAD))
         .py(px(4.))
-        .border_l_2()
+        .border_l(px(ROW_STRIPE))
         .border_color(level_color(&palette, record.level))
         .font_family(theme.fonts.mono)
-        .text_size(px(12.))
+        .text_size(px(ROW_TEXT_SIZE))
         .line_height(px(16.))
         .text_color(palette.text_primary)
         .on_hover(move |hovered, _, cx| {
             hover_model.update(cx, |model, cx| model.set_hovered(seq, *hovered, cx));
         })
         .child(
-            div()
-                .flex_none()
-                .w(px(84.))
+            columns
+                .cell("time")
+                .debug_selector(cell_selector("console-time", seq))
+                .whitespace_nowrap()
                 .text_color(palette.text_tertiary)
-                .child(SharedString::from(clock(record))),
+                .child(SharedString::from(clock(record, zone))),
         )
         .child(
-            div()
-                .flex_none()
-                .w(px(44.))
+            columns
+                .cell("level")
+                .debug_selector(cell_selector("console-level", seq))
+                .whitespace_nowrap()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(level_color(&palette, record.level))
                 .child(record.level.label()),
         )
         .child(source_cell)
         .child(
-            div()
-                .flex_none()
-                .w(px(32.))
+            columns
+                .cell("host")
+                .whitespace_nowrap()
                 .text_color(palette.text_muted)
                 .child(if host_tag { "host" } else { "" }),
         );
@@ -290,20 +357,25 @@ fn record_row(
     // The button exists only under the pointer or on the selected row: an
     // invisible control would still be a tab stop, and the list is one
     // tab stop with `c` as the keyboard's copy.
-    row = row.child(div().flex_none().w(px(56.)).when_some(
-        show_copy.then(|| View::copy_line(record)),
-        |slot, text| {
-            slot.child(
-                CopyButton::new(
-                    ElementId::NamedInteger("console-copy".into(), seq),
-                    text,
-                    "Copy",
-                    "Copied",
+    row = row.child(
+        div()
+            .flex_none()
+            .w(px(56.))
+            .h(px(16.))
+            .flex()
+            .items_center()
+            .when_some(show_copy.then(|| View::copy_line(record)), |slot, text| {
+                slot.child(
+                    CopyButton::new(
+                        ElementId::NamedInteger("console-copy".into(), seq),
+                        text,
+                        "Copy",
+                        "Copied",
+                    )
+                    .size(ButtonSize::Small),
                 )
-                .size(ButtonSize::Small),
-            )
-        },
-    ));
+            }),
+    );
     row.into_any_element()
 }
 
@@ -335,12 +407,12 @@ mod tests {
         record.op = Some(7);
         record.duration = Some(Duration::from_millis(38));
         assert_eq!(
-            row_accessible(&record),
+            row_accessible(&record, ClockZone::Local),
             Accessible::labelled(
                 Role::ListBoxOption,
                 format!(
                     "Info, {}, Torchsnap, Loaded, 38.0 ms, version=0.2.0 compile=38.0 ms, operation 7",
-                    clock(&record)
+                    clock(&record, ClockZone::Local)
                 )
             )
         );
@@ -350,10 +422,13 @@ mod tests {
     fn a_minimal_row_leaves_out_what_the_record_lacks() {
         let record = Record::new(Level::Warn, Origin::Host, "gadget.load", "Slow");
         assert_eq!(
-            row_accessible(&record),
+            row_accessible(&record, ClockZone::Local),
             Accessible::labelled(
                 Role::ListBoxOption,
-                format!("Warn, {}, Torchsnap, Slow", clock(&record))
+                format!(
+                    "Warn, {}, Torchsnap, Slow",
+                    clock(&record, ClockZone::Local)
+                )
             )
         );
     }
@@ -389,5 +464,22 @@ mod tests {
         assert_eq!(at(1), palette.text_secondary);
         assert_eq!(at(10), palette.log_warn);
         assert_eq!(at(100), palette.log_error);
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_shows_the_time_in_the_zone_it_is_given() {
+        let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(24 * 3600 * 1000 - 1);
+        let utc = FixedOffset::east_opt(0).expect("zero is an offset");
+        let five_hours_east = FixedOffset::east_opt(5 * 3600).expect("five hours is an offset");
+        assert_eq!(ClockZone::Fixed(utc).format(time), "23:59:59.999");
+        assert_eq!(
+            ClockZone::Fixed(five_hours_east).format(time),
+            "04:59:59.999"
+        );
     }
 }

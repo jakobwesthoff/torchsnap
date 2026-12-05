@@ -26,12 +26,14 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
-use torchsnap_ui::scroll::{VirtualList, VirtualListEvent};
+use torchsnap_ui::scroll::columns::widest;
+use torchsnap_ui::scroll::{ColumnLayout, ColumnSpec, Resize, VirtualList, VirtualListEvent};
 use torchsnap_ui::text::text_field::{self, TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
 use self::keys::bindings;
 use self::model::{ConsoleEvent, ConsoleModel, Step};
+pub use self::rows::ClockZone;
 use crate::ports::console::ConsolePort;
 use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::registry;
@@ -83,6 +85,9 @@ const TOOLBAR_HEIGHT: f32 = 40.0;
 /// The key caps plus 8 px above and below, and the strip's top border.
 const HINT_STRIP_HEIGHT: f32 = 1.0 + 8.0 + KeyCap::HEIGHT + 8.0;
 
+/// The largest share of the window's width the source column may take.
+const SOURCE_MAX_SHARE: f32 = 0.4;
+
 /// The value of the "All sources" option in the source select.
 const ALL_SOURCES: &str = "*all";
 
@@ -110,6 +115,10 @@ pub fn init(port: Arc<dyn ConsolePort>, cx: &mut App) {
 pub struct ConsoleWindow {
     model: Entity<ConsoleModel>,
     list: Entity<VirtualList>,
+    /// The widths of the columns of the rows, measured from their content.
+    columns: Entity<ColumnLayout>,
+    /// The revision of `columns` the list's rows were last laid out for.
+    applied_revision: u64,
     filter: Entity<TextField>,
     focus: FocusHandle,
     /// The record list's tab stop.
@@ -133,12 +142,23 @@ impl ConsoleWindow {
     fn with_port(port: Arc<dyn ConsolePort>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let model = cx.new(|cx| ConsoleModel::new(port, cx));
         let rows_model = model.clone();
+        let zone = cx.try_global::<ClockZone>().copied().unwrap_or_default();
+        let columns = cx.new(|_| {
+            ColumnLayout::new([
+                ColumnSpec::new("time", "Time", Resize::Fixed),
+                ColumnSpec::new("level", "Level", Resize::Fixed),
+                ColumnSpec::new("source", "Source", Resize::Drag),
+                ColumnSpec::new("host", "", Resize::Fixed),
+                ColumnSpec::new("message", "Message", Resize::Fill),
+            ])
+        });
+        let rows_columns = columns.clone();
         let list = cx.new(|_| {
             VirtualList::variable(
                 "console-rows",
                 0,
                 px(ESTIMATED_ROW_HEIGHT),
-                move |ix, _, cx| rows::row(&rows_model, ix, cx),
+                move |ix, _, cx| rows::row(&rows_model, &rows_columns, zone, ix, cx),
             )
             .follow_tail()
         });
@@ -150,6 +170,7 @@ impl ConsoleWindow {
 
         let subscriptions = vec![
             cx.subscribe_in(&model, window, Self::on_model_event),
+            cx.observe(&columns, |_, _, cx| cx.notify()),
             cx.observe(&model, |this, _, cx| {
                 this.list.update(cx, |_, cx| cx.notify());
                 cx.notify();
@@ -177,6 +198,8 @@ impl ConsoleWindow {
         Self {
             model,
             list,
+            columns,
+            applied_revision: 0,
             filter,
             focus: cx.focus_handle(),
             list_focus: cx.focus_handle().tab_stop(true),
@@ -493,7 +516,8 @@ fn source_value(source: &Source) -> String {
 }
 
 impl Render for ConsoleWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.measure_columns(window, cx);
         let palette = theme::palette(cx);
         let this = cx.weak_entity();
         let model = self.model.clone();
@@ -704,6 +728,58 @@ impl Render for ConsoleWindow {
 }
 
 impl ConsoleWindow {
+    /// Sizes the columns from what they hold, in the font the rows use: the
+    /// widest clock, level and source name, and each column's title. The
+    /// rows are laid out again when a width changed, since the message
+    /// column's width changes with them.
+    fn measure_columns(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mono = gpui::font(theme::Theme::of(cx).fonts.mono);
+        let semibold = gpui::Font {
+            weight: gpui::FontWeight::SEMIBOLD,
+            ..mono.clone()
+        };
+        let size = px(rows::ROW_TEXT_SIZE);
+        let measure = |font: &gpui::Font, texts: &[SharedString]| widest(window, font, size, texts);
+        let text = |text: &str| SharedString::from(text.to_owned());
+
+        // Every digit is as wide as the others in a monospaced face, but not
+        // in the fallback of a missing one, so each digit is tried.
+        let clocks: Vec<SharedString> = (0..10)
+            .map(|d| text(&format!("{d}{d}:{d}{d}:{d}{d}.{d}{d}{d}")))
+            .collect();
+        let levels: Vec<SharedString> = Level::ALL.iter().map(|l| text(l.label())).collect();
+        let sources: Vec<SharedString> = self
+            .model
+            .read(cx)
+            .view()
+            .sources()
+            .iter()
+            .map(|source| text(source.label()))
+            .collect();
+
+        let time = measure(&mono, &clocks).max(measure(&mono, &[text("Time")]));
+        let level = measure(&semibold, &levels).max(measure(&mono, &[text("Level")]));
+        let source = measure(&mono, &sources).max(measure(&mono, &[text("Source")]));
+        let host = measure(&mono, &[text("host")]);
+        let source_min = measure(&mono, &[text("0000")]);
+        let source_max = window.viewport_size().width * SOURCE_MAX_SHARE;
+
+        self.columns.update(cx, |columns, _| {
+            columns.set_fits(&[
+                ("time", time),
+                ("level", level),
+                ("source", source),
+                ("host", host),
+            ]);
+            columns.set_limits("source", source_min, source_max);
+        });
+        let revision = self.columns.read(cx).revision();
+        if revision != self.applied_revision {
+            self.applied_revision = revision;
+            self.list.update(cx, |list, cx| list.rows_changed(cx));
+        }
+    }
+
     /// The source select: "All sources" and one row per source that has
     /// a record. A checked row means the source is shown.
     fn sources_select(&self, cx: &App) -> Select {

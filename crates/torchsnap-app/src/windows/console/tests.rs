@@ -798,3 +798,167 @@ fn each_level_pill_is_drawn_in_its_levels_colour(cx: &mut TestAppContext) {
         );
     }
 }
+
+// =========================================================
+// Content-sized columns
+// =========================================================
+
+/// The instant `23:59:59.999` after the epoch, which reads the same in a
+/// window opened with a UTC clock zone.
+fn last_millisecond_of_the_day() -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + Duration::from_millis(24 * 3600 * 1000 - 1)
+}
+
+fn utc() -> ClockZone {
+    ClockZone::Fixed(chrono::FixedOffset::east_opt(0).expect("zero is an offset"))
+}
+
+fn open_in_utc(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(utc()));
+    open(fake, cx).expect("opens");
+}
+
+fn timed(seq: u64, gadget: Option<&str>) -> Arc<Record> {
+    let mut record = Record::new(
+        Level::Error,
+        torchsnap_core::console::Origin::Host,
+        "test",
+        format!("record {seq}"),
+    );
+    record.seq = seq;
+    record.time = last_millisecond_of_the_day();
+    record.gadget = gadget.map(str::to_owned);
+    Arc::new(record)
+}
+
+fn cell(visual: &mut VisualTestContext, name: &str, seq: u64) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = Box::leak(format!("{name}-{seq}").into_boxed_str());
+    visual
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} was laid out"))
+}
+
+#[gpui::test]
+fn the_widest_clock_fits_on_one_line_at_any_scale(cx: &mut TestAppContext) {
+    for scale in [1.0, 1.5, 2.0] {
+        let fake = FakeConsole::new();
+        open_in_utc(&fake, cx);
+        let (_, visual) = window(cx);
+        visual.simulate_scale_factor_change(scale);
+        fake.send(vec![timed(1, None)], 0);
+        visual.run_until_parked();
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+
+        let time = cell(visual, "console-time", 1);
+        assert_eq!(
+            f32::from(time.size.height),
+            16.0,
+            "the clock wrapped to a second line at scale {scale}: {time:?}"
+        );
+        cx.update(|cx| registry::force_close(WindowId::Console, cx));
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    let name = "a-gadget-with-a-rather-long-identifier";
+    fake.send(vec![timed(1, Some(name))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let source = cell(visual, "console-source", 1);
+    let needed = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &[name.into()],
+        )
+    });
+    assert!(
+        source.size.width >= needed,
+        "{:?} is narrower than the name, {needed:?}",
+        source.size.width
+    );
+}
+
+#[gpui::test]
+fn the_cells_of_every_row_line_up(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    for name in ["console-time", "console-level", "console-source"] {
+        let (first, second) = (cell(visual, name, 1), cell(visual, name, 2));
+        assert_eq!(
+            first.left(),
+            second.left(),
+            "{name} starts in the same place"
+        );
+        assert_eq!(
+            first.size.width, second.size.width,
+            "{name} has the same width"
+        );
+    }
+}
+
+#[gpui::test]
+fn the_time_column_is_as_wide_as_the_widest_clock_measures(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None)], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let clocks: Vec<gpui::SharedString> = (0..10)
+        .map(|digit| {
+            format!("{digit}{digit}:{digit}{digit}:{digit}{digit}.{digit}{digit}{digit}").into()
+        })
+        .collect();
+    let measured = visual.update(|window, _| {
+        torchsnap_ui::scroll::columns::widest(
+            window,
+            &gpui::font(torchsnap_ui::assets::MONO_FONT_FAMILY),
+            gpui::px(rows::ROW_TEXT_SIZE),
+            &clocks,
+        )
+    });
+    assert_eq!(cell(visual, "console-time", 1).size.width, measured);
+}
+
+#[gpui::test]
+fn showing_the_copy_button_does_not_change_the_height_of_the_row(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, None)], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+    let plain = cell(visual, "console-row", 1).size.height;
+    assert_eq!(f32::from(plain), 24.0, "one line of 16 px and the padding");
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    assert_eq!(selected(handle, visual), Some(1));
+    assert_eq!(
+        cell(visual, "console-row", 1).size.height,
+        plain,
+        "the selected row shows its copy button"
+    );
+}
