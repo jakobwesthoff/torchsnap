@@ -50,12 +50,14 @@
 // =========================================================
 
 pub mod cached_component;
+pub(crate) mod clock;
 pub mod engine;
 pub(crate) mod epoch;
 pub mod exports;
 pub mod host;
 pub mod instance;
 pub mod limits;
+pub(crate) mod requests;
 pub mod state;
 mod wasi_bounds;
 
