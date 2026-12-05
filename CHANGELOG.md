@@ -203,15 +203,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails
   with "the statement compiles to more than 16 384 instructions or needs
-  more memory than SQLite could get". `instr`, `replace`, `trim`, `ltrim`
-  and `rtrim` stop at the call's time limit like the rest of a statement,
-  also inside one call over long values, and so does a statement that
-  waits for a lock on the gadget's database. `like` and `glob` are
-  SQLite's own, so a LIKE or GLOB of a prefix uses an index; one call of
-  them over a long value runs on after the time limit, up to about 14
-  minutes, and a statement of many such calls for weeks, while the
-  gadget is turned off and its database does not open until the
-  statement ends.
+  more memory than SQLite could get". A statement that waits for a lock
+  on the gadget's database stops at the call's time limit. SQLite's
+  functions are its own, so a LIKE or GLOB of a prefix uses an index; one
+  call of `like`, `glob`, `instr`, `replace`, `trim`, `unhex` or
+  `json_patch` over long values runs on after the time limit, for minutes
+  to days, and a statement of many such calls longer, while the gadget is
+  turned off and its database does not open until the statement ends.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
   256-column limits apply to them too. A statement of a migration may
   compile to at most 32 768 instructions; past that the start fails with

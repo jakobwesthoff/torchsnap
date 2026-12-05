@@ -501,7 +501,7 @@ pub struct StatementBounds {
 
 /// What a gadget's connection adds to a statement's bounds: `cut`, set
 /// when the statement's caller gave it up, and the slot where the
-/// connection's own functions find the bounds of the statement that runs.
+/// connection's busy handler finds the bounds of the statement that runs.
 #[derive(Clone, Copy)]
 pub(super) struct GuestStatement<'a> {
     pub(super) cut: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -509,7 +509,7 @@ pub(super) struct GuestStatement<'a> {
 }
 
 /// The bounds of the running statement, for code that runs inside it:
-/// the functions and the busy handler of a gadget's connection.
+/// the busy handler of a gadget's connection and its migrations' stop.
 #[derive(Default)]
 pub(super) struct ClockSlot(
     Mutex<Option<StatementClock>>,

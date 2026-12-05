@@ -2361,23 +2361,21 @@ own compute (see [Limits](#limits)). Its bounds:
   and once more when they end.
   Turning the gadget off, or quitting, while they run stops them, and
   a start turned off before its database opened opens none.
-- `instr`, `replace` and the two-argument `trim`, `ltrim` and `rtrim`
-  take time that grows with the product of their arguments' lengths. On
-  a gadget's connection they are versions that answer as SQLite's own and
-  stop at the statement's time limit or when the gadget is turned off, so
-  one call over long values ends with the statement's "the statement ran
-  past the call's time limit".
 - `like` and `glob` are SQLite's own, so a pattern's prefix searches an
   index: `name LIKE 'abc%'`, which ignores case, with an index on a
   column in `COLLATE NOCASE`, and `name GLOB 'abc*'` with an index in the
   default collation, case-sensitive like the range `name >= 'abc' AND
   name < 'abd'`. `PRAGMA case_sensitive_like` is refused.
-  Their time grows with the pattern's length times the value's, and no
-  time limit stops one call: a pattern of 50 000 bytes against a value of
-  16 MiB runs for about 14 minutes. One statement fits about 5 000 such
-  calls in its 16 384 instructions, so it can run for weeks. The call
-  ends at its time limit and the gadget is turned off, but its database
-  does not open again until that statement has ended.
+- `like`, `glob`, `instr`, `replace`, the two-argument `trim`, `ltrim`
+  and `rtrim`, `unhex` and `json_patch` take time that grows with the
+  product of their arguments' lengths, and no time limit stops one call
+  of them. Over values of 16 MiB one call runs for minutes (`like`,
+  `instr`, `replace`), hours (`unhex`, `json_patch`) or days (`trim` with
+  a long set of characters). One statement fits thousands of such calls
+  in its 16 384 instructions. The call ends at its time limit and the
+  gadget is turned off, but its database does not open again until that
+  statement has ended. Keep the arguments of these functions short, or
+  bound them with `substr`.
 
 #### What gadget SQL can reach
 

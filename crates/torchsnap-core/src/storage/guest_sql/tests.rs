@@ -1565,58 +1565,58 @@ fn every_sqlite_function_is_allowed_or_denied_for_gadgets() {
 // =========================================================
 // Functions SQLite computes in quadratic time
 //
-// Each statement below is one call of such a function over values of a
-// megabyte or two, which SQLite's own function computes for hours. The
-// replacement stops at the statement's deadline, within the grace, so the
-// statement fails with its own error and the database goes on.
+// One call of `instr`, `replace` or the two-argument trims runs in time
+// that grows with the product of its arguments' lengths, and nothing
+// interrupts a call. They are SQLite's own on a gadget's connection: a
+// statement given up in one of them keeps its worker until the call
+// returns.
 // =========================================================
 
-/// A row `h` with `s`, 2 MB of `a`, for the statements below.
-const TWO_MB_OF_A: &str = "WITH h(s) AS (SELECT replace(hex(zeroblob(1000000)), '0', 'a'))";
-
-fn assert_stops_at_its_deadline(sql: &str) {
+#[test]
+fn instr_replace_and_trim_are_sqlites_own() {
     let dir = tempfile::tempdir().expect("create temp dir");
     let database = open_in(&dir);
 
-    let result = database.query(
-        sql.to_owned(),
-        vec![],
-        bounds_in(Duration::from_millis(200)),
-    );
-
-    match result {
-        Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("ran past the call's time limit"),
-            "{error:#}"
-        ),
-        other => panic!("not stopped by its deadline: {other:?}"),
+    for name in ["instr", "replace", "trim", "ltrim", "rtrim"] {
+        let listed = database.functions_listed(name);
+        assert!(!listed.is_empty(), "{name}");
+        assert!(
+            listed.iter().all(|&(builtin, _)| builtin),
+            "{name}: {listed:?}"
+        );
     }
-    assert_eq!(
-        run(&database, "SELECT 1").expect("the database goes on"),
-        [[SqlValue::Integer(1)]]
+}
+
+/// An `instr` of 256 KiB in 512 KiB of `a`, which SQLite's own function
+/// computes in about a second, past a deadline of 100 ms: the call is
+/// given up within the grace, and the worker ends once `instr` returns.
+#[test]
+fn a_given_up_instr_keeps_its_worker_until_the_call_returns() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    let started = Instant::now();
+
+    let result = database.query(
+        "WITH h(s) AS (SELECT printf('%.*c', 524288, 'a')) \
+         SELECT instr(s, substr(s, 1, 262143) || 'b') FROM h"
+            .to_owned(),
+        vec![],
+        bounds_in(Duration::from_millis(100)),
     );
-}
 
-#[test]
-fn an_instr_over_large_values_stops_at_the_deadline() {
-    assert_stops_at_its_deadline(&format!(
-        "{TWO_MB_OF_A} SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"
-    ));
-}
-
-#[test]
-fn a_replace_over_large_values_stops_at_the_deadline() {
-    assert_stops_at_its_deadline(&format!(
-        "{TWO_MB_OF_A} SELECT length(replace(s, substr(s, 1, 1000000) || 'b', 'x')) FROM h"
-    ));
-}
-
-#[test]
-fn a_trim_with_a_large_character_set_stops_at_the_deadline() {
-    assert_stops_at_its_deadline(&format!(
-        "{TWO_MB_OF_A} SELECT length(ltrim(substr(s, 1, 1000000), \
-         replace(substr(s, 1, 1000000), 'a', 'b') || 'a')) FROM h"
-    ));
+    assert!(
+        matches!(result, Err(GuestSqlError::Abandoned { turned_off: false })),
+        "{result:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_millis(600),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        database.wait_exited(Duration::from_secs(60)),
+        "the worker did not end after the call"
+    );
 }
 
 /// Whether the plan of `query` on a table `named` with an index
@@ -1653,34 +1653,6 @@ fn a_glob_of_a_prefix_searches_an_index() {
         "",
         "SELECT name FROM named WHERE name GLOB 'abc*'"
     ));
-}
-
-/// Nothing else looks at the abort while one `instr` runs. The haystack
-/// is built without a replaced function, which would stop at the abort
-/// before `instr` runs.
-#[test]
-fn an_abort_stops_an_instr_that_runs() {
-    let dir = tempfile::tempdir().expect("create temp dir");
-    let database = open_in(&dir);
-
-    let result = database.query(
-        "WITH h(s) AS (SELECT hex(zeroblob(1000000))) \
-         SELECT instr(s, substr(s, 1, 1000000) || 'b') FROM h"
-            .to_owned(),
-        vec![],
-        StatementBounds {
-            abort: Some(Arc::new(AtomicBool::new(true))),
-            ..bounds_in(Duration::from_secs(10))
-        },
-    );
-
-    match result {
-        Err(GuestSqlError::Failed(error)) => assert!(
-            format!("{error:#}").contains("stopped because the gadget was turned off"),
-            "{error:#}"
-        ),
-        other => panic!("not stopped by its abort: {other:?}"),
-    }
 }
 
 /// SQLite reports a program past the instruction limit as out of memory,

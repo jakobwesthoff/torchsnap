@@ -205,14 +205,13 @@ registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,
 and a trigger fires itself when the gadget turns `recursive_triggers` on,
-within the same depth. `instr`, `replace`, `trim`, `ltrim`
-and `rtrim`, whose time in SQLite grows with the product of their
-arguments' lengths, are replaced on a gadget's connection by versions that
-answer as SQLite's and stop at the statement's deadline or abort. `like`
-and `glob` take such time too but stay SQLite's own, because SQLite
-searches an index for a pattern's prefix only with its own functions: a
-LIKE with an index in `COLLATE NOCASE` and a GLOB with an index in the
-default collation. `case_sensitive_like`, which would let a LIKE use the
+within the same depth. The functions are SQLite's own, those whose time
+grows with the product of their arguments' lengths included: `instr`,
+`replace`, the two-argument `trim`, `ltrim` and `rtrim`, `like`, `glob`,
+`unhex`, `json_patch`, `jsonb_patch` and `json_pretty`. SQLite searches an
+index for a pattern's prefix only with its own `like` and `glob`: a LIKE
+with an index in `COLLATE NOCASE` and a GLOB with an index in the default
+collation. `case_sensitive_like`, which would let a LIKE use the
 latter, is refused: SQLite registers its own `like` on the connection
 again for it, and when that fails, while a statement of the connection
 runs or when memory runs out, it sets the flags on the built-in `like`
@@ -286,9 +285,8 @@ them from as well: the confinement, the pragma and function allowlists,
 the function replacements, the limits on values, columns, function
 arguments, SQL length, instructions and trigger depth, the 256 MiB
 bound of the database and of its temporary tables, and the loop that runs
-the migrations in one transaction. It has no deadline,
-no memory budget and none of the deadline-checking versions of `instr`,
-`replace`, `trim`, `ltrim` and `rtrim`, and its database
+the migrations in one transaction. It has no deadline and
+no memory budget, and its database
 is in memory, without the WAL limit or the migration headroom.
 
 **Memory.** All linear memories and tables of one store share 256 MiB. A
@@ -335,8 +333,10 @@ gadget's database does not open meanwhile. A statement without a loop
 ends at the latest after its 16 384 instructions. The bound on its time is
 that count times the longest instruction. Most instructions over values
 of 16 MiB take 2 to 15 milliseconds, 33 to 245 seconds for the whole
-statement. A call of `like` or `glob` takes up to about 14 minutes (see
-below), and costs about three instructions: `EXPLAIN` of a `max()` over
+statement. One call of a function whose time grows with the product of
+its arguments' lengths takes far longer: from about 14 minutes for `like`
+to days for `trim` over such values (see below). A call of `like` costs
+about three instructions: `EXPLAIN` of a `max()` over
 127 calls of `like` shows 393 instructions, of 30 such `max()` 11 529. So a
 statement of 16 384 instructions can hold about 5 000 calls of `like`
 over a row of a stored 50 000-byte pattern and a 16 MiB value, and if it
@@ -400,8 +400,22 @@ with the pattern's length times the value's, and no deadline stops it. A
 pattern of `%`, 49 997 characters and `b`, just under SQLite's 50 000
 bytes for a pattern, took 25.5 seconds against 512 KiB of `a` and half of
 that against 256 KiB (debug build, Apple M4 Pro), so against a value of
-16 MiB about 14 minutes. The call is given up at its deadline and the
-gadget turned off; the statement keeps its worker thread, a core, until it
-ends, and the gadget's database does not open again meanwhile. A statement
-of many such calls keeps it for weeks (above). The rest of the app goes
-on.
+16 MiB about 14 minutes. The other such functions, each in its worst case
+at 64 KiB and 128 KiB (debug build, Apple M4 Pro): `instr` of half the
+value plus `b` in a value of `a` took 20 and 80 milliseconds, `replace`
+of the same 19 and 82 milliseconds, `trim` of a value of `a` by a set of
+`b` that ends in `a` 5.5 and 22 seconds, `unhex` of a value of `-` whose
+ignore set ends in `-` 0.59 and 2.4 seconds, and `json_patch` of two
+objects of 4 096 and 8 192 keys, 40 KB and 80 KB each, 0.16 and 0.69
+seconds. Each took four times as long at twice the size, so over values
+of 16 MiB, 128 times the larger size, about 16 000 times as long, an
+extrapolation: about 22 minutes for `instr` or `replace`, 11 hours for
+`unhex` and four days for `trim`. `json_pretty` repeats its indent once
+per level of every line, and its result is held to the 16 MiB a value may
+take; without that limit it wrote 130 MB in 45 milliseconds. A call of
+any of them is given up at its deadline and the gadget turned off; the
+statement keeps its worker thread, a core, until it ends, and the
+gadget's database does not open again meanwhile. A statement of many such
+calls keeps it for weeks or longer (above). The same holds for these
+functions in the expression of a CHECK that `ALTER TABLE` adds, which
+SQLite checks the existing rows against. The rest of the app goes on.

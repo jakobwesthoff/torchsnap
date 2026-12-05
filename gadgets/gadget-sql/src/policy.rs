@@ -17,8 +17,7 @@
 // and other gadgets included. A function
 // call is one instruction of SQLite's virtual machine, which nothing
 // interrupts. Most functions listed take time that grows no faster than
-// their arguments, and some run as replacements that stop at the
-// statement's deadline. The ones whose time grows with the product of
+// their arguments. The ones whose time grows with the product of
 // their arguments' sizes are listed too: a statement given up in one of
 // their calls keeps its worker thread until the call returns, which costs
 // that gadget a core and nothing else. SQLite adds
@@ -153,18 +152,15 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     "unlikely",
     "upper",
     "zeroblob",
-    // Super-linear in SQLite; the gadget's connection runs replacements
-    // that stop at the statement's deadline and abort.
+    // In time that grows with the product of their arguments' lengths: the
+    // needle times the haystack, the trimmed text times the set of
+    // characters, the pattern times the value. SQLite searches an index for
+    // a pattern's prefix only with its own `like` and `glob`.
     "instr",
     "ltrim",
     "replace",
     "rtrim",
     "trim",
-    // SQLite's own, in time that grows with the product of the pattern's
-    // and the value's length, since SQLite searches an index for a
-    // pattern's prefix only with its own functions. A call that no deadline
-    // stops keeps the statement's worker thread until it ends; the call is
-    // given up and the gadget turned off at its deadline.
     "glob",
     "like",
     // R*Tree's check of a whole index, in time in proportion to the index.

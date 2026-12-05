@@ -35,7 +35,6 @@ use super::sql_storage::{
 
 pub(crate) mod alloc;
 mod busy;
-mod functions;
 mod size;
 
 pub use alloc::GADGET_BUDGET;
@@ -195,8 +194,8 @@ impl Drop for ExitMark {
     }
 }
 
-/// Work for the worker, with the slot where the connection's functions find
-/// the bounds of the statement that runs.
+/// Work for the worker, with the slot where the connection's busy handler
+/// and the migrations find the bounds of the statement that runs.
 type Job = Box<dyn FnOnce(&mut Connection, &Arc<ClockSlot>) + Send>;
 
 // =========================================================
@@ -493,6 +492,30 @@ impl GuestDatabase {
             .expect("the worker reads its own pragmas")
     }
 
+    /// Whether each function `name` that SQLite lists on the worker's
+    /// connection is SQLite's own, with its number of arguments. The
+    /// gadget's allowlists refuse `pragma_function_list`, so it is read as
+    /// the host.
+    #[cfg(test)]
+    pub(crate) fn functions_listed(&self, name: &'static str) -> Vec<(bool, i32)> {
+        let bounds = StatementBounds {
+            deadline: Instant::now() + HOST_STATEMENT,
+            max_result_bytes: 0,
+            abort: None,
+        };
+        self.run(bounds, move |conn, _bounds, _guest| {
+            torchsnap_gadget_sql::size::as_host(conn, |conn| {
+                let mut statement =
+                    conn.prepare("SELECT builtin, narg FROM pragma_function_list WHERE name = ?1")?;
+                let listed = statement
+                    .query_map([name], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(listed)
+            })
+        })
+        .expect("the worker lists its functions")
+    }
+
     /// How many allocations the connection's budget refused so far.
     #[cfg(test)]
     pub(crate) fn memory_refusals(&self) -> usize {
@@ -626,9 +649,9 @@ fn is_out_of_memory(error: &anyhow::Error) -> bool {
         .any(|cause| cause.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory))
 }
 
-/// Opens the connection with the guest's allowlists and functions, and
-/// runs the migrations. `clock` is where those functions find the bounds of
-/// the statement that runs.
+/// Opens the connection with the guest's allowlists and runs the
+/// migrations. `clock` is where the busy handler and the migrations' stop
+/// find the bounds of the statement that runs.
 fn open_and_migrate(
     path: &Path,
     migrations: &[String],
@@ -653,7 +676,6 @@ fn open_and_migrate(
     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
         .context("bound the database's size for its migrations")?;
     torchsnap_gadget_sql::restrict(&conn)?;
-    functions::register(&conn, clock).context("register the gadget's SQL functions")?;
     // The connection holds a pointer to `clock` from here; the worker drops
     // the connection before its `clock`.
     busy::install(&conn, clock).context("install the wait for a lock")?;
