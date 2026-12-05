@@ -928,6 +928,33 @@ mod tests {
         }
     }
 
+    /// Authors copy the template, so it shows a settings page with a
+    /// stored value of each kind and a block its gadget code answers.
+    #[test]
+    fn the_template_shows_a_settings_page() {
+        let manifest = Manifest::parse(include_str!(
+            "../../../../../gadgets/template/manifest.toml"
+        ))
+        .expect("the template's manifest parses");
+        let page = manifest
+            .settings_page
+            .expect("the template declares a settings page");
+        let items: Vec<(&str, Option<&str>)> = page
+            .sections
+            .iter()
+            .flat_map(|section| &section.items)
+            .map(|item| (item.type_name(), item.key()))
+            .collect();
+        assert_eq!(
+            items,
+            [
+                ("text", Some("greeting")),
+                ("toggle", Some("verbose")),
+                ("stats", None),
+            ]
+        );
+    }
+
     /// The gadgets in the repository are what authors copy, so none of
     /// them shows the `frontend` tables or folder of the React views
     /// (ADR 78).

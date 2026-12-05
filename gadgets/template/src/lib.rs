@@ -13,7 +13,7 @@
 // What this file demonstrates:
 //
 // - Catalog entries via `entries()`
-// - Custom UI via prefix-triggered `search()`
+// - Prefix-triggered results via `search()`
 // - Actions in fixed slots, each carrying a command of the
 //   gadget's own `Command` type, run via `execute()`
 // - Structured logging with metadata
@@ -21,9 +21,11 @@
 //   import and parsing the JSON-encoded values
 // - Reacting to user setting changes via the
 //   `on_setting_changed` lifecycle export
-// - Custom frontend ↔ gadget RPC via the SDK's `Messaging`
-//   trait — your frontend calls `sendMessage(method, payload)`
-//   and the SDK decodes each call into a `Request` variant
+// - A settings page declared in `manifest.toml`
+//   (`[[settings-page.section]]`, ADR 77) whose statistics
+//   block the gadget answers via the SDK's `Messaging` trait:
+//   the host sends `settings_stats` and the SDK decodes it
+//   into a `Request` variant
 // - Per-gadget SQLite storage via the `sql_storage::connection` host
 //   import and a `[storage.sql]` block in `manifest.toml`
 //   listing migration files. The host creates the database
@@ -127,40 +129,25 @@ impl TasksGuest for TemplatePlugin {
 }
 
 // =========================================================
-// Custom frontend ↔ gadget messaging
+// Messages from the settings page
 //
-// Your React frontend calls `sendMessage(method, payload)`
-// (from `useGadgetRuntime()`). The SDK decodes each call
-// into the `Request` enum below before `handle` runs, and
-// rejects an unknown method or a payload that does not fit
-// its variant. `handle` returns the JSON value the
-// frontend's promise resolves with, or `Err(string)` to
-// reject it.
+// The `stats` item of the settings page in `manifest.toml`
+// names the message `settings_stats`, which the host sends
+// when the page opens and when the user refreshes the block.
+// The SDK decodes each message into the `Request` enum below
+// before `handle` runs, and rejects an unknown method or a
+// payload that does not fit its variant. A `stats` item takes
+// `{"rows": [{"label": ..., "value": ...}]}`, an `action` item
+// `{}` or `{"message": ...}`; `Err(string)` shows as the
+// item's error.
 // =========================================================
 
-/// Every method the template frontend calls through
-/// `sendMessage`. The adjacent tagging maps the method name to
-/// the variant and the payload to its fields; kebab-case matches
-/// the method names the frontend uses.
+/// Every message the template's settings page sends.
 #[derive(Debug, serde::Deserialize, PartialEq)]
-#[serde(tag = "method", content = "payload", rename_all = "kebab-case")]
+#[serde(tag = "method", content = "payload", rename_all = "snake_case")]
 enum Request {
-    /// Round-trips the payload back unchanged. Use this as a
-    /// smoke test from your frontend when you first wire up
-    /// `sendMessage` — if the exact payload comes back, the
-    /// bridge is working end to end.
-    Echo(serde_json::Value),
-    /// Reads the `greeting` setting and returns it as a JSON
-    /// object so the frontend can render it without parsing the
-    /// raw setting itself. Demonstrates composing the settings
-    /// API with the messaging API.
-    CurrentGreeting,
-    /// Returns the number of rows in `enable_log` — i.e. how
-    /// many times this gadget has been enabled. Demonstrates
-    /// composing the SQL API with the messaging API and
-    /// round-tripping a typed result row across the WIT
-    /// boundary.
-    EnableCount,
+    /// The rows of the Statistics block.
+    SettingsStats,
 }
 
 impl Messaging for TemplatePlugin {
@@ -168,20 +155,22 @@ impl Messaging for TemplatePlugin {
 
     fn handle(request: Request) -> Result<serde_json::Value, String> {
         match request {
-            Request::Echo(payload) => Ok(payload),
-            Request::CurrentGreeting => {
-                let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
-                Ok(serde_json::json!({ "greeting": greeting }))
-            }
-            Request::EnableCount => {
+            Request::SettingsStats => {
                 let db = sql_storage::connection();
                 let row = sql_storage::query_one(&db, "SELECT COUNT(*) FROM enable_log", &[])
                     .map_err(|e| format!("query: {e}"))?;
                 let count = row.and_then(|r| r.integer(0)).unwrap_or(0);
-                Ok(serde_json::json!({ "enable_count": count }))
+                Ok(stats_rows(count))
             }
         }
     }
+}
+
+/// The Statistics block: one row per figure, each value as the
+/// text the page shows. `enable()` and the heartbeat task both
+/// append to `enable_log`.
+fn stats_rows(log_rows: i64) -> serde_json::Value {
+    serde_json::json!({ "rows": [{ "label": "Rows in enable_log", "value": log_rows.to_string() }] })
 }
 
 // =========================================================
@@ -223,17 +212,10 @@ impl Search for TemplatePlugin {
             return SearchResponse::Nothing;
         }
 
-        // When triggered via the "tpl:" prefix, show a custom
-        // frontend view. This demonstrates the full dynamic
-        // loading pipeline: WASM → host → torchsnap-gadget://
-        // protocol → dynamic import() → React component.
+        // Behind the "tpl:" prefix the gadget has the launcher to
+        // itself: whatever it returns is the whole result list.
         if matched_prefix.is_some() {
-            let data = serde_json::json!({ "query": query });
-            return SearchResponse::CustomUi(ViewResponse {
-                view: "demo".into(),
-                data: Some(data.to_string()),
-                results: vec![],
-            });
+            return SearchResponse::Results(vec![echo_entry(&query)]);
         }
 
         SearchResponse::Nothing
@@ -249,6 +231,20 @@ impl Search for TemplatePlugin {
             }
         }
         Ok(PostAction::Dismiss)
+    }
+}
+
+/// The row the `tpl:` prefix shows for `query`.
+fn echo_entry(query: &str) -> ScoredEntry<Command> {
+    ScoredEntry {
+        id: "template-echo".into(),
+        title: query.to_string(),
+        subtitle: Some("Typed after the tpl: prefix".into()),
+        icon: Some(EntryIcon::HeroIcon("puzzle-piece".into())),
+        score: 1000,
+        title_highlight_positions: vec![],
+        subtitle_highlight_positions: vec![],
+        actions: Actions::new().primary("Run demo", Command::Demo),
     }
 }
 
@@ -338,28 +334,28 @@ mod tests {
     use torchsnap_gadget_sdk::messaging;
 
     #[test]
-    fn echo_request_carries_any_json_payload() {
+    fn settings_stats_decodes_from_the_empty_payload_the_page_sends() {
         assert_eq!(
-            messaging::decode_request("echo", r#"{"ping":[1,2]}"#),
-            Ok(Request::Echo(serde_json::json!({ "ping": [1, 2] })))
+            messaging::decode_request("settings_stats", "{}"),
+            Ok(Request::SettingsStats)
         );
     }
 
     #[test]
-    fn demo_view_requests_decode_from_an_empty_payload() {
+    fn the_stats_rows_show_the_count_as_text() {
         assert_eq!(
-            messaging::decode_request("current-greeting", "{}"),
-            Ok(Request::CurrentGreeting)
-        );
-        assert_eq!(
-            messaging::decode_request("enable-count", "{}"),
-            Ok(Request::EnableCount)
+            stats_rows(3),
+            serde_json::json!({ "rows": [{ "label": "Rows in enable_log", "value": "3" }] })
         );
     }
 
     #[test]
-    fn snake_case_method_names_are_rejected() {
-        messaging::decode_request::<Request>("current_greeting", "{}")
-            .expect_err("the template uses kebab-case method names");
+    fn the_prefix_shows_the_query_as_a_row() {
+        let entry = echo_entry("hello");
+        assert_eq!(entry.title, "hello");
+        assert_eq!(
+            entry.actions.primary,
+            Some(Action::labeled("Run demo", Command::Demo))
+        );
     }
 }
