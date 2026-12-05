@@ -353,8 +353,9 @@ pub struct LoadFailure {
     /// The manifest's gadget name when the manifest was read, else the
     /// name of the file or folder that failed.
     pub name: String,
-    /// The archive or folder the gadget came from.
-    pub path: std::path::PathBuf,
+    /// The archive or folder the gadget came from; none for a gadget
+    /// compiled into the binary.
+    pub path: Option<std::path::PathBuf>,
     /// One line on what went wrong.
     pub reason: String,
 }
@@ -396,6 +397,10 @@ impl GadgetHost {
 
     /// Write the host's records through `console`, the handle of the
     /// process's collector.
+    pub(crate) fn console(&self) -> &Log {
+        &self.console
+    }
+
     pub fn set_console(&mut self, console: Log) {
         self.console = console;
     }

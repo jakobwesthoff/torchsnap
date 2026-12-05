@@ -502,7 +502,10 @@ impl Launcher {
                 loading: false,
             });
         let not_loaded = model.load_failures().iter().map(|failure| GadgetProblem {
-            key: format!("load:{}", failure.path.display()),
+            key: match &failure.path {
+                Some(path) => format!("load:{}", path.display()),
+                None => format!("load:{}", failure.name),
+            },
             line: load_failure_text(failure),
             loading: true,
         });

@@ -126,6 +126,9 @@ pub(crate) mod testing {
         /// Settings keys `register_shortcuts` refuses, with the reason.
         pub refuse: Mutex<BTreeMap<String, String>>,
         pub clipboard_error: Mutex<Option<String>>,
+        /// Makes every directory request fail with this message, as a
+        /// host whose profile directory cannot be resolved does.
+        pub directory_error: Mutex<Option<String>>,
     }
 
     impl RecordingHost {
@@ -137,6 +140,14 @@ pub(crate) mod testing {
                 registrations: Mutex::default(),
                 refuse: Mutex::default(),
                 clipboard_error: Mutex::default(),
+                directory_error: Mutex::default(),
+            }
+        }
+
+        fn directory(&self, path: PathBuf) -> anyhow::Result<PathBuf> {
+            match self.directory_error.lock().expect("not poisoned").clone() {
+                Some(message) => Err(anyhow::anyhow!(message)),
+                None => Ok(path),
             }
         }
 
@@ -151,19 +162,19 @@ pub(crate) mod testing {
 
     impl HostServices for RecordingHost {
         fn home_dir(&self) -> anyhow::Result<PathBuf> {
-            Ok(self.root.join("home"))
+            self.directory(self.root.join("home"))
         }
         fn config_dir(&self) -> anyhow::Result<PathBuf> {
-            Ok(self.root.join("config"))
+            self.directory(self.root.join("config"))
         }
         fn data_dir(&self) -> anyhow::Result<PathBuf> {
-            Ok(self.root.join("data"))
+            self.directory(self.root.join("data"))
         }
         fn app_data_dir(&self) -> anyhow::Result<PathBuf> {
-            Ok(self.root.join("data").join("app.torchsnap"))
+            self.directory(self.root.join("data").join("app.torchsnap"))
         }
         fn app_cache_dir(&self) -> anyhow::Result<PathBuf> {
-            Ok(self.root.join("cache").join("app.torchsnap"))
+            self.directory(self.root.join("cache").join("app.torchsnap"))
         }
         fn resource_dir(&self) -> Option<PathBuf> {
             None

@@ -205,6 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A built-in gadget whose registration fails no longer stops the GPUI
+  app from starting. The failure goes to the log and to the notice about
+  gadgets that did not load, and the other gadgets start. This happens
+  when the host cannot name a directory the gadget needs, as the
+  clipboard gadget does for its data.
 - The launcher footer of the GPUI build no longer draws its hints into
   each other. As in the Tauri build, hints that do not fit on one line
   move onto a second line with their full labels, and the footer grows
