@@ -3298,10 +3298,8 @@ fn shown_launcher(
 fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mut TestAppContext) {
     let port = stack_port();
     let (handle, _fake) = shown_launcher(&port, cx);
-    let mut window = VisualTestContext::from_window(handle.into(), cx);
-    let launcher = handle.root(&mut window).expect("the root view");
     cx.update(session::hide);
-    window.run_until_parked();
+    cx.run_until_parked();
     port.calls();
 
     cx.update(|cx| {
@@ -3313,9 +3311,14 @@ fn a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query(cx: &mu
             cx,
         );
     });
-    window.run_until_parked();
+    cx.run_until_parked();
 
     assert!(cx.update(|cx| session::is_visible(cx)));
+    // The show came inside the fade-out, so the view is in a new window.
+    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    assert_ne!(replacement, handle, "the fading window came back");
+    let mut window = VisualTestContext::from_window(replacement.into(), cx);
+    let launcher = replacement.root(&mut window).expect("the root view");
     let calls = port.calls();
     let open = &opened(&calls)[0];
     assert_eq!(
@@ -3424,8 +3427,15 @@ fn shown_calc(
     (port, handle, fake)
 }
 
+fn closes_of(calls: &[ViewCall]) -> usize {
+    calls
+        .iter()
+        .filter(|call| matches!(call, ViewCall::Close(_)))
+        .count()
+}
+
 #[gpui::test]
-fn a_dismiss_closes_the_views_session_at_once_and_draws_the_view_until_the_window_is_gone(
+fn the_fading_launcher_keeps_its_card_and_view_and_closes_the_session_once_when_it_goes(
     cx: &mut TestAppContext,
 ) {
     let (port, handle, _fake) = shown_calc(cx);
@@ -3435,30 +3445,58 @@ fn a_dismiss_closes_the_views_session_at_once_and_draws_the_view_until_the_windo
     port.deliver(1, update(1, 1, Some(tree(&["4"])), None, None, 1));
     window.run_until_parked();
     port.calls();
+    let card = window
+        .debug_bounds("launcher-card")
+        .expect("the card is drawn");
 
     cx.update(session::dismiss);
     window.run_until_parked();
 
-    let calls = port.calls();
-    assert!(
-        calls.contains(&ViewCall::Close(session(1))),
-        "the host hears the close before the fade ends: {calls:?}"
-    );
-    assert!(
-        !calls
-            .iter()
-            .any(|call| matches!(call, ViewCall::Painted(..) | ViewCall::Send(..))),
-        "a closed session hears nothing more: {calls:?}"
+    assert_eq!(
+        closes_of(&port.calls()),
+        0,
+        "the session closed while the window still fades"
     );
     assert!(
         window.debug_bounds("view-area").is_some(),
-        "the fading window still shows the view"
+        "the fading window dropped its view"
+    );
+    assert_eq!(
+        window.debug_bounds("launcher-card"),
+        Some(card),
+        "the card changed its size while it fades"
     );
 
-    // A late message of the closed session changes nothing on screen.
-    port.deliver(1, update(1, 2, Some(tree(&["5"])), None, None, 1));
+    cx.executor()
+        .advance_clock(super::super::window::FADE_OUT_DURATION * 2);
+    cx.run_until_parked();
+    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
+}
+
+#[gpui::test]
+fn a_show_during_the_fade_closes_the_views_session_once_before_the_new_window_opens_its_view(
+    cx: &mut TestAppContext,
+) {
+    let (port, handle, _fake) = shown_calc(cx);
+    let mut window = VisualTestContext::from_window(handle.into(), cx);
+    let launcher = handle.root(&mut window).expect("the root view");
+    type_query(&launcher, "=2", &mut window);
+    port.calls();
+
+    cx.update(session::hide);
     window.run_until_parked();
-    assert!(port.calls().is_empty());
+    assert_eq!(closes_of(&port.calls()), 0);
+    cx.update(session::show);
+    cx.run_until_parked();
+    let calls = port.calls();
+    assert_eq!(closes_of(&calls), 1, "{calls:?}");
+    assert_eq!(calls[0], ViewCall::Close(session(1)), "{calls:?}");
+
+    // The removed window's release finds no view left to close.
+    cx.executor()
+        .advance_clock(super::super::window::FADE_OUT_DURATION * 2);
+    cx.run_until_parked();
+    assert_eq!(closes_of(&port.calls()), 0);
 }
 
 #[gpui::test]
@@ -3510,7 +3548,7 @@ fn a_view_hidden_past_the_fade_opens_again_with_the_kept_query(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn a_view_hidden_and_shown_within_the_fade_opens_again_with_the_kept_query(
+fn a_view_hidden_and_shown_within_the_fade_opens_again_in_a_new_window_with_the_kept_query(
     cx: &mut TestAppContext,
 ) {
     let (port, handle, _fake) = shown_calc(cx);
@@ -3521,11 +3559,16 @@ fn a_view_hidden_and_shown_within_the_fade_opens_again_with_the_kept_query(
 
     cx.update(session::hide);
     window.run_until_parked();
-    assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
     cx.update(session::show);
-    window.run_until_parked();
+    cx.run_until_parked();
 
-    assert_eq!(opened_query(&port.calls()), [("calc".into(), "2".into())]);
+    let calls = port.calls();
+    assert_eq!(closes_of(&calls), 1, "{calls:?}");
+    assert_eq!(opened_query(&calls), [("calc".into(), "2".into())]);
+    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    assert_ne!(replacement, handle, "the fading window came back");
+    let mut window = VisualTestContext::from_window(replacement.into(), cx);
+    let launcher = replacement.root(&mut window).expect("the root view");
     assert_eq!(field(&launcher, &mut window), "=2");
     assert!(launcher.read_with(&window, |launcher, _| {
         launcher
@@ -3536,7 +3579,7 @@ fn a_view_hidden_and_shown_within_the_fade_opens_again_with_the_kept_query(
 }
 
 #[gpui::test]
-fn a_dismissed_view_shown_within_the_fade_leaves_the_launcher_empty(cx: &mut TestAppContext) {
+fn a_dismissed_view_shown_within_the_fade_opens_a_new_empty_launcher(cx: &mut TestAppContext) {
     let (port, handle, _fake) = shown_calc(cx);
     let mut window = VisualTestContext::from_window(handle.into(), cx);
     let launcher = handle.root(&mut window).expect("the root view");
@@ -3546,9 +3589,12 @@ fn a_dismissed_view_shown_within_the_fade_leaves_the_launcher_empty(cx: &mut Tes
     cx.update(session::dismiss);
     window.run_until_parked();
     cx.update(session::show);
-    window.run_until_parked();
+    cx.run_until_parked();
 
     assert_eq!(port.calls(), [ViewCall::Close(session(1))]);
+    let replacement = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
+    let mut window = VisualTestContext::from_window(replacement.into(), cx);
+    let launcher = replacement.root(&mut window).expect("the root view");
     assert_eq!(field(&launcher, &mut window), "");
     assert!(launcher.read_with(&window, |launcher, _| {
         launcher.view.is_none() && launcher.stack.is_empty()

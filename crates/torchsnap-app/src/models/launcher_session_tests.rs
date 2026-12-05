@@ -79,20 +79,6 @@ fn dismissed_gadgets_are_kept(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn each_show_gets_the_next_number(cx: &mut TestAppContext) {
-    let session = session(cx);
-    let numbers = session.update(cx, |session, _| {
-        assert_eq!(session.current_show(), 0, "nothing was shown yet");
-        [session.begin_show(), session.begin_show()]
-    });
-    assert_eq!(numbers, [1, 2]);
-    assert_eq!(
-        session.read_with(cx, |session, _| session.current_show()),
-        2
-    );
-}
-
-#[gpui::test]
 fn an_empty_query_keeps_nothing(cx: &mut TestAppContext) {
     let session = session(cx);
     session.update(cx, |session, cx| {

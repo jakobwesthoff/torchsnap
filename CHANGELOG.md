@@ -1144,7 +1144,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first moment, and nothing fades when macOS Reduce motion is on. The
   app follows that setting while it runs: switching it on or off
   applies to open windows and to a launcher opened from the tray or the
-  control channel, without a restart.
+  control channel, without a restart. A launcher shown again while it
+  fades out is replaced by a new window, which draws its mascot anew.
 - Errors keep their causes. The log lines, the copied details of failed
   installs and updates, and the load failure of a gadget name each step
   with the underlying reason, and errors the app used to drop (a login

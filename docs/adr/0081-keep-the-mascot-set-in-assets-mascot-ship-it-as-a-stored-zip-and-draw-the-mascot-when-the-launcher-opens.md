@@ -110,9 +110,9 @@ hidden launcher holds no decoded mascot.
 Every way of opening the launcher (hotkey, tray menu, control channel,
 second launch) goes through the window registry, which calls
 `WindowSpec::before_open` and builds the window. A launcher that fades
-out and is shown again keeps its window and its mascot, reconciled with
-the current settings: a changed setting applies, and a screen of another
-scale decodes the same variant again.
+out and is shown again is replaced by a new window, which draws its mascot
+anew under the current settings and for the screen it opens on. Hiding
+records the character of the fading window at once, so that draw avoids it.
 
 Changes of `mascotMode`, `randomMascots` and `showNsfwMascots` apply at
 once to the open launcher and decode on the calling thread. A mascot that

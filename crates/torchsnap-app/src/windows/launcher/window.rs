@@ -95,30 +95,12 @@ impl WindowSpec for Launcher {
     /// An open launcher that is asked for again stays as it is.
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
 
-    /// A launcher that was fading out is shown again with what a freshly
-    /// built one would show. A query kept for the next show stays on screen
-    /// with its results; a dismissed launcher, whose query is gone, empties.
-    /// The mascot stays unless the settings changed while the window faded.
-    fn revive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The panel is placed on the screen under the cursor next, which
-        // is not necessarily the one the window faded out on.
-        self.apply_mascot_settings(mascot_lifecycle::launch_scale(), window, cx);
-        let closed_view = self.forget_closed_view();
-        match session::take_pending_query(cx) {
-            Some(query) => {
-                if query != self.query {
-                    self.set_query(&query, window, cx);
-                } else if closed_view {
-                    // The field still holds the query, so routing it again
-                    // opens the view the hide closed as typing it would.
-                    self.query_changed(query, window, cx);
-                }
-                self.footer_line = None;
-                cx.notify();
-            }
-            None => self.reset(window, cx),
-        }
-        self.prepare_show(window, cx);
+    /// The view's session ends when the window goes, not when the launcher
+    /// hides: the fading window keeps drawing the view it showed. A show
+    /// inside the fade-out reaches this before the new window is built, so
+    /// the host has closed the session when the new window opens its view.
+    fn before_remove(&mut self, cx: &mut Context<Self>) {
+        self.close_view(cx);
     }
 
     /// The control channel's launcher snapshot as JSON. Without the

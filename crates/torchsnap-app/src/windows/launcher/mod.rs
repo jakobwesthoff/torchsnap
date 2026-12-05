@@ -541,10 +541,10 @@ impl Launcher {
             }
         })
         .detach();
-        // A window that goes without a hide still ends its view's session;
-        // the host refuses the gadget's next view while one is live.
+        // A window GPUI closes by itself still ends its view's session; the
+        // host refuses the gadget's next view while one is live.
         cx.on_release(|this, cx| {
-            if let Some(open) = this.view.take().filter(|open| !open.closed)
+            if let Some(open) = this.view.take()
                 && let Some(launcher_window) = cx.try_global::<session::LauncherWindow>()
             {
                 launcher_window.port.close(&open.session);
@@ -561,7 +561,7 @@ impl Launcher {
             let field = input.focus_handle(cx);
             cx.on_focus_lost(window, move |this: &mut Self, window, cx| {
                 // A launcher fading out takes no input; its focus stays
-                // gone until it shows again, which focuses the field.
+                // gone until the window is removed.
                 if motion::fading_out(window, cx) {
                     return;
                 }
@@ -657,9 +657,6 @@ impl Launcher {
         // A show is an interaction: what a gadget started before the
         // launcher went away must not act on this one.
         session::interaction(cx).bump();
-        if let Some(session) = &self.session {
-            session.update(cx, |session, _| session.begin_show());
-        }
         self.rendered_since_show = false;
         // GPUI runs next-frame callbacks at the start of the next frame
         // request and draws that frame in the same main-thread turn, and
@@ -681,8 +678,7 @@ impl Launcher {
     }
 
     /// Brings the window's mascot in line with the mascot settings: a
-    /// setting changed while the window is open, or while it faded out and
-    /// came back. `scale` is the scale of the screen the window is on.
+    /// setting changed while the window is open. `scale` is the scale of the screen the window is on.
     pub(super) fn apply_mascot_settings(
         &mut self,
         scale: f64,
@@ -1154,8 +1150,8 @@ impl Launcher {
     /// The task is not owned by the launcher: an action that moved focus
     /// away has already hidden the launcher when its result arrives, and
     /// the result still has to apply. Only what acts on a launcher
-    /// (`Dismiss`) checks that the show it started in is still the one on
-    /// screen; the footer line goes through the view, which is gone by
+    /// (`Dismiss`) checks that the window it started in is still the open
+    /// one; the footer line goes through the view, which is gone by
     /// then.
     fn execute(
         &mut self,
@@ -1166,7 +1162,7 @@ impl Launcher {
     ) {
         self.footer_line = None;
         let jobs = session::session(cx).jobs.clone();
-        let show = session::current_show(cx);
+        let origin = window.window_handle();
         // The action is an interaction of its own. Its number is taken
         // here, on the key press, and not when the job runs.
         let stamp = session::interaction(cx).bump();
@@ -1183,7 +1179,7 @@ impl Launcher {
             let footer_line = match job.await {
                 Ok(PostAction::Dismiss) => {
                     return torchsnap_ui::released::ignore_released(
-                        cx.update(|_, cx| session::dismiss_if_current(show, cx)),
+                        cx.update(|_, cx| session::dismiss_if_current(origin, cx)),
                     );
                 }
                 Ok(PostAction::KeepOpen) => return,
@@ -1209,9 +1205,7 @@ impl Launcher {
                             // user turned to since: a hide, a new show or
                             // more input, each an interaction of its own,
                             // leaves the request unanswered.
-                            let current = session::current_show(cx) == show
-                                && session::interaction(cx).current() == stamp.value;
-                            if !current {
+                            if session::interaction(cx).current() != stamp.value {
                                 log::debug!("dropped a late open-view of {}", request.view);
                                 return;
                             }

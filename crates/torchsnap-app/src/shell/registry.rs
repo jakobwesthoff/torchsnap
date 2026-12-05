@@ -28,18 +28,21 @@ use super::spec::{FadeSpec, OpenRequest, Presentation, ShellError, WindowId, Win
 
 type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
+type BeforeRemove = Rc<dyn Fn(AnyWindowHandle, &mut App)>;
 type Snapshotter = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Option<serde_json::Value>>;
 
 struct Registered {
     open: Opener,
     may_close: Option<MayClose>,
     snapshot: Option<Snapshotter>,
+    before_remove: Option<BeforeRemove>,
     fade: Option<FadeSpec>,
 }
 
 /// A window that fades out and is removed when its timer ends. It is
 /// not in `open` meanwhile, so everything that asks what is open sees
-/// the window as gone while GPUI still draws it.
+/// the window as gone while GPUI still draws it. Opening the window again
+/// removes this one at once and builds a new window.
 struct Closing {
     handle: AnyWindowHandle,
     /// Dropping the task cancels the timer.
@@ -74,15 +77,9 @@ struct Registry {
     /// The window each `created` count last counted, so a window counts
     /// once however many times it is shown.
     counted: BTreeMap<WindowId, AnyWindowHandle>,
-    /// How many times each window was put on screen, a window that fades
-    /// out and comes back included. For the launcher this is how often it
-    /// was shown.
+    /// How many times each window was put on screen. For the launcher this
+    /// is how often it was shown.
     shown: BTreeMap<WindowId, u64>,
-    /// The latest panel show scheduled for each window. A show task that
-    /// finds a newer one scheduled has been overtaken by it and does
-    /// nothing, so a window opened, closed and opened again within one turn
-    /// is ordered front and counted once.
-    show_tokens: BTreeMap<WindowId, u64>,
     /// `on_window_closed` is subscribed once, by the first registration.
     watching_closes: bool,
 }
@@ -138,12 +135,20 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
             .update(cx, |view, window, cx| view.snapshot_in_window(window, cx))
             .ok()
     });
+    let before_remove: BeforeRemove = Rc::new(|handle, cx| {
+        if let Some(handle) = handle.downcast::<W>() {
+            torchsnap_ui::released::ignore_released(
+                handle.update(cx, |view, _, cx| view.before_remove(cx)),
+            );
+        }
+    });
     registry(cx).windows.insert(
         W::ID,
         Registered {
             open,
             may_close: Some(may_close),
             snapshot: Some(snapshot),
+            before_remove: Some(before_remove),
             fade: W::FADE,
         },
     );
@@ -164,6 +169,7 @@ pub fn register_opener(
             open: Rc::new(open),
             may_close: None,
             snapshot: None,
+            before_remove: None,
             fade: None,
         },
     );
@@ -222,9 +228,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         });
     }
     W::before_open(cx);
-    // A window that is fading out to close is shown again instead of
-    // being replaced, so nothing flashes and no second window exists.
-    let revived = cancel_close(W::ID, cx);
+    // A window that is fading out to close is removed at once and replaced
+    // by a new one, so at most one window of the kind exists.
+    finish_close(W::ID, End::Forced, cx);
     let existing = registry(cx)
         .open
         .get(&W::ID)
@@ -234,9 +240,6 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         // without the registry noticing is reported, not opened anew.
         let reopened = handle.update(cx, |view, window, cx| {
             view.reopen(params, window, cx);
-            if revived {
-                view.revive(window, cx);
-            }
             if W::PRESENTATION == Presentation::Activate {
                 window.activate_window();
             }
@@ -247,23 +250,6 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         }
         if W::PRESENTATION == Presentation::Activate {
             present::activate_app(cx);
-        }
-        if revived {
-            // The window may have lost key status while it faded out, and
-            // a panel becomes key only through its presentation.
-            if W::PRESENTATION == Presentation::Panel {
-                show_panel(
-                    handle,
-                    MainThreadPlatform::current().as_ref(),
-                    FollowUp::Revived,
-                    cx,
-                )?;
-            } else {
-                // Not counted as a show: no window that opens by activation
-                // fades, so none is ever revived. A window that starts to
-                // fade must count here.
-                fade::revived::<W>(handle, cx);
-            }
         }
         return Ok(());
     }
@@ -307,7 +293,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             count_shown(W::ID, cx);
             Ok(())
         }
-        Presentation::Panel => show_panel(handle, platform.as_ref(), FollowUp::Opened, cx),
+        Presentation::Panel => show_panel(handle, platform.as_ref(), cx),
     }
 }
 
@@ -331,19 +317,9 @@ fn count_creation(id: WindowId, handle: AnyWindowHandle, cx: &mut App) {
     }
 }
 
-/// A window counts as shown each time it is put on screen, whether it was
-/// just created or came back from a fade-out.
+/// A window counts as shown each time it is put on screen.
 fn count_shown(id: WindowId, cx: &mut App) {
     *registry(cx).shown.entry(id).or_default() += 1;
-}
-
-/// What runs once a panel is on screen.
-#[derive(Clone, Copy)]
-enum FollowUp {
-    /// A window that was just created.
-    Opened,
-    /// A window that was fading out and came back.
-    Revived,
 }
 
 /// Places the panel on the work area of the screen under the cursor and
@@ -359,7 +335,6 @@ enum FollowUp {
 fn show_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: Option<&MainThreadPlatform>,
-    follow_up: FollowUp,
     cx: &mut App,
 ) -> Result<(), ShellError> {
     let frame = handle.update(cx, |view, _, _| {
@@ -369,10 +344,7 @@ fn show_panel<W: WindowSpec>(
     });
     if let (Ok(Some(frame)), Some(platform)) = (frame, platform) {
         let platform = platform.clone();
-        let token = registry(cx).show_tokens.entry(W::ID).or_default();
-        *token += 1;
-        let token = *token;
-        cx.spawn(async move |cx| present_panel(handle, &platform, frame, follow_up, token, cx))
+        cx.spawn(async move |cx| present_panel(handle, &platform, frame, cx))
             .detach();
         return Ok(());
     }
@@ -381,15 +353,12 @@ fn show_panel<W: WindowSpec>(
 }
 
 /// The task of [`show_panel`]. It does nothing when the window is no
-/// longer the open one, or when a later show of the same window was
-/// scheduled since: it may have been hidden, be fading out or have been
+/// longer the open one: it may have been hidden, be fading out or have been
 /// replaced since the task was queued.
 fn present_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: &MainThreadPlatform,
     frame: Rect,
-    follow_up: FollowUp,
-    token: u64,
     cx: &mut AsyncApp,
 ) {
     // The raw handle is taken afresh before each native call and used at
@@ -397,7 +366,7 @@ fn present_panel<W: WindowSpec>(
     let raw_handle = |cx: &mut AsyncApp| -> Option<RawWindowHandle> {
         handle
             .update(cx, |_, window, cx| {
-                let current = is_current_show::<W>(handle, token, cx);
+                let current = is_open_window::<W>(handle, cx);
                 current.then(|| platform.window.handle_of(window)).flatten()
             })
             .ok()
@@ -414,10 +383,10 @@ fn present_panel<W: WindowSpec>(
         shown = present::order_panel_front(platform, raw);
     }
     cx.update(|cx| {
-        // The native calls above ran callbacks that may have scheduled
-        // another show, or closed the window and opened another. That show
-        // decides what happens to its window.
-        if !is_current_show::<W>(handle, token, cx) {
+        // The native calls above ran callbacks that may have closed the
+        // window and opened another. That window's show decides what
+        // happens to it.
+        if !is_open_window::<W>(handle, cx) {
             return;
         }
         if !shown {
@@ -425,21 +394,15 @@ fn present_panel<W: WindowSpec>(
             force_close(W::ID, cx);
             return;
         }
-        match follow_up {
-            FollowUp::Opened => fade::shown::<W>(handle, cx),
-            FollowUp::Revived => fade::revived::<W>(handle, cx),
-        }
+        fade::shown::<W>(handle, cx);
         count_creation(W::ID, handle.into(), cx);
         count_shown(W::ID, cx);
     });
 }
 
-/// Whether `handle` is still the open window of its id and no later show
-/// of it was scheduled than the one numbered `token`.
-fn is_current_show<W: WindowSpec>(handle: WindowHandle<W>, token: u64, cx: &mut App) -> bool {
-    let registry = registry(cx);
-    registry.open.get(&W::ID) == Some(&handle.into())
-        && registry.show_tokens.get(&W::ID) == Some(&token)
+/// Whether `handle` is still the open window of its id.
+fn is_open_window<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) -> bool {
+    registry(cx).open.get(&W::ID) == Some(&handle.into())
 }
 
 /// Re-reads `may_close` and enables or disables the close button to
@@ -491,6 +454,7 @@ pub fn close(id: WindowId, cx: &mut App) -> bool {
 /// at once.
 pub fn force_close(id: WindowId, cx: &mut App) {
     if let Some(handle) = registry(cx).open.remove(&id) {
+        before_remove(id, handle, cx);
         torchsnap_ui::released::ignore_released(
             handle.update(cx, |_, window, _| remove_window(window)),
         );
@@ -509,8 +473,8 @@ pub(super) fn open_handle(id: WindowId, cx: &mut App) -> Option<AnyWindowHandle>
 }
 
 /// Removes the window `id` after `delay`. Until then the window is not open
-/// as far as the registry is concerned, and opening it again cancels the
-/// close. A window that is already closing keeps its first timer.
+/// as far as the registry is concerned, and opening it again removes it at
+/// once. A window that is already closing keeps its first timer.
 pub(super) fn close_after(id: WindowId, delay: Duration, cx: &mut App) {
     if registry(cx).closing.contains_key(&id) {
         return;
@@ -525,16 +489,6 @@ pub(super) fn close_after(id: WindowId, delay: Duration, cx: &mut App) {
     registry(cx).closing.insert(id, Closing { handle, timer });
 }
 
-/// Brings a window that is fading out back to `open` and drops its timer.
-/// Returns whether there was one.
-fn cancel_close(id: WindowId, cx: &mut App) -> bool {
-    let Some(closing) = registry(cx).closing.remove(&id) else {
-        return false;
-    };
-    registry(cx).open.insert(id, closing.handle);
-    true
-}
-
 /// Whether the window `id` is fading out to close.
 pub fn is_closing(id: WindowId, cx: &App) -> bool {
     cx.try_global::<Registry>()
@@ -546,8 +500,8 @@ pub fn is_closing(id: WindowId, cx: &App) -> bool {
 enum End {
     /// The timer ran out: the window is removed.
     Timer,
-    /// A forced close during the fade: the window is removed and the
-    /// timer is dropped.
+    /// A forced close during the fade, or a new window of the same kind:
+    /// the window is removed and the timer is dropped.
     Forced,
     /// GPUI already closed the window: only the entry goes.
     WindowGone,
@@ -563,11 +517,25 @@ fn finish_close(id: WindowId, end: End, cx: &mut App) {
         closing.timer.detach();
     }
     if end != End::WindowGone {
+        before_remove(id, closing.handle, cx);
         torchsnap_ui::released::ignore_released(
             closing
                 .handle
                 .update(cx, |_, window, _| remove_window(window)),
         );
+    }
+}
+
+/// Lets the window `id` end what it holds before the registry removes it
+/// (`WindowSpec::before_remove`). It runs in the same turn as the removal,
+/// so whatever a window opened next sees the result.
+fn before_remove(id: WindowId, handle: AnyWindowHandle, cx: &mut App) {
+    let hook = registry(cx)
+        .windows
+        .get(&id)
+        .and_then(|registered| registered.before_remove.clone());
+    if let Some(hook) = hook {
+        hook(handle, cx);
     }
 }
 

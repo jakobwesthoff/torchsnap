@@ -43,9 +43,6 @@ pub struct LauncherSession {
     /// saved. It stays dismissed until a save succeeds, so the next
     /// failure shows anew.
     save_failure_dismissed: bool,
-    /// How many times a launcher was put on screen, new or brought back
-    /// from its fade-out.
-    shows: u64,
 }
 
 impl LauncherSession {
@@ -71,19 +68,6 @@ impl LauncherSession {
     /// Hands the kept query to a window that is being shown.
     pub fn take_query(&mut self) -> Option<String> {
         self.query.take()
-    }
-
-    /// A launcher is being shown. Returns the number of this show, which
-    /// an action that started during it keeps to tell whether its result
-    /// still belongs to what is on screen.
-    pub fn begin_show(&mut self) -> u64 {
-        self.shows += 1;
-        self.shows
-    }
-
-    /// The number of the latest show.
-    pub fn current_show(&self) -> u64 {
-        self.shows
     }
 
     /// The file a damaged `settings.json` was moved to at start, while the

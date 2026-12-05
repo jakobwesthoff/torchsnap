@@ -233,29 +233,30 @@ fn hiding_remembers_the_shown_character_too(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_show_during_the_fade_out_keeps_the_mascot_on_screen(cx: &mut TestAppContext) {
+fn a_show_during_the_fade_out_draws_a_mascot_and_remembers_the_fading_one(cx: &mut TestAppContext) {
     torchsnap_platform::fake::Fake::new()
         .main_thread()
         .install();
     cx.update(|cx| {
         install_with_mascots(cx);
         show(cx);
-        let shown = prepared_mascot(cx).expect("a mascot is shown").image;
         hide(cx);
         show(cx);
-        let kept = prepared_mascot(cx).expect("the mascot stays").image;
         assert!(
-            std::sync::Arc::ptr_eq(&shown, &kept),
-            "another mascot was drawn inside the window that came back"
+            prepared_mascot(cx).is_some(),
+            "the new window shows a mascot"
         );
         let recent = session(cx).session.read(cx).recent_characters().len();
-        assert_eq!(recent, 0, "a mascot that never left was remembered");
+        assert_eq!(
+            recent, 1,
+            "the removed window's character was not remembered"
+        );
     });
     finish_fade(cx);
     cx.update(|cx| {
         assert!(
             prepared_mascot(cx).is_some(),
-            "the cancelled close released it"
+            "the fade-out of the removed window released the new mascot"
         );
     });
 }
@@ -376,16 +377,13 @@ fn a_launcher_that_opens_again_takes_the_file_for_the_screen_it_opens_on(cx: &mu
     cx.run_until_parked();
     assert_eq!(shown_file_size(cx), 192, "192 points at a scale of 1");
 
-    // Shown again inside its fade-out, now on a screen of scale 2.
+    // Shown again inside its fade-out, now on a screen of scale 2: a new
+    // window, built for that screen.
     cx.update(hide);
     fake.state().screens[0].scale = 2.0;
     cx.update(show);
     cx.run_until_parked();
-    assert_eq!(
-        shown_file_size(cx),
-        384,
-        "the revived window keeps the 1x file"
-    );
+    assert_eq!(shown_file_size(cx), 384, "the new window takes the 2x file");
 
     // And as a new window after the fade-out, back on the 1x screen.
     cx.update(hide);
@@ -446,7 +444,7 @@ fn a_mascot_setting_changed_while_the_launcher_is_open_reaches_its_window(cx: &m
 }
 
 #[gpui::test]
-fn a_mascot_setting_changed_during_the_fade_out_applies_when_the_launcher_comes_back(
+fn a_mascot_setting_changed_during_the_fade_out_applies_to_the_window_that_replaces_it(
     cx: &mut TestAppContext,
 ) {
     torchsnap_platform::fake::Fake::new()

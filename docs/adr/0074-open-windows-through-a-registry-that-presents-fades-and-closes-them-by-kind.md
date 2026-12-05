@@ -27,7 +27,7 @@ app becomes key only after the app activated.
 
 The launcher fades in and out. The fade has to be cross-platform, so it
 cannot call AppKit. It must not delay the first frame or keyboard focus,
-and a show during a fade-out must not flash or create a second window.
+and a show during a fade-out must not leave two launcher windows.
 
 AppKit runs GPUI's window callbacks for a move, a resize and a frame
 request synchronously from `setFrame:` and `makeKeyAndOrderFront`. Those
@@ -59,9 +59,9 @@ two native calls (set the frame, order front) in a foreground task, where
 no update is under way. Ordering front first unhides a hidden app
 (`NativeWindow::unhide_app`), which does not activate it, because a hidden
 app shows none of its windows. The task acts only when its window is still
-the open one of its id and no later show of it was scheduled, so a window
-that was hidden, is fading out or was replaced since is left alone. It
-takes the raw window handle afresh before each native call.
+the open one of its id, so a window that was hidden, is fading out or was
+replaced since is left alone. It takes the raw window handle afresh before
+each native call.
 
 A panel that has no frame is removed and `registry::open` reports
 `ShellError::NotShown`. `registry::open` answers once the show is
@@ -73,9 +73,9 @@ failed open.
 
 What belongs to the shown panel follows in the task once both calls
 succeeded: the fade-in starts and the show is counted for `shownCount`. A
-window that fades out and comes back counts again. A window opened,
-closed and opened again within one turn is ordered front and counted
-once.
+window opened, closed and opened again within one turn is ordered front
+and counted once, as the first window is no longer the open one when its
+task runs.
 
 A panel with a transparent background fades by the opacity of its root
 element. `torchsnap-ui::motion` holds `Tween`, an eased value that
@@ -98,9 +98,12 @@ earlier spent the fade out of sight.
 `fade::close_faded` fades the panel out and calls `registry::close_after`,
 which moves the window from `open` to a closing state and removes it
 through `remove_window` when the timer ends. While it is closing the
-registry reports it as not open. Opening it again cancels the close,
-presents the panel again and calls `WindowSpec::revive`, so the same
-window comes back. During the fade-out the window gives up its keyboard
+registry reports it as not open. Opening it again removes the fading
+window at once and builds a new one, which is presented and counted as any
+new window. Before it removes a window in either case, and when the timer
+ends, the registry calls `WindowSpec::before_remove`. The launcher ends its
+view's session there, so the fading window draws its view until it goes and
+the host has closed the session before the new window opens its own. During the fade-out the window gives up its keyboard
 focus and a full-size layer takes mouse input, so no action runs twice.
 Reduce motion, and a window without `FADE`, close at once.
 
@@ -146,5 +149,5 @@ would fade its content against an opaque background while the title bar
 stayed drawn, and a real window fade needs the platform's window alpha.
 
 Removing the fade means deleting `motion` and `shell/fade.rs`, the closing
-state of the registry, `WindowSpec::FADE` and `revive`, and the few calls
-in the launcher.
+state of the registry, `WindowSpec::FADE`, and the few calls in the
+launcher.

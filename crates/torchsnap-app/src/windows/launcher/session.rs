@@ -23,7 +23,7 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Entity, Global, WindowHandle};
+use gpui::{AnyWindowHandle, App, Entity, Global, WindowHandle};
 use torchsnap_control::host::StatusReport;
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_ui::assets::HeroIconAssets;
@@ -97,19 +97,11 @@ pub fn interaction(cx: &mut App) -> InteractionCounter {
     cx.default_global::<InteractionCounter>().clone()
 }
 
-/// The number of the show now on screen or fading out. An action keeps the
-/// number of the show it started in, for [`dismiss_if_current`].
-pub fn current_show(cx: &App) -> u64 {
-    session(cx).session.read(cx).current_show()
-}
-
-/// Dismisses the launcher for an action that started in show `show`, when
-/// that show is still the one on screen. A late result must not hide a
-/// launcher the user opened or brought back since, with or without a new
-/// window: the window of a show that fades out is the same window when it
-/// is shown again.
-pub fn dismiss_if_current(show: u64, cx: &mut App) {
-    if is_visible(cx) && current_show(cx) == show {
+/// Dismisses the launcher for an action that started in `window`, when
+/// that window is still the open one. A late result must not hide a
+/// launcher the user opened since: every show is a new window.
+pub fn dismiss_if_current(window: AnyWindowHandle, cx: &mut App) {
+    if launcher_window(cx).map(AnyWindowHandle::from) == Some(window) {
         dismiss(cx);
     }
 }
@@ -152,9 +144,9 @@ pub fn take_pending_query(cx: &mut App) -> Option<String> {
 
 /// Hides the window, fading it out first. Without `reset` the window's
 /// query goes to the session for the next show. Returns whether the
-/// launcher was visible. A dismissed launcher is not emptied while it
-/// fades: the session forgets its query, and a window that is shown again
-/// before it is gone empties itself (`WindowSpec::revive`).
+/// launcher was visible. The fading window keeps what it showed, view
+/// included, and takes no input; a show before it is gone removes it and
+/// opens a new window.
 fn hide_window(reset: bool, cx: &mut App) -> bool {
     let Some(handle) = launcher_window(cx) else {
         return false;
@@ -166,7 +158,6 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     // there is no query left to keep.
     let (query, shown) = handle
         .update(cx, |launcher, window, cx| {
-            launcher.close_view_session(cx);
             (
                 launcher.snapshot(false, window, cx).query,
                 launcher.mascot.clone(),
@@ -174,12 +165,10 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
         })
         .ok()
         .unzip();
-    // A window that closes at once is released only when the effects of
-    // this update are flushed, which a show in the same turn would not wait
-    // for: its draw has to avoid this character already.
-    if !fade::fades_out(WindowId::Launcher, cx)
-        && let Some(shown) = shown.flatten()
-    {
+    // The window is released only when the effects of this update are
+    // flushed, which a show in the same turn would not wait for: its draw
+    // has to avoid this character already.
+    if let Some(shown) = shown.flatten() {
         mascot_lifecycle::remember(&shown, cx);
     }
     fade::close_faded(WindowId::Launcher, cx);

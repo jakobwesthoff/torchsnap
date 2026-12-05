@@ -15,11 +15,10 @@
 //!   on. A decode takes a few milliseconds.
 //! - `remember` records the character of a mascot that was on screen, so
 //!   the next draws avoid it. The launcher calls it when the window is
-//!   released and when a settings change replaces the mascot.
+//!   released, when it hides and when a settings change replaces the mascot.
 //! - `reconcile` brings a held mascot in line with the settings. A change
 //!   of `mascotMode`, `randomMascots` or `showNsfwMascots` applies at once
-//!   to the open launcher, and a launcher that comes back from its
-//!   fade-out reconciles too. Turning NSFW off replaces an NSFW variant in
+//!   to the open launcher. Turning NSFW off replaces an NSFW variant in
 //!   the same step. While the launcher is hidden a change does nothing:
 //!   the next show draws with the new settings.
 

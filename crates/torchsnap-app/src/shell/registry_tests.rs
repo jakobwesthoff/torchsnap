@@ -154,7 +154,6 @@ impl WindowSpec for PanelProbe {
 }
 
 thread_local! {
-    static REVIVES: Cell<usize> = const { Cell::new(0) };
     static BEFORE_OPENS: Cell<usize> = const { Cell::new(0) };
 }
 
@@ -197,10 +196,6 @@ impl WindowSpec for FadePanel {
 
     fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
 
-    fn revive(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        REVIVES.with(|count| count.set(count.get() + 1));
-    }
-
     fn before_open(_: &mut App) {
         BEFORE_OPENS.with(|count| count.set(count.get() + 1));
     }
@@ -213,7 +208,6 @@ impl WindowSpec for FadePanel {
 /// Opens a fading panel.
 fn open_fading(cx: &mut TestAppContext) -> Fake {
     let fake = fake_platform(cx);
-    REVIVES.with(|count| count.set(0));
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -286,8 +280,9 @@ fn the_list_has_every_kind_and_the_launcher_is_open_only_until_it_fades(cx: &mut
 }
 
 #[gpui::test]
-fn opening_a_closing_window_revives_it_without_a_second_window(cx: &mut TestAppContext) {
+fn opening_a_closing_window_replaces_it_with_a_new_window(cx: &mut TestAppContext) {
     let fake = open_fading(cx);
+    let faded = cx.windows()[0];
     close_faded(cx);
     let shown = show_count(&fake);
 
@@ -296,22 +291,24 @@ fn opening_a_closing_window_revives_it_without_a_second_window(cx: &mut TestAppC
     cx.update(|cx| {
         assert!(is_open(WindowId::Launcher, cx));
         assert!(!is_closing(WindowId::Launcher, cx));
-        assert_eq!(created_count(WindowId::Launcher, cx), 1, "no second window");
+        assert_eq!(created_count(WindowId::Launcher, cx), 2, "a second window");
     });
-    assert_eq!(REVIVES.with(Cell::get), 1);
-    assert_eq!(show_count(&fake), shown + 1, "the panel is presented again");
+    assert_eq!(cx.windows().len(), 1, "the fading window was removed");
+    assert_ne!(cx.windows()[0], faded, "the open window is the new one");
+    assert_eq!(show_count(&fake), shown + 1, "the new panel is presented");
 
     cx.executor().advance_clock(FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
         cx.windows().len(),
         1,
-        "the cancelled timer closed the window"
+        "the timer of the removed window closed the new one"
     );
+    cx.update(|cx| assert!(is_open(WindowId::Launcher, cx)));
 }
 
 #[gpui::test]
-fn a_show_that_revives_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext) {
+fn a_show_that_replaces_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext) {
     open_fading(cx);
     cx.update(|cx| assert_eq!(shown_count(WindowId::Launcher, cx), 1));
     close_faded(cx);
@@ -321,12 +318,12 @@ fn a_show_that_revives_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext) 
 
     cx.update(|cx| {
         assert_eq!(shown_count(WindowId::Launcher, cx), 2);
-        assert_eq!(created_count(WindowId::Launcher, cx), 1, "no second window");
+        assert_eq!(created_count(WindowId::Launcher, cx), 2);
     });
 }
 
 #[gpui::test]
-fn an_open_close_open_inside_one_turn_is_one_show(cx: &mut TestAppContext) {
+fn an_open_close_open_inside_one_turn_shows_only_the_last_window(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
@@ -337,7 +334,8 @@ fn an_open_close_open_inside_one_turn_is_one_show(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 
-    assert_eq!(show_count(&fake), 1, "the panel was ordered front twice");
+    assert_eq!(show_count(&fake), 1, "the removed window was ordered front");
+    assert_eq!(cx.windows().len(), 1);
     cx.update(|cx| {
         assert_eq!(shown_count(WindowId::Launcher, cx), 1);
         assert_eq!(created_count(WindowId::Launcher, cx), 1);
@@ -351,17 +349,20 @@ fn every_request_to_open_a_window_runs_its_before_open(cx: &mut TestAppContext) 
     let runs = || BEFORE_OPENS.with(Cell::get);
     assert_eq!(runs(), 1, "a new window");
     close_faded(cx);
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("revives"));
-    assert_eq!(runs(), 2, "a window that comes back");
+    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("replaces"));
+    assert_eq!(runs(), 2, "a window that replaces a fading one");
     cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
     assert_eq!(runs(), 3, "a window that is open");
 }
 
 #[gpui::test]
-fn reopening_a_window_that_is_not_closing_does_not_revive_it(cx: &mut TestAppContext) {
+fn reopening_a_window_that_is_not_closing_keeps_it(cx: &mut TestAppContext) {
     open_fading(cx);
+    let window = cx.windows()[0];
     cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
-    assert_eq!(REVIVES.with(Cell::get), 0);
+    cx.run_until_parked();
+    assert_eq!(cx.windows(), [window]);
+    cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
 }
 
 #[gpui::test]
@@ -611,10 +612,9 @@ fn the_placement_resize_reaches_the_window(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_revived_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
+fn a_replacement_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
     let results = Rc::new(RefCell::new(Vec::new()));
     reentrant_platform(bounds_callback(cx, &results));
-    REVIVES.with(|count| count.set(0));
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -625,7 +625,6 @@ fn a_revived_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
     cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
     cx.run_until_parked();
 
-    assert_eq!(REVIVES.with(Cell::get), 1);
     assert_eq!(*results.borrow(), [Ok(()), Ok(()), Ok(()), Ok(())]);
 }
 
@@ -663,7 +662,6 @@ fn a_panel_removed_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContex
 #[gpui::test]
 fn a_panel_that_starts_closing_before_its_show_task_runs_is_not_shown(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
-    REVIVES.with(|count| count.set(0));
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -745,7 +743,7 @@ fn a_panel_opened_again_before_its_show_task_runs_is_shown_once(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn a_panel_revived_after_its_first_show_task_was_skipped_is_shown_and_counted(
+fn a_panel_opened_again_after_its_first_show_task_was_skipped_is_shown_and_counted(
     cx: &mut TestAppContext,
 ) {
     let fake = fake_platform(cx);

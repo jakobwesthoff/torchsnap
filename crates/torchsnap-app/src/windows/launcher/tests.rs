@@ -3197,8 +3197,10 @@ fn reduce_motion_removes_the_window_at_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_show_during_the_fade_out_brings_the_same_window_back(cx: &mut TestAppContext) {
-    let (_, fake) = open_launcher(backend(Vec::new()), cx);
+fn a_show_during_the_fade_out_opens_a_new_window_and_removes_the_fading_one(
+    cx: &mut TestAppContext,
+) {
+    let (handle, fake) = open_launcher(backend(Vec::new()), cx);
     let before = shown(&fake);
     cx.update(session::hide);
     cx.update(session::show);
@@ -3206,21 +3208,24 @@ fn a_show_during_the_fade_out_brings_the_same_window_back(cx: &mut TestAppContex
     assert!(cx.update(|cx| session::is_visible(cx)));
     assert_eq!(
         cx.update(|cx| registry::created_count(crate::shell::spec::WindowId::Launcher, cx)),
-        1,
-        "a second window was created"
+        2,
+        "no second window was created"
     );
+    assert_eq!(shown(&fake), before + 1, "the new panel was not presented");
     assert_eq!(
-        shown(&fake),
-        before + 1,
-        "the panel was not presented again"
+        windows_of_the_launcher(cx),
+        1,
+        "the fading window is still there"
     );
+    let replacement = cx.update(|cx| session::launcher_window(cx).expect("open"));
+    assert_ne!(replacement, handle, "the fading window came back");
 
     cx.executor().advance_clock(window::FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
         windows_of_the_launcher(cx),
         1,
-        "the cancelled fade-out closed it"
+        "the fade-out of the removed window closed the new one"
     );
     assert!(cx.update(|cx| session::is_visible(cx)));
 }
@@ -3248,20 +3253,22 @@ fn a_kept_query_stays_on_screen_when_the_launcher_returns(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_dismissed_launcher_that_returns_during_the_fade_out_is_empty(cx: &mut TestAppContext) {
+fn a_dismissed_launcher_shown_during_the_fade_out_opens_empty(cx: &mut TestAppContext) {
     let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);
     let (launcher, mut window) = window_of(handle, cx);
     type_query(&launcher, "alpha", &mut window);
 
     cx.update(session::dismiss);
-    // The view keeps what it showed while it fades.
+    // The fading window keeps what it showed.
     assert_eq!(
         launcher.read_with(&window, |launcher, _| launcher.query.clone()),
         "alpha"
     );
     cx.update(session::show);
     cx.run_until_parked();
-    assert_eq!(cx.update(session::snapshot).query, "");
+    let snapshot = cx.update(session::snapshot);
+    assert_eq!(snapshot.query, "");
+    assert!(snapshot.results.is_empty());
 }
 
 #[gpui::test]

@@ -21,7 +21,7 @@ The launcher draws its mascot for the moment it opens. Beside that, a second pat
 
 `crates/torchsnap-app/src/windows/launcher/mod.rs`: `apply_mascot_settings` (688 to 696), `set_mascot` (700 to 716), which drops the replaced image from the window's atlas.
 
-Callers of the path: the settings subscription, and `WindowSpec::revive` (`window.rs:105`) for a window that comes back from its fade-out, possibly on a screen of another scale.
+Caller of the path: the settings subscription. `WindowSpec::revive` was a second caller until a show during the fade-out began to open a new window.
 
 Why the user cannot reach it: the launcher dismisses on deactivation (`mod.rs:479-484`, `observe_window_activation`), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
 
@@ -33,7 +33,7 @@ The case is a mascot setting that changes while the launcher is on screen. A per
 
 Keep `pick` and `remember`. Remove `Plan`, `plan`, `reconcile`, `redraw`, `apply_settings`, the settings subscription, `apply_mascot_settings` and `set_mascot`; `PreparedMascot` loses `file_size` and, if nothing else reads it, keeps `random` only for `remember`. A setting changed while a launcher shows applies at the next show.
 
-The todo about reviving a fading launcher (`01M8MJQBC77FJ8T5BHN6307JGF`) is decided (2026-11-30): a show during the fade-out opens a new window, so `revive` goes and no longer needs `reconcile`.
+A show during the fade-out opens a new window (decided 2026-11-30, done), so `revive` is gone and needs no `reconcile`.
 
 What it loses: a control channel test that flips `mascotMode` and expects the open launcher to follow has to hide and show. Turning NSFW mascots off while one shows takes effect at the next show, which is at most one glance later.
 
@@ -48,10 +48,7 @@ Small. Mostly deletion and test removal. Check the settings page's own mascot pr
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds (line numbers drifted by up to 10). Depends on 01M8MJQBC7: whatever `revive` keeps, it can call `pick` again instead of the plan.
+- Holds (line numbers drifted by up to 10).
 
-## Relations
-
-- Relates to: [Open a new launcher window when a show arrives during the fade-out instead of reviving the fading one](01M8MJQBC77FJ8T5BHN6307JGF-open-a-new-launcher-window-when-a-show-arrives-during-the-fade-out.md)
 
 Found by Fable in the review of 2026-11-29 (rendering).

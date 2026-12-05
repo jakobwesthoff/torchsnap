@@ -208,13 +208,14 @@ pub trait WindowSpec: Render + Sized + 'static {
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
     /// The window is open and was asked for again.
     fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
-    /// The window was fading out to close and is shown again instead, so
-    /// it brings its view back to what a fresh window shows. Called only
-    /// then, never for a window that was open all along.
-    fn revive(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
-    /// Runs first on every request to open the window, before it is created,
-    /// brought back from a fade-out or found open. What the new window
-    /// builds on belongs here, such as a system setting the fade reads.
+    /// Runs just before the registry removes the window: when its fade-out
+    /// ends, on a forced close, and when a new window of the kind replaces
+    /// it. A window that GPUI closes itself is not reached.
+    fn before_remove(&mut self, _cx: &mut Context<Self>) {}
+    /// Runs first on every request to open the window, whether the request
+    /// creates it, replaces a fading one or finds it open. What the new
+    /// window builds on belongs here, such as a system setting the fade
+    /// reads.
     fn before_open(_cx: &mut App) {}
     /// Why the window cannot open now, `None` when it can. A window that
     /// exists only while a setting is on says so here.

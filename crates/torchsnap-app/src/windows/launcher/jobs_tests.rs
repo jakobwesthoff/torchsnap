@@ -606,33 +606,35 @@ fn a_late_dismiss_does_not_wipe_the_query_a_hide_kept(cx: &mut TestAppContext) {
 }
 
 /// With the fade on, a window that is shown again before its fade ends is
-/// the same window and the same view.
+/// replaced by a new window.
 fn with_the_fade_on(cx: &mut TestAppContext) {
     cx.update(|cx| Theme::set_reduce_motion(false, cx));
 }
 
 #[gpui::test]
-fn a_late_dismiss_leaves_a_launcher_alone_that_came_back_in_its_fade(cx: &mut TestAppContext) {
+fn a_late_dismiss_leaves_a_launcher_alone_that_replaced_its_fading_window(cx: &mut TestAppContext) {
     let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
     setup(port, true, cx);
     with_the_fade_on(cx);
     let handle = open(cx);
     type_into(handle, "typed", cx);
     start_action(handle, cx);
-    // Nothing has run yet: the launcher hides and comes back before its
-    // result.
+    // Nothing has run yet: the launcher hides and is shown again before
+    // its result.
     cx.update(session::hide);
     cx.update(session::show);
 
     cx.run_until_parked();
 
-    assert!(is_visible(cx), "the launcher that came back was dismissed");
-    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    assert!(is_visible(cx), "the new launcher was dismissed");
+    let replacement = open(cx);
+    assert_ne!(replacement, handle, "the fading window came back");
+    let query = cx.update(|cx| replacement.read(cx).expect("the new window").query.clone());
     assert_eq!(query, "typed");
 }
 
 #[gpui::test]
-fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_came_back(
+fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_was_replaced(
     cx: &mut TestAppContext,
 ) {
     let (port, _seen) = Probe::new(Outcome::Return(PostAction::Dismiss));
@@ -642,12 +644,13 @@ fn a_late_dismiss_leaves_the_query_typed_after_a_dismissed_launcher_came_back(
     start_action(handle, cx);
     cx.update(session::dismiss);
     cx.update(session::show);
-    type_into(handle, "new", cx);
+    let replacement = open(cx);
+    type_into(replacement, "new", cx);
 
     cx.run_until_parked();
 
-    assert!(is_visible(cx), "the launcher that came back was dismissed");
-    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    assert!(is_visible(cx), "the new launcher was dismissed");
+    let query = cx.update(|cx| replacement.read(cx).expect("the new window").query.clone());
     assert_eq!(query, "new");
 }
 
@@ -675,7 +678,7 @@ fn opens_a_view() -> Outcome {
 }
 
 #[gpui::test]
-fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_came_back(
+fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_replaced(
     cx: &mut TestAppContext,
 ) {
     let (port, _seen) = Probe::new(opens_a_view());
@@ -690,7 +693,8 @@ fn a_late_open_view_leaves_a_launcher_alone_that_was_dismissed_and_came_back(
     cx.run_until_parked();
 
     assert_eq!(port.view_opens.load(Ordering::SeqCst), 0);
-    let query = cx.update(|cx| handle.read(cx).expect("the same window").query.clone());
+    let replacement = open(cx);
+    let query = cx.update(|cx| replacement.read(cx).expect("the new window").query.clone());
     assert_eq!(query, "");
 }
 

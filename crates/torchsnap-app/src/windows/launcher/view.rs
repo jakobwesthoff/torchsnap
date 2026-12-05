@@ -225,9 +225,6 @@ pub(super) struct OpenedView {
     host_moved: bool,
     /// Draws the busy indicator once [`BUSY_DELAY`] has passed.
     busy_timer: Option<Task<()>>,
-    /// The launcher hid and closed the session in the host. The view stays
-    /// drawn while the window fades out and hears nothing more.
-    pub(super) closed: bool,
     /// Hands the session's messages to the launcher.
     _pump: Task<()>,
 }
@@ -732,7 +729,6 @@ impl Launcher {
             selected_changed: None,
             last_change: None,
             input_at: None,
-            closed: false,
             host_moved: false,
             busy_timer: Some(self.busy_timer(cx)),
             _pump: pump,
@@ -752,7 +748,7 @@ impl Launcher {
     fn send_view_query(&mut self, query: String, window: &Window, cx: &mut Context<Self>) {
         let stamp = session::interaction(cx).bump();
         let now = cx.background_executor().now();
-        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+        let Some(open) = self.view.as_mut() else {
             return;
         };
         open.user_input(now);
@@ -829,11 +825,7 @@ impl Launcher {
 
     /// Sends the selection that waits for its rest to session `id` now.
     fn send_held_selection(&mut self, id: u64, cx: &mut Context<Self>) {
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| open.session.id == id && !open.closed)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             return;
         };
         open.rest = None;
@@ -889,11 +881,7 @@ impl Launcher {
         window: Option<&Window>,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| open.session.id == session && !open.closed)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
             return;
         };
         let position = (position.x.into(), position.y.into());
@@ -916,11 +904,7 @@ impl Launcher {
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| open.session.id == session && !open.closed)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
             return;
         };
         // The pointer on the view overrides the item a rebuild remembered.
@@ -954,11 +938,7 @@ impl Launcher {
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
         self.select_view_actionable(session, path, Some(&*window), cx);
-        let Some(open) = self
-            .view
-            .as_ref()
-            .filter(|open| open.session.id == session && !open.closed)
-        else {
+        let Some(open) = self.view.as_ref().filter(|open| open.session.id == session) else {
             return;
         };
         let host = open.keyboard.host_path(path).to_owned();
@@ -994,11 +974,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| open.session.id == session && !open.closed)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
             return;
         };
         open.user_input(now);
@@ -1024,7 +1000,7 @@ impl Launcher {
     /// stop that has the focus, which the keys go by, changed. A focus move
     /// between stops moves the selection that counts, which the view hears.
     pub(super) fn view_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+        let Some(open) = self.view.as_mut() else {
             return;
         };
         // A tree that answers an older query has excerpts of no use.
@@ -1090,35 +1066,9 @@ impl Launcher {
     pub(super) fn close_view(&mut self, cx: &mut Context<Self>) {
         self.confirm = None;
         if let Some(open) = self.view.take() {
-            if !open.closed {
-                session::session(cx).port.close(&open.session);
-            }
+            session::session(cx).port.close(&open.session);
             cx.notify();
         }
-    }
-
-    /// The launcher hides: the host closes the view's session at once, so
-    /// its timers stop and the gadget's next view may open, while the
-    /// fading window keeps drawing the view as it was.
-    pub(super) fn close_view_session(&mut self, cx: &mut Context<Self>) {
-        self.confirm = None;
-        if let Some(open) = self.view.as_mut().filter(|open| !open.closed) {
-            open.closed = true;
-            open.rest = None;
-            open.busy_timer = None;
-            session::session(cx).port.close(&open.session);
-        }
-    }
-
-    /// A window shown again after a hide drops the view the hide closed,
-    /// and the levels below it. Returns whether there was one.
-    pub(super) fn forget_closed_view(&mut self) -> bool {
-        if !self.view.as_ref().is_some_and(|open| open.closed) {
-            return false;
-        }
-        self.view = None;
-        self.stack.clear();
-        true
     }
 
     /// One message of the view's session `id`. A message of a session the
@@ -1130,11 +1080,7 @@ impl Launcher {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| open.session.id == id && !open.closed)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == id) else {
             log::debug!("dropped a message of the closed view session {id}");
             return;
         };
@@ -1374,7 +1320,7 @@ impl Launcher {
     /// prefix, as if typed, without routing it, and the view hears it as
     /// an unstamped `query-changed`, which is no interaction of the user.
     fn set_view_query(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(open) = self.view.as_mut().filter(|open| !open.closed) else {
+        let Some(open) = self.view.as_mut() else {
             return;
         };
         let field = match &open.activation {
@@ -1526,7 +1472,7 @@ impl Launcher {
         };
         let id = open.session.id;
         self.send_held_selection(id, cx);
-        let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
+        let Some(open) = self.view.as_ref() else {
             return;
         };
         let ran =
@@ -1558,7 +1504,7 @@ impl Launcher {
         open.user_input(now);
         let id = open.session.id;
         self.send_held_selection(id, cx);
-        let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
+        let Some(open) = self.view.as_ref() else {
             return;
         };
         let version = open
@@ -1594,11 +1540,7 @@ impl Launcher {
         if self.confirm.is_some() {
             return;
         }
-        let Some(open) = self
-            .view
-            .as_mut()
-            .filter(|open| !open.closed && open.session.id == session)
-        else {
+        let Some(open) = self.view.as_mut().filter(|open| open.session.id == session) else {
             return;
         };
         if open.in_dwell(now, window) {
@@ -1695,7 +1637,7 @@ impl Launcher {
         if !self.confirmation_holds_on_painted() {
             self.confirm = None;
         }
-        if let Some(open) = self.view.as_ref().filter(|open| !open.closed) {
+        if let Some(open) = self.view.as_ref() {
             session::session(cx)
                 .port
                 .report_painted(&open.session, version);

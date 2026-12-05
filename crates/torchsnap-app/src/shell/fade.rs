@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Runs the fade of a window that declares one (`WindowSpec::FADE`): the
-//! registry calls [`opened`] and [`revived`], the window's owner calls
+//! registry calls [`opened`] and [`shown`], the window's owner calls
 //! [`close_faded`] instead of closing it.
 //!
 //! Only transparent, borderless panels fit, see `torchsnap_ui::motion`.
@@ -43,20 +43,8 @@ pub(super) fn shown<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
     );
 }
 
-/// Turns the fade of a window that was closing back to a fade-in, from
-/// the alpha it had reached.
-pub(super) fn revived<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
-    let Some(fade) = W::FADE else {
-        return;
-    };
-    let duration = motion::duration(fade.fade_in, cx);
-    torchsnap_ui::released::ignore_released(
-        handle.update(cx, |_, window, cx| motion::fade_in(window, duration, cx)),
-    );
-}
-
-/// Closes the window `id` after it fades out, unless it is opened again
-/// before that. A window without a fade, or under Reduce motion, closes at
+/// Closes the window `id` after it fades out. Opening it again meanwhile
+/// removes it at once. A window without a fade, or under Reduce motion, closes at
 /// once.
 pub fn close_faded(id: WindowId, cx: &mut App) {
     let Some(handle) = registry::open_handle(id, cx) else {
