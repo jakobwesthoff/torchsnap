@@ -141,6 +141,9 @@ pub struct Action<C = String> {
     /// `None` shows the slot's default label in the launcher.
     pub label: Option<String>,
     pub command: C,
+    /// Running it cannot be undone, such as Empty Trash. The launcher asks
+    /// first when the user turned that on.
+    pub destructive: bool,
 }
 
 impl<C> Action<C> {
@@ -149,6 +152,7 @@ impl<C> Action<C> {
         Self {
             label: Some(label.into()),
             command,
+            destructive: false,
         }
     }
 
@@ -157,6 +161,16 @@ impl<C> Action<C> {
         Self {
             label: None,
             command,
+            destructive: false,
+        }
+    }
+
+    /// The same action, marked as one that cannot be undone.
+    #[must_use]
+    pub fn destructive(self) -> Self {
+        Self {
+            destructive: true,
+            ..self
         }
     }
 }
@@ -209,6 +223,22 @@ impl<C> EntryActions<C> {
         self
     }
 
+    /// Marks the action in `slot` as one that cannot be undone; an empty
+    /// slot stays empty.
+    #[must_use]
+    pub fn destructive(mut self, slot: Slot) -> Self {
+        let action = match slot {
+            Slot::Primary => &mut self.primary,
+            Slot::Secondary => &mut self.secondary,
+            Slot::Copy => &mut self.copy,
+            Slot::Reveal => &mut self.reveal,
+            Slot::Delete => &mut self.delete,
+            Slot::OpenSettings => &mut self.open_settings,
+        };
+        *action = action.take().map(Action::destructive);
+        self
+    }
+
     /// The action in `slot`, if filled.
     pub fn get(&self, slot: Slot) -> Option<&Action<C>> {
         match slot {
@@ -247,6 +277,7 @@ impl<C> EntryActions<C> {
                     Ok(Action {
                         label: action.label,
                         command: convert(action.command)?,
+                        destructive: action.destructive,
                     })
                 })
                 .transpose()
@@ -825,6 +856,35 @@ mod entry_actions_tests {
             Some(Action::labeled("Forget", "5".to_string()))
         );
         assert_eq!(mapped.iter().count(), 6);
+    }
+
+    #[test]
+    fn try_map_keeps_which_actions_cannot_be_undone() {
+        let mapped = all_slots()
+            .destructive(Slot::Delete)
+            .try_map(|n| Ok::<_, ()>(n.to_string()))
+            .expect("all convert");
+        let destructive: Vec<Slot> = mapped
+            .iter()
+            .filter(|(_, action)| action.destructive)
+            .map(|(slot, _)| slot)
+            .collect();
+        assert_eq!(destructive, [Slot::Delete]);
+    }
+
+    #[test]
+    fn marking_a_slot_destructive_marks_only_that_filled_slot() {
+        let actions = EntryActions::new()
+            .primary("Join", 1)
+            .destructive(Slot::Primary)
+            .destructive(Slot::Copy);
+        assert_eq!(
+            actions.primary,
+            Some(Action::labeled("Join", 1).destructive())
+        );
+        assert!(actions.copy.is_none(), "an empty slot stays empty");
+        assert!(!Action::labeled("Join", 1).destructive);
+        assert!(!Action::unlabeled(1).destructive);
     }
 
     #[test]

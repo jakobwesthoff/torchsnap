@@ -499,14 +499,7 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
         serial: view.serial,
         title: offer.title,
         score: offer.score,
-        actions: offer
-            .actions
-            .iter()
-            .map(|(slot, action)| Action {
-                slot: ui_slot(slot),
-                label: action.label.clone(),
-            })
-            .collect(),
+        actions: convert_actions(&offer.actions),
         content,
         refreshed: view.refreshed,
         markdown: Arc::new(offer.markdown),
@@ -520,6 +513,19 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
     }
 }
 
+/// The filled slots of an entry or an inline view in the launcher's
+/// terms; the commands stay with the host.
+fn convert_actions(actions: &core_types::EntryActions) -> Vec<Action> {
+    actions
+        .iter()
+        .map(|(slot, action)| Action {
+            slot: ui_slot(slot),
+            label: action.label.clone(),
+            destructive: action.destructive,
+        })
+        .collect()
+}
+
 fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
     let inner = entry.inner;
     let title_positions = utf16_to_char_indices(&inner.title, &inner.title_positions.0);
@@ -530,14 +536,7 @@ fn convert_entry(entry: core_types::SourcedEntry) -> SourcedEntry {
         .unwrap_or_default();
     SourcedEntry {
         source: entry.source,
-        actions: inner
-            .actions
-            .iter()
-            .map(|(slot, action)| Action {
-                slot: ui_slot(slot),
-                label: action.label.clone(),
-            })
-            .collect(),
+        actions: convert_actions(&inner.actions),
         id: inner.id,
         title: inner.title,
         subtitle: inner.subtitle,
@@ -720,6 +719,21 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 mod tests {
     use super::*;
     use torchsnap_core::commands::types::ViewRequest;
+
+    #[test]
+    fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
+        let actions = core_types::EntryActions::new()
+            .primary("Empty", "empty".to_owned())
+            .destructive(Slot::Primary)
+            .secondary("Show", "show".to_owned());
+        assert_eq!(
+            convert_actions(&actions),
+            [
+                crate::ports::launcher::Action::labeled(ActionSlot::Primary, "Empty").destructive(),
+                crate::ports::launcher::Action::labeled(ActionSlot::Secondary, "Show"),
+            ]
+        );
+    }
 
     #[test]
     fn the_favicons_of_one_website_decode_in_that_websites_share() {

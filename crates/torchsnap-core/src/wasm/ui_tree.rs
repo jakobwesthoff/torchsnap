@@ -109,6 +109,7 @@ pub(crate) fn entry_actions(actions: Actions<String>) -> EntryActions {
         action.map(|action| Action {
             label: action.label,
             command: action.command,
+            destructive: false,
         })
     };
     EntryActions {

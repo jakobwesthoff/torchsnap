@@ -530,6 +530,7 @@ pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Actio
             .map(|(slot, action)| Action {
                 slot: launcher_slot(slot),
                 label: action.label.clone(),
+                destructive: action.destructive,
             })
             .collect()
     };
@@ -553,6 +554,7 @@ pub(super) fn stop_actions(stop: &StopKey, tree: &ViewTree) -> Option<(Vec<Actio
                 vec![Action {
                     slot: ActionSlot::Primary,
                     label: action.label.clone(),
+                    destructive: action.destructive,
                 }],
                 empty.title().to_owned(),
             ))

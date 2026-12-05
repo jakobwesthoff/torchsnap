@@ -379,6 +379,16 @@ fn a_stop_action_says_whether_it_asks_for_a_confirmation() {
     assert!(delete.destructive);
     assert!(!open.destructive);
     assert_eq!(delete.path, open.path, "both run on the same stop");
+
+    let (actions, _) = stop_actions(&dune, &view).expect("an item");
+    assert_eq!(
+        actions,
+        [
+            Action::labeled(ActionSlot::Primary, "Open"),
+            Action::unlabeled(ActionSlot::Delete).destructive(),
+        ],
+        "the footer's slots carry the flag too"
+    );
 }
 
 // ---- a long list ----

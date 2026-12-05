@@ -36,6 +36,9 @@ pub enum ActionSlot {
 pub struct Action {
     pub slot: ActionSlot,
     pub label: Option<String>,
+    /// Running it cannot be undone; the launcher asks first when the user
+    /// turned that on.
+    pub destructive: bool,
 }
 
 impl Action {
@@ -43,11 +46,25 @@ impl Action {
         Self {
             slot,
             label: Some(label.into()),
+            destructive: false,
         }
     }
 
     pub fn unlabeled(slot: ActionSlot) -> Self {
-        Self { slot, label: None }
+        Self {
+            slot,
+            label: None,
+            destructive: false,
+        }
+    }
+
+    /// The same action, marked as one that cannot be undone.
+    #[must_use]
+    pub fn destructive(self) -> Self {
+        Self {
+            destructive: true,
+            ..self
+        }
     }
 }
 

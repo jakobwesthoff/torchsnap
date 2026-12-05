@@ -44,13 +44,6 @@ pub(crate) trait SystemCommand: Send + Sync {
     /// keywords, and actions built with [`run_on_enter`]).
     fn entry(&self) -> CatalogEntry<RunCommand>;
 
-    /// Whether the command requires user confirmation before executing.
-    /// Deferred — always returns false for now.
-    #[allow(dead_code)]
-    fn needs_confirmation(&self) -> bool {
-        false
-    }
-
     /// Execute the command and return the post-action (dismiss, keep open, etc.).
     fn execute(&self) -> anyhow::Result<NativeOutcome>;
 }
@@ -217,6 +210,29 @@ mod tests {
             Some(Action::labeled("Sleep", RunCommand("sleep".into())))
         );
         assert_eq!(actions.iter().count(), 1);
+    }
+
+    /// Restart, Shut Down, Log Out and Empty Trash cannot be taken back,
+    /// so the launcher asks first when the user turned that on.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_commands_that_cannot_be_undone_are_destructive() {
+        let mut destructive: Vec<String> = system_commands()
+            .iter()
+            .filter(|command| {
+                command
+                    .entry()
+                    .actions
+                    .iter()
+                    .any(|(_, action)| action.destructive)
+            })
+            .map(|command| command.id().to_owned())
+            .collect();
+        destructive.sort();
+        assert_eq!(
+            destructive,
+            ["empty-trash", "log-out", "restart", "shutdown"]
+        );
     }
 
     #[test]

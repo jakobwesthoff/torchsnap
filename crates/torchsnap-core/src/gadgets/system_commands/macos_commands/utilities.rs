@@ -10,7 +10,7 @@
 
 use std::process::Command;
 
-use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome};
+use crate::commands::types::{CatalogEntry, EntryIcon, NativeOutcome, Slot};
 use crate::gadgets::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use crate::platform::macos::osascript;
 
@@ -43,7 +43,7 @@ impl SystemCommand for EmptyTrash {
                 "bin".into(),
                 "delete".into(),
             ],
-            actions: run_on_enter(self.id(), "Empty"),
+            actions: run_on_enter(self.id(), "Empty").destructive(Slot::Primary),
         }
     }
 
