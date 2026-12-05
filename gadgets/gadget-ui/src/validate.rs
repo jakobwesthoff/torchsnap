@@ -1516,14 +1516,26 @@ impl<'a> Walker<'a> {
             }
             return Ok(None);
         }
-        let title = self.line(props.text("title").unwrap_or_default(), &path);
+        let mut title = self.line(props.text("title").unwrap_or_default(), &path);
         if is_blank(&title) {
+            // A list's item with a good key is still something the user
+            // can run, such as a clipboard entry of whitespace, so it stays
+            // a stop and the host draws a placeholder title. A search row
+            // has no such stop of its own and goes.
+            if list.is_none() {
+                self.diagnostics.push(
+                    DiagnosticKind::MissingProperty,
+                    &path,
+                    "a row needs a title that shows something, the row is dropped",
+                );
+                return Ok(None);
+            }
             self.diagnostics.push(
                 DiagnosticKind::MissingProperty,
                 &path,
-                "a row needs a title that shows something, the row is dropped",
+                "an item needs a title that shows something, the host shows its placeholder",
             );
-            return Ok(None);
+            title.clear();
         }
         if list.is_none() {
             self.ignore_view_only(&props, &path);

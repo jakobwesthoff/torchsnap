@@ -120,6 +120,15 @@ impl Fakes {
         state::with(|s| s.clipboard_fails = fails);
     }
 
+    /// Let a view's tree hold an inert slot (or fail the test again). An
+    /// inert slot is an item the host cannot use, by a key that cleans to
+    /// nothing or repeats, or an action over the payload cap; the user sees
+    /// a placeholder row that does nothing, so a test fails on one unless
+    /// it is about such an item.
+    pub fn allow_inert_slots(&self, allowed: bool) {
+        state::with(|s| s.allow_inert = allowed);
+    }
+
     // ---- opener -------------------------------------------
 
     /// Every call the opener received, oldest first.

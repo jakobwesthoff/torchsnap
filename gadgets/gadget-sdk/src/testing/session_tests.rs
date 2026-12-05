@@ -244,9 +244,19 @@ fn a_view_tree_the_host_repairs_fails_the_test() {
 }
 
 #[test]
+#[should_panic(expected = "the tree of the view checklist holds an inert slot")]
+fn testing_fails_a_tree_with_an_inert_slot() {
+    let mut checklist = session("water plants");
+    testing::Fakes::current().allow_repairs(true);
+    let _ = checklist.run_slot("current", Slot::Primary);
+    let _ = checklist.run_slot("current", Slot::Primary);
+}
+
+#[test]
 fn an_item_the_host_cannot_use_is_an_inert_slot_of_the_list() {
     let mut checklist = session("water plants");
     testing::Fakes::current().allow_repairs(true);
+    testing::Fakes::current().allow_inert_slots(true);
     let _ = checklist.run_slot("current", Slot::Primary);
     let _ = checklist.run_slot("current", Slot::Primary);
 

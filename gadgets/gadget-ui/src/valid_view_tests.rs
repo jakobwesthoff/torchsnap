@@ -417,6 +417,31 @@ fn more_than_512_items_are_cut_and_sections_past_the_cut_with_them() {
     );
 }
 
+/// An item with a good key and a blank title is still a stop with its
+/// slots: the user can run what it does, and the host draws a placeholder
+/// title. A search row with a blank title is dropped as before.
+#[test]
+fn a_list_item_with_a_blank_title_stays_a_stop_with_its_slots() {
+    let view = ok(&wire(
+        ui::list("Clipboard")
+            .item(ui::item("a", "First"))
+            .item(ui::item("blank", " \n ").primary("Paste", "paste")),
+    ));
+    assert_eq!(kinds(&view), [DiagnosticKind::MissingProperty]);
+    let blank = view.value.collection().expect("kept").items()[1]
+        .item()
+        .expect("a real stop, not an inert slot");
+    assert_eq!(blank.key(), "blank");
+    assert_eq!(blank.title(), "", "the host draws its placeholder title");
+    assert!(blank.actions().primary.is_some(), "its slots stay");
+
+    let rows = crate::encode_results(&[ui::item::<Msg>("blank", " ").scored(1)], |message| {
+        Ok(message.to_string())
+    });
+    let checked = ui::validate_results(&rows.tree, &ui::Caps::HOST).expect("valid");
+    assert!(checked.value.items().is_empty(), "a search row is dropped");
+}
+
 /// An item the validator cannot use keeps its index as an inert slot, so
 /// every later item keeps its position in the list the gadget sent.
 #[test]
@@ -428,13 +453,6 @@ fn a_repaired_item_keeps_its_index_as_an_inert_slot() {
                 .item(ui::item("a", "First"))
                 .item(ui::item("a", "Second")),
             DiagnosticKind::DuplicateKey,
-        ),
-        (
-            "a blank title",
-            ui::list("History")
-                .item(ui::item("a", "First"))
-                .item(ui::item("x", " ")),
-            DiagnosticKind::MissingProperty,
         ),
         (
             "a key that cleans to nothing",

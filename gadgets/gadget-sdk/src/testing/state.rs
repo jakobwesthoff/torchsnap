@@ -125,6 +125,9 @@ pub(crate) struct State {
     pub permissions: Option<Permissions>,
     pub clipboard: Vec<String>,
     pub clipboard_fails: bool,
+    /// Whether a view's tree may hold an inert slot without failing the
+    /// test.
+    pub allow_inert: bool,
     pub opened: Vec<Opened>,
     pub opener_fails: bool,
     pub settings: HashMap<String, String>,
@@ -168,6 +171,7 @@ impl Default for State {
             permissions: None,
             clipboard: Vec::new(),
             clipboard_fails: false,
+            allow_inert: false,
             opened: Vec::new(),
             opener_fails: false,
             settings: HashMap::new(),

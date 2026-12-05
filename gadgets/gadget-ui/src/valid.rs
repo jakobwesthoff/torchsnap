@@ -550,7 +550,9 @@ impl<I> ValidItem<I> {
         &self.path
     }
 
-    /// Cleaned, never blank.
+    /// Cleaned. Never blank in a results tree; empty for an item of a
+    /// view's list whose gadget sent no usable title, where the host draws
+    /// its placeholder title instead.
     pub fn title(&self) -> &str {
         &self.title
     }

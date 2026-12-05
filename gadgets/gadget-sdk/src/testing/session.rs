@@ -374,6 +374,19 @@ where
                         &checked.diagnostics,
                         checked.omitted,
                     );
+                    let inert = checked.value.collection().map_or(0, |collection| {
+                        collection
+                            .items()
+                            .iter()
+                            .filter(|slot| slot.item().is_none())
+                            .count()
+                    });
+                    assert!(
+                        inert == 0 || state::with(|s| s.allow_inert),
+                        "the tree of the view {} holds an inert slot ({inert} in all); a test \
+                         about one allows it with Fakes::current().allow_inert_slots(true)",
+                        V::NAME
+                    );
                     self.tree = checked.value;
                 }
                 Err(refusal) => panic!(
