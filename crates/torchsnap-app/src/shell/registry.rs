@@ -585,13 +585,6 @@ fn remove_window(window: &mut Window) {
     window.remove_window();
 }
 
-/// Called from a window's should-close handler and after GPUI closed a
-/// window by itself, so the entry does not outlive the window.
-pub fn forget(id: WindowId, cx: &mut App) {
-    registry(cx).open.remove(&id);
-    finish_close(id, End::WindowGone, cx);
-}
-
 // =========================================================
 // Listing
 // =========================================================
