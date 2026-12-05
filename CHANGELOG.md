@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answer a search with a view above the results without being named. The
   install review and the gadget's card list it under "Shows content in
   the launcher".
+- The SDK's `testing::search` fails a gadget's test when Torchsnap would
+  refuse the answer, naming the rule, and prints the repairs it would
+  make. `testing::validate` returns the rows and the view above the
+  results as Torchsnap takes them, `testing::dump` writes a view as text
+  for snapshot tests, and `testing::content_text` lists a view's texts.
 - The control channel's `snapshot` reports the gadget view above the
   results as `inlineView` with its gadget, key and title, and
   `inlineViewSelected` says whether it holds the selection.

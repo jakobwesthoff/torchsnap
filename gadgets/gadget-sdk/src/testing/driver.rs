@@ -164,6 +164,22 @@ fn search_for<G: Gadget>(
             });
         }
     }
+    // The host validates every answer: a tree it refuses fails the test
+    // with the rule, and its repairs are named in the test's output.
+    match super::validate(&done.value) {
+        Ok(checked) => {
+            for diagnostic in &checked.diagnostics {
+                eprintln!(
+                    "the host repairs the answer to {query:?}: {:?} at {}: {}",
+                    diagnostic.kind, diagnostic.path, diagnostic.detail
+                );
+            }
+        }
+        Err(refusal) => panic!(
+            "the host refuses the answer to {query:?} ({:?}): {refusal}",
+            refusal.kind
+        ),
+    }
     // The tasks the search started run to their first wait. Their effects
     // have no reply to ride on, so the host reads them with the next
     // `update`; the test sees them here.

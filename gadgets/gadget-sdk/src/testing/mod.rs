@@ -37,15 +37,19 @@ use crate::torchsnap::host::http_types::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
+mod answer;
 mod driver;
 #[cfg(test)]
 mod harness_tests;
 pub(crate) mod host;
+#[cfg(test)]
+mod inline_tests;
 mod manifest;
 mod state;
 #[cfg(test)]
 mod tests;
 
+pub use answer::{Validated, content_text, dump, validate};
 pub use driver::*;
 use state::Held;
 pub use state::{LogRecord, Opened, StartedRequest};
