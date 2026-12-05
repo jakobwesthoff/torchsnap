@@ -13,7 +13,7 @@ Step R6 of the gadget UI and API plan. R1 to R5 give every gadget the `Gadget` t
 ## Scope
 
 - WIT (`torchsnap:gadget`, `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`): drop `types` (icons and action slots are tree properties by then), `setting-events`, `shortcuts`, `messaging`, `tasks` and `search.execute` (actions arrive through `gadget-events.action`, `settings-action`, `setting-changed`, `shortcut` and `scheduled`). The world is section 13's without `ui` and `ui-host`.
-- Host (`crates/torchsnap-core/src/`): remove the calls and conversions for the removed exports (`handle_message`, `execute`, `run_task`, `on-setting-changed`, `shortcut-pressed` in `wasm/bridge.rs`, `wasm/runtime/instance.rs`, `gadget_host.rs`), the 0.3 `scored-entry` conversion R5 kept (`wasm/bindings.rs`), and the interface gate entries for the removed names.
+- Host (`crates/torchsnap-core/src/`): remove the calls and conversions for the removed exports (`handle_message`, `execute`, `run_task`, `on-setting-changed`, `shortcut-pressed` in `wasm/bridge.rs`, `wasm/runtime/instance.rs`, `gadget_host.rs`), and the interface gate entries for the removed names.
 - SDK (`gadgets/gadget-sdk/src/`): remove the deprecated `Lifecycle`, `Search`, `Messaging` and `TasksGuest` traits and their forwarding, `ScoredEntry`, `PostAction`, `impl_noop_messaging!` and `impl_noop_tasks!` (`lib.rs`, `lifecycle.rs`, `search.rs`, `messaging.rs`).
 - SDK, R1's interim pieces: `define_legacy_gadget!` (the old `define_gadget!` form), the `handle_message` hook and `testing::message`, which zerotier's handlers and the calculator's `copy` message of its former views still use after R2, and the mapping of a `Cmd::show_message` from an action's `update` to the `Err` of `execute` (R1 plan G9; from here the message travels as an effect).
 - Gadgets: zerotier's `Messaging` impl (`gadgets/zerotier/src/lib.rs`, the handlers for its former views, `forget` and the like) goes, or moves into a view once views exist. The other gadgets already use only the new traits.
@@ -47,4 +47,3 @@ None in the architecture for R6. The order of the steps (O3) is the plan's open 
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
 - Depends on: [Let gadgets publish their catalog entries instead of the host asking per keystroke](01M7V7XKJW422MMF75WCVQEPK5-let-gadgets-publish-their-catalog-entries-instead-of-the-host-asking.md)
-- Depends on: [Show a gadget-drawn inline view above the results and give the calculator its answer back](01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md)

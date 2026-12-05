@@ -16,8 +16,7 @@ The user pressed Enter or a slot key, but the entry under the selection changed 
 
 ## Where it lives
 
-- Rows: step R3 built the dwell rule for rows a refresh changed (branch `rw-r3async`, read on 2026-11-20). The text is the constant `ROW_CHANGED_NOTICE` and the 400 ms the constant `ROW_CHANGE_DWELL`, both in `crates/torchsnap-app/src/windows/launcher/mod.rs`; `run_entry` checks `row_changed_just_now` and puts the text into `action_error`, the footer's error line. A test there asserts the literal text, so a new wording changes the constant and that test.
-- The inline view: step U3 uses the same text (decided 2026-11-20); its plan in the GPUI rewrite logbook (`plans/rw-u3inline-plan.md`, section 11, Q4) says not to change it in U3.
+- Rows and the inline view: the text is the constant `CHANGED_NOTICE` and the 400 ms the constant `CHANGE_DWELL`, both in `crates/torchsnap-app/src/windows/launcher/mod.rs`; `run` checks `changed_just_now` (rows by `rows_changed_at`, the inline view by `inline_changed_at`) and puts the text into `footer_line` as a warning. Tests in `mod.rs` and `inline_tests.rs` assert the literal text, and the screenshot references `launcher-changed-row-notice-light` and `-dark` show it, so a new wording changes the constant, those tests and the references.
 - Views: step U4's dwell rule (architecture 9.6) shows the same footer line.
 
 ## Decisions
@@ -27,7 +26,3 @@ The user pressed Enter or a slot key, but the entry under the selection changed 
 ## Open question
 
 Which wording replaces "Changed, press again"? Only the maintainer decides it.
-
-## Relations
-
-- Relates to: [Show a gadget-drawn inline view above the results and give the calculator its answer back](01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md), uses the same text

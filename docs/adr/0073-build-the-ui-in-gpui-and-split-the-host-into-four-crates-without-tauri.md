@@ -46,6 +46,9 @@ at the repository root:
 - `torchsnap-app`: windows, models, ports, the adapters over core, the
   bridge between core's threads and the GPUI foreground, and the binary
   `torchsnap`.
+- `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
+  that core, the app and the gadget SDK share, which every gadget builds
+  for `wasm32-wasip2`.
 
 Allowed dependencies:
 
@@ -55,6 +58,7 @@ Allowed dependencies:
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-ui` | `tauri*`, `torchsnap-*` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, `torchsnap-*` | |
 
 `gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
 dependency.

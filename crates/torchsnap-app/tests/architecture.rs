@@ -159,8 +159,8 @@ struct CrateRule {
     direct_bans: &'static [&'static str],
 }
 
-/// Table 4.1 of the architecture. `gpui` itself depends on `objc2`, so
-/// `objc2` is banned only as a direct dependency.
+/// Table 4.1 of the architecture and ADR 73. `gpui` itself depends on
+/// `objc2`, so `objc2` is banned only as a direct dependency.
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-core",
@@ -193,6 +193,11 @@ const CRATE_RULES: &[CrateRule] = &[
         name: "torchsnap-app",
         transitive_bans: &["tauri*"],
         direct_bans: &["objc2*"],
+    },
+    CrateRule {
+        name: "torchsnap-gadget-ui",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
     },
 ];
 
@@ -982,6 +987,27 @@ mod planted {
     fn a_screenshot_module_behind_the_visual_tests_feature_passes() {
         let text = format!("{SCREENSHOT_GATE}\nmod screenshots;\n");
         assert!(ungated_screenshot_modules(&text).is_empty());
+    }
+
+    /// The model crate is shared by the host and every gadget, which
+    /// build it for `wasm32-wasip2`: it may depend on no other crate of
+    /// the workspace and on no GPUI crate.
+    #[test]
+    fn the_model_crate_depending_on_core_the_ui_crate_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-ui", "torchsnap-core"),
+            ("torchsnap-gadget-ui", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-ui depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-ui depends on torchsnap-core (banned: torchsnap-*)",
+            ]
+        );
     }
 
     #[test]
