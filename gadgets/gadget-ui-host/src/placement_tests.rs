@@ -9,9 +9,10 @@ use crate::model;
 use crate::model::{
     Caps, Checked, DiagnosticKind, RefusalKind, ValidInline, ValidKind, ValidResults,
 };
-use crate::ui::{self, FactValue};
-use crate::wire::{WireNode, WireTree};
-use crate::{Action, Actions, Icon, Never, Prop, Slot, Value};
+use crate::{ValidateContent as _, ValidateInline as _};
+use torchsnap_gadget_ui::ui::{self, FactValue};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Action, Actions, Icon, Never, Prop, Slot, Value};
 
 fn p(name: &str, value: Value) -> Prop {
     Prop::new(name, value)
@@ -1035,6 +1036,6 @@ fn the_estimate_agrees_before_and_after_validation() {
         .into();
     let before = ui::layout::estimate_height(&content, &ui::layout::HOST);
     let decoded = content.validate().expect("valid").value;
-    let after = ui::layout::estimate_valid_height(&decoded, &ui::layout::HOST);
+    let after = crate::estimate_valid_height(&decoded, &ui::layout::HOST);
     assert_eq!(before, after);
 }

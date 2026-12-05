@@ -9,9 +9,9 @@ use crate::test_support::without_views;
 use std::cell::Cell;
 
 use serde::{Deserialize, Serialize, Serializer};
-use torchsnap_gadget_ui::model::DiagnosticKind;
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Icon, Value, ui};
+use torchsnap_gadget_ui_host::model::DiagnosticKind;
 
 use crate::exports::torchsnap::gadget::gadget_events::GadgetEvent as Wit;
 use crate::testing::{self, Fakes};

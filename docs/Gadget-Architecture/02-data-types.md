@@ -55,8 +55,8 @@ record tree {
 
 A `prop` is a `name` and a `value` (`text`, `int`, `float`, `flag`,
 `nodes`, `texts`, `ints`, `floats`, `data`). The kinds and properties
-the host knows are listed in `gadgets/gadget-ui/vocabulary.json`, at
-level 1, and `gadgets/gadget-ui/vocabulary-levels.md` shows each kind
+the host knows are listed in `gadgets/gadget-ui-host/vocabulary.json`, at
+level 1, and `gadgets/gadget-ui-host/vocabulary-levels.md` shows each kind
 with where it may stand; a test keeps the file equal to `vocabulary.rs`.
 The model crate's validator checks every tree a gadget sends with one set
 of limits (`Caps::HOST`, the table of ADR 0120): a broken structural rule

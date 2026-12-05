@@ -322,7 +322,7 @@ class ReleaseCase(unittest.TestCase):
         files = {
             "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.10.0;\n",
             "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.10.0;\n",
-            "gadgets/gadget-ui/vocabulary.json": vocabulary,
+            "gadgets/gadget-ui-host/vocabulary.json": vocabulary,
             "gadgets/gadget-manifest/manifest-schema.json": "{}",
             "gadgets/gadget-manifest/tests/all-keys.toml": "[gadget]\n",
             "gadgets/alpha/manifest.toml": "[gadget]\nid = \"alpha\"\n",

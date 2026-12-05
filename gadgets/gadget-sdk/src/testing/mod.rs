@@ -72,6 +72,8 @@ pub use driver::*;
 pub use session::{TestSession, open};
 use state::Held;
 pub use state::{LogRecord, Opened, Repair, StartedRequest};
+pub use torchsnap_gadget_ui_host::model::{Caps, Filter, ValidInline, ValidKind, validate_results};
+pub use torchsnap_gadget_ui_host::{ValidateContent, ValidateInline, ValidateView};
 
 /// The text of the error a fake returns for a call nobody faked.
 pub(crate) fn not_faked(call: &str) -> String {

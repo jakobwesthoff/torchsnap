@@ -8,9 +8,9 @@
 use serde_json::{Value as Json, json};
 
 use crate::model;
-use crate::ui::{self, FactValue};
 use crate::vocabulary::{COMMON_PROPS, HOST_LEVEL, KINDS, KindDef, PropDef};
-use crate::{Action, Icon, Never, Value};
+use torchsnap_gadget_ui::ui::{self, FactValue};
+use torchsnap_gadget_ui::{Action, Icon, Never, Value};
 
 use crate::report::{DiagnosticKind, RefusalKind};
 

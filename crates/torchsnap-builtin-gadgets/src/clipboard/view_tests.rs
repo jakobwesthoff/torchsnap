@@ -9,11 +9,11 @@ use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
-use torchsnap_gadget_ui::model::{
-    Caps, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
-};
 use torchsnap_gadget_ui::ui::FactValue;
 use torchsnap_gadget_ui::{Effect, Icon};
+use torchsnap_gadget_ui_host::model::{
+    Caps, ImageSource, ValidKind, ValidNode, ValidPane, ValidView, validate_view,
+};
 
 use super::*;
 use crate::clipboard::formats::CapturedFormat;
@@ -339,7 +339,7 @@ fn open_lists_the_whole_history_newest_first_as_a_window() {
     assert_eq!(first.icon(), Some(&hero("document-text")));
     assert!(matches!(
         first.accessories(),
-        [torchsnap_gadget_ui::model::ValidAccessory::Time {
+        [torchsnap_gadget_ui_host::model::ValidAccessory::Time {
             unix_seconds: 1_793_527_599
         }]
     ));

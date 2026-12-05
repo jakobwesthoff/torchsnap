@@ -6,13 +6,14 @@
 //! collection and the status line may stand, what refuses the tree and
 //! what is repaired.
 
+use crate::ValidateView as _;
 use crate::model;
 use crate::model::{
     Caps, Checked, DiagnosticKind, RefusalKind, ValidAccessory, ValidKind, ValidView,
 };
-use crate::ui::{self, Accessory};
-use crate::wire::{WireNode, WireTree};
-use crate::{Action, Icon, Prop, Slot, Value};
+use torchsnap_gadget_ui::ui::{self, Accessory};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Action, Icon, Prop, Slot, Value};
 
 type Msg = &'static str;
 
@@ -475,7 +476,7 @@ fn a_list_item_with_a_blank_title_stays_a_stop_with_its_slots() {
     assert_eq!(blank.title(), "", "the host draws its placeholder title");
     assert!(blank.actions().primary.is_some(), "its slots stay");
 
-    let rows = crate::encode_results(&[ui::item::<Msg>("blank", " ").scored(1)], |message| {
+    let rows = model::encode_results(&[ui::item::<Msg>("blank", " ").scored(1)], |message| {
         Ok(message.to_string())
     });
     let checked = model::validate_results(&rows.tree, &model::Caps::HOST).expect("valid");

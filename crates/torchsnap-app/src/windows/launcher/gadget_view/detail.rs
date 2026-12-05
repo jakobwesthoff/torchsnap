@@ -17,11 +17,11 @@ use std::cell::RefCell;
 use std::hash::Hash;
 
 use gpui::{AnyElement, App, ElementId, ScrollHandle, SharedString, Window, div, prelude::*, px};
-use torchsnap_gadget_ui::model::{
-    ValidCollection, ValidDetail, ValidKind, ValidNode, ValidPane, ValidSplit,
-};
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{Axis, Share};
+use torchsnap_gadget_ui_host::model::{
+    ValidCollection, ValidDetail, ValidKind, ValidNode, ValidPane, ValidSplit,
+};
 use torchsnap_ui::layout::detail_pane::DetailPane;
 use torchsnap_ui::layout::split_pane::SplitShare;
 use torchsnap_ui::loading::Loading;

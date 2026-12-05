@@ -9,7 +9,7 @@ a gadget built for the release is refused, or accepted on purpose in
 | Path | What it holds |
 |---|---|
 | `wit/` | a copy of `gadgets/gadget-sdk/wit/`, both packages |
-| `vocabulary.json` | a copy of `gadgets/gadget-ui/vocabulary.json` |
+| `vocabulary.json` | a copy of `gadgets/gadget-ui-host/vocabulary.json` |
 | `manifest-schema.json` | a copy of `gadgets/gadget-manifest/manifest-schema.json` |
 | `manifests/` | a corpus: the manifest of every gadget and every test fixture, and `all-keys.toml` |
 | `accepted-breaks.toml` | the breaks made on purpose |

@@ -19,12 +19,12 @@
 
 use std::time::{Duration, Instant};
 
-use torchsnap_gadget_ui::model::{
-    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_stats, validate_view,
-};
 use torchsnap_gadget_ui::ui::{FactValue, TimeStyle};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Actions, Icon};
+use torchsnap_gadget_ui_host::model::{
+    Caps, Checked, Diagnostic, validate_inline, validate_results, validate_stats, validate_view,
+};
 
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;

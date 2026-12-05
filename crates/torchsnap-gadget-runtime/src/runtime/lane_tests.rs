@@ -1140,8 +1140,8 @@ fn a_window_ask_starts_a_call_without_events_that_carries_it() {
 /// A reply whose valid tree shows one image per key, with `bytes`
 /// for each key in `sent`.
 fn picture_reply(keys: &[&str], sent: &[&str], bytes: &Arc<[u8]>) -> SessionOutcome {
-    use torchsnap_gadget_ui::model::ImageSource;
     use torchsnap_gadget_ui::ui;
+    use torchsnap_gadget_ui_host::model::ImageSource;
     let mut stack = ui::vstack::<String>();
     for key in keys {
         stack = stack.child(ui::image(ui::ImageRef::key(*key), ui::Alt::decorative()));
@@ -2601,6 +2601,7 @@ fn wake_gadget_runs_one_gadget_scope_update_without_events() {
 
 // ----- subscriptions and notify ---------------------------------------
 
+use torchsnap_gadget_ui_host::ValidateView as _;
 use torchsnap_host_api::views::ViewSubscription;
 
 fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {

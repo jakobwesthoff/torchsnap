@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use torchsnap_gadget_ui::model::ImageSource;
+use torchsnap_gadget_ui_host::model::ImageSource;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::image::Fit;
 

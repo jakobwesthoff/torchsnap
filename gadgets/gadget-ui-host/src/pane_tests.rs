@@ -6,12 +6,13 @@
 //! they are built and encoded, and where the validator lets them stand.
 
 use crate::model;
+use crate::{ValidateContent as _, ValidateView as _};
 use std::sync::Arc;
 
 use crate::model::{Caps, DiagnosticKind, ImageSource, RefusalKind, ValidKind, ValidPane};
-use crate::ui::{self, Alt, ImageFit, ImageRef, Share};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Prop, Value};
+use torchsnap_gadget_ui::ui::{self, Alt, ImageFit, ImageRef, Share};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 
@@ -569,13 +570,13 @@ fn image_uses_lists_every_image_with_the_item_whose_cell_shows_it() {
         "k500",
         ui::scroll("s", ui::image(ImageRef::asset("big.png"), Alt::text("Big"))),
     );
-    let request = crate::window::WindowRequest {
+    let request = torchsnap_gadget_ui::window::WindowRequest {
         start: 500,
         count: 2,
-        ..crate::window::WindowRequest::default()
+        ..torchsnap_gadget_ui::window::WindowRequest::default()
     };
     let node: ui::Node<Msg> =
-        crate::window::scope(request, || ui::with_detail(grid, Some(detail)).into());
+        torchsnap_gadget_ui::window::scope(request, || ui::with_detail(grid, Some(detail)).into());
     let uses: Vec<(Option<&str>, Option<u32>)> = ui::image_uses(&node)
         .into_iter()
         .map(|used| (used.source.key_ref(), used.item))
@@ -594,7 +595,7 @@ fn image_uses_lists_every_image_with_the_item_whose_cell_shows_it() {
 
 #[test]
 fn the_layout_estimates_the_new_kinds() {
-    use crate::layout::{HOST, INLINE_MAX_HEIGHT, estimate_height};
+    use torchsnap_gadget_ui::layout::{HOST, INLINE_MAX_HEIGHT, estimate_height};
     let height = |node: ui::Node<Msg>| estimate_height(&node, &HOST);
     let image_height = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
 
@@ -643,7 +644,8 @@ fn the_layout_estimates_the_new_kinds() {
 
 #[test]
 fn the_layout_estimates_the_new_valid_kinds() {
-    use crate::layout::{HOST, INLINE_MAX_HEIGHT, estimate_valid_height};
+    use crate::estimate_valid_height;
+    use torchsnap_gadget_ui::layout::{HOST, INLINE_MAX_HEIGHT};
     let view = ok(&encode(
         ui::vstack()
             .gap(ui::Gap::None)

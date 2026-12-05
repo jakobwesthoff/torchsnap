@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui_host::model;
 
 use super::super::test_support::{OP, failures, state_with_console};
 use super::*;

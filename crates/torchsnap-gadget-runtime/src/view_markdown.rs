@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_gadget_ui::link::{self, ValidLink};
-use torchsnap_gadget_ui::model::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui_host::model::{Caps, ValidKind, ValidNode, ValidPane, ValidView};
 use torchsnap_markdown::{Block, Document, Inline};
 
 use torchsnap_host_api::commands::types::EntryIcon;

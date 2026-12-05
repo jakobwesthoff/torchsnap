@@ -4,10 +4,10 @@
 
 use super::*;
 use torchsnap_gadget_ui::Scored;
-use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::{WireNode, WireTree};
 use torchsnap_gadget_ui::{Prop, Value};
+use torchsnap_gadget_ui_host::model;
 
 fn rows_tree(rows: Vec<Scored<&'static str>>) -> WireTree {
     model::encode_results(&rows, |command| Ok((*command).to_owned())).tree
@@ -445,13 +445,14 @@ fn icons_of_rows_and_inline_content_pass_the_same_gate() {
     );
     assert_eq!(entries[1].icon, None);
     assert_eq!(entries[2].icon, None);
-    let torchsnap_gadget_ui::model::ValidKind::Stack { children, .. } = offer.content.kind() else {
+    let torchsnap_gadget_ui_host::model::ValidKind::Stack { children, .. } = offer.content.kind()
+    else {
         panic!("expected a stack");
     };
     let icons: Vec<&Option<EntryIcon>> = children
         .iter()
         .map(|child| match child.kind() {
-            torchsnap_gadget_ui::model::ValidKind::Icon { icon, .. } => icon,
+            torchsnap_gadget_ui_host::model::ValidKind::Icon { icon, .. } => icon,
             other => panic!("expected an icon, got {other:?}"),
         })
         .collect();
@@ -501,7 +502,7 @@ fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
     );
     assert!(matches!(
         offer.content.kind(),
-        torchsnap_gadget_ui::model::ValidKind::Icon {
+        torchsnap_gadget_ui_host::model::ValidKind::Icon {
             icon: Some(EntryIcon::AssetIcon(path)),
             ..
         } if path == "/cache/com.y.png"

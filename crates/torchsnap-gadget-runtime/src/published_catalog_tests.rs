@@ -7,7 +7,7 @@
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use torchsnap_gadget_ui::wire::{WireNode, WireTree};
 use torchsnap_gadget_ui::{Action as UiAction, Icon, Prop, Value, ui};

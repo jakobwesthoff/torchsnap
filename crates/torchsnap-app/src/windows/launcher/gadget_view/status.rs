@@ -6,8 +6,8 @@
 //! the gadget is doing, such as "Syncing".
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
-use torchsnap_gadget_ui::model::{ValidKind, ValidNode, ValidView};
 use torchsnap_gadget_ui::ui::TextStyle;
+use torchsnap_gadget_ui_host::model::{ValidKind, ValidNode, ValidView};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme::Theme;
 

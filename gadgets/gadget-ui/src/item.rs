@@ -24,7 +24,7 @@ pub enum Icon {
 impl Icon {
     /// The icon a wire kind name and value stand for. `None` for a kind
     /// outside the closed set, which the validator has refused before.
-    pub(crate) fn from_wire(kind: &str, value: &str) -> Option<Icon> {
+    pub fn from_wire(kind: &str, value: &str) -> Option<Icon> {
         let value = value.to_owned();
         Some(match kind {
             "hero-icon" => Icon::HeroIcon(value),

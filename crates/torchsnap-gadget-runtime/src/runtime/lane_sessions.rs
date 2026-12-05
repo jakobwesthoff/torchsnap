@@ -23,7 +23,7 @@ use torchsnap_gadget_ui::Effect;
 use torchsnap_gadget_ui::Slot as ActionSlot;
 use torchsnap_gadget_ui::limits::LIVE_IMAGE_BYTES;
 use torchsnap_gadget_ui::link::ValidLink;
-use torchsnap_gadget_ui::model::ValidView;
+use torchsnap_gadget_ui_host::model::ValidView;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 use torchsnap_host_api::commands::types::EntryIcon;

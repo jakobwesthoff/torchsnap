@@ -4,8 +4,8 @@
 
 use super::*;
 use serde::{Deserialize, Serializer};
-use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::{Action, Icon, Scored};
+use torchsnap_gadget_ui_host::model;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
@@ -30,8 +30,8 @@ fn row<C>(id: &str) -> torchsnap_gadget_ui::ui::Item<C> {
 }
 
 use crate::torchsnap::gadget::tree as wit_tree;
-use torchsnap_gadget_ui::model::{Caps, ValidItem, validate_results};
 use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui_host::model::{Caps, ValidItem, validate_results};
 
 /// The table a gadget sent, as the host reads it.
 fn wire_of(tree: &wit_tree::Tree) -> WireTree {

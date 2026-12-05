@@ -8,15 +8,16 @@
 use std::sync::Arc;
 
 use torchsnap_gadget_ui::Icon;
-use torchsnap_gadget_ui::model::ValidView;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowSize, SectionSpan};
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
+use torchsnap_gadget_ui_host::model::ValidView;
 
 use super::super::results::ListState;
 use super::gadget_view::list_layout;
 use super::*;
 use crate::ports::launcher::EntryIcon;
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// `node` as the host's validator passes a view.
 pub(super) fn view_of(node: ui::Node<String>) -> Arc<ValidView<EntryIcon>> {

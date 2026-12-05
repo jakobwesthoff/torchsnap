@@ -29,6 +29,7 @@ tokio = { version = "1.50.0", default-features = false, features = ["sync", "tim
 ulid = "3.0"
 
 [dev-dependencies]
+torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
 torchsnap-console = { path = "../torchsnap-console", features = ["test-support"] }

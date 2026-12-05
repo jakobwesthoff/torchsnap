@@ -31,7 +31,7 @@ exit "${STUB_CHECK_EXIT:-0}"
 LIVE = {
     "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.11.0;\n",
     "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.11.0;\n",
-    "gadgets/gadget-ui/vocabulary.json": '{"level": 1}',
+    "gadgets/gadget-ui-host/vocabulary.json": '{"level": 1}',
     "gadgets/gadget-manifest/manifest-schema.json": '{"tables": {}}',
     "gadgets/gadget-manifest/tests/all-keys.toml": "# every key\n",
     "gadgets/alpha/manifest.toml": "# alpha\n",
@@ -133,7 +133,7 @@ class ApiSnapshotTest(unittest.TestCase):
         copy = tree(self.release)
         self.assertEqual(copy["wit/torchsnap-gadget.wit"], LIVE["gadgets/gadget-sdk/wit/torchsnap-gadget.wit"])
         self.assertEqual(copy["wit/deps/host/host.wit"], LIVE["gadgets/gadget-sdk/wit/deps/host/host.wit"])
-        self.assertEqual(copy["vocabulary.json"], LIVE["gadgets/gadget-ui/vocabulary.json"])
+        self.assertEqual(copy["vocabulary.json"], LIVE["gadgets/gadget-ui-host/vocabulary.json"])
         self.assertEqual(copy["manifest-schema.json"], LIVE["gadgets/gadget-manifest/manifest-schema.json"])
         self.assertNotIn("wit/old.wit", copy)
         self.assertNotIn("manifests/gone.toml", copy)

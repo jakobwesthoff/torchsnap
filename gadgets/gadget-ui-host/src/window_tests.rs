@@ -6,16 +6,17 @@
 //! the host's request, what the indices on the wire answer, and what the
 //! validator makes of a window.
 
+use crate::ValidateView as _;
 use crate::model;
 use std::cell::Cell;
 
-use crate::geometry::{CollectionLayout, RowSize};
 use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidCollection};
-use crate::node::CollectionNode;
-use crate::ui::{self, Accessory};
-use crate::window::{self, WindowRequest};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Prop, Value};
+use torchsnap_gadget_ui::geometry::{CollectionLayout, RowSize};
+use torchsnap_gadget_ui::model::CollectionNode;
+use torchsnap_gadget_ui::ui::{self, Accessory};
+use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 
@@ -313,19 +314,6 @@ fn a_key_scan_compares_cleaned_keys() {
     };
     let collection = under(request, list(&keys, 0));
     assert_eq!(collection.selected_index, Some(0));
-}
-
-#[test]
-fn a_list_of_ascii_keys_is_scanned_without_the_cleaner() {
-    let keys = keys(10_000);
-    let before = window::cleaned_keys();
-    let request = WindowRequest {
-        selected: Some("k9999".into()),
-        ..ask(0, 50)
-    };
-    let collection = under(request, list(&keys, 0));
-    assert_eq!(collection.selected_index, Some(9_999));
-    assert_eq!(window::cleaned_keys(), before);
 }
 
 #[test]
@@ -776,9 +764,12 @@ fn sections_past_the_4096th_join_the_last_one() {
 #[test]
 fn the_sdk_sends_at_most_the_sections_the_host_keeps() {
     assert_eq!(Caps::HOST.sections(), 4_096);
-    assert_eq!(crate::collection::MAX_SECTIONS, Caps::HOST.sections());
+    assert_eq!(torchsnap_gadget_ui::ui::MAX_SECTIONS, Caps::HOST.sections());
     let mut starts: Vec<usize> = (0..5_000).collect();
-    assert_eq!(crate::collection::merge_sections(&mut starts, 4_096), 904);
+    assert_eq!(
+        torchsnap_gadget_ui::model::merge_sections(&mut starts, 4_096),
+        904
+    );
     assert_eq!(starts.len(), 4_096);
     assert_eq!(starts.last(), Some(&4_095));
 }

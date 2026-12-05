@@ -7,9 +7,9 @@
 
 use crate::model;
 use crate::model::{Caps, Checked, DiagnosticKind, RefusalKind, ValidKind, ValidNode};
-use crate::ui::{self, FactValue, Gap, TextStyle, Tone};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Never, Prop, Value};
+use torchsnap_gadget_ui::ui::{self, FactValue, Gap, TextStyle, Tone};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Never, Prop, Value};
 
 fn node(kind: &str, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
     WireNode {

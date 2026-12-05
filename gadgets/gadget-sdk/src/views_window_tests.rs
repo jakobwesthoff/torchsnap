@@ -7,13 +7,13 @@
 //! within the session's budget.
 
 use std::sync::Arc;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
-use torchsnap_gadget_ui::model::{Caps, ValidCollection, ValidView};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Event, Icon, OpenRequest, Prop, Value, View};
+use torchsnap_gadget_ui_host::model::{Caps, ValidCollection, ValidView};
 
 use crate::testing::{self, Fakes};
 use crate::torchsnap::gadget::ui_types::{

@@ -28,6 +28,7 @@ use crate::shared::launcher_parts::slots::ALL_SLOTS;
 use crate::test_support::settings::{
     MakeSettings, run_held_writes, settings_model, settings_model_held,
 };
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// Answers every query with the same fixed entries.
 struct FixtureBackend(Vec<SourcedEntry>);
@@ -179,8 +180,8 @@ impl LauncherPort for InlineFixtureBackend {
 
 /// An inline view of the calculator with `content`, as the host's
 /// validator passes it.
-fn fixture_view(title: &str, content: torchsnap_gadget_ui::model::Content) -> InlineView {
-    use torchsnap_gadget_ui::model::{Caps, validate_content};
+fn fixture_view(title: &str, content: torchsnap_gadget_ui_host::model::Content) -> InlineView {
+    use torchsnap_gadget_ui_host::model::{Caps, validate_content};
     InlineView {
         owner: "calculator".into(),
         key: "result".into(),
@@ -837,7 +838,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                         unreachable!("built as an update");
                     };
                     let images = std::collections::HashMap::from([(
-                        torchsnap_gadget_ui::model::ImageSource::Key("photo".into()),
+                        torchsnap_gadget_ui_host::model::ImageSource::Key("photo".into()),
                         std::sync::Arc::<[u8]>::from(gradient_png()),
                     )]);
                     backend.deliver(crate::ports::launcher::ViewMessage::Update {

@@ -4,9 +4,11 @@
 
 use super::*;
 use std::sync::atomic::Ordering;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 const ONE: SessionId = SessionId(1);
 

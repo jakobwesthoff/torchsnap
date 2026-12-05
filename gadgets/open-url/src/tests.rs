@@ -131,7 +131,7 @@ fn validated_key(gadget: &testing::TestGadget<OpenUrlPlugin>, domain: &str) -> S
         .expect("the typed scheme commits to a row");
     let encoded = model::encode_results(&rows, |command| Ok(format!("{command:?}")));
     let checked =
-        model::validate_results(&encoded.tree, &model::Caps::HOST).expect("the rows validate");
+        testing::validate_results(&encoded.tree, &testing::Caps::HOST).expect("the rows validate");
     let items = checked.value.items();
     assert_eq!(items.len(), 1, "{:?}", checked.diagnostics);
     items[0].key().to_owned()

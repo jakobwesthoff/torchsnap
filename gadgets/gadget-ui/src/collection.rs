@@ -30,7 +30,7 @@ pub const MAX_SECTIONS: usize = crate::limits::SECTIONS;
 /// they start. A section is its start up to the next one's, so the items of
 /// the dropped ones join the last section kept. Returns how many went. The
 /// SDK applies it before it sends a list and the host's validator again.
-pub(crate) fn merge_sections<T>(starts: &mut Vec<T>, cap: usize) -> usize {
+pub fn merge_sections<T>(starts: &mut Vec<T>, cap: usize) -> usize {
     let over = starts.len().saturating_sub(cap);
     starts.truncate(cap);
     over

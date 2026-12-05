@@ -622,7 +622,7 @@ fn with_content(
                 .iter()
                 .map(|(key, bytes)| {
                     (
-                        torchsnap_gadget_ui::model::ImageSource::Key((*key).to_owned()),
+                        torchsnap_gadget_ui_host::model::ImageSource::Key((*key).to_owned()),
                         Arc::<[u8]>::from(*bytes),
                     )
                 })
@@ -4915,6 +4915,7 @@ fn a_grid_and_a_list_give_the_card_the_same_height(cx: &mut TestAppContext) {
 // =========================================================
 
 use gpui::Focusable as _;
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 fn field_focused(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update_in(cx, |launcher, window, cx| {

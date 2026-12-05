@@ -135,7 +135,7 @@ pub mod catalog {
     /// Keeps the tree and answers as the host does: a tree it refuses is
     /// not accepted, and items past its cap are counted as cut.
     pub fn publish(entries: &Tree) -> PublishOutcome {
-        use torchsnap_gadget_ui::model::{Caps, validate_results};
+        use torchsnap_gadget_ui_host::model::{Caps, validate_results};
         let tree = crate::tree::from_wit(entries);
         let outcome = match validate_results(&tree, &Caps::HOST) {
             Ok(_) => PublishOutcome {

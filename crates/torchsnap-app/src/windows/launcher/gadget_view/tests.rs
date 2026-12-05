@@ -7,15 +7,15 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use gpui::{IntoElement, TestAppContext, px};
 use torchsnap_gadget_ui::Icon;
-use torchsnap_gadget_ui::model::{ValidKind, ValidView};
 use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_gadget_ui_host::model::{ValidKind, ValidView};
 use torchsnap_ui::controls::badge::Tone as BadgeTone;
 use torchsnap_ui::controls::time_label::{Now, SystemClock};
 use torchsnap_ui::list::{RowHeight, SectionHeader};
@@ -24,6 +24,8 @@ use torchsnap_ui::theme::{Colors, Metrics};
 use super::collection::{ShownRows, ShownSection, built, geometry, shown};
 use super::content::{Speech, badge_tone, speech, text_colour, text_size, tone_colour};
 use super::*;
+use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// `node` as the host's validator passes a view, every message its own
 /// command, built with a window that holds `count` items.

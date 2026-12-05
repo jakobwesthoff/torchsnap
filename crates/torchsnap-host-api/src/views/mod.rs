@@ -16,8 +16,8 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::model::ValidView;
 use torchsnap_gadget_ui::{Effect, Slot, Standing};
+use torchsnap_gadget_ui_host::model::ValidView;
 
 use crate::commands::types::EntryIcon;
 use crate::user_stamp::UserStamp;
@@ -335,7 +335,7 @@ pub enum LinkRefused {
 /// a key (`Key`), or a file of the gadget's package by its path
 /// (`Asset`). The two never meet, so a key that spells a path names other
 /// bytes than the file.
-pub use torchsnap_gadget_ui::model::ImageSource;
+pub use torchsnap_gadget_ui_host::model::ImageSource;
 
 /// The image bytes a session holds when an update is published, for the
 /// launcher to draw the tree's images from.

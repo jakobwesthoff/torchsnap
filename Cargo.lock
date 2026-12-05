@@ -7433,6 +7433,7 @@ dependencies = [
  "torchsnap-core",
  "torchsnap-gadget-source",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "torchsnap-install",
  "torchsnap-markdown",
  "torchsnap-platform",
@@ -7479,6 +7480,7 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "torchsnap-host-api",
  "torchsnap-images",
  "torchsnap-settings",
@@ -7598,6 +7600,7 @@ dependencies = [
  "torchsnap-gadget-runtime",
  "torchsnap-gadget-source",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "torchsnap-host-api",
  "torchsnap-images",
  "torchsnap-network",
@@ -7649,6 +7652,7 @@ dependencies = [
  "torchsnap-gadget-source",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "torchsnap-host-api",
  "torchsnap-images",
  "torchsnap-markdown",
@@ -7717,6 +7721,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-gadget-ui-host"
+version = "0.11.0"
+dependencies = [
+ "torchsnap-gadget-ui",
+]
+
+[[package]]
 name = "torchsnap-host-api"
 version = "0.0.0"
 dependencies = [
@@ -7731,6 +7742,7 @@ dependencies = [
  "torchsnap-base",
  "torchsnap-console",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "torchsnap-markdown",
  "torchsnap-settings",
  "torchsnap-storage",

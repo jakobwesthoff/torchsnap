@@ -19,7 +19,6 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::item::{Item, Scored};
-use crate::valid::ValidItem;
 
 /// The matcher as a collection holds it once the gadget asked for it.
 /// A function pointer that only `filter_matcher` sets: a gadget that never
@@ -111,16 +110,6 @@ pub struct Fields<'a> {
 /// matches, such as an inert slot.
 pub trait MatchFields {
     fn match_fields(&self) -> Option<Fields<'_>>;
-}
-
-impl<I> MatchFields for ValidItem<I> {
-    fn match_fields(&self) -> Option<Fields<'_>> {
-        Some(Fields {
-            title: self.title(),
-            subtitle: self.subtitle(),
-            keywords: self.keywords(),
-        })
-    }
 }
 
 /// The text the matcher reads of an item: its title, subtitle and

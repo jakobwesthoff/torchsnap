@@ -15,12 +15,12 @@
 use std::ops::Range;
 
 use torchsnap_gadget_ui::filter::Filtered;
-use torchsnap_gadget_ui::model::{ValidCollection, ValidSlot};
 use torchsnap_gadget_ui::ui::geometry::{
     CollectionGeometry, GridGeometry, LayoutGeometry, SectionSpan,
 };
 use torchsnap_gadget_ui::ui::layout::{GRID_INSET, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize};
+use torchsnap_gadget_ui_host::model::{ValidCollection, ValidSlot};
 
 /// One section of what the list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1663,7 +1663,11 @@ fn next_update(
 ) -> (
     u64,
     Option<
-        Arc<torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
+        Arc<
+            torchsnap_gadget_ui_host::model::ValidView<
+                torchsnap_host_api::commands::types::EntryIcon,
+            >,
+        >,
     >,
 ) {
     match next_view_message(messages) {
@@ -1674,7 +1678,9 @@ fn next_update(
 
 /// Where the item `key` of the first tree of a list stands.
 fn item_path(
-    tree: &torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>,
+    tree: &torchsnap_gadget_ui_host::model::ValidView<
+        torchsnap_host_api::commands::types::EntryIcon,
+    >,
     key: &str,
 ) -> String {
     tree.collection()
@@ -1694,7 +1700,7 @@ fn open_notes(
     torchsnap_host_api::views::SessionId,
     ViewMessages,
     u64,
-    Arc<torchsnap_gadget_ui::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
+    Arc<torchsnap_gadget_ui_host::model::ValidView<torchsnap_host_api::commands::types::EntryIcon>>,
 ) {
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     let session = host
@@ -2308,7 +2314,7 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         title: format!("{owner} says"),
         score,
         actions: EntryActions::new().primary("Run", format!("{owner}-run")),
-        content: torchsnap_gadget_ui::model::Content::from(torchsnap_gadget_ui::ui::divider())
+        content: torchsnap_gadget_ui_host::model::Content::from(torchsnap_gadget_ui::ui::divider())
             .validate()
             .expect("a divider is valid")
             .value
@@ -3980,6 +3986,7 @@ fn a_missing_or_invalid_launcher_combo_is_a_problem_and_nothing_is_registered() 
 // Registration the host could not carry out, and the reactor
 // -------------------------------------------------------
 
+use torchsnap_gadget_ui_host::ValidateContent as _;
 use torchsnap_host_api::host::testing::{RegisterBehaviour, RegisterScript};
 
 /// A fixture with a launcher combo and one `ShortcutGadget` per id,

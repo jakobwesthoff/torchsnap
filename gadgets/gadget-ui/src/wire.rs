@@ -107,13 +107,15 @@ impl WireTree {
 macro_rules! wire_names {
     ($type:ty { $($variant:ident => $name:literal),+ $(,)? }) => {
         impl $type {
-            pub(crate) fn wire_name(self) -> &'static str {
+            pub fn wire_name(self) -> &'static str {
                 match self {
                     $(Self::$variant => $name),+
                 }
             }
 
-            pub(crate) fn from_wire_name(name: &str) -> Option<Self> {
+            /// The value a wire name stands for; the host's validator reads the
+            /// names a gadget sent.
+            pub fn from_wire_name(name: &str) -> Option<Self> {
                 match name {
                     $($name => Some(Self::$variant),)+
                     _ => None,
@@ -156,7 +158,7 @@ wire_names!(crate::geometry::Aspect {
 impl crate::Slot {
     /// The name the slot has inside property names, as in
     /// `action.open-settings.command`.
-    pub(crate) fn wire_name(self) -> &'static str {
+    pub fn wire_name(self) -> &'static str {
         match self {
             crate::Slot::Primary => "primary",
             crate::Slot::Secondary => "secondary",

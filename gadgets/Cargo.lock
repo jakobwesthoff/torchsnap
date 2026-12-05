@@ -1056,6 +1056,7 @@ dependencies = [
  "torchsnap-gadget-sdk",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
  "url",
  "wit-bindgen",
 ]
@@ -1079,6 +1080,14 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-gadget-ui-host"
+version = "0.11.0"
+dependencies = [
+ "serde_json",
+ "torchsnap-gadget-ui",
 ]
 
 [[package]]

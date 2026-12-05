@@ -127,7 +127,7 @@ newer minor "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." (`gadgets/gadget-manifest/src/api.rs`). Both versions go to
 the log.
 
-The contract is the WIT of both packages, `gadgets/gadget-ui/vocabulary.json`,
+The contract is the WIT of both packages, `gadgets/gadget-ui-host/vocabulary.json`,
 `gadgets/gadget-manifest/manifest-schema.json` and a corpus: the manifest
 of every gadget and every test fixture. The released copy of the contract
 is `gadgets/released-api/`, and every `just test` compares the live

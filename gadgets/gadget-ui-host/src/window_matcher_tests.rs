@@ -10,10 +10,10 @@ use crate::model;
 use std::cell::Cell;
 
 use crate::model::{Caps, DiagnosticKind, ValidCollection};
-use crate::node::CollectionNode;
-use crate::ui;
-use crate::window::{self, WindowRequest};
-use crate::{Icon, Value};
+use torchsnap_gadget_ui::model::CollectionNode;
+use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_gadget_ui::{Icon, Value};
 
 type Msg = String;
 
@@ -472,29 +472,6 @@ fn a_changed_title_under_the_same_keys_and_query_is_matched_again() {
     assert!(titles(&after).contains(&"Crab 8"));
 }
 
-#[test]
-fn an_unchanged_list_is_not_matched_again_after_an_update() {
-    let entries = animals();
-    let mut memo = window::FilterMemo::default();
-    let _ = under_memo(
-        moved("animal", 0),
-        &mut memo,
-        counted(&entries, &Cell::new(0)),
-    );
-    let runs = crate::filter::matcher_runs();
-    // A tick reached the view, so the memo checks the texts.
-    let _ = under_memo(
-        moved("animal", 50),
-        &mut memo,
-        counted(&entries, &Cell::new(0)),
-    );
-    assert_eq!(
-        crate::filter::matcher_runs(),
-        runs,
-        "the same texts reuse the result"
-    );
-}
-
 /// Build and match 10 000 items once, for architecture 6.9. Run with
 /// `cargo test --release -p torchsnap-gadget-ui -- --ignored --nocapture
 /// build_and_match`.
@@ -534,9 +511,10 @@ fn the_parts_of_a_matcher_call_over_ten_thousand_items() {
         let items: Vec<ui::Item<Msg>> = entries.iter().map(row).collect::<Vec<_>>();
         let mut hasher = DefaultHasher::new();
         for item in &items {
-            let text = crate::filter::MatchText::of(item);
-            text.title.hash(&mut hasher);
-            text.subtitle.hash(&mut hasher);
+            model::clean_line(item.title_text()).hash(&mut hasher);
+            item.subtitle_text()
+                .map(model::clean_line)
+                .hash(&mut hasher);
         }
         let hashed = started.elapsed();
 

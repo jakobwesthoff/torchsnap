@@ -12,11 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
-use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
-use crate::panes::{ImageFit, Share};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
-use crate::text::{clean_block_text, clean_text, cut_graphemes, is_blank};
 use crate::valid::{
     ImageSource, ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults,
 };
@@ -25,8 +21,14 @@ use crate::valid_view::{
     ValidSplit, ValidView,
 };
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
-use crate::wire::{WireNode, WireTree};
-use crate::{Action, Actions, Icon, Prop, Slot, Value, layout};
+use torchsnap_gadget_ui::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
+use torchsnap_gadget_ui::model::{
+    Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone,
+};
+use torchsnap_gadget_ui::model::{ImageFit, Share};
+use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes, is_blank};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Action, Actions, Icon, Prop, Slot, Value, layout};
 
 /// The latest second a `time` may name: 9999-12-31 23:59:59 UTC.
 const MAX_UNIX_SECONDS: i64 = 253_402_300_799;
@@ -1305,6 +1307,9 @@ impl<'a> Walker<'a> {
                 Slot::Reveal => actions.reveal = Some(action),
                 Slot::Delete => actions.delete = Some(action),
                 Slot::OpenSettings => actions.open_settings = Some(action),
+                // `Slot` is `non_exhaustive` for authors; a slot added
+                // later has no place in `Actions` until it gets one here.
+                _ => {}
             }
         }
         Some(actions)
@@ -1485,8 +1490,8 @@ pub fn validate_inline(
     };
     KeyPaths::default().assign(&mut content, &mut walker.diagnostics);
 
-    let natural =
-        layout::estimate_valid_height(&content, &layout::HOST) + 2.0 * layout::HOST.frame_padding_y;
+    let natural = crate::height::estimate_valid_height(&content, &layout::HOST)
+        + 2.0 * layout::HOST.frame_padding_y;
     if natural > layout::INLINE_MAX_HEIGHT {
         walker.diagnostics.push(
             DiagnosticKind::TallerThanFrame,
@@ -2274,7 +2279,7 @@ impl<'a> Walker<'a> {
                 "the content node of the inline view cannot be used",
             ));
         };
-        let natural = layout::estimate_valid_height(&content, &layout::HOST)
+        let natural = crate::height::estimate_valid_height(&content, &layout::HOST)
             + 2.0 * layout::HOST.frame_padding_y;
         if natural > layout::INLINE_MAX_HEIGHT {
             self.diagnostics.push(
@@ -2599,7 +2604,7 @@ impl<'a> Walker<'a> {
             }
             table.push((title, first));
         }
-        let merged = crate::collection::merge_sections(&mut table, self.caps.sections);
+        let merged = torchsnap_gadget_ui::model::merge_sections(&mut table, self.caps.sections);
         if merged > 0 {
             self.diagnostics.push(
                 DiagnosticKind::SectionsMerged,

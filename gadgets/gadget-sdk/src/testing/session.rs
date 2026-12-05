@@ -13,15 +13,16 @@
 
 use std::marker::PhantomData;
 use std::time::Duration;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::ValidateView as _;
+use torchsnap_gadget_ui_host::model;
 
 use serde_json::Value as Json;
-use torchsnap_gadget_ui::model::{
-    Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
-};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Standing, Sub, View};
+use torchsnap_gadget_ui_host::model::{
+    Caps, ValidCollection, ValidItem, ValidPane, ValidSlot, ValidView,
+};
 
 use super::driver::{
     Driven, MOST_WAKES, PendingRequest, RequestPick, TestGadget, check_repairs, deliver_as,

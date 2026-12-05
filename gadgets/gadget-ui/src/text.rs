@@ -23,7 +23,7 @@ pub fn clean_block_text(input: &str) -> String {
 
 /// Cut `text` to `limit` graphemes, the last of them an ellipsis, or
 /// `None` when it fits.
-pub(crate) fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
+pub fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
     let mut graphemes = text.graphemes(true);
     let kept: Vec<&str> = graphemes.by_ref().take(limit).collect();
     graphemes.next()?;
@@ -36,7 +36,7 @@ pub(crate) fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
 
 /// A line of text as the validator cleans it: cleaned, and cut at the
 /// host's grapheme limit of a line.
-pub(crate) fn clean_line(raw: &str) -> String {
+pub fn clean_line(raw: &str) -> String {
     let cleaned = clean_text(raw);
     cut_graphemes(&cleaned, crate::limits::LINE_GRAPHEMES).unwrap_or(cleaned)
 }

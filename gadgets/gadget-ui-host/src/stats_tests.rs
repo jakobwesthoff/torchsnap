@@ -6,9 +6,9 @@
 //! node at the root and nothing else.
 
 use crate::model::{self, Caps, DiagnosticKind, RefusalKind};
-use crate::ui::FactValue;
-use crate::wire::{WireNode, WireTree};
-use crate::{Prop, Value};
+use torchsnap_gadget_ui::ui::FactValue;
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Prop, Value};
 
 fn node(kind: &str, props: Vec<Prop>, children: Vec<u32>) -> WireNode {
     WireNode {

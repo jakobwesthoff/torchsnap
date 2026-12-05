@@ -13,8 +13,8 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use torchsnap_gadget_ui::model::Diagnostic;
 use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui_host::model::Diagnostic;
 
 use crate::command::CommandOptions;
 use crate::http::Request as HttpRequest;

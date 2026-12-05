@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use torchsnap_gadget_ui::limits::{IMAGE_BYTES, LIVE_IMAGE_BYTES};
-use torchsnap_gadget_ui::model::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
+use torchsnap_gadget_ui_host::model::{ImageSource, ValidKind, ValidNode, ValidPane, ValidView};
 
 use torchsnap_host_api::commands::types::EntryIcon;
 use torchsnap_host_api::views::SessionId;

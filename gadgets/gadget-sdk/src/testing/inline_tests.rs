@@ -10,9 +10,9 @@ use crate::test_support::without_views;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_ui::model::{DiagnosticKind, RefusalKind};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, QueryResponse};
+use torchsnap_gadget_ui_host::model::{DiagnosticKind, RefusalKind};
 
 use super::*;
 use crate::{Gadget, GadgetEvent, QueryRequest, StartContext};

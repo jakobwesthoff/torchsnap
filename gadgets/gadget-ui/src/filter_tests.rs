@@ -4,26 +4,19 @@
 
 //! Tests of the matcher that filters a list the gadget sent whole.
 
-use crate::model;
 use std::ops::Range;
 
+use crate::Never;
+use crate::filter::MatchText;
 use crate::filter::{Filtered, filter_items};
-use crate::model::{Caps, ValidItem};
 use crate::ui;
-use crate::{Icon, Never};
 
-/// Valid rows built the way the host gets them: encoded, then passed
-/// through the validator.
-fn items(rows: Vec<ui::Item<Never>>) -> Vec<ValidItem<Icon>> {
-    let scored: Vec<_> = rows.into_iter().map(|row| row.scored(0)).collect();
-    let encoded = model::encode_results(&scored, |_| unreachable!("no actions"));
-    model::validate_results(&encoded.tree, &Caps::HOST)
-        .expect("valid rows")
-        .value
-        .into_items()
+/// The text the matcher reads of rows, as the window reads it.
+fn items(rows: Vec<ui::Item<Never>>) -> Vec<MatchText> {
+    rows.iter().map(MatchText::of).collect()
 }
 
-fn titled(titles: &[&str]) -> Vec<ValidItem<Icon>> {
+fn titled(titles: &[&str]) -> Vec<MatchText> {
     items(
         titles
             .iter()
@@ -32,7 +25,7 @@ fn titled(titles: &[&str]) -> Vec<ValidItem<Icon>> {
     )
 }
 
-fn one_section(items: &[ValidItem<Icon>]) -> Vec<Range<usize>> {
+fn one_section(items: &[MatchText]) -> Vec<Range<usize>> {
     std::iter::once(0..items.len()).collect()
 }
 
@@ -207,7 +200,7 @@ fn an_empty_collection_never_reports_no_matches() {
     // The gadget's own empty state stands for a list that was empty
     // before any filtering.
     for query in ["", "a"] {
-        let filtered = filter_items::<ValidItem<Icon>>(&[], &[], query);
+        let filtered = filter_items::<MatchText>(&[], &[], query);
         assert!(filtered.sections.is_empty());
         assert!(!filtered.no_matches(), "{query:?}");
     }

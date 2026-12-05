@@ -10,6 +10,10 @@ The host (`torchsnap-core`) and the gadget SDK both need to agree on these
 values without a WIT boundary in between. The SDK encodes them into the
 generated bindings, and core decodes the bindings back into them.
 
+The crate holds what a gadget links: the node types, the builders and the
+wire table. The validator, the checked tree and the vocabulary are in
+`torchsnap-gadget-ui-host`, which no gadget depends on.
+
 The main types are:
 
 - `Cmd` and `Effect`: what a gadget asks the host to do after a call, such

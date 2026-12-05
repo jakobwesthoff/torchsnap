@@ -18,15 +18,15 @@
 
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use serde::{Serialize, de::DeserializeOwned};
 use std::fmt;
 use std::time::Duration;
 
-use torchsnap_gadget_ui::model::{Caps, Diagnostic};
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
+use torchsnap_gadget_ui_host::model::{Caps, Diagnostic};
 
 use super::state::{self, Repair, StartedRequest};
 use super::{Fakes, answer, manifest};

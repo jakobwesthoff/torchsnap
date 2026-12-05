@@ -8,6 +8,8 @@ Accepted
 
 Amends [38. WASM plugin HTTP API](0038-wasm-plugin-http-api.md) (its "no catch-all" rule for error variants)
 
+Amended by [135. Split gadget-ui into an author crate and a host crate](0135-split-gadget-ui-into-an-author-crate-and-a-host-crate.md)
+
 ## Context
 
 A gadget built against one release has to keep loading until the API declares a

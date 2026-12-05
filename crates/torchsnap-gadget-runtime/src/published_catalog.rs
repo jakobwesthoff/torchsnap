@@ -21,9 +21,9 @@
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
-use torchsnap_gadget_ui::Refusal;
-use torchsnap_gadget_ui::model::{Caps, validate_results};
 use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui_host::Refusal;
+use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 
 use super::ui_tree::{UiRecordLimiter, entry_actions, entry_icon, repair_record};
 use torchsnap_console::{Level, Log, OpId};

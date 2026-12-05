@@ -4,7 +4,6 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_gadget_sdk::model;
 
 #[test]
 fn the_settings_stats_reply_lists_the_history_entries_as_a_row() {
@@ -159,7 +158,7 @@ fn a_search_behind_any_prefix_takes_no_part() {
 fn inline_of(
     gadget: &testing::TestGadget<CalculatorPlugin>,
     query: &str,
-) -> model::ValidInline<Icon> {
+) -> testing::ValidInline<Icon> {
     let (response, _) = testing::query(gadget, query);
     assert!(response.rows().is_empty(), "the answer has no rows");
     testing::validate(&response)
@@ -197,10 +196,10 @@ fn a_comparison_answers_true_or_false_in_the_accent_tone() {
     let inline = inline_of(&gadget, "2<3");
 
     assert_eq!(inline.title(), "true");
-    let model::ValidKind::Stack { children, .. } = inline.content().kind() else {
+    let testing::ValidKind::Stack { children, .. } = inline.content().kind() else {
         panic!("the value and its expression stand in a stack");
     };
-    let model::ValidKind::Text { tone, .. } = children[0].kind() else {
+    let testing::ValidKind::Text { tone, .. } = children[0].kind() else {
         panic!("the value is a text");
     };
     assert_eq!(*tone, ui::Tone::Accent);
@@ -210,10 +209,10 @@ fn a_comparison_answers_true_or_false_in_the_accent_tone() {
 fn a_number_answers_in_the_normal_tone() {
     let gadget = started();
     let inline = inline_of(&gadget, "6*7");
-    let model::ValidKind::Stack { children, .. } = inline.content().kind() else {
+    let testing::ValidKind::Stack { children, .. } = inline.content().kind() else {
         panic!("the value and its expression stand in a stack");
     };
-    let model::ValidKind::Text { tone, .. } = children[0].kind() else {
+    let testing::ValidKind::Text { tone, .. } = children[0].kind() else {
         panic!("the value is a text");
     };
     assert_eq!(*tone, ui::Tone::Normal);
@@ -737,7 +736,7 @@ fn the_whole_history_is_listed_newest_first_for_the_matcher() {
     assert_eq!(collection.total(), 150);
     assert_eq!(
         collection.filter(),
-        model::Filter::Matcher,
+        testing::Filter::Matcher,
         "the host filters it"
     );
     assert_eq!(session.items()[0].key(), "id0149", "the newest first");

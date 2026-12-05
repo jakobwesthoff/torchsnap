@@ -4,8 +4,9 @@
 
 use super::*;
 use crate::commands::types::EntryActions;
-use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::model;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
     InlineOffer {

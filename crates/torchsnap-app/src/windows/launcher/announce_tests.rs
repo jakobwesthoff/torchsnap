@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_gadget_ui_host::ValidateContent as _;
 
 #[test]
 fn a_views_announcement_is_cut_to_160_characters() {
@@ -65,8 +66,8 @@ fn nothing_listed_has_no_active_option() {
 }
 
 fn calculator() -> InlineView {
-    use torchsnap_gadget_ui::model;
     use torchsnap_gadget_ui::ui;
+    use torchsnap_gadget_ui_host::model;
     InlineView {
         owner: "apps".into(),
         key: "Safari".into(),

@@ -3,10 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use torchsnap_gadget_ui::Icon;
-use torchsnap_gadget_ui::model;
 use torchsnap_gadget_ui::ui::{self, Gap, Tone};
+use torchsnap_gadget_ui_host::model;
 
 use super::*;
+use torchsnap_gadget_ui_host::ValidateContent as _;
 
 fn text(content: &str, tone: Tone) -> model::Content {
     ui::text(content).tone(tone).into()

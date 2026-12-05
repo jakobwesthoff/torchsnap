@@ -41,6 +41,7 @@ const SCANNED_DIRS: &[&str] = &[
     "crates/torchsnap-app/src",
     "crates/torchsnap-ui/src",
     "gadgets/gadget-ui/src",
+    "gadgets/gadget-ui-host/src",
 ];
 
 /// The calls whose argument is a size or an offset.

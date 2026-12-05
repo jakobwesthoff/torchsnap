@@ -5,14 +5,14 @@
 //! Tests of the grid: its builder, the cells of its items on the wire and
 //! what the validator accepts in a cell.
 
-use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::model;
 use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind};
-use crate::node::CollectionNode;
-use crate::ui;
-use crate::window::{self, WindowRequest};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Prop, Value};
+use torchsnap_gadget_ui::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
+use torchsnap_gadget_ui::model::CollectionNode;
+use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui::window::{self, WindowRequest};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 

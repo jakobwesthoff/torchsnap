@@ -13,11 +13,11 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
-use torchsnap_gadget_ui::model::{Caps, Content};
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui_host::model::{Caps, Content};
 
 use super::gadget_view::{CONTENT_ID, FRAME_ID};
 use super::session::LauncherWindow;

@@ -509,7 +509,7 @@ pub struct InlineOffer {
     pub score: u32,
     /// The commands are the strings the gadget encoded its messages to.
     pub actions: EntryActions,
-    pub content: torchsnap_gadget_ui::model::ValidNode<EntryIcon>,
+    pub content: torchsnap_gadget_ui_host::model::ValidNode<EntryIcon>,
     /// The parsed markdown of the content, by node path. A search has no
     /// session that could open a link, so every link keeps its text and
     /// has no target.

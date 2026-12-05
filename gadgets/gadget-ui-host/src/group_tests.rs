@@ -5,12 +5,13 @@
 //! Tests of the titled group and of stacks that stretch their children:
 //! how they are built and encoded, and what the validator does with them.
 
-use crate::layout::{HOST, estimate_height};
+use crate::ValidateContent as _;
 use crate::model;
 use crate::model::{Caps, DiagnosticKind, RefusalKind, ValidKind, ValidNode};
-use crate::ui::{self, Align, ImageRef};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Never, Prop, Value};
+use torchsnap_gadget_ui::layout::{HOST, estimate_height};
+use torchsnap_gadget_ui::ui::{self, Align, ImageRef};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Never, Prop, Value};
 
 type Msg = &'static str;
 

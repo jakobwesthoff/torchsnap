@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use gpui::{IntoElement, TestAppContext};
 use torchsnap_gadget_ui::limits::{LIST_ITEMS, TREE_NODES};
-use torchsnap_gadget_ui::model::{Caps, ValidView, validate_view};
 use torchsnap_gadget_ui::wire::{WireNode, WireTree};
 use torchsnap_gadget_ui::{Prop, Value};
+use torchsnap_gadget_ui_host::model::{Caps, ValidView, validate_view};
 use torchsnap_ui::controls::time_label::SystemClock;
 
 use super::*;

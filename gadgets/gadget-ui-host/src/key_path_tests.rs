@@ -7,11 +7,12 @@
 //! the keys of its keyed ancestors and its own key, so a sibling that
 //! comes and goes does not reset it.
 
-use crate::Icon;
+use crate::ValidateView as _;
 use crate::model;
 use crate::model::{Caps, DiagnosticKind, ValidKind, ValidNode, ValidPane};
-use crate::ui;
-use crate::wire::WireTree;
+use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui::wire::WireTree;
 
 type Msg = &'static str;
 

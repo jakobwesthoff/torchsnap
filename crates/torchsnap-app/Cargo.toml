@@ -55,6 +55,7 @@ torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-core = { version = "0.16.0", path = "../torchsnap-core" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
+torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 torchsnap-install = { path = "../torchsnap-install" }
 torchsnap-markdown = { path = "../torchsnap-markdown" }
 torchsnap-platform = { path = "../torchsnap-platform" }

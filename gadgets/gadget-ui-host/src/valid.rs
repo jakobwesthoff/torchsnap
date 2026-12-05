@@ -6,21 +6,24 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use crate::Actions;
-use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
-use crate::panes::ImageFit;
+use torchsnap_gadget_ui::Actions;
+use torchsnap_gadget_ui::model::ImageFit;
+use torchsnap_gadget_ui::model::{
+    Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone,
+};
 
 /// A node that passed the validator, with its path from the root. `I`
-/// is the icon type: the validator produces [`crate::Icon`], core swaps
+/// is the icon type: the validator produces [`torchsnap_gadget_ui::Icon`], core swaps
 /// it for its resolved icon with [`ValidNode::map_icons`].
 ///
 /// Only this crate builds one, so a `ValidNode` outside it is always a
 /// tree the validator passed. The host reads it through the accessors
 /// and changes it only through the `map_` methods.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// // The fields are private, so even with a kind taken from a valid
 /// // tree no code outside the crate can put a node together.
+/// use torchsnap_gadget_ui_host::{ValidateContent, model};
 /// use torchsnap_gadget_ui::ui;
 /// let valid = model::Content::from(ui::divider()).validate().expect("valid").value;
 /// let _forged = model::ValidNode {
@@ -45,9 +48,10 @@ pub struct ValidNode<I> {
 /// What a valid node is. Outside the crate it is read with `..` in each
 /// pattern and never built: every variant is `#[non_exhaustive]`.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0639
 /// // A variant marked `#[non_exhaustive]` cannot be built outside its
 /// // crate, so no text skips the validator's cleaning.
+/// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::ui::{self, TextStyle, Tone};
 /// let _forged: model::ValidKind<()> = model::ValidKind::Text {
 ///     content: "\u{202e}unclean".to_owned(),
@@ -323,6 +327,9 @@ impl<I> ValidNode<I> {
                     match value {
                         FactValue::Text(text) => text.hash(hasher),
                         FactValue::Time { unix_seconds, .. } => unix_seconds.hash(hasher),
+                        // `FactValue` is `non_exhaustive` for authors; a
+                        // value added later hashes through its debug form.
+                        other => format!("{other:?}").hash(hasher),
                     }
                 }
             }
@@ -361,11 +368,12 @@ fn hash_actions(actions: &Actions<String>, hasher: &mut DefaultHasher) {
 /// reads it through the accessors and takes it apart with
 /// [`ValidInline::into_parts`].
 ///
-/// ```compile_fail
+/// ```compile_fail,E0616
 /// // The fields are private, so no code outside the crate can give a
 /// // valid view the blank title the validator refuses.
+/// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::ui;
-/// use torchsnap_gadget_ui::model::Caps;
+/// use torchsnap_gadget_ui_host::model::Caps;
 /// let wire = ui::inline("result", "4", ui::text("4"))
 ///     .scored(900)
 ///     .encode_with(|_: &u8| unreachable!("no actions"))
@@ -520,6 +528,7 @@ impl<I> ValidAccessory<I> {
 /// ```compile_fail
 /// // The fields are private, so no code outside the crate can put
 /// // together a row whose title the validator never cleaned.
+/// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::{Actions, Icon, ui};
 /// let _forged: model::ValidItem<Icon> = model::ValidItem {
 ///     key: "row".to_owned(),
@@ -712,11 +721,12 @@ impl<I> ValidItem<I> {
 /// Only this crate builds one, so its rows are the ones the validator
 /// kept, within the caps and with no key twice.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// // The field is private, so no code outside the crate can join the
 /// // rows of two valid results into one that holds the key `a` twice.
+/// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::ui;
-/// use torchsnap_gadget_ui::model::Caps;
+/// use torchsnap_gadget_ui_host::model::Caps;
 /// let rows = [ui::item("a", "A").scored(1)];
 /// let encoded = model::encode_results(&rows, |_: &u8| unreachable!("no actions"));
 /// let valid = || model::validate_results(&encoded.tree, &Caps::HOST).expect("valid").value;

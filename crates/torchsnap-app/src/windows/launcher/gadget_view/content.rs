@@ -25,11 +25,11 @@ use gpui::{
     AnyElement, App, ElementId, FontWeight, HighlightStyle, Hsla, ImageSource, ObjectFit,
     RenderImage, SharedString, StyledText, Window, canvas, div, img, prelude::*, px, relative, svg,
 };
-use torchsnap_gadget_ui::model::{ImageSource as ModelImageSource, ValidKind, ValidNode};
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
     Align, Axis, FactValue, Gap, IconSize, ImageFit, TextStyle, TimeStyle, Tone,
 };
+use torchsnap_gadget_ui_host::model::{ImageSource as ModelImageSource, ValidKind, ValidNode};
 use torchsnap_ui::image::Fit;
 
 use super::{ImageRequest, ShownImage};

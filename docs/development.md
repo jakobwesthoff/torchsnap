@@ -63,6 +63,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
+- [`torchsnap-gadget-ui-host`](../gadgets/gadget-ui-host/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
 - [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)
 - [`torchsnap-gadget-sql`](../gadgets/gadget-sql/README.md)
@@ -84,8 +85,10 @@ dependencies count, not dev-dependencies and build-dependencies.
 | `torchsnap-core` and every crate split out of it | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
+| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` | |
 | `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
 | `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
@@ -108,6 +111,10 @@ is added to one of the two lists.
 
 Other rules the test checks:
 
+- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0135). The graph
+  above holds no gadget, so `tests/architecture/manifests.rs` reads the
+  `Cargo.toml` of every crate in `gadgets/`. Only `gadget-sdk` may name it,
+  as an optional dependency that its `testing` feature alone turns on.
 - No normal dependency and no `default` feature of any crate enables
   GPUI's `test-support` or the `window-screenshot` feature, and only the
   `test-control` recipe in `just/` names `window-screenshot`.

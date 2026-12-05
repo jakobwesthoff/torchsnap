@@ -168,6 +168,6 @@ wieder Dinge, die hinterher wieder doch nicht gut sind"). The points:
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
 - Relates to: [Decide whether a gadget may set its list row height in points](01M87QQADG6JK6EXT81DG9021W-decide-whether-a-gadget-may-set-its-list-row-height-in-points.md), the row height of a list built from primitives
 - Relates to: [Send the gadget UI tree across WIT as strict JSON with one declaration per node kind](01M87AY71AY3WJG708SCF1XA0S-send-the-gadget-ui-tree-across-wit-as-strict-json-with-one-declaration.md), the kinds it would declare
-- Relates to: [Split gadget-ui into an author crate and a host crate](01M87AY6ZPKXWB1A324AHFFH31-split-gadget-ui-into-an-author-crate-and-a-host-crate.md), where the boundary lies
+- Relates to: ADR 0135, which splits gadget-ui into an author crate and a host crate and so draws the boundary
 - Relates to: [Remove the duplications in the gadget platform crates](01M87AJKB830XKPQZZ6YBB93N1-remove-the-duplications-in-the-gadget-platform-crates.md), its builder and vocabulary parts
 - Relates to: [Let a list row show more of its entry, up to a row the gadget lays out itself](01M854WZA8CM6QVBKXR93ABYKC-let-a-list-row-show-more-of-its-entry-up-to-a-row-the-gadget-lays-out.md), the clipboard list rows as the first example

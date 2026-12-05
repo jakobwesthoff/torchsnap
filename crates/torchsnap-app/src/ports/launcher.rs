@@ -84,7 +84,7 @@ pub struct SourcedEntry {
 /// The content of an inline view: the display tree a gadget drew, as the
 /// host's validator passed it, with the icons the launcher can draw.
 /// Highlights of a text are char indices into it, like a row's matches.
-pub type InlineContent = torchsnap_gadget_ui::model::ValidNode<EntryIcon>;
+pub type InlineContent = torchsnap_gadget_ui_host::model::ValidNode<EntryIcon>;
 
 /// The one gadget-drawn view above the rows (ADR 0120). It is a stop of
 /// the selection like a row, with its own actions.
@@ -231,7 +231,7 @@ pub struct IconBytes {
 
 /// A gadget's view as the host's validator passed it, with the icons the
 /// launcher can draw.
-pub type ViewTree = torchsnap_gadget_ui::model::ValidView<EntryIcon>;
+pub type ViewTree = torchsnap_gadget_ui_host::model::ValidView<EntryIcon>;
 
 pub use torchsnap_core::views::{ViewImages, ViewMarkdown};
 

@@ -25,13 +25,13 @@ use torchsnap_ui::icon::Icon;
 
 use gpui::{AnyElement, App, ElementId, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::filter::Filtered;
-use torchsnap_gadget_ui::model::{
-    ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
-};
 use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
 use torchsnap_gadget_ui::ui::layout::GRID_INSET;
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{Axis, IconSize};
+use torchsnap_gadget_ui_host::model::{
+    ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
+};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
@@ -135,7 +135,7 @@ pub type Documents = Arc<HashMap<String, Arc<torchsnap_markdown::Document>>>;
 /// `source`, fitted into a box of `box_px` device pixels as `fit` says.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageRequest {
-    pub source: torchsnap_gadget_ui::model::ImageSource,
+    pub source: torchsnap_gadget_ui_host::model::ImageSource,
     pub box_px: (u32, u32),
     pub fit: torchsnap_ui::image::Fit,
 }
@@ -776,7 +776,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     /// list's pane beside the detail pane.
     fn split_view(
         &self,
-        split: &torchsnap_gadget_ui::model::ValidSplit<I>,
+        split: &torchsnap_gadget_ui_host::model::ValidSplit<I>,
         drawer: &Drawer<'_, I>,
         assembly: Assembly,
         window: &mut Window,

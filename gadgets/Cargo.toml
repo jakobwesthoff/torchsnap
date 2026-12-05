@@ -17,6 +17,7 @@
 [workspace]
 members = [
     "gadget-ui",
+    "gadget-ui-host",
     "gadget-sdk",
     "gadget-sql",
     "gadget-manifest",

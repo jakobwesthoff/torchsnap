@@ -11,20 +11,21 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_gadget_ui::model;
+use torchsnap_gadget_ui_host::model;
 
 use gpui::{
     App, AppContext as _, Context, HeadlessAppContext, ParentElement as _, Render, Styled as _,
     Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::{Rgba, RgbaImage};
-use torchsnap_gadget_ui::model::ValidView;
 use torchsnap_gadget_ui::ui;
+use torchsnap_gadget_ui_host::model::ValidView;
 use torchsnap_ui::controls::time_label::SystemClock;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::{self, Theme};
 
 use super::{ImageRequest, ShownImage, ViewSurface};
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// The window's width in points; the image box is 528 points wide in it,
 /// 16 points in from each side.

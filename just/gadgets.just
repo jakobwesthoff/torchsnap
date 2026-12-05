@@ -283,7 +283,7 @@ api-live-set dest:
     set -euo pipefail
     dest="{{ dest }}"
     cp -R gadgets/gadget-sdk/wit "$dest/wit"
-    cp gadgets/gadget-ui/vocabulary.json "$dest/vocabulary.json"
+    cp gadgets/gadget-ui-host/vocabulary.json "$dest/vocabulary.json"
     cp gadgets/gadget-manifest/manifest-schema.json "$dest/manifest-schema.json"
 
     # The corpus: every gadget's manifest, every fixture's, and the one that

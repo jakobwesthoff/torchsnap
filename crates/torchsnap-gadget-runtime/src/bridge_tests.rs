@@ -3709,7 +3709,7 @@ fn a_publish_into_a_replaced_instance_does_not_reach_the_new_one() {
     old.with_state_mut(|state| {
         let catalog = state.published.clone().expect("the old store");
         catalog.replace(
-            &torchsnap_gadget_ui::model::encode_catalog::<&str>(
+            &torchsnap_gadget_ui_host::model::encode_catalog::<&str>(
                 &[torchsnap_gadget_ui::ui::item("late", "Late")],
                 |m| Ok((*m).to_owned()),
             )

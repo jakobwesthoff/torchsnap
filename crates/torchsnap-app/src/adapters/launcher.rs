@@ -453,7 +453,12 @@ fn convert_inline(view: core_types::InlineView) -> InlineView {
             offer
                 .images
                 .into_iter()
-                .map(|(path, bytes)| (torchsnap_gadget_ui::model::ImageSource::Asset(path), bytes))
+                .map(|(path, bytes)| {
+                    (
+                        torchsnap_gadget_ui_host::model::ImageSource::Asset(path),
+                        bytes,
+                    )
+                })
                 .collect(),
         ),
     }

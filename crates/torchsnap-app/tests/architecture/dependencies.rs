@@ -173,6 +173,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-platform",
             "torchsnap-app",
             "torchsnap-gadget-ui",
+            "torchsnap-gadget-ui-host",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-tool",
@@ -188,6 +189,44 @@ const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
         name: "torchsnap-gadget-ui",
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
+    // The host's side of gadget UI reads what the model crate writes and
+    // nothing else of the product, so it names every other `torchsnap-*`
+    // crate as banned; `rule_gaps` fails on a crate the list does not
+    // name. No gadget may depend on it (ADR 135): the root graph holds no
+    // gadget, so `manifests.rs` checks the gadgets' manifests for that.
+    CrateRule {
+        name: "torchsnap-gadget-ui-host",
+        transitive_bans: &[
+            "gpui*",
+            "tauri*",
+            "torchsnap-test-support",
+            "torchsnap-updates",
+            "torchsnap-control",
+            "torchsnap-install",
+            "torchsnap-base",
+            "torchsnap-console",
+            "torchsnap-storage",
+            "torchsnap-settings",
+            "torchsnap-host-api",
+            "torchsnap-images",
+            "torchsnap-network",
+            "torchsnap-gadget-source",
+            "torchsnap-caps",
+            "torchsnap-gadget-runtime",
+            "torchsnap-builtin-gadgets",
+            "torchsnap-gadget-host",
+            "torchsnap-core",
+            "torchsnap-platform",
+            "torchsnap-ui",
+            "torchsnap-app",
+            "torchsnap-markdown",
+            "torchsnap-gadget-sql",
+            "torchsnap-gadget-manifest",
+            "torchsnap-gadget-tool",
+            "torchsnap-sign-update",
+        ],
         direct_bans: &[],
     },
     // The SQL rules of a gadget's connection, which the SDK's fake takes
@@ -220,6 +259,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-ui",
             "torchsnap-app",
             "torchsnap-markdown",
+            "torchsnap-gadget-ui-host",
             "torchsnap-sign-update",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-tool",
@@ -264,6 +304,7 @@ const CRATE_RULES: &[CrateRule] = &[
             "torchsnap-app",
             "torchsnap-markdown",
             "torchsnap-gadget-ui",
+            "torchsnap-gadget-ui-host",
             "torchsnap-gadget-sql",
             "torchsnap-sign-update",
         ],
@@ -391,6 +432,10 @@ pub(crate) const UI_MAY_USE: &[&str] = &["torchsnap-markdown"];
 /// model crate, whose limits it shares.
 pub(crate) const SQL_RULES_MAY_USE: &[&str] = &["torchsnap-gadget-ui"];
 
+/// The `torchsnap-*` crates that the host's side of gadget UI may depend
+/// on: the model crate it reads.
+pub(crate) const UI_HOST_MAY_USE: &[&str] = &["torchsnap-gadget-ui"];
+
 /// The `torchsnap-*` crates that the author tool may depend on: the
 /// manifest rules, which are what it checks a gadget against.
 pub(crate) const GADGET_TOOL_MAY_USE: &[&str] = &["torchsnap-gadget-manifest"];
@@ -439,6 +484,13 @@ fn crate_rule_violations(graph: &Graph) -> Vec<String> {
         "torchsnap-gadget-sql",
         SQL_RULES_MAY_USE,
         "SQL_RULES_MAY_USE",
+    ));
+    violations.extend(rule_gaps(
+        graph,
+        CRATE_RULES,
+        "torchsnap-gadget-ui-host",
+        UI_HOST_MAY_USE,
+        "UI_HOST_MAY_USE",
     ));
     violations.extend(rule_gaps(
         graph,
@@ -500,6 +552,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-base",
             "torchsnap-console",
             "torchsnap-gadget-ui",
+            "torchsnap-gadget-ui-host",
             "torchsnap-markdown",
             "torchsnap-settings",
             "torchsnap-storage",
@@ -550,6 +603,7 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-gadget-source",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",
+            "torchsnap-gadget-ui-host",
             "torchsnap-host-api",
             "torchsnap-images",
             "torchsnap-markdown",
@@ -860,6 +914,7 @@ mod planted {
         let gaps = [
             "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
             "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
+            "torchsnap-foo is neither banned for torchsnap-gadget-ui-host nor in UI_HOST_MAY_USE",
             "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
         ];
         for user in ["torchsnap-ui", "torchsnap-app"] {
@@ -882,6 +937,7 @@ mod planted {
             [
                 "torchsnap-foo is neither banned for torchsnap-gadget-sql nor in SQL_RULES_MAY_USE",
                 "torchsnap-foo is neither banned for torchsnap-gadget-tool nor in GADGET_TOOL_MAY_USE",
+                "torchsnap-foo is neither banned for torchsnap-gadget-ui-host nor in UI_HOST_MAY_USE",
                 "torchsnap-foo is neither banned for torchsnap-ui nor in UI_MAY_USE",
             ]
         );
@@ -897,6 +953,39 @@ mod planted {
         assert_eq!(
             crate_rule_violations(&banned),
             ["torchsnap-gadget-tool depends on torchsnap-core (banned: torchsnap-core)"]
+        );
+    }
+
+    /// The host's side of gadget UI reads the model crate and nothing
+    /// else of the product, and no GPUI crate.
+    #[test]
+    fn the_host_side_of_gadget_ui_may_use_the_model_crate_only() {
+        let allowed = graph(&[("torchsnap-gadget-ui-host", "torchsnap-gadget-ui")]);
+        assert!(crate_rule_violations(&allowed).is_empty());
+        let banned = graph(&[
+            ("torchsnap-gadget-ui-host", "torchsnap-core"),
+            ("torchsnap-gadget-ui-host", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = crate_rule_violations(&banned);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-gadget-ui-host depends on gpui (banned: gpui*)",
+                "torchsnap-gadget-ui-host depends on torchsnap-core (banned: torchsnap-core)",
+            ]
+        );
+    }
+
+    /// The model crate is what a gadget links, so it may not reach the
+    /// validator that only the host runs.
+    #[test]
+    fn the_model_crate_depending_on_the_host_side_is_caught() {
+        let graph = graph(&[("torchsnap-gadget-ui", "torchsnap-gadget-ui-host")]);
+        assert_eq!(
+            crate_rule_violations(&graph),
+            ["torchsnap-gadget-ui depends on torchsnap-gadget-ui-host (banned: torchsnap-*)"]
         );
     }
 }

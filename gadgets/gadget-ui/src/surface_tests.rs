@@ -5,8 +5,9 @@
 //! What a gadget author sees of this crate. The `ui` module is the one
 //! they import: builders and the small types the builders take. The host
 //! and the SDK's test harness read trees through `model`, which promises
-//! nothing, so a gadget that names a node struct or a validator cannot
-//! come to depend on them.
+//! nothing, so a gadget that names a node struct cannot come to depend on
+//! it. The validator is not in this crate at all: it lives in
+//! `torchsnap-gadget-ui-host`.
 
 /// The text of `pub mod <name> { ... }` in `lib.rs`.
 fn module_text(name: &str) -> String {
@@ -45,44 +46,15 @@ fn exported_names(module: &str) -> Vec<String> {
     names
 }
 
-/// What only the host and the SDK's harness read: the validators, the
-/// encoders, the reports, the validated tree and the node structs. `Node`
+/// What only the host and the SDK's harness read: the encoders and the
+/// node structs. `Node`
 /// stays with the builders: a view names it as its return type.
 const MODEL_ONLY: &[&str] = &[
-    "validate_content",
-    "validate_inline",
-    "validate_results",
-    "validate_view",
     "encode_catalog",
     "encode_results",
     "EncodedResults",
     "DroppedRow",
     "EncodeError",
-    "Caps",
-    "Checked",
-    "Diagnostic",
-    "DiagnosticKind",
-    "Refusal",
-    "RefusalKind",
-    "ImageSource",
-    "ValidAccessory",
-    "ValidInline",
-    "ValidInlineParts",
-    "ValidItem",
-    "ValidItemParts",
-    "ValidKind",
-    "ValidNode",
-    "ValidResults",
-    "Above",
-    "Filter",
-    "SectionRun",
-    "ValidCollection",
-    "ValidDetail",
-    "ValidEmpty",
-    "ValidPane",
-    "ValidSlot",
-    "ValidSplit",
-    "ValidView",
     "dump",
     "BadgeNode",
     "CodeNode",

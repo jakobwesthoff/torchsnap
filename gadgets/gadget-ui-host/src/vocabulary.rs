@@ -24,8 +24,8 @@ pub enum PropType {
 }
 
 impl PropType {
-    pub(crate) fn of(value: &crate::Value) -> Option<Self> {
-        use crate::Value;
+    pub(crate) fn of(value: &torchsnap_gadget_ui::Value) -> Option<Self> {
+        use torchsnap_gadget_ui::Value;
         Some(match value {
             Value::Text(_) => Self::Text,
             Value::Int(_) => Self::Int,

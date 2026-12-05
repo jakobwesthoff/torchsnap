@@ -93,6 +93,18 @@ fn words(text: &str) -> BTreeSet<String> {
     found
 }
 
+/// Whether `statement` holds `path` as a path of its own: not as the end
+/// of a longer identifier, so `torchsnap_gadget_ui_host::X` does not hold
+/// `host::`.
+fn names_path(statement: &str, path: &str) -> bool {
+    statement.match_indices(path).any(|(at, _)| {
+        statement[..at]
+            .chars()
+            .next_back()
+            .is_none_or(|before| !(before.is_alphanumeric() || before == '_'))
+    })
+}
+
 /// The names `source` binds with a `use` that comes from the generated
 /// bindings or the fakes that stand in for them: in `use
 /// crate::torchsnap::host::http::{HttpError, X as Y};` the names `HttpError`
@@ -178,7 +190,7 @@ pub(crate) fn exposed(source: &str) -> Vec<String> {
     let aliases = lib_aliases();
     let raw_in = |statement: &str| {
         let names = words(statement);
-        RAW_PATHS.iter().any(|path| statement.contains(path))
+        RAW_PATHS.iter().any(|path| names_path(statement, path))
             || imported.iter().any(|name| names.contains(name))
             || aliases.iter().any(|alias| names.contains(alias))
     };
@@ -619,6 +631,14 @@ fn an_alias_of_the_bindings_binds_raw_names() {
         let source = format!("{import}\npub fn raw(&self) -> {name} {{\n}}\n");
         assert_eq!(exposed(&source).len(), 1, "{import}");
     }
+}
+
+#[test]
+fn a_crate_whose_name_ends_in_a_raw_word_is_not_a_generated_path() {
+    let source = "pub use torchsnap_gadget_ui_host::{ValidateContent, ValidateView};\n";
+    assert!(exposed(source).is_empty());
+    let raw = "pub use crate::host::ValidateContent;\n";
+    assert_eq!(exposed(raw).len(), 1);
 }
 
 #[test]

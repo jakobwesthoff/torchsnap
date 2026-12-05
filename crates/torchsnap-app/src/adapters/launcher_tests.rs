@@ -117,13 +117,13 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
 // ---- inline views ----
 
 use torchsnap_gadget_ui::Icon as GadgetIcon;
-use torchsnap_gadget_ui::model::ValidNode;
 use torchsnap_gadget_ui::ui::{self as gadget_ui};
+use torchsnap_gadget_ui_host::model::ValidNode;
 
 /// `content` as the host's validator passes it, with its icons
 /// resolved in order to `icons`.
 fn valid(
-    content: impl Into<torchsnap_gadget_ui::model::Content>,
+    content: impl Into<torchsnap_gadget_ui_host::model::Content>,
     icons: Vec<core_types::EntryIcon>,
 ) -> ValidNode<core_types::EntryIcon> {
     let mut icons = icons.into_iter();
@@ -209,7 +209,7 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
     };
 
     assert!(Arc::ptr_eq(&view.markdown["/note"], &document));
-    let source = torchsnap_gadget_ui::model::ImageSource::Asset("pic.png".into());
+    let source = torchsnap_gadget_ui_host::model::ImageSource::Asset("pic.png".into());
     assert_eq!(view.images.len(), 1);
     assert!(
         Arc::ptr_eq(&view.images[&source], &picture),
@@ -1147,7 +1147,7 @@ fn the_launchers_inputs_become_the_hosts_events() {
 
 /// A view with one item titled "😀 é" whose title matches at the
 /// UTF-16 offset of "é", behind an emoji of two UTF-16 units.
-fn core_tree() -> Arc<torchsnap_gadget_ui::model::ValidView<core_types::EntryIcon>> {
+fn core_tree() -> Arc<torchsnap_gadget_ui_host::model::ValidView<core_types::EntryIcon>> {
     let node: gadget_ui::Node<String> = gadget_ui::list("Notes")
         .item(
             gadget_ui::item("c", "😀 é")
@@ -1221,7 +1221,7 @@ fn an_update_reaches_the_launcher_with_its_tree_and_its_fields() {
 
 #[test]
 fn an_update_carries_its_image_bytes_and_parsed_markdown_by_the_models_names() {
-    use torchsnap_gadget_ui::model::ImageSource;
+    use torchsnap_gadget_ui_host::model::ImageSource;
     let document = Arc::new(torchsnap_markdown::parse("[docs](https://example.com)"));
     let mut message = update(4, false);
     if let core_views::ViewMessage::Update {
@@ -1364,6 +1364,8 @@ fn a_window_the_list_needs_reaches_the_host_in_its_terms() {
 // ---------------------------------------------------------
 
 use torchsnap_core::views::{ErasedUi, ViewHost};
+use torchsnap_gadget_ui_host::ValidateContent as _;
+use torchsnap_gadget_ui_host::ValidateView as _;
 
 /// What the view code of the test gadgets heard, in order. The lane
 /// runs the code on its own thread, so a test waits for a line.

@@ -9,19 +9,20 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 
-use crate::Action;
-use crate::filter::{Fields, Filtered, MatchFields, filter_items};
-use crate::geometry::CollectionLayout;
-use crate::panes::Share;
 use crate::valid::{ValidInline, ValidItem, ValidNode};
+use torchsnap_gadget_ui::Action;
+use torchsnap_gadget_ui::filter::{Fields, Filtered, MatchFields, filter_items};
+use torchsnap_gadget_ui::geometry::CollectionLayout;
+use torchsnap_gadget_ui::model::Share;
 
 /// A view that passed the validator. Only this crate builds one, so the
 /// inline stands before the collection, there is at most one of each and
 /// at most one status line.
 ///
-/// ```compile_fail
+/// ```compile_fail,E0451
 /// // The fields are private, so no code outside the crate can put two
 /// // valid lists into one view.
+/// use torchsnap_gadget_ui_host::model;
 /// use torchsnap_gadget_ui::ui;
 /// let _forged = model::ValidView::<torchsnap_gadget_ui::Icon> {
 ///     header: Vec::new(),
@@ -215,7 +216,7 @@ impl<I> ValidSplit<I> {
 ///
 /// ```
 /// // A host matches the panes and the slots by their variants.
-/// use torchsnap_gadget_ui::model::{ValidPane, ValidSlot};
+/// use torchsnap_gadget_ui_host::model::{ValidPane, ValidSlot};
 /// fn detail_key<I>(pane: &ValidPane<I>) -> Option<&str> {
 ///     match pane {
 ///         ValidPane::Detail(detail) => detail.for_key(),
@@ -547,5 +548,17 @@ impl<I> ValidEmpty<I> {
             action.destructive.hash(&mut hasher);
         }
         hasher.finish()
+    }
+}
+
+/// The matcher reads the title, subtitle and keywords the validator
+/// cleaned, so its highlights point into the text the host shows.
+impl<I> MatchFields for ValidItem<I> {
+    fn match_fields(&self) -> Option<Fields<'_>> {
+        Some(Fields {
+            title: self.title(),
+            subtitle: self.subtitle(),
+            keywords: self.keywords(),
+        })
     }
 }

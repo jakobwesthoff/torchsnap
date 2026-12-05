@@ -209,7 +209,7 @@ fn a_tree_the_validator_refuses_is_written_every_time() {
 fn links_past_the_trees_cap_are_a_warning_and_keep_their_text() {
     let (views, _opened) = opening_views(&["https"]);
     let collector = Collector::new(true);
-    let cap = torchsnap_gadget_ui::model::Caps::HOST.markdown_links();
+    let cap = torchsnap_gadget_ui_host::model::Caps::HOST.markdown_links();
     let source: String = (0..=cap)
         .map(|n| format!("[link {n}](https://example.com/{n}) "))
         .collect();

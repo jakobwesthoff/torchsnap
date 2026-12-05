@@ -64,7 +64,7 @@ impl Contract {
         let gadgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");
         Self {
             wit: gadgets.join("gadget-sdk/wit"),
-            vocabulary: gadgets.join("gadget-ui/vocabulary.json"),
+            vocabulary: gadgets.join("gadget-ui-host/vocabulary.json"),
             schema: gadgets.join("gadget-manifest/manifest-schema.json"),
         }
     }

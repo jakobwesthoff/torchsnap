@@ -6,11 +6,12 @@
 //! icon without one is decorative, and an author's check warns for an
 //! accessory icon a screen reader would skip.
 
+use crate::ValidateView as _;
 use crate::model;
 use crate::model::{Caps, DiagnosticKind, ValidAccessory, ValidKind};
-use crate::ui::{self, Accessory};
-use crate::wire::{WireNode, WireTree};
-use crate::{Icon, Prop, Value};
+use torchsnap_gadget_ui::ui::{self, Accessory};
+use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+use torchsnap_gadget_ui::{Icon, Prop, Value};
 
 type Msg = &'static str;
 

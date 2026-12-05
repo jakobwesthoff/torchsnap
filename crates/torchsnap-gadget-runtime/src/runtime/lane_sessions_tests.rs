@@ -968,6 +968,7 @@ fn a_held_back_failure_line_writes_no_record() {
 
 // ----- the collection window ------------------------------------------
 
+use torchsnap_gadget_ui_host::ValidateView as _;
 use torchsnap_host_api::views::{CollectionWindow, HostView};
 
 fn window(start: u32, count: u32) -> CollectionWindow {
@@ -1007,10 +1008,13 @@ fn window_tree(total: u32, offset: u32, delivered: u32) -> Arc<ValidView<EntryIc
         props: Vec::new(),
     };
     Arc::new(
-        torchsnap_gadget_ui::model::validate_view(&wire, &torchsnap_gadget_ui::model::Caps::HOST)
-            .expect("a valid window")
-            .value
-            .map_icons(&mut |_| None),
+        torchsnap_gadget_ui_host::model::validate_view(
+            &wire,
+            &torchsnap_gadget_ui_host::model::Caps::HOST,
+        )
+        .expect("a valid window")
+        .value
+        .map_icons(&mut |_| None),
     )
 }
 
