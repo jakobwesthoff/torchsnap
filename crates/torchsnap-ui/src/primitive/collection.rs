@@ -189,6 +189,9 @@ pub(super) struct Collection<'a, A> {
     pub(super) sections: &'a [Section],
     /// Drawn for every item the owner has not sent.
     pub(super) placeholder: &'a Primitive<A>,
+    /// The rows scroll sideways together, the content as wide as the
+    /// widest row drawn so far; otherwise each cell cuts its item.
+    pub(super) scroll_x: bool,
 }
 
 impl<A: Clone + 'static> Collection<'_, A> {
@@ -270,6 +273,14 @@ impl<A: Clone + 'static> Collection<'_, A> {
         }
         let visible = lines.in_view(scrolled, height, line_height);
 
+        // A row the list has not drawn has no width yet, so the content is
+        // as wide as the widest row drawn under this key, and grows when a
+        // wider one comes into view.
+        let widest = self
+            .scroll_x
+            .then(|| window.use_keyed_state(context.part("widest"), cx, |_, _| 0.0_f32));
+        let content_width = widest.as_ref().map(|widest| width.max(*widest.read(cx)));
+
         let theme = Theme::of(cx);
         let header_step = TextStep::Xs.of(&theme.metrics);
         let header_colour = style::colour(Color::TextSecondary, &theme);
@@ -298,7 +309,24 @@ impl<A: Clone + 'static> Collection<'_, A> {
                         let mut item_context = context.child(child_key(item), index as usize);
                         item_context.selected_item = selected == Some(index);
                         let cell = draw(item, &item_context, owner, window, cx);
-                        cells.push(div().w(share).h_full().overflow_hidden().child(cell));
+                        let frame = div().w(share).h_full();
+                        let frame = match &widest {
+                            Some(widest) => {
+                                let widest = widest.clone();
+                                frame.on_children_prepainted(move |bounds, window, cx| {
+                                    let Some(bounds) = bounds.first() else {
+                                        return;
+                                    };
+                                    let row = f32::from(bounds.size.width);
+                                    if row > *widest.read(cx) {
+                                        widest.update(cx, |widest, _| *widest = row);
+                                        window.refresh();
+                                    }
+                                })
+                            }
+                            None => frame.overflow_hidden(),
+                        };
+                        cells.push(frame.child(cell));
                     }
                     place.h(px(row_height)).flex().children(cells)
                 }
@@ -306,14 +334,18 @@ impl<A: Clone + 'static> Collection<'_, A> {
             drawn.push(element);
         }
         let extent = px(lines.height);
-        div()
-            .id(context.id())
-            .size_full()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&handle)
-            .child(div().relative().w_full().h(extent).children(drawn))
-            .into_any_element()
+        let content = div().relative().h(extent).children(drawn);
+        let content = match content_width {
+            Some(content_width) => content.w(px(content_width)),
+            None => content.w_full(),
+        };
+        let area = div().id(context.id()).size_full().min_h_0();
+        let area = if self.scroll_x {
+            area.overflow_scroll()
+        } else {
+            area.overflow_y_scroll()
+        };
+        area.track_scroll(&handle).child(content).into_any_element()
     }
 }
 

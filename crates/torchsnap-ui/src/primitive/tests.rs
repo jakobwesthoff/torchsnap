@@ -757,6 +757,7 @@ fn long_list() -> Primitive<String> {
         rows,
         sections: Vec::new(),
         placeholder,
+        scroll_x: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -985,6 +986,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
         rows: (0..3).map(row).collect(),
         sections: Vec::new(),
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x: false,
     });
     let pane = Sizing {
         size: Dimensions {
@@ -1072,4 +1074,76 @@ fn escape_on_an_overlay_without_dismiss_runs_nothing(cx: &mut TestAppContext) {
     let cx = draw_with_modal_keys(cx, host.clone(), view_with_overlay(None));
     cx.simulate_keystrokes("escape");
     assert!(host.ran.borrow().is_empty());
+}
+
+// =========================================================
+// A list that scrolls sideways
+// =========================================================
+
+/// A list in a 200 by 100 point pane whose three rows are 500 points wide
+/// and do not shrink, keyed "wide-<n>".
+fn wide_list(scroll_x: bool) -> Primitive<String> {
+    let wide = Sizing {
+        size: Dimensions {
+            width: Size::Points(500.0),
+            height: Size::Points(20.0),
+        },
+        shrink: 0.0,
+        ..Sizing::default()
+    };
+    let rows = (0..3)
+        .map(|n| keyed(&format!("wide-{n}"), wide, Overflow::default(), Vec::new()))
+        .collect();
+    let list = Primitive::from(VirtualListProps {
+        key: "list".into(),
+        label: line("Lines"),
+        row_height: 20.0,
+        section_height: None,
+        total: None,
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
+        scroll_x,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![list])
+}
+
+fn wheel_right(cx: &mut VisualTestContext, pixels: f32) {
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(px(50.0), px(30.0)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(-pixels), px(0.0))),
+        ..Default::default()
+    });
+    settle(cx);
+}
+
+fn left_of(cx: &mut VisualTestContext, key: &'static str) -> f32 {
+    f32::from(cx.debug_bounds(key).expect("laid out").origin.x)
+}
+
+#[gpui::test]
+fn a_list_that_scrolls_sideways_moves_its_rows_together(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), wide_list(true));
+    settle(cx);
+    let (first, second) = (left_of(cx, "wide-0"), left_of(cx, "wide-1"));
+    wheel_right(cx, 120.0);
+    assert_eq!(left_of(cx, "wide-0"), first - 120.0);
+    assert_eq!(left_of(cx, "wide-1"), second - 120.0);
+}
+
+#[gpui::test]
+fn a_list_that_does_not_scroll_sideways_stays_put(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), wide_list(false));
+    settle(cx);
+    let first = left_of(cx, "wide-0");
+    wheel_right(cx, 120.0);
+    assert_eq!(left_of(cx, "wide-0"), first);
 }

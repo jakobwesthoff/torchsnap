@@ -21,8 +21,8 @@ const CODE_INSET: f32 = 12.0;
 /// `text` as code under `key`, which keeps its scroll offset from tree to
 /// tree; `label` names it for a screen reader.
 ///
-/// Unwrapped, each line is a row of a `virtual_list`, cut at the area's
-/// edge, so only the lines in view are drawn. The list sends its first
+/// Unwrapped, each line is a row of a `virtual_list` whose rows scroll
+/// sideways together, so only the lines in view are drawn. The list sends its first
 /// `LIST_ROWS` lines and the count of all, and the host asks for the
 /// others as the user scrolls. Wrapped, the lines take the room they need,
 /// which a list of equal rows cannot, so the whole text is one `text` in a
@@ -30,7 +30,11 @@ const CODE_INSET: f32 = 12.0;
 pub fn code<A>(key: impl Into<Key>, label: Line, text: &Block, wrap: bool) -> Primitive<A> {
     let key = key.into();
     if wrap {
-        let mut area = flex(Axis::Vertical, 0.0, vec![mono(text.clone(), None)]);
+        let mut area = flex(
+            Axis::Vertical,
+            0.0,
+            vec![Primitive::from(mono(text.clone()))],
+        );
         area.key = Some(key);
         area.layout.align = Align::Stretch;
         area.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
@@ -55,29 +59,35 @@ pub fn code<A>(key: impl Into<Key>, label: Line, text: &Block, wrap: bool) -> Pr
         rows,
         sections: Vec::new(),
         placeholder: code_line(""),
+        scroll_x: true,
     })
 }
 
-/// One line of code in its row, inset from the area's sides.
-// TODO: an unwrapped line ends in an ellipsis at the edge, where the host's
-// code view clips it without one; `text` has no clip without an ellipsis.
+/// One line of code in its row, inset from the area's sides, whole: the
+/// list scrolls sideways to a long one.
 fn code_line<A>(line: &str) -> Primitive<A> {
     let mut row = flex(
         Axis::Horizontal,
         0.0,
-        vec![mono(Block::sanitized(line), Some(1))],
+        vec![unwrapped(mono(Block::sanitized(line)))],
     );
     row.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
     row.sizing.size.height = Size::Points(CODE_LINE_HEIGHT);
     Primitive::from(row)
 }
 
-fn mono<A>(text: Block, max_lines: Option<u16>) -> Primitive<A> {
-    Primitive::from(TextProps {
+fn mono(text: Block) -> TextProps {
+    TextProps {
         text,
         size: TextSize::Sm,
         family: Family::Mono,
-        max_lines,
         ..TextProps::default()
+    }
+}
+
+fn unwrapped<A>(props: TextProps) -> Primitive<A> {
+    Primitive::from(TextProps {
+        wrap: false,
+        ..props
     })
 }

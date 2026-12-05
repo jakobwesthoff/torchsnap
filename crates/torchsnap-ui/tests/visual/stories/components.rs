@@ -206,7 +206,10 @@ fn split_story(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn code_story(_: &mut Window, _: &mut App) -> AnyElement {
-    let source = block("fn main() {\n    println!(\"Hello, world!\");\n}");
+    // The middle line runs past the area; the list scrolls sideways to it.
+    let source = block(
+        "fn main() {\n    let config = std::env::var(\"TORCHSNAP_CONFIG\").unwrap_or_else(|_| default_path());\n}",
+    );
     drawn(code("source", line("Source"), &source, false))
 }
 

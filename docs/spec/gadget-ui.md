@@ -240,7 +240,9 @@ pub struct Style {
   from 16 to 400. A row is
   any tree of primitives, cut to the row height. The host computes the
   place of every row from the two heights and the order of rows and
-  section headers, without measuring.
+  section headers, without measuring. With `scroll_x` its rows scroll
+  sideways together instead of being cut at its edge; it is then as wide
+  as the widest row it has drawn so far.
 - A `virtual_grid` declares a minimum cell width and an aspect ratio. The host
   takes as many columns as cells of the minimum width fit, shares the
   width evenly between them and derives the cell height from the aspect
@@ -342,7 +344,8 @@ spinner, placeholders, dialog frame. Each is a function that returns a
 `Primitive<A>`, sized as the host drew the kinds of API 0.11.
 
 - **Code** is a `virtual_list` with one `mono` text line per row, so only
-  the lines in view are drawn. It sends its first 512 lines (the row cap
+  the lines in view are drawn; a line keeps whole and the rows scroll
+  sideways (`scroll_x`). It sends its first 512 lines (the row cap
   of a list) and the count of all; the host asks for the rest as the user
   scrolls. Wrapped code takes the room each line needs, which equal rows
   cannot, so it is one `text` in a scrolling `div`. For 5 000 lines in a 600 by 400 point pane,

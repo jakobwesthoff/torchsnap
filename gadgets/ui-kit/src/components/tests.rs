@@ -496,6 +496,21 @@ fn unwrapped_code_is_a_list_of_one_row_a_line() {
 }
 
 #[test]
+fn unwrapped_code_scrolls_sideways_to_whole_lines() {
+    let tree: Tree = code("source", line("Source"), &block("a long line"), false);
+    let Primitive::VirtualList(list) = &tree else {
+        panic!("unwrapped code is a virtual list");
+    };
+    assert!(list.scroll_x);
+    for node in nodes(&tree) {
+        if let Primitive::Text(text) = node {
+            assert!(!text.wrap, "a line keeps whole");
+            assert_eq!(text.max_lines, None, "and ends in no ellipsis");
+        }
+    }
+}
+
+#[test]
 fn long_code_sends_its_first_rows_and_the_count_of_all() {
     let long = (0..2_000)
         .map(|n| n.to_string())

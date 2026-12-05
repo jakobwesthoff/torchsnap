@@ -32,6 +32,7 @@ pub(super) fn render<A: Clone + 'static>(
         items: &props.cells,
         sections: &props.sections,
         placeholder: &props.placeholder,
+        scroll_x: false,
     }
     .render(context, owner, window, cx)
 }

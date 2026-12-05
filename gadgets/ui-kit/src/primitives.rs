@@ -496,6 +496,12 @@ pub struct VirtualListProps<N> {
     pub sections: Vec<Section>,
     /// Drawn for every row the gadget has not sent yet.
     pub placeholder: N,
+    /// The rows scroll sideways together instead of being cut at the
+    /// list's edge, such as the lines of code that do not wrap. The list is
+    /// as wide as the widest row it has drawn so far, as it does not draw
+    /// the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scroll_x: bool,
 }
 
 impl<N> VirtualListProps<N> {
@@ -510,6 +516,7 @@ impl<N> VirtualListProps<N> {
             rows: self.rows.into_iter().map(&mut convert).collect(),
             sections: self.sections,
             placeholder: convert(self.placeholder),
+            scroll_x: self.scroll_x,
         }
     }
 }

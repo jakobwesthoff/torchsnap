@@ -105,6 +105,7 @@ fn every_primitive() -> Wire {
             first: 0,
         }],
         placeholder: placeholder.clone(),
+        scroll_x: false,
     });
     let grid = Wire::from(VirtualGridProps {
         key: "emoji".into(),
@@ -495,6 +496,7 @@ fn check_reports_a_virtual_lists_heights_and_window() {
                 })
                 .collect(),
             placeholder: text(""),
+            scroll_x: false,
         }))
     };
     assert_eq!(

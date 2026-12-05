@@ -468,6 +468,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
             },
         ],
         placeholder: placeholder_row(),
+        scroll_x: false,
     });
     drawn(pane(200.0, list))
 }

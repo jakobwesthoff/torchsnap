@@ -59,6 +59,7 @@ fn list(key: &str) -> Tree {
         rows: vec![entry("row")],
         sections: Vec::new(),
         placeholder: text(""),
+        scroll_x: false,
     })
 }
 
