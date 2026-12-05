@@ -17,4 +17,9 @@ impl SingleInstance for Unsupported {
             operation: "SingleInstance::forward",
         })
     }
+    fn release(&self) -> PlatformResult<()> {
+        Err(PlatformError::Unsupported {
+            operation: "SingleInstance::release",
+        })
+    }
 }

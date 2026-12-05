@@ -458,6 +458,24 @@ impl SingleInstance for MacSingleInstance {
             }
         }
     }
+
+    fn release(&self) -> PlatformResult<()> {
+        if !self.primary.swap(false, Ordering::AcqRel) {
+            return Ok(());
+        }
+        // The accept loop sleeps in `accept`; a connection wakes it to see
+        // the flag, so it connects before the endpoint goes.
+        self.shared.stopped.store(true, Ordering::Release);
+        UnixStream::connect(&self.endpoint).ok();
+        match fs::remove_file(&self.endpoint) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(PlatformError::failed(
+                "SingleInstance::release",
+                format!("cannot remove {}: {error}", self.endpoint.display()),
+            )),
+        }
+    }
 }
 
 impl MacSingleInstance {
@@ -621,6 +639,22 @@ mod tests {
             second.acquire().expect("second acquires"),
             InstanceRole::Secondary
         );
+    }
+
+    #[test]
+    fn release_removes_the_endpoint_so_the_next_start_is_primary_at_once() {
+        let dir = private_tmp();
+        let endpoint = dir.path().join("si.sock");
+        let primary = instance(&endpoint);
+        primary.acquire().expect("primary acquires");
+        assert!(endpoint.exists());
+
+        primary.release().expect("releases");
+        primary.release().expect("a second release does nothing");
+
+        assert!(!endpoint.exists());
+        let next = instance(&endpoint);
+        assert_eq!(next.acquire().expect("acquires"), InstanceRole::Primary);
     }
 
     #[test]
