@@ -21,7 +21,7 @@ The screenshot tests of `torchsnap-ui` and `torchsnap-app` sit behind a `visual-
 - Rules that exist only for the feature: the architecture test `modules::every_screenshot_module_of_the_app_sits_behind_the_visual_tests_feature` (0.65 s, it parses every file of the app) with its helper `ungated_screenshot_modules`, and the `--skip a_changed_rendering --skip the_tolerance` in `test-visual-update`.
 - The lead's script comment records the price of the gap: "The other windows' screenshots, which no gate ran until 2026-11-29, when a theme change altered 19 of their references unnoticed."
 
-Run time of the suites, same log: ui stories 47.9 s (about 30 s of it the render-twice test of todo `01M8MJD9KGPAWGRG58ZWX49AKK`), launcher 14.9 s, settings 6.3 s, welcome 1.7 s, console 1.3 s, update 0.9 s. All with `--test-threads=1`, and each scene holds a process-wide lock anyway.
+Run time of the suites, same log: ui stories 47.9 s (about 30 s of it the render-twice test, removed since), launcher 14.9 s, settings 6.3 s, welcome 1.7 s, console 1.3 s, update 0.9 s. All with `--test-threads=1`, and each scene holds a process-wide lock anyway.
 
 ## Why it is worth less than it costs
 
@@ -51,11 +51,7 @@ Small in code: two manifests, six `mod` lines, three recipes, one architecture t
 
 - Verdict: do. Effort: small in code; the CI question stays open as the todo says.
 - Holds for every repository fact; the timings come from the logbook. Both reviewers agree; Opus's additions (a nextest test group with a small `max-threads` instead of `--test-threads=1`, splitting the story test per group) are the right shape. The `window-screenshot` feature is separate and stays.
-- Order: 01M8MJD9KG first (removes 30 s), then this, then 01M8MK5VFP. Touches CLAUDE.md-listed gates only indirectly (`just test` then runs the pixels).
-
-## Relations
-
-- Relates to: [Drop the visual test that renders every story twice](01M8MJD9KGPAWGRG58ZWX49AKK-drop-the-visual-test-that-renders-every-story-twice.md)
+- Order: this, then 01M8MK5VFP (the render-twice test is already gone). Touches CLAUDE.md-listed gates only indirectly (`just test` then runs the pixels).
 
 Found by Fable in the review of 2026-11-29 (tests).
 
@@ -65,7 +61,7 @@ I reached the same finding independently and agree with the proposal. Three addi
 
 - **The second build is measured, and it is larger than one link.** In the full gate of 2026-11-29 21:42 (`logs/20261129T214206-image-key-full.log` in the Linux logbook), the workspace test build took 4 min 03 s (line 105). The first app visual step, `cargo test -p torchsnap-app --features visual-tests --lib windows::launcher::screenshots`, then compiled 15 crates again, `torchsnap-gadget-ui` through `torchsnap-core` and `torchsnap-app` (lines 10446 to 10460), in 2 min 35 s. So after a change low in the host stack, the `-p` feature resolution costs two and a half minutes on top of the 25 s the app's screenshots run. The ui visual step needed no rebuild in that run, so the cost depends on where the change lands.
 - **The serial order comes from memory, not from correctness.** The Linux logbook (`journal.md`, 2026-11-28 10:52) records why the story runs went to `--test-threads=1`: `every_story_matches_its_references` alone peaks at 2.9 GB, and three story tests rendering every story in one process went past the 8 GB scope. The lock is a macOS CoreGraphics workaround inside one process. Under nextest each app screenshot test is one scene in one process, so the 66 app tests could run four at a time; a test group with a small `max-threads` bounds the memory instead of `--test-threads=1` for the whole executable.
-- **The story suite needs splitting to gain from nextest.** `every_story_matches_its_references` is one test that loops over 131 stories in both appearances (about 18 s once the render-twice test of `01M8MJD9KGPAWGRG58ZWX49AKK` is gone). In the nextest run it would be the longest single test by far, and the tail of the run waits for it. One test per story group (22 modules under `tests/visual/stories/`), or per story with a `harness = false` target, lets nextest spread it and also keeps the peak memory per process small, if the 2.9 GB grows with the number of scenes rendered in one process. Whether it does is unmeasured: each `capture` builds and drops its own `HeadlessAppContext` and renderer, so a growth would point at something the renderer keeps per process. The collected failure report across all stories would then come from nextest's summary instead of one panic message.
+- **The story suite needs splitting to gain from nextest.** `every_story_matches_its_references` is one test that loops over 131 stories in both appearances (about 18 s without the render-twice test, which is gone). In the nextest run it would be the longest single test by far, and the tail of the run waits for it. One test per story group (22 modules under `tests/visual/stories/`), or per story with a `harness = false` target, lets nextest spread it and also keeps the peak memory per process small, if the 2.9 GB grows with the number of scenes rendered in one process. Whether it does is unmeasured: each `capture` builds and drops its own `HeadlessAppContext` and renderer, so a growth would point at something the renderer keeps per process. The collected failure report across all stories would then come from nextest's summary instead of one panic message.
 
 What I would weigh against it: under nextest, a story test per group starts the process, the text system and the emoji font once per group instead of once per run. That is about 22 process starts against today's one, small next to 18 s of rendering.
 

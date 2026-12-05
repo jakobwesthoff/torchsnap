@@ -51,7 +51,6 @@ Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover
 
 ## Relations
 
-- Relates to: [Drop the visual test that renders every story twice](01M8MJD9KGPAWGRG58ZWX49AKK-drop-the-visual-test-that-renders-every-story-twice.md)
 - Relates to: [Run the screenshot tests in the normal test run and drop the visual-tests features](01M8MJPHWKRPN3A5939GCAVZV6-run-the-screenshot-tests-in-the-normal-test-run-and-drop-the-visual.md)
 
 Found by Fable in the review of 2026-11-29 (tests).

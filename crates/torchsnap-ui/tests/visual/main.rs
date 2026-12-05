@@ -49,25 +49,6 @@ fn a_planted_colour_change_fails() {
     .unwrap_or_else(|message| panic!("{message}"));
 }
 
-/// Two renderings of one story are equal, the other acceptance check:
-/// a reference is only worth tracking when a rerun cannot differ from it.
-/// It runs over every story, so an animation or a clock in a new story
-/// shows up here and not as a flaky reference.
-#[test]
-fn rendering_twice_gives_the_same_pixels() {
-    for story in stories::stories() {
-        for (_, appearance) in APPEARANCES {
-            assert_eq!(
-                render_story(story, appearance),
-                render_story(story, appearance),
-                "{} / {} differs between two renderings",
-                story.group,
-                story.name
-            );
-        }
-    }
-}
-
 #[test]
 fn no_reference_is_left_without_a_story() {
     assert_eq!(

@@ -42,19 +42,6 @@ fn a_story_with_a_tab_stop_shows_the_focus_ring_of_its_control() {
 }
 
 #[test]
-fn a_story_without_tab_stops_renders_the_same_twice() {
-    let button = Story::new("Button", "ring", |_: &mut Window, _: &mut App| {
-        Button::new("story-ring", "Install").into_any_element()
-    });
-    let (_, appearance) = APPEARANCES[0];
-
-    assert_eq!(
-        render_story(button, appearance),
-        render_story(button, appearance)
-    );
-}
-
-#[test]
 fn a_story_expects_a_light_and_a_dark_reference() {
     let dir = references_with(&["badge-neutral-light.png", "badge-neutral-dark.png"]);
     assert_eq!(

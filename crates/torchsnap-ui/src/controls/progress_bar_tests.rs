@@ -48,9 +48,9 @@ fn pulsing_fill_alpha(cx: &mut TestAppContext, reduce_motion: bool) -> f32 {
     fill_alpha(cx, accent)
 }
 
-/// The visual tests render a story twice and compare the pixels, so
-/// the pulse follows the app's clock, which a test controls, and not
-/// the wall clock, which differs between two renderings.
+/// The visual tests compare a story's pixels with a tracked reference,
+/// so the pulse follows the app's clock, which a test controls, and not
+/// the wall clock, which differs between two runs.
 #[gpui::test]
 fn the_pulse_does_not_move_with_wall_clock_time(cx: &mut TestAppContext) {
     let (accent, cx) = open_pulsing(cx, false);
