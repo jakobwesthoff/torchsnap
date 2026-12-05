@@ -1918,12 +1918,10 @@ impl GadgetHost {
     ///
     /// Tokio runtime precondition: callers must invoke this from a
     /// thread that has a current Tokio runtime (a worker or a
-    /// `spawn_blocking` task on a multi-thread runtime). Gadget
-    /// `execute()` implementations can reach the `http::fetch` host
-    /// import, which calls `Handle::current()` inside reqwest's
-    /// internal machinery. A thread without a runtime, such as the
-    /// main thread, does **not** satisfy this precondition: its caller
-    /// wraps the call in `tokio::task::spawn_blocking`.
+    /// `spawn_blocking` task on a multi-thread runtime). A thread
+    /// without a runtime, such as the main thread, does **not** satisfy
+    /// this precondition: its caller wraps the call in
+    /// `tokio::task::spawn_blocking`.
     ///
     /// `stamp` is the user interaction behind the call (the key press that
     /// ran the action); the gadget lends it to the requests the action

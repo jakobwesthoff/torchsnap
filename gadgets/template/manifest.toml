@@ -28,8 +28,8 @@ migrations = [
 
 # Scheduled background tasks. The host runs a per-gadget
 # tokio scheduler that walks every entry below, sleeps until
-# the earliest next fire across all of them, and invokes the
-# `tasks::run-task` guest export with the task's `id`.
+# the earliest next fire across all of them, and hands the
+# due task's `id` to `update` as `GadgetEvent::Scheduled`.
 #
 # Schedules are 5-field POSIX cron expressions
 # (`minute hour day month weekday`). Sub-minute scheduling

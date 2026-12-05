@@ -137,19 +137,21 @@ pub mod prelude {
     //! Common glob import for gadget authors.
     //!
     //! `use torchsnap_gadget_sdk::prelude::*;` pulls in the
-    //! typed [`Search`], [`Messaging`] and [`Lifecycle`] traits with
-    //! the entry and action types gadgets work with every file, the
-    //! task guest trait, the SDK's helper
-    //! modules, and the `define_gadget!` / `impl_noop_*!`
-    //! macros gadgets use to wire themselves up. Host import
-    //! modules (`assets`, `clipboard`, `frecency`, `http`,
-    //! `opener`) are also surfaced so gadget code can call them
-    //! without an extra `use`.
+    //! [`Gadget`] trait with [`GadgetEvent`], [`StartContext`],
+    //! [`Cmd`] and the result and action types of the model crate
+    //! (`ui`, [`SearchResponse`], [`Scored`], [`Slot`]), the
+    //! `define_gadget!` macro that wires a gadget up, the SDK's
+    //! helper modules (`cache`, `command`, `http`, `settings`,
+    //! `sql_storage`, `time`, `website_metadata`, ...), the host
+    //! import modules (`assets`, `clipboard`, `frecency`, `opener`,
+    //! ...) and the logging macros.
     //!
-    //! The generated `SearchGuest`, `MessagingGuest` and
-    //! `LifecycleGuest`, and the `messaging` module's JSON helpers,
-    //! are meant for hand-written impls and are imported from the
-    //! crate root directly.
+    //! The older [`Search`], [`Messaging`], [`Lifecycle`] and
+    //! [`TasksGuest`] traits, `define_legacy_gadget!` and the
+    //! `impl_noop_*!` macros are in it too, for gadgets that are not
+    //! yet a [`Gadget`]. The other generated guest traits and the
+    //! `messaging` module's JSON helpers are imported from the crate
+    //! root directly.
     pub use super::messaging::Messaging;
     pub use super::{
         Action, Actions, Cmd, Effect, EntryIcon, Icon, Never, RequestError, Scored, Search,

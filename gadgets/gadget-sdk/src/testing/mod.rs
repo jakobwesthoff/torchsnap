@@ -17,10 +17,10 @@
 //!
 //! The state of the fakes belongs to the thread of the test. A fresh
 //! state starts with [`fakes`], and lasts until the next one on that
-//! thread. A fake that has no sensible native answer (`command`,
-//! `http` without a canned response, `website-metadata` without a
-//! result for the domain) returns its service's error that says the
-//! call is not faked, never a panic.
+//! thread. A fake that has no sensible native answer, such as a
+//! blocking `website-metadata` lookup for a domain the test set no
+//! result for, returns its service's error that says the call is not
+//! faked, never a panic.
 //!
 //! A task that awaits `http::fetch_async`, `command::run_async`,
 //! `website_metadata::lookup_async` or `time::sleep` leaves a request
