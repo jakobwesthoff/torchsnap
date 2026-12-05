@@ -168,6 +168,9 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
     let Some(handle) = launcher_window(cx) else {
         return false;
     };
+    // Hiding is an interaction too: a gadget's late dismiss or message
+    // carries the number of an interaction from before the launcher left.
+    interaction(cx).bump();
     // The update fails only when the window is already gone, and then
     // there is no query left to keep.
     let (query, shown) = handle

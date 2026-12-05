@@ -197,12 +197,14 @@ struct ServicesSink {
     services: Arc<dyn HostServices>,
     problems: Arc<ProblemNotes>,
     refresh: Arc<RefreshHub>,
+    console: Log,
 }
 
 impl GadgetEffectSink for ServicesSink {
     /// A stamp that outlived [`UserStamp::LIFETIME`] while the effects
-    /// travelled is no stamp: the host would let it dismiss the launcher
-    /// for an interaction that is long over.
+    /// travelled is no stamp, and without a live stamp the launcher may
+    /// neither be dismissed nor get a line: both would answer an
+    /// interaction that is long over.
     fn apply(&self, gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>) {
         let now = std::time::Instant::now();
         let stamp = stamp.filter(|stamp| stamp.is_alive(now));
@@ -211,6 +213,15 @@ impl GadgetEffectSink for ServicesSink {
             match effect {
                 Effect::ReportProblem(text) => report_problem(&self.problems, gadget_id, text),
                 Effect::RefreshSearch => self.refresh.ask(gadget_id),
+                Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
+                    crate::record!(
+                        self.console.for_gadget(gadget_id),
+                        Debug,
+                        "gadget.effect";
+                        "Dropped the {} effect: its interaction is over (no live stamp)",
+                        effect.name()
+                    );
+                }
                 other => for_launcher.push(other),
             }
         }
@@ -425,6 +436,12 @@ struct GadgetSlot {
     /// prefix: the one that started first keeps it.
     start_order: AtomicU64,
 
+    /// The place a launch reserved for this gadget in slot order, 0 when
+    /// none is reserved. `start_order` takes it when the start succeeds,
+    /// so the order of the launch does not depend on which `enable()`
+    /// returns first.
+    launch_rank: AtomicU64,
+
     /// Held for the whole of every change delivered to the gadget, an
     /// `enable()` included, and by the exit of the app, so a `disable()`
     /// never overlaps an `enable()` and the exit waits for one in flight.
@@ -482,6 +499,7 @@ impl GadgetSlot {
             shortcut_signal,
             running,
             start_order: AtomicU64::new(0),
+            launch_rank: AtomicU64::new(0),
             lifecycle: std::sync::Mutex::new(()),
             shutting_down,
             console,
@@ -496,17 +514,31 @@ impl GadgetSlot {
 
     /// Records whether the gadget runs after a change was applied, and
     /// when it started relative to the others. A gadget that keeps running
-    /// keeps its place.
+    /// keeps its place. A gadget that does not run gives up the place a
+    /// launch reserved for it.
     fn note_start(&self) {
         if !self.running.load(Ordering::SeqCst) {
+            self.launch_rank.store(0, Ordering::SeqCst);
             if self.start_order.swap(0, Ordering::SeqCst) != 0 {
                 self.status.announce();
             }
         } else if self.start_order.load(Ordering::SeqCst) == 0 {
-            self.start_order
-                .store(NEXT_START.fetch_add(1, Ordering::SeqCst), Ordering::SeqCst);
+            let reserved = self.launch_rank.swap(0, Ordering::SeqCst);
+            let rank = if reserved != 0 {
+                reserved
+            } else {
+                NEXT_START.fetch_add(1, Ordering::SeqCst)
+            };
+            self.start_order.store(rank, Ordering::SeqCst);
             self.status.announce();
         }
+    }
+
+    /// Reserves the next place in the start order for the start a launch
+    /// is about to begin.
+    fn reserve_launch_rank(&self) {
+        self.launch_rank
+            .store(NEXT_START.fetch_add(1, Ordering::SeqCst), Ordering::SeqCst);
     }
 
     /// Start the gadget at launch, if its switch is still on.
@@ -1119,6 +1151,7 @@ impl GadgetHost {
                 services: Arc::clone(&ctx.services),
                 problems: Arc::clone(&self.problem_notes),
                 refresh: Arc::clone(&self.refresh),
+                console: self.console.clone(),
             }));
 
             // Host-managed enabled key: `enabled.<id>`.
@@ -1274,6 +1307,14 @@ impl GadgetHost {
     pub fn start_gadgets(self: &Arc<Self>) {
         self.refresh.bind(Arc::downgrade(self));
         let runtime = crate::runtime::handle();
+        // The starts run in parallel and end in any order, so the places
+        // are handed out here, in the order the loader listed the gadgets:
+        // of two gadgets that claim one prefix, the earlier slot owns it.
+        for slot in &self.slots {
+            if slot.enabled.load(Ordering::Relaxed) {
+                slot.reserve_launch_rank();
+            }
+        }
         for index in 0..self.slots.len() {
             if !self.slots[index].enabled.load(Ordering::Relaxed) {
                 continue;
@@ -4799,6 +4840,84 @@ mod host_services_tests {
         assert!(fixture.host.enable_failures().is_empty());
     }
 
+    /// A gadget that claims the prefix `!`, reports that its `enable()`
+    /// began, and ends it only when the test releases it.
+    struct GatedStart {
+        id: &'static str,
+        entered: std::sync::Mutex<std::sync::mpsc::Sender<()>>,
+        release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    }
+
+    impl ErasedSearch for GatedStart {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for GatedStart {
+        fn id(&self) -> &str {
+            self.id
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(["!".to_owned()])
+        }
+
+        fn enable(&self) -> anyhow::Result<()> {
+            crate::best_effort::discard(
+                self.entered.lock().expect("not poisoned").send(()),
+                "the test listens until both gadgets began",
+            );
+            self.release
+                .lock()
+                .expect("not poisoned")
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the test releases the start");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first() {
+        let mut fixture = fixture();
+        let (entered_tx, entered) = std::sync::mpsc::channel();
+        let mut releases = Vec::new();
+        for id in ["first", "second"] {
+            let (release_tx, release_rx) = std::sync::mpsc::channel();
+            releases.push(release_tx);
+            fixture.add_gadget(Arc::new(GatedStart {
+                id,
+                entered: std::sync::Mutex::new(entered_tx.clone()),
+                release: std::sync::Mutex::new(release_rx),
+            }));
+        }
+        let (started_tx, started) = std::sync::mpsc::channel();
+        for slot in &fixture.host.slots {
+            let started_tx = started_tx.clone();
+            slot.status.set_on_change(move || {
+                crate::best_effort::discard(started_tx.send(()), "the test listens");
+            });
+        }
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.start_gadgets();
+        let wait = std::time::Duration::from_secs(10);
+        for _ in 0..2 {
+            entered.recv_timeout(wait).expect("both starts began");
+        }
+
+        // The second gadget's start ends first.
+        releases[1].send(()).expect("the start waits");
+        started.recv_timeout(wait).expect("the second one runs");
+        releases[0].send(()).expect("the start waits");
+        started.recv_timeout(wait).expect("the first one runs");
+
+        let (owner, _) = find_prefix_match(&host.slots, "!x").expect("someone owns it");
+        assert_eq!(owner.id(), "first");
+        host.disable_all();
+    }
+
     /// Runs `start` of a host over `fixture` the way the app does and
     /// returns the host.
     fn started(mut fixture: Fixture) -> Arc<GadgetHost> {
@@ -5219,12 +5338,59 @@ mod host_services_tests {
                 7,
                 crate::gadgets::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
             )),
-            vec![Effect::Dismiss],
+            vec![Effect::Dismiss, Effect::ShowMessage("late".into())],
+        );
+
+        assert!(
+            !fixture
+                .services
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("apply_gadget_effects")),
+            "an expired stamp honours neither dismiss nor show-message: {:?}",
+            fixture.services.calls()
+        );
+    }
+
+    #[test]
+    fn an_expired_stamp_still_lets_the_other_effects_through() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply(
+            "stamper",
+            Some(stamp_of(
+                7,
+                crate::gadgets::UserStamp::LIFETIME + std::time::Duration::from_secs(1),
+            )),
+            vec![
+                Effect::ShowMessage("late".into()),
+                Effect::OpenSettings,
+                Effect::Dismiss,
+            ],
         );
 
         assert_eq!(
             fixture.services.calls().last().cloned(),
-            Some("apply_gadget_effects stamper None [\"dismiss\"]".to_string())
+            Some("apply_gadget_effects stamper None [\"open-settings\"]".to_string())
+        );
+    }
+
+    #[test]
+    fn a_message_without_any_stamp_is_dropped_like_a_dismiss() {
+        let (mut fixture, _seen, sink) = stamp_fixture();
+        let sink = started_sink(&mut fixture, &sink);
+
+        sink.apply("stamper", None, vec![Effect::ShowMessage("lone".into())]);
+
+        assert!(
+            !fixture
+                .services
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("apply_gadget_effects")),
+            "{:?}",
+            fixture.services.calls()
         );
     }
 
@@ -5308,14 +5474,14 @@ mod host_services_tests {
         sink.apply(
             "stamper",
             None,
-            vec![Effect::ReportProblem("lost".into()), Effect::Dismiss],
+            vec![Effect::ReportProblem("lost".into()), Effect::OpenSettings],
         );
 
         assert!(
             fixture
                 .services
                 .calls()
-                .contains(&"apply_gadget_effects stamper None [\"dismiss\"]".to_string()),
+                .contains(&"apply_gadget_effects stamper None [\"open-settings\"]".to_string()),
             "{:?}",
             fixture.services.calls()
         );
@@ -5754,6 +5920,7 @@ mod host_services_tests {
             services: Arc::clone(&services) as Arc<dyn HostServices>,
             problems: Arc::clone(&host.problem_notes),
             refresh: Arc::clone(&host.refresh),
+            console: host.console().clone(),
         }));
 
         let leftover = apply_effects(
@@ -5767,6 +5934,32 @@ mod host_services_tests {
         );
 
         assert!(leftover.is_empty(), "the launcher has nothing to do");
+        arrived
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh arrives");
+        assert_eq!(
+            titles(&received).last().map(String::as_str),
+            Some("refreshed refresher answer 2")
+        );
+    }
+
+    #[test]
+    fn a_shortcut_that_asks_for_a_refresh_refreshes() {
+        let (host, _gadget, _sink_slot, _sink, received, arrived, services) =
+            refreshing_host("r:weather");
+        arrived.try_iter().for_each(drop);
+
+        let leftover = apply_effects(
+            &*services,
+            &host.problem_notes,
+            &host.refresh,
+            &Collector::new(false).log(),
+            "refresher",
+            EntryPoint::Shortcut,
+            vec![Effect::RefreshSearch],
+        );
+
+        assert!(leftover.is_empty(), "no launcher is open for a shortcut");
         arrived
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the refresh arrives");

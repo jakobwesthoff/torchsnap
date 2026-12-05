@@ -16,24 +16,27 @@ use super::session;
 /// thread. Nothing happens while the launcher is hidden: the user has
 /// moved on, and a line shown now would greet the next show.
 ///
-/// A `dismiss` needs the stamp of the latest interaction. Any key the
-/// user pressed since the gadget's request started has moved the count,
-/// and the launcher then belongs to what they are doing now.
+/// A `dismiss` and a `show-message` need the stamp of the latest
+/// interaction. Any key the user pressed since the gadget's request
+/// started has moved the count, and the launcher then belongs to what
+/// they are doing now.
 pub fn apply(gadget_id: &str, stamp: Option<UserStamp>, effects: Vec<Effect>, cx: &mut App) {
     if !session::is_visible(cx) {
         log::debug!("dropped the effects of {gadget_id}: the launcher is hidden");
         return;
     }
     let latest = session::interaction(cx).current();
+    let current = stamp.is_some_and(|stamp| stamp.value == latest);
     for effect in effects {
         match effect {
-            Effect::Dismiss if stamp.is_some_and(|stamp| stamp.value == latest) => {
-                session::dismiss(cx);
+            Effect::Dismiss if current => session::dismiss(cx),
+            Effect::ShowMessage(text) if current => show_message(gadget_id, text, cx),
+            Effect::Dismiss | Effect::ShowMessage(_) => {
+                log::debug!(
+                    "dropped the {} of {gadget_id}: the user did something since",
+                    effect.name()
+                );
             }
-            Effect::Dismiss => {
-                log::debug!("dropped the dismiss of {gadget_id}: the user did something since");
-            }
-            Effect::ShowMessage(text) => show_message(gadget_id, text, cx),
             other => log::warn!(
                 "dropped the {} effect of {gadget_id}: the launcher honours no more of a background call",
                 other.name()

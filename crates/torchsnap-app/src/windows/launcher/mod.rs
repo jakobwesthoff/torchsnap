@@ -374,6 +374,9 @@ impl Launcher {
     /// Runs before the window is ordered front: focus the input and make
     /// sure the first frame draws.
     pub fn prepare_show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A show is an interaction: what a gadget started before the
+        // launcher went away must not act on this one.
+        session::interaction(cx).bump();
         if let Some(session) = &self.session {
             session.update(cx, |session, _| session.begin_show());
         }
@@ -3140,9 +3143,35 @@ mod tests {
         assert_eq!(after, before + 1, "the action is one interaction");
     }
 
+    /// The job of an action runs when the executor is next parked, which
+    /// a test keeps from happening until the user did something else.
+    #[gpui::test]
+    fn an_action_keeps_the_number_of_its_key_press_while_the_user_goes_on(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("alpha", &[ActionSlot::Primary])]));
+        let counter = interactions(cx);
+        let (launcher, vcx) = launcher(backend.clone(), cx);
+        type_query(&launcher, "a", vcx);
+        let before = counter.current();
+
+        vcx.update(|window, cx| {
+            window.dispatch_keystroke(gpui::Keystroke::parse("enter").expect("a key"), cx)
+        });
+        launcher.update_in(vcx, |launcher, window, cx| {
+            launcher.set_query("al", window, cx)
+        });
+        vcx.run_until_parked();
+
+        let recorded = stamps(&backend);
+        assert_eq!(recorded, [before + 1], "the number of the press itself");
+        assert!(
+            recorded[0] < counter.current(),
+            "the typing after the press took later numbers"
+        );
+    }
+
     #[gpui::test]
     fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
-        let backend = backend(entries(&[("alpha", &[]), ("able", &[])]));
+        let backend = backend(entries(&[("alpha", &[]), ("able", &[]), ("abbey", &[])]));
         let counter = interactions(cx);
         let (launcher, vcx) = launcher(backend, cx);
         let start = counter.current();
@@ -3151,9 +3180,15 @@ mod tests {
         let typed = counter.current();
         vcx.simulate_keystrokes("down");
         let moved = counter.current();
+        vcx.simulate_mouse_move(row_point(2), None, gpui::Modifiers::none());
+        let hovered = counter.current();
 
         assert!(typed > start, "a changed query is an interaction");
         assert!(moved > typed, "a moved selection is an interaction");
+        assert!(
+            hovered > moved,
+            "a row the pointer selects is an interaction"
+        );
     }
 
     // ---- effects of background calls ----
@@ -3232,6 +3267,73 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(
+        cx: &mut TestAppContext,
+    ) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let stamp = interactions(cx).bump();
+        cx.update(session::dismiss);
+        cx.run_until_parked();
+        cx.update(session::show);
+        cx.run_until_parked();
+
+        apply_background(
+            Some(stamp),
+            vec![
+                torchsnap_core::commands::types::Effect::Dismiss,
+                torchsnap_core::commands::types::Effect::ShowMessage("late".into()),
+            ],
+            cx,
+        );
+
+        assert!(
+            cx.update(|cx| session::is_visible(cx)),
+            "the late dismiss must not close the reopened launcher"
+        );
+        let handle = cx.update(|cx| session::launcher_window(cx).expect("open"));
+        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        assert_eq!(
+            footer, None,
+            "the late message must not reach the new footer"
+        );
+    }
+
+    #[gpui::test]
+    fn dismissing_the_launcher_is_an_interaction(cx: &mut TestAppContext) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let counter = interactions(cx);
+        let before = counter.current();
+
+        cx.update(session::dismiss);
+
+        assert!(counter.current() > before);
+    }
+
+    #[gpui::test]
+    fn hiding_the_launcher_is_an_interaction(cx: &mut TestAppContext) {
+        let (_handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let counter = interactions(cx);
+        let before = counter.current();
+
+        cx.update(session::hide);
+
+        assert!(counter.current() > before);
+    }
+
+    #[gpui::test]
+    fn showing_the_launcher_is_an_interaction(cx: &mut TestAppContext) {
+        let counter = interactions(cx);
+        let (launcher, vcx) = launcher(backend(Vec::new()), cx);
+        let before = counter.current();
+
+        launcher.update_in(vcx, |launcher, window, cx| {
+            launcher.prepare_show(window, cx)
+        });
+
+        assert!(counter.current() > before);
+    }
+
+    #[gpui::test]
     fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppContext) {
         let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
         cx.update(|cx| {
@@ -3244,8 +3346,9 @@ mod tests {
         });
         cx.run_until_parked();
 
+        let stamp = interactions(cx).bump();
         apply_background(
-            None,
+            Some(stamp),
             vec![torchsnap_core::commands::types::Effect::ShowMessage(
                 "lookup failed".into(),
             )],
@@ -3257,13 +3360,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_message_without_a_live_stamp_never_reaches_the_footer(cx: &mut TestAppContext) {
+        let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
+        let counter = interactions(cx);
+        let stale = counter.bump();
+        counter.bump();
+        let message = || {
+            vec![torchsnap_core::commands::types::Effect::ShowMessage(
+                "late".into(),
+            )]
+        };
+
+        apply_background(None, message(), cx);
+        apply_background(Some(stale), message(), cx);
+
+        let footer = cx.update(|cx| handle.read(cx).expect("open").action_error.clone());
+        assert_eq!(footer, None);
+    }
+
+    #[gpui::test]
     fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(
         cx: &mut TestAppContext,
     ) {
         let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
 
+        let stamp = interactions(cx).bump();
         apply_background(
-            None,
+            Some(stamp),
             vec![torchsnap_core::commands::types::Effect::ShowMessage(
                 "lookup failed".into(),
             )],
