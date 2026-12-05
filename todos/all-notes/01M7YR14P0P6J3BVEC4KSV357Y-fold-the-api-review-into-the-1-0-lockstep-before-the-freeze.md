@@ -26,9 +26,12 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 - (OA19) A typed `sql-error` (full, too-large, busy, constraint, invalid, other) on execute and query, classified by one function in gadgets/gadget-sql that the host and the SDK fake share; the SDK testing harness can inject busy; `connection` returns a result instead of trapping.
 - (FA3) The model crate's value enums, Slot, Icon, ImageRef, CollectionLayout, TaskKind, Action and Actions get `#[non_exhaustive]`; the `*Node` structs leave the author-facing `ui::` re-export for a model module without a stability promise; a source-scan test pins it.
 
+- (FA13) The placement rules and the refuse-or-repair split move into vocabulary.json (per kind: contexts, max per tree, needs-key, children arity; per rule its outcome), checked against the validator's constants by a conformance test; U7's released copy and check include them (within 1.x a rule may only loosen); U7's ADR states that a tree a 1.0 host shows, every 1.x host shows; the levels table gains the placement columns.
+- (FA15) The SDK event names agree before 1.0: GadgetEvent::SettingChanged and Event::Selected { stop } (done on the U4 branch).
+
 ## Open with Jakob
 
-OA8 (opener and clipboard calls without a user stamp or a rate limit), OA9 (the SQL rules in the 1.x promise, gadget-sql's versioning) and SA6b (an author tool outside the monorepo) are questions in `plans/questions-for-jakob-2026-11-21.md`; their answers join this list.
+OA8 (opener and clipboard calls without a user stamp or a rate limit), OA9 (the SQL rules in the 1.x promise, gadget-sql's versioning), FA8 (view-scoped actions) and SA6b (an author tool outside the monorepo) are questions in `plans/questions-for-jakob-2026-11-21.md`; their answers join this list.
 
 ## Relations
 
