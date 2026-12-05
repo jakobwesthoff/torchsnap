@@ -28,6 +28,7 @@ Step R4 of the gadget UI and API plan. A gadget's always-on entries (its catalog
 - Host: keep each gadget's published entries (replaced as a whole on each `publish`, dropped when the gadget is disabled or removed), validate the tree with `Caps::HOST`, and match it against each query in the place `search_catalogs_static` does today, with the same scoring and frecency handling. The published list is matched on the host, never by a guest call per keystroke.
 - SDK (`gadgets/gadget-sdk/src/`): a way to publish the entries from gadget code, encoding `ui::item` values into the tree. The architecture names `catalog.publish(entries)` and says a gadget publishes when its catalog changes (14.3); it does not specify the SDK function, when it is first called, or whether `Gadget::start` or `update` returns it. The implementer settles that in the SDK design and records it in the ADR.
 - Gadgets: hello-world (`gadgets/hello-world/src/lib.rs`, `entries()` with its one "Say Hello" entry) and template (`gadgets/template/src/lib.rs`, `entries()`) are the two that have `entries` and migrate.
+- R1 adds a hidden interim hook `catalog` on the SDK's `Gadget` trait (with `testing::catalog::<G>()`) so hello-world and template keep their entries (R1 plan G2, `plans/rw-r1state-plan.md` in the GPUI rewrite logbook). This step removes it in favour of publishing.
 - Native gadgets keep their own `Gadget::entries` (core's trait, architecture 11.8, 15): system commands, system preferences and the clipboard in `crates/torchsnap-core/src/gadgets/`.
 
 ## Breaks

@@ -18,6 +18,7 @@ Step R2 of the gadget UI and API plan. The settings page's `stats` and `action` 
 - Effects a settings action honours (architecture 6.5, gadget-scope columns): `show-message` (shown under its item), `report-problem`, `refresh-search` and tasks. `open-settings` is an honoured no-op, since the user is already in Settings. `dismiss`, `open-view`, `set-query` and `select` are dropped with a warn record naming the effect and the entry point.
 - Gadgets to migrate: calculator (`settings_stats`, `settings_clear_history`, `gadgets/calculator/manifest.toml`), bangs (`settings_stats`, `settings_refresh`, `gadgets/bangs/manifest.toml`), template (`settings_stats`, `gadgets/template/manifest.toml`). Small.
 - zerotier's `Messaging` impl (`forget` and its former views) is not a settings item and stays until R6.
+- R1 adds a hidden interim hook `handle_message` on `Gadget` and `testing::message(method, payload)` so the messaging gadgets keep their handlers (R1 plan G2, `plans/rw-r1state-plan.md` in the GPUI rewrite logbook). This step removes the hook's `settings_*` use; the hook itself goes once zerotier's `forget` no longer needs it (R6 at the latest).
 
 ## Breaks
 

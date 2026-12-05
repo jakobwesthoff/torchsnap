@@ -43,6 +43,7 @@ Core (`crates/torchsnap-core/src/`):
 - The entry store resolves the inline's six slots as it does a row's (`entry_store.rs`); the gadget receives the slot's message like a row's (`execute` until R1's `Gadget::update` maps it).
 - Between U3 and R6, actions in result trees (rows and the inline) go to `gadget-events.action`. `search.execute` stays in the WIT but is unreachable until R6 removes it.
 - The validator's link rule (scheme `http` or `https`, authority parsed, userinfo refused, host non-empty and ASCII with IDN only as punycode, no backslash, at most 2048 bytes, architecture 9.3) and the display-name check of 9.4 (cleaned and unchanged, non-empty, one line, at most 40 graphemes, refused when the confusable skeleton matches "Torchsnap" or a bundled or installed gadget's name, at install, debug load, update and every load; today `gadget.name` has no check, `crates/torchsnap-core/src/wasm/manifest/mod.rs`) come with the validator in this step. Both are parts of the todo listed under Relations.
+- From U1 on, the calculator evaluates a math query without prefix and discards the result, so its heuristic setting stays in use (a TODO comment in `gadgets/calculator/` cites this todo). This step turns that result into the inline and removes the comment.
 - The `inline-view` manifest permission (`[permissions] inline-view = true`, `wasm/manifest/permissions/`) and its line in the install review (`gadget_install/`).
 
 UI (`crates/torchsnap-ui`, `crates/torchsnap-app/src/windows/launcher/`):
