@@ -114,10 +114,15 @@ fn a_header_claiming_a_huge_image_is_refused_before_its_pixels_are_read() {
 #[test]
 fn a_preview_over_the_cap_steps_down_to_1448_then_1024() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let image = noise(2400, 2400);
+    // Larger than the 1448 step, so every step encodes a size of its own.
+    // A preview is never scaled up, so the 2048 step keeps the 1600
+    // pixels; `a_large_image_is_scaled_to_2048_on_its_long_side` covers
+    // the scale to 2048. Noise of this size costs a few seconds to encode
+    // eleven times, where the 2400 a side it was cost three times that.
+    let image = noise(1600, 1600);
     let path = save_png(dir.path(), "noise.png", &image);
     let size_at = |side| {
-        let (width, height) = preview_size(2400, 2400, side);
+        let (width, height) = preview_size(1600, 1600, side);
         encode_preview(&image, width, height)
             .expect("encodes")
             .len() as u64
