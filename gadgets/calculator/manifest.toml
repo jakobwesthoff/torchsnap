@@ -11,6 +11,7 @@ level = 1
 
 [permissions]
 clipboard = true
+inline-view = true
 settings = true
 sql-storage = true
 

@@ -14,9 +14,10 @@
 //   expression. Enter and Cmd+C on a row copy its result.
 //
 // - Heuristic mode (no prefix): `search` detects
-//   math-looking queries via regex heuristics and evaluates
-//   them, but answers nothing: the launcher has no inline
-//   view to show the result in yet.
+//   math-looking queries via regex heuristics, evaluates them
+//   and answers with an inline view above the results: the
+//   value over the expression. Enter and Cmd+C copy the value.
+//   A query that does not evaluate answers nothing.
 //
 // History is persisted to per-gadget SQLite through the
 // `sql_storage` host service. Retention cleanup is the
@@ -47,6 +48,10 @@ use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue};
 /// Maximum number of history entries returned by a search.
 const HISTORY_LIMIT: i64 = 100;
 
+/// The score of the inline view: a query that evaluates as math can
+/// only mean the answer.
+const INLINE_SCORE: u32 = 1_000;
+
 /// Math functions that evalexpr requires a `math::` prefix
 /// for. The preprocessor below adds the prefix automatically
 /// so users can write `sqrt(144)` instead of
@@ -72,20 +77,28 @@ struct CalculatorPlugin {
 
 define_gadget!(CalculatorPlugin);
 
-/// What a history row's actions do: copy its stored result and
-/// record it in the history again, like the views' `copy`
-/// message.
-#[derive(Debug, PartialEq, Serialize, Deserialize)]
+/// What the actions of a history row and of the inline view do: copy
+/// the result and record it in the history, like the views' `copy`
+/// message. `result_type` is `"number"` or `"boolean"`, what the
+/// history records the result as.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
-    Copy { expression: String, result: String },
+    Copy {
+        expression: String,
+        result: String,
+        result_type: String,
+    },
 }
 
 /// A history row shows the expression with its result below. Enter
 /// and Cmd+C both copy it.
 fn history_row(id: String, expression: String, result: String) -> ui::Item<Command> {
+    // The history keeps no result type a row could show, so a row
+    // copies as a number.
     let copy = || Command::Copy {
         expression: expression.clone(),
         result: result.clone(),
+        result_type: "number".to_owned(),
     };
     ui::item(id, expression.as_str())
         .subtitle(result.as_str())
@@ -118,13 +131,15 @@ impl Gadget for CalculatorPlugin {
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
-            // History rows store no result type; they render and are
-            // recorded as numbers.
-            GadgetEvent::Msg(Command::Copy { expression, result }) => {
+            GadgetEvent::Msg(Command::Copy {
+                expression,
+                result,
+                result_type,
+            }) => {
                 let payload = CopyPayload {
                     expression,
                     result,
-                    result_type: "number".to_string(),
+                    result_type,
                 };
                 match copy_method(self.history_enabled, payload) {
                     Ok(_) => Cmd::dismiss(),
@@ -235,20 +250,43 @@ fn prefix_mode_search(history_enabled: bool, query: &str) -> SearchResponse<Comm
     SearchResponse::results(query_history(&db, query))
 }
 
-/// Heuristic-mode search (no prefix). Math-looking queries are
-/// detected and evaluated, but the launcher has no row to show the
-/// result in, so the gadget takes no part in the query either way.
+/// Heuristic-mode search (no prefix). A math-looking query that
+/// evaluates is answered with its value above the results; anything
+/// else, a failed evaluation included, takes no part in the query.
 fn heuristic_mode_search(enabled: bool, query: &str) -> SearchResponse<Command> {
     if !enabled {
         return SearchResponse::nothing();
     }
-
-    // TODO(01M7V7W0VK9W001NX91FQWVQM6-show-a-gadget-drawn-inline-view-above-the-results-and-give-the.md):
-    // the evaluation is discarded until the inline view can show it.
-    if let Some(expr) = try_extract_math(query) {
-        let _ = evaluate(expr);
+    match try_extract_math(query).map(|expr| (expr, evaluate(expr))) {
+        Some((expr, Ok(result))) => {
+            SearchResponse::inline(result_inline(expr, &result).scored(INLINE_SCORE))
+        }
+        _ => SearchResponse::nothing(),
     }
-    SearchResponse::nothing()
+}
+
+/// The value of `expression` in display size over the expression.
+/// A comparison's `true` or `false` stands in the accent tone, so it
+/// does not read as a number.
+fn result_inline(expression: &str, result: &EvalResult) -> ui::Inline<Command> {
+    let value = ui::text(result.value.as_str()).display();
+    let value = if result.result_type == "boolean" {
+        value.accent()
+    } else {
+        value
+    };
+    let content = ui::vstack()
+        .gap(ui::Gap::Medium)
+        .child(value)
+        .child(ui::text(expression).caption().muted());
+    let copy = || Command::Copy {
+        expression: expression.to_owned(),
+        result: result.value.clone(),
+        result_type: result.result_type.to_owned(),
+    };
+    ui::inline("result", result.value.as_str(), content)
+        .primary("Copy to Clipboard", copy())
+        .copy(copy())
 }
 
 // =========================================================
@@ -696,6 +734,7 @@ mod tests {
         let command = Command::Copy {
             expression: "6*7".into(),
             result: "42".into(),
+            result_type: "number".into(),
         };
         let primary = actions.primary.as_ref().expect("primary copies");
         assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
@@ -728,6 +767,7 @@ mod tests {
         GadgetEvent::Msg(Command::Copy {
             expression: expression.into(),
             result: result.into(),
+            result_type: "number".into(),
         })
     }
 
@@ -810,11 +850,147 @@ mod tests {
         );
     }
 
+    /// The inline view of the answer to `query`, as the host takes it.
+    fn inline_of(
+        gadget: &testing::TestGadget<CalculatorPlugin>,
+        query: &str,
+    ) -> ui::ValidInline<Icon> {
+        let (response, _) = testing::search(gadget, query);
+        assert!(response.rows().is_empty(), "the answer has no rows");
+        testing::validate(&response)
+            .expect("the host takes the answer")
+            .inline
+            .unwrap_or_else(|| panic!("{query:?} answers an inline view"))
+    }
+
     #[test]
-    fn without_a_prefix_the_calculator_takes_no_part_whatever_the_query() {
+    fn math_without_a_prefix_answers_with_its_value_above_the_results() {
         let gadget = started();
-        assert!(testing::search(&gadget, "6*7").0.is_nothing());
-        assert!(testing::search(&gadget, "hello").0.is_nothing());
+
+        let inline = inline_of(&gadget, "2+2");
+
+        assert_eq!(
+            (inline.key.as_str(), inline.title.as_str()),
+            ("result", "4")
+        );
+        assert_eq!(inline.score, 1_000);
+        assert_eq!(testing::content_text(&inline.content), ["4", "2+2"]);
+        let primary = inline.actions.primary.as_ref().expect("Enter copies");
+        assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
+        assert!(inline.actions.copy.is_some(), "Cmd+C copies");
+        assert!(inline.actions.secondary.is_none());
+    }
+
+    #[test]
+    fn a_comparison_answers_true_or_false_in_the_accent_tone() {
+        let gadget = started();
+
+        let inline = inline_of(&gadget, "2<3");
+
+        assert_eq!(inline.title, "true");
+        let ui::ValidKind::Stack { children, .. } = &inline.content.kind else {
+            panic!("the value and its expression stand in a stack");
+        };
+        let ui::ValidKind::Text { tone, .. } = &children[0].kind else {
+            panic!("the value is a text");
+        };
+        assert_eq!(*tone, ui::Tone::Accent);
+    }
+
+    #[test]
+    fn a_number_answers_in_the_normal_tone() {
+        let gadget = started();
+        let inline = inline_of(&gadget, "6*7");
+        let ui::ValidKind::Stack { children, .. } = &inline.content.kind else {
+            panic!("the value and its expression stand in a stack");
+        };
+        let ui::ValidKind::Text { tone, .. } = &children[0].kind else {
+            panic!("the value is a text");
+        };
+        assert_eq!(*tone, ui::Tone::Normal);
+    }
+
+    #[test]
+    fn text_that_is_no_math_or_does_not_evaluate_takes_no_part() {
+        let gadget = started();
+        // The second looks like math to the heuristic but does not
+        // evaluate; the calculator shows nothing rather than an error.
+        for query in ["hello", "2+2+"] {
+            assert!(testing::search(&gadget, query).0.is_nothing(), "{query}");
+        }
+    }
+
+    #[test]
+    fn with_the_heuristic_off_math_takes_no_part() {
+        let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
+            fakes.set_setting("heuristicEnabled", "false");
+        })
+        .expect("starts");
+        assert!(testing::search(&gadget, "2+2").0.is_nothing());
+    }
+
+    #[test]
+    fn enter_on_a_comparison_copies_it_and_records_it_as_a_boolean() {
+        let mut gadget = started();
+        let (response, _) = testing::search(&gadget, "2<3");
+        let enter = response
+            .inline
+            .as_ref()
+            .and_then(|inline| inline.inline.actions().primary.as_ref())
+            .map(|action| action.command.clone())
+            .expect("the inline view runs on Enter");
+
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(enter));
+
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("true"));
+        let rows = sql_storage::connection()
+            .query("SELECT expression, result_type FROM calc_history", &[])
+            .expect("the history reads");
+        let recorded: Vec<(Option<String>, Option<String>)> = rows
+            .iter()
+            .map(|columns| (expect_text(columns.first()), expect_text(columns.get(1))))
+            .collect();
+        assert_eq!(
+            recorded,
+            [(Some("2<3".to_owned()), Some("boolean".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn the_inline_view_is_the_value_over_its_expression() {
+        let command =
+            r#""{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}""#;
+        let expected = [
+            format!(
+                "ts.inline #result title=\"4\" score=1000 \
+                 action.primary.label=\"Copy to Clipboard\" \
+                 action.primary.command={command} action.copy.command={command}"
+            ),
+            r#"  ts.stack axis="vertical" gap="medium" align="start""#.to_owned(),
+            r#"    ts.text text="4" style="display" tone="normal""#.to_owned(),
+            r#"    ts.text text="2+2" style="caption" tone="muted""#.to_owned(),
+        ];
+        let gadget = started();
+        let (response, _) = testing::search(&gadget, "2+2");
+        let inline = response.inline.as_ref().expect("an inline view");
+        assert_eq!(testing::dump(inline), expected.join("\n") + "\n");
+    }
+
+    #[test]
+    fn the_manifest_asks_for_the_inline_view() {
+        let manifest = include_str!("../manifest.toml");
+        let permissions = manifest
+            .split("[permissions]")
+            .nth(1)
+            .and_then(|rest| rest.split("\n[").next())
+            .expect("the manifest has a permissions table");
+        assert!(
+            permissions
+                .lines()
+                .any(|line| line.trim() == "inline-view = true"),
+            "{permissions}"
+        );
     }
 
     #[test]

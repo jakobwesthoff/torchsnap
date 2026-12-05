@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The calculator answers math typed without a prefix again: `2+2` shows
+  `4` over the expression in a frame of its own above the results, the
+  first thing selected. Enter or Cmd+C copies the value and records it in
+  the history, `true` and `false` of a comparison stand out in the accent
+  colour, and Down moves on to the results and Up back. A key pressed
+  within 400 ms after the frame changed or took the selection is ignored
+  with "Changed, press again". The setting "Detect math expressions
+  without prefix" turns it off.
 - A gadget whose name has control or invisible characters, is longer than
   40 characters, or looks like "Torchsnap", a native gadget or a bundled
   gadget (also with look-alike letters from other scripts) is not loaded,

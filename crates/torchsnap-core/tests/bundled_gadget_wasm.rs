@@ -406,8 +406,24 @@ fn answered_rows(
     prefix: Option<&str>,
 ) -> Option<Vec<String>> {
     match ErasedSearch::search(bridge, query, prefix)? {
-        GadgetResponse::Results(entries) => Some(entries.iter().map(row_text).collect()),
-        other => panic!("expected plain results, got {other:?}"),
+        GadgetResponse::Results(entries)
+        | GadgetResponse::WithInline {
+            results: Some(entries),
+            ..
+        } => Some(entries.iter().map(row_text).collect()),
+        GadgetResponse::WithInline { results: None, .. } => None,
+        other => panic!("expected rows, got {other:?}"),
+    }
+}
+
+/// The title of the inline view a gadget offered, if any.
+fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
+    match ErasedSearch::search(bridge, query, None)? {
+        GadgetResponse::WithInline {
+            inline: torchsnap_core::commands::types::InlineAnswer::Offer(offer),
+            ..
+        } => Some(offer.title),
+        _ => None,
     }
 }
 
@@ -419,9 +435,11 @@ fn the_calculator_prefix_with_no_history_answers_an_empty_list_that_evicts() {
 }
 
 #[test]
-fn the_calculator_without_a_prefix_sends_no_batch() {
+fn the_calculator_without_a_prefix_answers_an_inline_view_and_no_batch() {
     with_enabled_gadget("calculator", |bridge| {
         assert_eq!(answered_rows(bridge, "6*7", None), None);
+        assert_eq!(offered_inline(bridge, "6*7").as_deref(), Some("42"));
+        assert_eq!(offered_inline(bridge, "hello"), None);
     });
 }
 
@@ -460,8 +478,8 @@ fn the_calculator_prefix_answers_the_history_rows_that_match() {
         assert_eq!(
             rows,
             vec![
-            r#"01H0000000000000000000000B | 6*7 | Some("42") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
-            r#"01H0000000000000000000000A | 2+2 | Some("4") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            r#"01H0000000000000000000000B | 6*7 | Some("42") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\",\"result_type\":\"number\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\",\"result_type\":\"number\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            r#"01H0000000000000000000000A | 2+2 | Some("4") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\",\"result_type\":\"number\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
         ]
         );
         let filtered = answered_rows(bridge, "6*", Some("=")).expect("a batch");
