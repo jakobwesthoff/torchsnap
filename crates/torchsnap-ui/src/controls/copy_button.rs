@@ -18,6 +18,7 @@ use gpui::{
 
 use super::button::{Button, ButtonVariant};
 use crate::assets::HeroIconAssets;
+use crate::focus_ring::RingGroup;
 use crate::icon::{Icon, IconTone};
 use crate::overlay::tooltip::Tooltip;
 use crate::scroll::child_id;
@@ -42,6 +43,7 @@ pub struct CopyButton {
     size: ControlSize,
     disabled: bool,
     icon: bool,
+    ring_group: Option<(RingGroup, usize)>,
 }
 
 impl CopyButton {
@@ -64,7 +66,16 @@ impl CopyButton {
             size: ControlSize::Small,
             disabled: false,
             icon: false,
+            ring_group: None,
         }
+    }
+
+    /// Leaves the drawing of the focus ring to `group`, as member `index`.
+    /// See [`Button::ring_group`].
+    #[must_use]
+    pub fn ring_group(mut self, group: &RingGroup, index: usize) -> Self {
+        self.ring_group = Some((group.clone(), index));
+        self
     }
 
     /// Shows a clipboard icon in place of the label, a check mark while the
@@ -124,6 +135,10 @@ impl RenderOnce for CopyButton {
         .with_size(self.size)
         .disabled(self.disabled)
         .on_click(on_click);
+        let button = match &self.ring_group {
+            Some((group, index)) => button.ring_group(group, *index),
+            None => button,
+        };
         let host = div().debug_selector(|| selector.into());
         if self.icon {
             // The icon carries no text, so the label is also its tooltip.

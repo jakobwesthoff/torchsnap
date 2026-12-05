@@ -26,7 +26,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusNext, FocusPrev, keep_focus, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
-use torchsnap_ui::focus_ring::{Placement, focus_ring};
+use torchsnap_ui::focus_ring::{Placement, RingGroup, focus_ring};
 use torchsnap_ui::keys::Combo;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::columns::widest;
@@ -140,6 +140,9 @@ pub fn init(port: Arc<dyn ConsolePort>, cx: &mut App) {
 pub struct ConsoleWindow {
     model: Entity<ConsoleModel>,
     list: Entity<VirtualList>,
+    /// Draws the ring of the copy button of a row over the neighbouring
+    /// rows. The list's rows register in it each time they are built.
+    ring_group: RingGroup,
     /// The widths of the columns of the rows, measured from their content.
     columns: Entity<ColumnLayout>,
     /// The revision of `columns` the list's rows were last laid out for.
@@ -185,12 +188,16 @@ impl ConsoleWindow {
             ])
         });
         let rows_columns = columns.clone();
+        let ring_group = RingGroup::new();
+        let rows_ring_group = ring_group.clone();
         let list = cx.new(|_| {
             VirtualList::variable(
                 "console-rows",
                 0,
                 px(ESTIMATED_ROW_HEIGHT),
-                move |ix, _, cx| rows::row(&rows_model, &rows_columns, zone, ix, cx),
+                move |ix, _, cx| {
+                    rows::row(&rows_model, &rows_columns, zone, ix, &rows_ring_group, cx)
+                },
             )
             .follow_tail()
         });
@@ -235,6 +242,7 @@ impl ConsoleWindow {
         Self {
             model,
             list,
+            ring_group,
             columns,
             applied_revision: 0,
             filter,
@@ -626,6 +634,8 @@ fn sources_summary(shown: &[Source], total: usize) -> SharedString {
 
 impl Render for ConsoleWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The rows register their rings again while the list is laid out.
+        self.ring_group.new_frame();
         self.measure_columns(window, cx);
         let palette = theme::palette(cx);
         let app_colors = AppColors::of(cx);
@@ -849,7 +859,8 @@ impl Render for ConsoleWindow {
                             .child(self.list.clone())
                             // The list fills its bordered panel, so the ring
                             // follows the list's own edge.
-                            .child(focus_ring(&self.list_focus, 0., Placement::Inside, cx)),
+                            .child(focus_ring(&self.list_focus, 0., Placement::Inside, cx))
+                            .child(self.ring_group.ring(cx)),
                     )
                     .children(empty)
                     .children(new_pill),

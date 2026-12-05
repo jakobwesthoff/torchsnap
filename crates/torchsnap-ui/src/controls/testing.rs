@@ -15,7 +15,9 @@ use gpui::{
     Window, div, px,
 };
 
-pub(crate) use crate::test_support::ring::{keyboard_input, logical, ring_quad};
+pub(crate) use crate::test_support::ring::{
+    fill_order, keyboard_input, logical, ring_order, ring_quad,
+};
 
 /// Counts how often a handler ran.
 #[derive(Clone, Default)]
@@ -109,36 +111,6 @@ pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
                     && quad.border_widths.top.0 > 0.0
             })
             .map(|quad| logical(quad.content_mask.bounds, scale))
-    })
-}
-
-/// Where the last quad of the focus ring sits in the paint order of the
-/// last frame. GPUI splits the ring into several quads, and the last one
-/// overlaps the fill of a neighbour to the right.
-pub(crate) fn ring_order(cx: &mut VisualTestContext) -> Option<usize> {
-    cx.update(|window, cx| {
-        let ring = crate::theme::palette(cx).focus_ring;
-        window.painted_quads().iter().rposition(|quad| {
-            crate::test_support::ring::is_ring(quad.border_color, ring)
-                && quad.border_widths.top.0 > 0.0
-        })
-    })
-}
-
-/// Where the last quad with a fill that covers exactly the element named
-/// by `selector` sits in the paint order of the last frame.
-pub(crate) fn fill_order(cx: &mut VisualTestContext, selector: &'static str) -> Option<usize> {
-    let wanted = cx.debug_bounds(selector)?;
-    cx.update(|window, _| {
-        let scale = window.scale_factor();
-        window.painted_quads().iter().rposition(|quad| {
-            let bounds = logical(quad.bounds, scale);
-            !quad.background.is_transparent()
-                && (f32::from(bounds.origin.x) - f32::from(wanted.origin.x)).abs() < 0.51
-                && (f32::from(bounds.origin.y) - f32::from(wanted.origin.y)).abs() < 0.51
-                && (f32::from(bounds.size.width) - f32::from(wanted.size.width)).abs() < 0.51
-                && (f32::from(bounds.size.height) - f32::from(wanted.size.height)).abs() < 0.51
-        })
     })
 }
 

@@ -420,6 +420,45 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
     assert_eq!(radius, FILTER_FRAME_RADIUS + REACH);
 }
 
+#[gpui::test]
+fn the_ring_of_the_copy_button_paints_over_the_hovered_row_below(cx: &mut TestAppContext) {
+    use torchsnap_ui::controls::Button;
+    use torchsnap_ui::focus_ring::REACH;
+    use torchsnap_ui::test_support::ring::{fill_order, ring_order, ring_quad};
+
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.simulate_keystrokes("tab");
+    // The button is taller than the row's text line, so its ring reaches
+    // into the row below, whose hover fill is opaque. The model says the
+    // pointer is on that row, and a key that nothing binds makes the input
+    // the keyboard's again.
+    handle
+        .update(visual, |window, _, cx| {
+            window
+                .model
+                .update(cx, |model, cx| model.set_hovered(2, true, cx));
+        })
+        .expect("alive");
+    visual.run_until_parked();
+    torchsnap_ui::test_support::ring::keyboard_input(visual);
+    visual.run_until_parked();
+
+    let (ring, _) = ring_quad(visual).expect("a ring round the copy button");
+    assert_eq!(
+        f32::from(ring.size.height),
+        Button::SMALL_HEIGHT + 2. * REACH,
+        "the focus is not on the copy button: {ring:?}"
+    );
+    let fill = fill_order(visual, "console-row-2").expect("the hovered row has a fill");
+    let ring_at = ring_order(visual).expect("a ring");
+    assert!(ring_at > fill, "ring at {ring_at}, row fill at {fill}");
+}
+
 #[test]
 fn the_toolbar_keeps_its_controls_further_apart_than_a_ring_reaches() {
     // Rings are drawn in the controls' own order, so a neighbour that

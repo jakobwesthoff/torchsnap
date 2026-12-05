@@ -140,7 +140,15 @@ struct Member {
 /// its last child, which paints the focused member's ring after every
 /// member, so a neighbour's fill cannot cover it.
 ///
+/// A group serves one render of its container: the container makes a new
+/// one each time it renders, and each member registers under its own
+/// index. A control that renders again, as a list does when it measures its
+/// rows, registers under the same index with the same handle. A group that
+/// outlives a render (the console's, whose members are rows that the list
+/// builds) calls [`new_frame`] before the members register again.
+///
 /// [`ring`]: RingGroup::ring
+/// [`new_frame`]: RingGroup::new_frame
 #[derive(Clone, Default)]
 pub struct RingGroup {
     members: Rc<RefCell<Vec<Option<Member>>>>,
@@ -149,6 +157,12 @@ pub struct RingGroup {
 impl RingGroup {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Forgets the members, for a group that lives longer than one render
+    /// of its container.
+    pub fn new_frame(&self) {
+        self.members.borrow_mut().clear();
     }
 
     /// Registers member `index` and returns the child that reports its
@@ -164,6 +178,12 @@ impl RingGroup {
         if members.len() <= index {
             members.resize_with(index + 1, || None);
         }
+        debug_assert!(
+            members[index]
+                .as_ref()
+                .is_none_or(|member| member.handle == *handle),
+            "two controls registered as member {index} of a ring group"
+        );
         members[index] = Some(Member {
             handle: handle.clone(),
             radius,

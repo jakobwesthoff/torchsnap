@@ -16,6 +16,7 @@ use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, f
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton};
+use torchsnap_ui::focus_ring::RingGroup;
 use torchsnap_ui::icon::{Icon, IconTone};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
@@ -31,6 +32,7 @@ pub(super) fn row(
     columns: &Entity<ColumnLayout>,
     zone: ClockZone,
     index: usize,
+    ring_group: &RingGroup,
     cx: &mut App,
 ) -> AnyElement {
     let (row, previous, hovered, selected) = {
@@ -52,6 +54,7 @@ pub(super) fn row(
                 zone,
                 &record,
                 RowState { hovered, selected },
+                ring_group,
                 cx,
             );
             // The divider is part of the record's list item, so the row
@@ -421,9 +424,15 @@ fn record_row(
     zone: ClockZone,
     record: &Record,
     RowState { hovered, selected }: RowState,
+    ring_group: &RingGroup,
     cx: &App,
 ) -> AnyElement {
     let show_copy = hovered || selected;
+    // The button is taller than the row's text line, so its ring reaches
+    // the rows above and below, and a row's fill would cover it. The list's
+    // container draws it. The selected row's button is the keyboard's, and
+    // a hovered row's the pointer's.
+    let copy_member = usize::from(!selected);
     #[cfg(test)]
     ROWS_BUILT.with(|built| built.set(built.get() + 1));
     let theme = theme::Theme::of(cx);
@@ -610,7 +619,8 @@ fn record_row(
                             "Copied",
                         )
                         .icon()
-                        .small(),
+                        .small()
+                        .ring_group(ring_group, copy_member),
                     );
                 }
                 // The text of a detail is resolved off the thread that
@@ -626,6 +636,7 @@ fn record_row(
                     )
                     .variant(ButtonVariant::Quiet)
                     .small()
+                    .ring_group(ring_group, copy_member)
                     .on_click(move |_, cx| {
                         copy_model.update(cx, |model, cx| model.request_copy(seq, cx));
                     }),

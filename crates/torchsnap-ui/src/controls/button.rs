@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::theme;
 use crate::traits::{ControlSize, Disableable, Sizable};
@@ -49,6 +50,7 @@ pub struct Button {
     size: ControlSize,
     focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
+    ring_group: Option<(RingGroup, usize)>,
 }
 
 impl Button {
@@ -115,12 +117,22 @@ impl Button {
             size: ControlSize::default(),
             focus_handle: None,
             on_click: None,
+            ring_group: None,
         }
     }
 
     #[must_use]
     pub fn variant(mut self, variant: ButtonVariant) -> Self {
         self.variant = variant;
+        self
+    }
+
+    /// Leaves the drawing of the focus ring to `group`, for a button whose
+    /// ring reaches a neighbour that has a fill. The button is member
+    /// `index` of the group.
+    #[must_use]
+    pub fn ring_group(mut self, group: &RingGroup, index: usize) -> Self {
+        self.ring_group = Some((group.clone(), index));
         self
     }
 
@@ -223,17 +235,16 @@ impl RenderOnce for Button {
                 .read(cx)
                 .clone(),
         };
-        interactive(
-            button,
-            self.accessible,
-            self.on_click,
-            match self.variant {
-                // The outline is the button's own border.
-                ButtonVariant::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
-                _ => Ring::new(handle, CORNER_RADIUS),
-            },
-            cx,
-        )
+        let ring = match self.variant {
+            // The outline is the button's own border.
+            ButtonVariant::Outline => Ring::new(handle, CORNER_RADIUS).bordered(1.),
+            _ => Ring::new(handle, CORNER_RADIUS),
+        };
+        let ring = match &self.ring_group {
+            Some((group, index)) => ring.in_group(group, *index),
+            None => ring,
+        };
+        interactive(button, self.accessible, self.on_click, ring, cx)
     }
 }
 
