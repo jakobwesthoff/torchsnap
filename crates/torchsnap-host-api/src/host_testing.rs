@@ -7,11 +7,11 @@ use std::sync::Mutex;
 use super::*;
 
 /// A registered shortcut: its settings key and what its press does.
-pub(crate) type Registered = (String, Arc<dyn Fn() + Send + Sync>);
+pub type Registered = (String, Arc<dyn Fn() + Send + Sync>);
 
 /// Records every call and answers directory requests with paths
 /// under `root`.
-pub(crate) struct RecordingHost {
+pub struct RecordingHost {
     root: PathBuf,
     pub calls: Mutex<Vec<String>>,
     /// Wakes `wait_for_call` on each recorded call.
@@ -36,10 +36,10 @@ pub(crate) struct RecordingHost {
     pub stamp: Mutex<Option<UserStamp>>,
 }
 
-pub(crate) type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
+pub type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
 
 /// What one `register_shortcuts` call does.
-pub(crate) enum RegisterBehaviour {
+pub enum RegisterBehaviour {
     /// Registers and reports the refusals of `refuse`.
     Apply,
     /// The host did not answer: `Err`, with the registrations applied
@@ -51,7 +51,7 @@ pub(crate) enum RegisterBehaviour {
 }
 
 impl RecordingHost {
-    pub(crate) fn rooted_at(root: impl Into<PathBuf>) -> Self {
+    pub fn rooted_at(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
             calls: Mutex::default(),
@@ -78,14 +78,14 @@ impl RecordingHost {
         }
     }
 
-    pub(crate) fn record(&self, call: impl Into<String>) {
+    pub fn record(&self, call: impl Into<String>) {
         self.calls.lock().expect("not poisoned").push(call.into());
         self.calls_changed.notify_all();
     }
 
     /// Wait until `call` is recorded, for a call made on another
     /// thread. `false` when it was not within `timeout`.
-    pub(crate) fn wait_for_call(&self, call: &str, timeout: std::time::Duration) -> bool {
+    pub fn wait_for_call(&self, call: &str, timeout: std::time::Duration) -> bool {
         let calls = self.calls.lock().expect("not poisoned");
         let (_calls, waited) = self
             .calls_changed
@@ -96,7 +96,7 @@ impl RecordingHost {
         !waited.timed_out()
     }
 
-    pub(crate) fn calls(&self) -> Vec<String> {
+    pub fn calls(&self) -> Vec<String> {
         self.calls.lock().expect("not poisoned").clone()
     }
 }

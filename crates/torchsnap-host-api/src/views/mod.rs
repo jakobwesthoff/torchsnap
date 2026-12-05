@@ -22,7 +22,7 @@ use torchsnap_gadget_ui::{Effect, Slot};
 use crate::commands::types::EntryIcon;
 use crate::user_stamp::UserStamp;
 
-pub(crate) mod native;
+pub mod native;
 
 pub use native::{ErasedUi, NativeEvent, NativeReply, TaskSignal, TaskSink, ViewHost};
 
@@ -97,7 +97,7 @@ pub enum UiEvent {
 /// What waits in a session's queue: an event of the launcher, or one the
 /// host makes itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum QueuedEvent {
+pub enum QueuedEvent {
     Ui(UiEvent),
     /// A request a task of the session started is done.
     Completed(u64),
@@ -108,8 +108,8 @@ pub(crate) enum QueuedEvent {
 
 impl QueuedEvent {
     /// The launcher's event, `None` for one of the host's.
-    #[cfg(test)]
-    pub(crate) fn into_ui(self) -> Option<UiEvent> {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn into_ui(self) -> Option<UiEvent> {
         match self {
             QueuedEvent::Ui(event) => Some(event),
             QueuedEvent::Completed(_) | QueuedEvent::TaskDone(_) => None,
@@ -121,14 +121,14 @@ impl QueuedEvent {
 /// launcher's events of the session in the order it sent them; an event of
 /// the host has none.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct UiQueued {
-    pub(crate) event: QueuedEvent,
-    pub(crate) stamp: Option<UserStamp>,
-    pub(crate) seq: u64,
+pub struct UiQueued {
+    pub event: QueuedEvent,
+    pub stamp: Option<UserStamp>,
+    pub seq: u64,
     /// No user input caused the event, or one it replaced: a timer, a
     /// setting change, a `notify`, the echo of the gadget's `set-query`,
     /// a completion that carries no stamp.
-    pub(crate) gadget: bool,
+    pub gadget: bool,
 }
 
 /// What a view's call answered with.
@@ -286,7 +286,7 @@ pub struct Activated {
 
 /// The tree a view call answered with, as the host took it.
 #[derive(Debug, Clone, Default)]
-pub(crate) enum TreeReply {
+pub enum TreeReply {
     /// The view sent no tree: it did not change.
     #[default]
     Same,
@@ -297,24 +297,24 @@ pub(crate) enum TreeReply {
 
 /// One view call's answer, converted and validated by the lane's target.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SessionReply {
-    pub(crate) tree: TreeReply,
-    pub(crate) effects: Vec<Effect>,
+pub struct SessionReply {
+    pub tree: TreeReply,
+    pub effects: Vec<Effect>,
     /// The complete list of what the view listens to.
-    pub(crate) subscriptions: Vec<ViewSubscription>,
+    pub subscriptions: Vec<ViewSubscription>,
     /// Image bytes the call brought, checked and shared by content: the
     /// bytes it sent and the package files its tree names.
-    pub(crate) images: Vec<(StoreKey, Arc<[u8]>)>,
+    pub images: Vec<(StoreKey, Arc<[u8]>)>,
     /// What a valid tree names, so the session keeps only those bytes.
     /// `None` when the call sent no valid tree.
-    pub(crate) named_images: Option<std::collections::HashSet<StoreKey>>,
+    pub named_images: Option<std::collections::HashSet<StoreKey>>,
     /// Other sessions of the gadget, and the session itself, whose tasks
     /// the call woke. At most `MOST_WOKEN` entries are read.
-    pub(crate) wake: Vec<SessionId>,
+    pub wake: Vec<SessionId>,
     /// The parsed markdown nodes of a valid tree, by node path.
-    pub(crate) markdown: std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>,
+    pub markdown: std::collections::HashMap<String, Arc<torchsnap_markdown::Document>>,
     /// The links of a valid tree's markdown by `<node path>#link<n>`.
-    pub(crate) links: Vec<(String, torchsnap_gadget_ui::link::ValidLink)>,
+    pub links: Vec<(String, torchsnap_gadget_ui::link::ValidLink)>,
 }
 
 /// The parsed markdown of the tree an update carries, by node path.
@@ -360,39 +360,39 @@ pub enum ViewSubscription {
 
 /// What a session call of the lane's target produced.
 #[derive(Debug, Clone)]
-pub(crate) struct SessionOutcome {
+pub struct SessionOutcome {
     /// `Err` is the text the view's call failed with.
-    pub(crate) reply: Result<SessionReply, String>,
+    pub reply: Result<SessionReply, String>,
     /// A gadget-scope task was woken: the lane calls the gadget next.
-    pub(crate) wake_gadget: bool,
+    pub wake_gadget: bool,
 }
 
 /// What the host does with the effects of one view call.
 #[derive(Debug, Default, PartialEq)]
-pub(crate) struct JudgedEffects {
+pub struct JudgedEffects {
     /// For the launcher, in order.
-    pub(crate) ui: Vec<Effect>,
+    pub ui: Vec<Effect>,
     /// Gadget-wide effects a `to_gadget` asked for, which the host carries
     /// out as it does a background call's.
-    pub(crate) gadget: Vec<Effect>,
+    pub gadget: Vec<Effect>,
     /// The names of the effects dropped, for the gadget's console.
-    pub(crate) dropped: Vec<&'static str>,
+    pub dropped: Vec<&'static str>,
 }
 
 /// What a view call was, for the effects it may ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct CallKind {
-    pub(crate) entry: UpdateEntry,
+pub struct CallKind {
+    pub entry: UpdateEntry,
     /// The call's batch held an event of the user's.
-    pub(crate) stamped: bool,
-    pub(crate) answers_input: bool,
+    pub stamped: bool,
+    pub answers_input: bool,
     /// The host refused the tree the call sent.
-    pub(crate) refused: bool,
+    pub refused: bool,
 }
 
 impl CallKind {
     /// How the console names the call.
-    pub(crate) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match (self.entry, self.stamped) {
             (UpdateEntry::OpenUser, true) => "open",
             (UpdateEntry::OpenUser, false) => "open without a user event",
@@ -413,7 +413,7 @@ impl CallKind {
 /// `to_gadget`, pass from every call, as they do at gadget scope. A refused
 /// tree's `set-query` and `select` point into a tree the launcher never
 /// shows, so they go.
-pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
+pub fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
     let mut judged = JudgedEffects::default();
     for effect in effects {
         if matches!(
@@ -445,10 +445,10 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
 }
 
 /// The most sessions one gadget may have, closing ones counted.
-pub(crate) const MAX_SESSIONS: usize = 8;
+pub const MAX_SESSIONS: usize = 8;
 
 /// How many entries of a result's `wake` list the host reads.
-pub(crate) const MOST_WOKEN: usize = 8;
+pub const MOST_WOKEN: usize = 8;
 
 #[cfg(test)]
 mod tests;

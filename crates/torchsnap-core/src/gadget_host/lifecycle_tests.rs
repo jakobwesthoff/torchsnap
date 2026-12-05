@@ -16,7 +16,7 @@ use crate::commands::types::NativeOutcome;
 use crate::console::Collector;
 use crate::gadget_contract::ErasedSearch;
 use crate::gadget_status::HostNoteKind;
-use crate::gadget_status::tests::notes_of;
+use crate::gadget_status::notes_of;
 
 /// A gadget whose `enable()` fails with `enable_error` when set,
 /// as a native gadget does, or, with `own_message`, as the WASM

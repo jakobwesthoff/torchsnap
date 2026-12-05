@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::console::{Level, Log};
+use torchsnap_console::{Level, Log};
 
 /// The console target of the records host notes write.
 const HOST_NOTE_TARGET: &str = "gadget.host";
@@ -36,7 +36,7 @@ impl EnableFailures {
     /// Run `on_change` after every change to the failures. Set once,
     /// when the app handle that announces the change exists.
     pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.on_change.set(Box::new(on_change)),
             "only the first value is kept",
         );
@@ -91,7 +91,7 @@ impl CrashNotes {
     /// Run `on_change` after every change to the notes. Set once, when
     /// the app handle that announces the change exists.
     pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.on_change.set(Box::new(on_change)),
             "only the first value is kept",
         );
@@ -137,7 +137,7 @@ impl StatusAnnouncer {
     /// Run `on_change` at every announcement. Set once, when the services
     /// that announce exist.
     pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.on_change.set(Box::new(on_change)),
             "only the first value is kept",
         );
@@ -259,7 +259,7 @@ const PROBLEM_TEXT_LIMIT: usize = 500;
 
 /// `text` cleaned of characters that do not belong in a line and cut to
 /// a length the page can show.
-pub(crate) fn clean_problem_text(text: &str) -> String {
+pub fn clean_problem_text(text: &str) -> String {
     let cleaned = torchsnap_gadget_ui::ui::clean_text(text);
     if torchsnap_gadget_ui::ui::is_blank(&cleaned) {
         BLANK_PROBLEM.to_owned()
@@ -272,7 +272,7 @@ impl ProblemNotes {
     /// Run `on_change` after every change to the notes. Set once, when
     /// the services that announce the change exist.
     pub fn set_on_change(&self, on_change: impl Fn() + Send + Sync + 'static) {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.on_change.set(Box::new(on_change)),
             "only the first value is kept",
         );
@@ -353,7 +353,7 @@ impl ProblemNotes {
     }
 
     /// The gadget starts: its host notes go that the start ends.
-    pub(crate) fn clear_host_notes_on_start(&self, gadget_id: &str) {
+    pub fn clear_host_notes_on_start(&self, gadget_id: &str) {
         let removed = {
             let mut host = self.host_lock();
             let Some(notes) = host.get_mut(gadget_id) else {
@@ -391,6 +391,18 @@ impl ProblemNotes {
     }
 }
 
+/// The kinds and texts of the host notes of `gadget`, in order.
+#[cfg(any(test, feature = "test-support"))]
+pub fn notes_of(notes: &ProblemNotes, gadget: &str) -> Vec<(HostNoteKind, String)> {
+    notes
+        .host_notes()
+        .remove(gadget)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|note| (note.kind, note.text))
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "gadget_status_tests.rs"]
-pub(crate) mod tests;
+mod tests;

@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::frecency::FrecencyTarget;
-use crate::unicode::Utf16Positions;
+use torchsnap_base::unicode::Utf16Positions;
 
 // =========================================================
 // What a native gadget answers to an executed action

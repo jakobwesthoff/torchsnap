@@ -1614,9 +1614,9 @@ fn native_fixture(
     fixture
 }
 
-fn notes_fixture(notes: &Arc<crate::views::native::tests::Notes>) -> Fixture {
+fn notes_fixture(notes: &Arc<crate::views::native::testing::Notes>) -> Fixture {
     let views =
-        crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(Arc::clone(notes));
+        crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(Arc::clone(notes));
     native_fixture(vec![("notes", Some(Arc::new(views)))])
 }
 
@@ -1674,7 +1674,7 @@ fn open_notes(
     let session = host
         .open_view(
             "notes",
-            crate::views::native::tests::request("notes", ""),
+            crate::views::native::testing::request("notes", ""),
             sink,
         )
         .expect("the running gadget opens its view");
@@ -1684,7 +1684,7 @@ fn open_notes(
 
 #[test]
 fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
-    let notes = crate::views::native::tests::Notes::with(&["milk", "bread"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk", "bread"]);
     let fixture = notes_fixture(&notes);
 
     let (_session, _messages, version, tree) = open_notes(&fixture.host);
@@ -1704,7 +1704,7 @@ fn a_native_view_opens_through_the_host_and_shows_its_first_tree() {
 
 #[test]
 fn activating_a_view_item_runs_its_action_and_records_its_use() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, version, tree) = open_notes(host);
@@ -1728,9 +1728,9 @@ fn activating_a_view_item_runs_its_action_and_records_its_use() {
 
 #[test]
 fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let views =
-        crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(Arc::clone(&notes));
+        crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(Arc::clone(&notes));
     let plain = crate::views::ViewHost::<PlainListView>::new(Arc::new(()));
     let fixture = native_fixture(vec![
         ("lists", Some(Arc::new(plain))),
@@ -1740,7 +1740,11 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
     let open = |gadget: &str, view: &str| {
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         let session = host
-            .open_view(gadget, crate::views::native::tests::request(view, ""), sink)
+            .open_view(
+                gadget,
+                crate::views::native::testing::request(view, ""),
+                sink,
+            )
             .expect("opens");
         let (version, tree) = next_update(&mut messages);
         (session, version, tree.expect("a tree"), messages)
@@ -1775,7 +1779,7 @@ fn activating_an_item_of_a_view_that_does_not_ask_for_it_records_no_use() {
 
 #[test]
 fn an_activation_the_session_cannot_take_is_dropped() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, _messages, version, tree) = open_notes(host);
@@ -1795,7 +1799,7 @@ fn an_activation_the_session_cannot_take_is_dropped() {
 
 #[test]
 fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, first, tree) = open_notes(host);
@@ -1823,7 +1827,7 @@ fn a_tree_the_launcher_painted_drops_the_actions_of_the_older_ones() {
 
 #[test]
 fn the_window_the_launcher_shows_makes_the_view_call_again() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, mut messages, _version, _tree) = open_notes(host);
@@ -1844,7 +1848,7 @@ fn the_window_the_launcher_shows_makes_the_view_call_again() {
 
 #[test]
 fn closing_a_view_ends_its_session() {
-    let notes = crate::views::native::tests::Notes::with(&["milk"]);
+    let notes = crate::views::native::testing::Notes::with(&["milk"]);
     let fixture = notes_fixture(&notes);
     let host = &fixture.host;
     let (session, _messages, _version, _tree) = open_notes(host);
@@ -1865,7 +1869,7 @@ fn a_native_view_reports_through_the_sink_and_opens_its_links_through_the_servic
     let session = host
         .open_view(
             "docs",
-            crate::views::native::tests::request("docs", ""),
+            crate::views::native::testing::request("docs", ""),
             sink,
         )
         .expect("opens");

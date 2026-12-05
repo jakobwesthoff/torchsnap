@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::commands::types::{EntryActions, Slot};
-use crate::unicode::Utf16Positions;
+use torchsnap_base::unicode::Utf16Positions;
 
 fn entry(id: &str, score: u32) -> ScoredEntry {
     ScoredEntry {

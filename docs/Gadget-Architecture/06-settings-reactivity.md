@@ -124,7 +124,7 @@ whichever caller drains handles both kinds (ADR 0067).
 **`enabled.<gadget-id>` → `SlotChange::Enabled`**
 
 The dispatcher is reused as a serialization point even for the
-enable/disable toggle. The handler calls X`crates/torchsnap-core/src/gadget_status.rs`, which flips
+enable/disable toggle. The handler calls X`crates/torchsnap-host-api/src/gadget_status.rs`, which flips
 `GadgetSlot::enabled: AtomicBool` and, on a real transition, calls
 `gadget.enable()` or `gadget.disable()`. A failed `enable()` clears the
 flag again and keeps the error for Settings; turning the gadget off
@@ -188,7 +188,7 @@ dispatcher delivers nothing more to that gadget.
 
 ## Native Gadget API
 
-`Gadget` trait (`crates/torchsnap-core/src/gadget_contract.rs`):
+`Gadget` trait (`crates/torchsnap-host-api/src/gadget_contract.rs`):
 
 ```rust
 fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit { settings }
@@ -378,7 +378,7 @@ runs a full unregister/re-register cycle every time it is called:
    declaration of each active gadget, read from
    `gadgets.<gadget_id>.<settings_key>` with `default_shortcut` as the
    fallback.
-2. `plan_shortcuts` (`crates/torchsnap-core/src/shortcuts.rs`) checks each request
+2. `plan_shortcuts` (`crates/torchsnap-host-api/src/shortcuts.rs`) checks each request
    on its own before anything is unregistered. A missing launcher
    combo, a combo that does not parse, or a combo an earlier request
    already holds becomes a `ShortcutProblem` for that settings key; a

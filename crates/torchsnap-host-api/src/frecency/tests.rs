@@ -83,7 +83,7 @@ fn top_items_sorted() {
     // OR IGNORE collisions from same-millisecond record() calls.
     let now = now_ms();
     for i in 0..3 {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             store.db.execute(
                 "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",
@@ -96,7 +96,7 @@ fn top_items_sorted() {
             "the test looks at the side effect, not at the result",
         );
     }
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         store.db.execute(
             "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
              VALUES (?, ?, ?)",
@@ -198,7 +198,7 @@ fn a_result_row_in_the_prefix_of_the_views_takes_no_bonus_from_a_view_item() {
 fn record_events(store: &FrecencyStore, gadget: &str, item: &str, n: i64) {
     let now = now_ms();
     for k in 0..n {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             store.db.execute(
                 "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                      VALUES (?, ?, ?)",
@@ -322,7 +322,7 @@ fn per_item_cap_prunes_oldest() {
     let count = MAX_EVENTS_PER_ITEM as usize + 5;
     let base_ts = now_ms() - 1000;
     for i in 0..count {
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             store.db.execute(
                 "INSERT OR IGNORE INTO frecency_events (gadget_id, item_id, timestamp) \
                  VALUES (?, ?, ?)",

@@ -19,7 +19,7 @@ use std::sync::Mutex;
 pub use global_hotkey::hotkey::HotKey as Shortcut;
 use serde::Serialize;
 
-use crate::error::SharedError;
+use torchsnap_base::error::SharedError;
 
 /// Settings key of the launcher toggle shortcut.
 pub const LAUNCHER_SETTINGS_KEY: &str = "globalShortcut";

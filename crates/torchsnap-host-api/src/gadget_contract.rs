@@ -37,8 +37,8 @@ use anyhow::Context as _;
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome, ScoredEntry};
-use crate::settings::SettingsInit;
 pub use crate::user_stamp::UserStamp;
+use torchsnap_settings::SettingsInit;
 
 /// Called by a gadget that tore itself down after a crash, with the
 /// one-line cause. It answers whether the host turned the gadget off. It
@@ -276,7 +276,7 @@ pub trait Gadget: ErasedSearch {
 
     /// The page Settings draw for this gadget (ADR 77). Without one
     /// the gadget gets the generic header with its enable switch.
-    fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
         None
     }
 }

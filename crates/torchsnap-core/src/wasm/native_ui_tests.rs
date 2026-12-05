@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::console::Collector;
-use crate::views::native::tests::{Notes, NotesMsg, NotesView, action, request};
+use crate::views::native::testing::{Notes, NotesMsg, NotesView, action, request};
 use crate::views::{UiEvent, ViewHost, ViewMessage};
 
 type Messages = tokio::sync::mpsc::UnboundedReceiver<ViewMessage>;
@@ -287,8 +287,10 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
     let services = Arc::new(crate::host::testing::RecordingHost::rooted_at(dir.path()));
     let views = super::NativeViews::new(
         Arc::new(crate::views::ViewHost::<
-            crate::views::native::tests::NotesView,
-        >::new(crate::views::native::tests::Notes::with(&[]))),
+            crate::views::native::testing::NotesView,
+        >::new(crate::views::native::testing::Notes::with(
+            &[],
+        ))),
         "notes",
         crate::console::Collector::new(true).log(),
     );
@@ -301,7 +303,7 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
 
 // ----- tasks -----
 
-use crate::views::native::tests::PlannedTask;
+use crate::views::native::testing::PlannedTask;
 
 fn sessions(rig: &Rig) -> Arc<dyn ViewSessions> {
     rig.views.sessions().expect("a started gadget has sessions")

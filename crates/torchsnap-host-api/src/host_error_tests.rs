@@ -4,7 +4,7 @@
 
 use std::io;
 
-use crate::error::{Chain, find_source};
+use torchsnap_base::error::{Chain, find_source};
 
 use super::*;
 

@@ -22,7 +22,7 @@ A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
 gadgets compiled into the host binary. Everything new is WASM. Both
 kinds implement the same `Gadget` trait
-(`crates/torchsnap-core/src/gadget_contract.rs`), whose supertrait `ErasedSearch`
+(`crates/torchsnap-host-api/src/gadget_contract.rs`), whose supertrait `ErasedSearch`
 holds `entries()`, `search()` and `execute()` with action commands
 as opaque strings. `execute()` answers a `NativeOutcome`: the effects
 on the gadget's own UI and an optional share the host carries out
@@ -364,7 +364,7 @@ itself. The host intercepts changes to that key and drives
 The stored key is the user's choice; the `AtomicBool` says whether the
 gadget runs (ADR 0063). When `enable()` fails, the host clears the flag
 but leaves the key on, and keeps the error per gadget id in
-`EnableFailures` (`crates/torchsnap-core/src/gadget_status.rs`). Settings read it
+`EnableFailures` (`crates/torchsnap-host-api/src/gadget_status.rs`). Settings read it
 through `GadgetHost::enable_failures` and show it under the gadget's
 switch. Turning the gadget off removes the error. The Retry button
 next to the error calls `GadgetHost::retry_enable`, which runs `enable()`
@@ -401,7 +401,7 @@ Three modes coexist (ADR 0023, ADR 0024):
   prefix are ranked by `prefix_owners` in `gadget_host/mod.rs` (ADR 0119).
 
 Results stream to a `ResultSink` as `SearchMessage`s
-(`crates/torchsnap-core/src/commands/types.rs`). The launcher merges
+(`crates/torchsnap-host-api/src/commands/types.rs`). The launcher merges
 per-source batches into a single sorted list with the same ordering as
 `cmp_sort_key`. Catalog and query results share the `SearchResults`
 variant; a gadget's answer to its own rerun arrives as `Refreshed`; the

@@ -7510,7 +7510,6 @@ dependencies = [
  "regex",
  "reqwest",
  "rusqlite",
- "rusqlite_migration",
  "scraper",
  "serde",
  "serde_json",
@@ -7524,13 +7523,12 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
+ "torchsnap-host-api",
  "torchsnap-markdown",
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
  "ulid",
- "unicode-normalization",
- "unicode-security",
  "unicode-segmentation",
  "url",
  "wasmtime",
@@ -7587,6 +7585,30 @@ dependencies = [
  "serde",
  "serde_json",
  "unicode-normalization",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-host-api"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "global-hotkey",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-console",
+ "torchsnap-gadget-ui",
+ "torchsnap-markdown",
+ "torchsnap-settings",
+ "torchsnap-storage",
+ "torchsnap-test-support",
+ "unicode-normalization",
+ "unicode-security",
  "unicode-segmentation",
 ]
 

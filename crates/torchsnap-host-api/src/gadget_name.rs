@@ -55,7 +55,7 @@ pub enum DisplayNameError {
 /// The list lives here, not with the gadgets, so that the name check and
 /// everything that installs gadgets need no knowledge of the native ones.
 /// A test in `gadget_loader` compares it with the labels the gadgets report.
-pub(crate) const NATIVE_GADGET_LABELS: [&str; 5] = [
+pub const NATIVE_GADGET_LABELS: [&str; 5] = [
     "App Launcher",
     "Clipboard",
     "System Settings",

@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::commands::types::{Action, EntryActions, InlineAnswer};
-use crate::unicode::Utf16Positions;
 use serde::{Deserialize, Serializer};
+use torchsnap_base::unicode::Utf16Positions;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 enum Command {
@@ -254,7 +254,7 @@ fn undecodable_command_is_rejected_before_gadget_code_runs() {
         "{error:#}"
     );
     assert!(
-        crate::error::find_source::<serde_json::Error>(error.as_ref()).is_some(),
+        torchsnap_base::error::find_source::<serde_json::Error>(error.as_ref()).is_some(),
         "{error:#}"
     );
 }
@@ -265,7 +265,7 @@ fn a_gadget_message_is_its_text_and_an_error_in_a_chain() {
     assert_eq!(message.to_string(), "the key is missing");
 
     let chain = anyhow::Error::new(message).context("enable the gadget");
-    let found = crate::error::find_source::<GadgetMessage>(chain.as_ref())
+    let found = torchsnap_base::error::find_source::<GadgetMessage>(chain.as_ref())
         .expect("the message is in the chain");
     assert_eq!(found.0, "the key is missing");
 }

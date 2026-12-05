@@ -117,7 +117,7 @@ fn a_problem_note_keeps_the_latest_text_per_gadget() {
 // host notes
 // -----------------------------------------------------
 
-use crate::console::{Collector, Level};
+use torchsnap_console::{Collector, Level};
 
 /// The messages and levels of the records `collector` holds.
 fn records(collector: &Collector) -> Vec<(Level, String)> {
@@ -126,16 +126,6 @@ fn records(collector: &Collector) -> Vec<(Level, String)> {
         .iter()
         .filter(|record| record.target == "gadget.host")
         .map(|record| (record.level, record.message.clone()))
-        .collect()
-}
-
-pub(crate) fn notes_of(notes: &ProblemNotes, gadget: &str) -> Vec<(HostNoteKind, String)> {
-    notes
-        .host_notes()
-        .remove(gadget)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|note| (note.kind, note.text))
         .collect()
 }
 

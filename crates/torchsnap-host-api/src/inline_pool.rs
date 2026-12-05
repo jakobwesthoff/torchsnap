@@ -26,13 +26,13 @@ const MAX_SCORE: u32 = 1_000;
 /// shared: the winner goes on to the launcher and stays the one shown
 /// without its content being copied.
 #[derive(Debug, Default)]
-pub(crate) struct InlinePool {
+pub struct InlinePool {
     offers: BTreeMap<String, Arc<InlineOffer>>,
 }
 
 impl InlinePool {
     /// Set the offer of `gadget`, or take it back with `None`.
-    pub(crate) fn offer(&mut self, gadget: &str, offer: Option<InlineOffer>) {
+    pub fn offer(&mut self, gadget: &str, offer: Option<InlineOffer>) {
         match offer {
             Some(offer) => {
                 self.offers.insert(gadget.to_owned(), Arc::new(offer));
@@ -45,7 +45,7 @@ impl InlinePool {
 
     /// The offer that wins. `is_bundled` says whether a gadget ships with
     /// the app.
-    pub(crate) fn winner(&self, is_bundled: impl Fn(&str) -> bool) -> Option<&Arc<InlineOffer>> {
+    pub fn winner(&self, is_bundled: impl Fn(&str) -> bool) -> Option<&Arc<InlineOffer>> {
         // The map is ordered by gadget id, so the first of equal keys is
         // the lower id.
         self.offers

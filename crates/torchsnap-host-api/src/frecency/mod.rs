@@ -28,12 +28,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::settings::SettingsStore;
 use anyhow::{Context, Result};
 use serde::Serialize;
+use torchsnap_settings::SettingsStore;
 
-use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
-use crate::storage::{SqlStorage, SqlValue};
+use torchsnap_settings::notifier::{SettingsNotifier, SettingsWatch};
+use torchsnap_storage::{SqlStorage, SqlValue};
 
 // =========================================================
 // Constants
@@ -82,7 +82,7 @@ fn bucket_weight(age_ms: i64) -> u32 {
 /// Whether `item_id` is a view's item, stored as `view:<view>:<key>`. The
 /// prefix is reserved for them, byte for byte, so a key of the result list
 /// never starts with it.
-pub(crate) fn is_view_item(item_id: &str) -> bool {
+pub fn is_view_item(item_id: &str) -> bool {
     item_id.starts_with("view:")
 }
 
@@ -523,12 +523,12 @@ fn millis_since_epoch(time: SystemTime) -> i64 {
 // Tests
 // =========================================================
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl FrecencyStore {
     /// A store backed by a temp directory, with frecency always
     /// enabled (no real settings store needed). Keep the directory
     /// alive as long as the store.
-    pub(crate) fn for_tests() -> (FrecencyStore, tempfile::TempDir) {
+    pub fn for_tests() -> (FrecencyStore, tempfile::TempDir) {
         let dir = tempfile::tempdir().expect("create temp dir");
         let db_path = dir.path().join("frecency.sqlite3");
         let db = SqlStorage::open(db_path, schema::MIGRATIONS).expect("open test db");

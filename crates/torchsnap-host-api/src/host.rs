@@ -18,9 +18,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use crate::error::{Cause, Chain, SharedError};
 use crate::shortcuts::Shortcut;
 use crate::user_stamp::UserStamp;
+use torchsnap_base::error::{Cause, Chain, SharedError};
 
 /// What a host service could not do. The variant says which service
 /// failed, for a caller that branches on it, and the source is what the
@@ -232,6 +232,6 @@ mod error_tests;
 // Test double
 // =========================================================
 
-#[cfg(test)]
-#[path = "host_testing_tests.rs"]
-pub(crate) mod testing;
+#[cfg(any(test, feature = "test-support"))]
+#[path = "host_testing.rs"]
+pub mod testing;

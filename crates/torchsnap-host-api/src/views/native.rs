@@ -247,11 +247,11 @@ where
         key: String,
         work: Pin<Box<dyn Future<Output = V::Msg> + Send>>,
     ) {
-        let inner = crate::runtime::spawn(work);
+        let inner = torchsnap_base::runtime::spawn(work);
         let id = self.register(session, key.clone(), inner.abort_handle());
         let tasks = Arc::clone(&self.tasks);
         let sink = Arc::clone(&self.task_sink);
-        crate::runtime::spawn(async move {
+        torchsnap_base::runtime::spawn(async move {
             match inner.await {
                 Ok(message) => {
                     let stored = lock(&tasks)
@@ -282,11 +282,11 @@ where
         key: String,
         work: Pin<Box<dyn Future<Output = Result<(), String>> + Send>>,
     ) {
-        let inner = crate::runtime::spawn(work);
+        let inner = torchsnap_base::runtime::spawn(work);
         let id = self.register(session, key.clone(), inner.abort_handle());
         let tasks = Arc::clone(&self.tasks);
         let sink = Arc::clone(&self.task_sink);
-        crate::runtime::spawn(async move {
+        torchsnap_base::runtime::spawn(async move {
             let result = inner.await;
             if !is_live(&tasks, session, &key, id) {
                 return;
@@ -695,6 +695,10 @@ fn render<V: View>(
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "native_testing.rs"]
+pub mod testing;
+
 #[cfg(test)]
 #[path = "native_tests.rs"]
-pub(crate) mod tests;
+mod tests;

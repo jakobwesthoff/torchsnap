@@ -4,7 +4,7 @@ The canonical names live in the WIT of `gadgets/gadget-sdk/wit/`:
 `torchsnap-gadget.wit` (package `torchsnap:gadget`) and
 `deps/host/host.wit` (package `torchsnap:host`). Where the Rust host
 keeps a parallel definition (richer or differently shaped), it lives
-in `crates/torchsnap-core/src/commands/types.rs`. The model types the
+in `crates/torchsnap-host-api/src/commands/types.rs`. The model types the
 host and the SDK share without a WIT boundary in between (`Effect`,
 `ViewRequest`, `Cmd`, `Sub`, `Icon`, `Actions`, the wire tree and its
 validator) live in the crate `gadgets/gadget-ui/`. The
@@ -82,7 +82,7 @@ is a `ts.results` node without properties, and its children are the
 A results tree holds at most 512 items; the rest are cut. The host
 converts a valid item of a search answer into a `ScoredEntry` and one of
 a catalog into a `CatalogEntry`
-(`crates/torchsnap-core/src/commands/types.rs`).
+(`crates/torchsnap-host-api/src/commands/types.rs`).
 
 ### `ts.inline`
 
@@ -145,7 +145,7 @@ English text on every platform. The launcher owns the default labels
 `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`).
 
 The host keeps the actions as `Action<C>` and `EntryActions<C>`
-(`crates/torchsnap-core/src/commands/types.rs`), generic over the command type.
+(`crates/torchsnap-host-api/src/commands/types.rs`), generic over the command type.
 The host holds commands as `String`. Native gadgets use their own
 type through the typed `Search` trait, which encodes it to a
 `String`. The launcher receives each action as `{ slot, label }` in
@@ -513,7 +513,7 @@ without `[permissions.http]` origins, or `command` without a
 ## Host wire types
 
 The host augments scored entries with their source gadget and sends
-them to a `ResultSink` (`crates/torchsnap-core/src/commands/types.rs`).
+them to a `ResultSink` (`crates/torchsnap-host-api/src/commands/types.rs`).
 
 ### `SourcedEntry`
 

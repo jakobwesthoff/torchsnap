@@ -2236,9 +2236,9 @@ pub(in crate::gadget_host) mod setting_dispatch {
     /// A recorder with the test-only notes view, and the view's notes.
     fn with_notes_view(
         gadget: RecordingGadget,
-    ) -> (RecordingGadget, Arc<crate::views::native::tests::Notes>) {
-        let notes = crate::views::native::tests::Notes::with(&["milk"]);
-        let host = crate::views::ViewHost::<crate::views::native::tests::NotesView>::new(
+    ) -> (RecordingGadget, Arc<crate::views::native::testing::Notes>) {
+        let notes = crate::views::native::testing::Notes::with(&["milk"]);
+        let host = crate::views::ViewHost::<crate::views::native::testing::NotesView>::new(
             Arc::clone(&notes),
         );
         (gadget.with_views(Arc::new(host)), notes)
@@ -2251,7 +2251,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         slot.view_sessions()
             .expect("a running native gadget has sessions")
-            .open(crate::views::native::tests::request("notes", ""), sink)
+            .open(crate::views::native::testing::request("notes", ""), sink)
             .expect("opens");
         assert!(matches!(
             next_view_message(&mut messages),
@@ -2307,7 +2307,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
     /// receiver, and the sender that releases the call.
     fn hold_a_notes_call(
         slot: &GadgetSlot,
-        notes: &crate::views::native::tests::Notes,
+        notes: &crate::views::native::testing::Notes,
     ) -> (
         tokio::sync::mpsc::UnboundedReceiver<crate::views::ViewMessage>,
         std_mpsc::Sender<()>,
@@ -2317,7 +2317,7 @@ pub(in crate::gadget_host) mod setting_dispatch {
             .expect("a running native gadget has sessions");
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         let id = sessions
-            .open(crate::views::native::tests::request("notes", ""), sink)
+            .open(crate::views::native::testing::request("notes", ""), sink)
             .expect("opens");
         next_view_message(&mut messages);
         let (entered, release) = notes.hold_next_update();
