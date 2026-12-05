@@ -27,7 +27,7 @@ Each question has an answer written into the todo it belongs to or into a new to
 
 ## Added 2026-11-17 (shared control states, gpui-rewrite e5c8d68a)
 
-- In the gallery's "Shared states / disabled" story, each disabled control (button, switch, checkbox, filter pill, segmented control, select, slider, drop zone, text field) is announced as disabled.
+- In the gallery's "Shared states / disabled" story, each disabled control (button, switch, checkbox, filter pill, segmented control, select, slider, text field) is announced as disabled.
 - In a segmented control, the chosen segment reads as on (toggled) and the others as off. The test platform builds no accessibility tree, so only the node flags are tested.
 
 ## Added 2026-11-17 (focus kept in the window)

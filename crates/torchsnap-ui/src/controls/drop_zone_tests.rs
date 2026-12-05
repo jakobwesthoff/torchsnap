@@ -32,15 +32,11 @@ fn drop_at(cx: &mut gpui::VisualTestContext, position: Point<gpui::Pixels>) {
     cx.simulate_event(FileDropEvent::Submit { position });
 }
 
-fn zone(
-    received: &Rc<RefCell<Vec<Vec<PathBuf>>>>,
-    disabled: bool,
-) -> impl Fn() -> gpui::AnyElement + 'static {
+fn zone(received: &Rc<RefCell<Vec<Vec<PathBuf>>>>) -> impl Fn() -> gpui::AnyElement + 'static {
     let received = received.clone();
     move || {
         let received = received.clone();
         DropZone::new("zone", "Install a gadget")
-            .disabled(disabled)
             .on_drop(move |dropped, _, _| received.borrow_mut().push(dropped.to_vec()))
             .child(div().h(px(40.)))
             .into_any_element()
@@ -48,13 +44,10 @@ fn zone(
 }
 
 #[test]
-fn a_disabled_zone_is_a_group_that_is_disabled() {
-    let label: SharedString = "Install a gadget".into();
-    let open = zone_accessible(label.clone(), false);
-    assert_eq!(open.role, Role::Group);
-    assert!(!open.disabled);
-    assert!(zone_accessible(label, true).disabled);
-    assert!(DropZone::new("zone", "Install").disabled(true).disabled);
+fn the_zone_is_a_group_named_by_its_label() {
+    let zone = zone_accessible("Install a gadget".into());
+    assert_eq!(zone.role, Role::Group);
+    assert_eq!(zone.label.as_deref(), Some("Install a gadget"));
 }
 
 #[gpui::test]
@@ -73,7 +66,7 @@ fn the_zone_hugs_its_content_inside_padding_and_border(cx: &mut TestAppContext) 
 #[gpui::test]
 fn files_dropped_on_the_zone_reach_the_handler(cx: &mut TestAppContext) {
     let received = Rc::new(RefCell::new(Vec::new()));
-    let (bounds, cx) = probe(cx, zone(&received, false));
+    let (bounds, cx) = probe(cx, zone(&received));
     drop_at(cx, bounds.center());
     assert_eq!(
         *received.borrow(),
@@ -87,23 +80,15 @@ fn files_dropped_on_the_zone_reach_the_handler(cx: &mut TestAppContext) {
 #[gpui::test]
 fn files_dropped_beside_the_zone_do_not(cx: &mut TestAppContext) {
     let received = Rc::new(RefCell::new(Vec::new()));
-    let (bounds, cx) = probe(cx, zone(&received, false));
+    let (bounds, cx) = probe(cx, zone(&received));
     drop_at(cx, point(bounds.center().x, bounds.bottom() + px(30.)));
-    assert!(received.borrow().is_empty());
-}
-
-#[gpui::test]
-fn a_disabled_zone_takes_no_drop(cx: &mut TestAppContext) {
-    let received = Rc::new(RefCell::new(Vec::new()));
-    let (bounds, cx) = probe(cx, zone(&received, true));
-    drop_at(cx, bounds.center());
     assert!(received.borrow().is_empty());
 }
 
 #[gpui::test]
 fn a_drag_that_leaves_without_a_drop_runs_nothing(cx: &mut TestAppContext) {
     let received = Rc::new(RefCell::new(Vec::new()));
-    let (bounds, cx) = probe(cx, zone(&received, false));
+    let (bounds, cx) = probe(cx, zone(&received));
     cx.simulate_event(FileDropEvent::Entered {
         position: bounds.center(),
         paths: paths(),
@@ -119,10 +104,4 @@ fn the_highlight_paints_the_accent_border_and_the_selection_tint() {
         assert_eq!(style.border_color, Some(palette.accent));
         assert_eq!(style.background, Some(palette.selection.into()));
     }
-}
-
-#[test]
-fn the_zone_is_a_group_named_by_its_label() {
-    let zone = Accessible::labelled(Role::Group, "Install a gadget");
-    assert_eq!(zone.role, Role::Group);
 }

@@ -7,15 +7,14 @@
 //! shows a control without the state next to the same control with it, so
 //! a control that ignores the state draws two equal halves in the
 //! reference. The small size is shown on the buttons, the select and the
-//! text field's frame, which share one height. `Row` and `DropZone` have no disabled look, so only their
-//! accessibility tests can catch them. The sample texts are demo content.
+//! text field's frame, which share one height. `Row` has no disabled look,
+//! so only its accessibility tests can catch it.
 
 use gpui::{
     AnyElement, App, Div, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
 };
 
-use super::{Story, sample_text};
-use torchsnap_ui::controls::drop_zone::DropZone;
+use super::Story;
 use torchsnap_ui::controls::{
     Button, ConfirmButton, CopyButton, FieldFrame, FilterPill, SegmentOption, SegmentedControl,
     Select, SelectOption, Slider, Switch,
@@ -27,7 +26,7 @@ use torchsnap_ui::prelude::*;
 use torchsnap_ui::text::text_field::TextField;
 
 pub const STORIES: &[Story] = &[
-    Story::new("Shared states", "disabled", disabled).sized(560.0, 500.0),
+    Story::new("Shared states", "disabled", disabled).sized(560.0, 340.0),
     Story::new("Shared states", "small", small).sized(560.0, 230.0),
     Story::new("Shared states", "selected", selected).sized(560.0, 160.0),
 ];
@@ -65,10 +64,7 @@ fn levels() -> Vec<SelectOption> {
     ]
 }
 
-fn disabled(_: &mut Window, cx: &mut App) -> AnyElement {
-    let zone = |id: &'static str, cx: &App| {
-        DropZone::new(id, "Drop a gadget here").child(sample_text("Drop a gadget here", cx))
-    };
+fn disabled(_: &mut Window, _: &mut App) -> AnyElement {
     column()
         .child(pair(
             Button::new("shared-button", "Install"),
@@ -119,10 +115,6 @@ fn disabled(_: &mut Window, cx: &mut App) -> AnyElement {
                     )
                     .disabled(true),
             ),
-        ))
-        .child(pair(
-            zone("shared-zone", cx),
-            zone("shared-zone-off", cx).disabled(true),
         ))
         .into_any_element()
 }

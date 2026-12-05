@@ -10,13 +10,11 @@ use super::{Story, content_sized, sample_text};
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::overlay::tooltip::Tooltip;
-use torchsnap_ui::prelude::*;
 
 pub const STORIES: &[Story] = &[
     Story::new("Disclosure", "closed", disclosure_closed).sized(360.0, 80.0),
     Story::new("Disclosure", "open", disclosure_open).sized(360.0, 140.0),
     Story::new("Drop zone", "default", drop_zone).sized(360.0, 140.0),
-    Story::new("Drop zone", "disabled", drop_zone_disabled).sized(360.0, 140.0),
     Story::new("Tooltip", "short", tooltip_short),
     Story::new("Tooltip", "wrapping", tooltip_wrapping).sized(360.0, 120.0),
 ];
@@ -36,13 +34,6 @@ fn disclosure_open(_: &mut Window, cx: &mut App) -> AnyElement {
 
 fn drop_zone(_: &mut Window, cx: &mut App) -> AnyElement {
     DropZone::new("story-drop-zone", "Drop a gadget here")
-        .child(sample_text("Drop a gadget here", cx))
-        .into_any_element()
-}
-
-fn drop_zone_disabled(_: &mut Window, cx: &mut App) -> AnyElement {
-    DropZone::new("story-drop-zone-disabled", "Drop a gadget here")
-        .disabled(true)
         .child(sample_text("Drop a gadget here", cx))
         .into_any_element()
 }

@@ -15,7 +15,6 @@ use gpui::{
 
 use crate::a11y::{Accessible, Role};
 use crate::theme::{self, Colors};
-use crate::traits::Disableable;
 
 /// Receives the dropped paths in the order Finder lists them.
 type DropHandler = Rc<dyn Fn(&[PathBuf], &mut Window, &mut App)>;
@@ -25,7 +24,6 @@ pub struct DropZone {
     id: ElementId,
     label: SharedString,
     on_drop: Option<DropHandler>,
-    disabled: bool,
     content: Vec<AnyElement>,
 }
 
@@ -42,7 +40,6 @@ impl DropZone {
             id: id.into(),
             label: label.into(),
             on_drop: None,
-            disabled: false,
             content: Vec::new(),
         }
     }
@@ -71,16 +68,15 @@ fn highlighted(mut style: StyleRefinement, palette: &Colors) -> StyleRefinement 
 }
 
 /// The zone is a group named by its label.
-fn zone_accessible(label: SharedString, disabled: bool) -> Accessible {
-    Accessible::labelled(Role::Group, label).disabled(disabled)
+fn zone_accessible(label: SharedString) -> Accessible {
+    Accessible::labelled(Role::Group, label)
 }
 
 impl RenderOnce for DropZone {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let disabled = self.disabled;
 
-        let zone = zone_accessible(self.label, disabled)
+        let zone = zone_accessible(self.label)
             .apply(div().id(self.id))
             .flex()
             .flex_col()
@@ -91,9 +87,6 @@ impl RenderOnce for DropZone {
             .border_dashed()
             .border_color(palette.border)
             .children(self.content);
-        if disabled {
-            return zone;
-        }
 
         // Dragged files show as `ExternalPaths` while they are over the
         // window, so the same type keys the highlight and the drop.
@@ -106,14 +99,6 @@ impl RenderOnce for DropZone {
             }),
             None => zone,
         }
-    }
-}
-
-/// A disabled zone neither highlights nor takes drops.
-impl Disableable for DropZone {
-    fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
     }
 }
 

@@ -81,7 +81,10 @@ What remains:
   `shared-states-disabled-*` (slider track step 8), and every picture with an
   off switch or a progress bar (track colour: `switch-*`, `progress-bar-*`,
   `section-rows-*`, the settings and welcome scenes with switches,
-  `update-downloading-*`, `update-ready-*`, `launcher-view-busy-*`). Check on the Mac that the key caps' symbols now come
+  `update-downloading-*`, `update-ready-*`, `launcher-view-busy-*`); the
+  mascot overlay pair `launcher-mascot-info-*` again (full text colour, one
+  scene); `shared-states-disabled-*` again (drop zone pair gone, story
+  shorter), and delete the macOS pair of `drop-zone-disabled-*`. Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

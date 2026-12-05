@@ -48,7 +48,6 @@ fn the_controls_implement_the_traits_they_are_listed_for() {
     disableable::<Button>();
     disableable::<ConfirmButton>();
     disableable::<CopyButton>();
-    disableable::<crate::controls::drop_zone::DropZone>();
     disableable::<FilterPill>();
     disableable::<SegmentedControl>();
     disableable::<Select>();
