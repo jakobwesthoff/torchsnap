@@ -505,6 +505,30 @@ reads a result the path already returns:
 - `VirtualList::count_built_rows` wraps the row builder and counts the
   rows the list asks for.
 
+The crates below the app follow the same rule, with these seams:
+
+- `WasmGadgetBridge` tells a `StartProbe` where a start has got to: before
+  the instance exists, before the database opens, while the component is
+  instantiated, after the guest's `start` and after the last guest call of
+  the start, and when a search has registered its order. The app runs with
+  `Unobserved`; a test installs a probe through `with_start_probe` before the
+  bridge's first start, as `TestProbe` in `bridge_tests.rs` does.
+- Where a test must place an event between two steps of production code,
+  the code takes the step as a parameter that production fills with a no-op:
+  `Waiting::wait_with` (the moment before a caller abandons a call),
+  `Watching::finish_with` (before the end of a slow call takes the call's
+  lock). `EpochTicker::start_joinable` returns the ticker's thread, which
+  `start` detaches.
+- `GuestDatabase::open_with` takes the worker's `WorkerSeams`: the
+  `LockWait` that waits one step for a lock, and the `SchemaLook` that runs
+  after a statement of the guest. `FilesystemCap::below_root` swaps the
+  `DiskLocation` of a cap for one below a test root. The migration time limit
+  of a gadget's database is `ProvisioningContext::migration_limit`.
+- gadget-ui counts nothing: `find_key_with` takes the key cleaner and
+  `Collection::filter_matcher_with` takes the matcher, and a test passes
+  functions that count their calls. A test sees that a markdown node was
+  not parsed again by the identical `Arc` that `MarkdownIntake::take` returns.
+
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
 registry. `src/shell/testing.rs` holds the checks every window's tests
