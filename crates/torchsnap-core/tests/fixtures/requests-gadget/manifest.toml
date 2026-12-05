@@ -1,0 +1,8 @@
+[gadget]
+id = "requests-gadget"
+name = "Requests Test Gadget"
+description = "Test-only fixture that starts a sleep from the export a test asks for"
+version = "0.0.0"
+wasm = "requests_gadget.wasm"
+icon = "heroicons:clock"
+prefixes = ["rq:"]

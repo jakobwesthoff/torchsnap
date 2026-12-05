@@ -1,0 +1,7 @@
+[gadget]
+id = "bad-prefix-gadget"
+name = "Bad Prefix Test Gadget"
+description = "Test-only fixture that starts a sleep, then describes a prefix of plain typing"
+version = "0.0.0"
+wasm = "bad_prefix_gadget.wasm"
+icon = "heroicons:exclamation-triangle"
