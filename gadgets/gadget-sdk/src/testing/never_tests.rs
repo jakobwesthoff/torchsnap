@@ -31,8 +31,58 @@ impl Gadget for Quiet {
     }
 }
 
+/// Answers every action with one command the host drops whole (it asks for
+/// an extension nobody knows) and one it keeps.
+struct Pair;
+
+impl Gadget for Pair {
+    type Msg = u8;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<u8>), String> {
+        Ok((Pair, Cmd::none()))
+    }
+
+    fn update(&mut self, event: GadgetEvent<u8>) -> Cmd<u8> {
+        match event {
+            GadgetEvent::Msg(_) => Cmd::batch([
+                Cmd::from_effects(vec![
+                    torchsnap_gadget_ui::Effect::ShowMessage("lost".into()),
+                    torchsnap_gadget_ui::Effect::Extension {
+                        kind: "later".into(),
+                        args: Vec::new(),
+                    },
+                ]),
+                Cmd::show_message("kept"),
+            ]),
+            _ => Cmd::none(),
+        }
+    }
+}
+
+#[test]
+fn the_harness_drops_a_command_the_host_drops_and_says_so() {
+    let mut pair = testing::start::<Pair>().expect("starts");
+    let cmd = testing::update(&mut pair, GadgetEvent::Msg(1));
+    assert_eq!(
+        cmd.effect_groups(),
+        [vec![torchsnap_gadget_ui::Effect::ShowMessage(
+            "kept".into()
+        )]]
+    );
+    let warned: Vec<String> = testing::Fakes::current()
+        .take_logs()
+        .into_iter()
+        .map(|record| record.message)
+        .collect();
+    assert!(
+        warned.iter().any(|line| line.contains("later")),
+        "{warned:?}"
+    );
+}
+
 // The export glue a WASM gadget gets from `define_gadget!`.
 crate::wire_gadget!(QuietWiring for Quiet);
+crate::wire_gadget!(PairWiring for Pair);
 
 #[test]
 fn a_gadget_whose_messages_are_never_sent_runs_its_search() {

@@ -687,6 +687,23 @@ mod tests {
         assert_eq!(classify(&name), Import::Unknown(name.clone()));
     }
 
+    /// The convention that makes an extension skippable is told where an
+    /// author meets an extension: its record.
+    #[test]
+    fn the_extension_record_documents_the_optional_flag() {
+        let wit = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../gadgets/gadget-sdk/wit/torchsnap-gadget.wit"),
+        )
+        .expect("the gadget WIT exists");
+        let at = wit.find("record extension {").expect("the record exists");
+        let doc = &wit[..at];
+        let doc = &doc[doc.rfind("\n\n").unwrap_or(0)..];
+        let doc = doc.replace("///", " ");
+        let doc = doc.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(doc.contains("optional: flag(true)"), "{doc}");
+    }
+
     #[test]
     fn no_wit_file_declares_a_removed_interface() {
         let mut resolve = wit_parser::Resolve::default();

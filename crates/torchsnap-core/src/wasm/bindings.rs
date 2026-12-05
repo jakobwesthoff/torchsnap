@@ -147,49 +147,56 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
     }
 }
 
-/// The kind of an extension effect the host does not know and the gadget
-/// did not mark `optional`. The host knows no extension, so every
-/// extension effect is unknown; one whose args carry `optional: flag(true)`
-/// may go without taking its command along.
-fn required_extension(effect: &torchsnap::gadget::ui_types::Effect) -> Option<&str> {
-    use torchsnap::gadget::tree::Value;
-    let torchsnap::gadget::ui_types::Effect::Extension(extension) = effect else {
-        return None;
-    };
-    let optional = extension
-        .args
-        .iter()
-        .any(|arg| arg.name == "optional" && matches!(arg.value, Value::Flag(true)));
-    (!optional).then_some(extension.kind.as_str())
-}
+/// How many extension kinds the record of dropped commands names. The rest
+/// are counted.
+const MOST_KINDS_NAMED: usize = 8;
+
+/// The longest a gadget's extension kind runs in a record.
+const KIND_TEXT_BYTES: usize = 64;
 
 /// What a gadget's `gadget-events.update` or view call answered for an
 /// action or a shortcut: the effects of the gadget's own UI, one list per
 /// command. A command that holds an extension the host does not know, and
-/// that the gadget did not mark optional, is dropped whole with a warn
-/// record, and the other commands stay. A gadget has no way to ask for the
-/// host's own share (quit, devtools).
+/// that the gadget did not mark optional (the rule is
+/// [`torchsnap_gadget_ui::Effect::required_extension`], the host knows no
+/// extension), is dropped whole, and the other commands stay. The drops of
+/// one call are one warn record with their counts per extension kind. A
+/// gadget has no way to ask for the host's own share (quit, devtools).
 pub(crate) fn outcome_of(
     commands: Vec<Vec<torchsnap::gadget::ui_types::Effect>>,
     console: &crate::console::Log,
 ) -> native::NativeOutcome {
+    /// What one extension kind cost the call: commands and effects dropped.
+    struct Dropped {
+        kind: String,
+        commands: usize,
+        effects: usize,
+    }
     let mut effects = Vec::new();
-    for command in commands {
-        if let Some(kind) = command.iter().find_map(required_extension) {
-            crate::record!(
-                console,
-                Warn,
-                "gadget.effect",
-                extension = kind,
-                count = command.len() as u64;
-                "Dropped a command of {} effect(s): it asks for the extension `{kind}`, which this host does not know",
-                command.len()
-            );
+    let mut dropped: Vec<Dropped> = Vec::new();
+    let mut by_kind: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for wit_command in commands {
+        let command: Vec<torchsnap_gadget_ui::Effect> =
+            wit_command.iter().cloned().map(Into::into).collect();
+        if let Some(kind) = command
+            .iter()
+            .find_map(|effect| effect.required_extension())
+        {
+            let at = *by_kind.entry(kind.to_owned()).or_insert_with(|| {
+                dropped.push(Dropped {
+                    kind: kind.to_owned(),
+                    commands: 0,
+                    effects: 0,
+                });
+                dropped.len() - 1
+            });
+            dropped[at].commands += 1;
+            dropped[at].effects += command.len();
             continue;
         }
         // `props` is room for what later versions add. The host does not
         // read them, and a gadget that sets them learns so here.
-        for effect in &command {
+        for effect in &wit_command {
             if let torchsnap::gadget::ui_types::Effect::OpenView(request) = effect
                 && !request.props.is_empty()
             {
@@ -203,7 +210,50 @@ pub(crate) fn outcome_of(
                 );
             }
         }
-        effects.extend(command.into_iter().map(Into::into));
+        effects.extend(command);
+    }
+    if !dropped.is_empty() {
+        let plural = |count: usize, word: &str| {
+            format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+        };
+        // The kinds are the gadget's strings, so the record names the
+        // first few, each cut, and counts the rest.
+        let mut named: Vec<String> = dropped
+            .iter()
+            .take(MOST_KINDS_NAMED)
+            .map(|known| {
+                format!(
+                    "`{}` ({}, {})",
+                    crate::console::cut_middle(known.kind.clone(), KIND_TEXT_BYTES),
+                    plural(known.commands, "command"),
+                    plural(known.effects, "effect")
+                )
+            })
+            .collect();
+        let rest = dropped.iter().skip(MOST_KINDS_NAMED);
+        let (more, more_commands, more_effects) =
+            rest.fold((0, 0, 0), |(kinds, commands, effects), known| {
+                (
+                    kinds + 1,
+                    commands + known.commands,
+                    effects + known.effects,
+                )
+            });
+        if more > 0 {
+            named.push(format!(
+                "and {more} more kinds ({}, {})",
+                plural(more_commands, "command"),
+                plural(more_effects, "effect")
+            ));
+        }
+        crate::record!(
+            console,
+            Warn,
+            "gadget.effect",
+            count = dropped.iter().map(|known| known.commands).sum::<usize>() as u64;
+            "Dropped commands that ask for extensions this host does not know: {}",
+            named.join(", ")
+        );
     }
     native::NativeOutcome {
         effects,
@@ -764,10 +814,130 @@ mod tests {
         assert_eq!(records.len(), 1, "{records:#?}");
         assert_eq!(records[0].level, crate::console::Level::Warn);
         assert!(
-            records[0].message.contains("later") && records[0].message.contains("2 effect"),
+            records[0]
+                .message
+                .contains("`later` (1 command, 2 effects)"),
             "{}",
             records[0].message
         );
+    }
+
+    #[test]
+    fn several_dropped_commands_make_one_record_with_the_counts_per_kind() {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+
+        let collector = crate::console::Collector::new(true);
+        let groups = vec![
+            vec![Wit::Dismiss, extension("a", false)],
+            vec![extension("b", false)],
+            vec![Wit::ShowMessage("kept".into())],
+            vec![extension("a", false), Wit::RerunQuery, Wit::ClearProblem],
+        ];
+
+        let outcome = outcome_of(groups, &collector.log());
+
+        assert_eq!(outcome.effects.len(), 1);
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.effect")
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        let message = &records[0].message;
+        assert!(message.contains("`a` (2 commands, 5 effects)"), "{message}");
+        assert!(message.contains("`b` (1 command, 1 effect)"), "{message}");
+    }
+
+    #[test]
+    fn the_record_of_dropped_commands_names_eight_kinds_and_counts_the_rest() {
+        use torchsnap::gadget::ui_types::Effect as Wit;
+
+        let collector = crate::console::Collector::new(true);
+        let mut groups: Vec<Vec<Wit>> = (0..20)
+            .map(|n| vec![extension(&format!("kind-{n:02}"), false), Wit::Dismiss])
+            .collect();
+        groups.push(vec![extension(&"x".repeat(300), false)]);
+
+        let outcome = outcome_of(groups, &collector.log());
+
+        assert!(outcome.effects.is_empty());
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.effect")
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        let message = &records[0].message;
+        for n in 0..8 {
+            assert!(
+                message.contains(&format!("`kind-{n:02}` (1 command, 2 effects)")),
+                "{message}"
+            );
+        }
+        assert!(!message.contains("kind-08"), "{message}");
+        // 12 more of the numbered kinds and the long one: 13 kinds, 13
+        // commands, 25 effects.
+        assert!(
+            message.contains("and 13 more kinds (13 commands, 25 effects)"),
+            "{message}"
+        );
+        assert!(!message.contains(&"x".repeat(100)), "{message}");
+    }
+
+    #[test]
+    fn a_long_kind_is_cut_in_the_record_of_dropped_commands() {
+        let collector = crate::console::Collector::new(true);
+        let outcome = outcome_of(
+            vec![vec![extension(&"y".repeat(500), false)]],
+            &collector.log(),
+        );
+        assert!(outcome.effects.is_empty());
+        let message = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.effect")
+            .expect("a record")
+            .message
+            .clone();
+        assert!(message.len() < 300, "{} bytes", message.len());
+        assert!(message.contains("(1 command, 1 effect)"), "{message}");
+    }
+
+    /// The same cases as `Effect::required_extension` in the model crate, so
+    /// the host and the SDK judge a command alike.
+    #[test]
+    fn the_host_drops_a_command_by_the_rule_of_the_model_crate() {
+        use torchsnap::gadget::tree::{Prop, Value};
+        use torchsnap::gadget::ui_types::{Effect as Wit, Extension};
+
+        let with_args = |args: Vec<Prop>| {
+            Wit::Extension(Extension {
+                kind: "later".into(),
+                args,
+            })
+        };
+        let flag = |value| Prop {
+            name: "optional".into(),
+            value: Value::Flag(value),
+        };
+        let text = Prop {
+            name: "optional".into(),
+            value: Value::Text("true".into()),
+        };
+        let cases = [
+            (with_args(vec![flag(true)]), true),
+            (with_args(vec![flag(false)]), false),
+            (with_args(Vec::new()), false),
+            (with_args(vec![text]), false),
+            (Wit::Dismiss, true),
+        ];
+        for (effect, kept) in cases {
+            let outcome = outcome_of(
+                vec![vec![effect]],
+                &crate::console::Collector::new(true).log(),
+            );
+            assert_eq!(!outcome.effects.is_empty(), kept);
+        }
     }
 
     #[test]

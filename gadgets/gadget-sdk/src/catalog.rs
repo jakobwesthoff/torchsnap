@@ -73,12 +73,13 @@ pub(crate) fn sync<G: Gadget>() {
     let outcome = CatalogOutcome::from_wit(catalog_import::publish(&crate::tree::to_wit(
         encoded.tree.clone(),
     )));
-    // A catalog the host refused leaves its previous list in place, so the
-    // list the SDK holds as published is none: the same entries go out
-    // again after the next call that may have changed them.
-    PUBLISHED.with(|published| {
-        *published.borrow_mut() = outcome.accepted.then_some(encoded.tree);
-    });
+    // A catalog the host refused leaves its previous list in place, so what
+    // the SDK holds as published stays what the host holds: the refused
+    // list differs from it and goes out again after the next call that may
+    // have changed it, and a later empty list still replaces the old one.
+    if outcome.accepted {
+        PUBLISHED.with(|published| *published.borrow_mut() = Some(encoded.tree));
+    }
     let again = REPORTED.with(|reported| reported.borrow().as_ref() == Some(&outcome));
     if !again {
         // An accepted list with nothing cut is not worth the gadget's time.

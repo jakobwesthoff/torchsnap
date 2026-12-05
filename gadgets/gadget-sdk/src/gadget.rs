@@ -145,8 +145,9 @@ pub trait Gadget: Sized + 'static {
 
     /// What the host did with the list the SDK just published, when it
     /// refused the list or cut it. The default writes a warn record. The
-    /// SDK passes each distinct outcome once, so a catalog the host keeps
-    /// refusing does not report itself with every call.
+    /// SDK passes an outcome only when it differs from the one it passed
+    /// last, so a catalog the host keeps refusing does not report itself
+    /// with every call.
     fn catalog_published(&mut self, outcome: &CatalogOutcome) {
         if !outcome.accepted {
             let reason = outcome.reason.as_deref().unwrap_or("no reason given");

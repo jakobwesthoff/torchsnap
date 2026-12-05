@@ -288,10 +288,13 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
     let done = runtime::dispatch::<G>(entry, event)
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
+    // The host drops a command that holds an extension it does not know,
+    // so the test sees what the host would act on.
+    let value = without_dropped_commands(done.value);
     if matches!(entry, Entry::Result | Entry::SettingsAction) {
-        fail_on_a_message_beside_effects(&done.value.effects());
+        fail_on_a_message_beside_effects(&value.effects());
     }
-    for effect in &done.value.effects() {
+    for effect in &value.effects() {
         assert!(
             runtime::honoured(entry, effect),
             "the host drops the {} effect of a {}",
@@ -307,7 +310,7 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
         _ => Entry::Unstamped,
     };
     let driven = drive::<G>(tasks_entry);
-    checked(Cmd::batch([done.value, driven]))
+    checked(Cmd::batch([value, driven]))
 }
 
 /// Run the tasks that are ready and return the effects their messages
@@ -697,8 +700,27 @@ pub(super) fn fail_on_unknown_views(effects: &[Effect]) {
     }
 }
 
-/// `cmd`, once its `open-view` effects named views the gadget lists.
+/// `cmd` without the commands the host drops whole: one that holds an
+/// extension the host does not know and that is not marked `optional`. Each
+/// one is a warn record, like the host's.
+fn without_dropped_commands<M>(cmd: Cmd<M>) -> Cmd<M> {
+    cmd.retain_commands(|command| {
+        let Some(kind) = command.iter().find_map(Effect::required_extension) else {
+            return true;
+        };
+        crate::warn!(
+            extension = kind;
+            "The host drops a command of {} effect(s): it asks for the extension `{kind}`, which this host does not know",
+            command.len()
+        );
+        false
+    })
+}
+
+/// `cmd`, once the commands the host drops are gone and its `open-view`
+/// effects named views the gadget lists.
 fn checked<M>(cmd: Cmd<M>) -> Cmd<M> {
+    let cmd = without_dropped_commands(cmd);
     fail_on_unknown_views(&cmd.effects());
     cmd
 }

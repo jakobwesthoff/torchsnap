@@ -645,8 +645,14 @@ fn update_ask(
 
 /// The key of the last `select` effect a call's commands asked for.
 fn selected_by(commands: &[Vec<Effect>]) -> Option<String> {
+    // A command the host drops whole selects nothing.
     commands
         .iter()
+        .filter(|command| {
+            command
+                .iter()
+                .all(|effect| effect.required_extension().is_none())
+        })
         .flatten()
         .rev()
         .find_map(|effect| match effect {

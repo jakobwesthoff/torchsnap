@@ -693,6 +693,25 @@ without_views!(Probe);
 // ---- effects stay grouped by command --------------------------
 
 #[test]
+fn a_message_in_a_command_the_host_drops_does_not_take_the_first_slot() {
+    use torchsnap_gadget_ui::Effect;
+    let dropped = vec![
+        Effect::ShowMessage("lost".into()),
+        Effect::Extension {
+            kind: "later".into(),
+            args: Vec::new(),
+        },
+    ];
+    let commands = vec![dropped.clone(), vec![Effect::ShowMessage("shown".into())]];
+    // The host drops the first command whole, so the second one holds the
+    // message the page shows.
+    assert_eq!(
+        super::one_failure(commands),
+        [dropped, vec![Effect::ShowMessage("shown".into())]]
+    );
+}
+
+#[test]
 fn a_batched_command_keeps_its_parts_apart() {
     let _gadget = fresh();
     let update = update(vec![action(&Msg::Pair)]);

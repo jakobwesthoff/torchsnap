@@ -19,6 +19,32 @@ use crate::torchsnap::gadget::ui_types::{
 };
 use crate::{Gadget, GadgetEvent, GadgetViews, StartContext, UiGuest, time};
 
+#[test]
+fn a_select_in_a_command_the_host_drops_does_not_set_the_selected_key() {
+    use torchsnap_gadget_ui::Effect;
+    let dropped = Effect::Extension {
+        kind: "later".into(),
+        args: Vec::new(),
+    };
+    let commands = vec![
+        vec![Effect::Select("kept".into())],
+        vec![Effect::Select("lost".into()), dropped],
+    ];
+    assert_eq!(selected_by(&commands).as_deref(), Some("kept"));
+    let optional = Effect::Extension {
+        kind: "later".into(),
+        args: vec![torchsnap_gadget_ui::Prop::new(
+            "optional",
+            torchsnap_gadget_ui::Value::Flag(true),
+        )],
+    };
+    let commands = vec![
+        vec![Effect::Select("kept".into())],
+        vec![Effect::Select("also".into()), optional],
+    ];
+    assert_eq!(selected_by(&commands).as_deref(), Some("also"));
+}
+
 thread_local! {
     /// What the views and the gadget did, in order.
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };

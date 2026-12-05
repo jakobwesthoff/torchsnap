@@ -58,7 +58,10 @@ interface ui-types {
   /// Minted by the host per gadget, never reused while the process runs.
   type session-id = u64;
 
-  /// A kind this interface has no case for, with its arguments.
+  /// A kind this interface has no case for, with its arguments. A host
+  /// that does not know the kind drops the whole command (the list of
+  /// effects) the extension is in, unless `args` holds `optional:
+  /// flag(true)`: then only the extension goes.
   record extension {
     kind: string,
     args: list<prop>,

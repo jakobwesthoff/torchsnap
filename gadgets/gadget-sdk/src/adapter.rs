@@ -267,12 +267,23 @@ const BLANK_FAILURE: &str = "The settings action failed";
 
 /// A settings action shows one message under its item: the first, and a
 /// blank one becomes the generic failure. The other messages are dropped
-/// with a warn record.
+/// with a warn record. A command the host drops whole (it holds an
+/// extension the host does not know) has no message to show, so it leaves
+/// the count alone and stays as it is.
 fn one_failure(commands: Vec<Vec<Effect>>) -> Vec<Vec<Effect>> {
     let mut seen = false;
     commands
         .into_iter()
-        .map(|effects| one_failure_in(effects, &mut seen))
+        .map(|effects| {
+            if effects
+                .iter()
+                .any(|effect| effect.required_extension().is_some())
+            {
+                effects
+            } else {
+                one_failure_in(effects, &mut seen)
+            }
+        })
         .filter(|effects| !effects.is_empty())
         .collect()
 }

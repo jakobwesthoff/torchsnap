@@ -520,6 +520,39 @@ fn a_refused_catalog_is_reported_and_published_again() {
     adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
         .expect("the update succeeds");
     assert_eq!(published().len(), 2);
+    // The same refusal again is not the gadget's news.
+    let second = warnings();
+    assert!(
+        !second
+            .iter()
+            .any(|line| line.contains("refused the catalog")),
+        "{second:?}"
+    );
+}
+
+#[test]
+fn a_refused_catalog_leaves_the_list_the_host_holds_as_published() {
+    // A is accepted, B is refused and the host keeps A, then the gadget
+    // has nothing to list: the empty list must reach the host.
+    SIZE.with(|size| size.set(3));
+    enabled::<Huge>();
+    assert_eq!(published().len(), 1);
+
+    SIZE.with(|size| size.set(2_000));
+    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
+        .expect("the update succeeds");
+    assert_eq!(published().len(), 2, "the refused list went out");
+
+    SIZE.with(|size| size.set(0));
+    adapter::gadget_events_update::<Huge>(crate::adapter::wire_update(vec![action(&Msg::Keep)]))
+        .expect("the update succeeds");
+    let last = published().pop().expect("something was published");
+    assert_eq!(published().len(), 3);
+    assert!(
+        last.nodes.len() <= 1,
+        "the host still holds the first list: {} nodes",
+        last.nodes.len()
+    );
 }
 
 #[test]

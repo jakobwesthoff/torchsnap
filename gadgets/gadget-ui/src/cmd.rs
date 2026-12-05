@@ -92,6 +92,20 @@ pub enum Effect {
 }
 
 impl Effect {
+    /// The kind of an extension a host that does not know it must refuse
+    /// along with the command it is in: an extension whose args do not hold
+    /// `optional` as a flag set to true. `None` for every other effect and
+    /// for an optional extension, which a host may drop on its own.
+    pub fn required_extension(&self) -> Option<&str> {
+        let Effect::Extension { kind, args } = self else {
+            return None;
+        };
+        let optional = args
+            .iter()
+            .any(|arg| arg.name == "optional" && matches!(arg.value, crate::Value::Flag(true)));
+        (!optional).then_some(kind.as_str())
+    }
+
     /// The case's kebab-case name, for the console records that say an
     /// effect was dropped.
     pub fn name(&self) -> &'static str {
@@ -299,6 +313,10 @@ impl<M> Cmd<M> {
         Self::of(vec![Effect::ClearProblem])
     }
 
+    /// An effect of a kind the typed cases do not cover. A host that does
+    /// not know `kind` drops this whole command, and with it every effect
+    /// batched into it, unless `args` holds `optional` as a flag set to
+    /// true: then only the extension goes.
     pub fn extension(kind: impl Into<String>, args: Vec<Prop>) -> Self {
         Self::of(vec![Effect::Extension {
             kind: kind.into(),
@@ -347,6 +365,12 @@ impl<M> Cmd<M> {
     /// The keys of the tasks started or cancelled, in order.
     pub fn task_keys(&self) -> impl Iterator<Item = &str> {
         self.tasks.iter().map(|task| task.key.as_str())
+    }
+
+    /// Keep only the commands (effect groups) `keep` accepts. The tasks stay.
+    pub fn retain_commands(mut self, mut keep: impl FnMut(&[Effect]) -> bool) -> Self {
+        self.effects.retain(|command| keep(command));
+        self
     }
 
     /// The effect groups without the tasks. A caller that cannot run tasks
@@ -561,6 +585,44 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].key, "poll");
         assert_eq!(tasks[0].kind(), TaskKind::Cancel);
+    }
+
+    fn ext(args: Vec<Prop>) -> Effect {
+        Effect::Extension {
+            kind: "later".into(),
+            args,
+        }
+    }
+
+    #[test]
+    fn an_extension_is_required_unless_it_is_marked_optional() {
+        let optional = |flag| vec![Prop::new("optional", Value::Flag(flag))];
+        assert_eq!(ext(Vec::new()).required_extension(), Some("later"));
+        assert_eq!(ext(optional(false)).required_extension(), Some("later"));
+        assert_eq!(ext(optional(true)).required_extension(), None);
+        // The mark is a flag: the text "true" does not count.
+        let text = vec![Prop::new("optional", Value::Text("true".into()))];
+        assert_eq!(ext(text).required_extension(), Some("later"));
+        // Other arguments do not mark it.
+        let other = vec![Prop::new("n", Value::Int(1))];
+        assert_eq!(ext(other).required_extension(), Some("later"));
+        assert_eq!(Effect::Dismiss.required_extension(), None);
+        assert_eq!(Effect::ShowMessage("m".into()).required_extension(), None);
+    }
+
+    #[test]
+    fn retain_commands_keeps_the_commands_the_test_accepts_and_the_tasks() {
+        let cmd = Cmd::<u8>::batch([
+            Cmd::from_effects(vec![Effect::Dismiss, ext(Vec::new())]),
+            Cmd::show_message("kept"),
+            Cmd::task("k", async { 1_u8 }),
+        ])
+        .retain_commands(|command| command.iter().all(|e| e.required_extension().is_none()));
+        assert_eq!(
+            cmd.effect_groups(),
+            [vec![Effect::ShowMessage("kept".into())]]
+        );
+        assert_eq!(cmd.task_keys().collect::<Vec<_>>(), ["k"]);
     }
 
     #[test]
