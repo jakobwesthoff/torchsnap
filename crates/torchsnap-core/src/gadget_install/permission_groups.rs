@@ -22,7 +22,9 @@
 //! command rule's working directory and variables as written, so what a
 //! person reads bounds what the rule allows.
 
-use super::review::{ArgvRule, Change, Permission, PermissionItem, Severity};
+use super::review::{
+    ArgvRule, Change, Permission, PermissionItem, PrivatePlace, Severity, private_place,
+};
 use crate::paths::is_windows_drive_path;
 
 /// The operating system a review is shown on.
@@ -241,7 +243,14 @@ fn describe(item: &PermissionItem) -> Described<'_> {
             (GroupId::Programs, entry, None)
         }
         Permission::HttpOrigin { origin } => {
-            let text = if origin == "*" { "any website" } else { origin };
+            let text = match (origin.as_str(), private_place(origin)) {
+                ("*", _) => "any website".to_string(),
+                (_, Some(PrivatePlace::ThisMachine)) => format!("{origin} on this Mac"),
+                (_, Some(PrivatePlace::LocalNetwork)) => {
+                    format!("{origin} on your local network")
+                }
+                (_, None) => origin.clone(),
+            };
             (GroupId::Network, plain(item, text), None)
         }
         Permission::HttpLocalNetwork { origin } => (
@@ -505,6 +514,34 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].id, GroupId::Clipboard);
         assert!(group_permissions(&[], &[], Platform::MacOs).is_empty());
+    }
+
+    #[test]
+    fn an_origin_naming_a_private_destination_says_where_it_points() {
+        let cases = [
+            ("http://localhost:9993", "http://localhost:9993 on this Mac"),
+            ("http://127.0.0.1:9993", "http://127.0.0.1:9993 on this Mac"),
+            ("http://[::1]:9993", "http://[::1]:9993 on this Mac"),
+            (
+                "http://192.168.1.10:8080",
+                "http://192.168.1.10:8080 on your local network",
+            ),
+            (
+                "http://[fd00::10]",
+                "http://[fd00::10] on your local network",
+            ),
+            ("https://api.example.com", "https://api.example.com"),
+        ];
+        for (origin, text) in cases {
+            let groups = group_permissions(
+                &[warning(Permission::HttpOrigin {
+                    origin: origin.to_string(),
+                })],
+                &[],
+                Platform::MacOs,
+            );
+            assert_eq!(groups[0].entries[0].text, text, "{origin}");
+        }
     }
 
     #[test]

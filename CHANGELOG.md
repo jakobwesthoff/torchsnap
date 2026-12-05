@@ -351,6 +351,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the local network (a NAS, a `.local` name, a tailnet name). Each entry
   must also be in `origins`. The install review and the gadget's card
   show each as "on your local network", marked as a warning.
+- The install review and the gadget's card mark an HTTP origin that names
+  `localhost` or a private IP address as a warning and say where it
+  points: "on this Mac" for `localhost` and loopback addresses, "on your
+  local network" for other private addresses.
 
 ### Changed
 

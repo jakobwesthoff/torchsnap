@@ -1922,7 +1922,9 @@ address:
 
 - An origin that names `localhost` or the IP literal, such as
   `http://localhost:9993`, reaches exactly that address and port.
-  `localhost` means `127.0.0.1` and `::1` without asking DNS.
+  `localhost` means `127.0.0.1` and `::1` without asking DNS. The install
+  review marks such an origin as a warning, "on this Mac" for `localhost`
+  and loopback addresses, "on your local network" for the others.
 - `local-network` lists origins whose names may resolve to private
   addresses, for a service found by name (a NAS, a tailnet name):
 

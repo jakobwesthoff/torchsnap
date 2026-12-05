@@ -221,6 +221,37 @@ fn declared_permissions(declared: Option<&PermissionsDef>) -> Vec<Permission> {
     permissions
 }
 
+/// Where an HTTP origin points when it names a private destination
+/// itself: `localhost` or a private IP literal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivatePlace {
+    /// `localhost` or a loopback address.
+    ThisMachine,
+    /// Any other private address.
+    LocalNetwork,
+}
+
+/// The private destination `origin` names, if any. Names other than
+/// `localhost` say nothing about where they point.
+pub fn private_place(origin: &str) -> Option<PrivatePlace> {
+    let url = url::Url::parse(origin).ok()?;
+    let ip = match url.host()? {
+        url::Host::Domain(name) => {
+            return (name == "localhost").then_some(PrivatePlace::ThisMachine);
+        }
+        url::Host::Ipv4(ip) => std::net::IpAddr::V4(ip),
+        url::Host::Ipv6(ip) => std::net::IpAddr::V6(ip),
+    }
+    .to_canonical();
+    if ip.is_loopback() {
+        Some(PrivatePlace::ThisMachine)
+    } else if crate::network::is_private(ip) {
+        Some(PrivatePlace::LocalNetwork)
+    } else {
+        None
+    }
+}
+
 /// How strongly a grant is highlighted. Spawning processes, talking to
 /// any HTTP origin and opening arbitrary paths reach furthest outside
 /// the sandbox; data the gadget only keeps for itself is informational.
@@ -228,6 +259,10 @@ pub fn severity(permission: &Permission) -> Severity {
     match permission {
         Permission::Command { .. } | Permission::OpenerOpenPath => Severity::Warning,
         Permission::HttpOrigin { origin } if origin == "*" => Severity::Warning,
+        // An origin that names a private destination reaches a service
+        // on this machine or the local network, past what other origins
+        // may reach.
+        Permission::HttpOrigin { origin } if private_place(origin).is_some() => Severity::Warning,
         // Whoever controls the name's DNS can point it at any device on
         // the local network.
         Permission::HttpLocalNetwork { .. } => Severity::Warning,
@@ -672,6 +707,22 @@ mod tests {
     // =========================================================
     // Severity
     // =========================================================
+
+    #[test]
+    fn an_origin_naming_a_private_destination_is_a_warning() {
+        for origin in [
+            "http://localhost:9993",
+            "http://127.0.0.1:9993",
+            "http://[::1]:9993",
+            "http://192.168.1.10:8080",
+            "http://[fd00::10]",
+        ] {
+            let permission = Permission::HttpOrigin {
+                origin: origin.to_string(),
+            };
+            assert_eq!(severity(&permission), Severity::Warning, "{origin}");
+        }
+    }
 
     #[test]
     fn severity_follows_the_documented_rules() {
