@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Entity, Global};
+use torchsnap_core::error::Chain;
 use torchsnap_core::updates::marker;
 use torchsnap_core::updates::schedule::{
     INTERVAL_OVERRIDE_VAR, SCHEDULER_TICK, STARTUP_DELAY, interval_from_env,
@@ -66,8 +67,8 @@ pub fn init(cx: &mut App) {
     let platform = cx.global::<AppState>().platform.clone();
     let pending = follow_pending_changes(cx);
     let backend = feed_backend(&platform).unwrap_or_else(|error| {
-        log::error!("the updater is unavailable: {error}");
-        Arc::new(UnavailableBackend::new(error.to_string()))
+        log::error!("the updater is unavailable: {}", Chain(&error));
+        Arc::new(UnavailableBackend::new(error))
     });
     let port = Arc::new(CoreUpdate::new(
         backend,

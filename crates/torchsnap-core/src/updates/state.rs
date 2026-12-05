@@ -37,6 +37,8 @@ use semver::Version;
 use serde_json::Value;
 
 pub use super::backend::FailedStep;
+use crate::error::SharedError;
+
 use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend};
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
@@ -93,10 +95,10 @@ pub enum Phase {
     Failed {
         /// Where the update stopped.
         step: FailedStep,
-        /// The sentence the window shows.
-        message: String,
-        /// The sentence and the technical cause, for "Copy details".
-        detail: String,
+        /// The failure: a `CheckError` or an `InstallError` is its root.
+        /// The window words it with [`super::failure_sentence`] and
+        /// copies [`super::failure_detail`].
+        error: SharedError,
     },
 }
 
@@ -175,10 +177,7 @@ enum CheckEnd {
         version: String,
         needs_macos: String,
     },
-    Failed {
-        message: String,
-        detail: String,
-    },
+    Failed(SharedError),
 }
 
 /// What the machine does after a transition, in this order: set the
@@ -263,13 +262,12 @@ impl Inner {
                     show_window: false,
                 }
             }
-            CheckEnd::Failed { message, detail } => {
+            CheckEnd::Failed(error) => {
                 self.last_failure = Some(now);
                 Effects {
                     phase: manual.then_some(Phase::Failed {
                         step: FailedStep::Check,
-                        message,
-                        detail,
+                        error,
                     }),
                     ..Effects::default()
                 }
@@ -517,10 +515,7 @@ impl UpdateMachine {
             },
             Err(e) => {
                 log::error!("update check failed: {}", e.detail());
-                CheckEnd::Failed {
-                    message: e.to_string(),
-                    detail: e.detail(),
-                }
+                CheckEnd::Failed(SharedError::new(e))
             }
         };
 
@@ -596,8 +591,7 @@ impl UpdateMachine {
                 self.lock().install_failed(e.step());
                 self.set_phase(Phase::Failed {
                     step: e.step(),
-                    message: e.to_string(),
-                    detail: e.detail(),
+                    error: SharedError::new(e),
                 });
                 InstallOutcome::Failed
             }
@@ -665,6 +659,8 @@ mod tests {
     use serde_json::json;
 
     use super::super::backend::{CheckError, InstallError};
+    use super::super::download::DownloadError;
+    use super::super::{failure_detail, failure_sentence};
     use super::*;
     use crate::settings::store::FileSettingsStore;
 
@@ -696,8 +692,7 @@ mod tests {
     fn failed(step: FailedStep, message: &str) -> Phase {
         Phase::Failed {
             step,
-            message: message.into(),
-            detail: format!("{message}: cause"),
+            error: SharedError::from(anyhow::anyhow!("{message}")),
         }
     }
 
@@ -998,22 +993,15 @@ mod tests {
     fn manual_failure_is_shown_and_remembered() {
         let mut inner = Inner::new();
         inner.begin_check(Trigger::Manual);
-        let effects = inner.finish_check(
-            Trigger::Manual,
-            CheckEnd::Failed {
-                message: "offline".into(),
-                detail: "offline: dns".into(),
-            },
-            None,
-            NOW,
-        );
+        let error = SharedError::from(anyhow::anyhow!("offline: dns"));
+        let effects =
+            inner.finish_check(Trigger::Manual, CheckEnd::Failed(error.clone()), None, NOW);
         assert_eq!(
             effects,
             Effects {
                 phase: Some(Phase::Failed {
                     step: FailedStep::Check,
-                    message: "offline".into(),
-                    detail: "offline: dns".into(),
+                    error,
                 }),
                 record_last_check: false,
                 show_window: false
@@ -1029,10 +1017,7 @@ mod tests {
         inner.begin_check(Trigger::Automatic);
         let effects = inner.finish_check(
             Trigger::Automatic,
-            CheckEnd::Failed {
-                message: "offline".into(),
-                detail: "offline: dns".into(),
-            },
+            CheckEnd::Failed(SharedError::from(anyhow::anyhow!("offline: dns"))),
             None,
             NOW,
         );
@@ -1268,9 +1253,7 @@ mod tests {
     }
 
     fn unreachable_feed() -> CheckError {
-        CheckError::Unreachable {
-            detail: "dns".into(),
-        }
+        CheckError::Unreachable(DownloadError::Transport("dns".into()))
     }
 
     #[test]
@@ -1341,15 +1324,19 @@ mod tests {
         let rig = rig();
         rig.script_check(Err(unreachable_feed()));
         rig.machine.run_check(Trigger::Manual);
-        assert_eq!(
-            rig.machine.phase(),
-            Phase::Failed {
-                step: FailedStep::Check,
-                message: unreachable_feed().to_string(),
-                detail: unreachable_feed().detail(),
-            }
+        let Phase::Failed { step, error } = rig.machine.phase() else {
+            panic!("expected a failure");
+        };
+        assert_eq!(step, FailedStep::Check);
+        assert_eq!(failure_sentence(&error), unreachable_feed().sentence());
+        assert!(failure_detail(&error).contains("dns"));
+        assert!(
+            matches!(
+                error.downcast_ref::<CheckError>(),
+                Some(CheckError::Unreachable(_))
+            ),
+            "the phase keeps the typed error: {error:?}"
         );
-        assert!(unreachable_feed().detail().contains("dns"));
         assert_eq!(rig.settings.get(LAST_CHECK_KEY), None);
     }
 
@@ -1475,22 +1462,18 @@ mod tests {
         let rig = rig();
         rig.offered("0.12.0");
         rig.machine.run_check(Trigger::Manual);
-        let error = InstallError::Verification {
-            detail: "bad".into(),
-        };
-        rig.script_install(Err(error.clone()));
+        let expected = InstallError::Verification("bad".into());
+        rig.script_install(Err(InstallError::Verification("bad".into())));
 
         assert_eq!(rig.machine.install(), InstallOutcome::Failed);
 
-        assert_eq!(
-            rig.machine.phase(),
-            Phase::Failed {
-                step: FailedStep::Verify,
-                message: error.to_string(),
-                detail: error.detail(),
-            }
-        );
-        assert!(error.detail().contains("bad"));
+        let Phase::Failed { step, error } = rig.machine.phase() else {
+            panic!("expected a failure");
+        };
+        assert_eq!(step, FailedStep::Verify);
+        assert_eq!(failure_sentence(&error), expected.sentence());
+        assert_eq!(failure_detail(&error), expected.detail());
+        assert!(failure_detail(&error).contains("bad"));
         assert_eq!(*rig.backend.relaunch_calls.lock().unwrap(), 0);
         assert!(!marker::take(&rig.data_dir()));
     }
@@ -1502,7 +1485,7 @@ mod tests {
         rig.machine.run_check(Trigger::Manual);
         rig.script_install(Err(InstallError::Download {
             host: Some("github.com".into()),
-            detail: "dns error".into(),
+            source: DownloadError::Transport("dns error".into()),
         }));
         rig.script_install(Ok(()));
 
@@ -1553,22 +1536,16 @@ mod tests {
             .relaunches
             .lock()
             .unwrap()
-            .push_back(Err(InstallError::Relaunch {
-                detail: "no open".into(),
-            }));
+            .push_back(Err(InstallError::Relaunch("no open".into())));
 
         assert_eq!(rig.machine.install(), InstallOutcome::Failed);
-        let Phase::Failed {
-            step,
-            message,
-            detail,
-        } = rig.machine.phase()
-        else {
+        let Phase::Failed { step, error } = rig.machine.phase() else {
             panic!("expected a failure");
         };
         assert_eq!(step, FailedStep::Relaunch);
-        assert!(message.contains("could not restart"), "{message}");
-        assert!(detail.contains("no open"), "{detail}");
+        let sentence = failure_sentence(&error);
+        assert!(sentence.contains("could not restart"), "{sentence}");
+        assert!(failure_detail(&error).contains("no open"));
         assert_eq!(
             rig.machine.install(),
             InstallOutcome::NothingToInstall,

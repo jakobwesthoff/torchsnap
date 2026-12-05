@@ -15,13 +15,13 @@
 //! fails before anything is read, a longer stream fails once it passes
 //! it. A body that arrives slower than a minimum throughput fails too.
 
-use std::fmt;
 use std::time::{Duration, Instant};
 
 use reqwest::header::ACCEPT;
 use reqwest::redirect;
 use url::Url;
 
+use crate::error::Cause;
 use crate::runtime;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -43,29 +43,18 @@ pub struct Response {
     pub body: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum DownloadError {
     /// No response: DNS, connection, TLS, a refused plain-http URL, a
-    /// body cut short.
-    Transport(String),
+    /// body cut short. The source is `reqwest`'s error or a message.
+    #[error("the transfer failed")]
+    Transport(#[source] Cause),
     /// A response with a status outside 2xx.
+    #[error("the server answered with status {0}")]
     Status(u16),
-    TooLarge {
-        limit: u64,
-    },
+    #[error("the response is larger than {limit} bytes")]
+    TooLarge { limit: u64 },
 }
-
-impl fmt::Display for DownloadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Transport(detail) => f.write_str(detail),
-            Self::Status(status) => write!(f, "the server answered with status {status}"),
-            Self::TooLarge { limit } => write!(f, "the response is larger than {limit} bytes"),
-        }
-    }
-}
-
-impl std::error::Error for DownloadError {}
 
 pub trait Downloader: Send + Sync {
     /// GETs `url` with `Accept: <accept>` and returns at most `limit`
@@ -137,9 +126,11 @@ impl Downloader for HttpDownloader {
         limit: u64,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Response, DownloadError> {
-        let transport = |error: reqwest::Error| DownloadError::Transport(error.to_string());
+        let transport = |error: reqwest::Error| DownloadError::Transport(Box::new(error));
         if !url_allowed(url, self.allow_local_http) {
-            return Err(DownloadError::Transport(format!("refused to fetch {url}")));
+            return Err(DownloadError::Transport(
+                format!("refused to fetch {url}").into(),
+            ));
         }
         runtime::block_on(async {
             let mut response = self
@@ -198,9 +189,9 @@ impl CappedBody {
         if elapsed > THROUGHPUT_GRACE
             && (self.body.len() as u64) < MIN_THROUGHPUT.saturating_mul(elapsed.as_secs())
         {
-            return Err(DownloadError::Transport(format!(
-                "the download is slower than {MIN_THROUGHPUT} bytes per second"
-            )));
+            return Err(DownloadError::Transport(
+                format!("the download is slower than {MIN_THROUGHPUT} bytes per second").into(),
+            ));
         }
         progress(self.body.len() as u64, self.content_length);
         Ok(())
@@ -210,10 +201,9 @@ impl CappedBody {
         if let Some(length) = self.content_length
             && length != self.body.len() as u64
         {
-            return Err(DownloadError::Transport(format!(
-                "the body ended after {} of {length} bytes",
-                self.body.len()
-            )));
+            return Err(DownloadError::Transport(
+                format!("the body ended after {} of {length} bytes", self.body.len()).into(),
+            ));
         }
         Ok(self.body)
     }
@@ -293,32 +283,29 @@ mod tests {
     #[test]
     fn a_streamed_body_beyond_the_limit_fails() {
         let data = vec![1_u8; 4097];
-        assert_eq!(
+        assert!(matches!(
             read_capped(&mut data.as_slice(), None, 4096, &mut |_, _| {}),
             Err(DownloadError::TooLarge { limit: 4096 })
-        );
+        ));
     }
 
     #[test]
     fn an_announced_length_beyond_the_limit_fails_before_reading() {
         let mut never_read = std::io::Read::take(std::io::repeat(0), u64::MAX);
-        assert_eq!(
+        assert!(matches!(
             read_capped(&mut never_read, Some(5000), 4096, &mut |_, _| {
                 panic!("nothing is read")
             }),
             Err(DownloadError::TooLarge { limit: 4096 })
-        );
+        ));
     }
 
     #[test]
     fn a_download_below_the_minimum_throughput_fails_after_the_grace_period() {
         let mut body = CappedBody::new(None, 1024 * 1024).unwrap();
         let chunk = [0_u8; 1024];
-        assert_eq!(
-            body.push(&chunk, THROUGHPUT_GRACE, &mut |_, _| {}),
-            Ok(()),
-            "slow, but within the grace period"
-        );
+        body.push(&chunk, THROUGHPUT_GRACE, &mut |_, _| {})
+            .expect("slow, but within the grace period");
         let late = THROUGHPUT_GRACE + Duration::from_secs(1);
         assert!(
             matches!(
@@ -334,10 +321,8 @@ mod tests {
         let seconds = THROUGHPUT_GRACE.as_secs() * 2;
         let mut body = CappedBody::new(None, u64::MAX).unwrap();
         let chunk = vec![0_u8; (MIN_THROUGHPUT * seconds) as usize];
-        assert_eq!(
-            body.push(&chunk, Duration::from_secs(seconds), &mut |_, _| {}),
-            Ok(())
-        );
+        body.push(&chunk, Duration::from_secs(seconds), &mut |_, _| {})
+            .expect("a download at the floor goes on");
     }
 
     #[test]
@@ -389,11 +374,11 @@ mod tests {
             1024,
         );
         assert_eq!(
-            result,
-            Ok(Response {
+            result.expect("a 204 is a success"),
+            Response {
                 status: 204,
                 body: Vec::new()
-            })
+            }
         );
     }
 
@@ -410,7 +395,10 @@ mod tests {
             "*/*",
             1024,
         );
-        assert_eq!(result, Err(DownloadError::Status(404)));
+        assert!(
+            matches!(result, Err(DownloadError::Status(404))),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -474,7 +462,31 @@ mod tests {
             "*/*",
             1024,
         );
-        assert_eq!(result, Err(DownloadError::TooLarge { limit: 1024 }));
+        assert!(
+            matches!(result, Err(DownloadError::TooLarge { limit: 1024 })),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_connection_keeps_the_transport_error_as_its_source() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .expect("an ephemeral port is free")
+            .local_addr()
+            .expect("a bound socket has an address")
+            .port();
+        let (result, _) = get(
+            &HttpDownloader::new(true),
+            &format!("http://127.0.0.1:{port}/feed"),
+            "*/*",
+            1024,
+        );
+        let error = result.expect_err("nothing listens on the port any more");
+        assert!(
+            crate::error::find_source::<reqwest::Error>(&error).is_some(),
+            "{}",
+            crate::error::Chain(&error)
+        );
     }
 
     #[test]

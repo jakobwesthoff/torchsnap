@@ -26,7 +26,9 @@ use std::sync::Arc;
 
 use semver::Version;
 
+use super::download::DownloadError;
 use super::location::LocationProblem;
+use crate::error::{Cause, Chain};
 
 // =========================================================
 // The backend trait and what a check returns
@@ -133,12 +135,13 @@ pub enum Progress {
 }
 
 // =========================================================
-// Errors, worded for the update window
+// Errors and the sentences the update window shows for them
 // =========================================================
 //
-// `Display` is the sentence the window shows. The fields keep the
-// technical detail for the log. The wording follows the Tauri app's
-// update window, whose texts users already know.
+// `Display` names what failed and never prints a cause. The window's
+// sentence comes from `sentence()`; its wording follows the Tauri app's
+// update window, whose texts users already know. `detail()` adds the
+// technical cause, for copying and for the log.
 
 /// The part of an update that went wrong, as the window and the control
 /// commands name it.
@@ -178,119 +181,76 @@ impl FailedStep {
 }
 
 /// The window sentence, then the technical cause on the next line.
-fn with_cause(sentence: &dyn fmt::Display, cause: &str) -> String {
+fn with_cause(sentence: &str, cause: &dyn fmt::Display) -> String {
     format!("{sentence}\n{cause}")
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum CheckError {
     /// The feed could not be fetched: no connection, TLS failure, an
     /// HTTP error status.
-    Unreachable { detail: String },
+    #[error("the update feed is unreachable")]
+    Unreachable(#[source] DownloadError),
     /// The feed arrived but is malformed or misses what this Mac needs.
-    InvalidFeed { detail: String },
-}
-
-impl fmt::Display for CheckError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreachable { .. } => f.write_str(
-                "Torchsnap could not get update information from torchsnap.app. \
-                 Check the internet connection and try again later.",
-            ),
-            Self::InvalidFeed { .. } => f.write_str(
-                "The update information on torchsnap.app is incomplete. Try again later.",
-            ),
-        }
-    }
+    #[error("the update feed is invalid")]
+    InvalidFeed(#[source] Cause),
 }
 
 impl CheckError {
+    /// The sentence the update window shows.
+    pub fn sentence(&self) -> String {
+        match self {
+            Self::Unreachable(_) => "Torchsnap could not get update information from \
+                 torchsnap.app. Check the internet connection and try again later."
+                .into(),
+            Self::InvalidFeed(_) => {
+                "The update information on torchsnap.app is incomplete. Try again later.".into()
+            }
+        }
+    }
+
     /// The window sentence and the technical cause, for copying.
     pub fn detail(&self) -> String {
         match self {
-            Self::Unreachable { detail } | Self::InvalidFeed { detail } => with_cause(self, detail),
+            Self::Unreachable(source) => with_cause(&self.sentence(), &Chain(source)),
+            Self::InvalidFeed(source) => with_cause(&self.sentence(), &Chain(source.as_ref())),
         }
     }
 }
 
-impl std::error::Error for CheckError {}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum InstallError {
     /// The running copy cannot replace itself where it is.
+    #[error("the app cannot replace itself where it is")]
     Location(LocationProblem),
     /// `host` is the archive URL's host, which differs from the feed's.
+    #[error("the update download failed")]
     Download {
         host: Option<String>,
-        detail: String,
+        #[source]
+        source: DownloadError,
     },
     /// The archive failed the signature check, the signed version check,
     /// the archive layout rules or the staged bundle's code signature.
-    Verification {
-        detail: String,
-    },
+    #[error("the update could not be verified")]
+    Verification(#[source] Cause),
     /// Nothing installed was touched, but the update could not be staged.
-    Staging {
-        detail: String,
-    },
+    #[error("the update could not be staged")]
+    Staging(#[source] Cause),
     /// The swap needed an administrator password and the prompt was
     /// cancelled.
+    #[error("the administrator prompt was cancelled")]
     AuthorizationCancelled,
     /// The swap failed. When the previous app could not be put back,
     /// `kept_backup` says where it is.
+    #[error("the app could not be replaced")]
     Replace {
-        detail: String,
+        #[source]
+        source: Cause,
         kept_backup: Option<PathBuf>,
     },
-    Relaunch {
-        detail: String,
-    },
-}
-
-impl fmt::Display for InstallError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Location(problem) => f.write_str(problem.message()),
-            Self::Download {
-                host: Some(host), ..
-            } => write!(
-                f,
-                "Torchsnap could not download the update from {host}. \
-                 Check the internet connection and try again later."
-            ),
-            Self::Download { host: None, .. } => f.write_str(
-                "Torchsnap could not download the update. \
-                 Check the internet connection and try again later.",
-            ),
-            Self::Verification { .. } => {
-                f.write_str("The downloaded update could not be verified, so it was not installed.")
-            }
-            Self::Staging { detail } => {
-                write!(f, "Torchsnap could not prepare the update: {detail}")
-            }
-            Self::AuthorizationCancelled => f.write_str(
-                "Installing the update needs an administrator password, and none was given.",
-            ),
-            Self::Replace {
-                detail,
-                kept_backup: None,
-            } => write!(f, "Torchsnap could not replace itself: {detail}"),
-            Self::Replace {
-                detail,
-                kept_backup: Some(backup),
-            } => write!(
-                f,
-                "Torchsnap could not replace itself: {detail}. \
-                 The previous version is kept at {}.",
-                backup.display()
-            ),
-            Self::Relaunch { .. } => f.write_str(
-                "The update is installed, but Torchsnap could not restart itself. \
-                 Open Torchsnap again to use the new version.",
-            ),
-        }
-    }
+    #[error("the app could not restart itself")]
+    Relaunch(#[source] Cause),
 }
 
 impl InstallError {
@@ -298,38 +258,85 @@ impl InstallError {
     pub fn step(&self) -> FailedStep {
         match self {
             Self::Download { .. } => FailedStep::Download,
-            Self::Verification { .. } => FailedStep::Verify,
-            Self::Staging { .. } => FailedStep::Extract,
+            Self::Verification(_) => FailedStep::Verify,
+            Self::Staging(_) => FailedStep::Extract,
             Self::Location(_) | Self::AuthorizationCancelled | Self::Replace { .. } => {
                 FailedStep::Install
             }
-            Self::Relaunch { .. } => FailedStep::Relaunch,
+            Self::Relaunch(_) => FailedStep::Relaunch,
+        }
+    }
+
+    /// The sentence the update window shows.
+    pub fn sentence(&self) -> String {
+        match self {
+            Self::Location(problem) => problem.message().into(),
+            Self::Download {
+                host: Some(host), ..
+            } => format!(
+                "Torchsnap could not download the update from {host}. \
+                 Check the internet connection and try again later."
+            ),
+            Self::Download { host: None, .. } => "Torchsnap could not download the update. \
+                 Check the internet connection and try again later."
+                .into(),
+            Self::Verification(_) => {
+                "The downloaded update could not be verified, so it was not installed.".into()
+            }
+            Self::Staging(source) => format!(
+                "Torchsnap could not prepare the update: {}",
+                Chain(source.as_ref())
+            ),
+            Self::AuthorizationCancelled => {
+                "Installing the update needs an administrator password, and none was given.".into()
+            }
+            Self::Replace {
+                source,
+                kept_backup: None,
+            } => format!(
+                "Torchsnap could not replace itself: {}",
+                Chain(source.as_ref())
+            ),
+            Self::Replace {
+                source,
+                kept_backup: Some(backup),
+            } => format!(
+                "Torchsnap could not replace itself: {}. \
+                 The previous version is kept at {}.",
+                Chain(source.as_ref()),
+                backup.display()
+            ),
+            Self::Relaunch(_) => "The update is installed, but Torchsnap could not restart \
+                 itself. Open Torchsnap again to use the new version."
+                .into(),
         }
     }
 
     /// The window sentence and the technical cause, for copying.
     pub fn detail(&self) -> String {
+        let sentence = self.sentence();
         match self {
-            Self::Download { detail, .. }
-            | Self::Verification { detail }
-            | Self::Staging { detail }
-            | Self::Relaunch { detail } => with_cause(self, detail),
+            Self::Download { source, .. } => with_cause(&sentence, &Chain(source)),
+            Self::Verification(source) | Self::Staging(source) | Self::Relaunch(source) => {
+                with_cause(&sentence, &Chain(source.as_ref()))
+            }
             Self::Replace {
-                detail,
+                source,
                 kept_backup,
-            } => match kept_backup {
-                Some(backup) => with_cause(
-                    self,
-                    &format!("{detail} (backup kept at {})", backup.display()),
-                ),
-                None => with_cause(self, detail),
-            },
-            Self::Location(_) | Self::AuthorizationCancelled => self.to_string(),
+            } => {
+                let cause = Chain(source.as_ref()).to_string();
+                match kept_backup {
+                    Some(backup) => with_cause(
+                        &sentence,
+                        &format!("{cause} (backup kept at {})", backup.display()),
+                    ),
+                    None => with_cause(&sentence, &cause),
+                }
+            }
+            Self::Location(_) | Self::AuthorizationCancelled => sentence,
         }
     }
 }
-
-impl std::error::Error for InstallError {}
 
 // =========================================================
 // The bundle swap, implemented by the app over the platform crate
@@ -388,48 +395,28 @@ pub trait BundleSwap: Send + Sync {
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError>;
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum SwapError {
     /// The running executable is not inside an `.app` bundle (`cargo
     /// run`, a development build).
+    #[error("{} is not inside an app bundle", .0.display())]
     NotInBundle(PathBuf),
     /// No directory on the app's volume can hold the staged bundle.
-    NoStagingRoot(String),
-    InvalidCodeSignature(String),
+    #[error("no directory on the app's volume can hold the update")]
+    NoStagingRoot(#[source] Cause),
+    #[error("the code signature of the staged app is invalid")]
+    InvalidCodeSignature(#[source] Cause),
+    #[error("the administrator prompt was cancelled")]
     AuthorizationCancelled,
+    #[error("replacing the app failed")]
     Replace {
-        detail: String,
+        #[source]
+        source: Cause,
         kept_backup: Option<PathBuf>,
     },
-    Relaunch(String),
+    #[error("relaunch failed")]
+    Relaunch(#[source] Cause),
 }
-
-impl fmt::Display for SwapError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotInBundle(path) => {
-                write!(f, "{} is not inside an app bundle", path.display())
-            }
-            Self::NoStagingRoot(detail) => {
-                write!(
-                    f,
-                    "no directory on the app's volume can hold the update: {detail}"
-                )
-            }
-            Self::InvalidCodeSignature(detail) => {
-                write!(
-                    f,
-                    "the code signature of the staged app is invalid: {detail}"
-                )
-            }
-            Self::AuthorizationCancelled => f.write_str("the administrator prompt was cancelled"),
-            Self::Replace { detail, .. } => f.write_str(detail),
-            Self::Relaunch(detail) => write!(f, "relaunch failed: {detail}"),
-        }
-    }
-}
-
-impl std::error::Error for SwapError {}
 
 #[cfg(test)]
 mod tests {
@@ -458,21 +445,19 @@ mod tests {
         assert_eq!(offer.token::<String>(), None);
     }
 
+    fn transport(detail: &str) -> DownloadError {
+        DownloadError::Transport(detail.into())
+    }
+
     #[test]
     fn check_errors_keep_the_wording_of_the_tauri_update_window() {
-        let unreachable = CheckError::Unreachable {
-            detail: "dns".into(),
-        };
         assert_eq!(
-            unreachable.to_string(),
+            CheckError::Unreachable(transport("dns")).sentence(),
             "Torchsnap could not get update information from torchsnap.app. \
              Check the internet connection and try again later."
         );
-        let invalid = CheckError::InvalidFeed {
-            detail: "no version".into(),
-        };
         assert_eq!(
-            invalid.to_string(),
+            CheckError::InvalidFeed("no version".into()).sentence(),
             "The update information on torchsnap.app is incomplete. Try again later."
         );
     }
@@ -481,31 +466,29 @@ mod tests {
     fn download_error_names_the_archive_host_when_known() {
         let error = InstallError::Download {
             host: Some("github.com".into()),
-            detail: "timeout".into(),
+            source: transport("timeout"),
         };
         assert_eq!(
-            error.to_string(),
+            error.sentence(),
             "Torchsnap could not download the update from github.com. \
              Check the internet connection and try again later."
         );
         let error = InstallError::Download {
             host: None,
-            detail: "timeout".into(),
+            source: transport("timeout"),
         };
         assert!(
             error
-                .to_string()
+                .sentence()
                 .starts_with("Torchsnap could not download the update. ")
         );
     }
 
     #[test]
-    fn verification_error_hides_the_detail_from_the_window() {
-        let error = InstallError::Verification {
-            detail: "signed version 0.16.0 differs".into(),
-        };
+    fn verification_error_hides_the_cause_from_the_window() {
+        let error = InstallError::Verification("signed version 0.16.0 differs".into());
         assert_eq!(
-            error.to_string(),
+            error.sentence(),
             "The downloaded update could not be verified, so it was not installed."
         );
     }
@@ -513,15 +496,77 @@ mod tests {
     #[test]
     fn replace_error_names_a_kept_backup() {
         let error = InstallError::Replace {
-            detail: "Operation not permitted".into(),
+            source: "Operation not permitted".into(),
             kept_backup: Some(PathBuf::from(
                 "/Applications/Torchsnap (previous version).app",
             )),
         };
         assert_eq!(
-            error.to_string(),
+            error.sentence(),
             "Torchsnap could not replace itself: Operation not permitted. \
              The previous version is kept at /Applications/Torchsnap (previous version).app."
+        );
+    }
+
+    #[test]
+    fn staging_error_puts_the_whole_cause_chain_in_the_sentence() {
+        let error =
+            InstallError::Staging(Box::new(SwapError::NoStagingRoot("no volume match".into())));
+        assert_eq!(
+            error.sentence(),
+            "Torchsnap could not prepare the update: \
+             no directory on the app's volume can hold the update: no volume match"
+        );
+    }
+
+    #[test]
+    fn display_names_the_failure_and_never_prints_a_cause() {
+        let cases: Vec<(InstallError, &str)> = vec![
+            (
+                InstallError::Location(LocationProblem::DiskImage),
+                "the app cannot replace itself where it is",
+            ),
+            (
+                InstallError::Download {
+                    host: None,
+                    source: transport("timeout"),
+                },
+                "the update download failed",
+            ),
+            (
+                InstallError::Verification("bad".into()),
+                "the update could not be verified",
+            ),
+            (
+                InstallError::Staging("disk full".into()),
+                "the update could not be staged",
+            ),
+            (
+                InstallError::AuthorizationCancelled,
+                "the administrator prompt was cancelled",
+            ),
+            (
+                InstallError::Replace {
+                    source: "mv failed".into(),
+                    kept_backup: None,
+                },
+                "the app could not be replaced",
+            ),
+            (
+                InstallError::Relaunch("no /bin/sh".into()),
+                "the app could not restart itself",
+            ),
+        ];
+        for (error, display) in cases {
+            assert_eq!(error.to_string(), display);
+        }
+        assert_eq!(
+            CheckError::Unreachable(transport("dns")).to_string(),
+            "the update feed is unreachable"
+        );
+        assert_eq!(
+            CheckError::InvalidFeed("no version".into()).to_string(),
+            "the update feed is invalid"
         );
     }
 
@@ -535,36 +580,21 @@ mod tests {
             (
                 InstallError::Download {
                     host: None,
-                    detail: String::new(),
+                    source: transport(""),
                 },
                 FailedStep::Download,
             ),
-            (
-                InstallError::Verification {
-                    detail: String::new(),
-                },
-                FailedStep::Verify,
-            ),
-            (
-                InstallError::Staging {
-                    detail: String::new(),
-                },
-                FailedStep::Extract,
-            ),
+            (InstallError::Verification("".into()), FailedStep::Verify),
+            (InstallError::Staging("".into()), FailedStep::Extract),
             (InstallError::AuthorizationCancelled, FailedStep::Install),
             (
                 InstallError::Replace {
-                    detail: String::new(),
+                    source: "".into(),
                     kept_backup: None,
                 },
                 FailedStep::Install,
             ),
-            (
-                InstallError::Relaunch {
-                    detail: String::new(),
-                },
-                FailedStep::Relaunch,
-            ),
+            (InstallError::Relaunch("".into()), FailedStep::Relaunch),
         ];
         for (error, step) in cases {
             assert_eq!(error.step(), step, "{error:?}");
@@ -583,21 +613,17 @@ mod tests {
 
     #[test]
     fn the_detail_adds_the_technical_cause_to_the_window_sentence() {
-        let error = InstallError::Verification {
-            detail: "signed version 0.16.0 differs".into(),
-        };
+        let error = InstallError::Verification("signed version 0.16.0 differs".into());
         let detail = error.detail();
-        assert!(detail.contains(&error.to_string()), "{detail}");
+        assert!(detail.contains(&error.sentence()), "{detail}");
         assert!(detail.contains("signed version 0.16.0 differs"), "{detail}");
 
-        let error = CheckError::Unreachable {
-            detail: "dns error: SERVFAIL".into(),
-        };
+        let error = CheckError::Unreachable(transport("dns error: SERVFAIL"));
         assert!(error.detail().contains("dns error: SERVFAIL"));
-        assert!(error.detail().contains(&error.to_string()));
+        assert!(error.detail().contains(&error.sentence()));
 
         let error = InstallError::Replace {
-            detail: "Operation not permitted".into(),
+            source: "Operation not permitted".into(),
             kept_backup: Some(PathBuf::from("/Applications/Old.app")),
         };
         assert!(error.detail().contains("Operation not permitted"));
@@ -609,7 +635,7 @@ mod tests {
         let error = InstallError::Location(LocationProblem::DiskImage);
         assert!(
             error
-                .to_string()
+                .sentence()
                 .starts_with("Torchsnap is running straight from the disk image")
         );
     }

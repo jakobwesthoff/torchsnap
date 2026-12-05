@@ -36,7 +36,8 @@ struct BackendState {
 
 /// An `UpdateBackend` that answers from a script and records its calls.
 /// An unscripted check finds nothing new, an unscripted install and
-/// relaunch succeed.
+/// relaunch succeed. A scripted install or relaunch answers once, as its
+/// error cannot be cloned.
 #[derive(Default)]
 pub struct FakeBackend {
     state: Mutex<BackendState>,
@@ -92,7 +93,7 @@ impl UpdateBackend for FakeBackend {
             state.calls.push(format!("install {}", offer.version));
             (
                 state.progress.clone(),
-                state.install.clone().unwrap_or(Ok(())),
+                state.install.take().unwrap_or(Ok(())),
             )
         };
         for step in steps {
@@ -104,7 +105,7 @@ impl UpdateBackend for FakeBackend {
     fn relaunch(&self) -> Result<(), InstallError> {
         let mut state = self.lock();
         state.calls.push("relaunch".into());
-        state.relaunch.clone().unwrap_or(Ok(()))
+        state.relaunch.take().unwrap_or(Ok(()))
     }
 }
 

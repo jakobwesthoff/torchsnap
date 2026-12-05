@@ -21,26 +21,48 @@
 //! it.
 
 use std::collections::HashMap;
-use std::fmt;
 
 use semver::Version;
 use serde::Deserialize;
 use url::Url;
 
+use crate::error::Cause;
+
 /// A macOS version as (major, minor, patch).
 pub type MacosVersion = (u32, u32, u32);
 
 /// The feed is malformed or misses the entry this Mac needs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FeedError(pub String);
-
-impl fmt::Display for FeedError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
+///
+/// `message` says what is wrong with the feed. A parser's own error, when
+/// there is one, is the source.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct FeedError {
+    message: String,
+    #[source]
+    source: Option<Cause>,
 }
 
-impl std::error::Error for FeedError {}
+impl FeedError {
+    /// A problem with no error behind it.
+    fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /// A problem a parser reported.
+    fn caused(
+        message: impl Into<String>,
+        source: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            message: message.into(),
+            source: Some(Box::new(source)),
+        }
+    }
+}
 
 /// Where the archive for one platform is and its signature.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +119,7 @@ struct RawTarget {
 impl RawTarget {
     fn into_target(self) -> Result<Target, FeedError> {
         let url = Url::parse(&self.url).map_err(|error| {
-            FeedError(format!("archive url {:?} is invalid: {error}", self.url))
+            FeedError::caused(format!("archive url {:?} is invalid", self.url), error)
         })?;
         Ok(Target {
             url,
@@ -108,27 +130,28 @@ impl RawTarget {
 
 pub fn parse(bytes: &[u8]) -> Result<Feed, FeedError> {
     let raw: serde_json::Value = serde_json::from_slice(bytes)
-        .map_err(|error| FeedError(format!("the feed is not JSON: {error}")))?;
+        .map_err(|error| FeedError::caused("the feed is not JSON", error))?;
     let fields = RawFeed::deserialize(&raw)
-        .map_err(|error| FeedError(format!("the feed is malformed: {error}")))?;
+        .map_err(|error| FeedError::caused("the feed is malformed", error))?;
 
     let version = Version::parse(fields.version.trim_start_matches('v')).map_err(|error| {
-        FeedError(format!(
-            "the feed version {:?} is not semver: {error}",
-            fields.version
-        ))
+        FeedError::caused(
+            format!("the feed version {:?} is not semver", fields.version),
+            error,
+        )
     })?;
 
     if let Some(date) = &fields.pub_date {
-        chrono::DateTime::parse_from_rfc3339(date)
-            .map_err(|error| FeedError(format!("pub_date {date:?} is not RFC 3339: {error}")))?;
+        chrono::DateTime::parse_from_rfc3339(date).map_err(|error| {
+            FeedError::caused(format!("pub_date {date:?} is not RFC 3339"), error)
+        })?;
     }
 
     let min_macos = match fields.min_macos {
         None => None,
         Some(serde_json::Value::String(text)) => Some(parse_macos_version(&text)?),
         Some(other) => {
-            return Err(FeedError(format!(
+            return Err(FeedError::new(format!(
                 "min_macos must be a string, found {other}"
             )));
         }
@@ -143,12 +166,12 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, FeedError> {
         ),
         None => Targets::Dynamic(
             RawTarget {
-                url: fields.url.ok_or_else(|| {
-                    FeedError("the feed has neither `platforms` nor `url`".into())
-                })?,
+                url: fields
+                    .url
+                    .ok_or_else(|| FeedError::new("the feed has neither `platforms` nor `url`"))?,
                 signature: fields
                     .signature
-                    .ok_or_else(|| FeedError("the feed has `url` but no `signature`".into()))?,
+                    .ok_or_else(|| FeedError::new("the feed has `url` but no `signature`"))?,
             }
             .into_target()?,
         ),
@@ -167,7 +190,7 @@ pub fn parse(bytes: &[u8]) -> Result<Feed, FeedError> {
 /// Reads a dotted macOS version of one to three decimal numbers.
 /// Missing parts count as 0, so `"11"` is 11.0.0.
 pub fn parse_macos_version(text: &str) -> Result<MacosVersion, FeedError> {
-    let invalid = || FeedError(format!("min_macos {text:?} is not a dotted macOS version"));
+    let invalid = || FeedError::new(format!("min_macos {text:?} is not a dotted macOS version"));
     let mut parts = [0_u32; 3];
     for (index, part) in text.split('.').enumerate() {
         // `u32::from_str` accepts a leading `+`, so digits are checked
@@ -208,7 +231,7 @@ impl Feed {
                 keys.iter()
                     .find_map(|key| platforms.get(key))
                     .ok_or_else(|| {
-                        FeedError(format!(
+                        FeedError::new(format!(
                             "the feed has no entry for {} or {}",
                             keys[0], keys[1]
                         ))
@@ -346,9 +369,9 @@ mod tests {
 
     #[test]
     fn macos_version_fills_missing_parts_with_zero() {
-        assert_eq!(parse_macos_version("11"), Ok((11, 0, 0)));
-        assert_eq!(parse_macos_version("13.4"), Ok((13, 4, 0)));
-        assert_eq!(parse_macos_version("14.2.1"), Ok((14, 2, 1)));
+        assert_eq!(parse_macos_version("11").unwrap(), (11, 0, 0));
+        assert_eq!(parse_macos_version("13.4").unwrap(), (13, 4, 0));
+        assert_eq!(parse_macos_version("14.2.1").unwrap(), (14, 2, 1));
     }
 
     #[test]
@@ -357,14 +380,17 @@ mod tests {
         json["min_macos"] = "11.10".into();
         let feed = feed(json).unwrap();
         assert_eq!(
-            feed.decide(&v("0.16.0"), (11, 9, 0), "aarch64"),
-            Ok(Decision::Unsupported { needs: (11, 10, 0) })
+            feed.decide(&v("0.16.0"), (11, 9, 0), "aarch64").unwrap(),
+            Decision::Unsupported { needs: (11, 10, 0) }
         );
         assert!(matches!(
             feed.decide(&v("0.16.0"), (11, 10, 0), "aarch64"),
             Ok(Decision::Available(_))
         ));
-        assert_eq!(parse_macos_version("11"), parse_macos_version("11.0.0"));
+        assert_eq!(
+            parse_macos_version("11").unwrap(),
+            parse_macos_version("11.0.0").unwrap()
+        );
     }
 
     #[test]
@@ -404,8 +430,8 @@ mod tests {
         json["min_macos"] = "15.1".into();
         let feed = feed(json).unwrap();
         assert_eq!(
-            feed.decide(&v("0.16.0"), (15, 0, 9), "aarch64"),
-            Ok(Decision::Unsupported { needs: (15, 1, 0) })
+            feed.decide(&v("0.16.0"), (15, 0, 9), "aarch64").unwrap(),
+            Decision::Unsupported { needs: (15, 1, 0) }
         );
         assert!(matches!(
             feed.decide(&v("0.16.0"), (15, 1, 0), "aarch64"),
@@ -423,8 +449,8 @@ mod tests {
         json["min_macos"] = "99".into();
         let feed = feed(json).unwrap();
         assert_eq!(
-            feed.decide(&v("0.17.0"), MACOS_15, "aarch64"),
-            Ok(Decision::UpToDate)
+            feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+            Decision::UpToDate
         );
     }
 
@@ -440,12 +466,12 @@ mod tests {
             Ok(Decision::Available(_))
         ));
         assert_eq!(
-            feed.decide(&v("0.17.0"), MACOS_15, "aarch64"),
-            Ok(Decision::UpToDate)
+            feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+            Decision::UpToDate
         );
         assert_eq!(
-            feed.decide(&v("0.18.0"), MACOS_15, "aarch64"),
-            Ok(Decision::UpToDate)
+            feed.decide(&v("0.18.0"), MACOS_15, "aarch64").unwrap(),
+            Decision::UpToDate
         );
     }
 
@@ -453,8 +479,8 @@ mod tests {
     fn a_pre_release_sorts_below_its_release() {
         let feed = feed(static_feed("0.17.0-rc.1", &["darwin-aarch64"])).unwrap();
         assert_eq!(
-            feed.decide(&v("0.17.0"), MACOS_15, "aarch64"),
-            Ok(Decision::UpToDate)
+            feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+            Decision::UpToDate
         );
     }
 
@@ -484,16 +510,16 @@ mod tests {
     fn a_newer_release_without_this_platform_is_an_error() {
         let feed = feed(static_feed("0.17.0", &["darwin-x86_64"])).unwrap();
         let error = feed.decide(&v("0.16.0"), MACOS_15, "aarch64").unwrap_err();
-        assert!(error.0.contains("darwin-aarch64-app"), "{error}");
-        assert!(error.0.contains("darwin-aarch64"), "{error}");
+        assert!(error.to_string().contains("darwin-aarch64-app"), "{error}");
+        assert!(error.to_string().contains("darwin-aarch64"), "{error}");
     }
 
     #[test]
     fn a_release_that_is_not_newer_needs_no_platform_entry() {
         let feed = feed(static_feed("0.17.0", &[])).unwrap();
         assert_eq!(
-            feed.decide(&v("0.17.0"), MACOS_15, "aarch64"),
-            Ok(Decision::UpToDate)
+            feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+            Decision::UpToDate
         );
     }
 

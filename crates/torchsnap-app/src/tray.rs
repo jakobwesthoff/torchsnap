@@ -287,6 +287,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use gpui::{AppContext as _, TestAppContext};
+    use torchsnap_core::error::SharedError;
     use torchsnap_core::settings::keys::{DevConsoleEnabled, FrecencyEnabled};
     use torchsnap_core::updates::state::{Available, FailedStep, Phase};
     use torchsnap_platform::fake::Fake;
@@ -625,8 +626,7 @@ mod tests {
             Phase::Checking,
             Phase::Failed {
                 step: FailedStep::Check,
-                message: "x".into(),
-                detail: "x".into(),
+                error: SharedError::from(anyhow::anyhow!("x")),
             },
         ] {
             update.announce_phase(phase);

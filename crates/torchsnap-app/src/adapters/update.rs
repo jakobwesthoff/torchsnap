@@ -17,7 +17,7 @@ use torchsnap_core::settings::store::SettingsStore;
 use torchsnap_core::updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };
-use torchsnap_core::updates::engine::FeedBackend;
+use torchsnap_core::updates::engine::{FeedBackend, SetupError};
 use torchsnap_core::updates::state::{
     InstallOutcome, Phase, Trigger, UpdateConfig, UpdateEvent, UpdateMachine,
 };
@@ -70,9 +70,7 @@ impl CoreUpdate {
 
 /// The feed backend over the platform's bundle installer. Fails when the
 /// feed override names a URL the build does not accept.
-pub fn feed_backend(
-    platform: &Platform,
-) -> Result<Arc<dyn UpdateBackend>, torchsnap_core::updates::engine::SetupError> {
+pub fn feed_backend(platform: &Platform) -> Result<Arc<dyn UpdateBackend>, SetupError> {
     let swap = Arc::new(PlatformBundleSwap::new(platform.bundle.clone()));
     Ok(Arc::new(FeedBackend::from_environment(swap)?))
 }
@@ -100,34 +98,26 @@ pub fn check_context(platform: &Platform) -> CheckContext {
 /// window still opens and says what is wrong instead of the app lacking
 /// an update model.
 pub struct UnavailableBackend {
-    detail: String,
+    error: SetupError,
 }
 
 impl UnavailableBackend {
-    pub fn new(detail: impl Into<String>) -> Self {
-        Self {
-            detail: detail.into(),
-        }
+    pub fn new(error: SetupError) -> Self {
+        Self { error }
     }
 }
 
 impl UpdateBackend for UnavailableBackend {
     fn check(&self, _context: &CheckContext) -> Result<CheckOutcome, CheckError> {
-        Err(CheckError::InvalidFeed {
-            detail: self.detail.clone(),
-        })
+        Err(CheckError::InvalidFeed(Box::new(self.error.clone())))
     }
 
     fn install(&self, _offer: &Offer, _progress: &dyn Fn(Progress)) -> Result<(), InstallError> {
-        Err(InstallError::Staging {
-            detail: self.detail.clone(),
-        })
+        Err(InstallError::Staging(Box::new(self.error.clone())))
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {
-        Err(InstallError::Relaunch {
-            detail: self.detail.clone(),
-        })
+        Err(InstallError::Relaunch(Box::new(self.error.clone())))
     }
 }
 
@@ -184,7 +174,10 @@ impl UpdatePort for CoreUpdate {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use torchsnap_core::error::find_source;
     use torchsnap_core::settings::store::FileSettingsStore;
+    use torchsnap_core::updates::download::DownloadError;
+    use torchsnap_core::updates::failure_sentence;
     use torchsnap_core::updates::marker;
     use torchsnap_core::updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
 
@@ -341,7 +334,11 @@ mod tests {
 
         assert_eq!(outcome, InstallOutcome::Failed);
         assert!(
-            matches!(rig.update.phase(), Phase::Failed { step: FailedStep::Install, ref message, .. } if message.contains("administrator password")),
+            matches!(
+                rig.update.phase(),
+                Phase::Failed { step: FailedStep::Install, ref error }
+                    if failure_sentence(error).contains("administrator password")
+            ),
             "{:?}",
             rig.update.phase()
         );
@@ -352,11 +349,39 @@ mod tests {
     #[test]
     fn a_failed_check_ends_in_failed() {
         let rig = rig();
-        rig.backend.push_check(Err(CheckError::Unreachable {
-            detail: "dns".into(),
-        }));
+        rig.backend
+            .push_check(Err(CheckError::Unreachable(DownloadError::Transport(
+                "dns".into(),
+            ))));
         rig.update.check(Trigger::Manual);
         assert!(matches!(rig.update.phase(), Phase::Failed { .. }));
+    }
+
+    #[test]
+    fn an_unavailable_backend_keeps_the_setup_error_as_the_cause_of_each_failure() {
+        let backend = UnavailableBackend::new(SetupError::NotHttps {
+            text: "http://feed.test".into(),
+        });
+        let context = CheckContext {
+            installed: Version::new(0, 16, 0),
+            os_version: (15, 4, 0),
+        };
+        let check = backend.check(&context).expect_err("the check fails");
+        let install = backend
+            .install(&offer("0.17.0"), &|_| {})
+            .expect_err("the install fails");
+        let relaunch = backend.relaunch().expect_err("the relaunch fails");
+        for chain in [
+            Chain(&check).to_string(),
+            Chain(&install).to_string(),
+            Chain(&relaunch).to_string(),
+        ] {
+            assert!(
+                chain.ends_with("TORCHSNAP_UPDATE_FEED \"http://feed.test\" is not an https URL"),
+                "{chain}"
+            );
+        }
+        assert!(find_source::<SetupError>(&check).is_some());
     }
 
     #[test]
