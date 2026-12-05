@@ -4,8 +4,6 @@
 
 //! Layout components: sidebar, section, row, banner, stat row, window
 //! chrome.
-//!
-//! TODO: F3b fills this module.
 
 pub mod banner;
 pub mod row;
@@ -13,3 +11,11 @@ pub mod section;
 pub mod sidebar;
 pub mod stat_row;
 pub mod window_chrome;
+
+use std::rc::Rc;
+
+use gpui::{App, Window};
+
+/// A callback a component runs on activation. It sits in an `Rc` so a
+/// component can hand it to several event listeners.
+pub(crate) type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
