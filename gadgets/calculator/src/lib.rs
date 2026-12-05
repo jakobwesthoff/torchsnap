@@ -28,7 +28,7 @@
 //
 // Settings (`heuristicEnabled`, `historyEnabled`,
 // `retentionDays`) are read in `start` and kept current by
-// `GadgetEvent::Setting`.
+// `GadgetEvent::SettingChanged`.
 // =========================================================
 
 use std::sync::LazyLock;
@@ -66,7 +66,7 @@ const MATH_PREFIX_FUNCTIONS: &[&str] = &[
 // =========================================================
 
 /// The settings the calculator reads on every call, kept in step with
-/// the host's store by `GadgetEvent::Setting`.
+/// the host's store by `GadgetEvent::SettingChanged`.
 struct CalculatorPlugin {
     heuristic_enabled: bool,
     history_enabled: bool,
@@ -112,7 +112,7 @@ impl Gadget for CalculatorPlugin {
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         // Seed the value from the settings store (or from the
         // manifest defaults if the store has no user values yet).
-        // `GadgetEvent::Setting` refreshes the fields when the user
+        // `GadgetEvent::SettingChanged` refreshes the fields when the user
         // toggles a control in the settings panel.
         let calculator = CalculatorPlugin {
             heuristic_enabled: settings::get_or("heuristicEnabled", true),
@@ -144,7 +144,7 @@ impl Gadget for CalculatorPlugin {
                     Err(failure) => Cmd::show_message(failure),
                 }
             }
-            GadgetEvent::Setting { key, value } => {
+            GadgetEvent::SettingChanged { key, value } => {
                 self.apply_setting(&key, value);
                 Cmd::none()
             }
@@ -751,7 +751,7 @@ mod tests {
         ] {
             let cmd = testing::update(
                 &mut gadget,
-                GadgetEvent::Setting {
+                GadgetEvent::SettingChanged {
                     key: key.into(),
                     value,
                 },
@@ -771,7 +771,7 @@ mod tests {
         ] {
             let _ = testing::update(
                 &mut gadget,
-                GadgetEvent::Setting {
+                GadgetEvent::SettingChanged {
                     key: key.into(),
                     value,
                 },
@@ -1022,7 +1022,7 @@ mod tests {
         let _ = testing::update(&mut gadget, copy("2+2", "4"));
         let _ = testing::update(
             &mut gadget,
-            GadgetEvent::Setting {
+            GadgetEvent::SettingChanged {
                 key: "historyEnabled".into(),
                 value: json!(false),
             },

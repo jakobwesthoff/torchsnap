@@ -285,7 +285,7 @@ let manual: String = settings::get_or_else("manualToken", String::new);
 
 ### Reacting to changes
 
-A gadget written with the SDK gets `GadgetEvent::Setting { key, value }`
+A gadget written with the SDK gets `GadgetEvent::SettingChanged { key, value }`
 in `Gadget::update`, with `value` decoded to a `serde_json::Value`.
 ZeroTier starts its token check again when the user pastes a token:
 
@@ -293,7 +293,7 @@ ZeroTier starts its token check again when the user pastes a token:
 fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
     match event {
         // ...
-        GadgetEvent::Setting { key, .. } if key == "manualToken" => {
+        GadgetEvent::SettingChanged { key, .. } if key == "manualToken" => {
             // The user pasted a new token; re-resolve and
             // re-validate against the daemon.
             begin_auth(self.runtime.get_mut())

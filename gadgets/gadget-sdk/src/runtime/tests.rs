@@ -119,7 +119,7 @@ impl Gadget for Counter {
                     _ => Cmd::none(),
                 }
             }
-            GadgetEvent::Setting { key, value } => {
+            GadgetEvent::SettingChanged { key, value } => {
                 self.seen.push(format!("setting:{key}={value}"));
                 if key == "dismiss" {
                     Cmd::dismiss()
@@ -503,7 +503,7 @@ fn a_setting_change_cannot_ask_the_host_for_anything() {
     start_counter();
     let done = dispatch::<Counter>(
         Entry::Setting,
-        GadgetEvent::Setting {
+        GadgetEvent::SettingChanged {
             key: "dismiss".into(),
             value: serde_json::json!(1),
         },
@@ -709,7 +709,7 @@ fn a_gadget_that_implements_only_start_answers_with_the_defaults() {
     assert!(stats::<Quiet>("x").is_err());
     let done = dispatch::<Quiet>(
         Entry::Setting,
-        GadgetEvent::Setting {
+        GadgetEvent::SettingChanged {
             key: "k".into(),
             value: serde_json::json!(true),
         },
@@ -1052,7 +1052,7 @@ fn the_harness_fails_a_test_when_a_setting_change_asks_for_an_effect() {
     let mut counter = testing::start::<Counter>().expect("starts");
     let _ = testing::update(
         &mut counter,
-        GadgetEvent::Setting {
+        GadgetEvent::SettingChanged {
             key: "dismiss".into(),
             value: serde_json::json!(1),
         },

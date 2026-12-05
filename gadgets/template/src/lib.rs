@@ -26,7 +26,7 @@
 // - Reading gadget settings via the `settings::get` host
 //   import and parsing the JSON-encoded values
 // - Reacting to user setting changes via
-//   `GadgetEvent::Setting`
+//   `GadgetEvent::SettingChanged`
 // - A settings page declared in `manifest.toml`
 //   (`[[settings-page.section]]`, ADR 77) whose statistics
 //   block the gadget answers in `Gadget::stats`, by the `message`
@@ -78,7 +78,7 @@ impl Gadget for TemplatePlugin {
         // `manifest.toml`'s `[settings]` defaults set). For
         // settings read frequently from a hot path, keep the
         // parsed value in a field of the gadget and refresh it
-        // from `GadgetEvent::Setting`; this example just logs
+        // from `GadgetEvent::SettingChanged`; this example just logs
         // the values to keep the wiring visible.
         let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
         let verbose: bool = settings::get_or("verbose", false);
@@ -132,7 +132,7 @@ impl Gadget for TemplatePlugin {
             // debounce on the gadget side. Push the parsed value
             // into a field here so later calls see the latest
             // state. This example just logs the change.
-            GadgetEvent::Setting { key, value } => {
+            GadgetEvent::SettingChanged { key, value } => {
                 info!(key = key, value = value.to_string(); "Setting `{key}` changed");
                 Cmd::none()
             }
@@ -419,7 +419,7 @@ mod tests {
         let mut gadget = started();
         let cmd = testing::update(
             &mut gadget,
-            GadgetEvent::Setting {
+            GadgetEvent::SettingChanged {
                 key: "greeting".into(),
                 value: serde_json::json!("Hi"),
             },

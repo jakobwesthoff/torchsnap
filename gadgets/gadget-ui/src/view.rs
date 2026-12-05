@@ -128,10 +128,11 @@ pub enum Event<M> {
     /// The launcher's text after the prefix. The host sends only the
     /// newest of several that wait.
     Query(String),
-    /// The resting selection (an item or the inline), when subscribed.
-    /// Also the first after open, and one the host moved because a new
-    /// tree removed the selected key. `None` when nothing is selected.
-    Selected { item: Option<ui::Key> },
+    /// The stop the selection rests on, when subscribed: the key of an
+    /// item or of the inline. Also the first after open, and one the host
+    /// moved because a new tree removed the selected key. `None` when
+    /// nothing is selected.
+    Selected { stop: Option<ui::Key> },
     /// A subscribed setting changed.
     SettingChanged {
         key: String,

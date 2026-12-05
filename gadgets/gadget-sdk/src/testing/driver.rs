@@ -250,7 +250,7 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
             Entry::Result
         }
         GadgetEvent::Shortcut(_) => Entry::Shortcut,
-        GadgetEvent::Setting { .. } => Entry::Setting,
+        GadgetEvent::SettingChanged { .. } => Entry::Setting,
         GadgetEvent::Scheduled(_) => Entry::Scheduled,
         GadgetEvent::SettingsAction(_) => Entry::SettingsAction,
     };

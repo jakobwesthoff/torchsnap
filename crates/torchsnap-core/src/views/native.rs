@@ -229,7 +229,7 @@ fn event_of<V: View>(
 ) -> Option<Event<V::Msg>> {
     Some(match event {
         UiEvent::Query(query) => Event::Query(query.clone()),
-        UiEvent::Selected(item) => Event::Selected { item: item.clone() },
+        UiEvent::Selected(stop) => Event::Selected { stop: stop.clone() },
         UiEvent::Action(command) => match serde_json::from_str(command) {
             Ok(message) => Event::Msg(message),
             Err(error) => {

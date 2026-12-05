@@ -298,7 +298,7 @@ fn update_runs_once_per_event_in_order_then_view_once() {
         [
             "update:Query(\"b\")",
             "update:Msg(Listen)",
-            "update:Selected { item: Some(\"bread\") }",
+            "update:Selected { stop: Some(\"bread\") }",
             "view"
         ]
     );

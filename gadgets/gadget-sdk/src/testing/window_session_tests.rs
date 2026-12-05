@@ -65,7 +65,7 @@ impl View for Letters {
                 self.scans = count;
                 self.bytes = bytes;
             }
-            Event::Selected { item } => self.selected = item,
+            Event::Selected { stop } => self.selected = stop,
             _ => {}
         }
         Cmd::none()

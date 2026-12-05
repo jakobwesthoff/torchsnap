@@ -617,7 +617,7 @@ where
 fn event<V: View>(model: &V, event: wit::Event) -> Option<Event<V::Msg>> {
     Some(match event {
         wit::Event::QueryChanged(query) => Event::Query(query),
-        wit::Event::SelectionChanged(item) => Event::Selected { item },
+        wit::Event::SelectionChanged(stop) => Event::Selected { stop },
         wit::Event::Action(command) => match data::decode::<V::Msg>(&command) {
             Ok(message) => Event::Msg(message),
             Err(error) => {

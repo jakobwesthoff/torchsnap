@@ -158,7 +158,7 @@ pub enum GadgetEvent<M> {
     SettingsAction(String),
     /// One of the gadget's settings changed. `key` is relative to the
     /// gadget's namespace.
-    Setting {
+    SettingChanged {
         key: String,
         value: serde_json::Value,
     },

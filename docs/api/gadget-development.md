@@ -351,14 +351,14 @@ effect (ADR 0119).
 ### Setting changes
 
 When a setting under `gadgets.<gadget-id>.*` changes, `update` gets
-`GadgetEvent::Setting { key, value }`. `value` is the JSON value the
+`GadgetEvent::SettingChanged { key, value }`. `value` is the JSON value the
 host holds. Rapid same-key writes are coalesced by the host's
 `CoalescingDispatcher` (ADR 0026) before this fires, so each event
 already carries the latest value, and no debouncing is needed on the
 gadget side. A gadget keeps the value in a field of its state:
 
 ```rust
-GadgetEvent::Setting { key, value } => {
+GadgetEvent::SettingChanged { key, value } => {
     if key == "historyEnabled" && let Ok(enabled) = serde_json::from_value(value) {
         self.history_enabled = enabled;
     }
@@ -1138,7 +1138,7 @@ file after 150 ms in which no setting changed. Changes in that time share
 one write, and a setting that changed several times, such as a slider
 being dragged, is written once with its last value. The write also starts
 when a window closes, and a quit writes what is still waiting before the
-app exits. `GadgetEvent::Setting` reaches the gadget after the write.
+app exits. `GadgetEvent::SettingChanged` reaches the gadget after the write.
 
 Besides the settings page, the only gadget UI the host draws is the
 [inline view](#inline-view). The `[frontend]`, `[frontend.views]`,
@@ -1834,7 +1834,7 @@ let greeting: String = settings::get_or_else("greeting", || "(unset)".into());
 
 Writes from the gadget side are not exposed: the settings window is
 the single source of change. The gadget reacts to changes through
-`GadgetEvent::Setting` (see [Setting changes](#setting-changes)).
+`GadgetEvent::SettingChanged` (see [Setting changes](#setting-changes)).
 
 ### `opener`
 
@@ -2411,7 +2411,7 @@ confirm = "Delete all calculation history?"
 ### Gadget code (highlights)
 
 The gadget's value holds the three settings it reads on every call.
-`start` seeds them from the settings store, and `GadgetEvent::Setting`
+`start` seeds them from the settings store, and `GadgetEvent::SettingChanged`
 keeps them current:
 
 ```rust
@@ -2462,7 +2462,7 @@ from a history row or the inline view, a changed setting, the retention task and
                     Err(failure) => Cmd::show_message(failure),
                 }
             }
-            GadgetEvent::Setting { key, value } => {
+            GadgetEvent::SettingChanged { key, value } => {
                 self.apply_setting(&key, value);
                 Cmd::none()
             }

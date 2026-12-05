@@ -324,7 +324,7 @@ impl Gadget for ZeroTierPlugin {
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
         match event {
             GadgetEvent::Msg(command) => self.run(command),
-            GadgetEvent::Setting { key, .. } if key == "manualToken" => {
+            GadgetEvent::SettingChanged { key, .. } if key == "manualToken" => {
                 // The user pasted a new token; re-resolve and
                 // re-validate against the daemon.
                 begin_auth(self.runtime.get_mut())
@@ -934,7 +934,7 @@ mod tests {
 
         let cmd = testing::update(
             &mut gadget,
-            GadgetEvent::Setting {
+            GadgetEvent::SettingChanged {
                 key: "manualToken".into(),
                 value: serde_json::json!("secret"),
             },

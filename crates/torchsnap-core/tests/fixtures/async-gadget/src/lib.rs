@@ -187,7 +187,7 @@ impl Gadget for AsyncGadget {
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
         match event {
             GadgetEvent::Msg(Msg::Do(mode)) => self.begin(&mode),
-            GadgetEvent::Setting { key, value } => {
+            GadgetEvent::SettingChanged { key, value } => {
                 self.log.push(format!("setting {key}={value}"));
                 Cmd::none()
             }

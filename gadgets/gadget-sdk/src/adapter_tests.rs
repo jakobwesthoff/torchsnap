@@ -166,7 +166,7 @@ impl Gadget for Probe {
                     Cmd::dismiss(),
                 ])
             }
-            GadgetEvent::Setting { key, .. } => {
+            GadgetEvent::SettingChanged { key, .. } => {
                 note(format!("setting {key}"));
                 Cmd::batch([Cmd::refresh_search(), Cmd::show_message("not here")])
             }

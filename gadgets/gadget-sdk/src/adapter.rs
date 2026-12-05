@@ -196,7 +196,7 @@ fn decode_event<G: Gadget>(event: wit_events::GadgetEvent) -> Result<Decoded<G::
             })?;
             (
                 Entry::Setting,
-                GadgetEvent::Setting {
+                GadgetEvent::SettingChanged {
                     key: change.key,
                     value,
                 },
