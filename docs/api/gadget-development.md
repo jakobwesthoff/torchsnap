@@ -1819,9 +1819,10 @@ the host included" or "grew past its memory limit of 256 MiB".
   `update`, so each of them gets 120 seconds. `stop`, and a view's
   `close` when the gadget is turned off, get 2 seconds.
 - **Slow calls.** A search or a view call that has run for 2 seconds,
-  and any other call that has run for 10 seconds, is reported in the
-  gadget's console: one warning naming the call and its limit, and one
-  record when it ends. The call goes on; only its limit stops it. The
+  and any other call that has run for 10 seconds, is reported on the
+  gadget's card in Settings and in its console: a note naming the call
+  and its limit, which goes when the call ends, with one record saying
+  after how long. The call goes on; only its limit stops it. The
   time counts from when the call starts to run, a SQL statement or a
   wait included.
 - **Time in the host.** The limit counts the guest's own compute. A WASI

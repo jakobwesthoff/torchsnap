@@ -163,6 +163,14 @@ impl Default for BusyTimes {
     }
 }
 
+/// What the record says when the instance leaves its slot (a turn-off, a
+/// failed start) and takes the note of a slow call that still runs.
+const TURNED_OFF_RESOLVED: &str = "The gadget stopped running while a call of it ran long.";
+
+/// What the record says when a crash takes the note of a slow call; the
+/// crash has a note of its own.
+const CRASHED_RESOLVED: &str = "The gadget crashed while a call of it ran long.";
+
 /// What a start answers when the switch went off or the app quit while it
 /// ran.
 const TURNED_OFF_WHILE_STARTING: &str = "the gadget was turned off while it started";
@@ -323,6 +331,9 @@ impl InstanceSlot {
             },
         ));
         instance.set_requests(Arc::clone(&table));
+        if let Some(notes) = self.host_notes.get() {
+            instance.set_host_notes(notes.clone());
+        }
         // A search skipped behind a long call is owed until the last call of
         // the instance ends.
         instance.set_on_idle({
@@ -387,10 +398,15 @@ impl InstanceSlot {
 
     fn take_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
         self.drop_lane(EndReason::Disabled);
-        self.instance
+        let taken = self
+            .instance
             .lock()
             .expect("instance slot not poisoned")
-            .take()
+            .take();
+        if let Some(instance) = &taken {
+            instance.retire_slow_report(TURNED_OFF_RESOLVED);
+        }
+        taken
     }
 
     /// Ends everything that belongs to the instance that leaves: queued
@@ -488,6 +504,7 @@ impl InstanceSlot {
             self.stop_scheduler();
         }
 
+        failed.retire_slow_report(CRASHED_RESOLVED);
         failed.clear_caps();
         self.release_component();
 
@@ -1658,6 +1675,11 @@ impl Gadget for WasmGadgetBridge {
     fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
         if let Some(storage) = &self.slot.caps.sql_storage {
             storage.set_host_notes(notes.clone());
+        }
+        // An instance built before the handle came reports on the card from
+        // now on; the next ones get it when they are built.
+        if let Some(instance) = self.current_instance() {
+            instance.set_host_notes(notes.clone());
         }
         crate::best_effort::discard(
             self.slot.host_notes.set(notes),
@@ -7295,6 +7317,96 @@ schedule = "*/5 * * * *"
         assert_eq!(bridge.parsed_tasks.len(), 2);
         assert_eq!(bridge.parsed_tasks[0].id, "hourly");
         assert_eq!(bridge.parsed_tasks[1].id, "every-five");
+    }
+
+    /// The bounds fixture under `limits`, enabled, whose host notes go to
+    /// the returned notes.
+    fn noted_bridge(
+        tmp: &std::path::Path,
+        limits: crate::wasm::runtime::limits::GuestLimits,
+    ) -> (
+        Arc<WasmGadgetBridge>,
+        Arc<crate::gadget_status::ProblemNotes>,
+    ) {
+        let (bridge, collector, _causes) =
+            cutting_bridge_under(tmp, WasmRuntime::with_limits(limits).expect("runtime"));
+        let notes = Arc::new(crate::gadget_status::ProblemNotes::default());
+        Gadget::set_host_notes(
+            &*bridge,
+            crate::gadget_status::HostNotes::new(
+                "bounds-gadget",
+                Arc::clone(&notes),
+                collector.log(),
+            ),
+        );
+        (bridge, notes)
+    }
+
+    fn slow_note_of(notes: &crate::gadget_status::ProblemNotes) -> Option<String> {
+        notes
+            .host_notes()
+            .get("bounds-gadget")
+            .and_then(|kept| {
+                kept.iter()
+                    .find(|note| note.kind == crate::gadget_status::HostNoteKind::SlowCall)
+            })
+            .map(|note| note.text.clone())
+    }
+
+    #[test]
+    fn a_slow_call_of_a_running_gadget_shows_on_its_card_until_it_ends() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, notes) = noted_bridge(
+            tmp.path(),
+            crate::wasm::runtime::limits::GuestLimits {
+                quick: std::time::Duration::from_secs(5),
+                quick_slow: std::time::Duration::from_millis(20),
+                tick: std::time::Duration::from_millis(5),
+                ..Default::default()
+            },
+        );
+        let searching = Arc::clone(&bridge);
+        let search = std::thread::spawn(move || searching.search("sleep-300ms", None));
+
+        let since = std::time::Instant::now();
+        let shown = loop {
+            if let Some(text) = slow_note_of(&notes) {
+                break text;
+            }
+            assert!(!search.is_finished(), "the call ended without a note");
+            assert!(
+                since.elapsed() < std::time::Duration::from_secs(10),
+                "no note"
+            );
+            std::thread::yield_now();
+        };
+        search.join().expect("the search ends");
+
+        assert!(
+            shown.starts_with("Its search has run for more than 20 ms."),
+            "{shown}"
+        );
+        assert_eq!(slow_note_of(&notes), None, "the call is over");
+        bridge.disable();
+    }
+
+    #[test]
+    fn a_crash_at_the_backstop_leaves_no_slow_note() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, notes) = noted_bridge(
+            tmp.path(),
+            crate::wasm::runtime::limits::GuestLimits {
+                quick: std::time::Duration::from_millis(300),
+                quick_slow: std::time::Duration::from_millis(20),
+                tick: std::time::Duration::from_millis(5),
+                ..Default::default()
+            },
+        );
+
+        assert!(bridge.search("loop", None).is_none());
+
+        assert!(!bridge.instance_is_some(), "the loop crashed the gadget");
+        assert_eq!(slow_note_of(&notes), None);
     }
 
     #[test]

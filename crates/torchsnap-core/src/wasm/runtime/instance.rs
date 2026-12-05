@@ -32,10 +32,12 @@ use super::limits::{CallClass, GuestExport};
 use super::requests::{RequestAccess, RequestTable};
 use super::slow::{Ended, SlowCallReport};
 use super::state::GadgetState;
+use crate::gadget_status::HostNoteKind;
 use crate::views::{HostView, OpenView, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::wasm::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::wasm::bindings::torchsnap::gadget::ui_types;
+use std::sync::PoisonError;
 
 /// A loaded WASM gadget instance.
 ///
@@ -193,6 +195,16 @@ impl WasmGadgetInstance {
             self.calls.on_idle.set(Box::new(on_idle)),
             "the bridge sets the hook once per instance",
         );
+    }
+
+    /// Reports the instance's slow calls on the gadget's card.
+    pub(crate) fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+        self.slow_report.set_host_notes(notes);
+    }
+
+    /// The instance left its slot; see [`SlowReport::retire`].
+    pub(crate) fn retire_slow_report(&self, resolved: &str) {
+        self.slow_report.retire(resolved);
     }
 
     /// How long the guest call that holds the store has held it, `None`
@@ -438,14 +450,44 @@ fn describe_duration(duration: Duration) -> String {
 // Slow calls
 // =========================================================
 
-/// Reports the slow calls of one gadget in its console.
+/// Reports the slow calls of one gadget instance: on the gadget's card
+/// once the host handed over its notes, otherwise in its console.
 pub(crate) struct SlowReport {
     console: Log,
+    notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
+    /// False once the instance left its slot. A call of an old instance
+    /// that ends after a new one started must not touch the new one's note,
+    /// and one that never ends must not keep a note on a gadget that is
+    /// off. The lock is held across each note change, so a retire cannot
+    /// slip between the check and the change.
+    live: Mutex<bool>,
 }
 
 impl SlowReport {
     pub(crate) fn new(console: Log) -> Self {
-        Self { console }
+        Self {
+            console,
+            notes: std::sync::OnceLock::new(),
+            live: Mutex::new(true),
+        }
+    }
+
+    /// Puts the reports on the gadget's card from now on.
+    pub(crate) fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+        crate::best_effort::discard(
+            self.notes.set(notes),
+            "the bridge hands the handle once per instance",
+        );
+    }
+
+    /// The instance left its slot: no later report changes the card, and a
+    /// note of a call that still runs goes, with `resolved` as the record.
+    pub(crate) fn retire(&self, resolved: &str) {
+        let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        *live = false;
+        if let Some(notes) = self.notes.get() {
+            notes.clear(HostNoteKind::SlowCall, resolved);
+        }
     }
 }
 
@@ -470,25 +512,40 @@ fn ended_text(call: &str, took: Duration, how: Ended) -> String {
 
 impl SlowCallReport for SlowReport {
     fn slow(&self, call: &'static str, slow_after: Duration, stop_at: Duration) {
-        crate::record!(
-            self.console,
-            Warn,
-            "gadget.slow",
-            call = call;
-            "{}",
-            slow_text(call, slow_after, stop_at)
-        );
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*live {
+            return;
+        }
+        let text = slow_text(call, slow_after, stop_at);
+        match self.notes.get() {
+            // The note writes its own warning record.
+            Some(notes) => notes.set(HostNoteKind::SlowCall, text),
+            None => crate::record!(
+                self.console,
+                Warn,
+                "gadget.slow",
+                call = call;
+                "{text}"
+            ),
+        }
     }
 
     fn ended(&self, call: &'static str, took: Duration, how: Ended) {
-        crate::record!(
-            self.console,
-            Info,
-            "gadget.slow",
-            call = call;
-            "{}",
-            ended_text(call, took, how)
-        );
+        let live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*live {
+            return;
+        }
+        let text = ended_text(call, took, how);
+        match self.notes.get() {
+            Some(notes) => notes.clear(HostNoteKind::SlowCall, &text),
+            None => crate::record!(
+                self.console,
+                Info,
+                "gadget.slow",
+                call = call;
+                "{text}"
+            ),
+        }
     }
 }
 
@@ -1166,6 +1223,91 @@ fn host_state(host: &HostView) -> ui_types::HostState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- slow-call reports and the gadget's card --------------
+
+    use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+
+    /// A report whose notes reach `notes` for the gadget "slowpoke".
+    fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, crate::console::Collector) {
+        let collector = crate::console::Collector::new(true);
+        let report = SlowReport::new(collector.log());
+        report.set_host_notes(HostNotes::new(
+            "slowpoke",
+            Arc::clone(notes),
+            collector.log(),
+        ));
+        (report, collector)
+    }
+
+    fn slow_note(notes: &ProblemNotes) -> Option<String> {
+        notes
+            .host_notes()
+            .get("slowpoke")
+            .and_then(|kept| kept.iter().find(|note| note.kind == HostNoteKind::SlowCall))
+            .map(|note| note.text.clone())
+    }
+
+    #[test]
+    fn a_slow_call_puts_a_note_on_the_card_and_its_end_clears_it() {
+        let notes = Arc::new(ProblemNotes::default());
+        let (report, _collector) = report_on(&notes);
+
+        report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
+        let shown = slow_note(&notes).expect("the card shows the slow call");
+        report.ended("search", Duration::from_millis(3_400), Ended::Returned);
+
+        assert!(
+            shown.starts_with("Its search has run for more than 2 s."),
+            "{shown}"
+        );
+        assert_eq!(slow_note(&notes), None, "the call is over");
+    }
+
+    #[test]
+    fn a_retired_report_takes_the_note_of_a_call_that_never_ends() {
+        let notes = Arc::new(ProblemNotes::default());
+        let (report, _collector) = report_on(&notes);
+        report.slow("update", Duration::from_secs(10), Duration::from_secs(120));
+
+        report.retire("The gadget was turned off.");
+
+        assert_eq!(slow_note(&notes), None);
+    }
+
+    #[test]
+    fn an_old_instance_end_does_not_touch_the_new_instance_note() {
+        let notes = Arc::new(ProblemNotes::default());
+        let (old, _old_records) = report_on(&notes);
+        let (new, _new_records) = report_on(&notes);
+        old.slow("update", Duration::from_secs(10), Duration::from_secs(120));
+        old.retire("The gadget was turned off.");
+
+        new.slow("search", Duration::from_secs(2), Duration::from_secs(60));
+        old.ended("update", Duration::from_secs(30), Ended::Returned);
+        old.slow("update", Duration::from_secs(10), Duration::from_secs(120));
+
+        let shown = slow_note(&notes).expect("the new instance's note stays");
+        assert!(shown.starts_with("Its search"), "{shown}");
+    }
+
+    #[test]
+    fn without_notes_a_slow_call_is_recorded_in_the_console_only() {
+        let collector = crate::console::Collector::new(true);
+        let report = SlowReport::new(collector.log());
+
+        report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
+        report.ended("search", Duration::from_millis(2_500), Ended::Stopped);
+
+        let messages: Vec<String> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.slow")
+            .map(|record| record.message.clone())
+            .collect();
+        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert_eq!(messages[1], "Its search was stopped after 2.5 s.");
+    }
 
     #[test]
     fn a_returned_error_carries_the_gadgets_own_message() {

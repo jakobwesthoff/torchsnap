@@ -292,8 +292,10 @@ target is the dotted name in the first column.
 | `gadget.lane` | Warn | A background call of a WASM gadget (a setting change, a timer, a finished request) failed, and no caller reads the error. Also the lane's own warnings, such as a gadget that asked to be called again 200 times in a row |
 | `gadget.effect` | Warn | An effect a gadget asked for was dropped because its entry point does not honour it, with `effect` (one record per kind, with a `count` for several), or the `props` of a view request were ignored |
 | `gadget.effect` | Debug | A `dismiss` or `show-message` of a background call was dropped because the interaction it answers is over |
-| `gadget.slow` | Warn | A guest call ran past its slow time (2 s for a search or a view call, 10 s for the others) and goes on, with `call`; it counts from when the call holds the gadget's store, unlike the "still running" warning, which counts from when the operation opened and so also covers a call that waits behind another |
-| `gadget.slow` | Info | A call reported slow ended, or was stopped, after the time it names |
+| `gadget.slow` | Warn | The start of a gadget (instantiating its component, before the gadget has a card note) ran past its 10 s slow time and goes on, with `call`; a running gadget's slow call is the card note's `gadget.host` record. The time counts from when the call holds the gadget's store, unlike the "still running" warning, which counts from when the operation opened and so also covers a call that waits behind another |
+| `gadget.slow` | Info | A start reported slow ended, or was stopped, after the time it names |
+| `gadget.host` | Warn | The host put a note on the gadget's card, with its text: a call that runs past its slow time (2 s for a search or a view call, 10 s for the others) and goes on |
+| `gadget.host` | Info | A note of the host went, with what ended it: the slow call ended or was stopped after the time it names, or the gadget stopped running |
 | `gadget.crash` | Error | A gadget crashed and was turned off, with `cause` and `trap` |
 | `gadget.crash` | Warn | The switch of a crashed gadget could not be saved |
 | `gadget.setting` | Error | A setting value could not be encoded for a WASM gadget, or a native gadget panicked while handling a settings change |

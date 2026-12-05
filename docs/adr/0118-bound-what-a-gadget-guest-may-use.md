@@ -46,9 +46,11 @@ them.
 
 **Slow calls.** A call of `search` or of the `ui` export that has run for
 2 seconds, and any other call except a teardown one that has run for 10
-seconds, is reported slow: one warn record in the gadget's console names the
-call, the time it ran and its limit, and one record when it ends says after
-how long it ended or was stopped. The call goes on. The time is wall time from
+seconds, is reported slow: a note on the gadget's card and one warn record in
+its console name the call, the time it ran and its limit, and when it ends
+the note goes with one record that says after how long it ended or was
+stopped. A turn-off or a crash takes the note of a call that still runs. The
+call goes on. The time is wall time from
 the moment the call holds the gadget's store, so a call held up in a SQL
 statement or a WASI wait counts as slow, and the epoch ticker looks for slow
 calls on each tick. The console's own record for an operation still open after
