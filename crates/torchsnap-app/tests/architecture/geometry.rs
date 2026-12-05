@@ -297,14 +297,14 @@ const ALLOWED: &[Allowed] = &[
         rule: "G4",
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "image_box",
-        reason: "a frame whose parent takes its content's height caps an image by points: the inline frame's token, and the window height of a list that scrolls by windowing, as no ancestor of a row's picture has a definite height there",
+        reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps an image by the token in points",
         waits_for: &[],
     },
     Allowed {
         rule: "G1",
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "scroll_view",
-        reason: "a frame whose parent takes its content's height caps a scroll area by points: the inline frame's token, and the window height of a list that scrolls by windowing, as no ancestor of a row's scroll area has a definite height there",
+        reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps a scroll area by the token in points",
         waits_for: &[],
     },
     Allowed {
