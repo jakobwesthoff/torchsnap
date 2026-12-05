@@ -20,7 +20,7 @@ use crate::wasm::bindings::exports::torchsnap::gadget::{
     lifecycle, messaging, search, setting_events, shortcuts, tasks,
 };
 
-use crate::wasm::manifest::Manifest;
+use crate::wasm::manifest::{Manifest, api};
 
 use super::into_anyhow;
 use super::state::GadgetState;
@@ -59,6 +59,20 @@ pub(crate) fn has_export(component: &Component, interface: &str) -> bool {
         .is_some()
 }
 
+/// The API mismatch a component's export names show, if one of them is
+/// an interface of the gadget package on another track than this host's.
+/// Such an export is no `lifecycle` of this host's, and without this the
+/// author would read only that the interface is missing.
+fn foreign_api_export<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<api::ApiMismatch> {
+    names
+        .into_iter()
+        .filter(|name| {
+            name.split_once('/')
+                .is_some_and(|(package, _)| package == GADGET_PACKAGE)
+        })
+        .find_map(api::from_linker_error)
+}
+
 impl GadgetExports {
     /// Load the exports of `instance`, which `pre` instantiated.
     ///
@@ -73,6 +87,11 @@ impl GadgetExports {
         instance: &Instance,
     ) -> anyhow::Result<Self> {
         if !has_export(component, "lifecycle") {
+            let exports = component.component_type();
+            let names = exports.exports(store.engine()).map(|(name, _)| name);
+            if let Some(mismatch) = foreign_api_export(names) {
+                return Err(anyhow::Error::new(mismatch));
+            }
             return Err(missing_export("lifecycle"));
         }
         let lifecycle = lifecycle::GuestIndices::new(pre)
@@ -141,6 +160,37 @@ mod tests {
         "messaging",
         "tasks",
     ];
+
+    #[test]
+    fn an_export_of_another_track_of_the_gadget_package_is_an_api_mismatch() {
+        for name in [
+            "torchsnap:gadget/lifecycle@0.3.0",
+            "torchsnap:gadget/search@0.5.0",
+            "torchsnap:gadget/tasks@0.1.0",
+        ] {
+            let mismatch = foreign_api_export(["wasi:cli/run@0.2.0", name]);
+            assert!(mismatch.is_some(), "{name}");
+        }
+        let newer = foreign_api_export(["torchsnap:gadget/lifecycle@0.5.0"]).expect("newer");
+        assert!(newer.to_string().contains("update Torchsnap"), "{newer}");
+        let older = foreign_api_export(["torchsnap:gadget/lifecycle@0.3.0"]).expect("older");
+        assert!(older.to_string().contains("rebuild"), "{older}");
+    }
+
+    #[test]
+    fn exports_of_the_hosts_track_and_of_other_packages_are_no_mismatch() {
+        for name in [
+            "torchsnap:gadget/lifecycle@0.4.0",
+            "torchsnap:gadget/lifecycle@0.4.1",
+            "torchsnap:gadget/lifecycle@0.4.0-rc.1",
+            "torchsnap:host/lifecycle@0.3.0",
+            "xtorchsnap:gadget/lifecycle@0.3.0",
+            "other:pkg/lifecycle@0.3.0",
+            "wasi:cli/run@0.2.0",
+        ] {
+            assert!(foreign_api_export([name]).is_none(), "{name}");
+        }
+    }
 
     #[test]
     fn the_export_names_carry_the_package_and_its_version() {

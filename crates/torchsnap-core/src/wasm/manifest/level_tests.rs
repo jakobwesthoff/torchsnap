@@ -54,6 +54,13 @@ fn a_level_that_is_no_positive_whole_number_fails_the_parse() {
 }
 
 #[test]
+fn a_level_beyond_u32_fails_the_parse_and_the_largest_u32_is_a_newer_level() {
+    Manifest::parse(&minimal("level = 4294967296")).expect_err("one past u32::MAX");
+    let m = Manifest::parse(&minimal("level = 4294967295")).expect("u32::MAX parses");
+    assert!(m.check_gadget_api().is_err());
+}
+
+#[test]
 fn the_api_is_judged_before_the_level() {
     let m = Manifest::parse(&minimal("api = \"0.9\"\nlevel = 2")).expect("parses");
     assert!(

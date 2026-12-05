@@ -1572,6 +1572,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_lifecycle_with_the_hosts_name_and_another_type_is_refused_naming_the_interface() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge =
+            test_bridge("changed-lifecycle-gadget", tmp.path()).expect("bridge construction");
+
+        let error = Gadget::enable(&bridge).expect_err("the enable type differs");
+
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.4.0"),
+            "{chain}"
+        );
+        assert!(!bridge.instance_is_some());
+    }
+
     fn bridge_with_prefixes(
         prefixes: &[&str],
         context: Option<PrefixContext>,

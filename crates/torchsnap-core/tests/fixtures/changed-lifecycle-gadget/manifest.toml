@@ -1,0 +1,7 @@
+[gadget]
+id = "changed-lifecycle-gadget"
+name = "Changed-lifecycle Test Gadget"
+description = "Test-only fixture: exports a lifecycle interface whose types differ from the host's"
+version = "0.0.0"
+wasm = "changed_lifecycle_gadget.wasm"
+icon = "heroicons:beaker"

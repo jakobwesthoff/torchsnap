@@ -1,0 +1,18 @@
+/// This Source Code Form is subject to the terms of the Mozilla Public
+/// License, v. 2.0. If a copy of the MPL was not distributed with this
+/// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+///
+/// A fixture-local copy of the gadget package, cut down to what the
+/// fixture exports. `lifecycle.enable` answers with a `u32` error where
+/// the host's interface has a `string`, so the export has the host's name
+/// and a different type.
+package torchsnap:gadget@0.4.0;
+
+interface lifecycle {
+  enable: func() -> result<_, u32>;
+  disable: func();
+}
+
+world changed {
+  export lifecycle;
+}

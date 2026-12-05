@@ -250,6 +250,17 @@ mod tests {
             })
         );
         check_shape(&list(&["😀😀😀😀"])).expect("sixteen bytes pass");
+        // Five characters that need 17 bytes: the byte limit alone refuses.
+        let five_chars = "😀😀😀😀=";
+        assert_eq!((five_chars.chars().count(), five_chars.len()), (5, 17));
+        assert_eq!(
+            check_shape(&list(&[five_chars])),
+            Err(PrefixProblem::TooManyBytes {
+                prefix: five_chars.into()
+            })
+        );
+        check_shape(&list(&["😀😀😀="])).expect("thirteen bytes pass");
+        check_shape(&list(&["😀😀😀😀"])).expect("sixteen bytes pass");
     }
 
     #[test]
