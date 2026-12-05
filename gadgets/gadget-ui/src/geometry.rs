@@ -519,3 +519,24 @@ impl CollectionGeometry {
         (last_row_first + column).min(section.end() - 1)
     }
 }
+
+/// How a split below other content shares the room: the list pane keeps
+/// at least one row (or cell row) of its class, and the content above
+/// gets the rest, clipped when it is taller. A room below one row goes to
+/// the pane alone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitRoom {
+    pub above: f32,
+    pub pane: f32,
+}
+
+/// The share of `room` for content `above` points tall and for the split
+/// below it, whose list lays out as `layout`.
+pub fn split_room(room: f32, above: f32, layout: LayoutGeometry) -> SplitRoom {
+    let floor = layout.row_height().min(room);
+    let pane = (room - above).max(floor);
+    SplitRoom {
+        above: room - pane,
+        pane,
+    }
+}

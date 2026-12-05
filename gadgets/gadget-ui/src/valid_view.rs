@@ -45,9 +45,11 @@ pub struct ValidView<I> {
 }
 
 impl<I> ValidView<I> {
-    /// The split the view's root is. Its first pane holds the header, the
-    /// inline, the collection and the footer; [`ValidSplit::second`] says
-    /// what stands beside them.
+    /// The view's split, the last thing of the view. [`ValidSplit::above`]
+    /// says which of the header nodes, the inline and the nodes between
+    /// stand above it at their natural height across the whole width; the
+    /// rest of them, the collection and the footer are its first pane, and
+    /// [`ValidSplit::second`] says what stands beside them.
     pub fn split(&self) -> Option<&ValidSplit<I>> {
         self.split.as_ref()
     }
@@ -105,6 +107,7 @@ impl<I> ValidView<I> {
             split: self.split.map(|split| ValidSplit {
                 path: split.path,
                 share: split.share,
+                above: split.above,
                 second: match split.second {
                     ValidPane::Detail(detail) => ValidPane::Detail(ValidDetail {
                         path: detail.path,
@@ -167,12 +170,24 @@ impl<I> ValidView<I> {
     }
 }
 
-/// A view's root split into two panes.
+/// Two panes side by side, below what stands above them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidSplit<I> {
     pub(crate) path: String,
     pub(crate) share: Share,
+    pub(crate) above: Above,
     pub(crate) second: ValidPane<I>,
+}
+
+/// What of a view stands above its split: the first `header` nodes of
+/// [`ValidView::header`], the inline when `inline` is set, and the first
+/// `between` nodes of [`ValidView::between`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Above {
+    pub header: usize,
+    pub inline: bool,
+    pub between: usize,
 }
 
 impl<I> ValidSplit<I> {
@@ -183,6 +198,11 @@ impl<I> ValidSplit<I> {
     /// How much of the width the first pane takes.
     pub fn share(&self) -> Share {
         self.share
+    }
+
+    /// What of the view stands above the split.
+    pub fn above(&self) -> Above {
+        self.above
     }
 
     pub fn second(&self) -> &ValidPane<I> {

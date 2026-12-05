@@ -42,9 +42,11 @@ pub struct Split<M> {
 }
 
 /// `first` and `second` side by side, the first taking `share` of the
-/// width. A view's split stands at the root of its tree: the first pane
-/// holds what the view shows of its own, the inline and the collection
-/// included; the second holds display content or the collection's detail.
+/// width. A view's split is the last thing of its tree, at the root or in
+/// its vertical stacks: display nodes and the inline before it take their
+/// natural height across the whole width, and the split takes the rest of
+/// the room. The first pane holds the collection, when the view has one;
+/// the second holds display content or the collection's detail.
 pub fn split<M>(share: Share, first: impl Into<Node<M>>, second: impl Into<Node<M>>) -> Split<M> {
     Split {
         key: None,

@@ -23,8 +23,8 @@ use crate::valid::{
     ImageSource, ValidAccessory, ValidInline, ValidItem, ValidKind, ValidNode, ValidResults,
 };
 use crate::valid_view::{
-    Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot, ValidSplit,
-    ValidView,
+    Above, Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot,
+    ValidSplit, ValidView,
 };
 use crate::vocabulary::{self, HOST_LEVEL, KindDef, PropType};
 use crate::wire::{WireNode, WireTree};
@@ -515,8 +515,8 @@ impl<'a> Walker<'a> {
                 RefusalKind::MisplacedKind,
                 format!(
                     "{} cannot stand here: a view's inline and collection stand in vertical \
-                     stacks only, items inside the collection, a split at the root and a \
-                     detail as its second pane",
+                     stacks only, items inside the collection, a split in the vertical \
+                     stacks from the root and a detail as its second pane",
                     wire_node.kind
                 ),
             ));
@@ -1737,6 +1737,8 @@ struct ViewParts {
     collection: Option<ValidCollection<Icon>>,
     footer: Vec<ValidNode<Icon>>,
     split: Option<ValidSplit<Icon>>,
+    /// While the split's first pane is placed.
+    in_split: bool,
 }
 
 impl ViewParts {
@@ -1806,6 +1808,14 @@ impl<'a> Walker<'a> {
     ) -> Result<(), Refusal> {
         if depth > self.caps.depth {
             return Err(too_deep(index, depth, self.caps));
+        }
+        // The split takes the room its content above leaves, so nothing
+        // has a place after it.
+        if view.split.is_some() && !view.in_split {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "nothing stands after a view's split, which takes the rest of the room",
+            ));
         }
         let wire_node = &self.wire.nodes[index as usize];
         // A stack of a newer level is not taken apart: the walk below
@@ -1892,9 +1902,11 @@ impl<'a> Walker<'a> {
         Ok(Unplaced::Dropped)
     }
 
-    /// The view's split: at the root only, two panes, the first placed as
-    /// the root is without a split, the second a detail beside the
-    /// collection or display content.
+    /// The view's split: at the root or in the vertical stacks below it,
+    /// the last thing of the view. What stands before it (display nodes
+    /// and the inline) takes its natural height across the whole width;
+    /// the first pane is placed as a root without a split is, the second
+    /// is a detail beside the collection or display content.
     fn place_split(
         &mut self,
         index: u32,
@@ -1904,10 +1916,18 @@ impl<'a> Walker<'a> {
         siblings: &mut HashSet<String>,
         view: &mut ViewParts,
     ) -> Result<Option<Unplaced>, Refusal> {
-        if parent.is_some() {
+        if view.in_split {
             return Err(refuse(
                 RefusalKind::MisplacedKind,
-                "a view's split stands at the root of its tree",
+                "a view has at most one split",
+            ));
+        }
+        // The collection scrolls in the split's first pane; one above the
+        // split would be a second region that scrolls with the same keys.
+        if view.collection.is_some() {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                "a view's collection stands in its split's first pane, not above it",
             ));
         }
         let node = &self.wire.nodes[index as usize];
@@ -1929,8 +1949,16 @@ impl<'a> Walker<'a> {
             ));
         };
         let share = props.named("share", Share::from_wire_name, Share::TwoFifths);
+        let above = Above {
+            header: view.header.len(),
+            inline: view.inline.is_some(),
+            between: view.between.len(),
+        };
 
-        self.place(first, Some(&path), 0, depth + 1, &mut HashSet::new(), view)?;
+        view.in_split = true;
+        let placed = self.place(first, Some(&path), 0, depth + 1, &mut HashSet::new(), view);
+        view.in_split = false;
+        placed?;
         let second = if self.wire.nodes[second as usize].kind == "ts.detail" {
             if view.collection.is_none() {
                 return Err(refuse(
@@ -1953,6 +1981,7 @@ impl<'a> Walker<'a> {
         view.split = Some(ValidSplit {
             path,
             share,
+            above,
             second,
         });
         Ok(None)
@@ -2510,6 +2539,7 @@ pub fn validate_view(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidView<I
         collection,
         footer,
         split,
+        in_split: _,
     } = parts;
     Ok(walker.diagnostics.finish(ValidView {
         header,

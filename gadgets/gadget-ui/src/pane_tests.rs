@@ -121,11 +121,37 @@ fn a_split_may_put_any_display_node_beside_its_first_pane() {
 fn split_and_detail_placement_mistakes_refuse_the_tree() {
     let cases: Vec<(&str, ui::Node<Msg>)> = vec![
         (
-            "a split that is not the root",
+            "a split in a horizontal stack",
             ui::vstack()
-                .child(ui::text("above"))
-                .child(ui::with_detail(list(), None))
+                .child(ui::hstack().child(ui::with_detail(list(), None)))
                 .into(),
+        ),
+        (
+            "a node after the split",
+            ui::vstack()
+                .child(ui::with_detail(list(), None))
+                .child(ui::text("below"))
+                .into(),
+        ),
+        (
+            "a collection above the split",
+            ui::vstack()
+                .child(list())
+                .child(ui::split(Share::Half, ui::text("p"), ui::text("q")))
+                .into(),
+        ),
+        (
+            "a split in a split's first pane",
+            ui::split(
+                Share::Half,
+                ui::vstack().child(ui::with_detail(list(), None)),
+                ui::text("q"),
+            )
+            .into(),
+        ),
+        (
+            "a split in a scroll",
+            ui::scroll("s", ui::with_detail(list(), None)).into(),
         ),
         (
             "a detail beside no collection",
@@ -161,6 +187,86 @@ fn split_and_detail_placement_mistakes_refuse_the_tree() {
     for (case, node) in cases {
         assert_eq!(refusal(&encode(node)), RefusalKind::MisplacedKind, "{case}");
     }
+}
+
+#[test]
+fn a_split_may_stand_below_display_nodes_and_an_inline() {
+    // The shape of architecture 12.4: a summary, an inline, then the list
+    // with its detail.
+    let view = ok(&encode(
+        ui::vstack()
+            .child(ui::hstack().child(ui::text("3 on the way")))
+            .child(ui::inline("track", "Track 123", ui::text("Track 123")))
+            .child(ui::with_detail(list(), None)),
+    ))
+    .value;
+    let split = view.split().expect("a split");
+    let above = split.above();
+    assert_eq!((above.header, above.inline, above.between), (1, true, 0));
+    assert_eq!(view.header().len(), 1);
+    assert!(view.inline().is_some());
+    assert_eq!(view.collection().expect("the list").items().len(), 2);
+}
+
+#[test]
+fn what_follows_the_inline_above_the_split_stays_above_it() {
+    let view = ok(&encode(
+        ui::vstack()
+            .child(ui::inline("i", "Inline", ui::text("x")))
+            .child(ui::text("between"))
+            .child(ui::vstack().child(ui::with_detail(list(), None))),
+    ))
+    .value;
+    let above = view.split().expect("a split").above();
+    assert_eq!((above.header, above.inline, above.between), (0, true, 1));
+}
+
+#[test]
+fn content_in_the_first_pane_does_not_count_as_above() {
+    let view = ok(&encode(ui::vstack().child(ui::text("above")).child(
+        ui::split(
+            Share::Half,
+            ui::vstack().child(ui::text("in the pane")).child(list()),
+            ui::text("beside"),
+        ),
+    )))
+    .value;
+    let above = view.split().expect("a split").above();
+    assert_eq!((above.header, above.inline, above.between), (1, false, 0));
+    assert_eq!(
+        view.header().len(),
+        2,
+        "the pane's header follows the one above"
+    );
+}
+
+#[test]
+fn the_author_s_check_warns_when_the_content_above_the_split_is_tall() {
+    let warned = |node: ui::Node<Msg>| {
+        node.validate_view_with(|message| Ok(message.to_string()))
+            .expect("valid")
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.kind == DiagnosticKind::TallAboveSplit)
+    };
+    let tall = ui::vstack()
+        .child(ui::text("x").max_lines(12))
+        .child(ui::with_detail(list(), None));
+    assert!(
+        warned(tall.clone().into()),
+        "240 points is over half of 448"
+    );
+    assert!(
+        ok(&encode(tall))
+            .diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.kind != DiagnosticKind::TallAboveSplit),
+        "the host says nothing"
+    );
+    let short = ui::vstack()
+        .child(ui::text("x"))
+        .child(ui::with_detail(list(), None));
+    assert!(!warned(short.into()));
 }
 
 #[test]

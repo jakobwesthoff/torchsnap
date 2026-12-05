@@ -150,6 +150,10 @@ pub enum DiagnosticKind {
     /// An author's check only: an accessory icon has no label, so a
     /// screen reader says nothing for it.
     UnlabelledIcon,
+    /// An author's check only: the content above a view's split is
+    /// estimated taller than half the launcher's room, so the list pane
+    /// shows few rows, or the content is clipped on a small screen.
+    TallAboveSplit,
     /// The tree names more images than the host takes; the rest show its
     /// placeholder.
     ImagesCut,

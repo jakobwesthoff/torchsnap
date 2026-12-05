@@ -8,7 +8,7 @@
 
 use crate::geometry::{
     Aspect, At, CellSize, CollectionGeometry, GridGeometry, LayoutGeometry, MAX_COLUMNS, Move,
-    RowSize, SectionSpan,
+    RowSize, SectionSpan, SplitRoom, split_room,
 };
 use crate::layout::{GRID_INSET, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 
@@ -304,4 +304,54 @@ fn a_page_counts_a_crossed_header_by_its_height() {
     let geometry = rows(&titled(&[4, 20]), RowSize::Single);
     assert_eq!(geometry.page_down(0, 448.0), Move::To(7));
     assert_eq!(geometry.page_up(11, 448.0), Move::To(4));
+}
+
+// --- the room of a split below other content -----------------------------------
+
+#[test]
+fn the_split_takes_the_room_the_content_above_leaves() {
+    let rows = LayoutGeometry::Rows(RowSize::Single);
+    assert_eq!(
+        split_room(448.0, 100.0, rows),
+        SplitRoom {
+            above: 100.0,
+            pane: 348.0
+        }
+    );
+    assert_eq!(
+        split_room(448.0, 0.0, rows),
+        SplitRoom {
+            above: 0.0,
+            pane: 448.0
+        }
+    );
+}
+
+#[test]
+fn the_list_pane_keeps_one_row_of_its_class_and_the_content_above_is_clipped() {
+    let rows = LayoutGeometry::Rows(RowSize::Double);
+    assert_eq!(
+        split_room(448.0, 900.0, rows),
+        SplitRoom {
+            above: 448.0 - RowSize::Double.points(),
+            pane: RowSize::Double.points()
+        }
+    );
+    let grid = LayoutGeometry::Grid(GridGeometry::fit(656.0, CellSize::Large, Aspect::Portrait));
+    let LayoutGeometry::Grid(cells) = grid else {
+        unreachable!("built as a grid");
+    };
+    assert_eq!(split_room(448.0, 448.0, grid).pane, cells.cell_height);
+}
+
+#[test]
+fn a_room_below_one_row_goes_to_the_pane_alone() {
+    let rows = LayoutGeometry::Rows(RowSize::Single);
+    assert_eq!(
+        split_room(40.0, 30.0, rows),
+        SplitRoom {
+            above: 0.0,
+            pane: 40.0
+        }
+    );
 }

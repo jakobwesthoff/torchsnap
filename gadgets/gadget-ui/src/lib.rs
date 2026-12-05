@@ -127,7 +127,7 @@ pub mod ui {
         ValidKind, ValidNode, ValidResults,
     };
     pub use crate::valid_view::{
-        Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot,
+        Above, Filter, SectionRun, ValidCollection, ValidDetail, ValidEmpty, ValidPane, ValidSlot,
         ValidSplit, ValidView,
     };
     pub use crate::validate::{validate_content, validate_inline, validate_results, validate_view};

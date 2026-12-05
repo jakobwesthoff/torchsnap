@@ -17,6 +17,10 @@ pub const INLINE_MIN_HEIGHT: f32 = 56.0;
 /// is taller is clipped.
 pub const INLINE_MAX_HEIGHT: f32 = 140.0;
 
+/// The most height the launcher gives a view's content: 8 rows of 56
+/// points. A small work area gives less.
+pub const CONTENT_ROOM: f32 = 448.0;
+
 /// The height of one row of a view's list.
 pub const ROW_HEIGHT: f32 = 56.0;
 /// The height of a section's title row in a view's list.

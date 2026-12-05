@@ -629,6 +629,39 @@ impl<M> ScoredInline<M> {
     }
 }
 
+/// An author's check: a warning when what stands above a view's split is
+/// estimated taller than half the launcher's room. The list pane keeps one
+/// row at least and the content above is clipped to the rest, so a tall
+/// header leaves a list of few rows.
+fn warn_tall_above_split(checked: &mut crate::Checked<crate::valid_view::ValidView<Icon>>) {
+    use crate::layout::{
+        CONTENT_ROOM, HOST, INLINE_MAX_HEIGHT, INLINE_MIN_HEIGHT, estimate_valid_height,
+    };
+    let view = &checked.value;
+    let Some(split) = view.split() else {
+        return;
+    };
+    let above = split.above();
+    let nodes = view.header()[..above.header]
+        .iter()
+        .chain(&view.between()[..above.between]);
+    let mut height: f32 = nodes.map(|node| estimate_valid_height(node, &HOST)).sum();
+    if let Some(inline) = view.inline().filter(|_| above.inline) {
+        height += (estimate_valid_height(inline.content(), &HOST) + 2.0 * HOST.frame_padding_y)
+            .clamp(INLINE_MIN_HEIGHT, INLINE_MAX_HEIGHT);
+    }
+    if height > CONTENT_ROOM / 2.0 {
+        let path = split.path().to_owned();
+        checked.diagnostics.push(crate::Diagnostic {
+            kind: crate::DiagnosticKind::TallAboveSplit,
+            path,
+            detail: format!(
+                "the content above the split is about {height} points tall, over half of the launcher's {CONTENT_ROOM}, so its list shows few rows"
+            ),
+        });
+    }
+}
+
 /// An author's check: one warning for the accessory icons of a view's
 /// list that have no label. An icon such as a pin says something the row
 /// does not say in words, and a screen reader skips it without a label.
@@ -677,6 +710,7 @@ impl<M> Node<M> {
         })?;
         let mut checked = crate::validate::validate_view(&wire, &crate::Caps::HOST)?;
         warn_unlabelled_accessory_icons(&mut checked);
+        warn_tall_above_split(&mut checked);
         // The window keeps a collection's items within 1 000 nodes; the
         // rest of the tree beyond as many leaves the window less room than
         // it asks for, and the SDK shortens it.
