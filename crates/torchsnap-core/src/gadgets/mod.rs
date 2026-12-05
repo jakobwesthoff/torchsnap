@@ -215,13 +215,58 @@ pub trait Gadget: ErasedSearch {
         std::sync::Arc::from([])
     }
 
+    /// The rows of the stats item `item` of the gadget's settings page. A
+    /// gadget that answers the page through `handle_message` (the native
+    /// ones) gets `{"kind":"stats"}` there and answers `{"rows":[...]}`.
+    fn stats(&self, item: &str) -> anyhow::Result<Vec<StatLine>> {
+        let answer = self.handle_message(
+            item,
+            serde_json::json!({ "kind": "stats" }),
+            std::sync::Arc::new(|_| Ok(())),
+        )?;
+        #[derive(serde::Deserialize)]
+        struct Rows {
+            rows: Vec<StatLine>,
+        }
+        let rows: Rows =
+            serde_json::from_value(answer).context("read the rows a stats item answered")?;
+        Ok(rows.rows)
+    }
+
+    /// Runs the action item `item` of the gadget's settings page. A gadget
+    /// that answers the page through `handle_message` gets
+    /// `{"kind":"action"}` there and answers `{}` or `{"message":"..."}`.
+    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+        let answer = self.handle_message(
+            item,
+            serde_json::json!({ "kind": "action" }),
+            std::sync::Arc::new(|_| Ok(())),
+        )?;
+        let reply: Option<SettingsActionReply> =
+            serde_json::from_value(answer).context("read the answer of an action item")?;
+        Ok(reply.unwrap_or_default())
+    }
+
     /// The page Settings draw for this gadget (ADR 77). Without one
     /// the gadget gets the generic header with its enable switch.
-    /// Stats and actions on the page reach `handle_message` under
-    /// their `settings_` names.
     fn settings_page(&self) -> Option<crate::settings::page::SettingsPage> {
         None
     }
+}
+
+/// One row of a stats item on a gadget's settings page.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+pub struct StatLine {
+    pub label: String,
+    pub value: String,
+}
+
+/// What an action item of a settings page reports. `message` is the text a
+/// gadget wants the user to read, which is a failure for every action
+/// there is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+pub struct SettingsActionReply {
+    pub message: Option<String>,
 }
 
 // =========================================================
@@ -528,5 +573,82 @@ mod search_tests {
         let found = crate::error::find_source::<GadgetMessage>(chain.as_ref())
             .expect("the message is in the chain");
         assert_eq!(found.0, "the key is missing");
+    }
+}
+
+#[cfg(test)]
+mod settings_page_route_tests {
+    use super::*;
+
+    /// A gadget that answers the page the way the native ones do.
+    struct PageGadget(serde_json::Value);
+
+    impl ErasedSearch for PageGadget {
+        fn execute(&self, _command: &str) -> anyhow::Result<NativeOutcome> {
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    impl Gadget for PageGadget {
+        fn id(&self) -> &str {
+            "page-gadget"
+        }
+
+        fn handle_message(
+            &self,
+            method: &str,
+            payload: serde_json::Value,
+            _sink: std::sync::Arc<dyn crate::sinks::MessageSink>,
+        ) -> anyhow::Result<serde_json::Value> {
+            assert_eq!(method, "settings_item");
+            assert!(payload["kind"].is_string());
+            Ok(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn the_default_stats_reads_the_rows_of_the_message_answer() {
+        let gadget = PageGadget(serde_json::json!({"rows": [{"label": "Lists", "value": "3"}]}));
+
+        let rows = gadget.stats("settings_item").expect("rows");
+
+        assert_eq!(
+            rows,
+            vec![StatLine {
+                label: "Lists".to_owned(),
+                value: "3".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn the_default_stats_refuses_an_answer_without_rows() {
+        let gadget = PageGadget(serde_json::json!({"nothing": true}));
+
+        assert!(gadget.stats("settings_item").is_err());
+    }
+
+    #[test]
+    fn the_default_settings_action_reads_a_message_and_takes_null_as_none() {
+        let with_message = PageGadget(serde_json::json!({"message": "no"}));
+        let silent = PageGadget(serde_json::Value::Null);
+        let empty = PageGadget(serde_json::json!({}));
+
+        assert_eq!(
+            with_message
+                .settings_action("settings_item")
+                .expect("reply")
+                .message
+                .as_deref(),
+            Some("no")
+        );
+        assert_eq!(
+            silent.settings_action("settings_item").expect("reply"),
+            SettingsActionReply::default()
+        );
+        assert_eq!(
+            empty.settings_action("settings_item").expect("reply"),
+            SettingsActionReply::default()
+        );
     }
 }

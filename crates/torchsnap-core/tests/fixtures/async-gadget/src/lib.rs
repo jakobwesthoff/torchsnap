@@ -197,7 +197,10 @@ impl Gadget for AsyncGadget {
             }
             GadgetEvent::SettingsAction(item) => {
                 self.log.push(format!("settings action {item}"));
-                Cmd::none()
+                match item.as_str() {
+                    "fails" => Cmd::show_message("the action failed"),
+                    _ => Cmd::none(),
+                }
             }
             // The boot task is not part of what the tests read from the log.
             GadgetEvent::Msg(Msg::Done(text)) if text == "booted" => Cmd::refresh_search(),

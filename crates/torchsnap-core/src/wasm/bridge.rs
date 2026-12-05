@@ -961,19 +961,24 @@ impl WasmGadgetBridge {
         };
         let queued = Queued { event, stamp: None };
         lane.run_awaited(queued, instance.call_limit())
-            .map_err(|error| match error {
-                LaneError::Failed(message) if self.slot.crashed.load(Ordering::Relaxed) => {
-                    anyhow::anyhow!(message)
-                }
-                LaneError::Failed(message) => {
-                    anyhow::anyhow!("gadget {call}() returned error: {message}")
-                }
-                LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
-                LaneError::NotStarted | LaneError::NoAnswer => {
-                    anyhow::anyhow!("the gadget did not answer in time")
-                }
-                LaneError::Panicked => anyhow::anyhow!("the gadget's call failed in the host"),
-            })
+            .map_err(|error| self.lane_failure(call, error))
+    }
+
+    /// What the caller of a lane job reads when the job failed.
+    fn lane_failure(&self, call: &str, error: LaneError) -> anyhow::Error {
+        match error {
+            LaneError::Failed(message) if self.slot.crashed.load(Ordering::Relaxed) => {
+                anyhow::anyhow!(message)
+            }
+            LaneError::Failed(message) => {
+                anyhow::anyhow!("gadget {call}() returned error: {message}")
+            }
+            LaneError::Closed => anyhow::anyhow!("the gadget was turned off"),
+            LaneError::NotStarted | LaneError::NoAnswer => {
+                anyhow::anyhow!("the gadget did not answer in time")
+            }
+            LaneError::Panicked => anyhow::anyhow!("the gadget's call failed in the host"),
+        }
     }
 
     fn start_up(&self) -> anyhow::Result<()> {
@@ -1233,6 +1238,37 @@ impl Gadget for WasmGadgetBridge {
         }
 
         self.slot.release_component();
+    }
+
+    fn stats(&self, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+        let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
+            self.log_dispatched_while_disabled("stats()");
+            anyhow::bail!("stats() called on disabled gadget");
+        };
+        let rows = lane
+            .run_stats(item, instance.call_limit())
+            .map_err(|error| self.lane_failure("stats", error))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| crate::gadgets::StatLine {
+                label: row.label,
+                value: row.value,
+            })
+            .collect())
+    }
+
+    /// The text of the `show-message` effect is the failure the action
+    /// reports; no other effect has a place on a settings page.
+    fn settings_action(&self, item: &str) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+        let update = self.run_alone("settings_action", Event::SettingsAction(item.to_owned()))?;
+        let message = outcome_of(update.effects, &self.console)
+            .effects
+            .into_iter()
+            .find_map(|effect| match effect {
+                crate::commands::types::Effect::ShowMessage(text) => Some(text),
+                _ => None,
+            });
+        Ok(crate::gadgets::SettingsActionReply { message })
     }
 
     fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
@@ -1874,6 +1910,72 @@ mod tests {
             .into_iter()
             .map(|row| row.value)
             .collect()
+    }
+
+    #[test]
+    fn a_stats_item_answers_the_rows_of_the_gadget() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+        Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
+
+        let rows = Gadget::stats(&bridge, "log").expect("the log answers");
+
+        assert_eq!(
+            rows,
+            vec![crate::gadgets::StatLine {
+                label: "0".to_owned(),
+                value: "setting theme=\"dark\"".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_stats_item_the_gadget_does_not_know_is_an_error_with_its_text() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        let error = Gadget::stats(&bridge, "nope").expect_err("the item is unknown");
+
+        assert!(
+            format!("{error:#}").contains("gadget stats() returned error"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn stats_of_a_gadget_that_is_off_is_an_error() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("async-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::stats(&bridge, "log").expect_err("nothing runs");
+
+        assert!(
+            format!("{error:#}").contains("disabled gadget"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_settings_action_that_shows_a_message_reports_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        let reply = Gadget::settings_action(&bridge, "fails").expect("the action runs");
+
+        assert_eq!(reply.message.as_deref(), Some("the action failed"));
+    }
+
+    #[test]
+    fn a_settings_action_without_a_message_reports_nothing_and_alone_in_its_call() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        let reply = Gadget::settings_action(&bridge, "quiet").expect("the action runs");
+
+        assert_eq!(reply.message, None);
+        assert_eq!(log_after_idle(&bridge), vec!["settings action quiet"]);
     }
 
     #[test]

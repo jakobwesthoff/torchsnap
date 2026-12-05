@@ -32,4 +32,5 @@ Modes:
 
 A setting change, a shortcut press, a scheduled task and a settings action
 are each logged as `setting <key>=<json>`, `shortcut <id>`,
-`scheduled <id>` and `settings action <item>`.
+`scheduled <id>` and `settings action <item>`. The settings action `fails`
+answers a `show-message` effect with the text `the action failed`.

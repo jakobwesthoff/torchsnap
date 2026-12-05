@@ -35,10 +35,6 @@ pub(crate) enum Event {
     /// The `command` of an action on one of the gadget's results.
     Action(String),
     /// The `message` value of a settings page action item.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the settings action route constructs it")
-    )]
     SettingsAction(String),
     /// A setting of the gadget changed.
     Setting { key: String, value: String },
@@ -276,10 +272,6 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// Queues a stats call and waits for it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the stats route of the Settings page uses it")
-    )]
     pub(crate) fn run_stats(&self, item: &str, limit: Duration) -> Result<T::Stats, LaneError> {
         let (awaiter, waiting) = awaiter();
         if !self.shared.push(|state| {

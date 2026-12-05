@@ -1724,6 +1724,24 @@ impl GadgetHost {
             .handle_message(method, payload, sink)
     }
 
+    /// The rows of a stats item of `source`'s settings page.
+    pub fn stats(&self, source: &str, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
+        find_dispatch_target(&self.slots, source)?
+            .gadget
+            .stats(item)
+    }
+
+    /// Runs an action item of `source`'s settings page.
+    pub fn settings_action(
+        &self,
+        source: &str,
+        item: &str,
+    ) -> anyhow::Result<crate::gadgets::SettingsActionReply> {
+        find_dispatch_target(&self.slots, source)?
+            .gadget
+            .settings_action(item)
+    }
+
     // =========================================================
     // Shutdown
     // =========================================================
