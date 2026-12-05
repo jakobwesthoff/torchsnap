@@ -182,7 +182,7 @@ mod tests {
     use serde_json::json;
     use torchsnap_core::settings::store::FileSettingsStore;
     use torchsnap_core::updates::marker;
-    use torchsnap_core::updates::state::{Available, SKIPPED_VERSION_KEY};
+    use torchsnap_core::updates::state::{Available, FailedStep, SKIPPED_VERSION_KEY};
 
     use super::*;
     use crate::test_support::update::{FakeBackend, offer};
@@ -337,7 +337,7 @@ mod tests {
 
         assert_eq!(outcome, InstallOutcome::Failed);
         assert!(
-            matches!(rig.update.phase(), Phase::Failed { ref message } if message.contains("administrator password")),
+            matches!(rig.update.phase(), Phase::Failed { step: FailedStep::Install, ref message, .. } if message.contains("administrator password")),
             "{:?}",
             rig.update.phase()
         );

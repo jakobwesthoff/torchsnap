@@ -6,7 +6,7 @@
 //! phase. Pure functions of the `Phase`, so the render code and the
 //! snapshot read the same words.
 
-use torchsnap_core::updates::state::{Available, Phase};
+use torchsnap_core::updates::state::{Available, FailedStep, Phase};
 
 /// A button of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,8 @@ pub enum Choice {
     /// Closes the window of a finished check.
     Ok,
     CheckNow,
-    /// Starts a new check after a failure.
+    /// After a failure: installs the offered update again when the failed
+    /// step was part of the install, otherwise starts a new check.
     Retry,
     SkipVersion,
     Install,
@@ -113,8 +114,22 @@ pub fn title(phase: &Phase) -> String {
         }
         Phase::Downloading { version, .. } => format!("Downloading Torchsnap {version}"),
         Phase::Installing { version } => format!("Installing Torchsnap {version}"),
-        Phase::Failed { .. } => "The update did not work".to_owned(),
+        Phase::Failed { step, .. } => match step {
+            FailedStep::Check => "The update check did not work",
+            FailedStep::Download => "The download did not work",
+            FailedStep::Verify => "The update could not be verified",
+            FailedStep::Extract => "The update could not be unpacked",
+            FailedStep::Install => "The update could not be installed",
+            FailedStep::Relaunch => "The update is installed, but Torchsnap did not restart",
+        }
+        .to_owned(),
     }
+}
+
+/// Whether "Try Again" installs the offered update again. After any
+/// other failure it starts a new check.
+pub fn retry_runs_install(phase: &Phase) -> bool {
+    matches!(phase, Phase::Failed { step, .. } if step.retries_install())
 }
 
 /// The line under the title, `None` when the title says it all.
@@ -184,6 +199,47 @@ mod tests {
         }
     }
 
+    fn failed(step: FailedStep, message: &str) -> Phase {
+        Phase::Failed {
+            step,
+            message: message.into(),
+            detail: format!("{message}\ncause"),
+        }
+    }
+
+    #[test]
+    fn a_failure_names_its_step_in_the_title() {
+        let cases = [
+            (FailedStep::Check, "The update check did not work"),
+            (FailedStep::Download, "The download did not work"),
+            (FailedStep::Verify, "The update could not be verified"),
+            (FailedStep::Extract, "The update could not be unpacked"),
+            (FailedStep::Install, "The update could not be installed"),
+            (
+                FailedStep::Relaunch,
+                "The update is installed, but Torchsnap did not restart",
+            ),
+        ];
+        for (step, expected) in cases {
+            assert_eq!(title(&failed(step, "x")), expected);
+        }
+    }
+
+    #[test]
+    fn try_again_runs_the_install_again_after_an_install_step_only() {
+        for step in [
+            FailedStep::Download,
+            FailedStep::Verify,
+            FailedStep::Extract,
+            FailedStep::Install,
+        ] {
+            assert!(retry_runs_install(&failed(step, "x")), "{step:?}");
+        }
+        assert!(!retry_runs_install(&failed(FailedStep::Check, "x")));
+        assert!(!retry_runs_install(&failed(FailedStep::Relaunch, "x")));
+        assert!(!retry_runs_install(&Phase::Idle));
+    }
+
     fn labels(phase: &Phase) -> Vec<&'static str> {
         choices(phase).into_iter().map(Choice::label).collect()
     }
@@ -199,9 +255,7 @@ mod tests {
             ["OK"]
         );
         assert_eq!(
-            labels(&Phase::Failed {
-                message: "no".into()
-            }),
+            labels(&failed(FailedStep::Check, "no")),
             ["Close", "Try Again"]
         );
         assert_eq!(
@@ -318,9 +372,7 @@ mod tests {
             Phase::Installing {
                 version: "1".into(),
             },
-            Phase::Failed {
-                message: "x".into(),
-            },
+            failed(FailedStep::Check, "x"),
         ];
         let mut names: Vec<_> = phases.iter().map(state_name).collect();
         names.sort_unstable();

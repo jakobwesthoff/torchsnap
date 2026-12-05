@@ -262,7 +262,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use gpui::TestAppContext;
-    use torchsnap_core::updates::state::{Available, Phase};
+    use torchsnap_core::updates::state::{Available, FailedStep, Phase};
     use torchsnap_platform::fake::Fake;
 
     use super::*;
@@ -523,7 +523,9 @@ mod tests {
         for phase in [
             Phase::Checking,
             Phase::Failed {
+                step: FailedStep::Check,
                 message: "x".into(),
+                detail: "x".into(),
             },
         ] {
             update.announce_phase(phase);

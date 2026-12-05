@@ -90,7 +90,16 @@ pub fn phase_json(phase: &Phase) -> Value {
             "total": total,
         }),
         Phase::Installing { version } => json!({ "state": "installing", "version": version }),
-        Phase::Failed { message } => json!({ "state": "failed", "message": message }),
+        Phase::Failed {
+            step,
+            message,
+            detail,
+        } => json!({
+            "state": "failed",
+            "step": step.name(),
+            "message": message,
+            "detail": detail,
+        }),
     }
 }
 
@@ -107,7 +116,7 @@ mod tests {
     use std::sync::Arc;
 
     use gpui::TestAppContext;
-    use torchsnap_core::updates::state::{Available, InstallOutcome};
+    use torchsnap_core::updates::state::{Available, FailedStep, InstallOutcome};
 
     use super::*;
     use crate::bridge::call::BlockingPool;
@@ -184,9 +193,14 @@ mod tests {
             ),
             (
                 Phase::Failed {
+                    step: FailedStep::Download,
                     message: "no".into(),
+                    detail: "no\ndns error".into(),
                 },
-                json!({"state": "failed", "message": "no"}),
+                json!({
+                    "state": "failed", "step": "download", "message": "no",
+                    "detail": "no\ndns error",
+                }),
             ),
         ];
         for (phase, expected) in cases {

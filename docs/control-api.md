@@ -404,6 +404,37 @@ answers `-1` with a message that names the `window-screenshot` feature.
 Build with `cargo build --features window-screenshot` (which `just
 test-control` does) when you need the command. The documentation's
 screenshots come from such a build.
+---
+
+### `update.check`, `update.install`, `update.status`
+
+Drive and read the update window's state machine. GPUI build only. Each
+command answers with the phase as it is right after the call. A check or
+an install only starts, so poll `update.status` until the phase you wait
+for shows up.
+
+- `update.check` starts a manual check.
+- `update.install` installs the offered update. After a failed
+  `download`, `verify`, `extract` or `install` step it runs the install
+  again for the same offer. It changes nothing without an offer.
+- `update.status` starts nothing.
+
+**Response:** `{"state": "<phase>", ...}`. The states are `idle`,
+`checking`, `upToDate`, `available`, `unsupported`, `downloading`,
+`installing` and `failed`. A `failed` answer has these fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `step` | string | Where the update stopped: `check`, `download`, `verify`, `extract`, `install` or `relaunch`. "Try Again" in the window and `update.install` repeat the install after `download`, `verify`, `extract` and `install`. After `check` and `relaunch` only a new check helps |
+| `message` | string | The sentence the update window shows |
+| `detail` | string | The sentence, then the technical cause on the next line. The window's "Copy details" copies this text |
+
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"update.status"}' | socat - UNIX-CONNECT:"$SOCK"
+# → {"jsonrpc":"2.0","id":1,"result":{"state":"failed","step":"download",
+#    "message":"Torchsnap could not download the update from github.com. Check the internet connection and try again later.",
+#    "detail":"Torchsnap could not download the update from github.com. Check the internet connection and try again later.\ndns error"}}
+```
 
 ## Test instances
 

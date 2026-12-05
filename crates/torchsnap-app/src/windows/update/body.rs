@@ -101,7 +101,9 @@ pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWind
                     ))),
             )
         }
-        Phase::Failed { message } => area.child(failed_view(message, cx)),
+        Phase::Failed {
+            message, detail, ..
+        } => area.child(failed_view(message, detail, cx)),
         Phase::Idle | Phase::UpToDate { .. } | Phase::Unsupported { .. } => area,
     }
     .into_any_element()
@@ -113,9 +115,9 @@ pub(super) fn failure_accessible(message: &str) -> Accessible {
     Accessible::labelled(Role::Alert, message.to_owned())
 }
 
-/// The reason of a failure and a button that copies it, so a user can
-/// send it along.
-fn failed_view(message: &str, cx: &App) -> impl IntoElement {
+/// The reason of a failure and a button that copies the full detail, so
+/// a user can send it along.
+fn failed_view(message: &str, detail: &str, cx: &App) -> impl IntoElement {
     let palette = theme::palette(cx);
     div()
         .flex()
@@ -134,7 +136,7 @@ fn failed_view(message: &str, cx: &App) -> impl IntoElement {
         )
         .child(div().flex().child(CopyButton::new(
             "update-copy-failure",
-            message.to_owned(),
+            detail.to_owned(),
             "Copy details",
             "Copied",
         )))

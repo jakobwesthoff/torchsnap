@@ -36,6 +36,7 @@ use std::time::Duration;
 use semver::Version;
 use serde_json::Value;
 
+pub use super::backend::FailedStep;
 use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend};
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
@@ -90,7 +91,12 @@ pub enum Phase {
         version: String,
     },
     Failed {
+        /// Where the update stopped.
+        step: FailedStep,
+        /// The sentence the window shows.
         message: String,
+        /// The sentence and the technical cause, for "Copy details".
+        detail: String,
     },
 }
 
@@ -171,6 +177,7 @@ enum CheckEnd {
     },
     Failed {
         message: String,
+        detail: String,
     },
 }
 
@@ -256,10 +263,14 @@ impl Inner {
                     show_window: false,
                 }
             }
-            CheckEnd::Failed { message } => {
+            CheckEnd::Failed { message, detail } => {
                 self.last_failure = Some(now);
                 Effects {
-                    phase: manual.then_some(Phase::Failed { message }),
+                    phase: manual.then_some(Phase::Failed {
+                        step: FailedStep::Check,
+                        message,
+                        detail,
+                    }),
                     ..Effects::default()
                 }
             }
@@ -271,9 +282,10 @@ impl Inner {
         matches!(self.phase, Phase::Available(_))
     }
 
-    /// The update to install, if the phase allows installing.
+    /// The update to install, if the phase allows installing, or a failed
+    /// install step left the offer for a retry.
     fn install_target(&self) -> Option<Offer> {
-        if installable(&self.phase) {
+        if installable(&self.phase) || retryable(&self.phase) {
             self.update.clone()
         } else {
             None
@@ -286,10 +298,12 @@ impl Inner {
         skip_target(&self.phase)
     }
 
-    /// A failed install drops the offer; the next check fetches a new
-    /// one.
-    fn install_failed(&mut self) {
-        self.update = None;
+    /// A failed install keeps the offer when "Try Again" can run the
+    /// install again; otherwise the next check fetches a new one.
+    fn install_failed(&mut self, step: FailedStep) {
+        if !step.retries_install() {
+            self.update = None;
+        }
     }
 }
 
@@ -309,6 +323,11 @@ fn offers(trigger: Trigger, version: &str, skipped: Option<&str>) -> bool {
 /// Only an offered update in a place that can be updated installs.
 fn installable(phase: &Phase) -> bool {
     matches!(phase, Phase::Available(available) if available.location_problem.is_none())
+}
+
+/// A failure in a step that "Try Again" runs again for the same offer.
+fn retryable(phase: &Phase) -> bool {
+    matches!(phase, Phase::Failed { step, .. } if step.retries_install())
 }
 
 /// The version "Skip This Version" applies to.
@@ -497,9 +516,10 @@ impl UpdateMachine {
                 needs_macos: format_macos(needs),
             },
             Err(e) => {
-                log::error!("update check failed: {e} ({e:?})");
+                log::error!("update check failed: {}", e.detail());
                 CheckEnd::Failed {
                     message: e.to_string(),
+                    detail: e.detail(),
                 }
             }
         };
@@ -517,8 +537,9 @@ impl UpdateMachine {
 
     // ---- window actions ----
 
-    /// Download and install the offered update. The caller quits the app
-    /// on [`InstallOutcome::Installed`].
+    /// Download and install the offered update, or run the install again
+    /// for the same offer after a failed install step. The caller quits
+    /// the app on [`InstallOutcome::Installed`].
     pub fn install(&self) -> InstallOutcome {
         let Some(offer) = self.lock().install_target() else {
             return InstallOutcome::NothingToInstall;
@@ -571,10 +592,12 @@ impl UpdateMachine {
         match result {
             Ok(()) => InstallOutcome::Installed,
             Err(e) => {
-                log::error!("installing the update failed: {e} ({e:?})");
-                self.lock().install_failed();
+                log::error!("installing the update failed: {}", e.detail());
+                self.lock().install_failed(e.step());
                 self.set_phase(Phase::Failed {
+                    step: e.step(),
                     message: e.to_string(),
+                    detail: e.detail(),
                 });
                 InstallOutcome::Failed
             }
@@ -670,6 +693,14 @@ mod tests {
         }
     }
 
+    fn failed(step: FailedStep, message: &str) -> Phase {
+        Phase::Failed {
+            step,
+            message: message.into(),
+            detail: format!("{message}: cause"),
+        }
+    }
+
     fn v(text: &str) -> Version {
         Version::parse(text).expect("test versions are valid")
     }
@@ -721,12 +752,7 @@ mod tests {
         assert!(is_busy(false, &installing()));
         assert!(!is_busy(false, &Phase::Idle));
         assert!(!is_busy(false, &available("0.12.0", None)));
-        assert!(!is_busy(
-            false,
-            &Phase::Failed {
-                message: "x".into()
-            }
-        ));
+        assert!(!is_busy(false, &failed(FailedStep::Check, "x")));
     }
 
     #[test]
@@ -756,9 +782,7 @@ mod tests {
         assert!(settles_on_close(&Phase::UpToDate {
             installed: "0.12.0".into()
         }));
-        assert!(settles_on_close(&Phase::Failed {
-            message: "x".into()
-        }));
+        assert!(settles_on_close(&failed(FailedStep::Check, "x")));
         assert!(settles_on_close(&Phase::Unsupported {
             version: "0.12.0".into(),
             needs_macos: "15.0".into()
@@ -978,6 +1002,7 @@ mod tests {
             Trigger::Manual,
             CheckEnd::Failed {
                 message: "offline".into(),
+                detail: "offline: dns".into(),
             },
             None,
             NOW,
@@ -986,7 +1011,9 @@ mod tests {
             effects,
             Effects {
                 phase: Some(Phase::Failed {
-                    message: "offline".into()
+                    step: FailedStep::Check,
+                    message: "offline".into(),
+                    detail: "offline: dns".into(),
                 }),
                 record_last_check: false,
                 show_window: false
@@ -1004,6 +1031,7 @@ mod tests {
             Trigger::Automatic,
             CheckEnd::Failed {
                 message: "offline".into(),
+                detail: "offline: dns".into(),
             },
             None,
             NOW,
@@ -1041,11 +1069,29 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_install_drops_the_offer() {
+    fn a_failed_install_step_keeps_the_offer_for_a_retry() {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
-        inner.install_failed();
+        inner.phase = failed(FailedStep::Download, "x");
+        assert!(inner.install_target().is_some());
+    }
+
+    #[test]
+    fn a_failed_install_step_with_a_dropped_offer_has_nothing_to_retry() {
+        let mut inner = Inner::new();
+        inner.update = Some(offer("0.12.0", Value::Null, None));
+        inner.install_failed(FailedStep::Relaunch);
+        inner.phase = failed(FailedStep::Relaunch, "x");
         assert!(inner.update.is_none());
+        assert!(inner.install_target().is_none());
+    }
+
+    #[test]
+    fn a_failed_check_never_installs_a_stale_offer() {
+        let mut inner = Inner::new();
+        inner.update = Some(offer("0.12.0", Value::Null, None));
+        inner.phase = failed(FailedStep::Check, "x");
+        assert!(inner.install_target().is_none());
     }
 
     // ---- what the window shows ----
@@ -1298,9 +1344,12 @@ mod tests {
         assert_eq!(
             rig.machine.phase(),
             Phase::Failed {
-                message: unreachable_feed().to_string()
+                step: FailedStep::Check,
+                message: unreachable_feed().to_string(),
+                detail: unreachable_feed().detail(),
             }
         );
+        assert!(unreachable_feed().detail().contains("dns"));
         assert_eq!(rig.settings.get(LAST_CHECK_KEY), None);
     }
 
@@ -1422,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_install_shows_the_message_and_drops_the_offer() {
+    fn a_failed_verification_shows_the_step_the_message_and_the_cause() {
         let rig = rig();
         rig.offered("0.12.0");
         rig.machine.run_check(Trigger::Manual);
@@ -1436,11 +1485,61 @@ mod tests {
         assert_eq!(
             rig.machine.phase(),
             Phase::Failed {
-                message: error.to_string()
+                step: FailedStep::Verify,
+                message: error.to_string(),
+                detail: error.detail(),
             }
         );
+        assert!(error.detail().contains("bad"));
         assert_eq!(*rig.backend.relaunch_calls.lock().unwrap(), 0);
         assert!(!marker::take(&rig.data_dir()));
+    }
+
+    #[test]
+    fn a_failed_download_retries_the_install_for_the_same_offer() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Manual);
+        rig.script_install(Err(InstallError::Download {
+            host: Some("github.com".into()),
+            detail: "dns error".into(),
+        }));
+        rig.script_install(Ok(()));
+
+        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert!(matches!(
+            rig.machine.phase(),
+            Phase::Failed {
+                step: FailedStep::Download,
+                ..
+            }
+        ));
+        assert_eq!(rig.machine.install(), InstallOutcome::Installed);
+
+        assert_eq!(rig.checks_made(), 1, "the retry did not check again");
+        let versions = rig.backend.installed_versions.lock().unwrap().clone();
+        assert_eq!(versions, [v("0.12.0"), v("0.12.0")]);
+    }
+
+    #[test]
+    fn a_failed_swap_retries_the_install_too() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Manual);
+        rig.script_install(Err(InstallError::AuthorizationCancelled));
+        rig.script_install(Ok(()));
+        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert_eq!(rig.machine.install(), InstallOutcome::Installed);
+    }
+
+    #[test]
+    fn a_failed_check_leaves_nothing_to_install() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Manual);
+        rig.script_check(Err(unreachable_feed()));
+        rig.machine.run_check(Trigger::Manual);
+        assert!(matches!(rig.machine.phase(), Phase::Failed { .. }));
         assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
     }
 
@@ -1459,10 +1558,22 @@ mod tests {
             }));
 
         assert_eq!(rig.machine.install(), InstallOutcome::Failed);
-        let Phase::Failed { message } = rig.machine.phase() else {
+        let Phase::Failed {
+            step,
+            message,
+            detail,
+        } = rig.machine.phase()
+        else {
             panic!("expected a failure");
         };
+        assert_eq!(step, FailedStep::Relaunch);
         assert!(message.contains("could not restart"), "{message}");
+        assert!(detail.contains("no open"), "{detail}");
+        assert_eq!(
+            rig.machine.install(),
+            InstallOutcome::NothingToInstall,
+            "the new bundle is in place, so there is nothing to retry"
+        );
     }
 
     #[test]

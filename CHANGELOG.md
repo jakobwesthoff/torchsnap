@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The update window names the step that failed (check, download, verify,
+  unpack, install or restart), "Copy details" copies the full error
+  including its technical cause, and "Try Again" after a failed download
+  or install runs the install again for the same update instead of
+  checking again. The control API's `update.status` answers a failure
+  with `step` and `detail`.
 - A gadget that panics while handling a setting change no longer stops
   every other settings reaction until the next restart. The panic is
   logged with the gadget's id, and later changes still reach the other

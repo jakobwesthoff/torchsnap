@@ -35,7 +35,9 @@ use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
 use torchsnap_ui::markdown::parse::{Document, parse};
 use torchsnap_ui::theme;
 
-use self::words::{Choice, choices, download_progress, primary, state_name, subtitle, title};
+use self::words::{
+    Choice, choices, download_progress, primary, retry_runs_install, state_name, subtitle, title,
+};
 use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
@@ -176,6 +178,9 @@ impl UpdateWindow {
     fn choose(&mut self, choice: Choice, cx: &mut Context<Self>) {
         match choice {
             Choice::Close | Choice::Later | Choice::Ok => self.close(cx),
+            Choice::Retry if retry_runs_install(&self.phase(cx)) => {
+                self.model.update(cx, |model, cx| model.install(cx));
+            }
             Choice::CheckNow | Choice::Retry => {
                 self.model.update(cx, |model, cx| model.check_now(cx));
             }
@@ -269,6 +274,10 @@ impl WindowSpec for UpdateWindow {
         let phase = self.model.read(cx).phase();
         json!({
             "state": state_name(phase),
+            "step": match phase {
+                Phase::Failed { step, .. } => Some(step.name()),
+                _ => None,
+            },
             "title": title(phase),
             "subtitle": subtitle(phase),
             "choices": choices(phase).into_iter().map(Choice::label).collect::<Vec<_>>(),

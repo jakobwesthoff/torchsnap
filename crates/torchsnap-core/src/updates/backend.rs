@@ -140,6 +140,48 @@ pub enum Progress {
 // technical detail for the log. The wording follows the Tauri app's
 // update window, whose texts users already know.
 
+/// The part of an update that went wrong, as the window and the control
+/// commands name it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedStep {
+    Check,
+    Download,
+    Verify,
+    Extract,
+    Install,
+    Relaunch,
+}
+
+impl FailedStep {
+    /// The name in the window and in `update.status`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Download => "download",
+            Self::Verify => "verify",
+            Self::Extract => "extract",
+            Self::Install => "install",
+            Self::Relaunch => "relaunch",
+        }
+    }
+
+    /// Whether "Try Again" runs the install again for the same offer.
+    /// A failed check asks the feed again. After a failed relaunch the
+    /// new bundle is already in place, so installing it again would
+    /// replace it with itself.
+    pub fn retries_install(self) -> bool {
+        matches!(
+            self,
+            Self::Download | Self::Verify | Self::Extract | Self::Install
+        )
+    }
+}
+
+/// The window sentence, then the technical cause on the next line.
+fn with_cause(sentence: &dyn fmt::Display, cause: &str) -> String {
+    format!("{sentence}\n{cause}")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CheckError {
     /// The feed could not be fetched: no connection, TLS failure, an
@@ -159,6 +201,15 @@ impl fmt::Display for CheckError {
             Self::InvalidFeed { .. } => f.write_str(
                 "The update information on torchsnap.app is incomplete. Try again later.",
             ),
+        }
+    }
+}
+
+impl CheckError {
+    /// The window sentence and the technical cause, for copying.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Unreachable { detail } | Self::InvalidFeed { detail } => with_cause(self, detail),
         }
     }
 }
@@ -238,6 +289,42 @@ impl fmt::Display for InstallError {
                 "The update is installed, but Torchsnap could not restart itself. \
                  Open Torchsnap again to use the new version.",
             ),
+        }
+    }
+}
+
+impl InstallError {
+    /// The step the install was in when it failed.
+    pub fn step(&self) -> FailedStep {
+        match self {
+            Self::Download { .. } => FailedStep::Download,
+            Self::Verification { .. } => FailedStep::Verify,
+            Self::Staging { .. } => FailedStep::Extract,
+            Self::Location(_) | Self::AuthorizationCancelled | Self::Replace { .. } => {
+                FailedStep::Install
+            }
+            Self::Relaunch { .. } => FailedStep::Relaunch,
+        }
+    }
+
+    /// The window sentence and the technical cause, for copying.
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Download { detail, .. }
+            | Self::Verification { detail }
+            | Self::Staging { detail }
+            | Self::Relaunch { detail } => with_cause(self, detail),
+            Self::Replace {
+                detail,
+                kept_backup,
+            } => match kept_backup {
+                Some(backup) => with_cause(
+                    self,
+                    &format!("{detail} (backup kept at {})", backup.display()),
+                ),
+                None => with_cause(self, detail),
+            },
+            Self::Location(_) | Self::AuthorizationCancelled => self.to_string(),
         }
     }
 }
@@ -436,6 +523,85 @@ mod tests {
             "Torchsnap could not replace itself: Operation not permitted. \
              The previous version is kept at /Applications/Torchsnap (previous version).app."
         );
+    }
+
+    #[test]
+    fn every_install_error_names_the_step_it_failed_in() {
+        let cases = [
+            (
+                InstallError::Location(LocationProblem::DiskImage),
+                FailedStep::Install,
+            ),
+            (
+                InstallError::Download {
+                    host: None,
+                    detail: String::new(),
+                },
+                FailedStep::Download,
+            ),
+            (
+                InstallError::Verification {
+                    detail: String::new(),
+                },
+                FailedStep::Verify,
+            ),
+            (
+                InstallError::Staging {
+                    detail: String::new(),
+                },
+                FailedStep::Extract,
+            ),
+            (InstallError::AuthorizationCancelled, FailedStep::Install),
+            (
+                InstallError::Replace {
+                    detail: String::new(),
+                    kept_backup: None,
+                },
+                FailedStep::Install,
+            ),
+            (
+                InstallError::Relaunch {
+                    detail: String::new(),
+                },
+                FailedStep::Relaunch,
+            ),
+        ];
+        for (error, step) in cases {
+            assert_eq!(error.step(), step, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_install_steps_retry_without_a_new_check() {
+        assert!(!FailedStep::Check.retries_install());
+        assert!(FailedStep::Download.retries_install());
+        assert!(FailedStep::Verify.retries_install());
+        assert!(FailedStep::Extract.retries_install());
+        assert!(FailedStep::Install.retries_install());
+        assert!(!FailedStep::Relaunch.retries_install());
+    }
+
+    #[test]
+    fn the_detail_adds_the_technical_cause_to_the_window_sentence() {
+        let error = InstallError::Verification {
+            detail: "signed version 0.16.0 differs".into(),
+        };
+        let detail = error.detail();
+        assert!(detail.contains(&error.to_string()), "{detail}");
+        assert!(detail.contains("signed version 0.16.0 differs"), "{detail}");
+
+        let error = CheckError::Unreachable {
+            detail: "dns error: SERVFAIL".into(),
+        };
+        assert!(error.detail().contains("dns error: SERVFAIL"));
+        assert!(error.detail().contains(&error.to_string()));
+
+        let error = InstallError::Replace {
+            detail: "Operation not permitted".into(),
+            kept_backup: Some(PathBuf::from("/Applications/Old.app")),
+        };
+        assert!(error.detail().contains("Operation not permitted"));
+        assert!(error.detail().contains("/Applications/Old.app"));
     }
 
     #[test]

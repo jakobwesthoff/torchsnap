@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_core::updates::location::LocationProblem;
 use torchsnap_core::updates::release_notes::ReleaseNotes;
-use torchsnap_core::updates::state::{Available, InstallOutcome, Phase};
+use torchsnap_core::updates::state::{Available, FailedStep, InstallOutcome, Phase};
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::{Accessible, Role};
 
@@ -27,6 +27,14 @@ fn release(version: &str, date: Option<&str>, notes: &str) -> ReleaseNotes {
         version: version.into(),
         date: date.map(Into::into),
         notes: notes.into(),
+    }
+}
+
+fn failed(step: FailedStep, message: &str) -> Phase {
+    Phase::Failed {
+        step,
+        message: message.into(),
+        detail: format!("{message}\ncause"),
     }
 }
 
@@ -144,10 +152,8 @@ fn each_phase_shows_its_title_and_buttons(cx: &mut TestAppContext) {
             vec![],
         ),
         (
-            Phase::Failed {
-                message: "no network".into(),
-            },
-            "The update did not work",
+            failed(FailedStep::Check, "no network"),
+            "The update check did not work",
             vec!["Close", "Try Again"],
         ),
     ];
@@ -232,13 +238,32 @@ fn check_now_and_try_again_start_a_manual_check(cx: &mut TestAppContext) {
     let rig = app(Phase::Idle, cx);
     let (_, mut cx) = open(cx);
     click(&mut cx, "update-choice-check-now");
-    rig.fake.announce_phase(Phase::Failed {
-        message: "no network".into(),
-    });
+    rig.fake
+        .announce_phase(failed(FailedStep::Check, "no network"));
     cx.run_until_parked();
     click(&mut cx, "update-choice-retry");
     assert_eq!(rig.fake.calls(), ["check Manual", "check Manual"]);
     assert!(is_open(&mut cx), "a check keeps the window");
+}
+
+#[gpui::test]
+fn try_again_after_a_failed_download_installs_again_instead_of_checking(cx: &mut TestAppContext) {
+    let rig = app(
+        failed(FailedStep::Download, "Could not reach github.com."),
+        cx,
+    );
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-retry");
+    assert_eq!(rig.fake.calls(), ["install"]);
+    assert!(is_open(&mut cx), "the install keeps the window");
+}
+
+#[gpui::test]
+fn try_again_after_a_failed_relaunch_checks_again(cx: &mut TestAppContext) {
+    let rig = app(failed(FailedStep::Relaunch, "did not restart"), cx);
+    let (_, mut cx) = open(cx);
+    click(&mut cx, "update-choice-retry");
+    assert_eq!(rig.fake.calls(), ["check Manual"]);
 }
 
 #[gpui::test]
@@ -256,12 +281,12 @@ fn a_failed_install_stays_on_the_failure_with_a_retry(cx: &mut TestAppContext) {
     let rig = app(offer(None, 0), cx);
     let (handle, mut cx) = open(cx);
     click(&mut cx, "update-choice-install");
-    rig.fake.announce_phase(Phase::Failed {
-        message: "Could not reach github.com.".into(),
-    });
+    rig.fake
+        .announce_phase(failed(FailedStep::Download, "Could not reach github.com."));
     cx.run_until_parked();
     let snapshot = snapshot(handle, &mut cx);
     assert_eq!(snapshot["state"], "failed");
+    assert_eq!(snapshot["step"], "download");
     assert_eq!(snapshot["primary"], "Try Again");
     assert!(cx.debug_bounds("update-failure").is_some());
 }
@@ -395,16 +420,15 @@ fn the_notes_copy_button_copies_every_release(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_failure_can_be_copied(cx: &mut TestAppContext) {
     app(
-        Phase::Failed {
-            message: "Could not reach github.com.".into(),
-        },
+        failed(FailedStep::Download, "Could not reach github.com."),
         cx,
     );
     let (_, mut cx) = open(cx);
     click(&mut cx, "copy-idle");
     assert_eq!(
         clipboard(&mut cx).as_deref(),
-        Some("Could not reach github.com.")
+        Some("Could not reach github.com.\ncause"),
+        "the copy holds the full detail, not only the sentence"
     );
 }
 
@@ -481,12 +505,7 @@ fn return_does_nothing_while_a_check_runs(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn return_on_the_failure_tries_again(cx: &mut TestAppContext) {
-    let rig = app(
-        Phase::Failed {
-            message: "no network".into(),
-        },
-        cx,
-    );
+    let rig = app(failed(FailedStep::Check, "no network"), cx);
     let (_, mut cx) = open(cx);
     press(&mut cx, "enter");
     assert_eq!(rig.fake.calls(), ["check Manual"]);
@@ -570,12 +589,7 @@ fn a_failure_is_an_alert_that_carries_its_reason() {
 
 #[gpui::test]
 fn the_failure_view_tabs_through_its_copy_button_and_both_buttons(cx: &mut TestAppContext) {
-    app(
-        Phase::Failed {
-            message: "no network".into(),
-        },
-        cx,
-    );
+    app(failed(FailedStep::Check, "no network"), cx);
     let (_, mut cx) = open(cx);
     assert_eq!(testing::tab_order(&mut cx, true).len(), 3);
 }
