@@ -19,7 +19,7 @@ us." `CachedComponent::acquire` calls this on
 (`CachedComponent::first_acquire` and `cache_filename` in
 `cached_component.rs`). The load path is simply
 `if cache_path.exists() { deserialize(...) }`. Whatever bytes sit at
-the predictable path are trusted verbatim.
+the predictable path are trusted verbatim. The re-acquire after `release()` (`CachedComponent::acquire`, `cached_component.rs` around 223-229) deserializes the same file again with no check at all, not even the `exists()` test and the delete-and-recompile branch of the first acquire.
 
 The filename is not a secret: `blake3(source_wasm) . engine_compat_hash
 . cwasm`. The source WASM ships in the gadget archive, and the engine
@@ -194,6 +194,38 @@ Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are
 
 Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (428 lines) and its tests (880 lines), `WasmRuntime::deserialize_component`, `serialize_component` and `precompile_compatibility_hex` (`runtime/engine.rs` around 130-170), the stale-entry pruning, and the `compile-cache` directory in each gadget's home go, and with them the only `unsafe` deserialization of a file a gadget can reach (the gadget's home is one of the "writable areas" the command cap guards, `crates/torchsnap-caps/src/command.rs` around 529-667). A MAC keeps all of that and adds a key to store and protect.
 
-What it costs: each start compiles every enabled gadget again. The engine's own test helper puts that at "up to a quarter of a second" per fixture (`compile_shared`, `runtime/engine.rs`), so roughly a second or two of background CPU for the bundled set, spread over the gadgets' starts. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
+What it costs: each start compiles every enabled gadget again. The engine's own test helper puts that at "up to a quarter of a second" per fixture (`compile_shared`, `runtime/engine.rs`), so "roughly a second or two" for the bundled set was an extrapolation. It is unmeasured (2026-12-03): only that fixture figure exists. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
 
 To assess: the RSS difference for the bundled gadgets (the `tools/bench-memory` and `memsnap` tools measure it), and the start time on the slowest supported Mac.
+
+## Discussion of 2026-12-03
+
+Facts checked against the code at HEAD `53e4d216` on 2026-12-03.
+
+### Facts
+
+- `WasmRuntime::deserialize_component` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs` 139-144) calls `unsafe { Component::deserialize_file }`. Its SAFETY comment only says the caller guarantees the file is ours.
+- The cache is `<app data>/gadget-home/<gadget-id>/compile-cache/`, created by `create_dir_all` with the umask (`cached_component.rs` 295, normally 0755). The name is `<blake3(source wasm)>.<precompile_compatibility_hex>.cwasm` (`cached_component.rs` 355-366): public and computable. The `.cwasm` bytes are never hashed.
+- First acquire: `exists()` then deserialize. An `Err` deletes the file and recompiles (`cached_component.rs` 260-276). A crafted image that deserializes is trusted.
+- Re-acquire after `release()` (`cached_component.rs` 223-229): deserializes without any check.
+- Who can write there: other processes of the same user. A gadget can only through a granted `[[permissions.command]]`: the filesystem cap is read-only, and `WritableAreas` keeps the working directory and path arguments out of the app data directory, but a granted program can still write by its own means. Of the bundled gadgets only `awake` has a command grant (`osascript` with a tight argv regex), so none is a writer in practice. Today only a third-party gadget with a broad command grant can plant a file, so the exposure is moderate.
+- Why the cache exists (ADR 17): with 7 gadgets (5.2 MB of WASM) the idle process grew from about 45 MB to about 242 MB with Cranelift, about 110 MB with Winch, and idled at about 52 MB with the file-backed cache, whose pages are clean and can be paged out. Loading from bytes was rejected because it loses the file mapping.
+- Recompile cost is unmeasured. A test comment in `engine.rs` says one fixture compiles in up to 0.25 s. "1-2 s for the bundled set" is an extrapolation.
+
+### Options
+
+| Option | Defends against | Costs |
+|---|---|---|
+| a1 MAC, key in a 0600 file | other users; a gadget that cannot read the file | A command-granted program or same-user malware reads the key and forges the tag, so the real vectors stay open. Reading the whole file before mapping faults every page in. |
+| a2 MAC, key in the macOS keychain bound to the signed app | A spawned helper (not the signed app) cannot read the key, which closes the command-grant plant on macOS | New keychain crate. Linux needs Secret Service or the weaker file fallback. Same-user malware is only slowed. Signing care in dev builds. Most code. |
+| b host-only 0700 directory, mode and owner checked | other users only | The name is no secret and same-user writers ignore 0700. Cheap hardening only. |
+| c no disk cache, compile at each start | Removes the unsafe deserialize of a gadget-reachable file | Compile at each start and at each re-enable (unmeasured, estimated 1-2 s CPU). RSS moves back towards about 110 MB (ADR 17). Deletes about 430 lines plus about 880 test lines. |
+| d wasmtime's own cache | nothing: no integrity check, same unsafe path | Not an answer. |
+
+### Lead's recommendation
+
+First measure RSS and start time on the Mac with and without the cache (`tools/bench-memory`, `memsnap`; the start time on the slowest supported Mac). Then choose between no cache (c) and a keychain-bound MAC (a2). Set 0700 on the directory (b) either way, as a cheap extra and not as the fix. A MAC keyed by a 0600 file (a1) is no real protection: whoever can plant the file can read the key. The reason for measuring first is that c is the only option that removes the trust boundary and deletes code, but its price (RSS, start time) is a guess today.
+
+### Jakob's decision
+
+asqr round 177 (2026-12-03): later, after the discussion. No option is chosen. The todo stays `impact: high`; the measurement above is the next step when it is picked up.

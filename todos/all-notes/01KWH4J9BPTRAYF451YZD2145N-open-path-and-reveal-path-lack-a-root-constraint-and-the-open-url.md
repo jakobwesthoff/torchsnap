@@ -19,7 +19,7 @@ short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-caps/src/
 Backend chain: `OpenerCap::open_path` and `OpenerCap::reveal_path` in
 `crates/torchsnap-caps/src/opener.rs` check the boolean grant and
 that the path is absolute (`check_absolute`), then call the platform
-backend in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
+backend (the host binding `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards to the cap) in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
 backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. Checked
 against the macOS backend on R3's branch `rw-r3async` (2026-11-20):
 `MacOpener` runs `/usr/bin/open -- <path>` (`open_path_via`),
@@ -191,8 +191,39 @@ model.
 
 Added in the simplification review of 2026-11-29, as a simpler way to close the first half of this todo.
 
-No WASM gadget of the repository calls `open-path` or `reveal-path`, and no manifest grants them (`rg 'open_path|reveal_path' gadgets/<each gadget>/src` and `rg 'open-path|reveal' gadgets/*/manifest.toml` find nothing, 2026-11-29). The only caller is the native app launcher (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs:509-514`), which opens the applications it discovered itself and is trusted code.
+No WASM gadget of the repository calls `open-path` or `reveal-path`, and no manifest grants them (`rg 'open_path|reveal_path' gadgets/<each gadget>/src` and `rg 'open-path|reveal' gadgets/*/manifest.toml` find nothing, 2026-11-29). The only caller is the native app launcher (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs` (`open_path` around 527, `reveal_path` around 532)), which opens the applications it discovered itself and is trusted code.
 
 So the missing root constraint is a hole in a door nobody walks through. Instead of designing roots for it, take `open-path` and `reveal-path` out of the WIT `opener` interface, the SDK and the manifest's `[permissions.opener]` (a hard cut before 1.0, ADR 26). `OpenerCap` keeps both functions for native gadgets. When a WASM gadget needs to open or reveal a file, the constraint can be designed for that gadget's real paths.
 
 What would be lost: a third-party gadget cannot open or reveal a path until then. The `open-url` half of this todo is untouched by this.
+
+## Discussion of 2026-12-03
+
+Facts checked against the code at HEAD `53e4d216` on 2026-12-03.
+
+### Facts
+
+- The cap is `crates/torchsnap-caps/src/opener.rs` (`open_path` 128, `reveal_path` 136, `check_absolute` 151). It checks the boolean grant and that the path is absolute, with no canonicalisation, existence check or root check, then runs `open -- <path>`. `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards. The absolute-path check landed already (CHANGELOG line 1367), so the relative-path concern is gone for `open_path` and `reveal_path`. It still holds for `open_url`.
+- The manifest's `[permissions.opener]` has a `schemes` list and the booleans `open-path` and `reveal-path`.
+- Callers: only the native app launcher (`app_launcher.rs`, grants `schemes ["*"]` and both booleans) on the app paths it discovered itself. The system preferences gadget requests both false. Host UI paths (logs, settings) go through `OpenerJobs`, not the cap. No bundled WASM gadget uses them: every bundled `[permissions.opener]` lists schemes only (bangs and open-url: http, https; template: https).
+- What a WASM gadget with the grant can do: open any existing absolute path in its default app, launch any `.app`, open a `.command` (runs in Terminal). It passes no arguments. Reveal only selects a file. Code execution needs a way to put a file on disk, the same chain as the cache bug (todo 01KWH4J9BPTRAYF451YZD2145J).
+- `schemes = ["*"]` lets `open_url` open local content: `check_scheme` returns Ok for `*` before parsing. This needs its own fix whatever is chosen below.
+- ADR 20 promised "its own design pass" for `reveal-path`. That is still unmet.
+
+### Options
+
+| Option | Defends against | Costs |
+|---|---|---|
+| 1 remove `open-path` and `reveal-path` from the WIT, SDK and manifest; the cap keeps them for native gadgets | The whole WASM surface | Third-party gadgets lose both until a real design exists. A hard cut, fine before 1.0 (ADR 26). Nothing bundled breaks. |
+| 2 allowed roots as a manifest list, with the canonicalising matcher of the filesystem cap | Arbitrary files and apps | Manifest break (bool to list). Cannot cover paths handed over at run time. |
+| 3 own storage directory plus paths the host handed over or the user picked | Same as 2, without the manifest burden | Needs tracking of handed paths. Product design. |
+| 4 canonicalise, then check the root, refuse symlinks leaving it | Symlink escape | A part of 2 and 3, not an option alone. |
+| 5 keep `true` as an honest "open any file and app" tier | nothing | Today's behaviour, labelled. |
+
+### Lead's recommendation
+
+Option 1 now: remove `open-path` and `reveal-path` from the WIT, SDK and manifest for WASM gadgets, and keep them in the cap for the native app launcher. Design roots (2, 3, 4) when a real gadget needs them. The reason is that no WASM gadget walks through this door, so designing roots now would be guesswork about paths nobody uses. Fix the `open_url` hole separately: parse the URL first and refuse `file:`, so `*` means any valid scheme except `file:`.
+
+### Jakob's decision
+
+asqr round 177 (2026-12-03): later, after the discussion. Neither the removal nor the `open_url` fix is scheduled yet.
