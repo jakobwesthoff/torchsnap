@@ -17,7 +17,7 @@ A gadget's catalog is the list of always-on entries the host matches
 against every query without a prefix. The host called the `search.entries`
 export of every running WASM gadget on each keystroke, and behind a lane
 call that had run for more than 250 ms it answered the list the gadget had
-returned last (ADR 119).
+returned last.
 
 ## Decision
 
@@ -33,20 +33,23 @@ Native gadgets keep `entries()`.
 built with it. The list dies with the instance when the gadget is turned
 off, crashes or is removed, and a publish from an instance that is going
 away reaches only that instance's store. The host's catalog search reads
-the current instance's list without a guest call and without the store
-lock, so it answers at once while a lane call runs; the 250 ms rule of
-ADR 119 is gone.
+the current instance's list without a guest call and without the instance
+or store lock, so it answers at once while a lane call runs or a start
+builds its instance.
 
 **A publish is checked like the rows of a search answer.** The tree passes
 the validator with `Caps::HOST`, so a catalog holds at most 512 entries
 (the rest are cut) and a tree over 2 000 nodes, 2 MiB of text or 64
 properties on a node is refused. A refused tree leaves the previous list
 in place and writes one `gadget.catalog` warn record, at most one per
-second per gadget; repairs are written the same way. `publish` never
-traps and may be called from every export. An item's score and highlights
+second per instance; repairs are written the same way. A tree the host
+refuses never traps the call; a tree whose lift passes the hostcall fuel
+(ADR 118) fails the call like any other lift. `publish` may be called from
+every export. An item's score and highlights
 are ignored, since the host scores and highlights each entry against the
 query itself. Icons pass the host's icon gate when the host first reads a
-newly published list, not inside the guest call.
+newly published list, not inside the guest call, and again at each read
+while an app icon of the list does not resolve.
 
 **A new list counts from the next keystroke.** A publish does not match
 the query on screen again, and `refresh-search` asks only the gadget's
@@ -54,11 +57,13 @@ the query on screen again, and `refresh-search` asks only the gadget's
 
 **In the SDK the catalog is a declaration.** `Gadget::catalog(&self) ->
 Vec<ui::Item<Msg>>` returns the whole list. The SDK asks for it after
-`start` and at the end of every call that ran `update` (`enable`,
-`gadget-events.update`, `search` when a task it started delivered a
-message, and `handle-message`), once per call, and publishes it only when
+`start` and at the end of every call that can change the gadget's value
+(`enable`, `gadget-events.update`, `search` when a task it started
+delivered a message to `update`, and `handle-message`, which runs
+`Gadget::handle_message`), once per call, and publishes it only when
 the encoded tree differs from the one it published last. A search that
-ran no update asks for nothing. The test harness ends its calls the same
+ran no update asks for nothing. Each instance on the host starts with an
+empty catalog, so a start publishes again. The test harness ends its calls the same
 way; `testing::catalog` returns the declared list and fails when it
 differs from the published one, when the host would refuse the tree or
 when an action's message does not survive its JSON.

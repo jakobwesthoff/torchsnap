@@ -7,9 +7,11 @@
 //
 // `catalog.publish` replaces the entries the host keeps for the
 // instance. It is open to every gadget and allowed from every export.
-// It never traps: a tree the host refuses is a record in the gadget's
-// console, not a crash, so a bad publish cannot turn a gadget into a
-// crash loop. The call's own budgets bound how often it can publish.
+// A tree the host refuses never traps the call: it is a record in the
+// gadget's console, not a crash, so a bad publish cannot turn a gadget
+// into a crash loop. A tree whose lift passes the hostcall fuel (ADR
+// 0118) fails the call like any other lift. The call's own budgets bound
+// how often it can publish.
 // =========================================================
 
 use torchsnap_gadget_ui::wire::WireTree;

@@ -294,9 +294,10 @@ interface catalog {
   /// scores each entry against the query itself. It keeps at most 512
   /// items and cuts the rest. A tree it refuses (another root, a broken
   /// table, over the node, text or property caps) leaves the previous
-  /// entries in place and writes a `gadget.catalog` record. The entries
-  /// count from the next keystroke, and the host drops them when the
-  /// gadget stops.
+  /// entries in place and writes a `gadget.catalog` record; it never traps
+  /// the call. A tree too large to lift within the hostcall fuel fails the
+  /// call like the arguments of any other import. The entries count from
+  /// the next keystroke, and the host drops them when the gadget stops.
   publish: func(entries: tree);
 }
 

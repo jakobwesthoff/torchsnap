@@ -125,7 +125,8 @@ pub trait Gadget: Sized + 'static {
     /// every query without a prefix itself, without calling the gadget.
     ///
     /// The SDK asks for the list after `start` and at the end of every
-    /// call that ran `update`, and publishes it to the host when it
+    /// call that ran `update` or `handle_message`, and publishes it to the
+    /// host when it
     /// differs from the list it published last. The list is a function of
     /// the gadget's value as `update` leaves it: a list that reads state a
     /// `search` changes, a setting read through `settings_host` or the
