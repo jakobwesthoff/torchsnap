@@ -16,8 +16,10 @@ test-speed change; no production behaviour changes.
 
 ## Background
 
-`SqlStorage` exposes exactly one constructor
-(`SqlStorage::open` in `crates/torchsnap-core/src/storage/sql_storage.rs`):
+`SqlStorage` (`crates/torchsnap-core/src/storage/sql_storage.rs`) has
+two file-backed constructors, `open` and `open_bounded` (a gadget's
+migrations under statement bounds), both thin wrappers around the
+private `open_with`:
 
 ```rust
 pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
@@ -25,9 +27,13 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
-keeps alive, as in `crates/torchsnap-core/src/frecency/mod.rs:463` and
-`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`. There are 20 `SqlStorage::open` call
-sites in `crates/torchsnap-core/src`, the majority in test modules.
+keeps alive, as in `crates/torchsnap-core/src/frecency/mod.rs` (around line 483) and
+`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`. There are 21 `SqlStorage::open` call
+sites in `crates/torchsnap-core/src` (counted 2026-11-20), the majority in test modules.
+
+The gadget SDK's test harness already does what this todo proposes for
+the host: its fake `sql-storage` opens `rusqlite::Connection::open_in_memory()`
+per test thread (`gadgets/gadget-sdk/src/testing/host.rs`).
 
 This surfaced while fixing a flaky test. `crates/torchsnap-core/src/wasm/interface_gate.rs`
 `full_caps()` skipped the tempdir pattern and hardcoded one shared path
@@ -76,13 +82,13 @@ different build:
 pub fn open_in_memory(migrations: &[&str]) -> Result<Self>
 ```
 
-Implementation is `open()` with `Connection::open_in_memory()`
+Implementation is `open_with` with `Connection::open_in_memory()`
 substituted for `Connection::open(&db_path)` and the `create_dir_all`
 step skipped; `configure_connection`, `confine_connection` and the
-`rusqlite_migration` run are identical.
-Factor the shared tail into a private helper rather than duplicating
-it, so the two constructors cannot drift on pragma or migration
-handling.
+`rusqlite_migration` run are identical. `open_with` is already the one
+shared helper of the file-backed constructors; give it the connection
+(or a source for it) rather than duplicating its body, so the
+constructors cannot drift on pragma or migration handling.
 
 Open questions to settle before implementing:
 

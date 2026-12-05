@@ -18,7 +18,7 @@ nothing is decided yet.
 - The frecency store records one row per executed item:
   `frecency_events (gadget_id, item_id, timestamp)`
   (`crates/torchsnap-core/src/frecency/schema.rs`). `FrecencyStore::stats`
-  (`crates/torchsnap-core/src/frecency/mod.rs:327`) already returns totals, unique
+  (`crates/torchsnap-core/src/frecency/mod.rs`, around line 337) already returns totals, unique
   items, events per gadget and the oldest event, and
   the Frecency page of Settings (`frecency()` in
   `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`) shows them
@@ -44,3 +44,7 @@ nothing is decided yet.
 
 The data stays on the machine like everything else Torchsnap stores,
 since the project promises no telemetry.
+
+## Relations
+
+- Relates to: [Show the five most used items per gadget with readable names in frecency stats](01KMWN7V7VH7M50J3A7R745YGP-show-the-five-most-used-items-per-gadget-with-readable-names-in.md), the top items of the frecency page, one of the numbers asked for here
