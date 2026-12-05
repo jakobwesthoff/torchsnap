@@ -130,13 +130,7 @@ start_instance() {
         "$APP" >"$PROFILE/app.log" 2>&1 &
     APP_PID=$!
 
-    # The platform crate names the socket directory after the FNV-1a hash
-    # of the profile path (single_instance.rs), so compute the same.
-    local hash=2166136261 byte
-    while IFS= read -r byte; do
-        hash=$(( ((hash ^ byte) * 16777619) & 0xFFFFFFFF ))
-    done < <(printf '%s' "$PROFILE" | od -An -v -tu1 | tr -s ' ' '\n' | sed '/^$/d')
-    SOCK="$(printf '/tmp/torchsnap-%s-%08x/control.sock' "$(id -u)" "$hash")"
+    SOCK="$("$SCRIPT_DIR/test-instance-socket" "$PROFILE")"
     for _ in $(seq 1 300); do
         kill -0 "$APP_PID" 2>/dev/null || { echo "app exited early:" >&2; cat "$PROFILE/app.log" >&2; exit 1; }
         if [[ -S "$SOCK" ]] && call status 2>/dev/null | jq -e '.result.ready == true' >/dev/null 2>&1; then

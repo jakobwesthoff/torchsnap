@@ -362,8 +362,8 @@ mod tests {
         assert_eq!(store.get("globalShortcut"), None);
     }
 
-    /// The shape the Tauri store plugin writes and `tools/bench-memory`
-    /// edits with `jq`: a flat object with dotted keys.
+    /// The shape the Tauri store plugin writes and the benchmark tools'
+    /// test profiles use: a flat object with dotted keys.
     #[test]
     fn reads_the_flat_dotted_key_file_the_tauri_store_writes() {
         let dir = tempfile::tempdir().expect("tempdir");

@@ -219,10 +219,10 @@ class BenchMemoryWindowsPixelsTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        # The script finds memsnap and png-check next to itself.
+        # The script finds memsnap, png-check and test-instance-socket next to itself.
         self.tools = pathlib.Path(self.dir.name) / "tools"
         self.tools.mkdir()
-        for name in ("bench-memory-windows", "png-check"):
+        for name in ("bench-memory-windows", "png-check", "test-instance-socket"):
             shutil.copy(TOOLS / name, self.tools / name)
         memsnap = self.tools / "memsnap"
         memsnap.write_text(STUB_MEMSNAP)
