@@ -39,3 +39,8 @@ target/licences/rust-crates.txt licenses/Rust-crates.txt
 # covered by a licence file above (Apache-2.0 and MIT ask for them to
 # travel with copies).
 THIRD-PARTY-NOTICES THIRD-PARTY-NOTICES
+
+# Everything above that is a notice or a licence, joined into one text
+# file for the Acknowledgements link in Settings by
+# `just stage-acknowledgements` (ADR 0099). The files above ship as well.
+target/acknowledgements/ACKNOWLEDGEMENTS.txt ACKNOWLEDGEMENTS.txt

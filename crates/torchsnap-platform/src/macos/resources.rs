@@ -112,8 +112,12 @@ mod tests {
         for name in names {
             let path = contents.join("Resources").join(name.bundle_path());
             match name {
-                // The pack is a file, the other names are directories.
+                // The pack and the acknowledgements are files, the other
+                // names are directories.
                 ResourceName::Mascots => fs::write(&path, b"pack").expect("create pack"),
+                ResourceName::Acknowledgements => {
+                    fs::write(&path, b"text").expect("create acknowledgements");
+                }
                 _ => fs::create_dir_all(&path).expect("create resource"),
             }
         }
@@ -204,6 +208,34 @@ mod tests {
         assert_eq!(
             resources.resolve(ResourceName::Mascots),
             Some(repo.join("assets/mascot"))
+        );
+    }
+
+    #[test]
+    fn the_acknowledgements_file_is_found_in_the_bundle() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let exe = bundle(tmp.path(), &[ResourceName::Acknowledgements]);
+        let resources = MacResources::with_places(None, Some(exe), None);
+        assert_eq!(
+            resources.resolve(ResourceName::Acknowledgements),
+            Some(
+                tmp.path()
+                    .join("Torchsnap.app/Contents/Resources/ACKNOWLEDGEMENTS.txt")
+            )
+        );
+    }
+
+    #[test]
+    fn outside_a_bundle_the_acknowledgements_are_the_notices_of_the_checkout() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let exe = bundle(tmp.path(), &[]);
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(&repo).expect("create repo");
+        fs::write(repo.join("THIRD-PARTY-NOTICES"), b"notices").expect("create notices");
+        let resources = MacResources::with_places(None, Some(exe), Some(repo.clone()));
+        assert_eq!(
+            resources.resolve(ResourceName::Acknowledgements),
+            Some(repo.join("THIRD-PARTY-NOTICES"))
         );
     }
 

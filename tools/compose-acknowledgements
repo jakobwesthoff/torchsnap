@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Join the notices and licence texts of the bundle into one text file
+# (ADR 0099): the file the "Acknowledgements" link in Settings opens in
+# the default text viewer. A reader of one file finds everything the
+# app owes to others without a folder to browse.
+#
+# The sources keep their wording; this tool adds a header and one titled
+# section per source. The output is written to a temporary file next to
+# its destination and renamed once every source was read, so a failed
+# run keeps the previous file.
+#
+# Usage:
+#   tools/compose-acknowledgements --out <file> [--notices <file>]
+#       [--inter <file>] [--heroicons <file>] [--rust-crates <file>]
+#
+
+import argparse
+import os
+import pathlib
+import sys
+import tempfile
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+
+HEADER = (
+    "Acknowledgements\n"
+    "\n"
+    "Torchsnap contains software, fonts and icons made by others. Their\n"
+    "licences ask for the notices below to travel with copies of the app.\n"
+    "\n"
+    "Sections:\n"
+    "  1. Third-party notices\n"
+    "  2. Inter typeface\n"
+    "  3. Heroicons\n"
+    "  4. Rust crates\n"
+)
+
+RULE = "=" * 72
+
+
+class ComposeError(Exception):
+    pass
+
+
+def read(path):
+    try:
+        text = path.read_text()
+    except OSError as error:
+        raise ComposeError(f"cannot read {path}: {error.strerror}") from error
+    if not text.strip():
+        raise ComposeError(f"{path} is empty")
+    return text if text.endswith("\n") else text + "\n"
+
+
+def section(number, title, body):
+    return f"\n{RULE}\n{number}. {title}\n{RULE}\n\n{body}"
+
+
+def compose(out, notices, inter, heroicons, rust_crates):
+    text = (
+        HEADER
+        + section(1, "Third-party notices", read(notices))
+        + section(2, "Inter typeface (SIL Open Font License 1.1)", read(inter))
+        + section(3, "Heroicons (MIT License)", read(heroicons))
+        + section(4, "Rust crates", read(rust_crates))
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # The temporary file sits in the destination directory so the rename
+    # cannot cross a filesystem.
+    handle, name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".")
+    with os.fdopen(handle, "w") as partial:
+        partial.write(text)
+    os.chmod(name, 0o644)
+    os.replace(name, out)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", required=True, type=pathlib.Path)
+    parser.add_argument(
+        "--notices",
+        type=pathlib.Path,
+        default=REPO / "THIRD-PARTY-NOTICES"
+    )
+    parser.add_argument(
+        "--inter",
+        type=pathlib.Path,
+        default=REPO / "crates/torchsnap-ui/assets/fonts/LICENSE.txt"
+    )
+    parser.add_argument(
+        "--heroicons",
+        type=pathlib.Path,
+        default=REPO / "crates/torchsnap-ui/assets/heroicons/LICENSE"
+    )
+    parser.add_argument(
+        "--rust-crates",
+        type=pathlib.Path,
+        default=REPO / "target/licences/rust-crates.txt"
+    )
+    args = parser.parse_args()
+    try:
+        compose(args.out, args.notices, args.inter, args.heroicons, args.rust_crates)
+    except ComposeError as error:
+        print(f"compose-acknowledgements: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

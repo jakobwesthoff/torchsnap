@@ -29,6 +29,16 @@ install-cargo-about:
 stage-rust-licences:
     tools/generate-licences --out "{{ RUST_LICENCES }}"
 
+# The notices and licence texts of the bundle as one file, shipped as
+# `ACKNOWLEDGEMENTS.txt` and opened by the Settings link (ADR 0099).
+# `packaging/macos/resources.manifest` names the same path. The separate
+# licence files ship as well.
+ACKNOWLEDGEMENTS := "target/acknowledgements/ACKNOWLEDGEMENTS.txt"
+
+# Join the notices and licence texts into the file Settings opens; needs `stage-rust-licences` first
+stage-acknowledgements:
+    tools/compose-acknowledgements --out "{{ ACKNOWLEDGEMENTS }}" --rust-crates "{{ RUST_LICENCES }}"
+
 # The release binary is built outside the home directory: the Metal
 # shader compile and the build scripts write their working paths into
 # the binary, and a path below $HOME would reach every download.
@@ -67,6 +77,7 @@ bundle:
     # After the builds: the generation reads licence texts from the cargo
     # registry only, which the builds have filled.
     just stage-rust-licences
+    just stage-acknowledgements
 
     tools/bundle-app \
         --binary "$target_dir/release/torchsnap" \
@@ -110,6 +121,7 @@ bundle-smoke:
     # After the builds: the generation reads licence texts from the cargo
     # registry only, which the builds have filled.
     just stage-rust-licences
+    just stage-acknowledgements
 
     tools/bundle-app \
         --binary target/debug/torchsnap \

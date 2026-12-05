@@ -48,6 +48,16 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
   install-cargo-about`, which runs `cargo install --locked cargo-about
   --features cli --version <pin>`. `just doctor` lists the tool under the
   release requirements.
+- `just bundle` and `just bundle-smoke` then run `tools/compose-acknowledgements`,
+  which joins `THIRD-PARTY-NOTICES`, the Inter licence, the Heroicons
+  licence and `rust-crates.txt` under a short header and one titled
+  section each into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`. The
+  manifest ships it as `Contents/Resources/ACKNOWLEDGEMENTS.txt`, and
+  `required-resources.txt` and `REQUIRED_RESOURCES` list it. The separate
+  licence files stay in the bundle. Settings, General has an
+  "Acknowledgements" link that opens the file through the opener port, in
+  the default viewer. Rejected: a folder opened in Finder and a page
+  inside the app.
 - Every workspace crate, gadgets included, declares `license =
   "MPL-2.0"`.
 
@@ -56,6 +66,8 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
 - A dependency update that brings an unlisted licence stops the bundle
   until the maintainer decides. `just bundle-smoke` in `just fullcycle`
   finds it earlier.
+- `ACKNOWLEDGEMENTS.txt` repeats the text of the separate files, about
+  0.5 MB more in the bundle.
 - The file is about 0.5 MB with one section per distinct licence text
   and the crates that use it.
 - A new gadget under `gadgets/` has to declare a licence on the list.

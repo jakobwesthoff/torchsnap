@@ -192,6 +192,15 @@ cargo-about for the app crate and the `gadgets/` workspace and writes
 the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
 "Dependencies"). A new crate in the workspaces declares its `license`.
 
+`just stage-acknowledgements` runs after it. `tools/compose-acknowledgements`
+joins `THIRD-PARTY-NOTICES`, the Inter and Heroicons licences and the
+crate licences into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`, shipped
+as `ACKNOWLEDGEMENTS.txt` in `Contents/Resources`. The "Acknowledgements"
+link in Settings, General opens that file in the default viewer. The
+separate files stay in the bundle unchanged. Outside a bundle a debug build opens the
+checkout's `THIRD-PARTY-NOTICES`; a release binary outside a bundle hides
+the link.
+
 ## Bundle and release files
 
 `packaging/macos/` holds what `tools/bundle-app` and `tools/verify-bundle`

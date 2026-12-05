@@ -5,7 +5,7 @@
 //! The names of the shipped files the app looks up at run time, with the
 //! place of each in the bundle and in the checkout.
 
-/// A directory below `Contents/Resources` that the app reads.
+/// A file or directory below `Contents/Resources` that the app reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceName {
     /// The mascot set: the pack `mascots.pack` in a bundle, the directory
@@ -13,10 +13,14 @@ pub enum ResourceName {
     Mascots,
     /// The bundled gadget archives.
     Gadgets,
+    /// The text file Settings opens as "Acknowledgements": every notice
+    /// and licence text of the bundle in one file. A checkout has only
+    /// `THIRD-PARTY-NOTICES`, the part of it a developer can read there.
+    Acknowledgements,
 }
 
 impl ResourceName {
-    pub const ALL: [ResourceName; 2] = [Self::Mascots, Self::Gadgets];
+    pub const ALL: [ResourceName; 3] = [Self::Mascots, Self::Gadgets, Self::Acknowledgements];
 
     /// The place below `Contents/Resources`, as `tools/bundle-app` copies it
     /// (`packaging/macos/resources.manifest`).
@@ -24,6 +28,7 @@ impl ResourceName {
         match self {
             Self::Mascots => "mascots.pack",
             Self::Gadgets => "gadgets",
+            Self::Acknowledgements => "ACKNOWLEDGEMENTS.txt",
         }
     }
 
@@ -33,6 +38,7 @@ impl ResourceName {
         match self {
             Self::Mascots => "assets/mascot",
             Self::Gadgets => "target/bundled-gadgets",
+            Self::Acknowledgements => "THIRD-PARTY-NOTICES",
         }
     }
 }
@@ -50,6 +56,7 @@ pub const REQUIRED_RESOURCES: &[&str] = &[
     "licenses/Heroicons-MIT.txt",
     "licenses/Rust-crates.txt",
     "THIRD-PARTY-NOTICES",
+    "ACKNOWLEDGEMENTS.txt",
 ];
 
 #[cfg(test)]
