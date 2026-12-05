@@ -7,6 +7,7 @@
 
 pub mod banner;
 pub mod card;
+pub mod hint_bar;
 pub mod row;
 pub mod row_note;
 mod search_row;
@@ -17,6 +18,7 @@ pub mod stat_row;
 pub mod window_chrome;
 
 pub use card::Card;
+pub use hint_bar::{HintBar, HintItem};
 pub use search_row::SearchRow;
 pub use selectable::selectable;
 
