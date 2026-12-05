@@ -9,8 +9,9 @@
 //! (`PendingChanges`). They are pure functions so every combination
 //! is pinned by a test.
 
-use super::pending::PendingChange;
-use super::registered::Registration;
+use super::pending::{PendingChange, PendingChanges};
+use super::registered::{RegisteredGadgets, Registration};
+use crate::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
 use crate::wasm::manifest::Manifest;
 
 #[derive(Debug)]
@@ -45,6 +46,44 @@ pub enum VersionRelation {
 pub enum UninstallDecision {
     Allowed,
     Reject(String),
+}
+
+/// Why the incoming gadget's display name cannot be used, if it cannot.
+///
+/// The name may not look like Torchsnap's, a native gadget's or the
+/// name of another gadget: one registered at startup (not uninstalled
+/// since), or one written in this session. The gadget that has the name
+/// keeps it, so the incoming one is refused.
+pub fn name_problem(
+    registered: &RegisteredGadgets,
+    pending: &PendingChanges,
+    incoming: &Manifest,
+) -> Option<String> {
+    let mut names: std::collections::HashMap<&str, &str> = registered.names().collect();
+    for id in pending.uninstalled() {
+        names.remove(id);
+    }
+    for (id, manifest) in pending.manifests() {
+        names.insert(id, manifest.gadget.name.as_str());
+    }
+    let mut protected = fixed_protected_names();
+    protected.extend(
+        names
+            .into_iter()
+            .map(|(id, name)| ProtectedName::new(Some(id), name)),
+    );
+    check_display_name(
+        &incoming.gadget.name,
+        incoming.gadget.id.as_str(),
+        &protected,
+    )
+    .err()
+    .map(|error| {
+        format!(
+            "The name {:?} cannot be used: {error}.",
+            incoming.gadget.name
+        )
+    })
 }
 
 pub fn decide_install(
@@ -313,6 +352,139 @@ mod tests {
             InstallDecision::Replace { previous, relation } => (previous.gadget.version, relation),
             other => panic!("expected a replace, got {other:?}"),
         }
+    }
+
+    // =========================================================
+    // name_problem
+    // =========================================================
+
+    fn named(id: &str, name: &str) -> Manifest {
+        Manifest::parse(&format!(
+            r#"
+            [gadget]
+            id = "{id}"
+            name = "{name}"
+            description = "Test"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            "#
+        ))
+        .expect("test manifest parses")
+    }
+
+    fn registry_with(user_gadgets: &[(&str, &str)]) -> RegisteredGadgets {
+        RegisteredGadgets::from_entries(user_gadgets.iter().map(|(id, name)| {
+            (
+                (*id).to_string(),
+                Registration::User {
+                    manifest: Box::new(named(id, name)),
+                    is_directory: false,
+                },
+            )
+        }))
+    }
+
+    #[test]
+    fn an_ordinary_new_name_has_no_problem() {
+        let registry = registry_with(&[("weather", "Weather")]);
+        let incoming = named("tides", "Tides");
+        assert_eq!(
+            name_problem(&registry, &PendingChanges::default(), &incoming),
+            None
+        );
+    }
+
+    #[test]
+    fn a_name_that_looks_like_an_installed_gadget_is_refused_and_the_incumbent_wins() {
+        let registry = registry_with(&[("weather", "Weather")]);
+        for name in ["Weather", "WEATHER", "W\u{435}ather", "We ather"] {
+            let incoming = named("other-weather", name);
+            let reason = name_problem(&registry, &PendingChanges::default(), &incoming)
+                .unwrap_or_else(|| panic!("{name:?} was accepted"));
+            assert!(reason.contains("looks like \"Weather\""), "{reason}");
+        }
+    }
+
+    #[test]
+    fn a_new_version_of_a_gadget_keeps_its_own_name() {
+        let registry = registry_with(&[("weather", "Weather")]);
+        let incoming = named("weather", "WEATHER");
+        assert_eq!(
+            name_problem(&registry, &PendingChanges::default(), &incoming),
+            None
+        );
+    }
+
+    #[test]
+    fn a_name_that_looks_like_torchsnap_or_a_native_gadget_is_refused() {
+        let registry = RegisteredGadgets::default();
+        for name in [
+            "Torchsnap",
+            "Clipboard",
+            "Commands",
+            "System Commands",
+            "App Launcher",
+        ] {
+            let incoming = named("mine", name);
+            assert!(
+                name_problem(&registry, &PendingChanges::default(), &incoming).is_some(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_taken_by_an_install_of_this_session_is_refused() {
+        let registry = RegisteredGadgets::default();
+        let mut pending = PendingChanges::default();
+        pending.record_install("tides", named("tides", "Tides"));
+        assert!(name_problem(&registry, &pending, &named("surf", "Tides")).is_some());
+        assert_eq!(
+            name_problem(&registry, &pending, &named("tides", "Tides")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_name_of_a_gadget_uninstalled_in_this_session_is_free_again() {
+        let registry = registry_with(&[("weather", "Weather")]);
+        let mut pending = PendingChanges::default();
+        pending.record_uninstall("weather", true);
+        assert_eq!(
+            name_problem(&registry, &pending, &named("clouds", "Weather")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_replaced_gadgets_new_name_is_what_counts() {
+        let registry = registry_with(&[("weather", "Weather")]);
+        let mut pending = PendingChanges::default();
+        pending.record_replace("weather", "1.0.0", named("weather", "Forecast"));
+        assert!(name_problem(&registry, &pending, &named("clouds", "Forecast")).is_some());
+        assert_eq!(
+            name_problem(&registry, &pending, &named("clouds", "Weather")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_names_of_bundled_gadgets_are_protected_too() {
+        use crate::wasm::manifest::test_helpers::archive_with_manifest;
+        use crate::wasm::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        let (_dir, archive) = archive_with_manifest("calculator", "1.0.0", "");
+        let source: Arc<dyn GadgetSource> =
+            Arc::new(ArchiveSource::open(&archive).expect("archive opens"));
+        let registry = RegisteredGadgets::from_host(
+            HashMap::from([("calculator".to_string(), GadgetSourceKind::System)]),
+            &HashMap::from([("calculator".to_string(), source)]),
+        );
+        let incoming = named("mine", "Gadget calculator");
+        assert!(name_problem(&registry, &PendingChanges::default(), &incoming).is_some());
     }
 
     // =========================================================

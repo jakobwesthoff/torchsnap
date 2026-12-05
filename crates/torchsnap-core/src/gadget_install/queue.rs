@@ -33,7 +33,7 @@ use anyhow::Context;
 use serde::Serialize;
 use tokio::sync::watch;
 
-use super::decision::{InstallDecision, decide_install};
+use super::decision::{InstallDecision, decide_install, name_problem};
 use super::intake::{InstallOrigin, archive_path};
 use super::pending::PendingChanges;
 use super::provenance::read_provenance;
@@ -77,6 +77,12 @@ fn decide(
     }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
+    }
+    if let Some(reason) = name_problem(context.installer.registered(), pending, manifest) {
+        return InstallDecision::Reject {
+            reason,
+            detail: None,
+        };
     }
     match command_rule_problem(context, manifest) {
         Some(error) => InstallDecision::Reject {

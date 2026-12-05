@@ -131,6 +131,22 @@ impl PendingChanges {
         }
     }
 
+    /// The gadgets whose archive was written or replaced in this
+    /// session, with the manifest of what is on disk now.
+    pub fn manifests(&self) -> impl Iterator<Item = (&str, &Manifest)> {
+        self.changes
+            .iter()
+            .filter_map(|(id, change)| Some((id.as_str(), change.manifest()?)))
+    }
+
+    /// The ids uninstalled in this session.
+    pub fn uninstalled(&self) -> impl Iterator<Item = &str> {
+        self.changes
+            .iter()
+            .filter(|(_, change)| matches!(change, PendingChange::Uninstalled))
+            .map(|(id, _)| id.as_str())
+    }
+
     /// The kind of every recorded change, keyed by gadget id.
     pub fn overview(&self) -> HashMap<String, PendingKind> {
         self.changes

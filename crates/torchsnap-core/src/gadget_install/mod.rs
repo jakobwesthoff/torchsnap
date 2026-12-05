@@ -89,6 +89,7 @@ use tokio::sync::watch;
 
 use decision::{
     InstallDecision, UninstallDecision, VersionRelation, decide_install, decide_uninstall,
+    name_problem,
 };
 use pending::PendingChange;
 
@@ -304,6 +305,12 @@ fn install_staged(
         pending.get(&gadget_id),
         &manifest,
     );
+
+    if !matches!(decision, InstallDecision::Reject { .. })
+        && let Some(reason) = name_problem(registered, pending, &manifest)
+    {
+        anyhow::bail!(reason);
+    }
 
     let (previous_version, version_relation) = match decision {
         InstallDecision::Reject { reason, .. } => anyhow::bail!(reason),
@@ -612,6 +619,43 @@ mod tests {
             assert!(format!("{error:#}").contains(expected), "`{error:#}`");
             assert!(dir_entries(&paths.gadgets_dir).is_empty());
         }
+    }
+
+    #[test]
+    fn install_rejects_a_name_that_looks_like_an_installed_gadget_and_publishes_nothing() {
+        let (_root, paths) = temp_paths();
+        // The installed gadget is "Gadget weather"; the incoming one
+        // takes the same name under another id, with a Cyrillic letter.
+        let (_first, installed) = archive_with_manifest("weather", "1.0.0", "");
+        let registry = RegisteredGadgets::from_entries([(
+            "weather".to_string(),
+            Registration::User {
+                manifest: Box::new(manifest_of(&installed)),
+                is_directory: false,
+            },
+        )]);
+        let manifest = r#"
+            [gadget]
+            id = "shell"
+            name = "Gadget w\u0435ather"
+            description = "Look-alike"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+        "#;
+        let (_second, renamed) = crate::wasm::manifest::test_helpers::write_archive(
+            manifest,
+            &[("gadget.wasm", b"fake wasm")],
+        );
+
+        let error = install(&paths, &registry, &mut PendingChanges::default(), &renamed)
+            .expect_err("a look-alike name is refused");
+
+        assert!(
+            format!("{error:#}").contains("looks like \"Gadget weather\""),
+            "`{error:#}`"
+        );
+        assert!(dir_entries(&paths.gadgets_dir).is_empty());
     }
 
     #[test]

@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget whose name has control or invisible characters, is longer than
   40 characters, or looks like "Torchsnap", a native gadget or a bundled
   gadget (also with look-alike letters from other scripts) is not loaded,
-  and Settings names the reason.
+  and Settings names the reason. An install whose name looks like the name
+  of a gadget that is already installed is refused in the review.
 - Gadgets can ask for the `inline-view` permission, which lets a gadget
   answer a search with a view above the results without being named. The
   install review and the gadget's card list it under "Shows content in

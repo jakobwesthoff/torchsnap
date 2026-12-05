@@ -33,13 +33,31 @@ pub enum Registration {
 #[derive(Debug, Clone, Default)]
 pub struct RegisteredGadgets {
     entries: HashMap<String, Registration>,
+    /// The display name of every gadget with a source at startup, by id:
+    /// the user's gadgets and the bundled and development ones.
+    names: HashMap<String, String>,
 }
 
 impl RegisteredGadgets {
     pub fn from_entries(entries: impl IntoIterator<Item = (String, Registration)>) -> Self {
-        Self {
-            entries: entries.into_iter().collect(),
-        }
+        let entries: HashMap<String, Registration> = entries.into_iter().collect();
+        let names = entries
+            .iter()
+            .filter_map(|(id, registration)| match registration {
+                Registration::User { manifest, .. } => {
+                    Some((id.clone(), manifest.gadget.name.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        Self { entries, names }
+    }
+
+    /// The display name of every gadget registered at startup, by id.
+    pub fn names(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.names
+            .iter()
+            .map(|(id, name)| (id.as_str(), name.as_str()))
     }
 
     /// Build the snapshot from the host's source kinds and the loaded
@@ -50,6 +68,10 @@ impl RegisteredGadgets {
         kinds: HashMap<String, GadgetSourceKind>,
         sources: &HashMap<String, Arc<dyn GadgetSource>>,
     ) -> Self {
+        let names: HashMap<String, String> = kinds
+            .keys()
+            .filter_map(|id| Some((id.clone(), sources.get(id)?.manifest().gadget.name.clone())))
+            .collect();
         let entries = kinds.into_iter().filter_map(|(id, kind)| {
             let registration = match kind {
                 GadgetSourceKind::Builtin => Registration::Builtin,
@@ -65,7 +87,10 @@ impl RegisteredGadgets {
             };
             Some((id, registration))
         });
-        Self::from_entries(entries)
+        Self {
+            names,
+            ..Self::from_entries(entries)
+        }
     }
 
     pub fn get(&self, gadget_id: &str) -> Option<&Registration> {
