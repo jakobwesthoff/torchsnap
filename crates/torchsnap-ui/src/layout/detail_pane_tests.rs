@@ -147,3 +147,45 @@ fn a_pane_without_a_footer_gives_its_content_the_whole_height(cx: &mut TestAppCo
     let viewport = f32::from(scroll_of(&pane, cx).bounds().size.height);
     assert_eq!(viewport, 160. - 2. * DetailPane::BORDER);
 }
+
+struct StyledPane {
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+}
+
+impl Render for StyledPane {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(320.)).h(px(160.)).child(
+            DetailPane::new("detail", "Detail", &self.focus, &self.scroll)
+                .content_style(|content| content.flex().flex_col().gap(px(10.)))
+                .child(
+                    div()
+                        .debug_selector(|| "first".into())
+                        .h(px(100.))
+                        .flex_none(),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "second".into())
+                        .h(px(100.))
+                        .flex_none(),
+                ),
+        )
+    }
+}
+
+#[gpui::test]
+fn the_content_style_lays_out_the_children_and_what_they_take_beyond_the_pane_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let (pane, cx) = cx.add_window_view(|_, cx| StyledPane {
+        focus: cx.focus_handle(),
+        scroll: ScrollHandle::new(),
+    });
+    cx.run_until_parked();
+    let first = cx.debug_bounds("first").expect("the first child");
+    let second = cx.debug_bounds("second").expect("the second child");
+    assert_eq!(f32::from(second.top() - first.bottom()), 10.0);
+    let scroll = cx.read_entity(&pane, |pane, _| pane.scroll.clone());
+    assert!(overflows(&scroll));
+}

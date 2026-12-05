@@ -6218,6 +6218,406 @@ fn a_long_wrapped_text_fills_the_detail_pane_down_to_the_hairline_over_the_facts
 }
 
 // =========================================================
+// What a detail holds is as tall as the pane lets it be
+// =========================================================
+
+/// The launcher on the split view whose detail is `detail`, laid out.
+fn on_split_body(
+    detail: ui::Node<String>,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(validated(split_of(false, detail))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle_frames(cx);
+    (port, launcher, cx)
+}
+
+/// [`on_split_body`] with a detail of `body` above `facts` facts, as the
+/// clipboard history sends it: a stack keyed `body`, with a divider before
+/// the facts if `divider`. The children are `view-<kind>:/#1/body/#<n>`
+/// and the facts `view-facts:/#1/body/facts`.
+fn on_split_detail_shape(
+    body: Vec<ui::Node<String>>,
+    facts: usize,
+    divider: bool,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    let facts: Vec<(String, String)> = (0..facts)
+        .map(|n| (format!("Fact {n}"), format!("value {n}")))
+        .collect();
+    let stack = ui::vstack().key("body").gap(ui::Gap::Medium).children(body);
+    let stack = if divider {
+        stack.child(ui::divider())
+    } else {
+        stack
+    };
+    on_split_body(stack.child(ui::facts(facts).key("facts")).into(), cx)
+}
+
+fn on_split_detail(
+    body: Vec<ui::Node<String>>,
+    facts: usize,
+    cx: &mut TestAppContext,
+) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
+    on_split_detail_shape(body, facts, true, cx)
+}
+
+fn photo() -> ui::Node<String> {
+    ui::image(ui::ImageRef::key("photo"), ui::Alt::text("A photo")).into()
+}
+
+/// The box of `selector` in points: width, height, top and bottom.
+fn box_of(cx: &mut VisualTestContext, selector: &'static str) -> (f32, f32, f32, f32) {
+    let bounds = cx.debug_bounds(selector).expect(selector);
+    (
+        f32::from(bounds.size.width),
+        f32::from(bounds.size.height),
+        f32::from(bounds.top()),
+        f32::from(bounds.bottom()),
+    )
+}
+
+#[gpui::test]
+fn a_picture_in_a_detail_is_no_taller_than_the_pane_and_keeps_four_by_three(
+    cx: &mut TestAppContext,
+) {
+    // The picture's column is wider than the pane is tall at 4:3, so the
+    // pane's height caps the box, which stays narrower than its column.
+    for facts in [3, 9] {
+        let (_port, _launcher, cx) = on_split_detail(vec![photo()], facts, cx);
+        let (_, pane_height, _, _) = box_of(cx, "view-split-second");
+        let (width, height, _, bottom) = box_of(cx, "view-image:/#1/body/#0");
+        let (_, _, hairline_top, _) = box_of(cx, "view-detail-hairline");
+        assert!(
+            height < pane_height,
+            "{facts} facts: {height} in {pane_height}"
+        );
+        assert!(
+            (width - height * 4.0 / 3.0).abs() <= 1.0,
+            "{facts} facts: {width} x {height} is not 4:3"
+        );
+        assert!(
+            bottom <= hairline_top + 0.5,
+            "{facts} facts: the picture ends at {bottom}, the facts start at {hairline_top}"
+        );
+        let (_, _, _, facts_bottom) = box_of(cx, "view-facts:/#1/body/facts");
+        let (_, _, _, pane_bottom) = box_of(cx, "view-split-second");
+        assert!(
+            facts_bottom <= pane_bottom,
+            "{facts} facts: the facts end at {facts_bottom}, the pane at {pane_bottom}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_picture_with_text_above_it_scrolls_the_pane_and_stays_capped(cx: &mut TestAppContext) {
+    let text = ui::text(long_text(60)).into();
+    let (_port, _launcher, cx) = on_split_detail(vec![text, photo()], 3, cx);
+    let (_, pane_height, _, _) = box_of(cx, "view-split-second");
+    let (width, height, _, _) = box_of(cx, "view-image:/#1/body/#1");
+    assert!(height < pane_height, "{height} in {pane_height}");
+    assert!(
+        (width - height * 4.0 / 3.0).abs() <= 1.0,
+        "{width} x {height} is not 4:3"
+    );
+    let (_, _, hairline_top, _) = box_of(cx, "view-detail-hairline");
+    let (_, _, _, facts_bottom) = box_of(cx, "view-facts:/#1/body/facts");
+    let (_, _, _, pane_bottom) = box_of(cx, "view-split-second");
+    assert!(hairline_top < facts_bottom && facts_bottom <= pane_bottom);
+}
+
+#[gpui::test]
+fn code_that_does_not_wrap_stays_inside_the_pane_and_scrolls_itself(cx: &mut TestAppContext) {
+    let code = ui::code(long_text(300)).into();
+    let (_port, _launcher, cx) = on_split_detail(vec![code], 3, cx);
+    let (_, pane_height, _, _) = box_of(cx, "view-split-second");
+    let (_, code_height, _, code_bottom) = box_of(cx, "view-code:/#1/body/#0");
+    let (_, _, hairline_top, _) = box_of(cx, "view-detail-hairline");
+    assert!(code_height < pane_height, "{code_height} in {pane_height}");
+    assert!(
+        code_bottom <= hairline_top,
+        "{code_bottom} over {hairline_top}"
+    );
+    assert!(
+        code_height > pane_height / 2.0,
+        "the code takes the room: {code_height} of {pane_height}"
+    );
+}
+
+#[gpui::test]
+fn a_short_code_that_does_not_wrap_keeps_its_own_height(cx: &mut TestAppContext) {
+    let code = ui::code("one\ntwo\nthree").into();
+    let (_port, _launcher, cx) = on_split_detail(vec![code], 3, cx);
+    let (_, code_height, _, _) = box_of(cx, "view-code:/#1/body/#0");
+    assert_eq!(
+        code_height,
+        3.0 * torchsnap_ui::text::code_view::CODE_LINE_HEIGHT
+    );
+}
+
+#[gpui::test]
+fn a_scroll_area_in_a_detail_stays_inside_the_pane_and_scrolls(cx: &mut TestAppContext) {
+    let lines: Vec<ui::Node<String>> = (0..80)
+        .map(|line| ui::text(format!("line {line}")).into())
+        .collect();
+    let area = ui::scroll("notes", ui::vstack().children(lines)).into();
+    let (_port, _launcher, cx) = on_split_detail(vec![area], 3, cx);
+    let (_, pane_height, _, _) = box_of(cx, "view-split-second");
+    let (_, area_height, _, area_bottom) = box_of(cx, "view-scroll:/#1/body/notes");
+    let (_, _, hairline_top, _) = box_of(cx, "view-detail-hairline");
+    assert!(area_height < pane_height, "{area_height} in {pane_height}");
+    assert!(
+        area_bottom <= hairline_top,
+        "{area_bottom} over {hairline_top}"
+    );
+}
+
+/// The distance from the end of a box to the bottom of the pane: the
+/// pane's border and its padding.
+fn under_the_facts() -> f32 {
+    torchsnap_ui::layout::detail_pane::DetailPane::BORDER + super::gadget_view::PANE_PADDING
+}
+
+/// Bodies a detail may have: a line, an emoji, a picture and a long text.
+fn detail_bodies() -> Vec<(&'static str, ui::Node<String>)> {
+    vec![
+        ("one line", ui::code("hello").wrap(true).into()),
+        ("emoji", ui::code("\u{1F600}").wrap(true).into()),
+        ("picture", photo()),
+        ("long text", ui::code(long_text(200)).wrap(true).into()),
+    ]
+}
+
+#[gpui::test]
+fn the_facts_of_a_detail_sit_at_the_bottom_of_the_pane_at_their_natural_height(
+    cx: &mut TestAppContext,
+) {
+    // 2, 3 and 9 facts take one, two and four rows of the pane's width.
+    for facts in [2, 3, 9] {
+        for (name, body) in detail_bodies() {
+            let (_port, _launcher, cx) = on_split_detail(vec![body], facts, cx);
+            let (_, _, _, pane_bottom) = box_of(cx, "view-split-second");
+            let (_, height, _, bottom) = box_of(cx, "view-facts:/#1/body/facts");
+            assert_eq!(
+                bottom,
+                pane_bottom - under_the_facts(),
+                "{name}, {facts} facts: the facts end one padding above the pane's bottom"
+            );
+            let mut tops: Vec<f32> = (0..facts)
+                .map(|n| f32::from(fact_cell(cx, n).top()))
+                .collect();
+            tops.dedup();
+            let rows = tops.len() as f32;
+            let cell = HOST_FACT_CELL_HEIGHT;
+            assert_eq!(
+                height,
+                rows * cell + (rows - 1.0) * super::gadget_view::FACT_ROW_GAP,
+                "{name}, {facts} facts: {rows} rows of cells"
+            );
+        }
+    }
+}
+
+const HOST_FACT_CELL_HEIGHT: f32 = torchsnap_gadget_ui::ui::layout::HOST.text_caption
+    + super::gadget_view::FACT_CELL_GAP
+    + torchsnap_gadget_ui::ui::layout::HOST.text_body;
+
+fn fact_cell(cx: &mut VisualTestContext, index: usize) -> gpui::Bounds<gpui::Pixels> {
+    let selector: &'static str = format!("view-fact:/#1/body/facts:{index}").leak();
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("fact {index} is drawn"))
+}
+
+#[gpui::test]
+fn a_detail_that_fits_its_pane_has_nothing_to_scroll_and_a_long_one_has(cx: &mut TestAppContext) {
+    for (name, body) in detail_bodies() {
+        let long = name == "long text";
+        let (_port, launcher, cx) = on_split_detail(vec![body], 3, cx);
+        let overflows = launcher.read_with(cx, |launcher, _| {
+            let open = launcher.view.as_ref().expect("the view");
+            let state = open.detail_scroll.borrow();
+            state.overflows()
+        });
+        assert_eq!(overflows, long, "{name}: the owner sees an overflow");
+    }
+}
+
+#[gpui::test]
+fn the_body_and_the_facts_stand_one_stack_gap_apart(cx: &mut TestAppContext) {
+    // A long text fills the pane, so nothing but the gap stands between it
+    // and the hairline, and the gap again between the hairline and the facts.
+    let (_, long_text) = detail_bodies().pop().expect("the long text");
+    let (_port, _launcher, cx) = on_split_detail(vec![long_text], 3, cx);
+    let (_, _, _, code_bottom) = box_of(cx, "view-code:/#1/body/#0");
+    let (_, hairline, hairline_top, hairline_bottom) = box_of(cx, "view-detail-hairline");
+    let (_, _, facts_top, _) = box_of(cx, "view-facts:/#1/body/facts");
+    let gap = torchsnap_gadget_ui::ui::Gap::Medium.points();
+    assert_eq!(hairline_top - code_bottom, gap);
+    assert_eq!(hairline, torchsnap_gadget_ui::ui::layout::HOST.divider);
+    assert_eq!(facts_top - hairline_bottom, gap);
+}
+
+#[gpui::test]
+fn a_detail_whose_stack_does_not_end_in_facts_is_drawn_as_one(cx: &mut TestAppContext) {
+    let stack = ui::vstack()
+        .key("body")
+        .child(ui::facts([("Type", "Text")]).key("facts"))
+        .child(ui::text("after the facts").key("after"));
+    let (_port, _launcher, cx) = on_split_body(stack.into(), cx);
+    let (_, _, pane_top, _) = box_of(cx, "view-split-second");
+    let (_, _, facts_top, _) = box_of(cx, "view-facts:/#1/body/facts");
+    assert!(
+        facts_top - pane_top < 40.0,
+        "{facts_top} in a pane at {pane_top}"
+    );
+    assert!(cx.debug_bounds("view-detail-hairline").is_none());
+}
+
+#[gpui::test]
+fn facts_alone_in_a_detail_are_drawn_as_one(cx: &mut TestAppContext) {
+    let stack = ui::vstack()
+        .key("body")
+        .child(ui::facts([("Type", "Text")]).key("facts"));
+    let (_port, _launcher, cx) = on_split_body(stack.into(), cx);
+    let (_, _, pane_top, _) = box_of(cx, "view-split-second");
+    let (_, _, facts_top, _) = box_of(cx, "view-facts:/#1/body/facts");
+    assert!(
+        facts_top - pane_top < 40.0,
+        "{facts_top} in a pane at {pane_top}"
+    );
+    assert!(cx.debug_bounds("view-detail-hairline").is_none());
+}
+
+#[gpui::test]
+fn a_long_text_scrolls_inside_the_detail_and_the_facts_stay_in_view(cx: &mut TestAppContext) {
+    let text = ui::text(long_text(200)).into();
+    let (_port, launcher, cx) = on_split_detail(vec![text], 3, cx);
+    let (_, _, _, pane_bottom) = box_of(cx, "view-split-second");
+    let (_, _, _, facts_bottom) = box_of(cx, "view-facts:/#1/body/facts");
+    assert!(facts_bottom <= pane_bottom);
+    let overflows = launcher.read_with(cx, |launcher, _| {
+        let open = launcher.view.as_ref().expect("the view");
+        let state = open.detail_scroll.borrow();
+        state.overflows()
+    });
+    assert!(overflows, "the owner sees no overflow");
+}
+
+#[gpui::test]
+fn a_wrapped_text_fills_the_pane_down_to_the_hairline(cx: &mut TestAppContext) {
+    // A short text, a paragraph that wraps into a few rows and a line the
+    // wrapper breaks inside the word all take the whole height, which a
+    // short one does not use up with its rows.
+    let paragraph = (0..40)
+        .map(|word| format!("word{word}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let url = format!("https://example.org/{}", "path/".repeat(40));
+    for (name, text) in [
+        ("short", "one\ntwo".to_owned()),
+        ("paragraph", paragraph),
+        ("url", url),
+    ] {
+        let (_port, launcher, cx) = on_split_detail(vec![ui::code(text).wrap(true).into()], 3, cx);
+        let (_, height, _, bottom) = box_of(cx, "view-code:/#1/body/#0");
+        let (_, _, hairline_top, _) = box_of(cx, "view-detail-hairline");
+        let gap = torchsnap_gadget_ui::ui::Gap::Medium.points();
+        assert_eq!(hairline_top - bottom, gap, "{name}");
+        assert!(height > 60.0, "{name}: {height}");
+        let scrollable = launcher.read_with(cx, |launcher, cx| {
+            let open = launcher.view.as_ref().expect("the view");
+            let list = open.detail_scroll.borrow().code.clone().expect("the list");
+            list.read(cx).metrics().is_scrollable()
+        });
+        assert!(!scrollable, "{name}: the code scrolls");
+    }
+}
+
+#[gpui::test]
+fn a_wrapped_text_in_a_detail_without_facts_fills_the_pane(cx: &mut TestAppContext) {
+    let stack = ui::vstack()
+        .key("body")
+        .child(ui::code("one\ntwo").wrap(true));
+    let (_port, _launcher, cx) = on_split_body(stack.into(), cx);
+    let (_, _, _, pane_bottom) = box_of(cx, "view-split-second");
+    let (_, _, _, code_bottom) = box_of(cx, "view-code:/#1/body/#0");
+    assert!(
+        (pane_bottom - code_bottom - under_the_facts()).abs() <= 1.0,
+        "{code_bottom} in a pane ending at {pane_bottom}"
+    );
+}
+
+#[gpui::test]
+fn a_wrapped_text_under_a_picture_that_takes_the_pane_keeps_a_few_lines(cx: &mut TestAppContext) {
+    let both: ui::Node<String> = ui::vstack()
+        .child(ui::image(
+            ui::ImageRef::key("photo"),
+            ui::Alt::text("A photo"),
+        ))
+        .child(ui::code("one\ntwo").wrap(true))
+        .into();
+    let (_port, _launcher, cx) = on_split_detail(vec![both], 3, cx);
+    let (_, height, _, _) = box_of(cx, "view-code:/#1/body/#0/#1");
+    assert!(height >= 60.0, "{height}");
+}
+
+#[gpui::test]
+fn a_fact_stands_as_its_label_over_its_value_and_facts_wrap_into_rows(cx: &mut TestAppContext) {
+    let (_port, _launcher, cx) = on_split_detail(vec![ui::code("hello").wrap(true).into()], 3, cx);
+    let (first, second, third) = (fact_cell(cx, 0), fact_cell(cx, 1), fact_cell(cx, 2));
+    assert_eq!(first.top(), second.top(), "two cells share a row");
+    assert!(second.left() > first.right(), "the cells have a gap");
+    assert_eq!(
+        first.left(),
+        third.left(),
+        "the row wraps to the first column"
+    );
+    assert_eq!(
+        f32::from(third.top() - first.bottom()),
+        super::gadget_view::FACT_ROW_GAP
+    );
+    assert_eq!(
+        f32::from(first.size.width),
+        super::gadget_view::FACT_CELL_WIDTH
+    );
+    assert_eq!(f32::from(first.size.height), HOST_FACT_CELL_HEIGHT);
+}
+
+#[gpui::test]
+fn the_footer_draws_one_hairline_above_the_facts_with_a_divider_or_without(
+    cx: &mut TestAppContext,
+) {
+    for divider in [true, false] {
+        let body = vec![ui::code("hello").wrap(true).into()];
+        let (_port, _launcher, cx) = on_split_detail_shape(body, 3, divider, cx);
+        // The gadget's own divider is absorbed by the footer's hairline.
+        assert!(
+            cx.debug_bounds("view-divider:/#1/body/#1").is_none(),
+            "divider {divider}: the gadget's divider is drawn as well"
+        );
+        let (_, _, facts_top, _) = box_of(cx, "view-facts:/#1/body/facts");
+        let (_, _, _, hairline_bottom) = box_of(cx, "view-detail-hairline");
+        assert_eq!(
+            facts_top - hairline_bottom,
+            torchsnap_gadget_ui::ui::Gap::Medium.points(),
+            "divider {divider}: the stack's gap lies between hairline and facts"
+        );
+    }
+}
+
+// =========================================================
 // Keys and windows with nothing to move to
 // =========================================================
 

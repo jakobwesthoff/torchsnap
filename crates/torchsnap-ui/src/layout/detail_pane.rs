@@ -9,8 +9,8 @@
 //! asks [`overflows`] whether there is anything to scroll.
 
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, ScrollHandle, SharedString, Styled, Window, div, point, px,
+    AnyElement, App, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    RenderOnce, ScrollHandle, SharedString, Stateful, Styled, Window, div, point, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -50,6 +50,7 @@ pub struct DetailPane {
     focus: FocusHandle,
     scroll: ScrollHandle,
     footer: Option<AnyElement>,
+    content_style: Option<ContentStyle>,
     children: Vec<AnyElement>,
 }
 
@@ -73,6 +74,7 @@ impl DetailPane {
             focus: focus.clone(),
             scroll: scroll.clone(),
             footer: None,
+            content_style: None,
             children: Vec::new(),
         }
     }
@@ -85,6 +87,22 @@ impl DetailPane {
         self
     }
 }
+
+impl DetailPane {
+    /// Styles the scrolled area the children stand in, see
+    /// [`ScrollView::content_style`].
+    #[must_use]
+    pub fn content_style(
+        mut self,
+        style: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static,
+    ) -> Self {
+        self.content_style = Some(Box::new(style));
+        self
+    }
+}
+
+/// Styles the scrolled area of a [`DetailPane`].
+type ContentStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
 impl ParentElement for DetailPane {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
@@ -127,15 +145,19 @@ impl RenderOnce for DetailPane {
                 cx.stop_propagation();
                 cx.refresh_windows();
             })
-            .child(
-                ScrollView::new(("detail-scroll", 0usize))
+            .child({
+                let view = ScrollView::new(("detail-scroll", 0usize))
                     .track(&self.scroll)
                     .w_full()
                     .h_auto()
                     .flex_1()
                     .min_h_0()
-                    .children(content),
-            )
+                    .children(content);
+                match self.content_style {
+                    Some(style) => view.content_style(style),
+                    None => view,
+                }
+            })
             .children(self.footer);
         Accessible::labelled(Role::Group, self.label).apply(pane)
     }

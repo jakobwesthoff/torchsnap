@@ -27,7 +27,7 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::time_label::TimeSource;
 use torchsnap_ui::theme::Theme;
 
-use super::content::{Drawer, InlineIcon, LinkHandler};
+use super::content::{Cap, Drawer, InlineIcon, LinkHandler};
 use super::{Documents, ImageRequest, ShownImage};
 
 /// The id of the frame, and the selector tests find it by.
@@ -192,7 +192,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             spoken: false,
             stops: false,
             state: SharedString::new_static("inline"),
-            room: INLINE_MAX_HEIGHT,
+            cap: Cap::Points(INLINE_MAX_HEIGHT),
             in_detail_column: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),

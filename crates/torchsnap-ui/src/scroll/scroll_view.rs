@@ -8,9 +8,9 @@ use super::child_id;
 use super::scrollbar::Scrollbar;
 use crate::a11y::{Accessible, Role};
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
-    RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
+    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, px,
 };
 
 /// A vertically scrolling area with an overlay scrollbar. It fills its
@@ -25,9 +25,17 @@ pub struct ScrollView {
     /// Set: the view is as tall as its content up to this many points and
     /// scrolls beyond, instead of filling its parent.
     max_height: Option<f32>,
+    /// Set: the view is as tall as its content, for a parent that takes
+    /// its content's height.
+    natural: bool,
+    /// Lays out the content area, whose children are the view's.
+    content_style: Option<ContentStyle>,
     style: StyleRefinement,
     children: Vec<AnyElement>,
 }
+
+/// Styles the content area of a scroll view.
+type ContentStyle = Box<dyn FnOnce(Stateful<Div>) -> Stateful<Div>>;
 
 /// The area is a scroll view named by its owner.
 fn accessible(label: &SharedString) -> Accessible {
@@ -41,6 +49,8 @@ impl ScrollView {
             handle: None,
             label: None,
             max_height: None,
+            natural: false,
+            content_style: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
         }
@@ -71,6 +81,27 @@ impl ScrollView {
         self.max_height = Some(max_height);
         self
     }
+
+    /// Styles the content area the children stand in, such as making it a
+    /// flex column. The area is as large as the view, so a percentage size
+    /// of a child resolves against the view, and the children's own
+    /// heights make what scrolls.
+    #[must_use]
+    pub fn content_style(
+        mut self,
+        style: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static,
+    ) -> Self {
+        self.content_style = Some(Box::new(style));
+        self
+    }
+
+    /// Makes the view as tall as its content, for a place whose parent has
+    /// no height of its own to fill.
+    #[must_use]
+    pub fn natural_height(mut self) -> Self {
+        self.natural = true;
+        self
+    }
 }
 
 impl Styled for ScrollView {
@@ -95,16 +126,22 @@ impl RenderOnce for ScrollView {
                 .clone(),
         };
         let content = div().id(child_id(&self.id, "content"));
+        let content = match self.content_style {
+            Some(style) => style(content),
+            None => content,
+        };
         let content = match self.max_height {
             // A height in percent of a parent that takes its content's
             // height resolves to nothing, so the content area carries the
             // cap itself.
             Some(max) => content.w_full().max_h(px(max)),
+            None if self.natural => content.w_full(),
             None => content.size_full(),
         };
         let outer = div().id(self.id.clone()).relative();
         let outer = match self.max_height {
             Some(max) => outer.w_full().max_h(px(max)),
+            None if self.natural => outer.w_full(),
             None => outer.size_full(),
         };
         let mut outer = match &self.label {

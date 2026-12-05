@@ -195,3 +195,72 @@ fn a_fitted_view_stops_at_its_cap_and_scrolls_the_rest(cx: &mut TestAppContext) 
     assert_eq!(f32::from(bounds.size.height), VIEWPORT);
     assert_eq!(f32::from(handle.max_offset().y), 1000.0 - VIEWPORT);
 }
+
+#[gpui::test]
+fn a_natural_view_takes_the_height_of_its_content_however_tall(cx: &mut TestAppContext) {
+    for content in [40.0, 1000.0] {
+        let height = crate::test_support::laid_out_height(cx, move || {
+            ScrollView::new("natural")
+                .natural_height()
+                .child(div().h(px(content)))
+                .into_any_element()
+        });
+        assert_eq!(height, content);
+    }
+}
+
+#[gpui::test]
+fn the_content_area_lays_out_its_children_as_styled_and_scrolls_the_rest(cx: &mut TestAppContext) {
+    let handle = ScrollHandle::new();
+    let tracked = handle.clone();
+    let (_, cx) = crate::test_support::probe(cx, move || {
+        div()
+            .h(px(VIEWPORT))
+            .child(
+                ScrollView::new("styled")
+                    .track(&tracked)
+                    .content_style(|content| content.flex().flex_col().gap(px(10.)))
+                    .child(
+                        div()
+                            .debug_selector(|| "first".into())
+                            .h(px(80.))
+                            .flex_none(),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "second".into())
+                            .h(px(80.))
+                            .flex_none(),
+                    ),
+            )
+            .into_any_element()
+    });
+    settle(cx);
+    let first = cx.debug_bounds("first").expect("the first child");
+    let second = cx.debug_bounds("second").expect("the second child");
+    assert_eq!(f32::from(second.top() - first.bottom()), 10.0);
+    assert_eq!(f32::from(handle.max_offset().y), 170.0 - VIEWPORT);
+}
+
+#[gpui::test]
+fn a_child_of_the_content_area_takes_a_percentage_of_the_view(cx: &mut TestAppContext) {
+    let (_, cx) = crate::test_support::probe(cx, move || {
+        div()
+            .h(px(VIEWPORT))
+            .child(
+                ScrollView::new("percent")
+                    .content_style(|content| content.flex().flex_col())
+                    .child(
+                        div()
+                            .debug_selector(|| "tall".into())
+                            .h(px(1000.))
+                            .max_h_full()
+                            .flex_none(),
+                    ),
+            )
+            .into_any_element()
+    });
+    settle(cx);
+    let tall = cx.debug_bounds("tall").expect("the child");
+    assert_eq!(f32::from(tall.size.height), VIEWPORT);
+}

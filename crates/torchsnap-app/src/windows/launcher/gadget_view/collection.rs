@@ -192,6 +192,14 @@ pub(super) fn row_size(layout: LayoutGeometry) -> RowSize {
     }
 }
 
+/// The height of one row of `layout`, or of one row of cells.
+pub(super) fn first_row_height(layout: LayoutGeometry) -> f32 {
+    match layout {
+        LayoutGeometry::Rows(size) => size.points(),
+        LayoutGeometry::Grid(grid) => grid.cell_height,
+    }
+}
+
 /// Where the shown rows or cells stand.
 pub(super) fn geometry(sections: &[ShownSection], layout: LayoutGeometry) -> CollectionGeometry {
     let spans: Vec<SectionSpan> = sections

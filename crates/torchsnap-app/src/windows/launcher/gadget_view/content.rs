@@ -74,41 +74,107 @@ fn takes_the_rest<I>(node: &ValidNode<I>) -> bool {
     )
 }
 
+/// What bounds the height of an image, a code block or a scroll area
+/// beyond its content.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Cap {
+    /// The height of the parent: a percentage that resolves where the
+    /// parents up to a box of the layout's own height have one, and caps
+    /// nothing where they take their content's height.
+    Parent,
+    /// A height in points, for a frame whose own height is its content's.
+    Points(f32),
+}
+
+/// A detail's content as its pane lays it out, see [`Drawer::detail_parts`].
+pub(super) struct DetailParts {
+    pub(super) children: Vec<AnyElement>,
+    /// The gap and alignment of the stack the children came from; `None`
+    /// for content that was no stack.
+    pub(super) layout: Option<(Gap, Align)>,
+    pub(super) tail: Option<AnyElement>,
+}
+
+/// `element` laid out as a stack along `axis` with `gap` between its
+/// children and `align` across. A row that holds an image is as wide as its
+/// parent, as the third of a row needs its width to be definite.
+pub(super) fn stack_layout<E: Styled>(
+    element: E,
+    axis: Axis,
+    gap: Gap,
+    align: Align,
+    row_with_image: bool,
+) -> E {
+    let stack = element.flex().min_w_0().gap(px(gap.points()));
+    let stack = match axis {
+        Axis::Vertical => stack.flex_col().w_full(),
+        Axis::Horizontal if row_with_image => stack.flex_row().w_full(),
+        _ => stack.flex_row(),
+    };
+    match align {
+        Align::Start => stack.items_start(),
+        Align::Center => stack.items_center(),
+        Align::End => stack.items_end(),
+        Align::Stretch => stack.items_stretch(),
+        _ => stack.items_start(),
+    }
+}
+
 /// The width of an image's box over its height.
 const IMAGE_ASPECT_RATIO: f32 = 4.0 / 3.0;
+
+impl Cap {
+    /// `element`, a box of 4:3 as wide as its column, kept within the cap.
+    /// With a height in points the box is as wide as that height allows at
+    /// 4:3, so a box the cap limits is narrower than its column as a real
+    /// width and the stack's align places it. Under a percentage the width
+    /// follows the capped height.
+    fn image_box<E: Styled>(self, element: E) -> E {
+        match self {
+            Cap::Parent => element.max_h_full(),
+            Cap::Points(points) => element
+                .max_w(px(points * IMAGE_ASPECT_RATIO))
+                .max_h(px(points)),
+        }
+    }
+
+    /// `element` at most as tall as the cap. Under the parent it gives way
+    /// to the height its flex parent has.
+    fn height<E: Styled>(self, element: E) -> E {
+        match self {
+            Cap::Parent => element.min_h_0().flex_shrink(1.0),
+            Cap::Points(points) => element.max_h(px(points)),
+        }
+    }
+
+    /// `view` as tall as its content up to the cap, scrolling the rest.
+    fn scroll_view(self, view: ScrollView) -> ScrollView {
+        match self {
+            Cap::Parent => view.natural_height(),
+            Cap::Points(points) => view.fit_content(points),
+        }
+    }
+}
 
 /// The gap between a fact's label and its value.
 const FACT_GAP: f32 = 8.0;
 
 /// The width of one fact in the facts area of a detail pane.
-pub(super) const FACT_CELL_WIDTH: f32 = 128.0;
+pub const FACT_CELL_WIDTH: f32 = 128.0;
 /// The space between two facts of a row.
-pub(super) const FACT_COLUMN_GAP: f32 = 24.0;
+pub const FACT_COLUMN_GAP: f32 = 24.0;
 /// The space between two rows of facts.
-pub(super) const FACT_ROW_GAP: f32 = 12.0;
+pub const FACT_ROW_GAP: f32 = 12.0;
 /// The space between a fact's label and its value.
-pub(super) const FACT_CELL_GAP: f32 = 2.0;
+pub const FACT_CELL_GAP: f32 = 2.0;
 
-/// The lines a wrapped code block in the detail column keeps when
-/// something else takes the pane's height.
-const WRAPPED_CODE_FLOOR_LINES: f32 = 3.0;
+/// The height a wrapped code block in the detail column keeps when
+/// something else takes the pane's height: three lines.
+const WRAPPED_CODE_FLOOR: f32 = 3.0 * CODE_LINE_HEIGHT;
 
-/// How many facts stand side by side in a row `width` points wide: as
-/// many cells as fit with their gaps, at least one.
-pub(super) fn fact_columns(width: f32) -> usize {
-    (((width + FACT_COLUMN_GAP) / (FACT_CELL_WIDTH + FACT_COLUMN_GAP)).floor() as usize).max(1)
-}
-
-/// The height of `count` facts in rows `width` points wide: each row is a
-/// caption line over a body line.
-pub(super) fn facts_grid_height(count: usize, width: f32) -> f32 {
-    if count == 0 {
-        return 0.0;
-    }
-    let rows = count.div_ceil(fact_columns(width)) as f32;
-    let cell = HOST.text_caption + FACT_CELL_GAP + HOST.text_body;
-    rows * cell + (rows - 1.0) * FACT_ROW_GAP
-}
+/// The height a scroll area in the detail column keeps when something else
+/// takes the pane's height.
+const SCROLL_FLOOR: f32 = 3.0 * CODE_LINE_HEIGHT;
 
 // =========================================================
 // Sizes and colours
@@ -361,11 +427,11 @@ pub(super) struct Drawer<'a, I> {
     /// the node's key path: the session, so another session of the same
     /// view starts fresh.
     pub(super) state: SharedString,
-    /// The surface's visible height, which a code or scroll area grows to
-    /// at most.
-    pub(super) room: f32,
+    /// What a code or scroll area and an image grow to at most.
+    pub(super) cap: Cap,
     /// Whether the nodes drawn are in the detail pane's column of vertical
-    /// stacks, where wrapped code fills the room.
+    /// stacks, where wrapped code and scroll areas fill the height the
+    /// pane leaves.
     pub(super) in_detail_column: bool,
     /// The host's parse of each markdown node, by node path.
     pub(super) markdown: &'a HashMap<String, Arc<Document>>,
@@ -404,7 +470,7 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
             spoken: self.spoken,
             stops: self.stops,
             state,
-            room: self.room,
+            cap: self.cap,
             in_detail_column: self.in_detail_column,
             markdown: self.markdown,
             on_link: self.on_link.clone(),
@@ -416,10 +482,10 @@ impl<'a, I: Eq + Hash> Drawer<'a, I> {
         }
     }
 
-    /// The same drawer for a region that has `room` points of height.
-    pub(super) fn with_room(&self, room: f32) -> Drawer<'a, I> {
+    /// The same drawer capping by `cap`.
+    pub(super) fn with_cap(&self, cap: Cap) -> Drawer<'a, I> {
         let mut drawer = self.keyed(self.state.clone());
-        drawer.room = room;
+        drawer.cap = cap;
         drawer
     }
 
@@ -463,14 +529,15 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             return drawn;
         }
         let id = child_id(node, "speech");
-        // An image's box spans its column up to what the room's height
+        // An image's box spans its column up to what the cap's height
         // allows at 4:3, so the node around it spans the same: a stack that
         // aligns its children to the start gives a node only the width of
         // its content, which an image has none of, and a node wider than the
         // box would keep the box from following the stack's align.
         let spans = matches!(node.kind(), ValidKind::Image { .. });
         let spanned = |element: gpui::Stateful<gpui::Div>| {
-            element.w_full().max_w(px(self.room * IMAGE_ASPECT_RATIO))
+            self.cap
+                .image_box(element.w_full().aspect_ratio(IMAGE_ASPECT_RATIO))
         };
         match speech(node, self.time_source.now()) {
             Speech::Children => drawn,
@@ -608,6 +675,25 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
+        let drawn = self.stack_children(axis, children, window, cx);
+        // In the detail column a stack grows into the height the pane
+        // leaves, which a wrapped code block in it fills.
+        stack_layout(div(), axis, gap, align, children.iter().any(holds_image))
+            .when(axis == Axis::Vertical && self.in_detail_column, |stack| {
+                stack.flex_grow(1.0)
+            })
+            .children(drawn)
+            .into_any_element()
+    }
+
+    /// The children of a stack along `axis`, drawn for its layout.
+    fn stack_children(
+        &self,
+        axis: Axis,
+        children: &[ValidNode<I>],
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Vec<AnyElement> {
         // A row that holds an image somewhere below it shares its width
         // among its children: the ones on an image's path take a third each
         // and the others the rest, so the text beside a picture wraps in
@@ -621,7 +707,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             row = self.in_detail_column(false);
             &row
         };
-        let children: Vec<AnyElement> = children
+        children
             .iter()
             .map(|child| {
                 let drawn = this.node(child, axis, window, cx);
@@ -644,48 +730,23 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                     drawn
                 }
             })
-            .collect();
-        let stack = div()
-            .flex()
-            .min_w_0()
-            .gap(px(gap.points()))
-            .children(children);
-        let stack = match axis {
-            // In the detail column a stack grows into the height the pane
-            // leaves, which a wrapped code block in it fills.
-            Axis::Vertical => stack
-                .flex_col()
-                .w_full()
-                .when(self.in_detail_column, |stack| stack.flex_grow(1.0)),
-            // The third of a row needs the row's width to be definite.
-            Axis::Horizontal if row_with_image => stack.flex_row().w_full(),
-            _ => stack.flex_row(),
-        };
-        match align {
-            Align::Start => stack.items_start(),
-            Align::Center => stack.items_center(),
-            Align::End => stack.items_end(),
-            Align::Stretch => stack.items_stretch(),
-            _ => stack.items_start(),
-        }
-        .into_any_element()
+            .collect()
     }
 
-    /// The vertical stack `node` drawn as two stacks with its own gap and
-    /// alignment: its children before `body_end` drawn by `self`, and those
-    /// from `tail_start` on drawn by `tail_drawer`; the ones between are left
-    /// out. `None` for
-    /// any other node. The stack itself has no node of its own in the
-    /// accessibility tree, so nothing is lost by drawing it in two parts.
-    pub(super) fn stack_parts(
+    /// What `node` is drawn as inside a detail's scrolled area: the
+    /// children of its vertical stack before `body_end`, one element each
+    /// so the area lays them out, with the stack's gap and alignment, and
+    /// from `tail_start` on the tail drawn by `tail_drawer` as one stack.
+    /// Another node is its own only child. The stack has no node of its own
+    /// in the accessibility tree, so nothing is lost by drawing it in two
+    /// parts.
+    pub(super) fn detail_parts(
         &self,
-        tail_drawer: &Drawer<'_, I>,
         node: &ValidNode<I>,
-        body_end: usize,
-        tail_start: usize,
+        split: Option<(&Drawer<'_, I>, usize, usize)>,
         window: &mut Window,
         cx: &mut App,
-    ) -> Option<(AnyElement, AnyElement)> {
+    ) -> DetailParts {
         let ValidKind::Stack {
             axis: Axis::Vertical,
             gap,
@@ -694,14 +755,28 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             ..
         } = node.kind()
         else {
-            return None;
+            return DetailParts {
+                children: vec![self.node(node, Axis::Vertical, window, cx)],
+                layout: None,
+                tail: None,
+            };
         };
-        let head = &children[..body_end.min(children.len())];
-        let tail = &children[tail_start.min(children.len())..];
-        Some((
-            self.stack(Axis::Vertical, *gap, *align, head, window, cx),
-            tail_drawer.stack(Axis::Vertical, *gap, *align, tail, window, cx),
-        ))
+        let (body_end, tail) = match split {
+            Some((tail_drawer, body_end, tail_start)) => {
+                let tail = &children[tail_start.min(children.len())..];
+                (
+                    body_end.min(children.len()),
+                    Some(tail_drawer.stack(Axis::Vertical, *gap, *align, tail, window, cx)),
+                )
+            }
+            None => (children.len(), None),
+        };
+        let body = &children[..body_end];
+        DetailParts {
+            children: self.stack_children(Axis::Vertical, body, window, cx),
+            layout: Some((*gap, *align)),
+            tail,
+        }
     }
 
     fn text(
@@ -743,8 +818,10 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         SharedString::from(format!("view-{kind}:{}:{key}", self.state))
     }
 
-    /// A scroll area: as tall as its child up to the room, scrolling the
-    /// rest.
+    /// A scroll area. In the detail column it fills the height the pane
+    /// leaves, as wrapped code does, and scrolls what is taller. Elsewhere
+    /// it is as tall as its child up to the cap and scrolls the rest; under
+    /// a parent that takes its content's height it shows the child whole.
     fn scroll(
         &self,
         node: &ValidNode<I>,
@@ -753,22 +830,34 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         cx: &mut App,
     ) -> AnyElement {
         // What a scroll area holds is as tall as it is, so code in it does
-        // not fill the room.
+        // not fill the pane.
         let drawn = self
             .in_detail_column(false)
             .node(child, Axis::Vertical, window, cx);
-        let mut view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
+        let view = ScrollView::new(ElementId::from(self.state_id("scroll", node))).child(drawn);
         let path = node.path().to_owned();
         let area = div()
             .id(ElementId::from(self.state_id("scroll-area", node)))
             .debug_selector(move || format!("view-scroll:{path}"))
             .w_full();
+        let fills = self.in_detail_column;
+        let (area, view) = if fills {
+            // Basis 0, so a long child does not make the detail taller than
+            // its pane; the list is laid over the box as the code's is, see
+            // [`Drawer::code`].
+            (
+                area.relative().flex_1().min_h(px(SCROLL_FLOOR)),
+                view.absolute().top_0().left_0().size_full(),
+            )
+        } else {
+            (area, self.cap.scroll_view(view))
+        };
         if !self.stops {
-            return area.child(view.fit_content(self.room)).into_any_element();
+            return area.child(view).into_any_element();
         }
         // Focused, the area scrolls with the keys as a detail pane does.
         let (focus, scroll) = self.focus_and_scroll("scroll", node, window, cx);
-        view = view.track(&scroll);
+        let view = view.track(&scroll);
         // The focus border lies over the area, so the area keeps its size
         // and its content its place whether it has focus or not.
         let ring = focus.is_focused(window).then(|| {
@@ -788,12 +877,12 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                     cx.refresh_windows();
                 }
             })
-            .child(view.fit_content(self.room))
+            .child(view)
             .children(ring)
             .into_any_element()
     }
 
-    /// Code: as tall as its lines up to the room. Wrapped code in the
+    /// Code: as tall as its lines up to the cap. Wrapped code in the
     /// detail column grows into the height the pane leaves instead: the
     /// rows its text wraps into are known only for the rows in view, and a
     /// text that takes a few of them would sit in a strip of the pane with
@@ -833,11 +922,9 @@ impl<I: Eq + Hash> Drawer<'_, I> {
             // its pane; the stacks around it grow, see
             // [`Drawer::stack`]. The floor keeps a text readable under a
             // picture that takes the pane's height.
-            area.relative()
-                .flex_1()
-                .min_h(px(WRAPPED_CODE_FLOOR_LINES * CODE_LINE_HEIGHT))
+            area.relative().flex_1().min_h(px(WRAPPED_CODE_FLOOR))
         } else {
-            area.h(px((lines as f32 * CODE_LINE_HEIGHT).min(self.room)))
+            self.cap.height(area.h(px(lines as f32 * CODE_LINE_HEIGHT)))
         };
         if self.stops
             && let Some(sink) = self.code_lists
@@ -1034,16 +1121,14 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         .top(px(0.))
         .left(px(0.))
         .size_full();
-        div()
-            .debug_selector(move || format!("view-image:{path}"))
-            .relative()
-            .w_full()
-            // The box is as wide as the room's height allows at 4:3, so a
-            // box the room caps is narrower than its column as a real width
-            // and the stack's align places it.
-            .max_w(px(self.room * IMAGE_ASPECT_RATIO))
-            .aspect_ratio(IMAGE_ASPECT_RATIO)
-            .max_h(px(self.room))
+        self.cap
+            .image_box(
+                div()
+                    .debug_selector(move || format!("view-image:{path}"))
+                    .relative()
+                    .w_full()
+                    .aspect_ratio(IMAGE_ASPECT_RATIO),
+            )
             .overflow_hidden()
             // The margins of a picture that does not fill its box.
             .when(ready, |image_box| image_box.bg(self.palette.surface_inset))

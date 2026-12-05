@@ -23,24 +23,15 @@ use torchsnap_gadget_ui::model::{
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{Axis, Share};
 use torchsnap_ui::layout::detail_pane::DetailPane;
-use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
+use torchsnap_ui::layout::split_pane::SplitShare;
 use torchsnap_ui::loading::Loading;
 
 use super::collection::{held, shown};
-use super::content::{Drawer, facts_grid_height};
-use super::{LIST_WIDTH, SurfaceStop, ViewSurface};
+use super::content::{Cap, Drawer, stack_layout};
+use super::{SurfaceStop, ViewSurface};
 
 /// Room between a pane's edge and its content, as the display nodes have.
-pub(super) const PANE_PADDING: f32 = 16.0;
-
-/// The width of what a detail pane's content spans, for a split whose list
-/// pane is `list_width` points wide, which is `share` of the split's width.
-/// The detail pane is what the list pane and the divider leave.
-pub(super) fn detail_inner_width(list_width: f32, share: Share) -> f32 {
-    let split_width = list_width / split_share(share).fraction();
-    let pane = split_width - list_width - SplitPane::DIVIDER;
-    pane - 2.0 * DetailPane::BORDER - 2.0 * PANE_PADDING
-}
+pub const PANE_PADDING: f32 = 16.0;
 
 /// The facts at the end of a detail's root stack, which the pane keeps at
 /// its bottom at their natural height while the rest of the detail takes
@@ -54,16 +45,12 @@ pub(super) struct Tail {
     /// The root stack's gap, which also separates the body from the tail
     /// and the hairline from the facts.
     gap: f32,
-    /// What the tail takes: the hairline, the facts, the gap between them
-    /// and the space below.
-    pub(super) height: f32,
 }
 
-/// The tail of `content` in a pane whose content is `inner_width` points
-/// wide: the root is a vertical stack whose last child is
+/// The tail of `content`: the root is a vertical stack whose last child is
 /// facts, optionally after a divider, and something stands before them.
 /// Any other detail has none and is drawn as one.
-pub(super) fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> {
+pub(super) fn tail<I>(content: &ValidNode<I>) -> Option<Tail> {
     let ValidKind::Stack {
         axis: Axis::Vertical,
         gap,
@@ -86,17 +73,10 @@ pub(super) fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> 
     if body_end == 0 {
         return None;
     }
-    let ValidKind::Facts { facts, .. } = children[last].kind() else {
-        return None;
-    };
     Some(Tail {
         body_end,
         facts: last,
         gap: gap.points(),
-        height: HOST.divider
-            + gap.points()
-            + facts_grid_height(facts.len(), inner_width)
-            + PANE_PADDING,
     })
 }
 
@@ -128,13 +108,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         cx: &mut App,
     ) -> AnyElement {
         match split.second() {
-            ValidPane::Detail(detail) => {
-                let list_width = self
-                    .list_width
-                    .unwrap_or_else(|| LIST_WIDTH * split_share(split.share()).fraction());
-                let inner = detail_inner_width(list_width, split.share());
-                self.detail(detail, inner, drawer, window, cx)
-            }
+            ValidPane::Detail(detail) => self.detail(detail, drawer, window, cx),
             ValidPane::Content(node) => {
                 // The pane is a stop of Tab and scrolls like a detail, also
                 // from the field with Ctrl+D and Ctrl+U.
@@ -184,12 +158,11 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         }
     }
 
-    /// The detail pane, whose content is `inner_width` points wide: the
-    /// detail when it belongs to the selected item, else the loading state; the list's empty state when it shows none.
+    /// The detail pane: the detail when it belongs to the selected item,
+    /// else the loading state; the list's empty state when it shows none.
     fn detail(
         &self,
         detail: &ValidDetail<I>,
-        inner_width: f32,
         drawer: &Drawer<'_, I>,
         window: &mut Window,
         cx: &mut App,
@@ -258,71 +231,56 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 let keyed = drawer
                     .keyed(SharedString::from(format!("{}:detail:{item}", self.state)))
                     .in_detail_column(true)
+                    .with_cap(Cap::Parent)
                     .collecting_code(&code_lists);
-                let pane = match tail(node, inner_width) {
-                    Some(tail) => {
-                        // The body is drawn for the room the tail leaves,
-                        // so a picture or a text that takes the room it is
-                        // given fits above the facts.
-                        let room = (keyed.room
-                            - self.above
-                            - 2.0 * DetailPane::BORDER
-                            - PANE_PADDING
-                            - tail.gap
-                            - tail.height)
-                            .max(HOST.text_body);
-                        let keyed = keyed.with_room(room);
-                        let (body, facts) = keyed
-                            .stack_parts(
-                                &keyed.with_fact_cells(),
-                                node,
-                                tail.body_end,
-                                tail.facts,
-                                window,
-                                cx,
-                            )
-                            .expect("a tail exists only in a vertical stack");
-                        pane.footer(
-                            div()
-                                .w_full()
-                                .px(px(PANE_PADDING))
-                                .pb(px(PANE_PADDING))
-                                .flex()
-                                .flex_col()
-                                .gap(px(tail.gap))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "view-detail-hairline".into())
-                                        .w_full()
-                                        .h(px(HOST.divider))
-                                        .flex_none()
-                                        .bg(keyed.palette.border),
-                                )
-                                .child(facts),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "view-detail-content".into())
-                                .w_full()
-                                .min_h_full()
-                                .px(px(PANE_PADDING))
-                                .pt(px(PANE_PADDING))
-                                .pb(px(tail.gap))
-                                .flex()
-                                .flex_col()
-                                .child(body),
-                        )
-                    }
-                    None => pane.child(
-                        div()
+                // The children of the content's stack stand in the scrolled
+                // area itself, which is as tall as the pane leaves it: what
+                // they take beyond that scrolls, and a percentage of their
+                // height resolves against the area. What stands under the
+                // area is the pane's own, the facts or the padding.
+                let tail = tail(node);
+                let cells = keyed.with_fact_cells();
+                let split = tail
+                    .as_ref()
+                    .map(|tail| (&cells, tail.body_end, tail.facts));
+                let parts = keyed.detail_parts(node, split, window, cx);
+                let layout = parts.layout;
+                let pane = pane
+                    .content_style(move |content| {
+                        let content = content
                             .debug_selector(|| "view-detail-content".into())
                             .w_full()
-                            .min_h_full()
-                            .p(px(PANE_PADDING))
+                            .px(px(PANE_PADDING))
+                            .pt(px(PANE_PADDING));
+                        match layout {
+                            Some((gap, align)) => {
+                                stack_layout(content, Axis::Vertical, gap, align, false)
+                            }
+                            None => content.flex().flex_col(),
+                        }
+                    })
+                    .children(parts.children);
+                let pane = match (tail, parts.tail) {
+                    (Some(tail), Some(facts)) => pane.footer(
+                        div()
+                            .w_full()
+                            .px(px(PANE_PADDING))
+                            .pt(px(tail.gap))
+                            .pb(px(PANE_PADDING))
                             .flex()
                             .flex_col()
-                            .child(keyed.node(node, Axis::Vertical, window, cx)),
+                            .gap(px(tail.gap))
+                            .child(
+                                div()
+                                    .debug_selector(|| "view-detail-hairline".into())
+                                    .w_full()
+                                    .h(px(HOST.divider))
+                                    .flex_none()
+                                    .bg(keyed.palette.border),
+                            )
+                            .child(facts),
                     ),
+                    _ => pane.footer(div().h(px(PANE_PADDING)).flex_none()),
                 };
                 if let Some(detail_scroll) = &self.detail_scroll {
                     detail_scroll.borrow_mut().code = code_lists.take().into_iter().next();

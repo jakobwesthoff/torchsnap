@@ -27,7 +27,7 @@ use torchsnap_gadget_ui::filter::Filtered;
 use torchsnap_gadget_ui::model::{
     ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
 };
-use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry, split_room};
+use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
 use torchsnap_gadget_ui::ui::layout::GRID_INSET;
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{Axis, IconSize};
@@ -44,7 +44,11 @@ use torchsnap_ui::scroll::VirtualList;
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
 
+#[cfg(test)]
+pub use content::{FACT_CELL_GAP, FACT_CELL_WIDTH, FACT_ROW_GAP};
 pub use content::{InlineIcon, caption, icon_points, node_icons};
+#[cfg(test)]
+pub use detail::PANE_PADDING;
 pub use inline::InlineFrame;
 #[cfg(test)]
 pub use inline::{CONTENT_ID, FRAME_ID};
@@ -52,8 +56,10 @@ pub use status::announced_text;
 
 pub use collection::ListOrder;
 pub(crate) use collection::held;
-use collection::{Built, ShownSection, built, geometry, layout_geometry, row_size, shown};
-use content::{Drawer, badge_tone, time_label_entity};
+use collection::{
+    Built, ShownSection, built, first_row_height, geometry, layout_geometry, row_size, shown,
+};
+use content::{Cap, Drawer, badge_tone, time_label_entity};
 use detail::split_share;
 
 /// The host's words for a filtered list that kept nothing.
@@ -180,9 +186,6 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Where the list starts below the surface's top, as the last frame
     /// laid it out.
     list_top: f32,
-    /// How tall what stands above a split was laid out; the split's
-    /// panes have the room that is left.
-    above: f32,
     /// The list's own scroll and room, when it scrolls apart from the
     /// surface (in a split's pane); `None` scrolls it with the surface.
     list_viewport: Option<(f32, f32)>,
@@ -229,7 +232,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             scroll: 0.0,
             room,
             list_top: 0.0,
-            above: 0.0,
             list_viewport: None,
             stand_ins: false,
             list_width: None,
@@ -275,14 +277,6 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn list_top(mut self, list_top: f32) -> Self {
         self.list_top = list_top.max(0.0);
-        self
-    }
-
-    /// How tall what stands above a split is, as `on_measure` last
-    /// reported it, so a pane's content is drawn for the pane's height.
-    #[must_use]
-    pub fn above(mut self, above: f32) -> Self {
-        self.above = above.max(0.0);
         self
     }
 
@@ -584,7 +578,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             spoken: true,
             stops: true,
             state: self.state.clone(),
-            room: self.room,
+            cap: Cap::Points(self.room),
             in_detail_column: false,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
@@ -809,18 +803,14 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             || inline_above.is_some()
             || between_above.is_some())
         .then(|| {
-            // The list's pane keeps at least one of its rows; what stands
-            // above is cut to the rest of the room.
-            let row = self.view.collection().map_or(HOST.text_body, |collection| {
-                let layout = layout_geometry(collection, self.list_width_or_card());
-                split_room(self.room, self.room, layout).pane
-            });
+            // What stands above gives way to the list's pane, which keeps
+            // at least one of its rows.
             div()
                 .debug_selector(|| "view-split-above".into())
                 .relative()
                 .w_full()
-                .flex_none()
-                .max_h(px((self.room - row).max(0.0)))
+                .flex_shrink(1.0)
+                .min_h_0()
                 .overflow_hidden()
                 .flex()
                 .flex_col()
@@ -830,6 +820,9 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
                 .children(inline_above)
                 .children(between_above)
                 .child(marker(|parts, bounds| parts.above = Some(bounds)))
+        });
+        let pane_floor = self.view.collection().map_or(HOST.text_body, |collection| {
+            first_row_height(layout_geometry(collection, self.list_width_or_card()))
         });
         let second = self.second_pane(split, &drawer, window, cx);
         let panes = SplitPane::new(
@@ -858,7 +851,7 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .flex()
             .flex_col()
             .children(above_part)
-            .child(div().flex_1().min_h_0().w_full().child(panes))
+            .child(div().flex_1().min_h(px(pane_floor)).w_full().child(panes))
             .child(report)
             .into_any_element()
     }
