@@ -298,8 +298,8 @@ pub mod http {
         if origins.iter().any(|origin| origin == "*") {
             return Ok(());
         }
-        let parsed = url::Url::parse(url)
-            .map_err(|source| format!("could not parse URL: {source}"))?;
+        let parsed =
+            url::Url::parse(url).map_err(|source| format!("could not parse URL: {source}"))?;
         let origin = parsed.origin().ascii_serialization();
         if origins.contains(&origin) {
             Ok(())

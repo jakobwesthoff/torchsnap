@@ -213,9 +213,7 @@ mod tests {
     /// A state allowed to start requests whose console is off and whose
     /// log file collects what the host writes. The collector must outlive
     /// the state.
-    fn state_with_file_mirror(
-        collector: &Collector,
-    ) -> (GadgetState, Arc<Mutex<Vec<FileRecord>>>) {
+    fn state_with_file_mirror(collector: &Collector) -> (GadgetState, Arc<Mutex<Vec<FileRecord>>>) {
         let seen: Arc<Mutex<Vec<FileRecord>>> = Arc::default();
         let sink = Arc::clone(&seen);
         assert!(collector.set_file_mirror(move |record| {
