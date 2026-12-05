@@ -29,6 +29,8 @@ struct State {
     retry_results: BTreeMap<String, Result<(), PortError>>,
     /// Failures that `retry_enable` of a gadget clears or sets.
     failures_after_retry: BTreeMap<String, Option<String>>,
+    /// The icon files `icon_image` reads, by gadget id.
+    icons: BTreeMap<String, Vec<u8>>,
     calls: Vec<String>,
     /// What `message` answers per `<id> <method>`, first scripted first.
     messages: BTreeMap<String, VecDeque<Reply>>,
@@ -92,6 +94,11 @@ impl FakeGadgets {
             .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
             .collect();
         self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// The icon file `icon_image` answers for `id`.
+    pub fn script_icon(&self, id: &str, bytes: Vec<u8>) {
+        self.lock().icons.insert(id.to_owned(), bytes);
     }
 
     /// What the next `retry_enable` of `id` answers, and the failure it
@@ -188,6 +195,12 @@ impl GadgetsPort for FakeGadgets {
             };
         }
         state.retry_results.remove(id).unwrap_or(Ok(()))
+    }
+
+    fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
+        let mut state = self.lock();
+        state.calls.push(format!("icon_image {id}"));
+        state.icons.get(id).cloned()
     }
 
     fn message(

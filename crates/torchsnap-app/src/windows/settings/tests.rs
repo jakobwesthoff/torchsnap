@@ -359,3 +359,26 @@ fn the_options_ask_for_the_specified_sizes(cx: &mut TestAppContext) {
     assert!(titlebar.appears_transparent);
     assert!(titlebar.traffic_light_position.is_some());
 }
+
+// =========================================================
+// Gadget icons
+// =========================================================
+
+#[gpui::test]
+fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
+    let fake = app(cx, &[]);
+    let mut pictured = native("pictured", "Pictured");
+    pictured.icon = crate::ports::gadgets::GadgetIconRef::Manifest(
+        torchsnap_core::wasm::manifest::GadgetIcon::Asset("icon.png".to_owned()),
+    );
+    fake.set_gadgets(vec![pictured]);
+    fake.announce(crate::ports::gadgets::GadgetsChange::Resync);
+
+    let (_handle, _cx) = open_at(cx, None);
+
+    assert!(
+        fake.calls().contains(&"icon_image pictured".to_owned()),
+        "the sidebar reads the icon file: {:?}",
+        fake.calls()
+    );
+}

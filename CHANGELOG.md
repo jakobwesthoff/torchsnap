@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget whose manifest names an image file as its icon shows that image
+  in the settings sidebar and on the Gadgets page in the GPUI build. A
+  file over 1 MiB or 1024 pixels, or one that is no PNG, WebP or ICO
+  image, keeps the default icon.
 - The update window names the step that failed (check, download, verify,
   unpack, install or restart), "Copy details" copies the full error
   including its technical cause, and "Try Again" after a failed download

@@ -67,6 +67,12 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// gadget's `enable()` runs.
     fn retry_enable(&self, id: &str) -> Result<(), PortError>;
 
+    /// The bytes of the image file a WASM gadget's manifest names as its
+    /// icon, read from the gadget's source. `None` for a gadget whose
+    /// icon is not an image file, an unknown gadget and an unreadable
+    /// file. Blocks while the file is read.
+    fn icon_image(&self, id: &str) -> Option<Vec<u8>>;
+
     /// Sends a gadget's settings page message (`settings_<name>`) and
     /// returns its JSON answer as text.
     fn message(

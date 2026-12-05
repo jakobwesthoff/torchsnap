@@ -16,8 +16,8 @@ use torchsnap_core::gadgets::{self, GadgetMetadata};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::sinks::{MessageSink, SinkClosed};
-use torchsnap_core::wasm::manifest::Manifest;
-use torchsnap_core::wasm::source::GadgetSourceKind;
+use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
+use torchsnap_core::wasm::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
 
 use crate::bridge::pump::{self, Broadcast};
@@ -116,6 +116,29 @@ impl MessageSink for DiscardSink {
     }
 }
 
+/// The bytes of the image file `source`'s manifest names as its icon.
+fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
+    let GadgetIcon::Asset(path) = &source.manifest().gadget.icon else {
+        return None;
+    };
+    source
+        .read_file(path)
+        .inspect_err(|error| log::warn!("reading the icon file {path} failed: {error:#}"))
+        .ok()
+}
+
+/// The icon file of the gadget `id` in `registry`.
+fn registry_icon(registry: &GadgetSourceRegistry, id: &str) -> Option<Vec<u8>> {
+    // The lock is released before the read: a source may be slow.
+    let source = registry
+        .read()
+        // Entries are inserted whole, so a poisoned map is intact.
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(id)
+        .cloned()?;
+    icon_bytes(source.as_ref())
+}
+
 impl GadgetsPort for CoreGadgets {
     fn list(&self) -> Vec<GadgetDescription> {
         let manifests: HashMap<String, Manifest> = self
@@ -150,6 +173,10 @@ impl GadgetsPort for CoreGadgets {
         })
     }
 
+    fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
+        registry_icon(&self.registry, id)
+    }
+
     fn message(
         &self,
         id: &str,
@@ -181,6 +208,8 @@ impl GadgetsPort for CoreGadgets {
 
 #[cfg(test)]
 mod tests {
+    use torchsnap_core::wasm::source::DirectorySource;
+
     use super::*;
 
     fn manifest(id: &str, name: &str) -> Manifest {
@@ -227,6 +256,71 @@ mod tests {
         assert_eq!(clipboard.version, None);
         assert!(matches!(clipboard.icon, GadgetIconRef::Iconify(_)));
         assert_eq!(clipboard.settings_page, None);
+    }
+
+    fn gadget_dir(icon: &str, files: &[(&str, &[u8])]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        std::fs::write(
+            dir.path().join("manifest.toml"),
+            format!(
+                r#"
+                [gadget]
+                id = "pictured"
+                name = "Pictured"
+                description = "Has an icon file"
+                version = "1.0.0"
+                wasm = "pictured.wasm"
+                icon = "{icon}"
+                "#
+            ),
+        )
+        .expect("the manifest is written");
+        std::fs::write(dir.path().join("pictured.wasm"), b"").expect("the wasm is written");
+        for (path, bytes) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a file has a parent"))
+                .expect("the folder is created");
+            std::fs::write(path, bytes).expect("the file is written");
+        }
+        dir
+    }
+
+    #[test]
+    fn an_asset_icon_reads_the_file_from_the_gadgets_source() {
+        let dir = gadget_dir("assets/icon.webp", &[("assets/icon.webp", b"picture")]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), Some(b"picture".to_vec()));
+    }
+
+    #[test]
+    fn a_missing_icon_file_gives_none() {
+        let dir = gadget_dir("assets/icon.webp", &[]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), None);
+    }
+
+    #[test]
+    fn a_heroicon_has_no_image_file() {
+        let dir = gadget_dir("heroicons:cube", &[("assets/icon.webp", b"picture")]);
+        let source = DirectorySource::open(dir.path()).expect("the gadget opens");
+        assert_eq!(icon_bytes(&source), None);
+    }
+
+    #[test]
+    fn the_port_reads_by_gadget_id_and_knows_no_other() {
+        let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
+        let source: Arc<dyn GadgetSource> =
+            Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
+        let registry = torchsnap_core::wasm::source_registry::new_registry();
+        registry
+            .write()
+            .expect("nothing else holds the registry")
+            .insert("pictured".to_owned(), source);
+        assert_eq!(
+            registry_icon(&registry, "pictured"),
+            Some(b"picture".to_vec())
+        );
+        assert_eq!(registry_icon(&registry, "absent"), None);
     }
 
     #[test]

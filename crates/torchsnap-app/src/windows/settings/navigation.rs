@@ -5,12 +5,13 @@
 //! The sidebar: General and Gadgets, the Customization group, and one item
 //! per gadget.
 
-use gpui::{Context, Window};
+use gpui::{Context, Entity, Window};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 
 use super::{Destination, Settings};
+use crate::models::gadgets::GadgetsModel;
 use crate::ports::gadgets::GadgetDescription;
 use crate::shared::gadget_icon::gadget_icon;
 
@@ -32,6 +33,8 @@ pub fn order(gadgets: &[GadgetDescription]) -> Vec<Destination> {
 pub fn sidebar(
     selected: &Destination,
     gadgets: &[GadgetDescription],
+    gadgets_model: &Entity<GadgetsModel>,
+    scale: f32,
     cx: &mut Context<Settings>,
 ) -> Sidebar {
     let assets = HeroIconAssets::new();
@@ -70,7 +73,15 @@ pub fn sidebar(
     if !gadgets.is_empty() {
         let mut group = SidebarGroup::new().title("Gadgets");
         for gadget in gadgets {
-            let icon = gadget_icon(&assets, &gadget.icon).size(16.);
+            let icon = gadget_icon(
+                &assets,
+                gadgets_model,
+                &gadget.id,
+                &gadget.icon,
+                16.,
+                scale,
+                cx,
+            );
             group = group.item(item(
                 Destination::Gadget(gadget.id.clone()),
                 gadget.name.clone(),
