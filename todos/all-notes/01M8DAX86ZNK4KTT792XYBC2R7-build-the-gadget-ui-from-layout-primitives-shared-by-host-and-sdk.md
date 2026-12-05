@@ -39,6 +39,18 @@ grows without need. Baseline on 2026-11-26 (non-blank, non-test lines):
 `gadgets/gadget-ui/src` 5 741, `gadgets/gadget-ui-host/src` 4 793,
 `crates/torchsnap-app/src/windows/launcher/gadget_view/` 4 138.
 
+The count of `tools/count-gadget-ui-code` on 2026-11-27, after phase 0
+(lines, then lines without comments):
+
+| Place | Lines | Without comments |
+|---|---|---|
+| `gadgets/gadget-ui/src` | 5 668 | 4 504 |
+| `gadgets/gadget-ui-host/src` | 4 791 | 4 029 |
+| `launcher/gadget_view/` | 4 138 | 3 486 |
+| launcher `view.rs`, `view_stops.rs`, `view_panel.rs`, `view_stack.rs`, `inline_view.rs`, `confirm.rs` | 3 455 | 2 872 |
+| `torchsnap-ui` parts (list row, badge, modal, loading, scroll view, code view) | 1 365 | 1 086 |
+| total | 19 417 | 15 977 |
+
 ## Relations
 
 - Part of: [Review the rewrite architecture and code size before further refactors](01M8754RVYE3EX51NTATDNVMB7-review-the-rewrite-architecture-and-code-size-before-further-refactors.md)
