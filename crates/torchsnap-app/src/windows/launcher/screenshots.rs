@@ -165,6 +165,48 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
     })
 }
 
+/// The launcher with results under the notice about settings that could
+/// not be saved.
+fn launcher_save_failed(appearance: WindowAppearance) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(crate::keymap::all_bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let store = crate::test_support::settings::FakeSettings::new([]);
+            store.fail_saves();
+            let settings = crate::test_support::settings::settings_model(store, cx);
+            cx.set_global(
+                LauncherWindow::new(
+                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(HeroIconAssets::new()),
+                    launcher_session,
+                    settings,
+                )
+                .on_test_executor(),
+            );
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx)
+                })
+                .expect("the window is open");
+            cx.update(|cx| {
+                let settings = super::session::session(cx).settings.clone();
+                settings.update(cx, |settings, cx| {
+                    settings.set_raw("frecency.enabled", serde_json::json!(false), cx);
+                    settings.flush(cx);
+                });
+            });
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
 /// The launcher with results and a mascot, held at `alpha` of its fade.
 fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
     capture(Scene {
@@ -280,6 +322,26 @@ fn launcher_startup_notice_dark() {
         &references(),
         "launcher-startup-notice-dark",
         &launcher_startup_notice(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_save_failed_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-save-failed-light",
+        &launcher_save_failed(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_save_failed_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-save-failed-dark",
+        &launcher_save_failed(WindowAppearance::Dark),
         Tolerance::EXACT,
     );
 }

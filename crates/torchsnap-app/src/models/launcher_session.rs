@@ -57,6 +57,10 @@ pub struct LauncherSession {
     /// A gadget that starts again leaves the set, so a later failure of it
     /// shows anew.
     dismissed_gadgets: Vec<String>,
+    /// The user dismissed the notice for the settings that could not be
+    /// saved. It stays dismissed until a save succeeds, so the next
+    /// failure shows anew.
+    save_failure_dismissed: bool,
 }
 
 impl LauncherSession {
@@ -123,6 +127,17 @@ impl LauncherSession {
     pub fn set_dismissed_gadgets(&mut self, keys: Vec<String>, cx: &mut Context<Self>) {
         if keys != self.dismissed_gadgets {
             self.dismissed_gadgets = keys;
+            cx.notify();
+        }
+    }
+
+    pub fn save_failure_dismissed(&self) -> bool {
+        self.save_failure_dismissed
+    }
+
+    pub fn set_save_failure_dismissed(&mut self, dismissed: bool, cx: &mut Context<Self>) {
+        if dismissed != self.save_failure_dismissed {
+            self.save_failure_dismissed = dismissed;
             cx.notify();
         }
     }

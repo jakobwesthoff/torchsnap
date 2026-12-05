@@ -34,6 +34,15 @@ pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: 
             session.set_settings_recovery(moved_to, cx)
         });
     }
+    // A successful save ends the failure, so the next one is shown even
+    // to a user who dismissed this one.
+    let session = launcher_session.clone();
+    cx.subscribe(&settings, move |_, _: &settings::SettingsSaved, cx| {
+        session.update(cx, |session, cx| {
+            session.set_save_failure_dismissed(false, cx);
+        });
+    })
+    .detach();
     cx.global_mut::<AppState>().models = Some(Models {
         settings,
         gadgets,
@@ -71,6 +80,28 @@ mod tests {
         cx.update(|cx| cx.set_global(SettingsRecovery(moved.clone())));
 
         assert_eq!(init_models(cx), Some(moved));
+    }
+
+    #[gpui::test]
+    fn a_successful_save_makes_a_dismissed_save_failure_show_again(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_global(AppState::new(Platform::unsupported()));
+            init(FakeSettings::new([]), FakeGadgets::new(Vec::new()), cx);
+            let models = crate::app_state::models(cx);
+            models.launcher_session.update(cx, |session, cx| {
+                session.set_save_failure_dismissed(true, cx)
+            });
+            models
+                .settings
+                .update(cx, |_, cx| cx.emit(settings::SettingsSaved));
+        });
+        let dismissed = cx.update(|cx| {
+            crate::app_state::models(cx)
+                .launcher_session
+                .read(cx)
+                .save_failure_dismissed()
+        });
+        assert!(!dismissed, "the end of a failure resets the dismissal");
     }
 
     #[gpui::test]

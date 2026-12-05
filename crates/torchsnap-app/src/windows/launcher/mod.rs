@@ -39,6 +39,7 @@ use crate::models::gadgets::{GadgetsModel, load_failure_text};
 use crate::models::launcher_session::LauncherSession;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
+use crate::ports::PortError;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
@@ -154,6 +155,10 @@ pub struct Launcher {
     /// the user dismisses the notice about it. It takes the notice's place
     /// before the gadgets' one. The session model keeps it across windows.
     recovery: Option<PathBuf>,
+    /// Why the settings could not be saved, until a save succeeds or the
+    /// user dismisses the notice. It comes after the recovery notice and
+    /// before the gadgets' one.
+    save_failure: Option<PortError>,
     session: Option<Entity<LauncherSession>>,
     /// Where the failed gadgets come from; absent without the model.
     gadgets: Option<Entity<GadgetsModel>>,
@@ -259,9 +264,16 @@ impl Launcher {
         let session_changed = session_model.as_ref().map(|model| {
             cx.observe(model, |this, _, cx| {
                 this.refresh_recovery(cx);
+                this.refresh_save_failure(cx);
                 this.refresh_notice(cx);
             })
         });
+        // The settings model notifies on every change; the refresh
+        // notifies the window only when the failure differs.
+        let settings_changed = cx
+            .try_global::<session::LauncherWindow>()
+            .map(|window| window.settings.clone())
+            .map(|model| cx.observe(&model, |this, _, cx| this.refresh_save_failure(cx)));
 
         window.focus(&input.focus_handle(cx), cx);
 
@@ -278,6 +290,7 @@ impl Launcher {
             action_error: None,
             notice: None,
             recovery: None,
+            save_failure: None,
             session: session_model,
             gadgets,
             icons: IconCache::new(ICON_CACHE_CAPACITY),
@@ -294,10 +307,12 @@ impl Launcher {
             .into_iter()
             .chain(gadgets_changed)
             .chain(session_changed)
+            .chain(settings_changed)
             .collect(),
         };
         launcher.refresh_notice(cx);
         launcher.refresh_recovery(cx);
+        launcher.refresh_save_failure(cx);
         launcher
     }
 
@@ -609,6 +624,25 @@ impl Launcher {
         }
     }
 
+    /// Reads the settings model's failure again; the notice is hidden
+    /// while the user has dismissed it. The window is only notified when
+    /// what it shows changed.
+    fn refresh_save_failure(&mut self, cx: &mut Context<Self>) {
+        let Some(window) = cx.try_global::<session::LauncherWindow>() else {
+            return;
+        };
+        let failure = window.settings.read(cx).save_failure().cloned();
+        let dismissed = self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.read(cx).save_failure_dismissed());
+        let shown = failure.filter(|_| !dismissed);
+        if shown != self.save_failure {
+            self.save_failure = shown;
+            cx.notify();
+        }
+    }
+
     fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
         let keys = self
             .gadget_problems(cx)
@@ -630,7 +664,7 @@ impl Launcher {
     }
 
     fn notice_height(&self) -> f32 {
-        if self.notice.is_some() || self.recovery.is_some() {
+        if self.notice.is_some() || self.recovery.is_some() || self.save_failure.is_some() {
             LauncherNotice::HEIGHT
         } else {
             0.0
@@ -795,6 +829,9 @@ impl Launcher {
         if let Some(moved_to) = &self.recovery {
             return Some(self.render_recovery_notice(moved_to.clone()));
         }
+        if let Some(error) = &self.save_failure {
+            return Some(self.render_save_failure_notice(error, cx));
+        }
         let message = self.notice.clone()?;
         let launcher = cx.entity();
         Some(
@@ -833,6 +870,36 @@ impl Launcher {
             .on_dismiss(move |_, cx| {
                 if let Some(session) = &session {
                     session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
+                }
+            })
+    }
+
+    /// The notice for settings that could not be written. The visible line
+    /// is short because the row is cut to one line; the cause and what the
+    /// app does next are in the text assistive technology reads.
+    fn render_save_failure_notice(
+        &self,
+        error: &PortError,
+        cx: &mut Context<Self>,
+    ) -> LauncherNotice {
+        let settings = session::session(cx).settings.clone();
+        let session = self.session.clone();
+        let description = format!(
+            "{error}. Torchsnap tries again with the next change and when it quits. \
+             Changes that still cannot be saved are lost when it quits."
+        );
+        LauncherNotice::new("Settings could not be saved")
+            .ids("save-failure-notice")
+            .open_label("Retry")
+            .description(description)
+            .on_open(move |_, cx| {
+                settings.update(cx, |settings, cx| settings.retry_save(cx));
+            })
+            .on_dismiss(move |_, cx| {
+                if let Some(session) = &session {
+                    session.update(cx, |session, cx| {
+                        session.set_save_failure_dismissed(true, cx);
+                    });
                 }
             })
     }
@@ -1685,6 +1752,27 @@ mod tests {
         Arc<crate::test_support::gadgets::FakeGadgets>,
         &'a mut VisualTestContext,
     ) {
+        launcher_with_store(
+            crate::test_support::settings::FakeSettings::new([]),
+            recovery,
+            failures,
+            load_failures,
+            cx,
+        )
+    }
+
+    /// Like `launcher_with_recovery`, over a settings model on `store`.
+    fn launcher_with_store<'a>(
+        store: Arc<crate::test_support::settings::FakeSettings>,
+        recovery: Option<PathBuf>,
+        failures: &[(&'static str, &'static str)],
+        load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<Launcher>,
+        Arc<crate::test_support::gadgets::FakeGadgets>,
+        &'a mut VisualTestContext,
+    ) {
         use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
         let fake = FakeGadgets::new(vec![
             native("clipboard-manager", "Clipboard"),
@@ -1702,7 +1790,7 @@ mod tests {
                     session.set_settings_recovery(moved_to, cx);
                 });
             }
-            let settings = test_settings(cx);
+            let settings = crate::test_support::settings::settings_model(store, cx);
             let gadgets = gadgets_model(handle, settings.clone(), cx);
             cx.set_global(
                 LauncherWindow::new(
@@ -1896,6 +1984,134 @@ mod tests {
         cx.run_until_parked();
 
         assert!(cx.debug_bounds("settings-notice").is_some());
+    }
+
+    // ---- save failure notice ----
+
+    /// A change of a setting that the store cannot save, with its drain
+    /// run.
+    fn change_a_setting(value: bool, cx: &mut VisualTestContext) {
+        cx.update(|_, cx| {
+            let settings = session::session(cx).settings.clone();
+            settings.update(cx, |settings, cx| {
+                settings.set_raw("frecency.enabled", serde_json::json!(value), cx);
+            });
+        });
+        cx.executor()
+            .advance_clock(crate::models::settings::QUIET_PERIOD);
+        cx.run_until_parked();
+    }
+
+    fn failing_launcher<'a>(
+        recovery: Option<PathBuf>,
+        failures: &[(&'static str, &'static str)],
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<Launcher>,
+        Arc<crate::test_support::settings::FakeSettings>,
+        &'a mut VisualTestContext,
+    ) {
+        let store = crate::test_support::settings::FakeSettings::new([]);
+        let handle = store.clone();
+        let (launcher, _, cx) = launcher_with_store(store, recovery, failures, Vec::new(), cx);
+        (launcher, handle, cx)
+    }
+
+    #[gpui::test]
+    fn settings_that_could_not_be_saved_are_named_in_a_notice(cx: &mut TestAppContext) {
+        let (launcher, store, cx) = failing_launcher(None, &[], cx);
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+        store.fail_saves();
+
+        change_a_setting(false, cx);
+
+        assert!(cx.debug_bounds("save-failure-notice").is_some());
+        assert!(cx.debug_bounds("save-failure-notice-open").is_some());
+        assert!(cx.debug_bounds("save-failure-notice-dismiss").is_some());
+        launcher.read_with(cx, |launcher, _| {
+            let shown = launcher.save_failure.as_ref().expect("the failure shows");
+            assert_eq!(shown.to_string(), "Could not save the settings: disk full");
+        });
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    }
+
+    #[gpui::test]
+    fn the_save_failure_comes_before_the_notice_of_failed_gadgets(cx: &mut TestAppContext) {
+        let (_, store, cx) = failing_launcher(None, &[("clipboard-manager", "broken")], cx);
+        assert!(cx.debug_bounds("gadget-notice").is_some());
+        store.fail_saves();
+
+        change_a_setting(false, cx);
+
+        assert!(cx.debug_bounds("save-failure-notice").is_some());
+        assert!(cx.debug_bounds("gadget-notice").is_none());
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    }
+
+    #[gpui::test]
+    fn the_recovery_notice_comes_before_the_save_failure(cx: &mut TestAppContext) {
+        let (_, store, cx) =
+            failing_launcher(Some(PathBuf::from("/data/settings.json.broken")), &[], cx);
+        store.fail_saves();
+
+        change_a_setting(false, cx);
+
+        assert!(cx.debug_bounds("settings-notice").is_some());
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+    }
+
+    #[gpui::test]
+    fn the_notice_goes_when_a_save_succeeds(cx: &mut TestAppContext) {
+        let (launcher, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        store.heal_saves();
+
+        change_a_setting(true, cx);
+
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.save_failure, None));
+        assert_height(drawn_card_height(cx), SEARCH);
+    }
+
+    #[gpui::test]
+    fn retry_saves_again_and_the_notice_goes(cx: &mut TestAppContext) {
+        let (_, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        store.heal_saves();
+
+        let retry = cx
+            .debug_bounds("save-failure-notice-open")
+            .expect("the button is drawn");
+        cx.simulate_click(retry.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+    }
+
+    #[gpui::test]
+    fn a_dismissed_save_failure_stays_gone_in_a_new_window_and_after_another_failure(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, store, cx) = failing_launcher(None, &[], cx);
+        store.fail_saves();
+        change_a_setting(false, cx);
+        let dismiss = cx
+            .debug_bounds("save-failure-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("save-failure-notice").is_none());
+        assert_height(drawn_card_height(cx), SEARCH);
+        drop(launcher);
+
+        // The window is built again on every show, and a second failed
+        // save does not bring the notice back.
+        let (again, _) = cx.add_window_view(Launcher::new);
+        cx.run_until_parked();
+        change_a_setting(true, cx);
+        again.read_with(cx, |launcher, _| assert_eq!(launcher.save_failure, None));
     }
 
     #[gpui::test]
