@@ -6,13 +6,18 @@ component: backend
 
 # Show the five most used items per gadget with readable names in frecency stats
 
-The frecency settings stats view shows raw item IDs. This todo shows the
-top five most frequently used items per gadget, with human-readable
-titles instead of IDs.
+The Frecency page of Settings shows totals only: events, unique items, events per gadget and the oldest event. This todo adds the five most used items per gadget, shown by their titles. The frecency store keeps only item IDs, so the titles have to be recorded alongside them.
+
+## Today (checked 2026-11-20)
+
+- `FrecencyStore::record(gadget_id, item_id)` in `crates/torchsnap-core/src/frecency/mod.rs` writes one row per use into `frecency_events`; no title is stored.
+- The host records the use in `resolve_and_record_use` in `crates/torchsnap-core/src/gadget_host.rs`, right before it runs the action. The entry it resolves comes from the search's `EntryStore` (`crates/torchsnap-core/src/entry_store.rs`, `EntryStore::get`), which holds the whole `ScoredEntry`, title included. So the host has the display text at hand without asking the launcher for it.
+- Gadgets cannot record frecency themselves: the WIT `frecency` interface is read-only (`is-enabled`, `top-items`).
+- `FrecencyStore::stats` returns `FrecencyStats` (totals, events per gadget, oldest event); `CoreMaintenance::frecency_usage` in `crates/torchsnap-app/src/adapters/maintenance.rs` turns it into the lines of the page's `Item::Stats` (`frecency()` in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`).
 
 ## Proposal
 
-Add a `frecency_items` lookup table:
+Add a `frecency_items` lookup table in a new migration of `crates/torchsnap-core/src/frecency/schema.rs`:
 
 ```sql
 CREATE TABLE frecency_items (
@@ -23,15 +28,4 @@ CREATE TABLE frecency_items (
 ) WITHOUT ROWID;
 ```
 
-Upsert on every `record()` call so the display text stays current. The
-`record()` signature gains a `display_text: &str` parameter.
-
-For host-level recording in `GadgetHost::execute()`, the display text
-has to come from somewhere. The frontend already has `ScoredEntry.title`
-when it calls `search_execute`, so adding a `display_text` parameter to
-that Tauri command is the path of least resistance.
-
-For direct gadget `record()` calls, the gadget provides the text itself.
-
-Join against `frecency_items` in the stats query to show the top-N items
-with readable names.
+`record` takes the title as a third parameter and upserts it, so the text stays current. `resolve_and_record_use` passes the stored entry's `title`. `stats` joins against `frecency_items` and returns the top five per gadget; the maintenance adapter adds them to the stats lines. The startup sweep that deletes events older than 90 days (`sweep_old_events`) also deletes item rows no event references any more, and "Clear history" clears both tables.

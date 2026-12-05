@@ -9,7 +9,8 @@ Editing an already-applied migration file changes nothing for existing databases
 
 ## Problem
 `SqlStorage::open` applies migrations via `rusqlite_migration`
-(`crates/torchsnap-core/src/storage/sql_storage.rs:290-295`), which tracks
+(`SqlStorage::open_with` in `crates/torchsnap-core/src/storage/sql_storage.rs`,
+the `Migrations::new` and `to_latest` calls; checked 2026-11-20), which tracks
 progress solely through SQLite's `user_version` counter. It
 stores no checksum of applied migration text. Consequently,
 editing an already-applied migration file changes nothing for

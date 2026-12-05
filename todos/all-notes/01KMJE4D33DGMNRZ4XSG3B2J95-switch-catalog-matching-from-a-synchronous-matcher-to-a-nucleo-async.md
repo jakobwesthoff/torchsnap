@@ -7,16 +7,35 @@ status: needs-discussion
 
 # Switch catalog matching from a synchronous Matcher to a Nucleo async worker
 
-The initial search implementation uses nucleo's synchronous `Matcher`
-API. It iterates over all entries and scores each one on every
-keystroke. That is fine for small catalogs such as the built-in
-commands, but it will not scale to hundreds or thousands of entries
-(app launcher, contacts, emoji).
+The search uses nucleo's synchronous `Matcher` API. It iterates over all
+entries and scores each one on every keystroke. That is fine for small
+catalogs such as the built-in commands, but it will not scale to
+hundreds or thousands of entries (app launcher, contacts, emoji).
+
+## Where the matching happens
+
+`GadgetHost::search_catalogs_static` in
+`crates/torchsnap-core/src/gadget_host.rs` builds one `Matcher` per
+search, calls `entries()` on every catalog gadget and scores every entry
+against the query. The native app launcher's `entries()`
+(`crates/torchsnap-core/src/gadgets/app_launcher.rs`) returns every
+cached app, so the largest catalog is already the kind this todo worried
+about.
+
+Step R4 of the gadget API rebuild (WASM gadgets publish their catalog
+instead of answering `entries()` per keystroke, logbook
+`plans/rw-r4catalog-plan.md`) keeps this synchronous match, now over the
+published lists, and caps a WASM gadget's catalog at 512 entries. Its
+plan names the match cost per keystroke as unmeasured (risk 1). A
+long-lived `Nucleo<T>` fed on publish would fit that model: entries are
+injected when a gadget publishes, not re-read per query.
 
 ## When to switch
 
-Once a catalog gadget exceeds about 100 entries, or when
-keystroke-to-result latency becomes noticeable.
+When keystroke-to-result latency becomes noticeable, or a measurement
+shows that the per-keystroke match over the app launcher's catalog costs
+more than a frame. Nobody has measured it yet; `tools/bench-speed` is
+the place to start.
 
 ## Proposal
 
@@ -26,8 +45,9 @@ keystroke-to-result latency becomes noticeable.
   per query.
 - Pattern updates happen on the Nucleo worker thread, and results arrive
   via a notify callback.
-- Bridge the notify callback to the Tauri channel-based search command
-  (condvar, tokio channel, or similar).
+- Bridge the notify callback to the search's `ResultSink`
+  (`crates/torchsnap-core/src/sinks.rs`), which the GPUI launcher reads
+  batch by batch (condvar, tokio channel, or similar).
 
 ## Open questions
 

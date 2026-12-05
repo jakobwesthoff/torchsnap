@@ -7,24 +7,26 @@ tags: [config]
 ---
 # Decide whether each gadget gets its own config file
 
-Gadget settings currently live in the main config engine under `gadgets.<id>.*` keys. This todo asks whether each gadget should instead get its own config file within its `gadget-home/<id>/` directory. Only the user can settle that direction.
+Gadget settings live in the app's one `settings.json` under `gadgets.<id>.*` keys. This todo asks whether each gadget should instead get its own config file within its `gadget-home/<id>/` directory. Only the user can settle that direction.
+
+## Today (checked 2026-11-20)
+
+- `GadgetSettings` (`crates/torchsnap-core/src/settings/mod.rs`) gives a gadget its namespace by the prefix `gadgets.<id>.`; the WIT `settings` interface reads through it.
+- Uninstall removes the gadget's keys with `strip_gadget_settings` (`crates/torchsnap-core/src/gadget_install/store.rs`), which takes the `enabled.<id>` key and every key under `gadgets.<id>.`. The prefix trap of a shorter id is covered: the test `keeps_the_keys_of_gadgets_whose_id_extends_the_stripped_one` strips `calc` and keeps `calculator`'s keys.
+- The Settings window reads and writes the one store through `SettingsPort::write` (`crates/torchsnap-app/src/ports/settings.rs`), and the store's change events reach the gadget through the slot's `CoalescingDispatcher` (`GadgetHost::handle_setting_changed`, `crates/torchsnap-core/src/gadget_host.rs`). From step R3 a WASM gadget receives a change as a `setting` event of `gadget-events.update`, queued on its lane.
 
 ## Potential benefits
 
-- Guaranteed namespace scoping without prefix-stripping logic.
-- Cleanup on uninstall is trivial: delete the gadget-home directory and
-  everything (database, config, cache) is gone. No need to scan and strip
-  matching keys from the shared settings store.
-- Reduces risk of key collisions or prefix-matching bugs (e.g. `calc`
-  matching `calculator.*`).
+- Cleanup on uninstall becomes deleting `gadget-home/<id>/`: database, config and cache go together, with no key scan of the shared store.
+- Namespace scoping by file instead of by key prefix.
 
 ## Open questions
 
-- The settings UI currently reads from a single store. Would need to
-  aggregate or proxy reads across per-gadget files.
-- `on_setting_changed` notifications are driven by the shared store's
-  change events. A per-gadget file would need its own file-watch or
-  write-through mechanism.
-- Migration path for existing installs with settings already in the shared
-  store.
-- Whether the frontend settings panel write path would need changes.
+- The Settings window reads from one store. Per-gadget files need a store that aggregates or proxies them.
+- Change events come from the shared store. A per-gadget file needs its own write-through or file watch to produce them.
+- Migration of existing installs whose settings are in `settings.json`.
+- Whether an export of the whole configuration (see Relations) gets simpler or harder.
+
+## Relations
+
+- Relates to: [Export and import the whole torchsnap configuration](01KMH1WKMSRENPK98DBKHCQ3CB-export-and-import-the-whole-torchsnap-configuration.md), which has to collect the gadget settings wherever they live
