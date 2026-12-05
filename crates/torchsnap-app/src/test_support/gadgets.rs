@@ -24,6 +24,8 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
+use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
+
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
 use crate::test_support::gate::Gate;
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -48,15 +50,28 @@ struct State {
     icon_gate: Option<Arc<Gate>>,
     /// Whether `icon_image` panics, as a decoder bug would.
     icon_reads_panic: bool,
-    /// What `message` answers per `<id> <method>`, first scripted first.
-    messages: BTreeMap<String, VecDeque<Reply>>,
+    /// What `stats` answers per `<id> <item>`, first scripted first.
+    stats: BTreeMap<String, VecDeque<Reply<Vec<StatLine>>>>,
+    /// What `settings_action` answers per `<id> <item>`, first scripted first.
+    actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
 }
 
-/// What a scripted message answers: at once, or when the test sends it.
-enum Reply {
-    Ready(Result<String, PortError>),
-    Held(oneshot::Receiver<Result<String, PortError>>),
+/// What a scripted call answers: at once, or when the test sends it.
+enum Reply<T> {
+    Ready(Result<T, PortError>),
+    Held(oneshot::Receiver<Result<T, PortError>>),
+}
+
+/// The answer of a scripted call, or `fallback` when none is left.
+async fn answered<T>(reply: Option<Reply<T>>, fallback: T) -> Result<T, PortError> {
+    match reply {
+        None => Ok(fallback),
+        Some(Reply::Ready(answer)) => answer,
+        Some(Reply::Held(receiver)) => receiver
+            .await
+            .unwrap_or_else(|_| Err(PortError::new("the sender went away"))),
+    }
 }
 
 #[derive(Default)]
@@ -167,28 +182,57 @@ impl FakeGadgets {
             .insert(id.to_owned(), failure.map(str::to_owned));
     }
 
-    /// What the next `message` of `method` to `id` answers; later ones
-    /// answer `null`.
-    pub fn script_message(&self, id: &str, method: &str, answer: Result<&str, PortError>) {
-        let reply = Reply::Ready(answer.map(str::to_owned));
+    /// What the next `stats` of `item` of `id` answers; later ones answer
+    /// no rows.
+    pub fn script_stats(&self, id: &str, item: &str, answer: Result<Vec<StatLine>, PortError>) {
         self.lock()
-            .messages
-            .entry(format!("{id} {method}"))
+            .stats
+            .entry(format!("{id} {item}"))
             .or_default()
-            .push_back(reply);
+            .push_back(Reply::Ready(answer));
     }
 
-    /// The next `message` of `method` to `id` waits for the returned
-    /// sender.
-    pub fn hold_message(
+    /// The next `stats` of `item` of `id` waits for the returned sender.
+    pub fn hold_stats(
         &self,
         id: &str,
-        method: &str,
-    ) -> oneshot::Sender<Result<String, PortError>> {
+        item: &str,
+    ) -> oneshot::Sender<Result<Vec<StatLine>, PortError>> {
         let (sender, receiver) = oneshot::channel();
         self.lock()
-            .messages
-            .entry(format!("{id} {method}"))
+            .stats
+            .entry(format!("{id} {item}"))
+            .or_default()
+            .push_back(Reply::Held(receiver));
+        sender
+    }
+
+    /// What the next `settings_action` of `item` of `id` answers; later
+    /// ones answer no message.
+    pub fn script_action(
+        &self,
+        id: &str,
+        item: &str,
+        answer: Result<SettingsActionReply, PortError>,
+    ) {
+        self.lock()
+            .actions
+            .entry(format!("{id} {item}"))
+            .or_default()
+            .push_back(Reply::Ready(answer));
+    }
+
+    /// The next `settings_action` of `item` of `id` waits for the returned
+    /// sender.
+    pub fn hold_action(
+        &self,
+        id: &str,
+        item: &str,
+    ) -> oneshot::Sender<Result<SettingsActionReply, PortError>> {
+        let (sender, receiver) = oneshot::channel();
+        self.lock()
+            .actions
+            .entry(format!("{id} {item}"))
             .or_default()
             .push_back(Reply::Held(receiver));
         sender
@@ -307,27 +351,27 @@ impl GadgetsPort for FakeGadgets {
         icon
     }
 
-    fn message(
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>> {
+        let mut state = self.lock();
+        state.calls.push(format!("stats {id} {item}"));
+        let reply = state
+            .stats
+            .get_mut(&format!("{id} {item}"))
+            .and_then(VecDeque::pop_front);
+        answered(reply, Vec::new()).boxed()
+    }
+
+    fn settings_action(
         &self,
         id: &str,
-        method: &str,
-        payload: String,
-    ) -> BoxFuture<'static, Result<String, PortError>> {
+        item: &str,
+    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let mut state = self.lock();
-        state.calls.push(format!("message {id} {method} {payload}"));
+        state.calls.push(format!("settings_action {id} {item}"));
         let reply = state
-            .messages
-            .get_mut(&format!("{id} {method}"))
+            .actions
+            .get_mut(&format!("{id} {item}"))
             .and_then(VecDeque::pop_front);
-        async move {
-            match reply {
-                None => Ok("null".to_owned()),
-                Some(Reply::Ready(answer)) => answer,
-                Some(Reply::Held(receiver)) => receiver
-                    .await
-                    .unwrap_or_else(|_| Err(PortError::new("the sender went away"))),
-            }
-        }
-        .boxed()
+        answered(reply, SettingsActionReply::default()).boxed()
     }
 }

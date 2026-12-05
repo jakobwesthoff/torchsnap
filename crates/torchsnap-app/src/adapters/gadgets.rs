@@ -13,10 +13,9 @@ use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
-use torchsnap_core::gadgets::{self, GadgetMetadata};
+use torchsnap_core::gadgets::{self, GadgetMetadata, SettingsActionReply, StatLine};
 use torchsnap_core::host::HostEvent;
 use torchsnap_core::settings::page::SettingsPage;
-use torchsnap_core::sinks::{MessageSink, SinkClosed};
 use torchsnap_core::wasm::manifest::{GadgetIcon, Manifest};
 use torchsnap_core::wasm::source::{GadgetSource, GadgetSourceKind};
 use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
@@ -108,16 +107,6 @@ fn gadgets_change(item: Broadcast<HostEvent>) -> Option<GadgetsChange> {
     }
 }
 
-/// A settings page message answers once; anything the gadget streams
-/// besides is dropped.
-struct DiscardSink;
-
-impl MessageSink for DiscardSink {
-    fn send(&self, _value: serde_json::Value) -> Result<(), SinkClosed> {
-        Err(SinkClosed)
-    }
-}
-
 /// The bytes of the image `source`'s manifest names as its icon: a file
 /// of the gadget, or the payload of a `data:` URL.
 fn icon_bytes(source: &dyn GadgetSource) -> Option<Vec<u8>> {
@@ -197,27 +186,36 @@ impl GadgetsPort for CoreGadgets {
         registry_icon(&self.registry, id)
     }
 
-    fn message(
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>> {
+        let host = self.host.clone();
+        let (id, item) = (id.to_owned(), item.to_owned());
+        let job = torchsnap_core::runtime::spawn_blocking(move || host.stats(&id, &item));
+        answer_of(job).boxed()
+    }
+
+    fn settings_action(
         &self,
         id: &str,
-        method: &str,
-        payload: String,
-    ) -> BoxFuture<'static, Result<String, PortError>> {
+        item: &str,
+    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let host = self.host.clone();
-        let (id, method) = (id.to_owned(), method.to_owned());
-        let job = torchsnap_core::runtime::spawn_blocking(move || {
-            let payload: serde_json::Value = serde_json::from_str(&payload)?;
-            let answer = host.handle_message(&id, &method, payload, Arc::new(DiscardSink))?;
-            anyhow::Ok(answer.to_string())
-        });
-        async move {
-            match job.await {
-                Ok(Ok(answer)) => Ok(answer),
-                Ok(Err(error)) => Err(answer_failure(error)),
-                Err(error) => Err(lost_answer(error)),
-            }
-        }
-        .boxed()
+        let (id, item) = (id.to_owned(), item.to_owned());
+        let job = torchsnap_core::runtime::spawn_blocking(move || host.settings_action(&id, &item));
+        answer_of(job).boxed()
+    }
+}
+
+/// What the page reads of a gadget call that ran on the blocking pool.
+async fn answer_of<T, E>(
+    job: impl std::future::Future<Output = Result<anyhow::Result<T>, E>>,
+) -> Result<T, PortError>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    match job.await {
+        Ok(Ok(answer)) => Ok(answer),
+        Ok(Err(error)) => Err(answer_failure(error)),
+        Err(error) => Err(lost_answer(error)),
     }
 }
 

@@ -17,6 +17,7 @@ use std::time::Duration;
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use torchsnap_core::gadget_host::LoadFailure;
+use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -33,6 +34,20 @@ pub const MIN_RETRY_DISPLAY: Duration = Duration::from_millis(600);
 /// How long a settings page message may take. The slowest known one is
 /// a list download in the bangs gadget.
 pub const MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The answer of `call`, or an error once [`MESSAGE_TIMEOUT`] has passed.
+fn within_the_timeout<T: Send + 'static>(
+    call: future::BoxFuture<'static, Result<T, PortError>>,
+    cx: &App,
+) -> Task<Result<T, PortError>> {
+    let timeout = cx.background_executor().timer(MESSAGE_TIMEOUT);
+    cx.background_executor().spawn(async move {
+        match future::select(call, timeout).await {
+            future::Either::Left((answer, _)) => answer,
+            future::Either::Right(_) => Err(PortError::new("The gadget did not answer in time")),
+        }
+    })
+}
 
 /// Where one icon file stands.
 enum IconState {
@@ -139,27 +154,23 @@ impl GadgetsModel {
         self.icon_retry_after = retry_after;
     }
 
-    /// Sends the gadget's settings page message `method` with `payload`
-    /// (JSON text) and returns the answer's JSON text. The gadget gets
-    /// [`MESSAGE_TIMEOUT`] to answer. Dropping the task abandons the
-    /// call.
-    pub fn message(
+    /// The rows of the stats item `item` of the gadget's settings page.
+    /// The gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
+    /// abandons the call.
+    pub fn stats(&self, id: &str, item: &str, cx: &App) -> Task<Result<Vec<StatLine>, PortError>> {
+        within_the_timeout(self.port.stats(id, item), cx)
+    }
+
+    /// Runs the action item `item` of the gadget's settings page. The
+    /// gadget gets [`MESSAGE_TIMEOUT`] to answer. Dropping the task
+    /// abandons the call.
+    pub fn settings_action(
         &self,
         id: &str,
-        method: &str,
-        payload: &str,
+        item: &str,
         cx: &App,
-    ) -> Task<Result<String, PortError>> {
-        let answer = self.port.message(id, method, payload.to_owned());
-        let timeout = cx.background_executor().timer(MESSAGE_TIMEOUT);
-        cx.background_executor().spawn(async move {
-            match future::select(answer, timeout).await {
-                future::Either::Left((answer, _)) => answer,
-                future::Either::Right(_) => {
-                    Err(PortError::new("The gadget did not answer in time"))
-                }
-            }
-        })
+    ) -> Task<Result<SettingsActionReply, PortError>> {
+        within_the_timeout(self.port.settings_action(id, item), cx)
     }
 
     /// The image file of the gadget's icon, decoded at `pixel_size`
@@ -396,6 +407,7 @@ mod tests {
     use gpui::TestAppContext;
     use serde_json::json;
     use torchsnap_core::error::SharedError;
+    use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
 
     use super::*;
     use crate::ports::settings::SettingsPort;
@@ -687,18 +699,41 @@ mod tests {
     }
 
     #[gpui::test]
-    async fn a_message_reaches_the_gadget_and_returns_its_answer(cx: &mut TestAppContext) {
+    async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppContext) {
         let rig = rig(&[], cx);
+        let rows = vec![StatLine {
+            label: "Lists".to_owned(),
+            value: "3".to_owned(),
+        }];
         rig.gadgets
-            .script_message("app-launcher", "settings_stats", Ok(r#"{"rows":[]}"#));
+            .script_stats("app-launcher", "settings_stats", Ok(rows.clone()));
         let task = rig.model.read_with(cx, |model, cx| {
-            model.message("app-launcher", "settings_stats", "{}", cx)
+            model.stats("app-launcher", "settings_stats", cx)
         });
         cx.run_until_parked();
-        assert_eq!(task.await, Ok(r#"{"rows":[]}"#.to_owned()));
+        assert_eq!(task.await, Ok(rows));
         assert_eq!(
             rig.gadgets.calls().last().map(String::as_str),
-            Some("message app-launcher settings_stats {}")
+            Some("stats app-launcher settings_stats")
+        );
+    }
+
+    #[gpui::test]
+    async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let reply = SettingsActionReply {
+            message: Some("no network".to_owned()),
+        };
+        rig.gadgets
+            .script_action("app-launcher", "settings_refresh", Ok(reply.clone()));
+        let task = rig.model.read_with(cx, |model, cx| {
+            model.settings_action("app-launcher", "settings_refresh", cx)
+        });
+        cx.run_until_parked();
+        assert_eq!(task.await, Ok(reply));
+        assert_eq!(
+            rig.gadgets.calls().last().map(String::as_str),
+            Some("settings_action app-launcher settings_refresh")
         );
     }
 
@@ -708,19 +743,19 @@ mod tests {
         let failure =
             PortError::caused_by("The gadget did not answer", SharedError::msg("no network"));
         rig.gadgets
-            .script_message("app-launcher", "settings_refresh", Err(failure.clone()));
+            .script_action("app-launcher", "settings_refresh", Err(failure.clone()));
         let task = rig.model.read_with(cx, |model, cx| {
-            model.message("app-launcher", "settings_refresh", "{}", cx)
+            model.settings_action("app-launcher", "settings_refresh", cx)
         });
         assert_eq!(task.await, Err(failure));
     }
 
     #[gpui::test]
-    async fn a_message_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
+    async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
         let rig = rig(&[], cx);
-        let _held = rig.gadgets.hold_message("app-launcher", "settings_refresh");
+        let _held = rig.gadgets.hold_action("app-launcher", "settings_refresh");
         let task = rig.model.read_with(cx, |model, cx| {
-            model.message("app-launcher", "settings_refresh", "{}", cx)
+            model.settings_action("app-launcher", "settings_refresh", cx)
         });
         cx.executor()
             .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));
@@ -728,6 +763,20 @@ mod tests {
         assert!(!task.is_ready(), "still waiting just before the limit");
 
         cx.executor().advance_clock(Duration::from_millis(1));
+        assert_eq!(
+            task.await,
+            Err(PortError::new("The gadget did not answer in time"))
+        );
+    }
+
+    #[gpui::test]
+    async fn a_stats_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
+        let rig = rig(&[], cx);
+        let _held = rig.gadgets.hold_stats("app-launcher", "settings_stats");
+        let task = rig.model.read_with(cx, |model, cx| {
+            model.stats("app-launcher", "settings_stats", cx)
+        });
+        cx.executor().advance_clock(MESSAGE_TIMEOUT);
         assert_eq!(
             task.await,
             Err(PortError::new("The gadget did not answer in time"))

@@ -222,7 +222,7 @@ pub trait Gadget: ErasedSearch {
         let answer = self.handle_message(
             item,
             serde_json::json!({ "kind": "stats" }),
-            std::sync::Arc::new(|_| Ok(())),
+            std::sync::Arc::new(|_| Err(crate::sinks::SinkClosed)),
         )?;
         #[derive(serde::Deserialize)]
         struct Rows {
@@ -240,7 +240,7 @@ pub trait Gadget: ErasedSearch {
         let answer = self.handle_message(
             item,
             serde_json::json!({ "kind": "action" }),
-            std::sync::Arc::new(|_| Ok(())),
+            std::sync::Arc::new(|_| Err(crate::sinks::SinkClosed)),
         )?;
         let reply: Option<SettingsActionReply> =
             serde_json::from_value(answer).context("read the answer of an action item")?;

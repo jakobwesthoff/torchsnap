@@ -215,7 +215,7 @@ mod tests {
     #[gpui::test]
     fn leaving_the_page_cancels_what_it_started(cx: &mut TestAppContext) {
         let (_, gadgets) = app(cx);
-        let release = gadgets.hold_message("calculator", "settings_stats");
+        let release = gadgets.hold_stats("calculator", "settings_stats");
         let (handle, mut cx) = open_at(cx, "calculator");
         assert!(!release.is_canceled(), "the stats load waits");
 

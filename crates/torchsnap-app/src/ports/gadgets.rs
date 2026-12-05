@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_core::gadget_host::LoadFailure;
+use torchsnap_core::gadgets::{SettingsActionReply, StatLine};
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::wasm::manifest::{GadgetIcon, PermissionsDef};
 use torchsnap_core::wasm::source::GadgetSourceKind;
@@ -83,13 +84,13 @@ pub trait GadgetsPort: Send + Sync + 'static {
     /// file. Blocks while the file is read.
     fn icon_image(&self, id: &str) -> Option<Vec<u8>>;
 
-    /// Sends a gadget's settings page message (`settings_<name>`) and
-    /// returns its JSON answer as text. The payload names the kind of
-    /// item: `{"kind":"stats"}` or `{"kind":"action"}`.
-    fn message(
+    /// The rows of the stats item `item` of a gadget's settings page.
+    fn stats(&self, id: &str, item: &str) -> BoxFuture<'static, Result<Vec<StatLine>, PortError>>;
+
+    /// Runs the action item `item` of a gadget's settings page.
+    fn settings_action(
         &self,
         id: &str,
-        method: &str,
-        payload: String,
-    ) -> BoxFuture<'static, Result<String, PortError>>;
+        item: &str,
+    ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
 }
