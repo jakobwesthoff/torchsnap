@@ -997,23 +997,25 @@ fn a_line_with_a_stack_ends_with_the_text_the_writer_resolved() {
     let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("a temp dir");
     let sink = FileSink::start(file_in(dir.path(), 1 << 20)).expect("the writer starts");
+    // Which frames survive the trimming depends on how the compiler laid
+    // out the test (on macOS with Rust 1.100 the test's body has no frame
+    // of its own), so the line is checked against the same stack trimmed
+    // here rather than against a frame name.
+    let stack = Stack::capture_unbudgeted();
 
     sink.write_with_stack(
         "2026-11-17T21:00:00+01:00 ERROR t: failed".to_owned(),
-        Stack::capture_unbudgeted(),
+        stack.clone(),
         StackKind::Error,
     );
     sink.flush();
 
     let text = std::fs::read_to_string(dir.path().join(FILE_NAME)).expect("the file");
-    assert_eq!(text.lines().count(), 1, "{text}");
-    assert!(
-        text.starts_with("2026-11-17T21:00:00+01:00 ERROR t: failed stack="),
-        "{text}"
-    );
-    assert!(
-        text.contains("a_line_with_a_stack_ends_with_the_text_the_writer_resolved"),
-        "{text}"
+    let trimmed = crate::log::file_stack(&stack.text());
+    assert!(!trimmed.is_empty(), "the trimming leaves frames of the harness");
+    assert_eq!(
+        text,
+        format!("2026-11-17T21:00:00+01:00 ERROR t: failed stack={trimmed}\n")
     );
 }
 
