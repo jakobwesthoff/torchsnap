@@ -4,7 +4,6 @@
 
 pub mod coalescing_dispatcher;
 pub mod console_start;
-pub mod dispatch;
 pub mod keys;
 pub mod notifier;
 pub mod store;

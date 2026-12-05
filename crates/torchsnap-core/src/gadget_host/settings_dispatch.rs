@@ -23,9 +23,9 @@ use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
-use super::notifier::SettingsNotifier;
-use super::{SettingChange, SettingsStore};
-use crate::gadget_host::GadgetHost;
+use super::GadgetHost;
+use crate::settings::notifier::SettingsNotifier;
+use crate::settings::{SettingChange, SettingsStore};
 
 /// Apply the changes announced by `store` on a dedicated thread.
 ///
@@ -108,5 +108,5 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
 }
 
 #[cfg(test)]
-#[path = "dispatch_tests.rs"]
+#[path = "settings_dispatch_tests.rs"]
 mod tests;

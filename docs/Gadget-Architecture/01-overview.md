@@ -398,7 +398,7 @@ Three modes coexist (ADR 0023, ADR 0024):
   matched prefix is forwarded so the gadget sees the original
   trigger character (ADR 0012). A WASM gadget's prefixes are the ones
   it described when it started; two running gadgets that claim the same
-  prefix are ranked by `prefix_owners` in `gadget_host.rs` (ADR 0119).
+  prefix are ranked by `prefix_owners` in `gadget_host/mod.rs` (ADR 0119).
 
 Results stream to a `ResultSink` as `SearchMessage`s
 (`crates/torchsnap-core/src/commands/types.rs`). The launcher merges

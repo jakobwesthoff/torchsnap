@@ -36,6 +36,7 @@ use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusRepo
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
+use torchsnap_core::gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_core::host::{HostError, HostEvent, HostServices, OpenLimit, ShortcutRegistration};
 use torchsnap_core::icons::IconCache;
@@ -44,7 +45,6 @@ use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, D
 use torchsnap_core::platform::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
-use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_core::sinks::SinkClosed;

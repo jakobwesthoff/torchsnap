@@ -43,10 +43,7 @@ use crate::error::SharedError;
 use crate::frecency::FrecencyStore;
 use crate::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
 use crate::gadget_notes::GadgetNotes;
-use crate::gadget_status::{
-    CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer, apply_enabled_setting, retry_with,
-    start_gadget,
-};
+use crate::gadget_status::{CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
 use crate::inline_pool::InlinePool;
@@ -61,6 +58,11 @@ use crate::shortcuts::{
 use crate::sinks::ResultSink;
 use crate::unicode::Utf16Positions;
 use crate::wasm::source::GadgetSourceKind;
+
+use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
+
+mod lifecycle;
+pub mod settings_dispatch;
 
 // =========================================================
 // ProvisioningContext — host-internal
@@ -2616,7 +2618,7 @@ impl GadgetHost {
     /// `enabled.<id>` changes to the host-managed lifecycle and
     /// `gadgets.<id>.*` changes to the gadget's `setting_changed`.
     ///
-    /// Called by the settings dispatcher (`settings/dispatch.rs`).
+    /// Called by the settings dispatcher (`gadget_host/settings_dispatch.rs`).
     /// Both paths go through the gadget's `CoalescingDispatcher`
     /// for serialization and dedup.
     pub fn handle_setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -3023,7 +3025,7 @@ fn settings_pages_of(
 }
 
 #[cfg(test)]
-#[path = "gadget_host_tests.rs"]
+#[path = "tests.rs"]
 pub(super) mod tests;
 
 // =========================================================
@@ -3031,5 +3033,5 @@ pub(super) mod tests;
 // =========================================================
 
 #[cfg(test)]
-#[path = "gadget_host_host_services_tests.rs"]
+#[path = "host_services_tests.rs"]
 mod host_services_tests;

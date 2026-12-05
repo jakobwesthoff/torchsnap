@@ -9,8 +9,11 @@
 
 use std::path::{Path, PathBuf};
 
-/// The paths under `src/` that belong to the gadget runtime.
-const HANDLE_PATHS: &[&str] = &["wasm", "gadget_loader.rs", "gadget_host.rs", "caps"];
+/// The paths under `src/` that belong to the gadget runtime. Of
+/// `gadget_host/` only `mod.rs` counts: its lifecycle and settings
+/// dispatch files hold host code that logs through `log` like the rest
+/// of core.
+const HANDLE_PATHS: &[&str] = &["wasm", "gadget_loader.rs", "gadget_host/mod.rs", "caps"];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {
     if path.is_dir() {

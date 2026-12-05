@@ -2520,7 +2520,7 @@ impl Gadget for OrderRecorder {
 /// skipped, nor skip the stale call it overtakes.
 #[test]
 fn the_host_calls_a_gadgets_search_only_with_an_order() {
-    let source = include_str!("gadget_host.rs");
+    let source = include_str!("mod.rs");
     let host_code = source
         .split("\n#[cfg(test)]\npub(super) mod tests {")
         .next()
