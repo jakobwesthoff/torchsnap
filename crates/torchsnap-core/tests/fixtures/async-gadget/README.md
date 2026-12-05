@@ -7,6 +7,7 @@ a log that the `log` stats item answers, one row per line.
 Modes:
 
 - `sleep-dismiss`: sleeps 100 ms in a task, then answers `dismiss`.
+- `sleep-refresh`: sleeps 100 ms in a task, then answers `refresh_search`.
 - `sleep-long`: a task under the key `long` sleeps an hour.
 - `cancel-long`: cancels the task under the key `long`.
 - `sleeps:<n>`: `n` tasks each start an hour-long sleep; a refused start is

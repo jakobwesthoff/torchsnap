@@ -196,13 +196,6 @@ enum Stage {
 }
 
 impl RequestTable {
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the bridge builds and drives the table when it wires the lane in"
-        )
-    )]
     pub(crate) fn new(
         ids: Arc<AtomicU64>,
         clock: Arc<dyn Clock>,
@@ -296,13 +289,6 @@ impl RequestTable {
     }
 
     /// Whether the outcome of `id` is waiting to be taken.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the bridge builds and drives the table when it wires the lane in"
-        )
-    )]
     pub(crate) fn is_done(&self, id: RequestId) -> bool {
         let state = self.shared.lock();
         matches!(
@@ -316,13 +302,6 @@ impl RequestTable {
 
     /// Marks the outcome of `id` as handed to the call that starts now.
     /// `false` when the request is gone, so the lane drops its completion.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the bridge builds and drives the table when it wires the lane in"
-        )
-    )]
     pub(crate) fn deliver(&self, id: RequestId) -> bool {
         let mut state = self.shared.lock();
         match state.entries.get_mut(&id) {
@@ -799,13 +778,19 @@ mod tests {
     async fn at_most_four_network_requests_run_at_once_and_the_rest_wait() {
         let h = harness();
         let mut probes = Vec::new();
-        for _ in 0..6 {
+        // The first four are started one by one: the tasks run on several
+        // threads, so six started at once would not take the permits in the
+        // order they were started.
+        for _ in 0..4 {
+            let (work, probe) = gated(Kind::Http, Stop::Drop);
+            h.table.start(work, None).expect("starts");
+            probe.wait_started();
+            probes.push(probe);
+        }
+        for _ in 0..2 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
             h.table.start(work, None).expect("starts");
             probes.push(probe);
-        }
-        for probe in &probes[..4] {
-            probe.wait_started();
         }
         assert!(
             !probes[4].has_started() && !probes[5].has_started(),

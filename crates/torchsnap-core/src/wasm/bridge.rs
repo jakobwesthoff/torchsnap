@@ -17,7 +17,7 @@
 
 use std::ops::ControlFlow;
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
@@ -35,7 +35,11 @@ use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
 
+use super::guest_lane::{GuestLane, GuestTarget, LaneLink, RuntimeTimers, SlotLinks};
+use super::runtime::clock::SystemClock;
 use super::runtime::instance::{GuestCallFailed, is_guest_call_failure};
+use super::runtime::lane::{GadgetLane, LaneConfig};
+use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
 
@@ -150,12 +154,19 @@ struct InstanceSlot {
     scheduler_shutdown: Arc<AtomicBool>,
     /// Where the host wants to hear about a crash.
     crash_hook: std::sync::OnceLock<crate::gadgets::CrashHook>,
+    /// Where the effects of the gadget's background calls go.
+    effect_sink: std::sync::OnceLock<Arc<dyn crate::gadgets::GadgetEffectSink>>,
+    /// Numbers the requests of every instance this slot builds, so a request
+    /// id never repeats and an old instance cannot reach a newer table.
+    request_ids: Arc<AtomicU64>,
+    /// The lane of the live instance. Built and dropped with it.
+    lane: Mutex<Option<Arc<GuestLane>>>,
 }
 
 impl InstanceSlot {
     /// Return a clone of the live instance, creating one
     /// via `runtime.instantiate` if the slot is empty.
-    fn ensure_instance(&self) -> anyhow::Result<Arc<WasmGadgetInstance>> {
+    fn ensure_instance(self: &Arc<Self>) -> anyhow::Result<Arc<WasmGadgetInstance>> {
         let mut slot = self.instance.lock().expect("instance slot not poisoned");
         if let Some(existing) = slot.as_ref() {
             return Ok(Arc::clone(existing));
@@ -168,17 +179,57 @@ impl InstanceSlot {
             .instantiate(Arc::clone(&self.caps))
             .with_context(|| format!("instantiate WASM gadget `{}`", self.gadget_id))?;
 
+        // The table needs the lane to report a finished request and the
+        // lane needs the instance, so the lane is bound to the table's link
+        // last.
+        let link = Arc::new(LaneLink::default());
+        let clock: Arc<dyn super::runtime::clock::Clock> = Arc::new(SystemClock);
+        let table = Arc::new(RequestTable::new(
+            Arc::clone(&self.request_ids),
+            Arc::clone(&clock),
+            {
+                let link = Arc::clone(&link);
+                move |completion| link.completed(completion)
+            },
+        ));
+        instance.set_requests(Arc::clone(&table));
         let arc = Arc::new(instance);
+        let links: Arc<dyn SlotLinks> = Arc::clone(self) as Arc<dyn SlotLinks>;
+        let lane = Arc::new(GadgetLane::new(
+            Arc::new(GuestTarget::new(
+                Arc::clone(&arc),
+                table,
+                Arc::downgrade(&links),
+                Arc::clone(&clock),
+                self.console.clone(),
+            )),
+            clock,
+            Arc::new(RuntimeTimers),
+            LaneConfig::default(),
+        ));
+        link.bind(&lane);
+        *self.lane.lock().expect("lane slot not poisoned") = Some(lane);
+
         *slot = Some(Arc::clone(&arc));
         self.crashed.store(false, Ordering::Relaxed);
         Ok(arc)
     }
 
     fn take_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
+        self.drop_lane();
         self.instance
             .lock()
             .expect("instance slot not poisoned")
             .take()
+    }
+
+    /// Ends the lane of the instance that leaves: queued jobs are dropped and
+    /// nothing new is accepted. A call that runs finishes.
+    fn drop_lane(&self) {
+        let lane = self.lane.lock().expect("lane slot not poisoned").take();
+        if let Some(lane) = lane {
+            lane.close();
+        }
     }
 
     fn current_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
@@ -231,6 +282,7 @@ impl InstanceSlot {
                 return false;
             }
             *stored = None;
+            self.drop_lane();
             self.crashed.store(true, Ordering::Relaxed);
 
             // Stopped while the instance lock is held, so a new scheduler
@@ -288,6 +340,26 @@ impl InstanceSlot {
         self.scheduler_shutdown.store(true, Ordering::Relaxed);
         if let Some(handle) = self.scheduler_handle.lock().expect("not poisoned").take() {
             handle.abort();
+        }
+    }
+}
+
+impl SlotLinks for InstanceSlot {
+    fn guest_failed(&self, instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error) {
+        self.quarantine(instance, error);
+    }
+
+    fn honour(&self, stamp: Option<u64>, effects: Vec<torchsnap_gadget_ui::Effect>) {
+        match self.effect_sink.get() {
+            Some(sink) => sink.apply(&self.gadget_id, stamp, effects),
+            None => crate::record!(
+                self.console,
+                Debug,
+                "gadget.effect",
+                count = effects.len() as u64;
+                "No launcher channel for {} effect(s) of a background call",
+                effects.len()
+            ),
         }
     }
 }
@@ -464,6 +536,9 @@ impl WasmGadgetBridge {
             scheduler_handle: Mutex::new(None),
             scheduler_shutdown: Arc::new(AtomicBool::new(false)),
             crash_hook: std::sync::OnceLock::new(),
+            effect_sink: std::sync::OnceLock::new(),
+            request_ids: Arc::new(AtomicU64::new(0)),
+            lane: Mutex::new(None),
         });
 
         Ok(Self {
@@ -864,6 +939,13 @@ impl Gadget for WasmGadgetBridge {
         );
     }
 
+    fn set_effect_sink(&self, sink: Arc<dyn crate::gadgets::GadgetEffectSink>) {
+        crate::best_effort::discard(
+            self.slot.effect_sink.set(sink),
+            "the host installs one sink per gadget; a second install is ignored",
+        );
+    }
+
     fn disable(&self) {
         self.stop_scheduler();
 
@@ -1037,6 +1119,15 @@ impl ErasedSearch for WasmGadgetBridge {
 
 #[cfg(test)]
 impl WasmGadgetBridge {
+    /// The lane of the live instance.
+    fn lane(&self) -> Option<Arc<GuestLane>> {
+        self.slot
+            .lane
+            .lock()
+            .expect("lane slot not poisoned")
+            .clone()
+    }
+
     /// Whether the instance slot is currently populated.
     /// Tests use this to observe lifecycle transitions
     /// without unlocking the slot manually.
@@ -1078,7 +1169,10 @@ mod tests {
     use super::*;
     use crate::wasm::logging::channel::LogContext;
     use crate::wasm::runtime::WasmRuntime;
+    use crate::wasm::runtime::lane::{Event, Queued};
+    use crate::wasm::runtime::requests::Stamp;
     use crate::wasm::source::DirectorySource;
+    use torchsnap_gadget_ui::Effect;
 
     const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
@@ -1393,6 +1487,90 @@ mod tests {
         let bridge = test_bridge(fixture, dir).expect("bridge construction");
         Gadget::enable(&bridge).expect("the fixture enables");
         bridge
+    }
+
+    /// Collects what the host would send to the launcher.
+    /// A gadget id, the stamp value and the effects one `apply` carried.
+    type Applied = (String, Option<u64>, Vec<Effect>);
+
+    struct RecordingSink(Mutex<std::sync::mpsc::Sender<Applied>>);
+
+    impl crate::gadgets::GadgetEffectSink for RecordingSink {
+        fn apply(&self, gadget_id: &str, stamp: Option<u64>, effects: Vec<Effect>) {
+            self.0
+                .lock()
+                .expect("the sink lock is never poisoned")
+                .send((gadget_id.to_owned(), stamp, effects))
+                .expect("the test listens");
+        }
+    }
+
+    fn async_bridge(
+        dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
+        // The fixture imports every interface the SDK links, so the gate
+        // wants each of them provisioned.
+        let notifier = crate::settings::notifier::SettingsNotifier::new();
+        let service = crate::network::website_metadata::WebsiteMetadataService::new(
+            dir.join("metadata"),
+            &notifier,
+            30,
+        )
+        .expect("construct the metadata service");
+        let caps = Arc::new(crate::caps::ProvisionedCaps {
+            website_metadata: Some(Arc::new(crate::caps::WebsiteMetadataCap::new(Arc::new(
+                service,
+            )))),
+            ..test_caps_inner()
+        });
+        let bridge = test_bridge_with_caps("async-gadget", dir, caps).expect("bridge construction");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
+        Gadget::enable(&bridge).expect("the fixture enables");
+        (bridge, receiver)
+    }
+
+    fn sleep_refresh(stamp: Option<Stamp>) -> Queued {
+        Queued {
+            event: Event::Action(serde_json::json!({ "Do": "sleep-refresh" }).to_string()),
+            stamp,
+        }
+    }
+
+    #[test]
+    fn a_finished_request_reaches_the_gadget_and_its_refresh_reaches_the_sink() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+
+        bridge
+            .lane()
+            .expect("an enabled gadget has a lane")
+            .enqueue(sleep_refresh(None));
+
+        let (gadget, stamp, effects) = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the refresh of the finished task arrives");
+        assert_eq!(gadget, "async-gadget");
+        assert_eq!(stamp, None);
+        assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    #[test]
+    fn a_disabled_gadget_has_no_lane_and_the_old_lane_takes_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, receiver) = async_bridge(tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+        Gadget::disable(&bridge);
+
+        assert!(bridge.lane().is_none());
+        lane.enqueue(sleep_refresh(None));
+        assert!(
+            receiver
+                .recv_timeout(std::time::Duration::from_millis(300))
+                .is_err(),
+            "a closed lane starts no call"
+        );
     }
 
     #[test]

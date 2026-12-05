@@ -1,0 +1,208 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// The lane of a running guest instance
+//
+// `GadgetLane` queues and merges events and knows nothing of
+// wasmtime. This module is its target over a real instance: it
+// feeds the events to `gadget-events.update`, and judges what a
+// call that nobody waits for answers. It also connects the
+// instance's request table to the lane, so a finished request
+// becomes a `Completed` event.
+// =========================================================
+
+use std::sync::{Arc, OnceLock, Weak};
+use std::time::Duration;
+
+use torchsnap_gadget_ui::Effect;
+
+use crate::console::{Level, Log};
+use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events::{GadgetUpdate, StatRow};
+use crate::wasm::bindings::outcome_of;
+
+use super::judge::judge_background;
+use super::runtime::WasmGadgetInstance;
+use super::runtime::clock::Clock;
+use super::runtime::lane::{Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp};
+use super::runtime::requests::{Completion, RequestId, RequestTable};
+
+pub(crate) type GuestLane = GadgetLane<GuestTarget>;
+
+/// What the slot of a bridge does for the lane of its instance.
+pub(crate) trait SlotLinks: Send + Sync {
+    /// A call into `instance` failed in a way that poisoned its store.
+    fn guest_failed(&self, instance: &Arc<WasmGadgetInstance>, error: &anyhow::Error);
+
+    /// Effects of a background call that the host honours. `stamp` is the
+    /// value of the user interaction behind the call, when one is still
+    /// recent.
+    fn honour(&self, stamp: Option<u64>, effects: Vec<Effect>);
+}
+
+pub(crate) struct GuestTarget {
+    instance: Arc<WasmGadgetInstance>,
+    table: Arc<RequestTable>,
+    links: Weak<dyn SlotLinks>,
+    clock: Arc<dyn Clock>,
+    console: Log,
+}
+
+impl GuestTarget {
+    pub(crate) fn new(
+        instance: Arc<WasmGadgetInstance>,
+        table: Arc<RequestTable>,
+        links: Weak<dyn SlotLinks>,
+        clock: Arc<dyn Clock>,
+        console: Log,
+    ) -> Self {
+        Self {
+            instance,
+            table,
+            links,
+            clock,
+            console,
+        }
+    }
+
+    /// Reports a failed call to the slot when it poisoned the store, and
+    /// turns it into the text a waiting caller gets.
+    fn failure(&self, error: anyhow::Error) -> String {
+        if crate::wasm::runtime::instance::is_guest_call_failure(&error)
+            && let Some(links) = self.links.upgrade()
+        {
+            links.guest_failed(&self.instance, &error);
+        }
+        format!("{error:#}")
+    }
+}
+
+impl LaneTarget for GuestTarget {
+    type Update = GadgetUpdate;
+    type Stats = Vec<StatRow>;
+
+    fn update(&self, events: &[Queued]) -> Result<GadgetUpdate, String> {
+        match self.instance.update(events) {
+            Ok(answer) => answer,
+            Err(error) => Err(self.failure(error)),
+        }
+    }
+
+    fn stats(&self, item: &str) -> Result<Vec<StatRow>, String> {
+        match self.instance.stats(item) {
+            Ok(answer) => answer,
+            Err(error) => Err(self.failure(error)),
+        }
+    }
+
+    fn wants_wake(update: &GadgetUpdate) -> bool {
+        update.wake_gadget
+    }
+
+    fn settle(&self, events: &[Queued], result: &Result<GadgetUpdate, String>) {
+        let Ok(update) = result else {
+            return;
+        };
+        // An action, a shortcut or a settings action runs alone and its
+        // effects go back to the caller that waits for it, who judges them
+        // as the entry point they came from.
+        if let [only] = events
+            && matches!(
+                only.event,
+                Event::Action(_) | Event::Shortcut(_) | Event::SettingsAction(_)
+            )
+        {
+            return;
+        }
+
+        let stamp = call_stamp(events).filter(|stamp| stamp.is_alive(self.clock.now()));
+        let effects = outcome_of(update.effects.clone(), &self.console).effects;
+        let judged = judge_background(stamp.is_some(), effects);
+        for (name, count) in &judged.dropped {
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.effect",
+                effect = *name,
+                count = *count as u64;
+                "Dropped {count} {name} effect(s) of a background call: they have no meaning there"
+            );
+        }
+        if judged.honoured.is_empty() {
+            return;
+        }
+        match self.links.upgrade() {
+            Some(links) => links.honour(stamp.map(|stamp| stamp.value), judged.honoured),
+            None => self.debug("the gadget was torn down before its effects were applied"),
+        }
+    }
+
+    fn deliver(&self, id: RequestId) -> bool {
+        // The instance marks the outcome as handed over once it holds the
+        // store, so the request is only looked at here.
+        self.table.is_done(id)
+    }
+
+    fn end_call(&self) {}
+
+    fn warn(&self, message: &str) {
+        self.console.write(
+            Level::Warn,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+
+    fn debug(&self, message: &str) {
+        self.console.write(
+            Level::Debug,
+            "gadget.lane",
+            message.to_owned(),
+            Vec::new(),
+            None,
+        );
+    }
+}
+
+/// Runs a closure after a delay on the host's runtime.
+pub(crate) struct RuntimeTimers;
+
+impl Timers for RuntimeTimers {
+    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) {
+        crate::runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            job();
+        });
+    }
+}
+
+/// The way from a request table to the lane of the same instance. The
+/// table is built first, so the lane is bound afterwards; the table
+/// holds the link and the link holds the lane only weakly, which keeps
+/// instance, table and lane from keeping each other alive.
+#[derive(Default)]
+pub(crate) struct LaneLink {
+    lane: OnceLock<Weak<GuestLane>>,
+}
+
+impl LaneLink {
+    pub(crate) fn bind(&self, lane: &Arc<GuestLane>) {
+        crate::best_effort::discard(
+            self.lane.set(Arc::downgrade(lane)),
+            "a link is bound once, right after its lane is built",
+        );
+    }
+
+    /// A request finished: tell the gadget, with the stamp it carries.
+    pub(crate) fn completed(&self, completion: Completion) {
+        if let Some(lane) = self.lane.get().and_then(Weak::upgrade) {
+            lane.enqueue(Queued {
+                event: Event::Completed(completion.id),
+                stamp: completion.stamp,
+            });
+        }
+    }
+}

@@ -45,6 +45,14 @@ use crate::settings::SettingsInit;
 /// may run on any thread and must not block.
 pub type CrashHook = std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>;
 
+/// Where the host sends the effects of a gadget's background calls that it
+/// honours (a `dismiss` after a finished request, say). `stamp` is the value
+/// of the user interaction the call descends from, when one is still recent.
+/// It may run on any thread and must not block.
+pub trait GadgetEffectSink: Send + Sync {
+    fn apply(&self, gadget_id: &str, stamp: Option<u64>, effects: Vec<torchsnap_gadget_ui::Effect>);
+}
+
 // =========================================================
 // GadgetMetadata: how Settings presents a native gadget
 // =========================================================
@@ -158,6 +166,10 @@ pub trait Gadget: ErasedSearch {
     /// trapped). Only a gadget that can crash on its own keeps the hook;
     /// the default drops it.
     fn set_crash_hook(&self, _hook: CrashHook) {}
+
+    /// Receive the sink for the effects of the gadget's background calls.
+    /// Only a gadget with background calls keeps it; the default drops it.
+    fn set_effect_sink(&self, _sink: std::sync::Arc<dyn GadgetEffectSink>) {}
 
     fn setting_changed(&self, _key: &str, _value: serde_json::Value) {}
 

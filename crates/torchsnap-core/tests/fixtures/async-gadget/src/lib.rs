@@ -54,6 +54,10 @@ impl AsyncGadget {
                 let _ = time::sleep(Duration::from_millis(100)).await;
                 Msg::Done("slept".into())
             }),
+            "sleep-refresh" => Cmd::task("short", async {
+                let _ = time::sleep(Duration::from_millis(100)).await;
+                Msg::Done("slept refresh".into())
+            }),
             "sleep-long" => Cmd::task("long", async {
                 let _ = time::sleep(HOUR).await;
                 Msg::Done("long slept".into())
@@ -151,6 +155,7 @@ impl Gadget for AsyncGadget {
                 self.log.push(text.clone());
                 match text.as_str() {
                     "slept" => Cmd::dismiss(),
+                    "slept refresh" => Cmd::refresh_search(),
                     "first rejected" => Cmd::task("second", async {
                         let _ = time::sleep(HOUR).await;
                         Msg::Done("second slept".into())

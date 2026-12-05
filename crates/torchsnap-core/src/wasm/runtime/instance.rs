@@ -731,13 +731,6 @@ impl WasmGadgetInstance {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the bridge uses it once the host routes through gadget-events"
-    )
-)]
 /// The WIT form of a queued event.
 fn wit_event(event: &Event) -> wit_events::GadgetEvent {
     use crate::wasm::bindings::torchsnap::gadget::ui_types::SettingChange;

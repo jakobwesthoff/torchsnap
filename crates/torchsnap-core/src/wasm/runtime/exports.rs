@@ -33,13 +33,6 @@ const WIT_VERSION: &str = "0.5.0";
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the bridge calls it once the host routes through gadget-events"
-        )
-    )]
     pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) setting_events: Option<setting_events::Guest>,
     pub(crate) shortcuts: Option<shortcuts::Guest>,

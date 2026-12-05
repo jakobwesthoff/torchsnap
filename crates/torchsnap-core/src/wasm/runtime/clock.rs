@@ -18,10 +18,6 @@ pub(crate) trait Clock: Send + Sync {
 }
 
 /// The wall clock of the process.
-#[expect(
-    dead_code,
-    reason = "the bridge builds its tables and lanes over it when it wires them in"
-)]
 pub(crate) struct SystemClock;
 
 impl Clock for SystemClock {
