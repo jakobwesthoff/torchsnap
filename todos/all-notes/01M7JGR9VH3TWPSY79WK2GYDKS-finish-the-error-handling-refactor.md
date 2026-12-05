@@ -24,6 +24,7 @@ The full plan with file lists, test plan and risks is in the logbook of the rewr
 - 20 to 22: app errors, `PortError` with `Detail::{Text, Error}`, app context, the mascot files (`shared/launcher_parts/mascot.rs`, `windows/launcher/mascot_data.rs`).
 - 23: the ui font registration error keeps its cause.
 - 24: the three lints in every crate, the 94 `.ok();` sites classified (handle, log, or expect with reason).
+  Known sites found on the way (2026-11-16): `entries.flatten()` in `crates/torchsnap-platform/src/macos/settings_discovery.rs` `panes()` swallows per-entry directory read errors; `fs::remove_file(..).ok()` in `MacSingleInstance::drop` and `UnixStream::connect(..).ok()` in `release` (`macos/single_instance.rs`) drop their results.
 - 25: CHANGELOG and docs.
 
 ## Also
