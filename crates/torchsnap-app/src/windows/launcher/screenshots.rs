@@ -127,6 +127,42 @@ fn launcher_scene(
     })
 }
 
+/// The launcher with results under the notice about a damaged
+/// `settings.json`.
+fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
+    capture(Scene {
+        size: size(px(WINDOW_WIDTH), px(unplaced_window_height())),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.bind_keys(bindings());
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            launcher_session.update(cx, |session, cx| {
+                session.set_settings_recovery(
+                    PathBuf::from("/Users/ada/Library/Application Support/app.torchsnap/settings.json.broken-20261117-101500"),
+                    cx,
+                );
+            });
+            let settings = super::tests::test_settings(cx);
+            cx.set_global(LauncherWindow::new(
+                Arc::new(FixtureBackend(fixture_entries())),
+                Arc::new(HeroIconAssets::new()),
+                launcher_session,
+                settings,
+            ));
+        },
+        build: |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
+            handle
+                .update(cx, |launcher, window, cx| {
+                    launcher.set_query("ca", window, cx)
+                })
+                .expect("the window is open");
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
 /// The launcher with results and a mascot, held at `alpha` of its fade.
 fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
     capture(Scene {
@@ -219,6 +255,26 @@ fn launcher_dark() {
         &references(),
         "launcher-dark",
         &launcher_image(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_startup_notice_light() {
+    assert_matches_reference(
+        &references(),
+        "launcher-startup-notice-light",
+        &launcher_startup_notice(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn launcher_startup_notice_dark() {
+    assert_matches_reference(
+        &references(),
+        "launcher-startup-notice-dark",
+        &launcher_startup_notice(WindowAppearance::Dark),
         Tolerance::EXACT,
     );
 }

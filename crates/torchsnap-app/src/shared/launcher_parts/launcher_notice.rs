@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The notice under the search row that names gadgets which failed to
-//! start, with a button to the Gadgets settings page and one to dismiss
-//! the notice.
+//! The notice under the search row: one line, a button that acts on what
+//! it says (by default a link to the Gadgets settings page, for gadgets
+//! that failed to start) and one to dismiss it.
 
 use std::rc::Rc;
 
@@ -20,6 +20,11 @@ type Handler = Rc<dyn Fn(&mut Window, &mut App)>;
 #[derive(IntoElement)]
 pub struct LauncherNotice {
     message: SharedString,
+    /// What assistive technology reads instead of the cut-off line.
+    description: Option<SharedString>,
+    /// Prefix of the element ids and debug selectors.
+    ids: &'static str,
+    open_label: SharedString,
     on_open: Option<Handler>,
     on_dismiss: Option<Handler>,
 }
@@ -31,9 +36,31 @@ impl LauncherNotice {
     pub fn new(message: impl Into<SharedString>) -> Self {
         Self {
             message: message.into(),
+            description: None,
+            ids: "gadget-notice",
+            open_label: "Gadget settings".into(),
             on_open: None,
             on_dismiss: None,
         }
+    }
+
+    /// Names the notice's elements `<ids>`, `<ids>-text`, `<ids>-open` and
+    /// `<ids>-dismiss`, for a second kind of notice.
+    pub fn ids(mut self, ids: &'static str) -> Self {
+        self.ids = ids;
+        self
+    }
+
+    pub fn open_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.open_label = label.into();
+        self
+    }
+
+    /// The full text for assistive technology, when the visible line is
+    /// shorter than what the notice has to say.
+    pub fn description(mut self, description: impl Into<SharedString>) -> Self {
+        self.description = Some(description.into());
+        self
     }
 
     pub fn on_open(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
@@ -50,17 +77,18 @@ impl LauncherNotice {
 impl RenderOnce for LauncherNotice {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let mut open = Button::new("gadget-notice-open", "Gadget settings").small();
+        let ids = self.ids;
+        let mut open = Button::new(format!("{ids}-open"), self.open_label.clone()).small();
         if let Some(handler) = self.on_open {
             open = open.on_click(move |window, cx| handler(window, cx));
         }
-        let mut dismiss = Button::new("gadget-notice-dismiss", "Dismiss").small();
+        let mut dismiss = Button::new(format!("{ids}-dismiss"), "Dismiss").small();
         if let Some(handler) = self.on_dismiss {
             dismiss = dismiss.on_click(move |window, cx| handler(window, cx));
         }
 
         div()
-            .debug_selector(|| "gadget-notice".into())
+            .debug_selector(move || ids.into())
             .flex()
             .items_center()
             .gap(px(8.))
@@ -82,21 +110,26 @@ impl RenderOnce for LauncherNotice {
             // The line is cut to one row, so the label carries the whole
             // message for assistive technology.
             .child(
-                Accessible::labelled(Role::Alert, self.message.clone())
-                    .apply(div().id("gadget-notice-text"))
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(self.message),
+                Accessible::labelled(
+                    Role::Alert,
+                    self.description
+                        .clone()
+                        .unwrap_or_else(|| self.message.clone()),
+                )
+                .apply(div().id(SharedString::from(format!("{ids}-text"))))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(self.message),
             )
             .child(
                 div()
-                    .debug_selector(|| "gadget-notice-open".into())
+                    .debug_selector(move || format!("{ids}-open"))
                     .child(open),
             )
             .child(
                 div()
-                    .debug_selector(|| "gadget-notice-dismiss".into())
+                    .debug_selector(move || format!("{ids}-dismiss"))
                     .child(dismiss),
             )
     }

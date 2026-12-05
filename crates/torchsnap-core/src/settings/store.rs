@@ -94,21 +94,35 @@ impl FileSettingsStore {
     /// `save` would overwrite it, and that is not done silently.
     pub fn open(path: impl Into<PathBuf>) -> anyhow::Result<Self> {
         let path = path.into();
-        let entries = read_entries(&path)?;
+        let entries = read_entries(&path).map_err(EntriesError::into_error)?;
+        Ok(Self::with_entries(path, entries))
+    }
+
+    /// [`FileSettingsStore::open`] for a start that must not depend on
+    /// the file being intact. A file that does not parse is moved to
+    /// `settings.json.broken-<date>-<time>` next to it and the store starts
+    /// empty, so the damaged file is neither lost nor overwritten. A file
+    /// that cannot be read at all is still an error: it is not known to be
+    /// damaged, and moving it would hide a permission problem.
+    pub fn open_or_recover(path: impl Into<PathBuf>) -> anyhow::Result<(Self, Option<Recovered>)> {
+        recover_at(&path.into(), chrono::Local::now())
+    }
+
+    fn with_entries(path: PathBuf, entries: BTreeMap<String, Value>) -> Self {
         let (changes, _) = broadcast::channel(CHANGE_CAPACITY);
-        Ok(Self {
+        Self {
             path,
             entries: Mutex::new(entries),
             changes,
             saving: Mutex::new(()),
-        })
+        }
     }
 
     /// Read the file again, for edits made behind this store's back.
     /// Announces every key whose value differs afterwards and returns
     /// those keys.
     pub fn reload(&self) -> anyhow::Result<Vec<String>> {
-        let fresh = read_entries(&self.path)?;
+        let fresh = read_entries(&self.path).map_err(EntriesError::into_error)?;
         let mut changed = Vec::new();
         {
             let mut entries = self.entries.lock().expect("entries lock not poisoned");
@@ -168,15 +182,96 @@ impl FileSettingsStore {
     }
 }
 
+/// Why the file's entries could not be had.
+enum EntriesError {
+    /// The file exists and could not be read.
+    Unreadable(anyhow::Error),
+    /// The file was read and is not a flat JSON object.
+    Unparsable(anyhow::Error),
+}
+
+impl EntriesError {
+    fn into_error(self) -> anyhow::Error {
+        match self {
+            Self::Unreadable(error) | Self::Unparsable(error) => error,
+        }
+    }
+}
+
 /// The entries of the file at `path`; none when it does not exist.
-fn read_entries(path: &std::path::Path) -> anyhow::Result<BTreeMap<String, Value>> {
+fn read_entries(path: &std::path::Path) -> Result<BTreeMap<String, Value>, EntriesError> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
+        Err(e) => {
+            return Err(EntriesError::Unreadable(
+                anyhow::Error::new(e).context(format!("read {}", path.display())),
+            ));
+        }
     };
-    serde_json::from_slice(&bytes)
-        .with_context(|| format!("parse {} as a flat JSON object", path.display()))
+    serde_json::from_slice(&bytes).map_err(|e| {
+        EntriesError::Unparsable(
+            anyhow::Error::new(e)
+                .context(format!("parse {} as a flat JSON object", path.display())),
+        )
+    })
+}
+
+/// What [`FileSettingsStore::open_or_recover`] did about a damaged file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovered {
+    /// Where the damaged file is now.
+    pub moved_to: PathBuf,
+    /// Why it did not parse, the whole chain on one line.
+    pub error: String,
+}
+
+/// [`FileSettingsStore::open_or_recover`] at a given time, which names the
+/// moved file.
+fn recover_at(
+    path: &std::path::Path,
+    now: chrono::DateTime<chrono::Local>,
+) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)> {
+    match read_entries(path) {
+        Ok(entries) => Ok((
+            FileSettingsStore::with_entries(path.to_path_buf(), entries),
+            None,
+        )),
+        Err(EntriesError::Unreadable(error)) => Err(error),
+        Err(EntriesError::Unparsable(error)) => {
+            let moved_to = free_broken_name(path, now);
+            std::fs::rename(path, &moved_to).with_context(|| {
+                format!(
+                    "move the damaged {} to {}",
+                    path.display(),
+                    moved_to.display()
+                )
+            })?;
+            let recovered = Recovered {
+                moved_to,
+                error: format!("{error:#}"),
+            };
+            let store = FileSettingsStore::with_entries(path.to_path_buf(), BTreeMap::new());
+            Ok((store, Some(recovered)))
+        }
+    }
+}
+
+/// `<file name>.broken-<YYYYMMDD-HHMMSS>` beside `path`, with `-1`, `-2`
+/// appended while that name is taken.
+fn free_broken_name(path: &std::path::Path, now: chrono::DateTime<chrono::Local>) -> PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(|| "settings.json".into(), |name| name.to_string_lossy());
+    let stamp = now.format("%Y%m%d-%H%M%S");
+    let first = path.with_file_name(format!("{name}.broken-{stamp}"));
+    if !first.exists() {
+        return first;
+    }
+    (1..)
+        .map(|n| path.with_file_name(format!("{name}.broken-{stamp}-{n}")))
+        .find(|candidate| !candidate.exists())
+        .expect("an endless range holds a free name")
 }
 
 impl SettingsStore for FileSettingsStore {
@@ -450,6 +545,96 @@ mod tests {
             std::fs::read_to_string(&path).expect("file kept"),
             "\"text\""
         );
+    }
+
+    fn recover(dir: &tempfile::TempDir) -> (FileSettingsStore, Option<Recovered>) {
+        FileSettingsStore::open_or_recover(dir.path().join("settings.json")).expect("recovers")
+    }
+
+    #[test]
+    fn an_unparsable_file_is_moved_aside_and_the_store_starts_empty() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{ "a": 1,"#).expect("write fixture");
+
+        let (store, recovered) = recover(&dir);
+
+        let recovered = recovered.expect("the damage is reported");
+        assert!(store.keys().is_empty());
+        assert!(!path.exists(), "the damaged file is not left in place");
+        let name = recovered
+            .moved_to
+            .file_name()
+            .expect("a file name")
+            .to_string_lossy()
+            .into_owned();
+        assert!(name.starts_with("settings.json.broken-"), "{name}");
+        assert_eq!(recovered.moved_to.parent(), Some(dir.path()));
+        assert_eq!(
+            std::fs::read_to_string(&recovered.moved_to).expect("kept"),
+            r#"{ "a": 1,"#
+        );
+        assert!(recovered.error.contains("parse"), "{}", recovered.error);
+        // The next save writes a fresh file next to the kept one.
+        store.set("b", json!(2));
+        store.save().expect("saves");
+        assert_eq!(store_in(&dir).get("b"), Some(json!(2)));
+    }
+
+    #[test]
+    fn two_recoveries_in_one_second_keep_both_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        let now = chrono::Local::now();
+
+        std::fs::write(&path, "first {").expect("write");
+        let first = recover_at(&path, now).expect("recovers").1.expect("moved");
+        std::fs::write(&path, "second {").expect("write");
+        let second = recover_at(&path, now).expect("recovers").1.expect("moved");
+
+        assert_ne!(first.moved_to, second.moved_to);
+        assert_eq!(
+            std::fs::read_to_string(&first.moved_to).expect("kept"),
+            "first {"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&second.moved_to).expect("kept"),
+            "second {"
+        );
+        assert!(
+            second
+                .moved_to
+                .to_string_lossy()
+                .ends_with(&format!("{}-1", now.format("%Y%m%d-%H%M%S"))),
+            "{}",
+            second.moved_to.display()
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_an_error_and_stays_where_it_is() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        // A directory where the file belongs cannot be read as a file.
+        std::fs::create_dir(&path).expect("mkdir");
+
+        assert!(FileSettingsStore::open_or_recover(&path).is_err());
+
+        assert!(path.is_dir());
+        assert_eq!(directory_names(&dir), ["settings.json"]);
+    }
+
+    #[test]
+    fn a_valid_or_missing_file_is_not_a_recovery() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(recover(&dir).1.is_none());
+
+        std::fs::write(dir.path().join("settings.json"), r#"{"a": 1}"#).expect("write");
+        let (store, recovered) = recover(&dir);
+
+        assert!(recovered.is_none());
+        assert_eq!(store.get("a"), Some(json!(1)));
+        assert_eq!(directory_names(&dir), ["settings.json"]);
     }
 
     #[test]

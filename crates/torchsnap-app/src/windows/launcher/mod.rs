@@ -15,6 +15,7 @@
 //! for the control channel comes from a next-frame callback.
 
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
@@ -24,6 +25,7 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
+use torchsnap_core::error::Chain;
 use torchsnap_core::settings::keys;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
@@ -145,6 +147,11 @@ pub struct Launcher {
     /// The line that names gadgets which failed to start, until the
     /// user dismisses it. `None` while no gadget has failed.
     notice: Option<String>,
+    /// Where the damaged `settings.json` of this start was moved to, until
+    /// the user dismisses the notice about it. It takes the notice's place
+    /// before the gadgets' one. The session model keeps it across windows.
+    recovery: Option<PathBuf>,
+    session: Option<Entity<LauncherSession>>,
     /// Where the failed gadgets come from; absent without the model.
     gadgets: Option<Entity<GadgetsModel>>,
     /// The failed gadgets the user dismissed the notice for. A gadget
@@ -243,6 +250,12 @@ impl Launcher {
         let gadgets_changed = gadgets
             .as_ref()
             .map(|model| cx.observe(model, |this, _, cx| this.refresh_notice(cx)));
+        let session_model = cx
+            .try_global::<session::LauncherWindow>()
+            .map(|window| window.session.clone());
+        let session_changed = session_model
+            .as_ref()
+            .map(|model| cx.observe(model, |this, _, cx| this.refresh_recovery(cx)));
 
         window.focus(&input.focus_handle(cx), cx);
 
@@ -258,6 +271,8 @@ impl Launcher {
             search: None,
             action_error: None,
             notice: None,
+            recovery: None,
+            session: session_model,
             gadgets,
             dismissed_gadgets: Vec::new(),
             icons: IconCache::new(ICON_CACHE_CAPACITY),
@@ -272,9 +287,11 @@ impl Launcher {
             ]
             .into_iter()
             .chain(gadgets_changed)
+            .chain(session_changed)
             .collect(),
         };
         launcher.refresh_notice(cx);
+        launcher.refresh_recovery(cx);
         launcher
     }
 
@@ -548,6 +565,19 @@ impl Launcher {
         }
     }
 
+    /// Reads the session's recovery again; the window is only notified
+    /// when it changed.
+    fn refresh_recovery(&mut self, cx: &mut Context<Self>) {
+        let Some(session) = &self.session else {
+            return;
+        };
+        let recovery = session.read(cx).settings_recovery().map(Path::to_owned);
+        if recovery != self.recovery {
+            self.recovery = recovery;
+            cx.notify();
+        }
+    }
+
     fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
         self.dismissed_gadgets = self
             .gadget_problems(cx)
@@ -566,7 +596,7 @@ impl Launcher {
     }
 
     fn notice_height(&self) -> f32 {
-        if self.notice.is_some() {
+        if self.notice.is_some() || self.recovery.is_some() {
             LauncherNotice::HEIGHT
         } else {
             0.0
@@ -728,6 +758,9 @@ impl Render for Launcher {
 
 impl Launcher {
     fn render_notice(&self, cx: &mut Context<Self>) -> Option<LauncherNotice> {
+        if let Some(moved_to) = &self.recovery {
+            return Some(self.render_recovery_notice(moved_to.clone()));
+        }
         let message = self.notice.clone()?;
         let launcher = cx.entity();
         Some(
@@ -747,6 +780,27 @@ impl Launcher {
                     launcher.update(cx, |this, cx| this.dismiss_notice(cx));
                 }),
         )
+    }
+
+    /// The notice for a damaged `settings.json`. The visible line is short
+    /// because the row is cut to one line, so the file's place is one
+    /// button away and in the text assistive technology reads.
+    fn render_recovery_notice(&self, moved_to: PathBuf) -> LauncherNotice {
+        let session = self.session.clone();
+        let description = format!(
+            "Settings were damaged and reset to the defaults. The old file is kept as {}.",
+            moved_to.display()
+        );
+        LauncherNotice::new("Settings were damaged and reset")
+            .ids("settings-notice")
+            .open_label("Show file")
+            .description(description)
+            .on_open(move |_, cx| reveal_in_finder(&moved_to, cx))
+            .on_dismiss(move |_, cx| {
+                if let Some(session) = &session {
+                    session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
+                }
+            })
     }
 
     /// Divider, the visible rows, the footer.
@@ -892,6 +946,23 @@ impl Launcher {
 /// Environment, for screenshots and benchmarks without a key press:
 /// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
 /// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
+/// Shows `path` in Finder. The platform call goes through Launch Services
+/// and may take a moment, so it runs on the background executor.
+fn reveal_in_finder(path: &Path, cx: &App) {
+    let Some(state) = cx.try_global::<AppState>() else {
+        return;
+    };
+    let opener = state.platform.opener.clone();
+    let path = path.to_owned();
+    cx.background_executor()
+        .spawn(async move {
+            if let Err(error) = opener.reveal_path(&path) {
+                log::warn!("cannot show {}: {}", path.display(), Chain(&error));
+            }
+        })
+        .detach();
+}
+
 pub fn init(
     port: Arc<dyn LauncherPort>,
     launcher_session: Entity<LauncherSession>,
@@ -1527,6 +1598,21 @@ mod tests {
         Arc<crate::test_support::gadgets::FakeGadgets>,
         &'a mut VisualTestContext,
     ) {
+        launcher_with_recovery(None, failures, load_failures, cx)
+    }
+
+    /// Like `launcher_with_problems`, with a damaged `settings.json` that
+    /// was moved to `recovery` at start.
+    fn launcher_with_recovery<'a>(
+        recovery: Option<PathBuf>,
+        failures: &[(&'static str, &'static str)],
+        load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+        cx: &'a mut TestAppContext,
+    ) -> (
+        Entity<Launcher>,
+        Arc<crate::test_support::gadgets::FakeGadgets>,
+        &'a mut VisualTestContext,
+    ) {
         use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
         let fake = FakeGadgets::new(vec![
             native("clipboard-manager", "Clipboard"),
@@ -1539,6 +1625,11 @@ mod tests {
         cx.update(|cx| {
             cx.bind_keys(bindings());
             let launcher_session = cx.new(|_| LauncherSession::default());
+            if let Some(moved_to) = recovery {
+                launcher_session.update(cx, |session, cx| {
+                    session.set_settings_recovery(moved_to, cx);
+                });
+            }
             let settings = test_settings(cx);
             let gadgets = gadgets_model(handle, settings.clone(), cx);
             cx.set_global(
@@ -1633,6 +1724,122 @@ mod tests {
             notice(&launcher, cx).as_deref(),
             Some("Notes could not be loaded: b")
         );
+    }
+
+    // ---- settings recovery notice ----
+
+    const MOVED: &str = "/data/settings.json.broken-20261117-101500";
+
+    fn recovered(cx: &mut TestAppContext) -> (Entity<Launcher>, &mut VisualTestContext) {
+        let (launcher, _, cx) =
+            launcher_with_recovery(Some(PathBuf::from(MOVED)), &[], Vec::new(), cx);
+        (launcher, cx)
+    }
+
+    fn session_recovery(cx: &mut VisualTestContext) -> Option<PathBuf> {
+        cx.update(|_, cx| {
+            session::session(cx)
+                .session
+                .read(cx)
+                .settings_recovery()
+                .map(Path::to_owned)
+        })
+    }
+
+    #[gpui::test]
+    fn a_recovered_settings_file_is_named_in_a_notice_with_the_file_one_click_away(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, cx) = recovered(cx);
+
+        assert!(cx.debug_bounds("settings-notice").is_some());
+        assert!(cx.debug_bounds("settings-notice-open").is_some());
+        assert!(cx.debug_bounds("settings-notice-dismiss").is_some());
+        assert!(cx.debug_bounds("gadget-notice").is_none());
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(launcher.recovery.as_deref(), Some(Path::new(MOVED)));
+        });
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+    }
+
+    #[gpui::test]
+    fn show_file_reveals_the_moved_file(cx: &mut TestAppContext) {
+        let (_launcher, cx) = recovered(cx);
+        let fake = torchsnap_platform::fake::Fake::new();
+        cx.update(|_, cx| cx.set_global(AppState::new(fake.platform())));
+
+        let open = cx
+            .debug_bounds("settings-notice-open")
+            .expect("the button is drawn");
+        cx.simulate_click(open.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+
+        assert_eq!(fake.calls(), [format!("Opener::reveal_path {MOVED}")]);
+    }
+
+    #[gpui::test]
+    fn dismissing_the_recovery_notice_removes_it_for_good(cx: &mut TestAppContext) {
+        let (launcher, cx) = recovered(cx);
+        let dismiss = cx
+            .debug_bounds("settings-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("settings-notice").is_none());
+        assert_eq!(session_recovery(cx), None);
+        assert_height(drawn_card_height(cx), SEARCH);
+        drop(launcher);
+
+        // The window is built again on every show; the notice stays gone.
+        let (again, _) = cx.add_window_view(Launcher::new);
+        cx.run_until_parked();
+        again.read_with(cx, |launcher, _| assert_eq!(launcher.recovery, None));
+    }
+
+    #[gpui::test]
+    fn the_recovery_notice_comes_back_with_each_window_until_it_is_dismissed(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, cx) = recovered(cx);
+        drop(launcher);
+
+        let (again, _) = cx.add_window_view(Launcher::new);
+        cx.run_until_parked();
+
+        again.read_with(cx, |launcher, _| {
+            assert_eq!(launcher.recovery.as_deref(), Some(Path::new(MOVED)));
+        });
+    }
+
+    #[gpui::test]
+    fn the_recovery_comes_before_a_gadget_notice_and_the_gadget_notice_follows_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (launcher, _, cx) = launcher_with_recovery(
+            Some(PathBuf::from(MOVED)),
+            &[("clipboard-manager", "broken")],
+            Vec::new(),
+            cx,
+        );
+
+        assert!(cx.debug_bounds("settings-notice").is_some());
+        assert!(cx.debug_bounds("gadget-notice").is_none(), "one at a time");
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
+
+        let dismiss = cx
+            .debug_bounds("settings-notice-dismiss")
+            .expect("the button is drawn");
+        cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("settings-notice").is_none());
+        assert!(cx.debug_bounds("gadget-notice").is_some());
+        assert_eq!(
+            notice(&launcher, cx).as_deref(),
+            Some("Clipboard failed to start")
+        );
+        assert_height(drawn_card_height(cx), SEARCH + NOTICE);
     }
 
     #[gpui::test]

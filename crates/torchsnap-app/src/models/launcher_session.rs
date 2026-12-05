@@ -9,6 +9,9 @@
 //! The rules (section 5.2 of the architecture):
 //! - Hiding the launcher keeps its query for the next show.
 //! - Dismissing it clears the query.
+//! - A damaged `settings.json` that was moved aside at start is reported
+//!   by the launcher's notice until the user dismisses it; the model
+//!   keeps that across windows.
 //! - A query set while no window exists (control channel `query`) is kept
 //!   the same way, and the next window starts with it.
 //!
@@ -16,6 +19,7 @@
 //! placing the mascot; `windows/launcher/mascot_lifecycle.rs` decides what
 //! this model holds.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, RenderImage};
@@ -44,6 +48,9 @@ pub struct LauncherSession {
     mascot: Option<PreparedMascot>,
     /// Characters shown lately, newest first.
     recent: Vec<String>,
+    /// Where the damaged `settings.json` of this start was moved to, until
+    /// the user dismisses the notice that says so.
+    settings_recovery: Option<PathBuf>,
 }
 
 impl LauncherSession {
@@ -84,6 +91,23 @@ impl LauncherSession {
     ) -> Option<PreparedMascot> {
         cx.notify();
         std::mem::replace(&mut self.mascot, next)
+    }
+
+    /// The file a damaged `settings.json` was moved to at start, while the
+    /// notice for it has not been dismissed.
+    pub fn settings_recovery(&self) -> Option<&Path> {
+        self.settings_recovery.as_deref()
+    }
+
+    pub fn set_settings_recovery(&mut self, moved_to: PathBuf, cx: &mut Context<Self>) {
+        self.settings_recovery = Some(moved_to);
+        cx.notify();
+    }
+
+    pub fn dismiss_settings_recovery(&mut self, cx: &mut Context<Self>) {
+        if self.settings_recovery.take().is_some() {
+            cx.notify();
+        }
     }
 
     pub fn recent_characters(&self) -> &[String] {
@@ -132,6 +156,31 @@ mod tests {
             session.read_with(cx, |session, _| session.kept_query().map(str::to_owned)),
             None
         );
+    }
+
+    #[gpui::test]
+    fn the_settings_recovery_stays_until_it_is_dismissed(cx: &mut TestAppContext) {
+        let session = session(cx);
+        let moved = PathBuf::from("/data/settings.json.broken-20261117-101500");
+        let read = |cx: &mut TestAppContext| {
+            session.read_with(cx, |session, _| {
+                session.settings_recovery().map(Path::to_owned)
+            })
+        };
+        assert_eq!(read(cx), None);
+
+        session.update(cx, |session, cx| {
+            session.set_settings_recovery(moved.clone(), cx)
+        });
+        assert_eq!(read(cx), Some(moved));
+        session.update(cx, |session, cx| session.clear_query(cx));
+        assert!(
+            read(cx).is_some(),
+            "a dismissed launcher keeps the recovery"
+        );
+
+        session.update(cx, |session, cx| session.dismiss_settings_recovery(cx));
+        assert_eq!(read(cx), None);
     }
 
     #[gpui::test]

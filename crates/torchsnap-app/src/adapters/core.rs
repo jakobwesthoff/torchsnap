@@ -31,8 +31,9 @@ use torchsnap_core::paths::PlatformPaths;
 use torchsnap_core::settings::dispatch::spawn_settings_dispatch;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::settings::{FileSettingsStore, SettingsInit, SettingsStore};
+use torchsnap_core::settings::{FileSettingsStore, Recovered, SettingsInit, SettingsStore};
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
+use torchsnap_core::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION};
 use torchsnap_core::{control, gadget_loader, runtime, wasm};
 use torchsnap_platform::{Platform, ResourceName, Resources};
 
@@ -102,15 +103,41 @@ pub struct StartedCore {
 }
 
 /// Opens `settings.json` in `app_data_dir` and writes the defaults the
-/// Tauri build writes at start-up into keys that are missing.
+/// Tauri build writes at start-up into keys that are missing. A file that
+/// does not parse is an error.
 pub fn open_settings(app_data_dir: &Path) -> anyhow::Result<Arc<dyn SettingsStore>> {
+    open_in(app_data_dir, |path| {
+        FileSettingsStore::open(path).map(|store| (store, None))
+    })
+    .map(|(store, _)| store)
+}
+
+/// [`open_settings`] for the start: a file that does not parse is moved
+/// aside and the store starts on the defaults (see
+/// [`FileSettingsStore::open_or_recover`]). The recovery is returned for
+/// the user to be told.
+///
+/// A damaged file proves the app ran before, so the welcome counts as seen
+/// in the fresh settings: it explains a first launch, and this is not one.
+pub fn open_settings_or_recover(
+    app_data_dir: &Path,
+) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
+    open_in(app_data_dir, FileSettingsStore::open_or_recover)
+}
+
+fn open_in(
+    app_data_dir: &Path,
+    open: impl FnOnce(PathBuf) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)>,
+) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
     std::fs::create_dir_all(app_data_dir).context("create the app data directory")?;
-    let store: Arc<dyn SettingsStore> = Arc::new(
-        FileSettingsStore::open(app_data_dir.join("settings.json"))
-            .context("open settings.json")?,
-    );
+    let (store, recovered) =
+        open(app_data_dir.join("settings.json")).context("open settings.json")?;
+    let store: Arc<dyn SettingsStore> = Arc::new(store);
+    if recovered.is_some() {
+        store.set(SEEN_REVISION_KEY, serde_json::Value::from(WELCOME_REVISION));
+    }
     keys::ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
-    Ok(store)
+    Ok((store, recovered))
 }
 
 /// A test instance has no person to open Settings and flip the switch.
@@ -126,13 +153,46 @@ pub fn open_store(cx: &mut App) {
     // directory.
     let opened = test_instance_from_env().and_then(|test_instance| {
         let dirs = AppDirs::resolve(APP_IDENTIFIER).context("resolve the app directories")?;
-        let store = open_settings(&dirs.app_data_dir).context("open the settings store")?;
-        if test_instance {
-            enable_control_channel(&store);
+        let (store, recovered) = open_store_in(&dirs, test_instance)?;
+        if let Some(recovered) = recovered {
+            cx.set_global(SettingsRecovery(recovered.moved_to));
         }
         Ok((dirs, store))
     });
     cx.set_global(OpenedStore(Some(opened)));
+}
+
+/// [`open_store`] without the globals: opens the store in `dirs` and logs
+/// a recovery.
+fn open_store_in(
+    dirs: &AppDirs,
+    test_instance: bool,
+) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
+    let (store, recovered) =
+        open_settings_or_recover(&dirs.app_data_dir).context("open the settings store")?;
+    if let Some(recovered) = &recovered {
+        log::warn!(
+            "settings.json was damaged ({}); it was moved to {} and the settings start on their defaults",
+            recovered.error,
+            recovered.moved_to.display()
+        );
+    }
+    if test_instance {
+        enable_control_channel(&store);
+    }
+    Ok((store, recovered))
+}
+
+/// Where the damaged `settings.json` was moved to, when the open store
+/// step recovered from one.
+pub(crate) struct SettingsRecovery(pub(crate) PathBuf);
+
+impl Global for SettingsRecovery {}
+
+/// The file a damaged `settings.json` was moved to at start, if one was.
+pub(crate) fn recovered_settings(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<SettingsRecovery>()
+        .map(|recovery| recovery.0.clone())
 }
 
 /// The data directory and the settings store of the open store step,
@@ -478,6 +538,83 @@ mod tests {
             Some(json!("CmdOrCtrl+Shift+Space"))
         );
         assert_eq!(store.get("updates.automaticChecks"), None);
+    }
+
+    fn dirs_in(dir: &tempfile::TempDir) -> AppDirs {
+        AppDirs::resolve_in("app.torchsnap", Some(dir.path())).expect("a profile resolves")
+    }
+
+    #[test]
+    fn a_damaged_settings_file_starts_on_defaults_and_stays_next_to_the_new_one() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dirs = dirs_in(&dir);
+        std::fs::create_dir_all(&dirs.app_data_dir).expect("mkdir");
+        std::fs::write(dirs.app_data_dir.join("settings.json"), "{ broken").expect("write");
+
+        let (store, recovered) = open_store_in(&dirs, false).expect("the start goes on");
+
+        let recovered = recovered.expect("the damage is reported");
+        assert_eq!(
+            std::fs::read_to_string(&recovered.moved_to).expect("kept"),
+            "{ broken"
+        );
+        assert_eq!(store.get("controlChannel.enabled"), Some(json!(false)));
+        assert_eq!(
+            file_entries(&dirs.app_data_dir.join("settings.json")).get("globalShortcut"),
+            Some(&json!("CmdOrCtrl+Shift+Space")),
+            "the fresh file holds the defaults"
+        );
+    }
+
+    #[test]
+    fn a_recovered_profile_does_not_get_the_welcome_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dirs = dirs_in(&dir);
+        std::fs::create_dir_all(&dirs.app_data_dir).expect("mkdir");
+        std::fs::write(dirs.app_data_dir.join("settings.json"), "{ broken").expect("write");
+
+        let (store, _) = open_store_in(&dirs, false).expect("the start goes on");
+
+        assert!(!torchsnap_core::welcome::welcome_due(
+            store.get(SEEN_REVISION_KEY).as_ref()
+        ));
+        assert_eq!(
+            file_entries(&dirs.app_data_dir.join("settings.json")).get(SEEN_REVISION_KEY),
+            Some(&json!(WELCOME_REVISION)),
+            "the answer is written, not only held"
+        );
+    }
+
+    #[test]
+    fn a_new_profile_still_gets_the_welcome_and_reports_no_recovery() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let (store, recovered) = open_store_in(&dirs_in(&dir), false).expect("opens");
+
+        assert!(recovered.is_none());
+        assert!(torchsnap_core::welcome::welcome_due(
+            store.get(SEEN_REVISION_KEY).as_ref()
+        ));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_still_stops_the_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dirs = dirs_in(&dir);
+        // A directory where the file belongs cannot be read as a file.
+        std::fs::create_dir_all(dirs.app_data_dir.join("settings.json")).expect("mkdir");
+
+        assert!(open_store_in(&dirs, false).is_err());
+    }
+
+    #[gpui::test]
+    fn the_open_store_step_hands_the_moved_file_on(cx: &mut gpui::TestAppContext) {
+        let moved = PathBuf::from("/data/settings.json.broken-20261117-101500");
+        cx.update(|cx| {
+            assert_eq!(recovered_settings(cx), None);
+            cx.set_global(SettingsRecovery(moved.clone()));
+            assert_eq!(recovered_settings(cx), Some(moved));
+        });
     }
 
     #[test]

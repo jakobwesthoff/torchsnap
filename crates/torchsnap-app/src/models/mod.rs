@@ -27,9 +27,52 @@ pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: 
     let settings = settings::new(settings, cx);
     let gadgets = gadgets::new(gadgets, settings.clone(), cx);
     let launcher_session = cx.new(|_| launcher_session::LauncherSession::default());
+    if let Some(moved_to) = crate::adapters::core::recovered_settings(cx) {
+        launcher_session.update(cx, |session, cx| {
+            session.set_settings_recovery(moved_to, cx)
+        });
+    }
     cx.global_mut::<AppState>().models = Some(Models {
         settings,
         gadgets,
         launcher_session,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use gpui::TestAppContext;
+    use torchsnap_platform::Platform;
+
+    use super::*;
+    use crate::adapters::core::SettingsRecovery;
+    use crate::test_support::gadgets::FakeGadgets;
+    use crate::test_support::settings::FakeSettings;
+
+    fn init_models(cx: &mut TestAppContext) -> Option<PathBuf> {
+        cx.update(|cx| {
+            cx.set_global(AppState::new(Platform::unsupported()));
+            init(FakeSettings::new([]), FakeGadgets::new(Vec::new()), cx);
+            let session = crate::app_state::models(cx).launcher_session;
+            session
+                .read(cx)
+                .settings_recovery()
+                .map(std::path::Path::to_owned)
+        })
+    }
+
+    #[gpui::test]
+    fn the_session_starts_with_the_recovery_of_the_open_store_step(cx: &mut TestAppContext) {
+        let moved = PathBuf::from("/data/settings.json.broken-20261117-101500");
+        cx.update(|cx| cx.set_global(SettingsRecovery(moved.clone())));
+
+        assert_eq!(init_models(cx), Some(moved));
+    }
+
+    #[gpui::test]
+    fn without_a_recovery_the_session_has_none(cx: &mut TestAppContext) {
+        assert_eq!(init_models(cx), None);
+    }
 }

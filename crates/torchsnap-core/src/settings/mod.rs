@@ -10,7 +10,7 @@ pub mod page;
 pub mod page_error;
 pub mod store;
 
-pub use store::{FileSettingsStore, SettingChange, SettingsStore, SettingsStoreError};
+pub use store::{FileSettingsStore, Recovered, SettingChange, SettingsStore, SettingsStoreError};
 
 // =========================================================
 // Settings Infrastructure

@@ -293,6 +293,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error in the developer console. The launcher's placement and show now
   run outside the app update, so the window callbacks AppKit makes
   during them are no longer lost.
+- Torchsnap starts on default settings when `settings.json` cannot be
+  parsed as a flat JSON object, instead of quitting at every launch. The
+  damaged file is kept as `settings.json.broken-<date>-<time>` next to
+  the new one, the launcher shows "Settings were damaged and reset" with
+  a "Show file" button until it is dismissed, and the welcome window does
+  not open again.
 - A start that fails writes the reason to the log file and shows an
   alert, "Torchsnap could not start", instead of quitting without a trace.
 - The website metadata cache no longer deletes its favicon files when
