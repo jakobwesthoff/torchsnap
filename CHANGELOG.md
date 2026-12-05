@@ -576,9 +576,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `http::Request` built with `Request::get` or `Request::post` and its
   builder methods, `RequestError` is non-exhaustive and holds a
   `StartError` when the host did not start the request (`Lost` when it
-  kept no outcome), and the prelude no longer re-exports the raw
-  `logging_host`, `settings_host`, `website_metadata_host`, `http_types`
-  and `command_types`.
+  kept no outcome), and neither the crate root nor the prelude exports the
+  raw `logging_host`, `settings_host`, `website_metadata_host`,
+  `http_types` and `command_types` any more.
 - For gadget authors: every error type of the host services ends in
   `other`. `backend-failure` is folded into `other`,
   `assets-error.io-error` is `io`, `opener-error` has `invalid-path` for a
@@ -797,7 +797,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The http fake records each request whole. The fakes keep their state per
   test thread.
 - An HTTP response to a gadget is capped at 16 MiB. A request's
-  `max_body_size` can lower the cap, never raise it, and a longer body
+  `max-body-bytes` can lower the cap, never raise it, and a longer body
   ends in an `http-error`.
 - A gadget's `filesystem` read returns a regular file of at most 16 MiB.
   A directory, a FIFO, a device or a longer file is refused with an I/O
@@ -1181,8 +1181,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   seconds. All icons of one website share its turn, however many icon
   files the site serves.
 - The SDK's test fakes hold a gadget's tests to the host's size limits. A
-  file read over 16 MiB fails with the host's `io` error, an HTTP body
-  over the request's `max_body_size` or 16 MiB reaches the gadget as the
+  file read over 16 MiB fails with the host's `too-large` error, an HTTP body
+  over the request's `max-body-bytes` or 16 MiB reaches the gadget as the
   host's `http-error`, and the SQL fake refuses a value over 16 MiB, more
   than 2 000 columns and a result over 16 MiB. Before, such a test passed
   while the host refused the same call. The limits are in

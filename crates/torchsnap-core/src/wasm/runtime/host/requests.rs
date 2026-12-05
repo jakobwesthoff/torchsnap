@@ -315,6 +315,55 @@ mod tests {
     }
 
     #[test]
+    fn a_start_refusal_arrives_typed_for_a_private_address_under_the_wildcard() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        super::super::test_support::edit_caps(&mut state, |caps| {
+            caps.http = Some(Arc::new(HttpCap::new(vec!["*".into()])));
+        });
+
+        let error = HttpHost::start(
+            &mut state,
+            http_get("http://169.254.169.254/latest", WitMethod::Get),
+        )
+        .expect_err("a private address is refused at the start under the wildcard");
+
+        assert!(
+            matches!(&error, StartError::PermissionDenied(text) if text.contains("is a private address")),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_past_the_network_cap_arrives_as_busy_with_the_caps_text() {
+        let collector = Collector::new(true);
+        let (mut state, _) = state_with_file_mirror(&collector);
+        let table = state.requests.clone().expect("the state has a table");
+        // 4 run and 32 wait; none of them ever finishes.
+        for n in 0..36 {
+            let work = Work {
+                kind: Kind::Http,
+                future: Box::pin(std::future::pending()),
+                stop: Stop::Drop,
+            };
+            table
+                .start(work, None, RequestOwner::Gadget)
+                .unwrap_or_else(|refusal| panic!("request {n} is refused: {refusal}"));
+        }
+
+        let error = HttpHost::start(
+            &mut state,
+            http_get("https://granted.test/", WitMethod::Get),
+        )
+        .expect_err("the gadget has the most requests it may have");
+
+        assert!(
+            matches!(&error, StartError::Busy(text) if text == &StartRefusal::TooManyRequests.to_string()),
+            "{error:?}"
+        );
+    }
+
+    #[test]
     fn a_start_refusal_arrives_typed_for_a_url_that_does_not_parse() {
         let collector = Collector::new(true);
         let (mut state, _) = state_with_file_mirror(&collector);

@@ -14,8 +14,9 @@
 
 use std::collections::HashMap;
 
-use super::not_faked;
 use super::state::{self, Opened, Permissions};
+use super::{RequestKind, not_faked};
+use crate::torchsnap::host::requests::StartError;
 
 // =========================================================
 // Permissions
@@ -27,13 +28,40 @@ use super::state::{self, Opened, Permissions};
 // is answered with its refusal instead. A thread that loaded no
 // manifest has no grants to hold the calls against: nothing is limited.
 
-/// What `command.start` refuses with when the manifest declares no command
-/// rule, as in `host/command.rs` of `torchsnap-core`.
-const NO_RULES: &str = "no `[[permissions.command]]` rules declared";
+/// Fails the test the way the host fails a gadget it refuses at load: it
+/// imports `interface` and the manifest has nothing for it. A gadget that
+/// the host refused never runs, so there is no error for it to handle.
+fn refused_at_load(interface: &str, missing: &str) -> ! {
+    panic!(
+        "the host refuses this gadget at load: it imports `{interface}` and its manifest has no {missing}"
+    )
+}
 
-/// What `http.start` refuses with when the manifest declares no origin, as
-/// in `host/http.rs` of `torchsnap-core`.
-const NO_ORIGINS: &str = "gadget manifest declares no permissions.http origins";
+/// The refusal the test asked for the next start of `kind`, if any.
+fn injected_refusal(kind: RequestKind) -> Result<(), StartError> {
+    let refusal = state::with(|s| {
+        let at = s.refusals.iter().position(|(held, _)| *held == kind)?;
+        Some(s.refusals.remove(at).1)
+    });
+    refusal.map_or(Ok(()), Err)
+}
+
+/// The host's rule for the domain of a fetch or a lookup: a bare host name
+/// of at most 253 bytes, without a scheme, path, port, whitespace, NUL or a
+/// dot at either end. The text is the host's.
+fn domain_refusal(domain: &str) -> Option<String> {
+    if domain.is_empty() {
+        return Some("empty".to_owned());
+    }
+    if domain.len() > 253 {
+        return Some(format!("exceeds 253 bytes ({} given)", domain.len()));
+    }
+    let malformed = domain.contains("://")
+        || domain.contains(['/', ':', ' ', '\t', '\n', '\0'])
+        || domain.starts_with('.')
+        || domain.ends_with('.');
+    malformed.then(|| domain.to_owned())
+}
 
 /// What a service says when the manifest does not declare it.
 fn not_declared(grant: &str) -> String {
@@ -338,7 +366,7 @@ pub mod http {
     use crate::torchsnap::host::requests::{RequestId, StartError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{NO_ORIGINS, requests, state};
+    use super::{RequestKind, requests, state};
 
     /// The host's origin check: a request goes out only to an origin of
     /// `[permissions.http] origins`, or to any with `*`. A refusal carries
@@ -346,7 +374,7 @@ pub mod http {
     pub(super) fn permitted(url: &str) -> Result<(), StartError> {
         let origins = match super::limited(|p| p.http.clone()) {
             None => return Ok(()),
-            Some(None) => return Err(StartError::PermissionDenied(NO_ORIGINS.to_owned())),
+            Some(None) => super::refused_at_load("http", "`[permissions.http]` origins"),
             Some(Some(origins)) => origins,
         };
         if origins.iter().any(|origin| origin == "*") {
@@ -365,6 +393,10 @@ pub mod http {
 
     /// Start `request`, as the host does when the manifest allows it.
     pub fn start(request: &HttpRequest) -> Result<RequestId, StartError> {
+        if super::limited(|p| p.http.is_none()) == Some(true) {
+            super::refused_at_load("http", "`[permissions.http]` origins");
+        }
+        super::injected_refusal(RequestKind::Http)?;
         permitted(&request.url)?;
         state::with(|s| s.http_requests.push(request.clone()));
         Ok(requests::mint(StartedRequest::Http(request.clone())))
@@ -415,12 +447,13 @@ pub mod command {
     use crate::torchsnap::host::requests::{RequestId, StartError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{NO_RULES, requests, state};
+    use super::{RequestKind, requests, state};
 
     pub fn start(binary: &str, options: &CommandOptions) -> Result<RequestId, StartError> {
         if super::limited(|p| p.command) == Some(false) {
-            return Err(StartError::PermissionDenied(NO_RULES.to_owned()));
+            super::refused_at_load("command", "`[[permissions.command]]` rule");
         }
+        super::injected_refusal(RequestKind::Command)?;
         Ok(requests::mint(StartedRequest::Command {
             binary: binary.to_owned(),
             options: options.clone(),
@@ -465,6 +498,7 @@ pub mod requests {
     }
 
     pub fn start_sleep(duration_ms: u32) -> Result<RequestId, StartError> {
+        super::injected_refusal(super::RequestKind::Sleep)?;
         let milliseconds = duration_ms.max(50);
         let id = mint(StartedRequest::Sleep(milliseconds));
         state::with(|s| {
@@ -625,7 +659,7 @@ pub mod website_metadata {
     use crate::torchsnap::host::requests::{RequestId, StartError};
 
     use super::super::state::{Held, StartedRequest};
-    use super::{not_faked, requests, state};
+    use super::{RequestKind, not_faked, requests, state};
 
     /// The result the test set for the domain. The error type has no
     /// free-form case, so a domain nobody set is `permission-denied`
@@ -636,6 +670,9 @@ pub mod website_metadata {
                 "website-metadata",
             )));
         }
+        if let Some(why) = super::domain_refusal(domain) {
+            return Err(WebsiteMetadataError::InvalidDomain(why));
+        }
         state::with(|s| s.website.get(domain).cloned()).ok_or_else(|| {
             WebsiteMetadataError::Other(not_faked(&format!("website-metadata.lookup {domain}")))
         })
@@ -643,8 +680,12 @@ pub mod website_metadata {
 
     pub fn start_fetch(domain: &str) -> Result<RequestId, StartError> {
         if super::limited(|p| !p.website_metadata) == Some(true) {
-            return Err(StartError::PermissionDenied(super::not_enabled(
-                "website-metadata",
+            super::refused_at_load("website-metadata", "`website-metadata = true` permission");
+        }
+        super::injected_refusal(RequestKind::Metadata)?;
+        if let Some(why) = super::domain_refusal(domain) {
+            return Err(StartError::InvalidArgument(format!(
+                "invalid domain: {why}"
             )));
         }
         Ok(requests::mint(StartedRequest::Metadata(domain.to_owned())))

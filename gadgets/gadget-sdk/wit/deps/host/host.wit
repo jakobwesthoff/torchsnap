@@ -2,9 +2,12 @@
 /// License, v. 2.0. If a copy of the MPL was not distributed with this
 /// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 ///
-/// Torchsnap host services: what the host provides to gadgets, each one
-/// gated by the gadget's manifest except the type-only interfaces and
-/// `logging`, `platform` and `assets`.
+/// Torchsnap host services: what the host provides to gadgets. `clipboard`,
+/// `sql-storage`, `opener`, `filesystem`, `path-resolver`, `http`, `command`
+/// and `website-metadata` are gated by the gadget's manifest: a gadget that
+/// imports one without its grant is refused at load. `logging`, `platform`,
+/// `assets`, `requests`, `settings`, `frecency` and the type-only `props`
+/// are open to every gadget.
 package torchsnap:host@0.11.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
@@ -498,8 +501,9 @@ interface platform {
 /// Recognized variables match the manifest set:
 /// `gadget-data`, `gadget-archive`, `home`, `xdg-config`, `xdg-data`.
 ///
-/// No permission is required: the values are informational, and the
-/// recognized list is closed (the host controls it).
+/// A gadget that imports it declares `path-resolver = true` under
+/// `[permissions]`; without it the gadget is refused at load. The values are
+/// informational, and the recognized list is closed (the host controls it).
 ///
 /// ```ignore
 /// let helper = path_resolver::resolve("${gadget-archive}/bin/helper")?;

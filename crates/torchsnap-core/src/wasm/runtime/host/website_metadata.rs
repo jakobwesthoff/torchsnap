@@ -65,7 +65,11 @@ impl bindings::torchsnap::host::website_metadata::Host for GadgetState {
         let started = cap.fetch_async(&domain);
         let future = match self.logged(TARGET, "start", started) {
             Ok(future) => future,
-            Err(error) => return Err(StartError::InvalidArgument(error.to_string())),
+            // The domain is judged when the fetch starts, so a refusal here
+            // is the input's fault whichever case names it.
+            Err(error @ WebsiteMetadataCapError::InvalidDomain(_)) => {
+                return Err(StartError::InvalidArgument(error.to_string()));
+            }
         };
         let work = Work {
             kind: Kind::Metadata,

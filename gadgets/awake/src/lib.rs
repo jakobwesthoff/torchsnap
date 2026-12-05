@@ -539,6 +539,7 @@ mod tests {
 
     // ----- the status probe as a task ------------------------
 
+    use torchsnap_gadget_sdk::StartError;
     use torchsnap_gadget_sdk::command::{CommandError, CommandResult};
     use torchsnap_gadget_sdk::testing::RequestKind;
 
@@ -793,6 +794,22 @@ mod tests {
                 .any(|m| m.contains("stop") && m.contains("could not launch osascript")),
             "{warned:?}"
         );
+    }
+
+    #[test]
+    fn an_action_the_host_cannot_start_warns_with_the_reason_it_gives() {
+        let mut gadget = probed("true|0|false");
+        Fakes::current().refuse_next_start(RequestKind::Command, StartError::Busy("full".into()));
+
+        let _ = testing::update(&mut gadget, GadgetEvent::Msg(Op::Stop));
+
+        let warned = warnings();
+        assert!(
+            warned.iter().any(|m| m.contains("stop")
+                && m.contains("could not start osascript: the host is busy: full")),
+            "{warned:?}"
+        );
+        assert!(testing::pending().is_empty(), "nothing was started");
     }
 
     #[test]

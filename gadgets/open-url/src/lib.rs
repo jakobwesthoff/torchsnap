@@ -29,7 +29,6 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::torchsnap::host::website_metadata::WebsiteMetadataError;
 use torchsnap_gadget_sdk::website_metadata::Metadata;
 
 /// The key of the lookup task. One key for every domain: a lookup
@@ -189,13 +188,14 @@ impl Site {
     }
 }
 
-/// Look `domain` up and say how it went. A refused or failed lookup
-/// is a bug of the manifest or the input, so it is logged like one and
-/// then counts as unreachable.
+/// Look `domain` up and say how it went. The host judges the domain when
+/// the fetch starts, so a domain that is no bare host is a refused start
+/// and a warning. Any other failed lookup is a bug of the manifest or the
+/// host, so it is logged as an error. Both count as unreachable.
 async fn look_up(domain: String) -> Command {
     let site = match website_metadata::lookup(&domain).await {
         Ok(metadata) => Site::of(metadata),
-        Err(RequestError::Failed(WebsiteMetadataError::InvalidDomain(reason))) => {
+        Err(RequestError::Rejected(StartError::InvalidArgument(reason))) => {
             warn!(domain = domain, reason = reason; "website-metadata rejected domain as invalid");
             Some(Site::Unreachable)
         }
@@ -686,7 +686,6 @@ mod tests {
     fn a_lookup_the_host_refuses_is_logged_and_counts_as_unreachable() {
         let mut gadget = started();
         cold("example.com");
-        cold("localhost");
         let _ = testing::query(&gadget, "example.com");
         let _ = error_records();
         let cmd = answer_metadata(
@@ -697,14 +696,37 @@ mod tests {
         assert_eq!(cmd.effects(), [Effect::RerunQuery]);
         assert_eq!(error_records(), 1);
         assert!(testing::query(&gadget, "example.com").0.is_nothing());
-        let _ = testing::query(&gadget, "http://localhost");
-        let cmd = answer_metadata(
-            &mut gadget,
-            "localhost",
-            Err(WebsiteMetadataError::InvalidDomain("bad".into())),
+    }
+
+    /// The host judges a domain when the fetch starts, so a domain that is
+    /// no bare host reaches the gadget as a refused start, a warning and
+    /// not an error: the input was wrong, not the manifest.
+    #[test]
+    fn a_domain_the_host_refuses_to_fetch_is_a_warning_and_counts_as_unreachable() {
+        let gadget = started();
+        cold("localhost");
+        let _ = error_records();
+        Fakes::current().refuse_next_start(
+            RequestKind::Metadata,
+            StartError::InvalidArgument("invalid domain: localhost".into()),
         );
-        assert_eq!(cmd.effects(), [Effect::RerunQuery]);
-        assert_eq!(answer(&gadget, "http://localhost").rows().len(), 1);
+
+        let _ = testing::query(&gadget, "http://localhost");
+
+        let records = Fakes::current().take_logs();
+        assert!(
+            records.iter().any(|record| matches!(
+                record.level,
+                torchsnap_gadget_sdk::logging::Level::Warn
+            ) && record.message.contains("rejected domain as invalid")),
+            "{records:?}"
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|record| matches!(record.level, torchsnap_gadget_sdk::logging::Level::Error)),
+            "{records:?}"
+        );
     }
 
     #[test]

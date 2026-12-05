@@ -543,6 +543,18 @@ impl From<crate::torchsnap::host::requests::StartError> for StartError {
     }
 }
 
+impl From<StartError> for crate::torchsnap::host::requests::StartError {
+    fn from(error: StartError) -> Self {
+        match error {
+            StartError::PermissionDenied(why) => Self::PermissionDenied(why),
+            StartError::InvalidArgument(why) => Self::InvalidArgument(why),
+            StartError::Busy(why) => Self::Busy(why),
+            StartError::NotInCall => Self::NotInCall,
+            StartError::Other(why) => Self::Other(why),
+        }
+    }
+}
+
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

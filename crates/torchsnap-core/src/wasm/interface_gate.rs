@@ -37,12 +37,11 @@ const HOST_PACKAGE: &str = "torchsnap:host";
 const GADGET_PACKAGE: &str = "torchsnap:gadget";
 
 /// Interfaces of the host package every gadget may import without a
-/// manifest permission: they either grant nothing (the type-only ones)
-/// or are open to every gadget by design. `requests` is open because it only
-/// sleeps and cancels: the interfaces that start work on a capability are gated.
-/// `start-*` checks the grant of the capability it starts. `settings` and
-/// `frecency` are scoped to the gadget's own id, so every gadget may read
-/// its own. New host services are gated by default.
+/// manifest permission: `props` is type-only, `logging`, `platform` and
+/// `assets` reach nothing outside the gadget, `requests` only sleeps and
+/// cancels, and `settings` and `frecency` are scoped to the gadget's own
+/// id. The interfaces that start work on a capability (`http`, `command`,
+/// `website-metadata`) are gated. New host services are gated by default.
 const UNGATED_HOST: &[&str] = &[
     "logging", "platform", "assets", "requests", "settings", "frecency", "props",
 ];

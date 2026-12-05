@@ -1468,20 +1468,11 @@ fn a_manifest_without_permissions_denies_every_service() {
         opener::open_url("https://example.com"),
         Err(OpenerError::PermissionDenied(_))
     ));
-    // The texts of `host/requests.rs` in `torchsnap-core`.
-    assert!(matches!(
-        crate::imports::http::start(&request("https://example.com")).expect_err("no grant"),
-        StartError::PermissionDenied(text) if text == "gadget manifest declares no permissions.http origins"
-    ));
     assert!(matches!(
         filesystem::read("/tree/a"),
         Err(FsError::PermissionDenied(_))
     ));
     assert!(!filesystem::exists("/tree/a"));
-    assert!(matches!(
-        crate::imports::command::start("osascript", &command_options()).expect_err("no rules"),
-        StartError::PermissionDenied(text) if text == "no `[[permissions.command]]` rules declared"
-    ));
     assert!(matches!(
         crate::imports::website_metadata::lookup("example.com"),
         Err(WebsiteMetadataError::Other(text))
@@ -1490,6 +1481,93 @@ fn a_manifest_without_permissions_denies_every_service() {
     let sql = sql_storage::connection();
     assert!(sql.execute("CREATE TABLE t (a INTEGER)", &[]).is_err());
     assert!(sql.query("SELECT 1", &[]).is_err());
+}
+
+// A gadget that imports `http`, `command` or `website-metadata` without the
+// grant never loads on the host: the load names the interface and the
+// manifest key. The fake fails the test in the same words instead of
+// answering a refusal the gadget could never have seen.
+
+#[test]
+#[should_panic(expected = "refuses this gadget at load: it imports `http`")]
+fn an_http_start_without_origins_fails_the_test_with_the_load_refusal() {
+    let fakes = fakes();
+    fakes.load_manifest(&fixture("grants-none")).expect("loads");
+    let _ = crate::imports::http::start(&request("https://example.com"));
+}
+
+#[test]
+#[should_panic(expected = "refuses this gadget at load: it imports `command`")]
+fn a_command_start_without_rules_fails_the_test_with_the_load_refusal() {
+    let fakes = fakes();
+    fakes.load_manifest(&fixture("grants-none")).expect("loads");
+    let _ = crate::imports::command::start("osascript", &command_options());
+}
+
+#[test]
+#[should_panic(expected = "refuses this gadget at load: it imports `website-metadata`")]
+fn a_fetch_without_the_grant_fails_the_test_with_the_load_refusal() {
+    let fakes = fakes();
+    fakes.load_manifest(&fixture("grants-none")).expect("loads");
+    let _ = crate::imports::website_metadata::start_fetch("example.com");
+}
+
+#[test]
+fn a_test_can_make_the_next_start_of_a_kind_fail_with_any_start_error() {
+    let fakes = fakes();
+    fakes.refuse_next_start(RequestKind::Http, StartError::Busy("too many".into()));
+    fakes.refuse_next_start(RequestKind::Command, StartError::NotInCall);
+    fakes.refuse_next_start(RequestKind::Metadata, StartError::Other("gone".into()));
+    fakes.refuse_next_start(RequestKind::Sleep, StartError::InvalidArgument("x".into()));
+
+    assert!(matches!(
+        crate::imports::http::start(&request("https://example.com")),
+        Err(StartError::Busy(text)) if text == "too many"
+    ));
+    assert!(matches!(
+        crate::imports::command::start("osascript", &command_options()),
+        Err(StartError::NotInCall)
+    ));
+    assert!(matches!(
+        crate::imports::website_metadata::start_fetch("example.com"),
+        Err(StartError::Other(text)) if text == "gone"
+    ));
+    assert!(matches!(
+        crate::imports::requests::start_sleep(100),
+        Err(StartError::InvalidArgument(_))
+    ));
+    // Each refusal is for one start, and a refused start started nothing.
+    assert!(fakes.started_requests().is_empty());
+    assert!(crate::imports::http::start(&request("https://example.com")).is_ok());
+    assert_eq!(fakes.started_requests().len(), 1);
+}
+
+#[test]
+fn a_refusal_waits_for_the_kind_it_names() {
+    let fakes = fakes();
+    fakes.refuse_next_start(RequestKind::Command, StartError::NotInCall);
+    assert!(crate::imports::http::start(&request("https://example.com")).is_ok());
+    assert!(matches!(
+        crate::imports::command::start("osascript", &command_options()),
+        Err(StartError::NotInCall)
+    ));
+}
+
+#[test]
+fn a_fetch_of_a_domain_the_host_would_not_take_is_an_invalid_argument() {
+    fakes();
+    for domain in ["", "https://example.com", "a/b", "a:80", " a", "a.", ".a"] {
+        assert!(
+            matches!(
+                crate::imports::website_metadata::start_fetch(domain),
+                Err(StartError::InvalidArgument(text)) if text.starts_with("invalid domain: ")
+            ),
+            "{domain:?}"
+        );
+    }
+    let too_long = "a".repeat(254);
+    assert!(crate::imports::website_metadata::start_fetch(&too_long).is_err());
+    assert!(crate::imports::website_metadata::start_fetch("example.com").is_ok());
 }
 
 /// Settings and usage history are scoped to the gadget's own id, so every

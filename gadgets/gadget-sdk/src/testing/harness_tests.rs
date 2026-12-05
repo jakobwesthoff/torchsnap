@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::{Cmd, Effect, Sub};
 
 use super::*;
+use crate::StartError;
 use crate::torchsnap::host::command::CommandResult;
 use crate::torchsnap::host::http::HttpError;
 use crate::torchsnap::host::website_metadata::LookupResult;
@@ -329,8 +330,20 @@ fn an_answer_of_the_wrong_kind_finds_no_request() {
 }
 
 #[test]
-fn a_start_the_manifest_does_not_grant_is_rejected_with_the_hosts_reason() {
+#[should_panic(expected = "refuses this gadget at load: it imports `http`")]
+fn a_start_the_manifest_does_not_grant_fails_the_test_with_the_load_refusal() {
     let mut gadget = start_from::<Net>(&grants_none()).expect("the gadget starts");
+
+    send(&mut gadget, Msg::Get("https://a.test/x".into()));
+}
+
+#[test]
+fn a_start_the_test_refuses_reaches_the_task_as_the_rejection_it_chose() {
+    let mut gadget = started();
+    let fakes = Fakes::current();
+    fakes.refuse_next_start(RequestKind::Http, StartError::Busy("too many".into()));
+    fakes.refuse_next_start(RequestKind::Command, StartError::NotInCall);
+    fakes.refuse_next_start(RequestKind::Metadata, StartError::Other("gone".into()));
 
     let http = update(
         &mut gadget,
@@ -344,21 +357,14 @@ fn a_start_the_manifest_does_not_grant_is_rejected_with_the_hosts_reason() {
 
     // The task ran to the refusal at once, so its message was delivered
     // in the same call and nothing is left pending.
-    assert!(
-        shown(&http)[0].starts_with("rejected:"),
-        "{:?}",
-        shown(&http)
-    );
-    assert!(
-        shown(&command)[0].starts_with("rejected:"),
-        "{:?}",
-        shown(&command)
-    );
-    assert!(
-        shown(&lookup)[0].starts_with("rejected:"),
-        "{:?}",
-        shown(&lookup)
-    );
+    for (shown, refusal) in [
+        (shown(&http), "the host is busy: too many"),
+        (shown(&command), "only start from a call"),
+        (shown(&lookup), "gone"),
+    ] {
+        assert!(shown[0].starts_with("rejected:"), "{shown:?}");
+        assert!(shown[0].contains(refusal), "{shown:?}");
+    }
     assert!(pending().is_empty());
 }
 

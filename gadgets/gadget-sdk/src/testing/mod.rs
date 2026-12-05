@@ -42,6 +42,7 @@ use crate::torchsnap::host::command::{CommandError, CommandResult};
 use crate::torchsnap::host::frecency::FrecencyItem;
 use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
+use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 mod answer;
@@ -215,6 +216,15 @@ impl Fakes {
     }
 
     // ---- requests -----------------------------------------
+
+    /// Make the next start of `kind` fail with `error`. One call refuses
+    /// one start, and a refused start starts nothing. The host gives these
+    /// at run time (`busy`, `not-in-call`, `other`, `invalid-argument`), so
+    /// a gadget's handling of each is testable.
+    pub fn refuse_next_start(&self, kind: RequestKind, error: impl Into<StartError>) {
+        let error = error.into();
+        state::with(|s| s.refusals.push((kind, error)));
+    }
 
     /// Every request the gadget started, oldest first, with the id the
     /// host minted.

@@ -21,6 +21,7 @@ use crate::torchsnap::host::command::{CommandError, CommandOptions, CommandResul
 use crate::torchsnap::host::frecency::FrecencyItem;
 use crate::torchsnap::host::http::{HttpError, HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
+use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 /// One record a gadget wrote through the logging fake.
@@ -170,6 +171,9 @@ pub(crate) struct State {
     pub allow_repairs: bool,
     /// Every repair the drivers saw, oldest first.
     pub repairs: Vec<Repair>,
+    /// The starts the test made fail, oldest first: each refuses the next
+    /// start of its kind.
+    pub refusals: Vec<(super::RequestKind, StartError)>,
 }
 
 impl Default for State {
@@ -204,6 +208,7 @@ impl Default for State {
             views: Vec::new(),
             allow_repairs: false,
             repairs: Vec::new(),
+            refusals: Vec::new(),
         }
     }
 }

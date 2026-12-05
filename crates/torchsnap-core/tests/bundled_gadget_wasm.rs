@@ -302,8 +302,8 @@ fn provision(
                         .expect("a cap without rules compiles"),
                 ));
             }
-            // Icon cache and path resolver are not gated imports, so a
-            // gadget enables without them.
+            // The other interfaces of the host package a bundled gadget
+            // imports are not gated, so it enables without a cap for them.
             _ => {}
         }
     }
