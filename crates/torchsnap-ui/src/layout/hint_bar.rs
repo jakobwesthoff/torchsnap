@@ -20,8 +20,8 @@ use crate::keys::Combo;
 use crate::overlay::tooltip::Tooltip;
 use crate::theme::{self, Colors, Metrics};
 
-/// Hints stand on at most this many lines; the rest of a longer bar is
-/// clipped.
+/// The lines of hints a window reserves room for. A bar with more lines
+/// grows past that room.
 const MAX_LINES: usize = 2;
 /// Space between two lines of hints.
 const LINE_GAP: f32 = 4.0;
@@ -128,7 +128,7 @@ impl HintBar {
         + 8.0;
 
     /// The bar's height with hints on [`MAX_LINES`] lines, which is the
-    /// room a window reserves for it.
+    /// room a window reserves for it. Narrow bars grow beyond it.
     pub const MAX_HEIGHT: f32 = 1.0
         + 10.0
         + MAX_LINES as f32 * ShortcutKeys::HEIGHT
@@ -202,7 +202,7 @@ impl RenderOnce for HintBar {
 ///
 /// When the hints are wider than the bar, the right group moves onto a
 /// second line, and a group wider than the bar wraps hint by hint. The bar
-/// grows by that line.
+/// grows by every line it needs.
 fn hints_bar(
     id: &SharedString,
     primary: Option<HintItem>,
@@ -223,8 +223,6 @@ fn hints_bar(
         .border_color(palette.border)
         .px(px(20.))
         .py(px(10.))
-        .max_h(px(HintBar::MAX_HEIGHT))
-        .overflow_hidden()
         .children(primary.map(|item| {
             hint(
                 format!("{id}-primary").into(),

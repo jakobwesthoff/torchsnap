@@ -83,6 +83,28 @@ fn hints_wider_than_the_bar_grow_it_by_a_line(cx: &mut TestAppContext) {
     );
 }
 
+/// A bar narrow enough for three lines holds every hint whole: none is
+/// cut off at the bottom.
+#[gpui::test]
+fn hints_on_a_third_line_stay_inside_the_bar(cx: &mut TestAppContext) {
+    let (primary, others) = many();
+    let (bar, cx) = probe(cx, move || {
+        div()
+            .w(px(200.))
+            .child(HintBar::new("bar", Some(primary.clone()), others.clone()))
+            .into_any_element()
+    });
+    let height = f32::from(bar.size.height);
+    assert!(
+        height > HintBar::MAX_HEIGHT,
+        "{height} is not more than two lines"
+    );
+    for selector in ["bar-primary", "bar-0", "bar-1", "bar-2", "bar-3"] {
+        let hint = cx.debug_bounds(selector).expect("a hint is drawn");
+        assert!(hint.bottom() <= bar.bottom(), "{hint:?} leaves {bar:?}");
+    }
+}
+
 #[gpui::test]
 fn a_label_of_any_length_stays_within_the_tallest_bar(cx: &mut TestAppContext) {
     let long = "Open the selected document in the editor that was used last".repeat(3);

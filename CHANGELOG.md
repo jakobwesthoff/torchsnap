@@ -1435,6 +1435,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Hints that need a third line in the launcher's footer are shown. The
+  footer stopped at two lines and cut the hints of a third one off.
 - A user gadget can no longer take the display name of a bundled gadget
   that failed to load. The name stayed free in that case, so two gadgets
   could look alike in Settings and the launcher. The user gadget now fails

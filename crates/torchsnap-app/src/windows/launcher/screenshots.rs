@@ -1012,7 +1012,7 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
                 })],
                 ..DivProps::default()
             })],
-            vec![fact("Size", "64 x 48")],
+            vec![fact("Size", "64 × 48")],
         ),
         ViewScene::ListWithDetailWrapped => (
             vec![code(Code {

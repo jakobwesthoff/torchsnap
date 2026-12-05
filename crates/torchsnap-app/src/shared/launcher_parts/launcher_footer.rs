@@ -31,7 +31,7 @@ impl LauncherFooter {
     pub const HEIGHT: f32 = HintBar::HEIGHT;
 
     /// The footer's height with hints on two lines, which is the room a
-    /// card reserves for it.
+    /// card reserves for it. A footer that needs more lines grows past it.
     pub const MAX_HEIGHT: f32 = HintBar::MAX_HEIGHT;
 
     /// The primary hint on the left, the other hints on the right. The
