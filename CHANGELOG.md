@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is visible, a click on the Dock icon shows the launcher. The launcher
   also shows while Torchsnap is hidden (Cmd+H, or another app's Hide
   Others).
+- Text fields (the launcher query, the console filter, the text and number
+  fields in Settings) tell assistive technology where their text is on
+  screen: the bounds of the line and the position, width and word starts
+  of each character. The VoiceOver cursor and the macOS magnifier follow
+  the caret, and VoiceOver's highlight covers the selected text. A
+  password field exposes none of this.
 - Error and warning rows of the developer console can carry a stack: a
   chip named `stack` after the row's fields marks it. The row's copy
   button and the `c` key copy the line followed by the stack, and "Copy
