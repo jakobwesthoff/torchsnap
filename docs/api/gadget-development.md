@@ -1445,6 +1445,17 @@ Migrations follow the same rules as the gadget's other SQL (see
 "What gadget SQL can reach" under `sql_storage`); a migration
 that the host refuses fails the gadget's enable.
 
+The host runs the migrations the database has not run yet in one
+transaction and counts the ones that ran in `user_version`. A
+migration that fails rolls back every migration of that start, and the
+next start runs them again. A migration cannot begin, commit, end or
+roll back a transaction itself: `BEGIN`, `COMMIT`, `END` and `ROLLBACK`
+fail with "not authorized". `SAVEPOINT`, `RELEASE` and `ROLLBACK TO`
+work. A database whose `user_version` is larger than the number of
+listed migrations does not open, so a gadget's own statements should
+leave `user_version` alone. The SDK's `testing` fake runs the
+migrations the same way.
+
 ### `[[tasks]]`
 
 Repeat-table form for scheduled background tasks (see

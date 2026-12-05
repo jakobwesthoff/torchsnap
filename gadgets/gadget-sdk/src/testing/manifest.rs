@@ -136,8 +136,10 @@ impl Manifest {
         Ok(())
     }
 
-    /// Each file of `[storage.sql] migrations` runs once, in order, on the
-    /// in-memory database. A file may hold several statements.
+    /// The files of `[storage.sql] migrations` that have not run yet run in
+    /// order on the in-memory database, in one transaction, as the host
+    /// runs them. A file may hold several statements. Every file is read
+    /// before the first runs.
     fn apply_migrations(&self, dir: &Path) -> Result<(), String> {
         let Some(files) = self
             .table
@@ -148,7 +150,7 @@ impl Manifest {
         else {
             return Ok(());
         };
-        let connection = shared_connection();
+        let mut migrations = Vec::with_capacity(files.len());
         for file in files {
             let relative = file
                 .as_str()
@@ -156,10 +158,13 @@ impl Manifest {
             let path = dir.join(relative);
             let sql = std::fs::read_to_string(&path)
                 .map_err(|error| format!("read migration {}: {error}", path.display()))?;
-            connection
-                .execute_batch(&sql)
-                .map_err(|error| format!("apply migration {relative}: {error}"))?;
+            migrations.push((relative, sql));
         }
-        Ok(())
+        let named: Vec<(&str, &str)> = migrations
+            .iter()
+            .map(|(name, sql)| (*name, sql.as_str()))
+            .collect();
+        torchsnap_gadget_sql::migrate::run(&shared_connection(), &named)
+            .map_err(|error| format!("apply migrations: {error:#}"))
     }
 }

@@ -337,5 +337,17 @@ pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
     }
 }
 
+/// The authorizer of a gadget's migration files: the gadget's, without
+/// `BEGIN`, `COMMIT`, `END` and `ROLLBACK`. The host begins and commits the
+/// transaction the pending migrations run in (`migrate.rs`), and a
+/// savepoint nests inside it. rusqlite names no operation for `COMMIT` and
+/// `END`, so every operation is refused.
+pub fn authorize_migration(ctx: AuthContext<'_>) -> Authorization {
+    if matches!(ctx.action, AuthAction::Transaction { .. }) {
+        return Authorization::Deny;
+    }
+    authorize_guest(ctx)
+}
+
 #[cfg(test)]
 mod tests;

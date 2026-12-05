@@ -29,8 +29,8 @@ use torchsnap_gadget_sql::limits::TOO_LARGE;
 
 use super::SqlValue;
 use super::sql_storage::{
-    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, execute_on, open_confined,
-    query_map_on, run_migrations,
+    BoundsGuard, ClockSlot, GuestStatement, StatementBounds, execute_on, migrate_bounded,
+    open_confined, query_map_on,
 };
 
 pub(crate) mod alloc;
@@ -651,12 +651,19 @@ fn open_and_migrate(
         .interrupt
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = Some(conn.get_interrupt_handle());
-    let migrations: Vec<&str> = migrations.iter().map(String::as_str).collect();
-    run_migrations(
+    // The host has the migrations' text only, so a failing one is named by
+    // its place in the manifest's list, counted from 1.
+    let names: Vec<String> = (1..=migrations.len()).map(|n| n.to_string()).collect();
+    let named: Vec<(&str, &str)> = names
+        .iter()
+        .map(String::as_str)
+        .zip(migrations.iter().map(String::as_str))
+        .collect();
+    migrate_bounded(
         &mut conn,
-        &migrations,
         Some(bounds),
         Some(GuestStatement { cut, clock }),
+        |conn| torchsnap_gadget_sql::migrate::run(conn, &named).context("run database migrations"),
     )?;
     // SQLite never lowers the bound below the pages the file has, so what
     // the migrations added stays and nothing more can be added.

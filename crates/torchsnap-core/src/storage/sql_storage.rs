@@ -364,7 +364,7 @@ impl SqlStorage {
         bounds: Option<&StatementBounds>,
     ) -> Result<Self> {
         let mut conn = open_confined(&db_path)?;
-        run_migrations(&mut conn, migrations, bounds, None)?;
+        run_migrations(&mut conn, migrations, bounds)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -621,24 +621,35 @@ pub(crate) fn raw_connection(db_path: &std::path::Path) -> Connection {
     Connection::open(db_path).expect("open the database")
 }
 
-/// Run the `migrations` that have not run yet, under `bounds` when given,
-/// and with what a gadget's connection adds to them (`guest`).
-pub(super) fn run_migrations(
+/// Run the `migrations` of a host store that have not run yet, under
+/// `bounds` when given.
+fn run_migrations(
     conn: &mut Connection,
     migrations: &[&str],
     bounds: Option<&StatementBounds>,
-    guest: Option<GuestStatement<'_>>,
 ) -> Result<()> {
     let migration_set: Vec<M<'_>> = migrations.iter().map(|sql| M::up(sql)).collect();
     let migrations = Migrations::new(migration_set);
+    migrate_bounded(conn, bounds, None, |conn| {
+        migrations
+            .to_latest(conn)
+            .context("run database migrations")
+    })
+}
 
+/// Runs `migrate` under `bounds` when given, with what a gadget's
+/// connection adds to them (`guest`).
+pub(super) fn migrate_bounded(
+    conn: &mut Connection,
+    bounds: Option<&StatementBounds>,
+    guest: Option<GuestStatement<'_>>,
+    migrate: impl FnOnce(&mut Connection) -> Result<()>,
+) -> Result<()> {
     let installed = bounds
         .map(|bounds| InstalledBounds::install(conn, bounds, guest))
         .transpose()
         .context("bound the database migrations")?;
-    let migrated: Result<()> = migrations
-        .to_latest(conn)
-        .context("run database migrations");
+    let migrated = migrate(conn);
     match &installed {
         Some(installed) => {
             let migrated = installed.report(migrated);

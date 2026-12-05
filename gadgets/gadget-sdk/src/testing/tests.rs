@@ -695,16 +695,96 @@ fn triggers_fire_each_other_at_most_16_deep() {
 /// A gadget directory under the system's temporary directory whose one
 /// migration is `sql`, for a migration too large to keep as a fixture.
 fn gadget_with_migration(name: &str, sql: &str) -> PathBuf {
+    gadget_with_migrations(name, &[sql])
+}
+
+/// A gadget directory under the system's temporary directory whose
+/// migrations are `migrations`, in order.
+fn gadget_with_migrations(name: &str, migrations: &[&str]) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("torchsnap-sdk-{name}-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("migrations")).expect("creates the gadget directory");
+    let files: Vec<String> = (1..=migrations.len())
+        .map(|n| format!("migrations/{n:03}.sql"))
+        .collect();
+    let listed = files
+        .iter()
+        .map(|file| format!("\"{file}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
     std::fs::write(
         dir.join("manifest.toml"),
-        "[gadget]\nid = \"fixture\"\n\n[storage.sql]\nmigrations = [\"migrations/001.sql\"]\n\n\
-         [permissions]\nsql-storage = true\n",
+        format!(
+            "[gadget]\nid = \"fixture\"\n\n[storage.sql]\nmigrations = [{listed}]\n\n\
+             [permissions]\nsql-storage = true\n"
+        ),
     )
     .expect("writes the manifest");
-    std::fs::write(dir.join("migrations/001.sql"), sql).expect("writes the migration");
+    for (file, sql) in files.iter().zip(migrations) {
+        std::fs::write(dir.join(file), sql).expect("writes the migration");
+    }
     dir
+}
+
+/// Loads the manifest of a gadget with `migrations` and removes its
+/// directory again.
+fn load_migrations(name: &str, migrations: &[&str]) -> Result<(), String> {
+    let dir = gadget_with_migrations(name, migrations);
+    let loaded = fakes().load_manifest(&dir);
+    std::fs::remove_dir_all(&dir).expect("removes the gadget directory");
+    loaded
+}
+
+/// The tables the fake's database holds.
+fn table_names() -> Vec<String> {
+    let db = sql_storage::connection();
+    sql_storage::query_all(
+        &db,
+        "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
+        &[],
+    )
+    .expect("reads the schema")
+    .iter()
+    .map(|row| row.text(0).expect("a name").to_owned())
+    .collect()
+}
+
+/// The host runs a gadget's migrations in a transaction of its own, which
+/// a migration may not end.
+#[test]
+fn a_migration_that_commits_is_refused_and_keeps_nothing() {
+    let error = load_migrations(
+        "commits",
+        &["CREATE TABLE early (x); COMMIT; CREATE TABLE late (y);"],
+    )
+    .expect_err("the COMMIT is refused");
+
+    assert!(error.contains("not authorized"), "{error}");
+    assert!(error.contains("migrations/001.sql"), "{error}");
+    assert!(table_names().is_empty(), "{:?}", table_names());
+}
+
+#[test]
+fn a_failing_migration_rolls_back_the_files_before_it() {
+    let error = load_migrations(
+        "fails-second",
+        &["CREATE TABLE early (x);", "SELECT no_such_function();"],
+    )
+    .expect_err("the second file fails");
+
+    assert!(error.contains("migrations/002.sql"), "{error}");
+    assert!(table_names().is_empty(), "{:?}", table_names());
+}
+
+#[test]
+fn migrations_that_ran_are_counted_in_user_version() {
+    load_migrations("counted", &["CREATE TABLE a (x);", "CREATE TABLE b (y);"])
+        .expect("both apply");
+
+    let db = sql_storage::connection();
+    let version = sql_storage::query_one(&db, "PRAGMA user_version", &[])
+        .expect("reads user_version")
+        .expect("one row");
+    assert_eq!(version.integer(0), Some(2));
 }
 
 /// The host runs a gadget's migrations without the limits on the size of

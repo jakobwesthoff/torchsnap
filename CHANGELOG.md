@@ -112,7 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a statement, also inside one call over long values, and so does a
   statement that waits for a lock on the gadget's database.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
-  256-column limits apply to them too.
+  256-column limits apply to them too. The migrations a start runs share
+  one transaction, so one that fails leaves the database as it was, and a
+  migration that begins, commits, ends or rolls back a transaction fails
+  with "not authorized".
   A gadget's database may grow to 256 MiB, and its temporary tables to
   256 MiB more. A write past that fails with "database or disk is full"
   and can end the gadget's open transaction; the gadget stays on. A

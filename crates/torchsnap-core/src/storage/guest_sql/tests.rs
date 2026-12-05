@@ -353,6 +353,230 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
 }
 
 // =========================================================
+// Migrations
+//
+// The pending migrations of an open run in one transaction that the host
+// begins and commits, so a migration that fails leaves the database as it
+// was and runs again, whole, at the next open.
+// =========================================================
+
+fn open_migrated(
+    dir: &tempfile::TempDir,
+    migrations: &[&str],
+) -> Result<GuestDatabase, GuestSqlError> {
+    GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        migrations.iter().map(|sql| (*sql).to_owned()).collect(),
+        bounds_in(Duration::from_secs(10)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+}
+
+/// The error of an open that must fail.
+fn open_error(dir: &tempfile::TempDir, migrations: &[&str]) -> String {
+    match open_migrated(dir, migrations) {
+        Err(GuestSqlError::Failed(error)) => format!("{error:#}"),
+        Err(other) => panic!("unexpected {other:?}"),
+        Ok(_) => panic!("the migrations ran"),
+    }
+}
+
+/// A value of the closed database, read as another process would.
+fn read_back(dir: &tempfile::TempDir, sql: &str) -> i64 {
+    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+        .query_row(sql, [], |row| row.get(0))
+        .expect("read the database")
+}
+
+fn has_table(dir: &tempfile::TempDir, table: &str) -> bool {
+    read_back(
+        dir,
+        &format!("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = '{table}'"),
+    ) > 0
+}
+
+/// Commits what the open's transaction holds, writes 4 MiB on its own and
+/// then fails.
+const COMMITS_AND_FAILS: &str = "COMMIT; \
+     CREATE TABLE IF NOT EXISTS pad (b); \
+     WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 64) \
+     INSERT INTO pad SELECT randomblob(65536) FROM c; \
+     SELECT no_such_function();";
+
+#[test]
+fn a_migration_that_commits_half_way_keeps_nothing_and_the_file_does_not_grow() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    drop(open_migrated(&dir, &[ITEMS]).expect("the first migration runs"));
+    let pages = read_back(&dir, "PRAGMA page_count");
+
+    let first = open_error(&dir, &[ITEMS, COMMITS_AND_FAILS]);
+    let second = open_error(&dir, &[ITEMS, COMMITS_AND_FAILS]);
+
+    assert!(first.contains("not authorized"), "{first}");
+    assert!(second.contains("not authorized"), "{second}");
+    assert!(!has_table(&dir, "pad"), "the migration kept its writes");
+    assert_eq!(read_back(&dir, "PRAGMA page_count"), pages);
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 1);
+}
+
+/// A migration that runs `control` after creating a table: the open fails
+/// with the refusal and the table is not there.
+fn assert_transaction_control_refused(control: &str) {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let error = open_error(
+        &dir,
+        &[&format!(
+            "CREATE TABLE early (x); {control}; CREATE TABLE late (y);"
+        )],
+    );
+
+    assert!(error.contains("not authorized"), "{control}: {error}");
+    assert!(!has_table(&dir, "early"), "{control} kept the first table");
+    assert!(!has_table(&dir, "late"), "{control} kept the second table");
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 0);
+}
+
+#[test]
+fn a_migration_cannot_commit() {
+    assert_transaction_control_refused("COMMIT");
+}
+
+#[test]
+fn a_migration_cannot_end_the_transaction() {
+    assert_transaction_control_refused("END");
+}
+
+#[test]
+fn a_migration_cannot_roll_back_the_transaction() {
+    assert_transaction_control_refused("ROLLBACK");
+}
+
+#[test]
+fn a_migration_cannot_begin_a_transaction() {
+    assert_transaction_control_refused("BEGIN");
+}
+
+#[test]
+fn a_migration_may_use_savepoints() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    drop(
+        open_migrated(
+            &dir,
+            &[
+                "SAVEPOINT s; CREATE TABLE undone (x); ROLLBACK TO s; RELEASE s; \
+               SAVEPOINT t; CREATE TABLE kept (y); RELEASE t;",
+            ],
+        )
+        .expect("the migration runs"),
+    );
+
+    assert!(!has_table(&dir, "undone"));
+    assert!(has_table(&dir, "kept"));
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 1);
+}
+
+/// An update of the gadget adds migrations; an open runs only the ones the
+/// database has not run, which would fail if run again.
+#[test]
+fn an_open_runs_only_the_pending_migrations_and_counts_them_in_user_version() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let tags = "CREATE TABLE tags (name TEXT);";
+    let notes = "CREATE TABLE notes (body TEXT);";
+
+    drop(open_migrated(&dir, &[ITEMS, tags]).expect("the first two run"));
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 2);
+    let updated = open_migrated(&dir, &[ITEMS, tags, notes]).expect("the third runs");
+
+    assert_eq!(
+        run(&updated, "SELECT count(*) FROM notes").expect("the new table"),
+        [[SqlValue::Integer(0)]]
+    );
+    drop(updated);
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 3);
+}
+
+#[test]
+fn a_failing_migration_rolls_back_the_ones_before_it_in_the_same_open() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let error = open_error(&dir, &[ITEMS, "SELECT no_such_function();"]);
+
+    assert!(error.contains("no such function"), "{error}");
+    assert!(!has_table(&dir, "items"));
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 0);
+}
+
+/// A database that a later version of the gadget migrated further.
+#[test]
+fn a_database_with_more_migrations_than_the_gadget_declares_does_not_open() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    drop(open_migrated(&dir, &[ITEMS, "CREATE TABLE tags (name TEXT);"]).expect("both run"));
+
+    let error = open_error(&dir, &[ITEMS]);
+
+    assert!(error.contains("2 migrations"), "{error}");
+    assert_eq!(read_back(&dir, "PRAGMA user_version"), 2);
+}
+
+#[test]
+fn a_database_with_a_negative_user_version_does_not_open() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    crate::storage::raw_connection(&dir.path().join("storage.sqlite3"))
+        .execute_batch("PRAGMA user_version = -1")
+        .expect("set the version");
+
+    let error = open_error(&dir, &[ITEMS]);
+
+    assert!(error.contains("user_version"), "{error}");
+    assert!(!has_table(&dir, "items"));
+}
+
+/// `[storage.sql]` may list no migration file.
+#[test]
+fn a_gadget_without_migrations_opens_its_database() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+
+    let database = open_migrated(&dir, &[]).expect("the database opens");
+
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM sqlite_schema").expect("read the schema"),
+        [[SqlValue::Integer(0)]]
+    );
+}
+
+/// The open's `BEGIN IMMEDIATE` waits for the write lock under the
+/// deadline of the migrations.
+#[test]
+fn migrations_waiting_for_the_write_lock_end_at_their_deadline() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    drop(open_migrated(&dir, &[ITEMS]).expect("the first migration runs"));
+    let _lock = hold_the_write_lock(&dir);
+
+    let opened = GuestDatabase::open(
+        &dir.path().join("storage.sqlite3"),
+        vec![
+            ITEMS.to_owned(),
+            "CREATE TABLE tags (name TEXT);".to_owned(),
+        ],
+        bounds_in(Duration::from_millis(100)),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    );
+
+    match opened {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        ),
+        Err(other) => panic!("unexpected {other:?}"),
+        Ok(_) => panic!("the migration ran past the lock"),
+    }
+}
+
+// =========================================================
 // Memory
 // =========================================================
 

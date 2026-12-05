@@ -82,7 +82,16 @@ more than 256 columns no longer opens for the gadget. The database opens, and
 the migrations run, when the gadget starts: on the thread that runs its
 start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its
-deadline fails the gadget's start. Each instance opens a connection of its
+deadline fails the gadget's start. The host runs the pending migrations of
+an open in one transaction of its own, which takes the write lock first
+(`BEGIN IMMEDIATE`) and sets `user_version` to the number of migrations
+that ran before it commits. A migration that fails rolls back every
+migration of that open, so the next start runs them again from the same
+database. A migration cannot begin, commit, end or roll back a
+transaction of its own: those statements fail with "not authorized", and
+savepoints work. A database whose `user_version` is negative or larger
+than the number of the gadget's migrations does not open. A gadget may
+declare no migration. Each instance opens a connection of its
 own and closes it when the instance ends. Time a statement spends waiting
 for a lock counts as guest time; the wait ends at the statement's deadline,
 when the gadget is turned off, or after 5 seconds. The host's own stores
@@ -188,8 +197,9 @@ The SQL fake of the gadget SDK's `testing` feature puts the same rules on
 its connection, from the crate `torchsnap-gadget-sql` that the host takes
 them from as well: the confinement, the pragma and function allowlists,
 the function replacements, the limits on values, columns, function
-arguments, SQL length, instructions and trigger depth, and the 256 MiB
-bound of the database and of its temporary tables. It has no deadline,
+arguments, SQL length, instructions and trigger depth, the 256 MiB
+bound of the database and of its temporary tables, and the loop that runs
+the migrations in one transaction. It has no deadline,
 no memory budget and none of the deadline-checking versions of `instr`,
 `replace`, `trim`, `ltrim`, `rtrim`, `like` and `glob`, and its database
 is in memory, without the WAL limit or the migration headroom.
