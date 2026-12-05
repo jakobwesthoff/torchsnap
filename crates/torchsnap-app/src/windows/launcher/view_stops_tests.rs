@@ -746,3 +746,147 @@ fn the_rows_of_a_page_follow_the_room() {
         assert_eq!(ResultStops::rows_in(room), rows, "room {room}");
     }
 }
+
+// =========================================================
+// Stops beside the list, grids and the keys that find no cell
+// =========================================================
+
+#[test]
+fn a_list_holds_no_place_for_the_inline_or_the_empty_state() {
+    let stops = ViewStops::listed(Some("r"), &["a", "b"]);
+    let list = stops.list.as_ref().expect("a list");
+    assert_eq!(list.position(&StopKey::Inline("r".into())), None);
+    assert_eq!(list.position(&StopKey::Empty), None);
+    assert_eq!(list.position(&item_stop("b")), Some(1));
+    assert_eq!(list.position(&StopKey::Inert(0)), Some(0));
+}
+
+#[test]
+fn the_empty_state_takes_the_room_below_the_list_top() {
+    let stops = ViewStops {
+        empty: true,
+        ..ViewStops::default()
+    };
+    assert_eq!(
+        geometry_of(&stops, None, 500.0).span(&StopKey::Empty),
+        (80.0, 420.0)
+    );
+    assert_eq!(
+        geometry_of(&stops, None, 50.0).span(&StopKey::Empty),
+        (80.0, 0.0),
+        "a surface shorter than the list's top leaves no height"
+    );
+}
+
+#[test]
+fn a_stop_the_geometry_does_not_place_stands_at_the_list_top_with_no_height() {
+    let (stops, layout) = plain_rows(3, false);
+    let geometry = geometry_of(&stops, Some(&layout), 1000.0);
+    assert_eq!(geometry.span(&item_stop("ghost")), (80.0, 0.0), "not held");
+    let without_layout = geometry_of(&stops, None, 1000.0);
+    assert_eq!(
+        without_layout.span(&row_stop(1)),
+        (80.0, 0.0),
+        "a list without a layout has no rows to measure"
+    );
+}
+
+#[test]
+fn without_a_layout_the_page_keys_step_to_the_next_and_the_previous_stop() {
+    let stops = ViewStops::listed(Some("r"), &["a", "b", "c"]);
+    let geometry = geometry_of(&stops, None, 1000.0);
+    let room = 4.0 * ROW_HEIGHT;
+    assert_eq!(
+        geometry.page_down(&StopKey::Inline("r".into()), room),
+        Some(item_stop("a"))
+    );
+    assert_eq!(
+        geometry.page_down(&item_stop("a"), room),
+        Some(item_stop("b"))
+    );
+    assert_eq!(
+        geometry.page_down(&item_stop("c"), room),
+        Some(item_stop("c")),
+        "the last stop stays"
+    );
+    assert_eq!(
+        geometry.page_up(&item_stop("c"), room),
+        Some(item_stop("b"))
+    );
+    assert_eq!(
+        geometry.page_up(&StopKey::Inline("r".into()), room),
+        Some(StopKey::Inline("r".into()))
+    );
+}
+
+#[test]
+fn up_and_down_move_by_cell_and_clamp_from_the_inline() {
+    let (stops, layout) = plain_rows(3, true);
+    let geometry = rows_geometry(&stops, &layout, 3);
+    let inline = StopKey::Inline("inline".into());
+    assert_eq!(geometry.down(&row_stop(0)), Some(row_stop(1)));
+    assert_eq!(geometry.down(&row_stop(2)), None, "nothing below the last");
+    assert_eq!(geometry.up(&row_stop(2)), Some(row_stop(1)));
+    assert_eq!(geometry.up(&row_stop(0)), Some(inline.clone()));
+    // The inline stands outside the list: the arrows step through the stops.
+    assert_eq!(geometry.down(&inline), Some(row_stop(0)));
+    assert_eq!(geometry.up(&inline), Some(inline));
+
+    let (bare, bare_layout) = plain_rows(3, false);
+    assert_eq!(
+        rows_geometry(&bare, &bare_layout, 3).up(&row_stop(0)),
+        None,
+        "no inline above the first row"
+    );
+}
+
+#[test]
+fn a_stop_past_the_end_of_the_geometry_has_no_cell_to_go_to() {
+    // Three stops over a geometry of two rows: the third has no place in it.
+    let (stops, _) = plain_rows(3, false);
+    let (_, short) = plain_rows(2, false);
+    let geometry = rows_geometry(&stops, &short, 2);
+    assert_eq!(geometry.up(&row_stop(2)), None);
+    assert_eq!(geometry.down(&row_stop(2)), None);
+    assert_eq!(
+        geometry.page_up(&row_stop(2), 4.0 * ROW_HEIGHT),
+        Some(row_stop(1)),
+        "a page key still moves to the previous stop"
+    );
+}
+
+#[test]
+fn an_inert_slot_and_the_empty_state_are_the_stops_of_their_surface_stops() {
+    let node: ui::Node<String> = ui::list("Notes")
+        .item(ui::item("a", "A"))
+        .item(ui::item("a", "Again"))
+        .into();
+    let view = view_of(node);
+    assert_eq!(
+        stop_of(SurfaceStop::Item(1), &view),
+        Some(StopKey::Inert(1))
+    );
+    assert_eq!(stop_of(SurfaceStop::Empty, &view), Some(StopKey::Empty));
+}
+
+#[test]
+fn every_slot_of_the_model_has_the_launchers_slot() {
+    for (slot, expected) in [
+        (Slot::Primary, ActionSlot::Primary),
+        (Slot::Secondary, ActionSlot::Secondary),
+        (Slot::Copy, ActionSlot::Copy),
+        (Slot::Reveal, ActionSlot::Reveal),
+        (Slot::Delete, ActionSlot::Delete),
+        (Slot::OpenSettings, ActionSlot::OpenSettings),
+    ] {
+        assert_eq!(launcher_slot(slot), expected);
+    }
+}
+
+#[test]
+fn a_place_without_an_item_has_no_fingerprint() {
+    let view = windowed_view();
+    assert_eq!(stop_fingerprint(&StopKey::Inert(3), &view), None);
+    assert_eq!(stop_fingerprint(&StopKey::Pending(20), &view), None);
+    assert!(stop_fingerprint(&item_stop("l5010"), &view).is_some());
+}
