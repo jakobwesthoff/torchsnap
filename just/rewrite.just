@@ -69,14 +69,16 @@ lint-workspace-colours:
 # guard the gadget sandbox (a filesystem cap that reads below a test root,
 # a command cap with a test's search path), so only dev-dependencies may
 # turn it on. `cargo tree` without dev edges resolves features the way a
-# build of the app does, here for every target, and core must not have
-# the feature there.
+# build of the app does, here for every target and with every feature of
+# the other members on, so no feature of theirs may forward core's
+# either. Core itself is left out, since `--all-features` would turn on
+# its own `test-support`.
 
 # Fail when a build without dev-dependencies enables torchsnap-core's test-support feature
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    tree="$(cargo tree --workspace --edges normal,build --target all --invert torchsnap-core --format '{p} [{f}]' --prefix none)"
+    tree="$(cargo tree --workspace --exclude torchsnap-core --all-features --edges normal,build --target all --invert torchsnap-core --format '{p} [{f}]' --prefix none)"
     core="$(sed -n 1p <<<"$tree")"
     case "$core" in
         "torchsnap-core "*) ;;
