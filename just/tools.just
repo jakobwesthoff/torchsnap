@@ -13,3 +13,7 @@ bench-memory description *ARGS:
 # Format a memsnap JSON file into an ASCII summary table
 memsnap-report *ARGS:
     tools/memsnap-report {{ARGS}}
+
+# Measure show and query latency through the control channel
+bench-speed *ARGS:
+    tools/bench-speed {{ARGS}}
