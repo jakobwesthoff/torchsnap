@@ -74,4 +74,4 @@ Open, as todos that point here with `Part of`:
 - "Port the mascot debug panel of the dev builds to GPUI": parked.
 - The accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo, filed during the sweep.
 
-The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (`01M32PK01MG4YHAX15GZENMYAR`, Tauri 3 tracking, went with them).
+The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).
