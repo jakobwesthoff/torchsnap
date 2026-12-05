@@ -6891,9 +6891,24 @@ fn ctrl_d_and_ctrl_u_scroll_unwrapped_code_from_the_field(cx: &mut TestAppContex
 
 /// Unwrapped code of `lines` lines in a pane `height` points high.
 fn code_in_pane(lines: usize, height: f32) -> Tree {
+    pane_of(unwrapped_code(lines), height)
+}
+
+/// Unwrapped code of `lines` lines of 400 characters, wider than the
+/// launcher, in a pane `height` points high.
+fn wide_code_in_pane(lines: usize, height: f32) -> Tree {
+    let source = vec!["x".repeat(400); lines].join("\n");
+    let code = torchsnap_ui_kit::components::code(torchsnap_ui_kit::components::Code::new(
+        "code",
+        torchsnap_ui_kit::text::Block::sanitized(&source),
+    ));
+    pane_of(code, height)
+}
+
+fn pane_of(code: Tree, height: f32) -> Tree {
     let mut pane = DivProps {
         key: Some("pane".into()),
-        children: vec![unwrapped_code(lines)],
+        children: vec![code],
         ..DivProps::default()
     };
     pane.layout.axis = torchsnap_ui_kit::tokens::Axis::Vertical;
@@ -6903,21 +6918,50 @@ fn code_in_pane(lines: usize, height: f32) -> Tree {
     Tree::from(pane)
 }
 
+/// Draws frames until the detail's pane keeps its height for two rounds
+/// of them, and returns that height. A bar's strip is decided from the
+/// last layout, so the pane has its final height a few frames after the
+/// tree arrived, and how many frames that takes is not what a test is
+/// about.
+fn settled_detail_viewport(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+    let mut last = detail_viewport(launcher, cx);
+    for _ in 0..10 {
+        settle(cx);
+        let now = detail_viewport(launcher, cx);
+        if now == last {
+            return now;
+        }
+        last = now;
+    }
+    panic!("the pane's height keeps changing, now {last}");
+}
+
+/// Presses `keys` one by one and returns how far the detail is scrolled
+/// after each.
+fn scrolled_after(
+    keys: &[&'static str],
+    launcher: &Entity<Launcher>,
+    cx: &mut VisualTestContext,
+) -> Vec<(&'static str, f32)> {
+    let mut moves = Vec::new();
+    for &key in keys {
+        press(cx, key);
+        settle(cx);
+        settle(cx);
+        moves.push((key, detail_scrolled(launcher, cx)));
+    }
+    moves
+}
+
 /// Ctrl+D and Ctrl+U move a list of lines to read by half its height in
 /// points, not by rows: a pane of 110 points moves by 55, which is no
 /// multiple of the 20 point lines.
 #[gpui::test]
 fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_height(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 110.0)]), cx);
-    assert_eq!(detail_viewport(&launcher, cx), 110.0);
+    assert_eq!(settled_detail_viewport(&launcher, cx), 110.0);
 
-    let mut moves = Vec::new();
-    for key in ["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"] {
-        press(cx, key);
-        settle(cx);
-        settle(cx);
-        moves.push((key, detail_scrolled(&launcher, cx)));
-    }
+    let moves = scrolled_after(&["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"], &launcher, cx);
     assert_eq!(
         moves,
         [
@@ -6929,16 +6973,38 @@ fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_height(cx: &mut TestAppCont
     );
 }
 
+/// Code wider than the pane gets the strip of a horizontal bar on a
+/// system that always shows scrollbars. The viewport is the pane less that
+/// strip, and the step is half of it.
+#[gpui::test]
+fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_the_viewport_beside_a_strip(
+    cx: &mut TestAppContext,
+) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let (_port, launcher, cx) = on_tree(column(vec![wide_code_in_pane(80, 110.0)]), cx);
+    let strip = torchsnap_ui::scroll::scrollbar::TRACK_WIDTH;
+    assert_eq!(settled_detail_viewport(&launcher, cx), 110.0 - strip);
+
+    let moves = scrolled_after(&["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"], &launcher, cx);
+    assert_eq!(
+        moves,
+        [
+            ("ctrl-d", 49.0),
+            ("ctrl-d", 98.0),
+            ("ctrl-u", 49.0),
+            ("ctrl-u", 0.0),
+        ],
+    );
+}
+
 /// A pane lower than a line still moves, by half its height.
 #[gpui::test]
 fn ctrl_d_moves_unwrapped_code_in_a_low_pane_by_half_its_height(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 30.0)]), cx);
-    assert_eq!(detail_viewport(&launcher, cx), 30.0);
+    assert_eq!(settled_detail_viewport(&launcher, cx), 30.0);
 
-    press(cx, "ctrl-d");
-    settle(cx);
-    settle(cx);
-    assert_eq!(detail_scrolled(&launcher, cx), 15.0);
+    let moves = scrolled_after(&["ctrl-d"], &launcher, cx);
+    assert_eq!(moves, [("ctrl-d", 15.0)]);
 }
 
 // =========================================================

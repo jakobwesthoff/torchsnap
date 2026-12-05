@@ -722,3 +722,49 @@ fn the_count_sees_the_rows_a_list_builds_near_its_viewport(cx: &mut TestAppConte
     assert!(uniform > 0, "the wheel turn built no row");
     assert!(uniform < 100, "{uniform} rows for a 100 px viewport");
 }
+
+// ---- the strip of an always shown bar ----
+
+/// The width of the first row of a list of `count` rows in the 200 point
+/// window, on a system that hides idle scrollbars or not.
+fn row_width(cx: &mut TestAppContext, mode: Mode, count: usize, hides: bool) -> f32 {
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(hides);
+    let render_row = move |ix: usize, _: &mut Window, _: &mut App| {
+        div()
+            .w_full()
+            .h(px(row_height(mode, ix)))
+            .debug_selector(move || format!("row-{ix}"))
+            .into_any_element()
+    };
+    let list = cx.new(|_| match mode {
+        Mode::Uniform => VirtualList::uniform("log", count, render_row),
+        _ => VirtualList::variable("log", count, px(30.), render_row),
+    });
+    let (_, cx) = cx.add_window_view(move |_, _| Root { list });
+    settle(cx);
+    f32::from(cx.debug_bounds("row-0").expect("the first row").size.width)
+}
+
+#[gpui::test]
+fn a_list_that_scrolls_leaves_its_rows_a_strip_beside_an_always_shown_bar(cx: &mut TestAppContext) {
+    for mode in MODES {
+        assert_eq!(
+            row_width(cx, mode, 50, false),
+            WIDTH - crate::scroll::scrollbar::TRACK_WIDTH
+        );
+    }
+}
+
+#[gpui::test]
+fn a_list_on_a_hiding_system_gives_its_rows_the_whole_width(cx: &mut TestAppContext) {
+    for mode in MODES {
+        assert_eq!(row_width(cx, mode, 50, true), WIDTH);
+    }
+}
+
+#[gpui::test]
+fn a_list_that_fits_reserves_no_strip(cx: &mut TestAppContext) {
+    for mode in MODES {
+        assert_eq!(row_width(cx, mode, 2, false), WIDTH);
+    }
+}

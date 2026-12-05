@@ -25,8 +25,9 @@ use crate::focus_ring::{REACH, RingGroup};
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
+use crate::scroll::ScrollSource;
 use crate::scroll::ScrollView;
-use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH};
+use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH, reserves_strip};
 use crate::theme::{self, Colors, IconStep, Metrics};
 use crate::traits::Selectable;
 
@@ -50,11 +51,19 @@ impl Sidebar {
     /// The space between two groups.
     const GROUP_GAP: f32 = 12.0;
     /// The space between the items' right edge and the sidebar's inner
-    /// edge. The scrollbar thumb is centred in a `TRACK_WIDTH` strip at
-    /// that edge and is `THUMB_WIDTH_ENGAGED` wide at its widest, and the
-    /// focus ring of an item reaches `REACH` beyond the item, so this keeps
-    /// the ring clear of the thumb in every state.
-    const END_MARGIN: f32 = (TRACK_WIDTH - THUMB_WIDTH_ENGAGED) / 2. + THUMB_WIDTH_ENGAGED + REACH;
+    /// edge, or the strip the scroll area reserved for its bar. The focus
+    /// ring of an item reaches `REACH` beyond the item, so the strip needs
+    /// that much. An overlay thumb is centred in a `TRACK_WIDTH` strip at
+    /// the edge and is `THUMB_WIDTH_ENGAGED` wide at its widest, so
+    /// without a strip the ring stays clear of the thumb in every state
+    /// only with that much more.
+    fn end_margin(strip: bool) -> f32 {
+        if strip {
+            REACH
+        } else {
+            (TRACK_WIDTH - THUMB_WIDTH_ENGAGED) / 2. + THUMB_WIDTH_ENGAGED + REACH
+        }
+    }
     /// The space under the last item at the end of the scroll.
     const BOTTOM_ROOM: f32 = 8.0;
 
@@ -261,6 +270,9 @@ impl RenderOnce for Sidebar {
         }
         let child_of_item = Rc::new(child_of_item);
 
+        // The scroll area below reserves a strip for its bar by the same
+        // rule, from the same layout.
+        let end_margin = Self::end_margin(reserves_strip(cx, false, scroll.metrics()));
         let ring_group = RingGroup::new();
         let mut children: Vec<AnyElement> = Vec::with_capacity(children_so_far + 2);
         let mut index = 0;
@@ -290,7 +302,7 @@ impl RenderOnce for Sidebar {
                 children.push(
                     div()
                         .ml(px(Self::PADDING))
-                        .mr(px(Self::END_MARGIN))
+                        .mr(px(end_margin))
                         .mt(px(slot_margin(children.is_empty(), gap)))
                         .py(px(REACH))
                         .child(element)

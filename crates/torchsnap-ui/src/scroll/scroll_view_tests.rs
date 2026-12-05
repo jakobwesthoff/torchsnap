@@ -400,15 +400,13 @@ fn block_viewport(
 }
 
 #[gpui::test]
-fn a_vertical_bar_never_takes_a_strip_whatever_the_system_says(cx: &mut TestAppContext) {
+fn a_vertical_bar_that_is_always_shown_leaves_the_content_a_strip_of_its_own(
+    cx: &mut TestAppContext,
+) {
     let modes = (OverflowMode::Hidden, OverflowMode::Auto);
-    for hides in [false, true] {
-        let size = block_viewport(cx, hides, modes, (WIDTH, 400.));
-        assert_eq!(size, (WIDTH, VIEWPORT), "hiding {hides}");
-    }
-    let modes = (OverflowMode::Hidden, OverflowMode::Scroll);
-    let size = block_viewport(cx, true, modes, (WIDTH, 400.));
-    assert_eq!(size, (WIDTH, VIEWPORT), "overflow scroll");
+    let (width, height) = block_viewport(cx, false, modes, (WIDTH, 400.));
+    assert_eq!(width, WIDTH - STRIP);
+    assert_eq!(height, VIEWPORT, "the other axis keeps its room");
 }
 
 #[gpui::test]
@@ -429,12 +427,22 @@ fn on_a_hiding_system_the_content_fills_the_view_on_both_axes(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-fn a_horizontal_axis_that_does_not_scroll_reserves_nothing(cx: &mut TestAppContext) {
+fn an_axis_that_does_not_scroll_reserves_nothing(cx: &mut TestAppContext) {
     let both = (OverflowMode::Auto, OverflowMode::Auto);
     let size = block_viewport(cx, false, both, (WIDTH, VIEWPORT));
     assert_eq!(size, (WIDTH, VIEWPORT), "content that fits");
     let size = block_viewport(cx, false, both, (WIDTH, 400.));
-    assert_eq!(size, (WIDTH, VIEWPORT), "only the vertical axis scrolls");
+    assert_eq!(
+        size,
+        (WIDTH - STRIP, VIEWPORT),
+        "only the vertical axis scrolls"
+    );
+    let size = block_viewport(cx, false, both, (600., VIEWPORT));
+    assert_eq!(
+        size,
+        (WIDTH, VIEWPORT - STRIP),
+        "only the horizontal axis scrolls"
+    );
 }
 
 #[gpui::test]
@@ -448,18 +456,21 @@ fn content_that_does_not_scroll_keeps_the_room_of_a_shown_bar_without_a_strip(
 }
 
 #[gpui::test]
-fn a_horizontal_bar_of_overflow_scroll_takes_its_strip_on_a_hiding_system_too(
-    cx: &mut TestAppContext,
-) {
+fn a_bar_of_overflow_scroll_takes_its_strip_on_a_hiding_system_too(cx: &mut TestAppContext) {
     let modes = (OverflowMode::Scroll, OverflowMode::Hidden);
     let size = block_viewport(cx, true, modes, (600., VIEWPORT));
     assert_eq!(size, (WIDTH, VIEWPORT - STRIP), "the content scrolls");
     let size = block_viewport(cx, true, modes, (100., VIEWPORT));
     assert_eq!(size, (WIDTH, VIEWPORT), "the content fits");
+    let modes = (OverflowMode::Hidden, OverflowMode::Scroll);
+    let size = block_viewport(cx, true, modes, (WIDTH, 400.));
+    assert_eq!(size, (WIDTH - STRIP, VIEWPORT), "the content scrolls");
+    let size = block_viewport(cx, true, modes, (WIDTH, 40.));
+    assert_eq!(size, (WIDTH, VIEWPORT), "the content fits");
 }
 
 #[gpui::test]
-fn with_both_bars_the_last_row_is_clear_of_the_horizontal_one_only(cx: &mut TestAppContext) {
+fn with_both_axes_reserved_the_last_content_is_clear_of_both_bars(cx: &mut TestAppContext) {
     let _system = SystemScrollbars::hiding(false);
     let handle = ScrollHandle::new();
     let shared = handle.clone();
@@ -474,12 +485,12 @@ fn with_both_bars_the_last_row_is_clear_of_the_horizontal_one_only(cx: &mut Test
     cx.update(|window, _| window.refresh());
     settle(cx);
     let block = cx.debug_bounds("block").expect("the block");
-    assert_eq!(f32::from(block.right()), WIDTH);
+    assert_eq!(f32::from(block.right()), WIDTH - STRIP);
     assert_eq!(f32::from(block.bottom()), VIEWPORT - STRIP);
 }
 
 #[gpui::test]
-fn the_vertical_bar_stops_above_the_strip_of_the_horizontal_one(cx: &mut TestAppContext) {
+fn the_corner_where_two_bars_meet_belongs_to_neither(cx: &mut TestAppContext) {
     let _system = SystemScrollbars::hiding(false);
     let handle = ScrollHandle::new();
     let shared = handle.clone();
@@ -490,11 +501,9 @@ fn the_vertical_bar_stops_above_the_strip_of_the_horizontal_one(cx: &mut TestApp
         content: (600., 400.),
     });
     settle(cx);
-    // The click lands on the horizontal track, which spans the strip, and
-    // would jump the vertical offset too if the vertical track reached it.
     let corner = point(px(WIDTH - STRIP / 2.), px(VIEWPORT - STRIP / 2.));
     cx.simulate_click(corner, Modifiers::none());
-    assert_eq!(handle.offset().y, px(0.));
+    assert_eq!(handle.offset(), point(px(0.), px(0.)));
 }
 
 #[test]
@@ -534,4 +543,35 @@ fn a_view_with_a_maximum_height_keeps_the_strip_of_its_bar_inside_the_maximum(
     assert_eq!(f32::from(handle.bounds().size.height), 40.0);
     let probe = cx.debug_bounds("probe").expect("the probe");
     assert_eq!(f32::from(probe.size.height), 40.0 + STRIP);
+}
+
+#[gpui::test]
+fn a_view_with_a_maximum_width_keeps_the_strip_of_its_bar_inside_the_maximum(
+    cx: &mut TestAppContext,
+) {
+    let _system = SystemScrollbars::hiding(false);
+    let handle = ScrollHandle::new();
+    let tracked = handle.clone();
+    // A flex row lets the view take the width its content asks for, up to
+    // its maximum, and the wrapper measures what the view takes.
+    let (_, cx) = crate::test_support::probe(cx, move || {
+        div()
+            .flex()
+            .child(
+                div().flex_none().debug_selector(|| "wrapper".into()).child(
+                    ScrollView::new("fitted")
+                        .track(&tracked)
+                        .h(px(VIEWPORT))
+                        .max_w(px(100.))
+                        .overflow(OverflowMode::Hidden, OverflowMode::Auto)
+                        .child(div().w(px(300.)).h(px(400.)).flex_none()),
+                ),
+            )
+            .into_any_element()
+    });
+    settle(cx);
+    settle(cx);
+    assert_eq!(f32::from(handle.bounds().size.width), 100. - STRIP);
+    let wrapper = cx.debug_bounds("wrapper").expect("the wrapper");
+    assert_eq!(f32::from(wrapper.size.width), 100.);
 }

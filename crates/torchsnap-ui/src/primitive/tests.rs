@@ -1955,8 +1955,9 @@ fn a_long_virtual_list_shows_its_scrollbar(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_list_that_scrolls_sideways_shows_its_horizontal_scrollbar(cx: &mut TestAppContext) {
     let cx = draw(cx, Rc::default(), wide_list(true));
-    // The content widens only after a frame drew the widest row, so the
-    // bar shows a frame later than a div's does.
+    // The content widens only after a frame with a known viewport drew the
+    // widest row, so the bar shows a few frames later than a div's does.
+    settle(cx);
     settle(cx);
     settle(cx);
     assert!(
@@ -2220,7 +2221,9 @@ fn a_list_to_read_does_not_scroll_past_its_ends(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_grid_scrolls_by_its_rows(cx: &mut TestAppContext) {
-    // Four columns of 50 point square cells in the 200 point pane.
+    // Four columns of 50 point square cells in the 200 point pane, which a
+    // bar's strip would narrow.
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(true);
     let cx = draw(cx, Rc::default(), grid_of_cells(40));
     settle(cx);
     let start = top_of(cx, "face-0");
@@ -3362,6 +3365,23 @@ fn a_wide_row_that_scrolls_in_from_below_widens_the_list(cx: &mut TestAppContext
         shows_a_horizontal_thumb(cx),
         "row 20 is wider than the pane"
     );
+}
+
+#[gpui::test]
+fn rows_no_wider_than_the_viewport_do_not_make_the_list_scroll_sideways(cx: &mut TestAppContext) {
+    // The 30 rows scroll vertically, so an always shown bar's strip
+    // narrows the viewport below the width the rows were stretched to.
+    for hides in [false, true] {
+        let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(hides);
+        let cx = draw(cx, Rc::default(), list_with_one_wide_row());
+        for _ in 0..4 {
+            settle(cx);
+        }
+        assert!(
+            !shows_a_horizontal_thumb(cx),
+            "no row in view is wider than the list, hiding {hides}"
+        );
+    }
 }
 
 /// How far the bottom of the last row of the list with one wide row, at

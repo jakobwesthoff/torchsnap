@@ -764,8 +764,42 @@ fn rows_past_the_page_show_a_scrollbar(cx: &mut TestAppContext) {
         .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
         .expect("12 rows in a page of 8 need a thumb");
     let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
-    // The bar stands over the rows' right edge and takes no room of them.
     assert!(thumb.right() <= card.right(), "{thumb:?} in {card:?}");
+}
+
+/// The width of the area of the rows of a launcher whose search answered
+/// `count` rows, on a system that hides idle scrollbars or not.
+fn rows_width(count: usize, hides: bool, cx: &mut TestAppContext) -> f32 {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
+    let port = Arc::new(InlinePort::default());
+    let (_, cx) = answered(&port, rows(count), None, cx);
+    let rows = cx.debug_bounds("results-rows").expect("the rows are drawn");
+    f32::from(rows.size.width)
+}
+
+#[gpui::test]
+fn rows_past_the_page_end_before_the_strip_of_an_always_shown_bar(cx: &mut TestAppContext) {
+    let strip = torchsnap_ui::scroll::scrollbar::TRACK_WIDTH;
+    let whole = rows_width(3, false, cx);
+    assert_eq!(rows_width(12, false, cx), whole - strip);
+}
+
+#[gpui::test]
+fn rows_past_the_page_keep_their_width_beside_a_bar_that_hides(cx: &mut TestAppContext) {
+    let whole = rows_width(3, true, cx);
+    assert_eq!(rows_width(12, true, cx), whole);
+}
+
+#[gpui::test]
+fn the_bar_stands_in_the_strip_beside_the_rows(cx: &mut TestAppContext) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let port = Arc::new(InlinePort::default());
+    let (_, cx) = answered(&port, rows(12), None, cx);
+    let thumb = cx
+        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("12 rows in a page of 8 need a thumb");
+    let rows = cx.debug_bounds("results-rows").expect("the rows are drawn");
+    assert!(thumb.left() >= rows.right(), "{thumb:?} beside {rows:?}");
 }
 
 #[gpui::test]

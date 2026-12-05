@@ -12,7 +12,7 @@ use super::scrollbar::{Scrollbar, TRACK_WIDTH, reserves_strip};
 use super::source::{Horizontal, ScrollSource};
 use crate::a11y::{Accessible, Role};
 use gpui::{
-    AbsoluteLength, AnyElement, App, Axis, DefiniteLength, Div, ElementId, FocusHandle,
+    AbsoluteLength, AnyElement, App, DefiniteLength, Div, ElementId, FocusHandle,
     InteractiveElement, IntoElement, Length, ParentElement, Pixels, Refineable, RenderOnce,
     ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled,
     Window, div, prelude::FluentBuilder, px,
@@ -168,17 +168,18 @@ impl RenderOnce for ScrollView {
                 .clone(),
         };
 
-        // A horizontal bar that is always shown takes a strip along the
-        // bottom of the outer box, so the content ends above it. The
-        // decision reads the last layout, which is empty on the first
-        // frame; the bar asks for the next frame once it saw the layout.
-        let strip = self.x.scrolls()
+        // A bar that is always shown takes a strip along the edge of the
+        // outer box, so the content ends before it. The decision reads the
+        // last layout, which is empty on the first frame; the bar asks for
+        // the next frame once it saw the layout.
+        let strip_x = self.x.scrolls()
             && reserves_strip(
                 cx,
                 self.x == OverflowMode::Scroll,
-                Axis::Horizontal,
                 Horizontal(handle.clone()).metrics(),
             );
+        let strip_y = self.y.scrolls()
+            && reserves_strip(cx, self.y == OverflowMode::Scroll, handle.metrics());
 
         let content = div().id(child_id(&self.id, "content"));
         let content = match self.content_style {
@@ -190,7 +191,7 @@ impl RenderOnce for ScrollView {
             content = content.max_w(width);
         }
         if let Some(height) = self.style.max_size.height {
-            content = content.max_h(less_strip(height, strip));
+            content = content.max_h(less_strip(height, strip_x));
         }
         let content = match (self.x.scrolls(), self.y.scrolls()) {
             (true, true) => content.overflow_scroll(),
@@ -231,17 +232,23 @@ impl RenderOnce for ScrollView {
             style.min_size.height = None;
         }
         outer.style().refine(&style);
-        // The bar stands in the padding, which the content area, as the
+        // The bars stand in the padding, which the content area, as the
         // outer box's percentage, does not count.
-        if strip {
+        if strip_y {
+            outer = outer.pr(px(TRACK_WIDTH));
+        }
+        if strip_x {
             outer = outer.pb(px(TRACK_WIDTH));
         }
 
         let mut vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone());
-        let horizontal =
+        let mut horizontal =
             Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle)).horizontal();
-        if strip {
-            vertical = vertical.above_horizontal_strip();
+        if strip_x {
+            vertical = vertical.short_of_corner();
+        }
+        if strip_y {
+            horizontal = horizontal.short_of_corner();
         }
         outer
             .child(content)

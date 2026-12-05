@@ -646,7 +646,13 @@ impl<A: Clone + 'static> Collection<'_, A> {
         let widest = self
             .scroll_x
             .then(|| window.use_keyed_state(context.state("widest"), cx, |_, _| 0.0_f32));
-        let content_width = widest.as_ref().map(|widest| width.max(*widest.read(cx)));
+        // Content that is no wider than the viewport follows it, so a
+        // viewport that just narrowed, as a bar's strip does, leaves no
+        // sideways scroll for a frame.
+        let content_width = widest
+            .as_ref()
+            .map(|widest| *widest.read(cx))
+            .filter(|widest| *widest > width);
 
         let mut drawn = Vec::with_capacity(visible.len());
         for line in visible {
@@ -705,6 +711,16 @@ impl<A: Clone + 'static> Collection<'_, A> {
                                             return;
                                         };
                                         let row = f32::from(bounds.size.width);
+                                        // A row no wider than the viewport
+                                        // was only stretched to it. Keeping
+                                        // that width would make the content
+                                        // wider than the viewport once a
+                                        // bar's strip narrows it. Before the
+                                        // first layout the viewport is 0, so
+                                        // every row would count as wider.
+                                        if !known || row <= width + SAME_PLACE {
+                                            return;
+                                        }
                                         // The frame is drawing, which drops a
                                         // refresh, so the next one widens the
                                         // content.

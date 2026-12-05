@@ -9,6 +9,7 @@ use gpui::{IntoElement, Modifiers, ParentElement, Styled, TestAppContext, div, p
 use super::*;
 use crate::controls::testing::{focus_tab_stop, press};
 use crate::test_support::probe;
+use crate::test_support::scrollbars::SystemScrollbars;
 
 /// A sidebar of an untitled group of two items and a group titled
 /// "Gadgets" of two, in a window tall enough for all of them.
@@ -640,10 +641,10 @@ fn the_last_item_keeps_the_padding_below_it_at_the_end_of_the_scroll(cx: &mut Te
 /// The thumb is at its widest while the pointer is on the track. A key
 /// press ends that hover and the pointer hides the ring, so the test
 /// measures the widest thumb first and the ring after a key.
-#[gpui::test]
-fn the_ring_of_an_item_ends_left_of_the_widest_scrollbar_thumb(cx: &mut TestAppContext) {
+fn the_ring_ends_left_of_the_widest_thumb(cx: &mut TestAppContext, hides: bool) {
     use crate::test_support::ring::{keyboard_input, ring_quad};
 
+    let _system = SystemScrollbars::hiding(hides);
     let (_, cx) = probe(cx, long_list(Some(0), false));
     settle(cx);
     focus_tab_stop(cx, 1);
@@ -670,6 +671,68 @@ fn the_ring_of_an_item_ends_left_of_the_widest_scrollbar_thumb(cx: &mut TestAppC
         ring.right(),
         widest.left()
     );
+}
+
+#[gpui::test]
+fn the_ring_of_an_item_ends_left_of_the_widest_scrollbar_thumb(cx: &mut TestAppContext) {
+    the_ring_ends_left_of_the_widest_thumb(cx, true);
+}
+
+#[gpui::test]
+fn the_ring_of_an_item_ends_left_of_the_widest_thumb_in_its_strip(cx: &mut TestAppContext) {
+    the_ring_ends_left_of_the_widest_thumb(cx, false);
+}
+
+/// The width of the sidebar's right border.
+const BORDER: f32 = 1.0;
+
+/// How far the right edge of the first item is from the sidebar's right
+/// edge, once the scroll area has seen its layout.
+fn gap_right_of_the_items(
+    cx: &mut TestAppContext,
+    hides: bool,
+    build: impl Fn() -> gpui::AnyElement + 'static,
+) -> f32 {
+    let _system = SystemScrollbars::hiding(hides);
+    let (_, cx) = probe(cx, build);
+    settle(cx);
+    settle(cx);
+    let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
+    let first = cx
+        .debug_bounds("sidebar-item-entry-0")
+        .expect("the first item");
+    f32::from(sidebar.right() - first.right())
+}
+
+#[gpui::test]
+fn items_stand_beside_the_strip_of_an_always_shown_thumb(cx: &mut TestAppContext) {
+    let gap = gap_right_of_the_items(cx, false, long_list(None, false));
+    assert_eq!(gap, BORDER + TRACK_WIDTH + REACH);
+}
+
+#[gpui::test]
+fn items_stay_clear_of_an_overlay_thumb_on_a_hiding_system(cx: &mut TestAppContext) {
+    let gap = gap_right_of_the_items(cx, true, long_list(None, false));
+    let thumb_and_ring = (TRACK_WIDTH - THUMB_WIDTH_ENGAGED) / 2. + THUMB_WIDTH_ENGAGED + REACH;
+    assert_eq!(gap, BORDER + thumb_and_ring);
+}
+
+#[gpui::test]
+fn a_sidebar_that_fits_keeps_the_overlay_margin_on_a_system_that_shows_bars(
+    cx: &mut TestAppContext,
+) {
+    let all_fit =
+        || {
+            div()
+                .h(px(SHORT_WINDOW * 4.))
+                .child(Sidebar::new("nav").group(
+                    SidebarGroup::new().item(SidebarItem::new(("entry", 0usize), "Entry 0")),
+                ))
+                .into_any_element()
+        };
+    let shown = gap_right_of_the_items(cx, false, all_fit);
+    let hidden = gap_right_of_the_items(cx, true, all_fit);
+    assert_eq!(shown, hidden, "no thumb, no strip, nothing moves");
 }
 
 /// Focus reaches the last item with `end` and the list scrolls to put

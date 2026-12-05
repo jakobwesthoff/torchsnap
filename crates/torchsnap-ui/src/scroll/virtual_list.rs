@@ -9,11 +9,11 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Context, ElementId, EventEmitter, FollowMode, InteractiveElement, IntoElement,
     ListAlignment, ListState, ParentElement, Pixels, Render, ScrollStrategy, SharedString, Styled,
-    UniformListScrollHandle, Window, canvas, div, list, px, uniform_list,
+    UniformListScrollHandle, Window, canvas, div, list, prelude::FluentBuilder, px, uniform_list,
 };
 
 use super::child_id;
-use super::scrollbar::{Metrics, Scrollbar};
+use super::scrollbar::{Metrics, Scrollbar, TRACK_WIDTH, reserves_strip};
 use super::source::ScrollSource;
 use crate::a11y::{Accessible, Role};
 
@@ -422,6 +422,9 @@ impl VirtualList {
 
 impl Render for VirtualList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The bar's strip stands beside the rows, which the padding keeps
+        // out of it. The last layout decides, so the first frame has none.
+        let strip = reserves_strip(cx, false, self.metrics());
         let render_row = self.render_row.clone();
         // A row's id sits under the list's own, so equal indexes of two
         // lists in one window stay apart.
@@ -467,6 +470,7 @@ impl Render for VirtualList {
         };
         host.relative()
             .size_full()
+            .when(strip, |host| host.pr(px(TRACK_WIDTH)))
             .child(content)
             // After the list's own prepaint, so its follow state is current.
             .child(

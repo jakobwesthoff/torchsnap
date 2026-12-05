@@ -200,31 +200,27 @@ fn a_system_that_shows_scrollbars_keeps_the_bar_shown() {
 }
 
 #[test]
-fn only_a_horizontal_bar_that_is_shown_and_scrolls_takes_a_strip() {
-    // (system hides, bar always visible, axis, metrics, takes a strip)
+fn a_bar_takes_a_strip_only_on_an_axis_that_scrolls_and_is_shown() {
+    // The metrics are those of the bar's own axis, so the rule is one for
+    // a vertical and a horizontal bar.
+    // (system hides, bar always visible, metrics, takes a strip)
     let scrolls = m(200., 100., 0.);
     let fits = m(100., 100., 0.);
-    let (h, v) = (Axis::Horizontal, Axis::Vertical);
     let cases = [
-        (false, false, h, scrolls, true),
-        (false, false, h, fits, false),
-        (true, false, h, scrolls, false),
-        (true, false, h, fits, false),
-        (true, true, h, scrolls, true),
-        (true, true, h, fits, false),
-        (false, true, h, scrolls, true),
-        (false, true, h, fits, false),
-        // A vertical bar stays over the content on every system.
-        (false, false, v, scrolls, false),
-        (true, false, v, scrolls, false),
-        (true, true, v, scrolls, false),
-        (false, true, v, scrolls, false),
+        (false, false, scrolls, true),
+        (false, false, fits, false),
+        (true, false, scrolls, false),
+        (true, false, fits, false),
+        (true, true, scrolls, true),
+        (true, true, fits, false),
+        (false, true, scrolls, true),
+        (false, true, fits, false),
     ];
-    for (hides, always, axis, metrics, expected) in cases {
+    for (hides, always, metrics, expected) in cases {
         assert_eq!(
-            takes_strip(hides, always, axis, metrics),
+            takes_strip(hides, always, metrics),
             expected,
-            "hiding {hides}, always {always}, {axis:?}, {metrics:?}"
+            "hiding {hides}, always {always}, {metrics:?}"
         );
     }
 }
