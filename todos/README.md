@@ -126,8 +126,8 @@ again before acting on one.
 - `config`: configuration files and options.
 - `gpui-rewrite`: part of the rewrite of every UI in GPUI that removes
   Tauri; the plan todo links the rest.
-- `rewrite-review`: found in the adversarial review of the GPUI
-  rewrite, 2026-11-17.
+- `rewrite-review`: found in an adversarial review of the GPUI
+  rewrite (2026-11-17, 2026-11-20).
 
 ## Related repositories
 
