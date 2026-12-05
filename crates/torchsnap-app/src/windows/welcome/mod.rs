@@ -14,14 +14,13 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_ui::flex::{h_flex, v_flex};
-use torchsnap_ui::text::label::{StepStyled, TextStep};
+use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
 
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
     Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    RenderImage, SharedString, Stateful, Styled, Subscription, Window, div,
-    prelude::FluentBuilder as _, px,
+    RenderImage, Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use torchsnap_core::settings::keys::UpdatesAutomaticChecks;
 use torchsnap_core::shortcuts::ShortcutProblem;
@@ -30,9 +29,11 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui::controls::{Button, ButtonVariant, ShortcutKeys, Switch};
+use torchsnap_ui::controls::{Button, ButtonVariant, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::keys::caps_of_accelerator;
+use torchsnap_ui::layout::SwitchRow;
+use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
@@ -367,7 +368,6 @@ impl Welcome {
     }
 
     fn welcome_page(&self, cx: &App) -> impl IntoElement {
-        let palette = theme::palette(cx);
         v_flex()
             .items_center()
             .child(preview::launcher_preview(self.mascot.clone(), cx))
@@ -380,17 +380,13 @@ impl Welcome {
                 .mt(px(20.)),
             )
             .child(
-                div()
+                prose("intro", pages::INTRO, TextStep::Sm, LabelTone::Secondary)
                     .mt(px(8.))
-                    .max_w(px(448.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_secondary)
-                    .child(prose("intro", pages::INTRO)),
+                    .max_w(px(448.)),
             )
     }
 
     fn shortcut_page(&self, cx: &App) -> impl IntoElement {
-        let palette = theme::palette(cx);
         v_flex()
             .items_center()
             .w_full()
@@ -401,12 +397,14 @@ impl Welcome {
                 &torchsnap_ui::theme::metrics(cx),
             ))
             .child(
-                div()
-                    .mt(px(8.))
-                    .mb(px(16.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_secondary)
-                    .child(prose("shortcut-intro", pages::SHORTCUT_INTRO)),
+                prose(
+                    "shortcut-intro",
+                    pages::SHORTCUT_INTRO,
+                    TextStep::Sm,
+                    LabelTone::Secondary,
+                )
+                .mt(px(8.))
+                .mb(px(16.)),
             )
             .child(
                 div()
@@ -418,26 +416,35 @@ impl Welcome {
     }
 
     fn choices_page(&self, cx: &App) -> impl IntoElement {
-        let palette = theme::palette(cx);
         let model = self.model.read(cx);
         let (login, checks) = (model.launch_at_login(cx), model.automatic_checks());
         let login_error = model.login_error(cx);
         let login_model = self.model.clone();
         let checks_model = self.model.clone();
 
-        let login_switch = Switch::new(
+        let login_row = SwitchRow::new(
+            "welcome-login-row",
             "welcome-login-switch",
-            login == Some(true),
             pages::LOGIN_LABEL,
+            login == Some(true),
         )
+        .description(pages::LOGIN_DESCRIPTION)
+        .selector("welcome-login-switch")
         .disabled(login.is_none())
         .on_change(move |enabled, _, cx| {
-            login_model.update(cx, |model, cx| model.set_launch_at_login(*enabled, cx));
+            login_model.update(cx, |model, cx| model.set_launch_at_login(enabled, cx));
         });
-        let checks_switch = Switch::new("welcome-checks-switch", checks, pages::CHECKS_LABEL)
-            .on_change(move |enabled, _, cx| {
-                checks_model.update(cx, |model, cx| model.set_automatic_checks(*enabled, cx));
-            });
+        let checks_row = SwitchRow::new(
+            "welcome-checks-row",
+            "welcome-checks-switch",
+            pages::CHECKS_LABEL,
+            checks,
+        )
+        .description(pages::CHECKS_DESCRIPTION)
+        .selector("welcome-checks-switch")
+        .on_change(move |enabled, _, cx| {
+            checks_model.update(cx, |model, cx| model.set_automatic_checks(enabled, cx));
+        });
 
         v_flex()
             .items_center()
@@ -449,38 +456,21 @@ impl Welcome {
                 &torchsnap_ui::theme::metrics(cx),
             ))
             .child(
-                div()
-                    .mt(px(16.))
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(16.))
-                    .p(px(16.))
-                    .rounded(px(12.))
-                    .bg(palette.surface_group)
-                    .text_left()
-                    .child(choice(
-                        "welcome-login-switch",
-                        pages::LOGIN_LABEL,
-                        pages::LOGIN_DESCRIPTION,
-                        login_switch,
-                        cx,
-                    ))
-                    .children(login_error.map(|error| login_error_line(error, cx)))
-                    .child(choice(
-                        "welcome-checks-switch",
-                        pages::CHECKS_LABEL,
-                        pages::CHECKS_DESCRIPTION,
-                        checks_switch,
-                        cx,
-                    )),
+                div().mt(px(16.)).w_full().text_left().child(
+                    Section::new("welcome-choices")
+                        .child(login_row)
+                        .children(login_error.map(|error| login_error_row(error, cx)))
+                        .child(checks_row),
+                ),
             )
             .child(
-                div()
-                    .mt(px(12.))
-                    .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_tertiary)
-                    .child(prose("choices-note", pages::CHOICES_NOTE)),
+                prose(
+                    "choices-note",
+                    pages::CHOICES_NOTE,
+                    TextStep::Xs,
+                    LabelTone::Tertiary,
+                )
+                .mt(px(12.)),
             )
     }
 
@@ -534,15 +524,16 @@ impl Welcome {
 
     /// `"Press <keys> now to open the launcher."`, for a shortcut that works.
     fn press_instruction(&self, cx: &App) -> impl IntoElement {
-        let palette = theme::palette(cx);
         v_flex()
             .items_center()
             .child(
-                div()
-                    .mt(px(12.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_secondary)
-                    .child(prose("done-before-keys", pages::DONE_BEFORE_KEYS)),
+                prose(
+                    "done-before-keys",
+                    pages::DONE_BEFORE_KEYS,
+                    TextStep::Sm,
+                    LabelTone::Secondary,
+                )
+                .mt(px(12.)),
             )
             .child(
                 div()
@@ -551,11 +542,13 @@ impl Welcome {
                     .child(ShortcutKeys::new(self.shortcut_caps(cx)).spoken("welcome-keys-spoken")),
             )
             .child(
-                div()
-                    .mt(px(16.))
-                    .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.text_secondary)
-                    .child(prose("done-after-keys", pages::DONE_AFTER_KEYS)),
+                prose(
+                    "done-after-keys",
+                    pages::DONE_AFTER_KEYS,
+                    TextStep::Sm,
+                    LabelTone::Secondary,
+                )
+                .mt(px(16.)),
             )
     }
 
@@ -596,19 +589,12 @@ fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::
         .font_weight(FontWeight::SEMIBOLD)
 }
 
-/// A paragraph of a welcome page as a text node. `part` names it within
-/// the welcome window.
-fn prose(part: &'static str, string: &'static str) -> gpui::Text {
-    a11y_text::text(&ElementId::from("welcome"), part, string)
-}
-
-/// The reason macOS refused to change launch at login, as an alert named
-/// by its text, in the error colour below the switch's row.
-fn login_error_line(error: String, cx: &App) -> impl IntoElement {
-    login_error_alert(error)
-        .debug_selector(|| "welcome-login-error".into())
-        .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-        .text_color(theme::palette(cx).error)
+/// A paragraph of a welcome page. `part` names its text node within the
+/// welcome window.
+fn prose(part: &'static str, string: &'static str, step: TextStep, tone: LabelTone) -> Label {
+    Label::part(&ElementId::from("welcome"), part, string)
+        .step(step)
+        .tone(tone)
 }
 
 /// The refusal as an alert, named by its text.
@@ -616,48 +602,16 @@ fn login_error_alert(error: String) -> Stateful<gpui::Div> {
     a11y_text::alert("welcome-login-error", error)
 }
 
-/// One switch with its label and description. `switch_selector` is the
-/// debug selector of the switch's slot, for tests.
-fn choice(
-    switch_selector: &'static str,
-    label: &'static str,
-    description: &'static str,
-    switch: Switch,
-    cx: &App,
-) -> impl IntoElement {
-    let palette = theme::palette(cx);
-    h_flex()
-        .items_start()
-        .justify_between()
-        .gap(px(24.))
-        .child(
-            // As in `Row`, one group carries both lines as its name.
-            Accessible::labelled(Role::Group, format!("{label}, {description}"))
-                .apply(div().id(SharedString::from(format!("{switch_selector}-text"))))
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .text_step_size(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
-                        .text_color(palette.text_primary)
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .mt(px(2.))
-                        .text_step_size(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
-                        .text_color(palette.text_tertiary)
-                        .child(description),
-                ),
-        )
-        .child(
-            div()
-                .debug_selector(move || switch_selector.into())
-                .flex_none()
-                .child(switch),
-        )
+/// The reason macOS refused to change launch at login, as an alert named
+/// by its text, in the error colour. It stands as a row of the choices
+/// card, below the switch it belongs to.
+fn login_error_row(error: String, cx: &App) -> impl IntoElement {
+    login_error_alert(error)
+        .debug_selector(|| "welcome-login-error".into())
+        .px(px(16.))
+        .py(px(10.))
+        .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
+        .text_color(theme::palette(cx).error)
 }
 
 /// The page indicator: one dot per page, the current one in the accent

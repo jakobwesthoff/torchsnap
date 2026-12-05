@@ -1139,16 +1139,3 @@ fn every_page_heading_is_a_level_one_heading_with_its_own_id() {
     }
     assert_eq!(ids.len(), pages.len());
 }
-
-#[test]
-fn a_paragraph_is_a_text_node_below_the_welcome_window() {
-    let paragraph = prose("intro", pages::INTRO);
-    assert_eq!(
-        paragraph.id(),
-        Some(&gpui::ElementId::from((
-            gpui::ElementId::from("welcome"),
-            "intro"
-        )))
-    );
-    assert_eq!(paragraph.text().as_ref(), pages::INTRO);
-}
