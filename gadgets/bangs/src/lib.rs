@@ -105,7 +105,28 @@ impl Gadget for BangsPlugin {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
             },
+            // A failed download is the message, which the settings page
+            // shows as the action's error.
+            GadgetEvent::SettingsAction(action) => match action.as_str() {
+                "settings_refresh" => match try_import_from_network(&sql_storage::connection()) {
+                    Ok(()) => Cmd::none(),
+                    Err(failure) => Cmd::show_message(failure),
+                },
+                other => {
+                    warn!("The settings page ran an action bangs does not declare: {other}");
+                    Cmd::show_message(format!("unknown settings action: {other}"))
+                }
+            },
             _ => Cmd::none(),
+        }
+    }
+
+    fn stats(&self, item: &str) -> Result<StatsReply, String> {
+        match item {
+            "settings_stats" => {
+                query_stats(&sql_storage::connection()).map(|stats| settings_stats_reply(&stats))
+            }
+            other => StatsReply::unknown_item(other),
         }
     }
 
@@ -844,6 +865,88 @@ mod tests {
         assert_eq!(
             row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
             Some("2")
+        );
+    }
+
+    fn stats_pairs(gadget: &testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
+        let reply = testing::stats(gadget, "settings_stats").expect("the stats item answers");
+        let value = serde_json::Value::from(reply);
+        value["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|row| {
+                (
+                    row["label"].as_str().expect("label").to_owned(),
+                    row["value"].as_str().expect("value").to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn settings_action(
+        gadget: &mut testing::TestGadget<BangsPlugin>,
+        action: &str,
+    ) -> Cmd<Command> {
+        testing::update(gadget, GadgetEvent::SettingsAction(action.into()))
+    }
+
+    #[test]
+    fn the_statistics_item_reads_the_database() {
+        let gadget = started_offline();
+        let rows = stats_pairs(&gadget);
+        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn a_statistics_item_bangs_does_not_declare_is_an_error() {
+        let gadget = started_offline();
+        assert_eq!(
+            testing::stats(&gadget, "settings_nope").map(|_| ()),
+            Err("gadget has no statistics: settings_nope".to_string())
+        );
+    }
+
+    #[test]
+    fn the_refresh_action_downloads_again_and_has_nothing_to_say() {
+        let mut gadget = started_offline();
+        Fakes::current().respond_http(
+            NETWORK_URL,
+            ok(r#"[{"t":"x","s":"X","u":"https://x.test/?q={{{s}}}","d":"x.test"}]"#),
+        );
+        let cmd = settings_action(&mut gadget, "settings_refresh");
+        assert!(cmd.effects().is_empty(), "{cmd:?}");
+        let rows = stats_pairs(&gadget);
+        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("1"));
+        assert_eq!(
+            row_value(&rows, "Source").as_deref(),
+            Some("Downloaded from DuckDuckGo")
+        );
+    }
+
+    #[test]
+    fn a_refresh_that_cannot_download_returns_the_reason_and_keeps_the_data() {
+        let mut gadget = started_offline();
+        let cmd = settings_action(&mut gadget, "settings_refresh");
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => assert!(text.contains("fetch bang.js"), "{text}"),
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+        assert_eq!(
+            row_value(&stats_pairs(&gadget), "Total bangs").as_deref(),
+            Some("2")
+        );
+    }
+
+    #[test]
+    fn an_action_bangs_does_not_declare_says_so() {
+        let mut gadget = started_offline();
+        let cmd = settings_action(&mut gadget, "settings_nope");
+        assert_eq!(
+            cmd.effects(),
+            [Effect::ShowMessage(
+                "unknown settings action: settings_nope".into()
+            )]
         );
     }
 
