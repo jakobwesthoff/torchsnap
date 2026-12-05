@@ -308,6 +308,16 @@ struct Detail {
     preview: PreviewState,
 }
 
+impl Detail {
+    /// Whether the detail is an image entry whose picture is still being
+    /// made. It has nothing to show yet, so the view sends no detail and
+    /// the host draws its loading state. A files entry has its icon to
+    /// show meanwhile, and so does not wait.
+    fn awaits_image(&self) -> bool {
+        self.entry.primary_format == "image" && matches!(self.preview, PreviewState::Pending(_))
+    }
+}
+
 /// The preview of the detail's stored image.
 enum PreviewState {
     /// The entry carries no image.
@@ -463,7 +473,12 @@ impl View for HistoryView {
         let list = ui::list("Clipboard history")
             .items(&self.entries, |entry| entry.id.as_str(), history_row)
             .empty(self.empty_state());
-        ui::with_detail(list, self.detail.as_ref().map(detail_tree)).into()
+        let detail = self
+            .detail
+            .as_ref()
+            .filter(|detail| !detail.awaits_image())
+            .map(detail_tree);
+        ui::with_detail(list, detail).into()
     }
 
     fn subscriptions(&self) -> Sub<HistoryMsg> {
@@ -545,8 +560,10 @@ fn image_body(entry: &ClipboardHistoryEntry, preview: &PreviewState) -> ui::Node
         PreviewState::Ready(preview) => {
             ui::scroll("preview", preview_image(entry, preview, "Copied image")).into()
         }
-        PreviewState::Pending(_) => ui::text("Loading preview").muted().into(),
-        PreviewState::None | PreviewState::Unavailable => ui::text("No preview").muted().into(),
+        // A pending preview sends no detail at all, see `Detail::awaits_image`.
+        PreviewState::None | PreviewState::Pending(_) | PreviewState::Unavailable => {
+            ui::text("No preview").muted().into()
+        }
     }
 }
 

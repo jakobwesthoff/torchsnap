@@ -494,7 +494,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail pane shows its loading state only when the detail has not
   arrived after 150 ms, so a quick one never flashes it. The state is an
   outline of the coming detail, text lines above and facts below, with a
-  shimmer that stands still under Reduce Motion.
+  shimmer that stands still under Reduce Motion. The clipboard history
+  shows it while the preview of a copied image is made, in place of the
+  entry's type and time.
 
 - An image in a view that is still being decoded shows a tinted box with
   the same shimmer, after 150 ms; a quick decode shows no flash. An image

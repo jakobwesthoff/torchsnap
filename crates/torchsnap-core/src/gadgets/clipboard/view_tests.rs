@@ -211,6 +211,15 @@ fn valid(reply: &NativeReply) -> ValidView<Icon> {
     checked.value
 }
 
+/// Whether the host is left with no detail by `reply`: it sent a tree
+/// without one, or no new tree because the last one had none either.
+fn sends_no_detail(reply: &NativeReply) -> bool {
+    reply
+        .tree
+        .as_ref()
+        .is_none_or(|_| detail(&valid(reply)).is_none())
+}
+
 fn keys(view: &ValidView<Icon>) -> Vec<String> {
     view.collection()
         .expect("a list")
@@ -671,15 +680,11 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     );
     rig.open("");
 
-    let (_, loading) = detail(&valid(&rig.select("img"))).expect("a detail");
-    assert_eq!(
-        loading,
-        [
-            "text Loading preview".to_owned(),
-            "divider".into(),
-            "fact Type: Image".into(),
-            "fact Copied: <time>".into(),
-        ]
+    // While the picture is made the view sends no detail, which the host
+    // draws as its loading state.
+    assert!(
+        sends_no_detail(&rig.select("img")),
+        "a detail while the preview is pending"
     );
 
     drop(release);
@@ -805,8 +810,10 @@ fn an_image_that_cannot_be_decoded_has_no_preview() {
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
-    let (_, loading) = detail(&valid(&rig.select("img"))).expect("a detail");
-    assert_eq!(loading[0], "text Loading preview");
+    assert!(
+        sends_no_detail(&rig.select("img")),
+        "a detail while the preview is pending"
+    );
 
     let (_, lines) = detail(&valid(&rig.update(&[rig.next_notified()]))).expect("a detail");
 
