@@ -371,9 +371,11 @@ impl CommandCap {
 
         // The manifest refuses an opener by the name the rule gives it; a
         // link can give one another name, so the program the name resolves
-        // to is checked as well. The child still starts by the name as
-        // given, since a program may read which name started it.
-        if let Some(program) = resolve_program(binary, &self.search_path)
+        // to is checked as well, and that file is the one that runs. A
+        // program that does not resolve fails only when the call starts, as
+        // a failed spawn, after every refusal below.
+        let program = resolve_program(binary, &self.search_path);
+        if let Ok(program) = &program
             && program
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -432,6 +434,7 @@ impl CommandCap {
         Ok(PreparedRun {
             call: ChildCall {
                 binary: binary.to_owned(),
+                program,
                 args: options.args,
                 cwd,
                 env,
@@ -446,7 +449,11 @@ impl CommandCap {
 
 /// What a child is started with.
 struct ChildCall {
+    /// The name the rule gives, which the child gets as `argv[0]`.
     binary: String,
+    /// The file `binary` resolved to when the call was checked, or why it
+    /// did not resolve.
+    program: std::io::Result<PathBuf>,
     args: Vec<String>,
     cwd: PathBuf,
     env: Vec<(std::ffi::OsString, std::ffi::OsString)>,
@@ -1089,9 +1096,10 @@ const COMMAND_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/ho
 /// The file a child started as `binary` runs, with every link resolved:
 /// `binary` itself when it names a path, otherwise the first executable
 /// file of that name in a directory of `search_path`, the order `execvp`
-/// tries them in. `None` when there is none; the spawn then fails on its
-/// own.
-fn resolve_program(binary: &str, search_path: &str) -> Option<PathBuf> {
+/// tries them in. A bare name that no directory holds fails with the
+/// error of a spawn that finds no program; a path that does not resolve
+/// fails with the error the system gives for it.
+fn resolve_program(binary: &str, search_path: &str) -> std::io::Result<PathBuf> {
     let candidate = if binary.contains('/') {
         PathBuf::from(binary)
     } else {
@@ -1099,9 +1107,23 @@ fn resolve_program(binary: &str, search_path: &str) -> Option<PathBuf> {
             .split(':')
             .filter(|dir| !dir.is_empty())
             .map(|dir| std::path::Path::new(dir).join(binary))
-            .find(|path| is_executable_file(path))?
+            .find(|path| is_executable_file(path))
+            .ok_or_else(no_such_program)?
     };
-    candidate.canonicalize().ok()
+    candidate.canonicalize()
+}
+
+/// The error of a spawn that finds no program, with the text the guest has
+/// always seen for it on Unix.
+fn no_such_program() -> std::io::Error {
+    #[cfg(unix)]
+    {
+        std::io::Error::from_raw_os_error(libc::ENOENT)
+    }
+    #[cfg(not(unix))]
+    {
+        std::io::Error::from(std::io::ErrorKind::NotFound)
+    }
 }
 
 fn is_executable_file(path: &std::path::Path) -> bool {
@@ -1173,6 +1195,7 @@ async fn run_child_with_caps(
 
     let ChildCall {
         binary,
+        program,
         args,
         cwd,
         env,
@@ -1189,7 +1212,9 @@ async fn run_child_with_caps(
         Err(TryRecvError::Closed) => None,
     };
 
-    let mut command = tokio::process::Command::new(&binary);
+    let program =
+        program.map_err(|e| CommandCapError::spawn_failed_by(format!("spawn `{binary}`"), e))?;
+    let mut command = tokio::process::Command::new(&program);
     command
         .args(&args)
         .current_dir(&cwd)
@@ -1206,8 +1231,10 @@ async fn run_child_with_caps(
         // the kill path or the tail of this function.
         .kill_on_drop(true);
 
+    // The child runs the file that was checked, under the name the rule
+    // gives, since a program may read which name started it.
     #[cfg(unix)]
-    command.process_group(0);
+    command.process_group(0).arg0(&binary);
 
     let mut child = command
         .spawn()
@@ -1906,6 +1933,120 @@ mod tests {
             .expect("the program runs");
 
         assert!(marker.exists(), "the program did not run");
+    }
+
+    // ─── the program that runs is the program checked ─────
+
+    /// A link pointed at an opener between the check and the start does not
+    /// change what runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_link_changed_after_the_check_does_not_change_the_program_that_runs() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let tool_ran = root.path().join("tool.ran");
+        let open_ran = root.path().join("open.ran");
+        let tool = marker_program(&root.path().join("bin"), "tool", &tool_ran);
+        let opener = marker_program(&root.path().join("bin"), "open", &open_ran);
+        let link = root.path().join("launcher");
+        std::os::unix::fs::symlink(&tool, &link).expect("link the tool");
+        let binary = link.to_string_lossy().into_owned();
+        let cap = cap_granting(root.path(), &binary, COMMAND_PATH);
+
+        let (run, _kill) = cap
+            .start(&binary, options(&[]))
+            .expect("a link to the tool passes the check");
+        std::fs::remove_file(&link).expect("unlink");
+        std::os::unix::fs::symlink(&opener, &link).expect("link the opener");
+        run.await.expect("the checked program runs");
+
+        assert!(tool_ran.exists(), "the checked program did not run");
+        assert!(!open_ran.exists(), "the opener ran");
+    }
+
+    /// A program reads the name it was started by from `argv[0]`, so a link
+    /// keeps working as the rule's name.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_started_through_a_link_sees_the_rule_name_as_argv0() {
+        use argv_matcher::CompiledArgvConstraint as C;
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let link = root.path().join("launcher");
+        std::os::unix::fs::symlink("/bin/bash", &link).expect("link bash");
+        let binary = link.to_string_lossy().into_owned();
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: binary.clone(),
+                argv: vec![C::Literal("-c".into()), C::AnyString],
+                cwd: None,
+                env: vec![],
+            }],
+            gadget_paths(root.path(), "spawner").gadget_data,
+        );
+
+        let result = cap
+            .run(&binary, options(&["-c", r#"printf %s "$0""#]))
+            .expect("bash runs");
+
+        assert_eq!(String::from_utf8_lossy(&result.stdout), binary);
+    }
+
+    /// A program that is missing at the check fails the call even when it
+    /// appears before the start, so nothing unchecked runs.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_missing_at_the_check_does_not_run_when_it_appears_later() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let search_dir = root.path().join("search");
+        std::fs::create_dir_all(&search_dir).expect("search dir");
+        let bare = ("late-tool".to_owned(), "late-tool", search_dir.clone());
+        let absolute = (
+            root.path().join("late").to_string_lossy().into_owned(),
+            "late",
+            root.path().to_path_buf(),
+        );
+
+        for (binary, name, dir) in [bare, absolute] {
+            let marker = root.path().join(format!("{name}.ran"));
+            let cap = cap_granting(root.path(), &binary, &search_dir.to_string_lossy());
+            let (run, _kill) = cap
+                .start(&binary, options(&[]))
+                .expect("a missing program is no refusal");
+            marker_program(&dir, name, &marker);
+
+            let error = run.await.expect_err("the program was missing at the check");
+
+            match WitCommandError::from(error) {
+                WitCommandError::SpawnFailed(message) => assert_eq!(
+                    message,
+                    format!("spawn `{binary}`: No such file or directory (os error 2)")
+                ),
+                other => panic!("{binary}: expected SpawnFailed, got {other:?}"),
+            }
+            assert!(!marker.exists(), "{binary}: the late program ran");
+        }
+    }
+
+    /// A refusal of the arguments comes before a missing program, so a call
+    /// the rule denies cannot tell which programs exist.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_denied_argument_with_a_missing_program_is_denied_not_reported_missing() {
+        use argv_matcher::CompiledArgvConstraint as C;
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let app_data = app_data(root.path());
+        let missing = root.path().join("no-such-program");
+        let binary = missing.to_string_lossy().into_owned();
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: binary.clone(),
+                argv: vec![C::PathUnder(root.path().to_path_buf())],
+                cwd: None,
+                env: vec![],
+            }],
+            gadget_paths(root.path(), "w").gadget_data,
+        );
+        let inside_app_data = app_data.join("gadget-home/w/sql").display().to_string();
+
+        assert_denied(cap.run(&binary, options(&[&inside_app_data])));
     }
 
     #[cfg(unix)]
@@ -3417,6 +3558,7 @@ end if";
         let call = run_child_with_caps(
             ChildCall {
                 binary: binary.to_owned(),
+                program: resolve_program(binary, COMMAND_PATH),
                 args,
                 cwd: PathBuf::from("/"),
                 env: vec![],
