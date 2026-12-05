@@ -22,16 +22,17 @@
 //! that never built a gadget.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use torchsnap_core::caps::{
-    CapRequest, ClipboardCap, HttpCap, OpenerCap, OpenerPermissions, ProvisionedCaps,
-    SqlStorageCap, WebsiteMetadataCap,
+    CapRequest, ClipboardCap, FilesystemCap, HttpCap, OpenerCap, OpenerPermissions,
+    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_core::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
 use torchsnap_core::host::{HostError, OpenLimit};
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_core::paths::ParseTimeResolver;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::settings::{FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore};
@@ -115,8 +116,15 @@ fn with_enabled_gadget_in(id: &str, body: impl FnOnce(&WasmGadgetBridge, &Path))
     // The website metadata service starts its worker on the host runtime.
     let _runtime = torchsnap_core::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is created");
-    let bridge = enabled_bridge(source, data.path());
+    let (bridge, crashes) = enabled_bridge(source, data.path());
     body(&bridge, data.path());
+    // A crashed gadget answers every later search with `None`, the same
+    // answer a silent one gives, so a crash fails the test on its own.
+    let crashes = crashes
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(crashes.is_empty(), "{id} crashed: {crashes:?}");
+    drop(crashes);
     Gadget::disable(&bridge);
 }
 
@@ -200,14 +208,34 @@ fn provision(
                     .expect("the frecency store opens");
                 caps.frecency = Some(Arc::new(GadgetFrecency::new(Arc::new(frecency), id)));
             }
-            // The two gadgets never exercise these on the paths under test.
+            // Awake probes a fixed absolute path on the real disk, so the
+            // manifest's pattern would let the test machine's
+            // `/Applications` decide the answer, and with Amphetamine
+            // installed the probe would run the real `osascript` against
+            // the running app. An allowlist without patterns matches no
+            // path.
+            CapRequest::Filesystem { .. } => {
+                caps.filesystem = Some(Arc::new(
+                    FilesystemCap::new(&[], &ParseTimeResolver)
+                        .expect("an empty allowlist compiles"),
+                ));
+            }
+            // Command, icon cache and path resolver are not gated imports,
+            // so a gadget enables without them. Awake asks for the first
+            // two and, without a backend, never uses them.
             _ => {}
         }
     }
     Arc::new(caps)
 }
 
-fn enabled_bridge(source: Arc<dyn GadgetSource + Send + Sync>, data: &Path) -> WasmGadgetBridge {
+/// The causes a gadget's crash hook was called with.
+type Crashes = Arc<Mutex<Vec<String>>>;
+
+fn enabled_bridge(
+    source: Arc<dyn GadgetSource + Send + Sync>,
+    data: &Path,
+) -> (WasmGadgetBridge, Crashes) {
     let store: Arc<dyn SettingsStore> =
         Arc::new(FileSettingsStore::open(data.join("settings.json")).expect("settings open"));
     let caps = provision(&source, data, &store);
@@ -224,13 +252,27 @@ fn enabled_bridge(source: Arc<dyn GadgetSource + Send + Sync>, data: &Path) -> W
     )
     .expect("the bridge builds from the real component");
 
+    // `true` is the host's answer: the crashed gadget is turned off.
+    let crashes = Crashes::default();
+    let recorder = Arc::clone(&crashes);
+    Gadget::set_crash_hook(
+        &bridge,
+        Arc::new(move |cause| {
+            recorder
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(cause);
+            true
+        }),
+    );
+
     // The host writes a gadget's manifest defaults into the store before
     // it enables the gadget.
     let prefix = format!("gadgets.{id}.");
     Gadget::initialize_settings(&bridge, SettingsInit::from_store(&store, &prefix))
         .apply(&store, &prefix);
     Gadget::enable(&bridge).expect("the real component enables");
-    bridge
+    (bridge, crashes)
 }
 
 // =========================================================
@@ -561,6 +603,38 @@ fn emoji_empty_query_lists_the_recent_emoji_in_frecency_order() {
                 "🍕 | :pizza: | Some(\"pizza\") | Some(Emoji(\"🍕\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"🍕\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
                 "😀 | :grinning: | Some(\"grinning face\") | Some(Emoji(\"😀\")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: None, secondary: None, copy: Some(Action { label: Some(\"Copy to Clipboard\"), command: \"{\\\"Copy\\\":\\\"😀\\\"}\" }), reveal: None, delete: None, open_settings: None }".to_owned(),
             ]
+        );
+    });
+}
+
+// ---------------------------------------------------------
+// Awake
+// ---------------------------------------------------------
+
+/// Pins only the path without a keep-awake backend: the filesystem cap
+/// permits nothing, so awake never sees Amphetamine and stays silent.
+/// The status row, with a backend, is todo
+/// `01M7XKAH4EN3EAN13TQDEJQ163-pin-awakes-status-row-from-its-built-component.md`.
+#[test]
+fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() {
+    use torchsnap_core::commands::types::Effect;
+
+    with_enabled_gadget("awake", |bridge| {
+        assert_eq!(answered_rows(bridge, "awake", None), None);
+
+        // With a backend the same command would answer dismiss, cancel
+        // and a run of the start script, so the one message tells the two
+        // paths apart.
+        let outcome = ErasedSearch::execute(
+            bridge,
+            r#"{"Start":{"minutes":null,"display_sleep_allowed":false}}"#,
+        )
+        .expect("the start command runs");
+        assert_eq!(
+            outcome.effects,
+            [Effect::ShowMessage(
+                "keep-awake backend not available".to_owned()
+            )]
         );
     });
 }
