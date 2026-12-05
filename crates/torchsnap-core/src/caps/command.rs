@@ -1081,17 +1081,8 @@ async fn run_child_with_caps(
     let mut child = command
         .spawn()
         .map_err(|e| CommandCapError::spawn_failed_by(format!("spawn `{binary}`"), e))?;
-
-    if let Some(bytes) = stdin_bytes
-        && let Some(mut child_stdin) = child.stdin.take()
-        && let Err(e) = child_stdin.write_all(&bytes).await
-    {
-        crate::best_effort::discard(
-            kill_child_with_grace(&mut child).await,
-            "the spawn error is the one reported; the kill is cleanup",
-        );
-        return Err(CommandCapError::spawn_failed_by("writing stdin", e));
-    }
+    #[cfg(unix)]
+    let group = child.id();
 
     let stdout = child
         .stdout
@@ -1102,18 +1093,74 @@ async fn run_child_with_caps(
         .take()
         .expect("stderr configured to piped on spawn");
 
-    let stdout_task = tokio::spawn(read_capped(stdout, max_output_bytes));
-    let stderr_task = tokio::spawn(read_capped(stderr, max_output_bytes));
+    // The readers run before stdin is written: a child that answers
+    // while it is still being fed fills its stdout pipe, and nothing
+    // drains it otherwise. The writer is a task of its own because a
+    // child that never reads stdin blocks the write for good.
+    let mut stdout_task = tokio::spawn(read_capped(stdout, max_output_bytes));
+    let mut stderr_task = tokio::spawn(read_capped(stderr, max_output_bytes));
+    let mut stdin_task = stdin_bytes.and_then(|bytes| {
+        child
+            .stdin
+            .take()
+            .map(|mut child_stdin| tokio::spawn(async move { child_stdin.write_all(&bytes).await }))
+    });
 
+    // Writing stdin, waiting and draining share one ceiling. Tasks
+    // are aborted, not awaited, when it passes: a grandchild that
+    // outlives the group kill keeps the pipes open, and awaiting a
+    // reader would wait for it.
     let timeout = tokio::time::Duration::from_millis(timeout_ms);
-    let wait_result = tokio::time::timeout(timeout, child.wait()).await;
+    let finished = tokio::time::timeout(timeout, async {
+        let status = loop {
+            tokio::select! {
+                status = child.wait() => break status,
+                Some(written) = async { stdin_task.as_mut()?.await.ok() }, if stdin_task.is_some() => {
+                    stdin_task = None;
+                    if let Err(e) = written {
+                        return Err(CommandCapError::spawn_failed_by("writing stdin", e));
+                    }
+                }
+            }
+        };
+        let status =
+            status.map_err(|e| CommandCapError::spawn_failed_by("waiting for child", e))?;
 
-    match wait_result {
-        Ok(Ok(status)) => {
-            let stdout_join = stdout_task.await.unwrap_or_else(|e| {
+        // A child that exited without reading all of stdin leaves the
+        // write failing, which the select above may not have seen yet.
+        if let Some(writing) = stdin_task.as_mut()
+            && let Ok(Ok(Err(e))) = tokio::time::timeout(PIPE_DRAIN_GRACE, writing).await
+        {
+            return Err(CommandCapError::spawn_failed_by("writing stdin", e));
+        }
+
+        // The child is gone, so only a process that inherited the
+        // pipes can keep them open. It gets a short grace to let go.
+        let drained = tokio::time::timeout(PIPE_DRAIN_GRACE, async {
+            let stdout = (&mut stdout_task).await;
+            let stderr = (&mut stderr_task).await;
+            (stdout, stderr)
+        })
+        .await;
+        Ok((status, drained.ok()))
+    })
+    .await;
+
+    let abort_pipes = |stdin_task: &Option<tokio::task::JoinHandle<std::io::Result<()>>>| {
+        stdout_task.abort();
+        stderr_task.abort();
+        if let Some(stdin_task) = stdin_task {
+            stdin_task.abort();
+        }
+    };
+
+    match finished {
+        Ok(Ok((status, Some((stdout_join, stderr_join))))) => {
+            abort_pipes(&stdin_task);
+            let stdout_join = stdout_join.unwrap_or_else(|e| {
                 Ok((Vec::new(), false, format!("stdout reader panicked: {e}")))
             });
-            let stderr_join = stderr_task.await.unwrap_or_else(|e| {
+            let stderr_join = stderr_join.unwrap_or_else(|e| {
                 Ok((Vec::new(), false, format!("stderr reader panicked: {e}")))
             });
 
@@ -1142,29 +1189,44 @@ async fn run_child_with_caps(
                 stderr: stderr_bytes,
             })
         }
-        Ok(Err(e)) => Err(CommandCapError::spawn_failed_by("waiting for child", e)),
-        Err(_elapsed) => {
+        Ok(Ok((_, None))) => {
+            // The child exited but something it started still holds
+            // its pipes, so the output is not complete. The group is
+            // killed to end that holder.
+            abort_pipes(&stdin_task);
+            #[cfg(unix)]
+            if let Some(pid) = group {
+                // SAFETY: `kill` takes plain integers and has no
+                // memory effects; a group that is already gone
+                // answers with an error that is ignored.
+                unsafe {
+                    libc::kill(-(pid as i32), libc::SIGKILL);
+                }
+            }
+            Err(CommandCapError::Timeout)
+        }
+        Ok(Err(e)) => {
+            abort_pipes(&stdin_task);
             crate::best_effort::discard(
                 kill_child_with_grace(&mut child).await,
                 "the spawn error is the one reported; the kill is cleanup",
             );
-
-            let stdout_bytes = stdout_task
-                .await
-                .ok()
-                .and_then(|r| r.ok().map(|(b, _, _)| b))
-                .unwrap_or_default();
-            let stderr_bytes = stderr_task
-                .await
-                .ok()
-                .and_then(|r| r.ok().map(|(b, _, _)| b))
-                .unwrap_or_default();
-
-            let _ = (stdout_bytes, stderr_bytes);
+            Err(e)
+        }
+        Err(_elapsed) => {
+            abort_pipes(&stdin_task);
+            crate::best_effort::discard(
+                kill_child_with_grace(&mut child).await,
+                "the timeout is the one reported; the kill is cleanup",
+            );
             Err(CommandCapError::Timeout)
         }
     }
 }
+
+/// How long the pipes of a child that has exited may stay open for
+/// a process the child started.
+const PIPE_DRAIN_GRACE: tokio::time::Duration = tokio::time::Duration::from_millis(500);
 
 async fn read_capped<R>(reader: R, cap: u64) -> std::io::Result<(Vec<u8>, bool, String)>
 where
@@ -3019,5 +3081,90 @@ end if";
             ),
             other => panic!("expected SpawnFailed, got {other:?}"),
         }
+    }
+
+    // ─── the call's ceiling holds for pipes ───────────────
+
+    /// Runs `run_child_with_caps` the way `CommandCap::run` does, but
+    /// with a watchdog: a hang in the code under test fails the test
+    /// instead of blocking the suite.
+    #[cfg(unix)]
+    async fn run_raw(
+        binary: &str,
+        args: &[&str],
+        stdin: Option<Vec<u8>>,
+        timeout_ms: u64,
+        max_output_bytes: u64,
+    ) -> Result<CommandResult, CommandCapError> {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        let call = run_child_with_caps(
+            binary,
+            &args,
+            std::path::Path::new("/"),
+            vec![],
+            stdin,
+            timeout_ms,
+            max_output_bytes,
+        );
+        tokio::time::timeout(tokio::time::Duration::from_secs(15), call)
+            .await
+            .expect("the call outlived the watchdog, so the ceiling does not hold")
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn stdin_larger_than_the_pipe_buffer_reaches_a_child_that_echoes_it() {
+        let stdin = vec![b'x'; 16 << 20];
+
+        let result = run_raw("/bin/cat", &[], Some(stdin), 10_000, 32 << 20)
+            .await
+            .expect("cat echoes the input");
+
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.stdout.len(), 16 << 20);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_child_that_never_reads_stdin_is_stopped_at_the_timeout() {
+        let stdin = vec![b'x'; 1 << 20];
+
+        let result = run_raw("/bin/sleep", &["20"], Some(stdin), 300, 1024).await;
+
+        assert!(
+            matches!(result, Err(CommandCapError::Timeout)),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_background_process_holding_stdout_does_not_hold_the_call() {
+        let result = run_raw(
+            "/bin/sh",
+            &["-c", "sleep 20 & echo done"],
+            None,
+            10_000,
+            1024,
+        )
+        .await;
+
+        assert!(
+            matches!(result, Err(CommandCapError::Timeout)),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_child_that_exits_without_reading_stdin_reports_the_write_error() {
+        let stdin = vec![b'x'; 1 << 20];
+
+        let result = run_raw("/usr/bin/true", &[], Some(stdin), 10_000, 1024).await;
+
+        assert!(
+            matches!(result, Err(CommandCapError::SpawnFailed { .. })),
+            "{result:?}"
+        );
     }
 }
