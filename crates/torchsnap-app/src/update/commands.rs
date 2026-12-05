@@ -106,6 +106,8 @@ fn location_problem_name(problem: LocationProblem) -> &'static str {
         LocationProblem::DiskImage => "diskImage",
         LocationProblem::ReadOnlyVolume => "readOnlyVolume",
         LocationProblem::Translocated => "translocated",
+        LocationProblem::NotWritable => "notWritable",
+        LocationProblem::NoAtomicSwap => "noAtomicSwap",
     }
 }
 

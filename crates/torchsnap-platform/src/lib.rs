@@ -33,6 +33,8 @@ mod hotkey_ledger;
 pub mod macos;
 pub mod mascot_store;
 mod resource_name;
+#[cfg(any(test, target_os = "macos"))]
+mod swap_probe;
 pub mod unsupported;
 
 use std::cell::RefCell;
@@ -80,27 +82,22 @@ pub enum PlatformError {
         #[source]
         source: Cause,
     },
-    /// The user cancelled a prompt the call needed, such as the
-    /// administrator password prompt of an install.
-    #[error("{operation} was cancelled")]
-    Cancelled { operation: &'static str },
-    /// The installed bundle was not replaced. `kept_backup` is set when
-    /// the previous version did not return to its place and says where
-    /// it is instead.
-    #[error("{operation} failed{}", kept_note(.kept_backup.as_deref()))]
-    NotReplaced {
+    /// The user's account may not change the app's folder or the bundle,
+    /// so the swap cannot replace the app. The installed app is untouched.
+    #[error("{operation} may not change the app's folder")]
+    NotWritable {
         operation: &'static str,
         #[source]
         source: Cause,
-        kept_backup: Option<PathBuf>,
     },
-}
-
-/// Where the previous version went, so a log line says where to find it.
-fn kept_note(kept_backup: Option<&Path>) -> String {
-    kept_backup
-        .map(|backup| format!(", the previous version is kept at {}", backup.display()))
-        .unwrap_or_default()
+    /// The volume of the app has no atomic swap (`RENAME_SWAP`), so the
+    /// swap cannot replace the app. The installed app is untouched.
+    #[error("{operation} cannot swap two folders on the app's volume")]
+    CannotSwap {
+        operation: &'static str,
+        #[source]
+        source: Cause,
+    },
 }
 
 impl PlatformError {
@@ -115,7 +112,9 @@ impl PlatformError {
     /// error with no cause of its own is its own cause.
     pub fn into_cause(self) -> Cause {
         match self {
-            Self::Failed { source, .. } | Self::NotReplaced { source, .. } => source,
+            Self::Failed { source, .. }
+            | Self::NotWritable { source, .. }
+            | Self::CannotSwap { source, .. } => source,
             other => Box::new(other),
         }
     }
@@ -304,20 +303,19 @@ pub trait BundleInstaller: Send + Sync {
     fn volume_is_disk_image(&self, bundle: &Path) -> PlatformResult<bool>;
     /// Checks the code signature of the staged bundle under `policy`.
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()>;
-    /// Replaces `bundle` with `staged`, asking for administrator rights
-    /// when the user cannot write `bundle`'s parent. The privileged install
-    /// checks its own copy of `staged` under `policy` again and requires
-    /// its `CFBundleShortVersionString` to be `version`. A cancelled
-    /// prompt is [`PlatformError::Cancelled`]; any other failure is
-    /// [`PlatformError::NotReplaced`], naming the previous version's place
-    /// when it did not return to `bundle`.
-    fn install(
-        &self,
-        staged: &Path,
-        bundle: &Path,
-        version: &str,
-        policy: SignaturePolicy,
-    ) -> PlatformResult<()>;
+    /// Whether the user may change the folder that holds `bundle` and
+    /// `bundle` itself, which the swap needs. Core asks before the
+    /// download starts.
+    fn bundle_is_writable(&self, bundle: &Path) -> PlatformResult<bool>;
+    /// Whether the volume that holds `bundle` can exchange two paths in one
+    /// step, which the swap needs. Core asks before the download starts.
+    fn volume_can_swap(&self, bundle: &Path) -> PlatformResult<bool>;
+    /// Replaces `bundle` with `staged` by one atomic swap, which leaves
+    /// the previous app at `staged`. A swap the user may not make is
+    /// [`PlatformError::NotWritable`], one the volume cannot make
+    /// [`PlatformError::CannotSwap`]; both leave `bundle` as it was, as
+    /// does any other failure.
+    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()>;
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }

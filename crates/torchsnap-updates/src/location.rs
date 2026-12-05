@@ -16,10 +16,15 @@
 //! that copy would leave the one the user sees untouched.
 //!
 //! Every mounted volume, a second drive included, sits under `/Volumes`.
-//! A bundle there cannot update itself only when its volume is read-only,
-//! so an app installed on an external drive updates itself. A read-only
+//! A bundle there is refused for its volume only when that is read-only,
+//! so an app installed on an external drive can update itself. A read-only
 //! volume that is a mounted disk image gets its own sentence, and any
 //! other read-only volume, a network share for one, a neutral one.
+//!
+//! The update replaces the app in one atomic swap and nothing else. Two
+//! more places cannot be updated: an app whose folder or bundle the user
+//! may not change, and an app on a volume that cannot swap. Both get the
+//! download.
 
 use std::path::Path;
 
@@ -37,6 +42,10 @@ pub enum LocationProblem {
     ReadOnlyVolume,
     /// Running from an App Translocation path.
     Translocated,
+    /// The user may not change the app's folder or the bundle itself.
+    NotWritable,
+    /// The app's volume cannot exchange two paths in one step.
+    NoAtomicSwap,
 }
 
 impl LocationProblem {
@@ -60,6 +69,14 @@ impl LocationProblem {
                  update itself. Move Torchsnap to the Applications folder and open it from \
                  there, or download the new version."
             }
+            Self::NotWritable => {
+                "Torchsnap cannot update itself because your account may not change the folder \
+                 it is in. Download the new version instead."
+            }
+            Self::NoAtomicSwap => {
+                "Torchsnap cannot update itself on this volume, which cannot replace an app in \
+                 one step. Download the new version instead."
+            }
         }
     }
 }
@@ -68,10 +85,15 @@ impl LocationProblem {
 /// `bundle` is the path `BundleSwap::locate` returned. The volume is asked
 /// through `volume_is_read_only`, and only for a path under `/Volumes`.
 /// `volume_is_disk_image` is asked only after that answered yes.
+/// `bundle_is_writable` and `volume_can_swap` are asked for every bundle
+/// the path and the read-only check let through, the second only once the
+/// first said yes.
 pub fn install_location_problem(
     bundle: &Path,
     volume_is_read_only: impl FnOnce() -> bool,
     volume_is_disk_image: impl FnOnce() -> bool,
+    bundle_is_writable: impl FnOnce() -> bool,
+    volume_can_swap: impl FnOnce() -> bool,
 ) -> Option<LocationProblem> {
     if bundle
         .extension()
@@ -86,14 +108,21 @@ pub fn install_location_problem(
         return Some(LocationProblem::Translocated);
     }
     // The prefix keeps the common case, an app in an Applications folder,
-    // from asking the system anything. A second drive is mounted under
-    // /Volumes too, and an app there can update itself.
+    // from asking the system about a read-only volume. A second drive is
+    // mounted under /Volumes too, and an app there is judged by the same
+    // rights and swap checks below.
     if bundle.starts_with("/Volumes") && volume_is_read_only() {
         return Some(if volume_is_disk_image() {
             LocationProblem::DiskImage
         } else {
             LocationProblem::ReadOnlyVolume
         });
+    }
+    if !bundle_is_writable() {
+        return Some(LocationProblem::NotWritable);
+    }
+    if !volume_can_swap() {
+        return Some(LocationProblem::NoAtomicSwap);
     }
     None
 }

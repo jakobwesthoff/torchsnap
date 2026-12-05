@@ -4,11 +4,7 @@
 
 //! A comparable summary of a [`PlatformError`] for tests. The error holds
 //! its cause and so cannot derive `PartialEq`; the summary keeps what a
-//! test pins: the variant, the operation, the kept backup and the cause's
-//! text.
-
-#[cfg(target_os = "macos")]
-use std::path::PathBuf;
+//! test pins: the variant, the operation and the cause's text.
 
 #[cfg(target_os = "macos")]
 use crate::{PlatformError, PlatformResult};
@@ -41,7 +37,6 @@ pub(crate) struct ErrorSummary {
     kind: &'static str,
     operation: &'static str,
     cause: Option<String>,
-    kept_backup: Option<PathBuf>,
 }
 
 #[cfg(target_os = "macos")]
@@ -51,20 +46,6 @@ impl ErrorSummary {
             kind: "Failed",
             operation,
             cause: Some(cause.to_owned()),
-            kept_backup: None,
-        }
-    }
-
-    pub(crate) fn not_replaced(
-        operation: &'static str,
-        cause: &str,
-        kept_backup: Option<PathBuf>,
-    ) -> Self {
-        Self {
-            kind: "NotReplaced",
-            operation,
-            cause: Some(cause.to_owned()),
-            kept_backup,
         }
     }
 }
@@ -78,35 +59,26 @@ impl From<PlatformError> for ErrorSummary {
                 kind: "Unsupported",
                 operation,
                 cause,
-                kept_backup: None,
             },
             PlatformError::NotMainThread { operation } => Self {
                 kind: "NotMainThread",
                 operation,
                 cause,
-                kept_backup: None,
             },
             PlatformError::Failed { operation, .. } => Self {
                 kind: "Failed",
                 operation,
                 cause,
-                kept_backup: None,
             },
-            PlatformError::Cancelled { operation } => Self {
-                kind: "Cancelled",
+            PlatformError::NotWritable { operation, .. } => Self {
+                kind: "NotWritable",
                 operation,
                 cause,
-                kept_backup: None,
             },
-            PlatformError::NotReplaced {
-                operation,
-                kept_backup,
-                ..
-            } => Self {
-                kind: "NotReplaced",
+            PlatformError::CannotSwap { operation, .. } => Self {
+                kind: "CannotSwap",
                 operation,
                 cause,
-                kept_backup,
             },
         }
     }

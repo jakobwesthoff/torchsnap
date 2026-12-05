@@ -4,14 +4,12 @@
 
 //! Core's `BundleSwap` over the platform's `BundleInstaller`.
 //!
-//! The two traits have the same five operations. What differs is the
-//! error: the platform reports what the operating system did, the engine
-//! needs to know which step of the install failed. The mapping here keeps
-//! `kept_backup` intact, because the engine decides from it whether its
-//! staging directory may be deleted. A refused swap hands on the
-//! platform error's own cause, so the window's detail names the cause and
-//! not the operation; any other platform failure is handed on whole, so
-//! its operation stays in the detail.
+//! The two traits have the same operations. What differs is the error: the
+//! platform reports what the operating system did, the engine needs to
+//! know which step of the install failed. A swap the user may not make or
+//! the volume cannot make becomes the engine's location problem, which
+//! ends in the download offer; any other platform failure is handed on
+//! whole, so its operation stays in the window's detail.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +17,7 @@ use std::sync::Arc;
 use torchsnap_core::error::Chain;
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
 use torchsnap_updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
+use torchsnap_updates::location::LocationProblem;
 
 /// The running executable, which `SwapError::NotInBundle` names. An
 /// empty path stands in when the OS cannot say, and the reason is logged.
@@ -91,35 +90,35 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| SwapError::Volume(Box::new(error)))
     }
 
+    fn bundle_is_writable(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.installer
+            .bundle_is_writable(bundle)
+            .map_err(|error| SwapError::Volume(Box::new(error)))
+    }
+
+    fn volume_can_swap(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.installer
+            .volume_can_swap(bundle)
+            .map_err(|error| SwapError::Volume(Box::new(error)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: CorePolicy) -> Result<(), SwapError> {
         self.installer
             .verify_staged(staged, platform_policy(policy))
             .map_err(|error| SwapError::InvalidCodeSignature(Box::new(error)))
     }
 
-    fn install(
-        &self,
-        staged: &Path,
-        bundle: &Path,
-        version: &str,
-        policy: CorePolicy,
-    ) -> Result<(), SwapError> {
+    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError> {
         self.installer
-            .install(staged, bundle, version, platform_policy(policy))
+            .install(staged, bundle)
             .map_err(|error| match error {
-                PlatformError::Cancelled { .. } => SwapError::AuthorizationCancelled,
-                PlatformError::NotReplaced {
-                    source,
-                    kept_backup,
-                    ..
-                } => SwapError::Replace {
-                    source,
-                    kept_backup,
-                },
-                other => SwapError::Replace {
-                    source: Box::new(other),
-                    kept_backup: None,
-                },
+                PlatformError::NotWritable { .. } => {
+                    SwapError::Location(LocationProblem::NotWritable)
+                }
+                PlatformError::CannotSwap { .. } => {
+                    SwapError::Location(LocationProblem::NoAtomicSwap)
+                }
+                other => SwapError::Replace(Box::new(other)),
             })
     }
 

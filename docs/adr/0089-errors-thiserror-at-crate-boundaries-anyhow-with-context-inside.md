@@ -21,8 +21,8 @@ closures or in helpers that convert an error to a `String`. A few errors
 were dropped without a log line, and a failing built-in gadget
 registration panicked the start.
 
-Callers do branch on some errors. The app tells a cancelled
-administrator prompt from a failed swap by matching `PlatformError`. The
+Callers do branch on some errors. The app tells a folder it may not
+write from a failed swap by matching `PlatformError`. The
 update engine treats an oversized download differently from an
 unreachable one. The WASM bridge maps each capability error to its WIT
 variant.

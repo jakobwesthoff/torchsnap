@@ -8,6 +8,8 @@ Accepted
 
 Amends [53. Deliver updates through a signed feed on torchsnap.app](0053-deliver-updates-through-a-signed-feed-on-torchsnap-app.md)
 
+Amended by [111. Install an update only by the atomic swap and offer the download otherwise](0111-install-an-update-only-by-the-atomic-swap-and-offer-the-download-otherwise.md)
+
 ## Context
 
 ADR 0053 has Torchsnap update itself through `tauri-plugin-updater`.

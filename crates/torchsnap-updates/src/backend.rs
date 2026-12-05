@@ -242,18 +242,9 @@ pub enum InstallError {
     /// Nothing installed was touched, but the update could not be staged.
     #[error("the update could not be staged")]
     Staging(#[source] Cause),
-    /// The swap needed an administrator password and the prompt was
-    /// cancelled.
-    #[error("the administrator prompt was cancelled")]
-    AuthorizationCancelled,
-    /// The swap failed. When the previous app could not be put back,
-    /// `kept_backup` says where it is.
+    /// The swap failed and left the installed app as it was.
     #[error("the app could not be replaced")]
-    Replace {
-        #[source]
-        source: Cause,
-        kept_backup: Option<PathBuf>,
-    },
+    Replace(#[source] Cause),
     #[error("the app could not restart itself")]
     Relaunch(#[source] Cause),
 }
@@ -265,9 +256,7 @@ impl InstallError {
             Self::Download { .. } => FailedStep::Download,
             Self::Verification(_) => FailedStep::Verify,
             Self::Staging(_) => FailedStep::Extract,
-            Self::Location(_) | Self::AuthorizationCancelled | Self::Replace { .. } => {
-                FailedStep::Install
-            }
+            Self::Location(_) | Self::Replace(_) => FailedStep::Install,
             Self::Relaunch(_) => FailedStep::Relaunch,
         }
     }
@@ -292,24 +281,9 @@ impl InstallError {
                 "Torchsnap could not prepare the update: {}",
                 Chain(source.as_ref())
             ),
-            Self::AuthorizationCancelled => {
-                "Installing the update needs an administrator password, and none was given.".into()
-            }
-            Self::Replace {
-                source,
-                kept_backup: None,
-            } => format!(
+            Self::Replace(source) => format!(
                 "Torchsnap could not replace itself: {}",
                 Chain(source.as_ref())
-            ),
-            Self::Replace {
-                source,
-                kept_backup: Some(backup),
-            } => format!(
-                "Torchsnap could not replace itself: {}. \
-                 The previous version is kept at {}.",
-                Chain(source.as_ref()),
-                backup.display()
             ),
             Self::Relaunch(_) => "The update is installed, but Torchsnap could not restart \
                  itself. Open Torchsnap again to use the new version."
@@ -322,23 +296,11 @@ impl InstallError {
         let sentence = self.sentence();
         match self {
             Self::Download { source, .. } => with_cause(&sentence, &Chain(source)),
-            Self::Verification(source) | Self::Staging(source) | Self::Relaunch(source) => {
-                with_cause(&sentence, &Chain(source.as_ref()))
-            }
-            Self::Replace {
-                source,
-                kept_backup,
-            } => {
-                let cause = Chain(source.as_ref()).to_string();
-                match kept_backup {
-                    Some(backup) => with_cause(
-                        &sentence,
-                        &format!("{cause} (backup kept at {})", backup.display()),
-                    ),
-                    None => with_cause(&sentence, &cause),
-                }
-            }
-            Self::Location(_) | Self::AuthorizationCancelled => sentence,
+            Self::Verification(source)
+            | Self::Staging(source)
+            | Self::Replace(source)
+            | Self::Relaunch(source) => with_cause(&sentence, &Chain(source.as_ref())),
+            Self::Location(_) => sentence,
         }
     }
 }
@@ -367,10 +329,8 @@ pub enum SignaturePolicy {
 /// `<staging dir>/<Name>.app`, then [`verify_staged`](Self::verify_staged)
 /// and [`install`](Self::install). The engine owns the staging directory
 /// and deletes it, with everything the swap left in it, once `install`
-/// returns. After a failed `install` it keeps the directory when a
-/// [`SwapError::Replace`] names a kept backup inside it, when `bundle` is
-/// missing, or when `<staged>.previous` exists, the place a swap that
-/// moves the installed app aside puts it.
+/// returns. The swap leaves the previous app at `staged`, so the deletion
+/// removes it.
 pub trait BundleSwap: Send + Sync {
     /// The `.app` bundle that holds the running executable. Classifying
     /// it (disk image, App Translocation) is `location.rs`'s job.
@@ -392,17 +352,19 @@ pub trait BundleSwap: Send + Sync {
     /// before anything installed is touched.
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError>;
 
-    /// Puts `staged` in place of `bundle`, asking for an administrator
-    /// password only when the plain swap is not permitted. The privileged
-    /// install checks its own copy under `policy` again and requires its
-    /// `CFBundleShortVersionString` to be `version`, the signed version.
-    fn install(
-        &self,
-        staged: &Path,
-        bundle: &Path,
-        version: &str,
-        policy: SignaturePolicy,
-    ) -> Result<(), SwapError>;
+    /// Whether the user may change the folder that holds `bundle` and
+    /// `bundle` itself, which the swap needs. Asked before the download
+    /// starts.
+    fn bundle_is_writable(&self, bundle: &Path) -> Result<bool, SwapError>;
+
+    /// Whether the volume that holds `bundle` can exchange two paths in one
+    /// step, which the swap needs. Asked before the download starts.
+    fn volume_can_swap(&self, bundle: &Path) -> Result<bool, SwapError>;
+
+    /// Puts `staged` in place of `bundle` by one atomic swap and nothing
+    /// else. A swap the user may not make or the volume cannot make is a
+    /// [`SwapError::Location`]. Any failure leaves `bundle` as it was.
+    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError>;
 
     /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError>;
@@ -417,20 +379,19 @@ pub enum SwapError {
     /// No directory on the app's volume can hold the staged bundle.
     #[error("no directory on the app's volume can hold the update")]
     NoStagingRoot(#[source] Cause),
-    /// The mount flags of the app's volume, or whether it is a disk image,
-    /// cannot be read.
+    /// The mount flags of the app's volume, whether it is a disk image,
+    /// whether it can swap, or the user's rights to the app's folder cannot
+    /// be read.
     #[error("the volume of the app cannot be read")]
     Volume(#[source] Cause),
     #[error("the code signature of the staged app is invalid")]
     InvalidCodeSignature(#[source] Cause),
-    #[error("the administrator prompt was cancelled")]
-    AuthorizationCancelled,
+    /// The swap cannot work where the app is, as the swap itself found
+    /// when it was refused.
+    #[error("the app cannot be replaced where it is")]
+    Location(LocationProblem),
     #[error("replacing the app failed")]
-    Replace {
-        #[source]
-        source: Cause,
-        kept_backup: Option<PathBuf>,
-    },
+    Replace(#[source] Cause),
     #[error("relaunch failed")]
     Relaunch(#[source] Cause),
 }

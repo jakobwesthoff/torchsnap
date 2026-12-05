@@ -2,10 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use std::path::PathBuf;
-
 use super::*;
 use download::DownloadError;
+use location::LocationProblem;
 
 #[test]
 fn a_check_failure_reads_as_the_check_sentence_and_detail() {
@@ -25,19 +24,12 @@ fn a_check_failure_reads_as_the_check_sentence_and_detail() {
 
 #[test]
 fn an_install_failure_reads_as_the_install_sentence_and_detail() {
-    let error = anyhow::Error::new(InstallError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
-    });
+    let error = anyhow::Error::new(InstallError::Replace("Operation not permitted".into()));
     assert_eq!(
         failure_sentence(&error),
-        "Torchsnap could not replace itself: Operation not permitted. \
-             The previous version is kept at /Applications/Old.app."
+        "Torchsnap could not replace itself: Operation not permitted"
     );
-    assert!(
-        failure_detail(&error)
-            .ends_with("\nOperation not permitted (backup kept at /Applications/Old.app)")
-    );
+    assert!(failure_detail(&error).ends_with("\nOperation not permitted"));
 }
 
 #[test]
@@ -49,9 +41,11 @@ fn any_other_failure_falls_back_to_its_chain() {
 
 #[test]
 fn a_shared_failure_reads_through_its_deref() {
-    let shared = torchsnap_base::error::SharedError::new(InstallError::AuthorizationCancelled);
+    let shared = torchsnap_base::error::SharedError::new(InstallError::Location(
+        LocationProblem::NotWritable,
+    ));
     assert_eq!(
         failure_sentence(&shared),
-        "Installing the update needs an administrator password, and none was given."
+        LocationProblem::NotWritable.message()
     );
 }

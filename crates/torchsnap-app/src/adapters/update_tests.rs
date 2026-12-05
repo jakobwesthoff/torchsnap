@@ -156,8 +156,10 @@ fn a_failed_install_ends_in_failed_without_a_marker() {
     let rig = rig();
     rig.backend
         .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
-    rig.backend
-        .script_install(vec![], Err(InstallError::AuthorizationCancelled));
+    rig.backend.script_install(
+        vec![],
+        Err(InstallError::Replace("Operation not permitted".into())),
+    );
     rig.update.check(Trigger::Manual);
 
     let outcome = rig.update.install(Some("0.17.0"));
@@ -167,7 +169,7 @@ fn a_failed_install_ends_in_failed_without_a_marker() {
         matches!(
             rig.update.phase(),
             Phase::Failed { step: FailedStep::Install, ref error }
-                if failure_sentence(error).contains("administrator password")
+                if failure_sentence(error).contains("could not replace itself")
         ),
         "{:?}",
         rig.update.phase()

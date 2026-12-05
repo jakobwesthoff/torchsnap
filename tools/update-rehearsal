@@ -5,8 +5,7 @@
 
 #
 # Rehearse an update end to end on this Mac, below one scratch
-# directory, without touching /Applications or the real profile and
-# without an administrator prompt.
+# directory, without touching /Applications or the real profile.
 #
 # What happens (release plan section 12.2):
 #

@@ -99,12 +99,10 @@ struct FakeSwap {
     install_result: Mutex<Option<SwapError>>,
     staging_root_error: Option<fn() -> SwapError>,
     relaunch_error: Option<fn() -> SwapError>,
-    /// When set, `install` creates a backup directory next to the staged
-    /// bundle and reports it as kept.
-    keep_backup: bool,
-    /// When set, `install` leaves the previous app at `<staged>.previous`
-    /// before it answers, as a move that could not be undone does.
-    leave_previous: bool,
+    /// The answer of `bundle_is_writable`; `Err` makes it fail.
+    writable: Result<bool, ()>,
+    /// The answer of `volume_can_swap`; `Err` makes it fail.
+    can_swap: Result<bool, ()>,
     /// The answer of `volume_is_read_only`; `Err` makes it fail.
     read_only: Result<bool, ()>,
     /// The answer of `volume_is_disk_image`; `Err` makes it fail.
@@ -121,8 +119,8 @@ impl FakeSwap {
             install_result: Mutex::new(None),
             staging_root_error: None,
             relaunch_error: None,
-            keep_backup: false,
-            leave_previous: false,
+            writable: Ok(true),
+            can_swap: Ok(true),
             read_only: Ok(false),
             disk_image: Ok(false),
             calls: Mutex::new(Vec::new()),
@@ -193,6 +191,18 @@ impl BundleSwap for FakeSwap {
             .map_err(|()| SwapError::Volume("diskutil failed".into()))
     }
 
+    fn bundle_is_writable(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.record(format!("bundle_is_writable {}", bundle.display()));
+        self.writable
+            .map_err(|()| SwapError::Volume("access failed".into()))
+    }
+
+    fn volume_can_swap(&self, bundle: &Path) -> Result<bool, SwapError> {
+        self.record(format!("volume_can_swap {}", bundle.display()));
+        self.can_swap
+            .map_err(|()| SwapError::Volume("statfs failed".into()))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError> {
         self.record(format!(
             "verify_staged {} {policy:?}",
@@ -201,34 +211,15 @@ impl BundleSwap for FakeSwap {
         self.verify_error.map_or(Ok(()), |error| Err(error()))
     }
 
-    fn install(
-        &self,
-        staged: &Path,
-        bundle: &Path,
-        version: &str,
-        policy: SignaturePolicy,
-    ) -> Result<(), SwapError> {
+    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError> {
         assert!(staged.starts_with(self.staging_root.path()));
         assert!(staged.join("Contents/Info.plist").is_file());
         assert!(staged.join("Contents/MacOS/torchsnap").is_file());
         self.record(format!(
-            "install {} -> {} {version} {policy:?}",
+            "install {} -> {}",
             staged.file_name().unwrap().to_string_lossy(),
             bundle.display()
         ));
-        if self.leave_previous {
-            let mut previous = staged.as_os_str().to_owned();
-            previous.push(".previous");
-            std::fs::create_dir(previous).unwrap();
-        }
-        if self.keep_backup {
-            let backup = staged.parent().unwrap().join("backup.app");
-            std::fs::create_dir(&backup).unwrap();
-            return Err(SwapError::Replace {
-                source: "the move back failed".into(),
-                kept_backup: Some(backup),
-            });
-        }
         match self.install_result.lock().unwrap().take() {
             Some(error) => Err(error),
             None => Ok(()),
@@ -751,6 +742,121 @@ fn a_volume_that_cannot_be_read_counts_as_writable_and_the_check_logs_why() {
 }
 
 #[test]
+fn check_names_a_folder_the_user_may_not_change() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.writable = Ok(false);
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(
+        harness.offer().location_problem,
+        Some(LocationProblem::NotWritable)
+    );
+}
+
+#[test]
+fn check_names_a_volume_without_the_swap() {
+    let mut swap = FakeSwap::at("/Volumes/Stick/Torchsnap.app");
+    swap.can_swap = Ok(false);
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(
+        harness.offer().location_problem,
+        Some(LocationProblem::NoAtomicSwap)
+    );
+}
+
+#[test]
+fn a_refusal_the_checks_found_stops_the_install_before_the_download() {
+    for problem in [LocationProblem::NotWritable, LocationProblem::NoAtomicSwap] {
+        let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+        match problem {
+            LocationProblem::NotWritable => swap.writable = Ok(false),
+            _ => swap.can_swap = Ok(false),
+        }
+        let harness = Harness::with_swap(swap);
+        harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+        let offer = harness.offer();
+        let (result, progress) = harness.install(&offer);
+        assert!(
+            matches!(&result, Err(InstallError::Location(found)) if *found == problem),
+            "{problem:?}: {result:?}"
+        );
+        assert!(progress.is_empty(), "nothing was downloaded: {progress:?}");
+        assert_eq!(
+            harness.network.requested().len(),
+            1,
+            "only the feed was fetched"
+        );
+    }
+}
+
+#[test]
+fn the_swap_is_not_asked_once_the_rights_refuse() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.writable = Ok(false);
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness.offer();
+    assert!(
+        !harness
+            .swap
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("volume_can_swap")),
+        "{:?}",
+        harness.swap.calls()
+    );
+}
+
+#[test]
+fn a_read_only_volume_is_not_asked_about_its_rights_or_the_swap() {
+    let harness = Harness::with_swap(FakeSwap::on_read_only_volume(
+        "/Volumes/Torchsnap/Torchsnap.app",
+    ));
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    harness.offer();
+    assert!(
+        !harness
+            .swap
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("bundle_is_writable")
+                || call.starts_with("volume_can_swap")),
+        "{:?}",
+        harness.swap.calls()
+    );
+}
+
+#[test]
+fn probes_that_fail_count_as_a_pass_and_log_why() {
+    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
+    swap.writable = Err(());
+    swap.can_swap = Err(());
+    let harness = Harness::with_swap(swap);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+
+    let mut problem = Some(LocationProblem::NotWritable);
+    let records =
+        torchsnap_test_support::log_capture::capture(|| problem = harness.offer().location_problem);
+
+    assert_eq!(problem, None);
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .map(|record| record.message.as_str())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "the rights to /Applications/Torchsnap.app cannot be read, so they count as given: \
+             the volume of the app cannot be read: access failed",
+            "the volume of /Applications/Torchsnap.app cannot be asked about the swap, so it \
+             counts as able: the volume of the app cannot be read: statfs failed",
+        ]
+    );
+}
+
+#[test]
 fn check_names_a_copy_outside_a_bundle() {
     let mut swap = FakeSwap::at("/unused");
     swap.bundle = Err(PathBuf::from("/target/debug/torchsnap"));
@@ -777,10 +883,14 @@ fn install_downloads_verifies_stages_and_swaps() {
         harness.swap.calls(),
         vec![
             "locate",
+            "bundle_is_writable /Applications/Torchsnap.app",
+            "volume_can_swap /Applications/Torchsnap.app",
             "locate",
+            "bundle_is_writable /Applications/Torchsnap.app",
+            "volume_can_swap /Applications/Torchsnap.app",
             "staging_root /Applications/Torchsnap.app",
             "verify_staged Torchsnap.app MatchRunningApp",
-            "install Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 MatchRunningApp",
+            "install Torchsnap.app -> /Applications/Torchsnap.app",
         ]
     );
     let archive_request = &harness.network.requested()[1];
@@ -808,7 +918,7 @@ fn install_downloads_verifies_stages_and_swaps() {
 }
 
 #[test]
-fn install_hands_the_rehearsal_policy_to_the_swap() {
+fn install_hands_the_rehearsal_policy_to_the_verification() {
     let harness = Harness::with_swap_and_policy(
         FakeSwap::at("/Applications/Torchsnap.app"),
         SignaturePolicy::AnyValid,
@@ -818,10 +928,10 @@ fn install_hands_the_rehearsal_policy_to_the_swap() {
     let (result, _) = harness.install(&offer);
     result.expect("the install succeeds");
     assert_eq!(
-        &harness.swap.calls()[3..],
+        &harness.swap.calls()[7..],
         [
             "verify_staged Torchsnap.app AnyValid",
-            "install Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 AnyValid",
+            "install Torchsnap.app -> /Applications/Torchsnap.app",
         ]
     );
 }
@@ -852,10 +962,9 @@ fn install_runs_for_an_app_on_a_writable_external_volume() {
     let (result, _) = harness.install(&offer);
     result.expect("the install succeeds");
     assert!(
-        harness
-            .swap
-            .calls()
-            .contains(&"install Torchsnap.app -> /Volumes/SSD/Applications/Torchsnap.app 0.17.0 MatchRunningApp".to_string()),
+        harness.swap.calls().contains(
+            &"install Torchsnap.app -> /Volumes/SSD/Applications/Torchsnap.app".to_string()
+        ),
         "{:?}",
         harness.swap.calls()
     );
@@ -1030,91 +1139,37 @@ fn install_stops_when_the_staged_code_signature_is_invalid() {
 }
 
 #[test]
-fn install_reports_a_cancelled_password_prompt() {
+fn install_deletes_the_staging_directory_after_a_failed_swap() {
     let apps = tempfile::tempdir().unwrap();
     let swap = FakeSwap::installed_in(&apps);
-    *swap.install_result.lock().unwrap() = Some(SwapError::AuthorizationCancelled);
+    *swap.install_result.lock().unwrap() = Some(SwapError::Replace("mv failed".into()));
     let harness = Harness::with_swap(swap);
     harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
     let offer = harness.offer();
     let (result, _) = harness.install(&offer);
     assert!(
-        matches!(result, Err(InstallError::AuthorizationCancelled)),
+        matches!(result, Err(InstallError::Replace(_))),
         "{result:?}"
     );
     assert_eq!(harness.swap.staging_entries(), Vec::<PathBuf>::new());
 }
 
 #[test]
-fn install_keeps_the_staging_directory_holding_a_kept_backup() {
-    let mut swap = FakeSwap::at("/Applications/Torchsnap.app");
-    swap.keep_backup = true;
-    let harness = Harness::with_swap(swap);
-    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
-    let offer = harness.offer();
-    let (result, _) = harness.install(&offer);
-    let Err(InstallError::Replace {
-        kept_backup: Some(backup),
-        ..
-    }) = result
-    else {
-        panic!("expected a replace error with a kept backup, got {result:?}");
-    };
-    assert!(backup.is_dir(), "the backup must survive the install call");
-    assert!(backup.starts_with(harness.swap.staging_root.path()));
-}
-
-#[test]
-fn install_deletes_the_staging_directory_after_a_failed_swap_that_left_the_app() {
-    let apps = tempfile::tempdir().unwrap();
-    let swap = FakeSwap::installed_in(&apps);
-    *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
-        source: "mv failed".into(),
-        kept_backup: None,
-    });
-    let harness = Harness::with_swap(swap);
-    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
-    let offer = harness.offer();
-    let (result, _) = harness.install(&offer);
-    assert!(matches!(result, Err(InstallError::Replace { .. })));
-    assert_eq!(harness.swap.staging_entries(), Vec::<PathBuf>::new());
-}
-
-/// The swap failed and the app is gone from its place without a kept
-/// backup named: whatever the swap left may be the previous app.
-#[test]
-fn install_keeps_the_staging_directory_when_the_app_is_missing_after_a_failed_swap() {
-    let apps = tempfile::tempdir().unwrap();
-    let swap = FakeSwap::at(apps.path().join("Torchsnap.app").to_str().unwrap());
-    *swap.install_result.lock().unwrap() = Some(SwapError::Replace {
-        source: "mv failed".into(),
-        kept_backup: None,
-    });
-    let harness = Harness::with_swap(swap);
-    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
-    let offer = harness.offer();
-    let (result, _) = harness.install(&offer);
-    assert!(matches!(result, Err(InstallError::Replace { .. })));
-    assert_eq!(harness.swap.staging_entries().len(), 1);
-}
-
-#[test]
-fn install_keeps_the_staging_directory_holding_a_previous_app() {
-    let apps = tempfile::tempdir().unwrap();
-    let mut swap = FakeSwap::installed_in(&apps);
-    swap.leave_previous = true;
-    *swap.install_result.lock().unwrap() = Some(SwapError::AuthorizationCancelled);
-    let harness = Harness::with_swap(swap);
-    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
-    let offer = harness.offer();
-    let (result, _) = harness.install(&offer);
-    assert!(
-        matches!(result, Err(InstallError::AuthorizationCancelled)),
-        "{result:?}"
-    );
-    let staging = harness.swap.staging_entries();
-    assert_eq!(staging.len(), 1);
-    assert!(staging[0].join("Torchsnap.app.previous").is_dir());
+fn a_swap_the_volume_refuses_ends_in_the_location_problem_and_deletes_the_staging() {
+    for problem in [LocationProblem::NotWritable, LocationProblem::NoAtomicSwap] {
+        let apps = tempfile::tempdir().unwrap();
+        let swap = FakeSwap::installed_in(&apps);
+        *swap.install_result.lock().unwrap() = Some(SwapError::Location(problem));
+        let harness = Harness::with_swap(swap);
+        harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+        let offer = harness.offer();
+        let (result, _) = harness.install(&offer);
+        assert!(
+            matches!(&result, Err(InstallError::Location(found)) if *found == problem),
+            "{problem:?}: {result:?}"
+        );
+        assert_eq!(harness.swap.staging_entries(), Vec::<PathBuf>::new());
+    }
 }
 
 #[test]
@@ -1162,8 +1217,6 @@ const INVALID_FEED_SENTENCE: &str =
     "The update information on torchsnap.app is incomplete. Try again later.";
 const VERIFICATION_SENTENCE: &str =
     "The downloaded update could not be verified, so it was not installed.";
-const CANCELLED_SENTENCE: &str =
-    "Installing the update needs an administrator password, and none was given.";
 const RELAUNCH_SENTENCE: &str = "The update is installed, but Torchsnap could not restart itself. \
      Open Torchsnap again to use the new version.";
 
@@ -1451,36 +1504,13 @@ fn install_failing_in_the_swap(error: SwapError) -> InstallError {
 }
 
 #[test]
-fn a_refused_swap_without_a_backup_shows_the_cause_in_the_sentence() {
-    let error = install_failing_in_the_swap(SwapError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: None,
-    });
+fn a_refused_swap_shows_the_cause_in_the_sentence() {
+    let error = install_failing_in_the_swap(SwapError::Replace("Operation not permitted".into()));
     assert_eq!(
         install_texts(&error),
         texts(
             "Torchsnap could not replace itself: Operation not permitted",
             "Operation not permitted"
-        )
-    );
-}
-
-#[test]
-fn a_refused_swap_with_a_backup_names_the_backup_in_both_texts() {
-    let error = install_failing_in_the_swap(SwapError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
-    });
-    assert_eq!(
-        install_texts(&error),
-        (
-            "Torchsnap could not replace itself: Operation not permitted. \
-             The previous version is kept at /Applications/Old.app."
-                .to_string(),
-            "Torchsnap could not replace itself: Operation not permitted. \
-             The previous version is kept at /Applications/Old.app.\n\
-             Operation not permitted (backup kept at /Applications/Old.app)"
-                .to_string()
         )
     );
 }
@@ -1499,15 +1529,10 @@ fn a_swap_error_that_is_no_replace_keeps_its_own_text_as_the_cause() {
 }
 
 #[test]
-fn a_cancelled_prompt_shows_its_sentence_alone() {
-    let error = install_failing_in_the_swap(SwapError::AuthorizationCancelled);
-    assert_eq!(
-        install_texts(&error),
-        (
-            CANCELLED_SENTENCE.to_string(),
-            CANCELLED_SENTENCE.to_string()
-        )
-    );
+fn a_swap_the_volume_refuses_shows_the_download_sentence_alone() {
+    let error = install_failing_in_the_swap(SwapError::Location(LocationProblem::NoAtomicSwap));
+    let sentence = LocationProblem::NoAtomicSwap.message().to_string();
+    assert_eq!(install_texts(&error), (sentence.clone(), sentence));
 }
 
 #[test]
@@ -1594,23 +1619,12 @@ fn a_staging_directory_that_cannot_be_created_keeps_the_io_error() {
 }
 
 #[test]
-fn a_refused_swap_keeps_its_cause_and_its_backup() {
-    let error = install_failing_in_the_swap(SwapError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
-    });
-    let InstallError::Replace {
-        source,
-        kept_backup,
-    } = &error
-    else {
+fn a_refused_swap_keeps_its_cause() {
+    let error = install_failing_in_the_swap(SwapError::Replace("Operation not permitted".into()));
+    let InstallError::Replace(source) = &error else {
         panic!("expected a replace error, got {error:?}");
     };
     assert_eq!(source.to_string(), "Operation not permitted");
-    assert_eq!(
-        kept_backup.as_deref(),
-        Some(Path::new("/Applications/Old.app"))
-    );
 }
 
 #[test]

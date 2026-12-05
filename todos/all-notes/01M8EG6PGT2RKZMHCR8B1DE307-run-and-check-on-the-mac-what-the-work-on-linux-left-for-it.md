@@ -102,6 +102,20 @@ own list in the related todo.
   torchsnap-docs-gpui-rewrite, which still show the Undo button that the
   restart step of 2026-11-30 removed.
 
+- Compile and test the update install that the step of 2026-11-30
+  (asqr round 95, ADR 0111) rewrote on Linux by reading only: no
+  compiler for the Apple target works here (`cargo check --target
+  aarch64-apple-darwin` stops in the C build scripts of `blake3` and
+  `aws-lc-sys`). Files: `crates/torchsnap-platform/src/macos/bundle.rs`,
+  `macos/bundle_tests.rs` and the macOS-gated items of
+  `error_summary.rs` (the kinds `NotWritable` and `CannotSwap`). Check
+  `volume_of` reading `f_fstypename` through `c_chars_to_string`,
+  `volume_can_swap` (`fs_type == "apfs"`), `bundle_is_writable`, and
+  `install` with `swap_failure` and `touch`; the install tests that swap
+  return early off APFS. Then an update in place on the Mac (`just
+  rehearse-update`), and once from a folder the user may not write, which
+  must show the download offer.
+
 ## Done when
 
 - Every item above is done on the Mac and its result recorded here or in

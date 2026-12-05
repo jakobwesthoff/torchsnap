@@ -71,6 +71,22 @@ fn every_phase_has_a_state_and_its_fields() {
             }),
         ),
         (
+            available(Some(LocationProblem::NotWritable)),
+            json!({
+                "state": "available", "installed": "0.16.0", "version": "0.17.0",
+                "pendingGadgetChanges": 2, "canInstall": false,
+                "locationProblem": "notWritable",
+            }),
+        ),
+        (
+            available(Some(LocationProblem::NoAtomicSwap)),
+            json!({
+                "state": "available", "installed": "0.16.0", "version": "0.17.0",
+                "pendingGadgetChanges": 2, "canInstall": false,
+                "locationProblem": "noAtomicSwap",
+            }),
+        ),
+        (
             Phase::Unsupported {
                 version: "0.17.0".into(),
                 needs_macos: "14.0".into(),

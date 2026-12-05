@@ -5,11 +5,12 @@
 use torchsnap_core::error::{Chain, find_source};
 use torchsnap_platform::fake::Fake;
 
+use torchsnap_updates::location::LocationProblem;
+
 use super::*;
 
 const BUNDLE: &str = "/Applications/Torchsnap.app";
 const STRICT: CorePolicy = CorePolicy::MatchRunningApp;
-const VERSION: &str = "0.17.0";
 const EXECUTABLE: &str = "/work/target/debug/torchsnap";
 
 fn swap_over(fake: &Fake) -> PlatformBundleSwap {
@@ -19,14 +20,6 @@ fn swap_over(fake: &Fake) -> PlatformBundleSwap {
 
 fn fail(fake: &Fake, operation: &'static str, make: impl Fn() -> PlatformError + Send + 'static) {
     fake.fail_bundle(operation, make);
-}
-
-fn not_replaced(kept_backup: Option<&str>) -> PlatformError {
-    PlatformError::NotReplaced {
-        operation: "BundleInstaller::install",
-        source: "Operation not permitted".into(),
-        kept_backup: kept_backup.map(PathBuf::from),
-    }
 }
 
 #[test]
@@ -202,147 +195,122 @@ fn a_failed_code_signature_check_is_an_invalid_signature() {
 }
 
 #[test]
-fn a_cancelled_prompt_is_an_authorization_cancel() {
+fn a_swap_the_user_may_not_make_is_the_not_writable_location_problem() {
     let fake = Fake::new();
     let swap = swap_over(&fake);
     fail(&fake, "BundleInstaller::install", || {
-        PlatformError::Cancelled {
+        PlatformError::NotWritable {
             operation: "BundleInstaller::install",
+            source: "Operation not permitted".into(),
         }
     });
     let error = swap
-        .install(
-            Path::new("/tmp/s/Torchsnap.app"),
-            Path::new(BUNDLE),
-            VERSION,
-            STRICT,
-        )
-        .expect_err("the prompt was cancelled");
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
+        .expect_err("the swap was refused");
     assert!(
-        matches!(error, SwapError::AuthorizationCancelled),
+        matches!(error, SwapError::Location(LocationProblem::NotWritable)),
         "{error:?}"
     );
 }
 
 #[test]
-fn a_failed_swap_without_a_backup_is_a_replace_without_one() {
+fn a_swap_the_volume_cannot_make_is_the_no_atomic_swap_location_problem() {
     let fake = Fake::new();
     let swap = swap_over(&fake);
-    fail(&fake, "BundleInstaller::install", || not_replaced(None));
+    fail(&fake, "BundleInstaller::install", || {
+        PlatformError::CannotSwap {
+            operation: "BundleInstaller::install",
+            source: "Operation not supported".into(),
+        }
+    });
     let error = swap
-        .install(
-            Path::new("/tmp/s/Torchsnap.app"),
-            Path::new(BUNDLE),
-            VERSION,
-            STRICT,
-        )
-        .expect_err("the swap failed");
-    let SwapError::Replace {
-        source,
-        kept_backup,
-    } = &error
-    else {
-        panic!("expected a replace error, got {error:?}");
-    };
-    assert_eq!(
-        Chain(source.as_ref()).to_string(),
-        "Operation not permitted"
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
+        .expect_err("the swap was refused");
+    assert!(
+        matches!(error, SwapError::Location(LocationProblem::NoAtomicSwap)),
+        "{error:?}"
     );
-    assert_eq!(*kept_backup, None);
 }
 
 /// The window's copied detail names the operation for a failure that
-/// is not a refused swap, and only the cause for a refused one.
+/// is no refused swap.
 #[test]
-fn a_failed_install_that_did_not_start_a_swap_keeps_the_operation_in_its_detail() {
+fn any_other_failed_install_keeps_the_operation_in_its_detail() {
     let fake = Fake::new();
     let swap = swap_over(&fake);
     fail(&fake, "BundleInstaller::install", || {
         PlatformError::failed("BundleInstaller::install", "disk is read-only")
     });
     let error = swap
-        .install(
-            Path::new("/tmp/s/Torchsnap.app"),
-            Path::new(BUNDLE),
-            VERSION,
-            STRICT,
-        )
+        .install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE))
         .expect_err("the swap failed");
-    let SwapError::Replace {
-        source,
-        kept_backup,
-    } = &error
-    else {
+    let SwapError::Replace(source) = &error else {
         panic!("expected a replace error, got {error:?}");
     };
     assert_eq!(
         Chain(source.as_ref()).to_string(),
         "BundleInstaller::install failed: disk is read-only"
     );
-    assert_eq!(*kept_backup, None);
 }
 
 #[test]
-fn a_failed_swap_carries_the_kept_backup_unchanged() {
+fn the_rights_question_reaches_the_platform_with_the_bundle_path() {
     let fake = Fake::new();
+    fake.state().unwritable_folders = vec![PathBuf::from("/Applications")];
     let swap = swap_over(&fake);
-    let backup = "/Applications/Torchsnap (previous version).app";
-    fail(&fake, "BundleInstaller::install", || {
-        not_replaced(Some(backup))
-    });
-    let error = swap
-        .install(
-            Path::new("/tmp/s/Torchsnap.app"),
-            Path::new(BUNDLE),
-            VERSION,
-            STRICT,
-        )
-        .expect_err("the swap failed");
-    let SwapError::Replace {
-        source,
-        kept_backup,
-    } = &error
-    else {
-        panic!("expected a replace error, got {error:?}");
-    };
+
+    let shared = swap.bundle_is_writable(Path::new(BUNDLE));
+    let own = swap.bundle_is_writable(Path::new("/Users/me/Applications/Torchsnap.app"));
+
+    assert!(!shared.expect("answers"));
+    assert!(own.expect("answers"));
     assert_eq!(
-        Chain(source.as_ref()).to_string(),
-        "Operation not permitted"
+        fake.calls(),
+        [
+            "BundleInstaller::bundle_is_writable /Applications/Torchsnap.app",
+            "BundleInstaller::bundle_is_writable /Users/me/Applications/Torchsnap.app",
+        ]
     );
-    assert_eq!(kept_backup.as_deref(), Some(Path::new(backup)));
 }
 
-/// Finding 7 of the security review: the engine deletes its staging
-/// directory after a failed install unless the error names a backup
-/// inside it (`kept_backup.starts_with(staging)`). The installer
-/// leaves the previous app at `<staged>.previous` when neither the
-/// move back nor the move to a kept place worked; the mapping must
-/// hand that path on, or the previous app is deleted with the
-/// directory.
 #[test]
-fn a_backup_stranded_in_the_staging_directory_is_named_for_the_engine() {
-    let staging = Path::new("/private/var/folders/xy/T/torchsnap-update-AbC123");
-    let staged = staging.join("Torchsnap.app");
-    let stranded = staging.join("Torchsnap.app.previous");
+fn the_swap_question_reaches_the_platform_with_the_bundle_path() {
+    let fake = Fake::new();
+    fake.state().unswappable_volumes = vec![PathBuf::from("/Volumes/Stick")];
+    let swap = swap_over(&fake);
+
+    let stick = swap.volume_can_swap(Path::new("/Volumes/Stick/Torchsnap.app"));
+    let disk = swap.volume_can_swap(Path::new(BUNDLE));
+
+    assert!(!stick.expect("answers"));
+    assert!(disk.expect("answers"));
+}
+
+#[test]
+fn probes_that_fail_are_volume_errors_with_the_platform_cause() {
     let fake = Fake::new();
     let swap = swap_over(&fake);
-    let stranded = stranded.to_str().expect("the path is UTF-8").to_owned();
-    fail(&fake, "BundleInstaller::install", move || {
-        not_replaced(Some(&stranded))
+    fail(&fake, "BundleInstaller::bundle_is_writable", || {
+        PlatformError::failed("BundleInstaller::bundle_is_writable", "/x: No such file")
     });
-
-    let error = swap
-        .install(&staged, Path::new(BUNDLE), VERSION, STRICT)
-        .expect_err("the swap failed");
-
-    let SwapError::Replace { kept_backup, .. } = error else {
-        panic!("expected a replace error, got {error:?}");
-    };
-    assert!(
-        kept_backup
-            .as_deref()
-            .is_some_and(|backup| backup.starts_with(staging)),
-        "the engine keeps the staging directory only when the backup lies inside it: {kept_backup:?}"
+    fail(&fake, "BundleInstaller::volume_can_swap", || {
+        PlatformError::failed("BundleInstaller::volume_can_swap", "statfs failed")
+    });
+    let rights = swap
+        .bundle_is_writable(Path::new(BUNDLE))
+        .expect_err("fails");
+    let volume = swap.volume_can_swap(Path::new(BUNDLE)).expect_err("fails");
+    assert!(matches!(rights, SwapError::Volume(_)), "{rights:?}");
+    assert!(matches!(volume, SwapError::Volume(_)), "{volume:?}");
+    assert_eq!(
+        Chain(&rights).to_string(),
+        "the volume of the app cannot be read: \
+         BundleInstaller::bundle_is_writable failed: /x: No such file"
+    );
+    assert_eq!(
+        Chain(&volume).to_string(),
+        "the volume of the app cannot be read: \
+         BundleInstaller::volume_can_swap failed: statfs failed"
     );
 }
 
@@ -371,15 +339,14 @@ fn every_call_reaches_the_platform_with_its_paths() {
     let staged = Path::new("/Applications/stage/Torchsnap.app");
     swap.locate().expect("locates");
     swap.verify_staged(staged, STRICT).expect("verifies");
-    swap.install(staged, Path::new(BUNDLE), VERSION, STRICT)
-        .expect("installs");
+    swap.install(staged, Path::new(BUNDLE)).expect("installs");
     swap.relaunch(Path::new(BUNDLE)).expect("relaunches");
     assert_eq!(
         fake.calls(),
         [
             "BundleInstaller::locate",
             "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app MatchRunningApp",
-            "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 MatchRunningApp",
+            "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app",
             "BundleInstaller::relaunch /Applications/Torchsnap.app",
         ]
     );
@@ -392,13 +359,8 @@ fn each_signature_policy_reaches_the_platform_as_itself() {
     let staged = Path::new("/Applications/stage/Torchsnap.app");
     swap.verify_staged(staged, CorePolicy::AnyValid)
         .expect("verifies");
-    swap.install(staged, Path::new(BUNDLE), VERSION, CorePolicy::AnyValid)
-        .expect("installs");
     assert_eq!(
         fake.calls(),
-        [
-            "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app AnyValid",
-            "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 AnyValid",
-        ]
+        ["BundleInstaller::verify_staged /Applications/stage/Torchsnap.app AnyValid"]
     );
 }

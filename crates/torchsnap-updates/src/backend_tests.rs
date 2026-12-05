@@ -76,17 +76,11 @@ fn verification_error_hides_the_cause_from_the_window() {
 }
 
 #[test]
-fn replace_error_names_a_kept_backup() {
-    let error = InstallError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: Some(PathBuf::from(
-            "/Applications/Torchsnap (previous version).app",
-        )),
-    };
+fn replace_error_names_the_cause() {
+    let error = InstallError::Replace("Operation not permitted".into());
     assert_eq!(
         error.sentence(),
-        "Torchsnap could not replace itself: Operation not permitted. \
-             The previous version is kept at /Applications/Torchsnap (previous version).app."
+        "Torchsnap could not replace itself: Operation not permitted"
     );
 }
 
@@ -123,14 +117,7 @@ fn display_names_the_failure_and_never_prints_a_cause() {
             "the update could not be staged",
         ),
         (
-            InstallError::AuthorizationCancelled,
-            "the administrator prompt was cancelled",
-        ),
-        (
-            InstallError::Replace {
-                source: "mv failed".into(),
-                kept_backup: None,
-            },
+            InstallError::Replace("mv failed".into()),
             "the app could not be replaced",
         ),
         (
@@ -167,14 +154,7 @@ fn every_install_error_names_the_step_it_failed_in() {
         ),
         (InstallError::Verification("".into()), FailedStep::Verify),
         (InstallError::Staging("".into()), FailedStep::Extract),
-        (InstallError::AuthorizationCancelled, FailedStep::Install),
-        (
-            InstallError::Replace {
-                source: "".into(),
-                kept_backup: None,
-            },
-            FailedStep::Install,
-        ),
+        (InstallError::Replace("".into()), FailedStep::Install),
         (InstallError::Relaunch("".into()), FailedStep::Relaunch),
     ];
     for (error, step) in cases {
@@ -203,12 +183,16 @@ fn the_detail_adds_the_technical_cause_to_the_window_sentence() {
     assert!(error.detail().contains("dns error: SERVFAIL"));
     assert!(error.detail().contains(&error.sentence()));
 
-    let error = InstallError::Replace {
-        source: "Operation not permitted".into(),
-        kept_backup: Some(PathBuf::from("/Applications/Old.app")),
-    };
+    let error = InstallError::Replace("Operation not permitted".into());
     assert!(error.detail().contains("Operation not permitted"));
-    assert!(error.detail().contains("/Applications/Old.app"));
+    assert!(error.detail().contains(&error.sentence()));
+}
+
+#[test]
+fn a_location_error_is_its_own_detail() {
+    let error = InstallError::Location(LocationProblem::NoAtomicSwap);
+    assert_eq!(error.detail(), error.sentence());
+    assert_eq!(error.step(), FailedStep::Install);
 }
 
 #[test]
@@ -245,11 +229,7 @@ fn a_staging_sentence_carries_every_context_of_the_cause() {
 
 #[test]
 fn a_replace_sentence_carries_every_context_of_the_cause() {
-    let sentence = InstallError::Replace {
-        source: contexted_cause(),
-        kept_backup: None,
-    }
-    .sentence();
+    let sentence = InstallError::Replace(contexted_cause()).sentence();
 
     assert_eq!(
         sentence,

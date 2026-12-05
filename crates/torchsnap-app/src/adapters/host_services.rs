@@ -138,7 +138,7 @@ fn replace_hotkeys(
 /// the platform call's name, or the error itself when it has no cause.
 fn refusal(error: PlatformError) -> SharedError {
     match error {
-        PlatformError::Failed { source, .. } | PlatformError::NotReplaced { source, .. } => {
+        PlatformError::Failed { source, .. } => {
             SharedError::from(anyhow::Error::from_boxed(source))
         }
         other => SharedError::new(other),

@@ -27,16 +27,20 @@ zip = { version = "9", default-features = false }
 
 # Everything below links macOS frameworks or needs GTK on Linux, so it
 # stays out of other targets' builds; `just check-portable` catches a
-# slip. `libc` is used by the macOS single-instance and bundle code only.
+# slip.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
-libc = "0.2"
 muda = "0.20.0"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSAlert", "NSWindow", "NSView", "NSResponder", "NSButton", "NSControl", "NSApplication", "NSRunningApplication", "NSScreen", "NSEvent", "NSGraphics", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSPasteboard", "NSAccessibility"] }
 objc2-foundation = "0.3"
 plist = "1.8.0"
 tray-icon = "0.25.1"
+
+# The macOS single-instance and bundle code, and the swap probe, whose tests
+# run on Linux too.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

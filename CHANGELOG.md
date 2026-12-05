@@ -1309,6 +1309,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the emoji used most once two are recorded; an emoji used often
   also ranks higher for a typed query.
 
+- An update installs only by one atomic swap of the app. When your account
+  may not change the folder the app is in, or the disk cannot replace an
+  app in one step, the update window now offers the download of the new
+  version. Torchsnap no longer asks for an administrator password to
+  install an update, and no longer moves the old app aside in two steps on
+  a disk without the swap.
+
 ### Removed
 
 - The Undo button on the Gadgets page. An install, update or uninstall

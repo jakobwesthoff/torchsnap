@@ -29,18 +29,22 @@ impl BundleInstaller for Unsupported {
             operation: "BundleInstaller::volume_is_disk_image",
         })
     }
+    fn bundle_is_writable(&self, _bundle: &Path) -> PlatformResult<bool> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::bundle_is_writable",
+        })
+    }
+    fn volume_can_swap(&self, _bundle: &Path) -> PlatformResult<bool> {
+        Err(PlatformError::Unsupported {
+            operation: "BundleInstaller::volume_can_swap",
+        })
+    }
     fn verify_staged(&self, _staged: &Path, _policy: SignaturePolicy) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::verify_staged",
         })
     }
-    fn install(
-        &self,
-        _staged: &Path,
-        _bundle: &Path,
-        _version: &str,
-        _policy: SignaturePolicy,
-    ) -> PlatformResult<()> {
+    fn install(&self, _staged: &Path, _bundle: &Path) -> PlatformResult<()> {
         Err(PlatformError::Unsupported {
             operation: "BundleInstaller::install",
         })

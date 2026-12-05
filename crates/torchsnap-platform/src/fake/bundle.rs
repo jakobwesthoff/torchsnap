@@ -64,6 +64,24 @@ impl BundleInstaller for Fake {
             .any(|mount| bundle.starts_with(mount)))
     }
 
+    fn bundle_is_writable(&self, bundle: &Path) -> PlatformResult<bool> {
+        self.bundle_call("BundleInstaller::bundle_is_writable", bundle.display())?;
+        Ok(!self
+            .state()
+            .unwritable_folders
+            .iter()
+            .any(|folder| bundle.starts_with(folder)))
+    }
+
+    fn volume_can_swap(&self, bundle: &Path) -> PlatformResult<bool> {
+        self.bundle_call("BundleInstaller::volume_can_swap", bundle.display())?;
+        Ok(!self
+            .state()
+            .unswappable_volumes
+            .iter()
+            .any(|mount| bundle.starts_with(mount)))
+    }
+
     fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::verify_staged",
@@ -71,20 +89,10 @@ impl BundleInstaller for Fake {
         )
     }
 
-    fn install(
-        &self,
-        staged: &Path,
-        bundle: &Path,
-        version: &str,
-        policy: SignaturePolicy,
-    ) -> PlatformResult<()> {
+    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::install",
-            format!(
-                "{} -> {} {version} {policy:?}",
-                staged.display(),
-                bundle.display()
-            ),
+            format!("{} -> {}", staged.display(), bundle.display()),
         )
     }
 

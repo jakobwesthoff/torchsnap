@@ -245,7 +245,7 @@ ADR 0089 sets the structure. These points belong to it.
   commands footer, the install review, the WIT errors a gadget receives
   and the launcher footer. A context step goes into logs and copied
   details, never into those texts.
-- `could not start <tool>` (`macos/bundle.rs`, for codesign and osascript),
+- `could not start <tool>` (`macos/bundle.rs`, for codesign and diskutil),
   `could not start open` (`macos/opener.rs`) and `could not create`,
   `could not write` and `could not remove` (`macos/login_item.rs`) keep
   the wording users saw before the refactor. They are not a violation of
@@ -268,9 +268,9 @@ ADR 0089 sets the structure. These points belong to it.
 - No test covers the best-effort logs of the platform crate (the kill and
   wait of a timed-out child, unregistering hotkeys, the single instance
   drop), since each needs an OS failure. The spawn failures of `codesign`
-  and `osascript` are tested through `run_tool` with a program that does
+  and `diskutil` are tested through `run_tool` with a program that does
   not exist, since the three callers hard-code `/usr/bin/codesign` and
-  `/usr/bin/osascript`.
+  `/usr/sbin/diskutil`.
 
 ### Names of error types
 

@@ -29,12 +29,37 @@ fn the_cause_of_a_failure_comes_out_without_its_operation() {
 
 #[test]
 fn an_error_without_a_cause_is_its_own_cause() {
-    let error = PlatformError::Cancelled {
+    let error = PlatformError::Unsupported {
         operation: "Bundle::install",
     };
     assert_eq!(
         error.into_cause().to_string(),
-        "Bundle::install was cancelled"
+        "Bundle::install is not supported on this platform"
+    );
+}
+
+#[test]
+fn a_refused_swap_comes_out_as_its_cause() {
+    let not_writable = PlatformError::NotWritable {
+        operation: "BundleInstaller::install",
+        source: "Permission denied".into(),
+    };
+    let cannot_swap = PlatformError::CannotSwap {
+        operation: "BundleInstaller::install",
+        source: "Operation not supported".into(),
+    };
+    assert_eq!(
+        not_writable.to_string(),
+        "BundleInstaller::install may not change the app's folder"
+    );
+    assert_eq!(
+        cannot_swap.to_string(),
+        "BundleInstaller::install cannot swap two folders on the app's volume"
+    );
+    assert_eq!(not_writable.into_cause().to_string(), "Permission denied");
+    assert_eq!(
+        cannot_swap.into_cause().to_string(),
+        "Operation not supported"
     );
 }
 
@@ -42,34 +67,6 @@ fn an_error_without_a_cause_is_its_own_cause() {
 fn a_failure_from_a_message_has_that_message_as_its_source() {
     let error = PlatformError::failed("Tray::show", "no menu bar");
     assert_eq!(chain(&error), "Tray::show failed: no menu bar");
-}
-
-#[test]
-fn a_failed_swap_names_where_the_previous_version_is_kept() {
-    let kept = PlatformError::NotReplaced {
-        operation: "BundleInstaller::install",
-        source: "Permission denied".into(),
-        kept_backup: Some(PathBuf::from("/Applications/T (previous version).app")),
-    };
-    assert_eq!(
-        kept.to_string(),
-        "BundleInstaller::install failed, the previous version is kept at \
-             /Applications/T (previous version).app"
-    );
-    assert_eq!(
-        chain(&kept).rsplit_once(": ").map(|(_, root)| root),
-        Some("Permission denied")
-    );
-}
-
-#[test]
-fn a_failed_swap_without_a_backup_names_only_the_operation() {
-    let not_replaced = PlatformError::NotReplaced {
-        operation: "BundleInstaller::install",
-        source: "Permission denied".into(),
-        kept_backup: None,
-    };
-    assert_eq!(not_replaced.to_string(), "BundleInstaller::install failed");
 }
 
 #[test]
@@ -87,12 +84,5 @@ fn the_other_variants_read_as_before() {
         }
         .to_string(),
         "Tray::show must run on the main thread"
-    );
-    assert_eq!(
-        PlatformError::Cancelled {
-            operation: "BundleInstaller::install"
-        }
-        .to_string(),
-        "BundleInstaller::install was cancelled"
     );
 }

@@ -80,6 +80,12 @@ pub struct FakeState {
     /// Folders that are mount points of disk images: a bundle below one of
     /// them is on a disk image.
     pub disk_image_volumes: Vec<PathBuf>,
+    /// Folders the user may not change: a bundle below one of them is not
+    /// writable.
+    pub unwritable_folders: Vec<PathBuf>,
+    /// Folders that are mount points of volumes without the atomic swap: a
+    /// bundle below one of them is on such a volume.
+    pub unswappable_volumes: Vec<PathBuf>,
     /// How to make the error the `BundleInstaller` methods return instead
     /// of succeeding, by operation (`BundleInstaller::install`). A
     /// factory, because an error holds its cause and cannot be cloned.
@@ -142,6 +148,8 @@ impl Default for FakeState {
             bundle_path: None,
             read_only_volumes: Vec::new(),
             disk_image_volumes: Vec::new(),
+            unwritable_folders: Vec::new(),
+            unswappable_volumes: Vec::new(),
             bundle_errors: BTreeMap::new(),
             apps: Vec::new(),
             settings_panes: Vec::new(),

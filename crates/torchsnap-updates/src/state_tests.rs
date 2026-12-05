@@ -1728,7 +1728,7 @@ fn a_failed_swap_retries_the_install_too() {
     let rig = rig();
     rig.offered("0.12.0");
     rig.machine.run_check(Trigger::Manual);
-    rig.script_install(Err(InstallError::AuthorizationCancelled));
+    rig.script_install(Err(InstallError::Replace("Operation not permitted".into())));
     rig.script_install(Ok(()));
     assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
     assert_eq!(

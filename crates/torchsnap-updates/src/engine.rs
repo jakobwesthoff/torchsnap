@@ -18,9 +18,7 @@
 //!
 //! The staging directory is deleted when the install returns, with
 //! whatever the swap left in it (after an atomic swap, the old app). A
-//! failed swap keeps it when it may hold the previous app: when the swap
-//! reports a kept backup inside it, when the app is missing from its
-//! place, or when `<staged>.previous` exists.
+//! failed swap leaves the installed app as it was.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -242,10 +240,11 @@ impl FeedBackend {
 
     /// Why `bundle` cannot replace itself, asking the platform about its
     /// volume only when the path alone does not settle it. A volume that
-    /// cannot be read counts as writable: the install then runs and fails
-    /// with its own error if the volume is read-only after all. A read-only
-    /// volume that cannot be told from a disk image counts as no disk image,
-    /// whose sentence is true of every read-only volume.
+    /// cannot be read counts as writable, and a failed probe of the user's
+    /// rights or of the swap counts as a pass: the install then runs and
+    /// fails with its own error if the app cannot be replaced after all. A
+    /// read-only volume that cannot be told from a disk image counts as no
+    /// disk image, whose sentence is true of every read-only volume.
     fn problem_of(&self, bundle: &Path) -> Option<LocationProblem> {
         location::install_location_problem(
             bundle,
@@ -262,6 +261,28 @@ impl FeedBackend {
                     })
             },
             || self.is_disk_image(bundle),
+            || {
+                self.swap
+                    .bundle_is_writable(bundle)
+                    .unwrap_or_else(|error| {
+                        log::warn!(
+                            "the rights to {} cannot be read, so they count as given: {}",
+                            bundle.display(),
+                            Chain(&error)
+                        );
+                        true
+                    })
+            },
+            || {
+                self.swap.volume_can_swap(bundle).unwrap_or_else(|error| {
+                    log::warn!(
+                        "the volume of {} cannot be asked about the swap, so it counts as able: {}",
+                        bundle.display(),
+                        Chain(&error)
+                    );
+                    true
+                })
+            },
         )
     }
 }
@@ -394,46 +415,13 @@ impl UpdateBackend for FeedBackend {
 
         // The swap.
         progress(Progress::Installing);
-        let error = match self
-            .swap
-            .install(&staged, &bundle, &version, self.signature_policy)
-        {
-            Ok(()) => return Ok(()),
-            Err(error) => error,
-        };
-
-        // Deleting the staging directory must not delete the previous app:
-        // not when the swap names a backup inside it, nor when the app is
-        // gone from its place or sits at `<staged>.previous`, where the
-        // swap moves it before the new one goes in, whatever the error
-        // says.
-        let mut previous = staged.as_os_str().to_owned();
-        previous.push(".previous");
-        let backup_inside = matches!(
-            &error,
-            SwapError::Replace { kept_backup: Some(backup), .. }
-                if backup.starts_with(staging.path())
-        );
-        if backup_inside
-            || std::fs::symlink_metadata(&bundle).is_err()
-            || std::fs::symlink_metadata(&previous).is_ok()
-        {
-            let _kept = staging.keep();
-        }
-        Err(match error {
-            SwapError::AuthorizationCancelled => InstallError::AuthorizationCancelled,
-            SwapError::Replace {
-                source,
-                kept_backup,
-            } => InstallError::Replace {
-                source,
-                kept_backup,
-            },
-            other => InstallError::Replace {
-                source: Box::new(other),
-                kept_backup: None,
-            },
-        })
+        self.swap
+            .install(&staged, &bundle)
+            .map_err(|error| match error {
+                SwapError::Location(problem) => InstallError::Location(problem),
+                SwapError::Replace(source) => InstallError::Replace(source),
+                other => InstallError::Replace(Box::new(other)),
+            })
     }
 
     fn relaunch(&self) -> Result<(), InstallError> {
