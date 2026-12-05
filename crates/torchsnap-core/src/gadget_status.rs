@@ -1528,4 +1528,30 @@ mod tests {
             [Some("things".to_owned()), Some("things".to_owned())]
         );
     }
+
+    #[test]
+    fn the_debug_form_of_a_host_notes_handle_names_the_gadget_and_nothing_else() {
+        let handle = HostNotes::new(
+            "things",
+            Arc::new(ProblemNotes::default()),
+            Collector::new(true).log().for_gadget("things"),
+        );
+        assert_eq!(
+            format!("{handle:?}"),
+            "HostNotes { gadget_id: \"things\", .. }"
+        );
+    }
+
+    #[test]
+    fn a_start_that_clears_the_last_note_of_a_gadget_drops_the_gadget_from_the_list() {
+        let console = Collector::new(true).log().for_gadget("things");
+        let notes = ProblemNotes::default();
+        notes.set_host_note("things", HostNoteKind::Pictures, "held".into(), &console);
+        notes.set_host_note("others", HostNoteKind::SlowCall, "slow".into(), &console);
+
+        notes.clear_host_notes_on_start("things");
+
+        let listed: Vec<String> = notes.host_notes().into_keys().collect();
+        assert_eq!(listed, ["others"], "no empty entry stays behind");
+    }
 }

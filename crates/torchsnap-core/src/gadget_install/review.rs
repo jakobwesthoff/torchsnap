@@ -958,6 +958,23 @@ mod tests {
     }
 
     #[test]
+    fn private_place_tells_this_machine_from_the_local_network_and_the_rest() {
+        for (origin, place) in [
+            ("http://localhost:9993", Some(PrivatePlace::ThisMachine)),
+            ("http://127.0.0.1:9993", Some(PrivatePlace::ThisMachine)),
+            ("http://[::1]:9993", Some(PrivatePlace::ThisMachine)),
+            ("http://192.168.1.10:8080", Some(PrivatePlace::LocalNetwork)),
+            ("http://[fd00::10]", Some(PrivatePlace::LocalNetwork)),
+            ("https://8.8.8.8", None),
+            ("https://[2606:4700:4700::1111]", None),
+            ("https://api.example.com", None),
+            ("not an origin", None),
+        ] {
+            assert_eq!(private_place(origin), place, "{origin}");
+        }
+    }
+
+    #[test]
     fn severity_follows_the_documented_rules() {
         let cases = [
             (

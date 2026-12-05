@@ -472,7 +472,7 @@ fn encode_response<C: Serialize>(response: GadgetResponse<C>) -> GadgetResponse 
 #[cfg(test)]
 mod search_tests {
     use super::*;
-    use crate::commands::types::{Action, EntryActions};
+    use crate::commands::types::{Action, EntryActions, InlineAnswer};
     use crate::unicode::Utf16Positions;
     use serde::{Deserialize, Serializer};
 
@@ -582,6 +582,89 @@ mod search_tests {
     #[test]
     fn gadget_has_no_settings_page_unless_it_declares_one() {
         assert_eq!(PlainGadget.settings_page(), None);
+    }
+
+    #[test]
+    fn a_gadget_without_shortcuts_answers_a_press_with_no_outcome() {
+        assert_eq!(
+            PlainGadget.handle_shortcut("open").expect("answers"),
+            NativeOutcome::none()
+        );
+        assert_eq!(
+            PlainGadget
+                .handle_shortcut_stamped("open", None)
+                .expect("answers"),
+            NativeOutcome::none()
+        );
+    }
+
+    #[test]
+    fn cutting_the_calls_of_a_gadget_that_keeps_no_calls_changes_nothing() {
+        PlainGadget.abort_calls();
+        assert!(PlainGadget.enable().is_ok(), "the gadget keeps working");
+    }
+
+    #[test]
+    fn an_inline_answer_keeps_its_offer_and_encodes_the_commands_of_its_rows() {
+        let rows = vec![entry(
+            "row",
+            EntryActions {
+                copy: Some(Action::unlabeled(Command::Open("row".into()))),
+                ..EntryActions::new()
+            },
+        )];
+        let GadgetResponse::WithInline { inline, results } =
+            encode_response(GadgetResponse::WithInline {
+                inline: InlineAnswer::Refused("too wide".into()),
+                results: Some(rows),
+            })
+        else {
+            panic!("an inline answer stays one");
+        };
+        assert_eq!(inline, InlineAnswer::Refused("too wide".into()));
+        let results = results.expect("the rows are kept");
+        let copy = results[0].actions.copy.as_ref().expect("copy kept");
+        assert_eq!(
+            serde_json::from_str::<Command>(&copy.command).expect("decodes"),
+            Command::Open("row".into())
+        );
+    }
+
+    #[test]
+    fn an_inline_answer_that_takes_no_part_in_the_list_keeps_having_no_rows() {
+        let GadgetResponse::WithInline { inline, results } =
+            encode_response(GadgetResponse::<Command>::WithInline {
+                inline: InlineAnswer::None,
+                results: None,
+            })
+        else {
+            panic!("an inline answer stays one");
+        };
+        assert_eq!(inline, InlineAnswer::None);
+        assert!(results.is_none());
+    }
+
+    #[test]
+    fn an_inline_answer_drops_the_rows_whose_command_does_not_encode() {
+        let GadgetResponse::WithInline { results, .. } =
+            encode_response(GadgetResponse::WithInline {
+                inline: InlineAnswer::None,
+                results: Some(vec![
+                    entry(
+                        "bad",
+                        EntryActions {
+                            copy: Some(Action::unlabeled(Unencodable)),
+                            ..EntryActions::new()
+                        },
+                    ),
+                    entry("good", EntryActions::new()),
+                ]),
+            })
+        else {
+            panic!("an inline answer stays one");
+        };
+        let ids: Vec<String> = results.expect("rows").into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["good"]);
     }
 
     #[test]
