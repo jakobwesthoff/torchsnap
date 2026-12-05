@@ -23,7 +23,7 @@ The first Linux build of the tests (2026-11-25) switched these macOS-only parts 
 
 - `crates/torchsnap-app/src/shell/key_source.rs`: off macOS, `accelerator_name` is a stub that returns `None`. `torchsnap_platform::macos::key_capture` exists on macOS only, and the Linux key capture (`Unsupported`) reports no key at all. A Linux key capture needs a name table for its own key codes. The table belongs next to the capture in torchsnap-platform, and the stub goes with it.
 - `crates/torchsnap-app/src/test_support/mock_launcher_tests.rs`, `app_icons_come_from_the_workspace`: built on macOS only. It asks the real workspace for the icon of `/System/Applications/Calculator.app`. It needs a Linux twin once app icons come from the icon theme.
-- The screenshot harness runs on Linux since 2026-11-27, with the ring, font and visual tests; only its emoji are missing there: [Render emoji in the Linux screenshot harness](01M8AC4Q09H5QT3HCNJJA67E5C-render-emoji-in-the-linux-screenshot-harness.md).
+- The screenshot harness runs on Linux since 2026-11-27, with the ring, font, emoji and visual tests. Its emoji come from a bitmap Noto Color Emoji it loads by path, since GPUI draws Fedora's COLRv1 emoji font as nothing: [Show emoji on Linux, where GPUI draws no COLRv1 glyphs](01M8EWTF5R9N7EMTY3XVZXP87B-show-emoji-on-linux-where-gpui-draws-no-colrv1-glyphs.md).
 - The tool tests in `tools/tests/` that need macOS are skipped elsewhere. Each module names its reason in `MACOS_ONLY`:
   - the release and bundle recipes are `[macos]` (`test_release_recipe`, one test of `test_bundle_recipe`, two of `test_cutover_recipes`);
   - `test_verify_bundle` and `test_bundle_app` build Mach-O stubs with `cc -arch arm64`;
