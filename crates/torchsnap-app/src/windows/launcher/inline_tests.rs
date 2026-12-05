@@ -1002,6 +1002,63 @@ fn a_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(cx: &mut
     );
 }
 
+/// A launcher whose search for "2+2" answered rows at once and its
+/// inline view `after_ms` after the key press that typed it.
+fn view_after_typing<'a>(
+    port: &Arc<InlinePort>,
+    after_ms: u64,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "2+2", cx);
+    send(
+        port,
+        SearchMessage::Results {
+            source: "test".into(),
+            entries: rows(2),
+        },
+        cx,
+    );
+    advance(after_ms, cx);
+    send(port, SearchMessage::Inline(Some(calculator(1))), cx);
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn a_view_that_arrives_right_after_the_key_answers_the_typing_and_takes_enter(
+    cx: &mut TestAppContext,
+) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = view_after_typing(&port, 100, cx);
+    assert_eq!(
+        selection(&launcher, cx),
+        None,
+        "the view took the selection"
+    );
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(port.inlines_run().len(), 1);
+    assert_eq!(footer_of(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_view_that_arrives_well_after_the_key_still_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
+    let port = Arc::new(InlinePort::default());
+    let (launcher, cx) = view_after_typing(&port, 600, cx);
+
+    advance(399, cx);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert!(port.inlines_run().is_empty());
+    assert_eq!(
+        footer_of(&launcher, cx),
+        Some(FooterLine::warning("Changed, press again"))
+    );
+}
+
 #[gpui::test]
 fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());

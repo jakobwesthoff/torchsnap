@@ -144,6 +144,12 @@ const CHANGED_NOTICE: &str = "Changed, press again";
 /// within this time.
 const CHANGE_DWELL: std::time::Duration = std::time::Duration::from_millis(400);
 
+/// How soon after the key press that started its search an inline view
+/// counts as the answer to that typing: one that arrives this soon and
+/// takes the selection from a row is what the user typed for, so a key
+/// press right after it runs it (typing `2+2` and Enter).
+const INLINE_ANSWER_WINDOW: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// How long the footer shows a gadget's note, unless a key clears it
 /// first.
 const NOTE_TIME: std::time::Duration = std::time::Duration::from_secs(4);
@@ -348,6 +354,8 @@ pub struct Launcher {
     /// other content, or it arrived late and took the selection from a
     /// row. A key press meant for what was selected before runs nothing.
     inline_changed_at: Option<std::time::Instant>,
+    /// When the current search started, on the key press that typed it.
+    search_started_at: Option<std::time::Instant>,
     /// Takes the note in the footer away after [`NOTE_TIME`]. A newer note
     /// replaces it, and with it the older note's timer.
     note_timer: Option<Task<()>>,
@@ -518,6 +526,7 @@ impl Launcher {
             footer_line: None,
             rows_changed_at: None,
             inline_changed_at: None,
+            search_started_at: None,
             note_timer: None,
             notice: None,
             recovery: None,
@@ -731,6 +740,7 @@ impl Launcher {
         // The next view answers what the user typed, so it holds nothing
         // back.
         self.inline_changed_at = None;
+        self.search_started_at = Some(cx.background_executor().now());
         // An empty query clears at once. Otherwise the old rows and inline
         // view stay until the new search's first message replaces them, so
         // typing does not flash an empty card.
@@ -807,8 +817,13 @@ impl Launcher {
                 });
                 self.show_inline(view);
                 self.settle_selection();
-                if refreshed_other || (was_on_row && self.stop == Stop::Inline) {
-                    self.inline_changed_at = Some(cx.background_executor().now());
+                let now = cx.background_executor().now();
+                let answers_typing = self.search_started_at.is_some_and(|started| {
+                    now.saturating_duration_since(started) <= INLINE_ANSWER_WINDOW
+                });
+                let took_late = was_on_row && self.stop == Stop::Inline && !answers_typing;
+                if refreshed_other || took_late {
+                    self.inline_changed_at = Some(now);
                 }
             }
             SearchMessage::Note { gadget, text } => self.show_note(&gadget, &text, cx),
