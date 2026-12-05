@@ -473,6 +473,18 @@ memory its database may use ends it at about 200 000 terms, after about 16
 seconds measured on an Apple Silicon Mac. An FTS4 phrase of 80 000 words
 held SQLite about 2.6 seconds between two looks at the deadline.
 
+The host cannot stop a given-up statement: a thread cannot be ended safely,
+so the statement keeps its worker thread until SQLite returns. Open:
+`01M7Z8WH0599Y3F6FBFASW40BH-run-gadget-sql-in-a-helper-process-so-a-statement-can-be-stopped-for.md`.
+
+A gadget's `db.vacuum()` runs under the call's time limit. In a release build
+on an Apple M4 Pro, a database file of 410 MB with half its rows deleted took
+1.06 seconds to vacuum, one of 753 MB 2.19 seconds and one of 1 437 MB 3.65
+seconds, so a file at the 4 GiB bound takes about 11 seconds, a linear
+extrapolation from those three, under the 60 seconds of a `search` or `ui`
+call; a teardown call has 2 seconds.
+`db.vacuum()` has no time of its own.
+
 The allocator costs 6 to 7 ns per allocation and release: 14 to 16 ns
 against 8 to 9 ns for SQLite's own allocator alone, measured on an Apple
 Silicon Mac. Since it charges a block's heap size, it asks SQLite's

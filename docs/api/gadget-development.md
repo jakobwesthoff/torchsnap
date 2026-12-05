@@ -2356,7 +2356,9 @@ inside an open transaction ("cannot VACUUM from within a transaction"),
 and it takes time and temporary disk space in proportion to the
 database. Its last step, the copy back into the file, is one no time
 limit stops; a VACUUM still in it at the time limit is given up like a
-statement.
+statement. A database file of 1.4 GB with half its rows deleted took 3.6
+seconds to vacuum in a release build on an Apple M4 Pro, so a file at the
+4 GiB bound takes about 11 seconds, an extrapolation.
 
 `INSERT INTO <table>(<table>) VALUES('rebuild')` rebuilds the index of
 an FTS5 table from its content, in time that grows with the database:
