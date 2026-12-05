@@ -275,6 +275,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `gadget-events.describe`, and answers stats in `gadget-events.stats`.
   The test harness answers requests (`answer_http`, `answer_command`,
   `answer_metadata`), lets time pass (`elapse`) and fires timers (`tick`).
+- `just lint`, and so `just fullcycle`, runs rustdoc over the root and the
+  gadget workspaces, private items included, with warnings denied
+  (`just lint-workspace-docs`, `just lint-gadgets-docs`), so a broken doc
+  link fails the gate.
 
 ### Changed
 

@@ -76,7 +76,9 @@ Other rules the test checks:
 `just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
 warnings`, then `cargo clippy --workspace --release -- -D warnings` (a
 release build has no `debug_assertions`, so it can warn where a debug
-build does not), then a scan for colour literals.
+build does not), then a scan for colour literals, then
+`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+--document-private-items`.
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate
@@ -107,6 +109,17 @@ build does not), then a scan for colour literals.
   `src/tokens.rs`, which holds the few colours only the app uses (the
   console's log levels and gadget dots). Colours come from the theme,
   tests included.
+- The rustdoc step fails on any rustdoc warning, such as a broken or
+  redundant doc link or text in angle brackets that rustdoc reads as an
+  HTML tag (write it in backticks). It checks the docs of every item,
+  private ones included. The four crates allow
+  `rustdoc::private_intra_doc_links` (`[lints.rustdoc]` in their
+  manifests), so a public item's docs may link a private item. A doc link
+  to an item that exists only under `cfg(test)` does not resolve; name it
+  in backticks without a link. `just lint-gadgets` runs the same step
+  over the gadget workspace (`just lint-gadgets-docs`), on the host
+  triple like its clippy run. The gadget crates keep the private-link
+  lint, since gadget authors read the SDK's public docs.
 
 ## Errors
 

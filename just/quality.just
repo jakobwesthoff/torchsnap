@@ -121,7 +121,7 @@ check-portable:
         RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-core -p torchsnap-platform --target "$target"
     done
 
-# Lint everything (Rust + WASM gadgets + shell scripts)
+# Lint everything (Rust + rustdoc + WASM gadgets + shell scripts)
 lint: lint-workspace lint-gadgets lint-shell
 
 # Both clippy recipes deny warnings. Every crate in the repo lints
@@ -135,9 +135,20 @@ lint: lint-workspace lint-gadgets lint-shell
 # Detecting the host triple from `rustc -vV` keeps this portable
 # across macOS/Linux/arm64/x64 without hardcoding.
 
-# Lint gadget crates (forces host target over the wasm32-wasip2 default)
-lint-gadgets:
+# Lint gadget crates (clippy, then rustdoc)
+lint-gadgets: lint-gadgets-clippy lint-gadgets-docs
+
+# Lint gadget crates with clippy (forces host target over the wasm32-wasip2 default)
+lint-gadgets-clippy:
     cd gadgets && cargo clippy --workspace --all-targets --target "$(rustc -vV | sed -n 's|host: ||p')" -- -D warnings
+
+# The same rustdoc check as `lint-workspace-docs`. The gadget crates have
+# no target-specific code, so the host triple, the one clippy and the
+# tests use, documents the same items as wasm32-wasip2.
+
+# Build the gadget crates' docs, private items included, with rustdoc warnings denied (host target)
+lint-gadgets-docs:
+    cd gadgets && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --target "$(rustc -vV | sed -n 's|host: ||p')"
 
 # `tools/lint-shell` finds the shell scripts by extension and shebang
 # among the files git tracks or would track, so a new script needs no

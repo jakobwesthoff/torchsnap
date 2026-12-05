@@ -16,8 +16,8 @@ check-workspace:
     cargo check --workspace --all-targets
     cargo check --package torchsnap-app --package torchsnap-ui --all-targets --features torchsnap-app/visual-tests,torchsnap-ui/visual-tests
 
-# Lint the root workspace (clippy in debug and release, then the colour-literal scan)
-lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours
+# Lint the root workspace (clippy in debug and release, the colour-literal scan, then rustdoc)
+lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-docs
 
 # Lint the root workspace with clippy, including test targets
 lint-workspace-clippy:
@@ -55,6 +55,15 @@ lint-workspace-colours:
         1) exit 0 ;;
         *) exit 2 ;;
     esac
+
+# Rustdoc reports broken or redundant doc links and malformed doc markup
+# as warnings, which no compile or clippy run shows. Most docs of these
+# crates are on private items, so they are documented too. The crates
+# allow `rustdoc::private_intra_doc_links` in their manifests.
+
+# Build the root workspace's docs, private items included, with rustdoc warnings denied
+lint-workspace-docs:
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 
 # Format the root workspace (cargo fmt)
 fmt-workspace:

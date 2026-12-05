@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -60,6 +61,72 @@ class ReleaseLintTest(unittest.TestCase):
     def test_the_release_lint_denies_warnings_of_the_release_profile(self):
         body = recipe_body(self.source, "lint-workspace-release")
         self.assertIn("cargo clippy --workspace --release -- -D warnings", body)
+
+
+class RustdocLintTest(unittest.TestCase):
+    """`just lint` runs rustdoc over both Cargo workspaces with warnings denied.
+
+    A stub `cargo` first on PATH records its working directory, its
+    `RUSTDOCFLAGS` and its arguments, so the recipes run in a second
+    without building anything. `rustc` stays the real one, since the
+    gadget recipe asks it for the host triple.
+    """
+
+    def run_with_stub_cargo(self, recipe, extra_env=None):
+        if shutil.which("just") is None:
+            self.skipTest("just is not installed")
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "calls.log"
+            stub = pathlib.Path(directory) / "cargo"
+            stub.write_text(f'#!/bin/sh\necho "$PWD|$RUSTDOCFLAGS|$*" >> "{log}"\n')
+            stub.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", **(extra_env or {})}
+            subprocess.run(["just", recipe], cwd=REPO, env=env, check=True, capture_output=True)
+            return [line.split("|") for line in log.read_text().splitlines()]
+
+    def host_triple(self):
+        output = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+        return re.search(r"^host: (\S+)$", output, re.MULTILINE).group(1)
+
+    def test_the_lint_aggregates_include_the_doc_recipes(self):
+        workspace = re.search(r"^lint-workspace:([^\n]*)$", text("just/rewrite.just"), re.MULTILINE)
+        self.assertIn("lint-workspace-docs", workspace.group(1).split())
+        gadgets = re.search(r"^lint-gadgets:([^\n]*)$", text("just/quality.just"), re.MULTILINE)
+        self.assertEqual(gadgets.group(1).split(), ["lint-gadgets-clippy", "lint-gadgets-docs"])
+        lint = re.search(r"^lint:([^\n]*)$", text("just/quality.just"), re.MULTILINE)
+        self.assertLessEqual({"lint-workspace", "lint-gadgets"}, set(lint.group(1).split()))
+
+    def test_the_root_workspace_docs_build_with_warnings_denied(self):
+        calls = self.run_with_stub_cargo("lint-workspace-docs")
+        self.assertEqual(calls, [[str(REPO), "-D warnings", "doc --workspace --no-deps --document-private-items"]])
+
+    def test_the_gadget_docs_build_for_the_host_with_warnings_denied(self):
+        # `gadgets/.cargo/config.toml` defaults to wasm32-wasip2, so the
+        # recipe names the host triple itself.
+        calls = self.run_with_stub_cargo("lint-gadgets-docs")
+        self.assertEqual(calls, [[str(REPO / "gadgets"), "-D warnings",
+                                  f"doc --workspace --no-deps --document-private-items --target {self.host_triple()}"]])
+
+    def test_rustdocflags_of_the_caller_do_not_weaken_the_gate(self):
+        for recipe in ("lint-workspace-docs", "lint-gadgets-docs"):
+            with self.subTest(recipe=recipe):
+                calls = self.run_with_stub_cargo(recipe, {"RUSTDOCFLAGS": "--cap-lints allow"})
+                self.assertEqual(calls[0][1], "-D warnings")
+
+    def test_the_gadget_clippy_recipe_keeps_its_command(self):
+        body = recipe_body(text("just/quality.just"), "lint-gadgets-clippy")
+        self.assertIn("""cd gadgets && cargo clippy --workspace --all-targets --target "$(rustc -vV | sed -n 's|host: ||p')" -- -D warnings""",
+                      body)
+
+    def test_only_the_app_crates_allow_links_to_private_items(self):
+        # The gadget SDK's public docs are what gadget authors read, so a
+        # link there to a private item stays an error.
+        for crate in ("core", "platform", "ui", "app"):
+            with self.subTest(crate=crate):
+                manifest = tomllib.loads(text(f"crates/torchsnap-{crate}/Cargo.toml"))
+                self.assertEqual(manifest["lints"]["rustdoc"], {"private_intra_doc_links": "allow"})
+        sdk = tomllib.loads(text("gadgets/gadget-sdk/Cargo.toml"))
+        self.assertNotIn("rustdoc", sdk.get("lints", {}))
 
 
 class BundleSmokeTest(unittest.TestCase):

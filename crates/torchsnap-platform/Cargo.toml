@@ -48,6 +48,11 @@ let_underscore_must_use = "deny"
 map_err_ignore = "deny"
 unused_result_ok = "deny"
 
+# `just lint-workspace-docs` documents private items too, so a link from
+# a public item to a private one resolves in the docs it checks.
+[lints.rustdoc]
+private_intra_doc_links = "allow"
+
 # Needs the main thread, so it brings its own `main`.
 [[test]]
 name = "panel"
