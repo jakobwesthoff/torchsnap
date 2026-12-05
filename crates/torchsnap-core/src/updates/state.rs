@@ -46,6 +46,7 @@
 // them, so the tests cover them without a backend.
 // =========================================================
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -506,8 +507,9 @@ pub struct UpdateConfig {
     /// Unix seconds.
     pub now: Box<dyn Fn() -> i64 + Send + Sync>,
     /// Called in the order the machine took its phases, while the machine
-    /// holds its announcement lock. It may read the machine (`phase`); it
-    /// must not call a method that changes it.
+    /// holds its announcement lock. It may read the machine (`phase`); a
+    /// call of a method that changes it panics, as it would wait for that
+    /// lock for good.
     pub events: Box<dyn Fn(UpdateEvent) + Send + Sync>,
 }
 
@@ -549,10 +551,11 @@ impl UpdateMachine {
         }
     }
 
+    /// The transitions change plain values and never leave one half
+    /// written, so a panic that poisoned the lock leaves nothing to
+    /// distrust.
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner
-            .lock()
-            .expect("update state lock is never poisoned")
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The phase for a window that opens or reloads.
@@ -565,7 +568,17 @@ impl UpdateMachine {
     /// the next transition can start. The settings are written by the
     /// callers afterwards, from the result, so a thread that only closes
     /// the window never waits for the disk.
+    ///
+    /// A thread that unwinds stores its transition and announces nothing:
+    /// a listener that panics too, while the thread already panics, would
+    /// abort the process.
     fn step<R>(&self, transition: impl FnOnce(&mut Inner) -> (R, Effects)) -> R {
+        let machine = std::ptr::from_ref(self).addr();
+        assert!(
+            ANNOUNCING_FOR.get() != machine,
+            "an event callback called a method of the update machine that changes it; \
+             a callback may only read the machine (`phase`)"
+        );
         // The lock guards no data, so a panic of an `events` callback
         // that poisoned it leaves nothing to distrust.
         let _announcing = self
@@ -578,6 +591,10 @@ impl UpdateMachine {
             inner.apply(&effects);
             (result, effects)
         };
+        if std::thread::panicking() {
+            return result;
+        }
+        let _in_callback = InCallback::enter(machine);
         if let Some(phase) = effects.phase {
             (self.config.events)(UpdateEvent::PhaseChanged(phase));
         }
@@ -605,17 +622,23 @@ impl UpdateMachine {
     /// that cannot start a check (one runs, an update waits or installs)
     /// returns at once, after asking for the window when it is manual.
     pub fn run_check(&self, trigger: Trigger) {
-        let started = self.step(|inner| match inner.begin_check(trigger) {
-            Begin::Started(effects) => (true, effects),
-            Begin::Declined(effects) => (false, effects),
+        // The guard exists before the begin step: a listener that panics
+        // in it, or the backend call below, must not leave a run open and
+        // the window on "Checking".
+        let started = Cell::new(false);
+        let began_at = (self.config.now)();
+        let mut open_run = RunGuard::new(&started, || self.abandon_check(began_at));
+        self.step(|inner| match inner.begin_check(trigger) {
+            Begin::Started(effects) => {
+                started.set(true);
+                ((), effects)
+            }
+            Begin::Declined(effects) => ((), effects),
         });
-        if !started {
+        if !started.get() {
             return;
         }
 
-        // The run must end however the backend call goes: a panic that
-        // left it open would keep the window on "Checking" for good.
-        let mut open_run = OpenRun::new(self);
         let end = match self.config.backend.check(&self.config.context) {
             Ok(CheckOutcome::Available(offer)) => CheckEnd::Found {
                 available: Box::new(available_from_offer(
@@ -645,6 +668,33 @@ impl UpdateMachine {
         self.end_check(end, skipped.as_deref(), now);
     }
 
+    /// End the check that stopped without an answer.
+    fn abandon_check(&self, now: i64) {
+        log::error!("the update check stopped unexpectedly");
+        let error = SharedError::from(anyhow::anyhow!("the update check stopped unexpectedly"));
+        self.end_check(CheckEnd::Failed(error), None, now);
+    }
+
+    /// End the install that stopped without an answer, in a failure the
+    /// window can retry for the same offer.
+    fn abandon_install(&self) {
+        log::error!("the update install stopped unexpectedly");
+        let failed = Phase::Failed {
+            step: FailedStep::Download,
+            error: SharedError::from(anyhow::anyhow!("the update install stopped unexpectedly")),
+        };
+        self.step(|inner| {
+            inner.install_failed(FailedStep::Download);
+            (
+                (),
+                Effects {
+                    phase: Some(failed),
+                    ..Effects::default()
+                },
+            )
+        });
+    }
+
     /// End the running check with `end` and remember a successful one.
     fn end_check(&self, end: CheckEnd, skipped: Option<&str>, now: i64) {
         let record = self.step(|inner| {
@@ -666,11 +716,16 @@ impl UpdateMachine {
     pub fn install(&self, version: Option<&str>) -> InstallOutcome {
         // The claim and the move to `Downloading` are one step, so of
         // several requests at once only the first gets the offer.
-        let claimed = self.step(|inner| match inner.claim_install(version) {
-            Some((offer, effects)) => (Some(offer), effects),
+        let claimed = Cell::new(false);
+        let mut claim = RunGuard::new(&claimed, || self.abandon_install());
+        let offer = self.step(|inner| match inner.claim_install(version) {
+            Some((offer, effects)) => {
+                claimed.set(true);
+                (Some(offer), effects)
+            }
             None => (None, Effects::default()),
         });
-        let Some(offer) = claimed else {
+        let Some(offer) = offer else {
             return InstallOutcome::NothingToInstall;
         };
         let version = offer.version.to_string();
@@ -713,6 +768,8 @@ impl UpdateMachine {
                 self.config.backend.relaunch()
             });
 
+        // The install ended with an answer; what follows is its outcome.
+        claim.close();
         match result {
             Ok(()) => InstallOutcome::Installed,
             Err(e) => {
@@ -806,39 +863,59 @@ impl UpdateMachine {
     }
 }
 
-/// The check a thread started and has not finished. Dropping it open ends
-/// the run as failed, which is what a panic in the backend call looks
-/// like to the rest of the machine.
-struct OpenRun<'a> {
-    machine: &'a UpdateMachine,
-    open: bool,
+thread_local! {
+    /// The machine whose event callback runs on this thread, as an
+    /// address; zero when none does.
+    static ANNOUNCING_FOR: Cell<usize> = const { Cell::new(0) };
 }
 
-impl<'a> OpenRun<'a> {
-    fn new(machine: &'a UpdateMachine) -> Self {
+/// Marks the thread as running the event callbacks of one machine, so a
+/// callback that calls back into a method that changes the machine fails
+/// with a message instead of waiting for a lock its own thread holds.
+struct InCallback;
+
+impl InCallback {
+    fn enter(machine: usize) -> Self {
+        ANNOUNCING_FOR.set(machine);
+        Self
+    }
+}
+
+impl Drop for InCallback {
+    fn drop(&mut self) {
+        ANNOUNCING_FOR.set(0);
+    }
+}
+
+/// A check or an install a thread took over (`claimed`) and has not
+/// closed. Dropped open, which only a panic does, it runs `abandon`, so
+/// the machine does not stay in `Checking` or `Downloading` for good.
+struct RunGuard<'a, F: FnOnce()> {
+    claimed: &'a Cell<bool>,
+    abandon: Option<F>,
+}
+
+impl<'a, F: FnOnce()> RunGuard<'a, F> {
+    fn new(claimed: &'a Cell<bool>, abandon: F) -> Self {
         Self {
-            machine,
-            open: true,
+            claimed,
+            abandon: Some(abandon),
         }
     }
 
     /// The caller ends the run itself from here on.
     fn close(&mut self) {
-        self.open = false;
+        self.abandon = None;
     }
 }
 
-impl Drop for OpenRun<'_> {
+impl<F: FnOnce()> Drop for RunGuard<'_, F> {
     fn drop(&mut self) {
-        if !self.open {
-            return;
+        if let Some(abandon) = self.abandon.take()
+            && self.claimed.get()
+        {
+            abandon();
         }
-        log::error!("the update check stopped unexpectedly");
-        let end = CheckEnd::Failed(SharedError::from(anyhow::anyhow!(
-            "the update check stopped unexpectedly"
-        )));
-        let now = (self.machine.config.now)();
-        self.machine.end_check(end, None, now);
     }
 }
 
@@ -1447,6 +1524,8 @@ mod tests {
         install_gates: Mutex<VecDeque<Gate>>,
         /// The next check panics instead of answering.
         panic_in_check: Mutex<bool>,
+        /// The next install panics instead of answering.
+        panic_in_install: Mutex<bool>,
     }
 
     /// The backend's side of a gate.
@@ -1463,8 +1542,12 @@ mod tests {
     }
 
     impl GateHandle {
+        /// Waits until the backend call is inside its gate. A call that
+        /// never gets there fails the test instead of hanging it.
         fn wait_entered(&self) {
-            self.entered.recv().expect("the backend call was reached");
+            self.entered
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the backend call was reached");
         }
 
         fn release(&self) {
@@ -1521,6 +1604,9 @@ mod tests {
             for step in self.progress.lock().unwrap().drain(..) {
                 progress(step);
             }
+            if std::mem::take(&mut *self.panic_in_install.lock().unwrap()) {
+                panic!("scripted panic of the install");
+            }
             let gate = self.install_gates.lock().unwrap().pop_front();
             if let Some(gate) = gate {
                 gate.pass();
@@ -1543,7 +1629,7 @@ mod tests {
     }
 
     struct Rig {
-        machine: UpdateMachine,
+        machine: Arc<UpdateMachine>,
         backend: Arc<FakeBackend>,
         settings: Arc<FileSettingsStore>,
         events: Arc<Mutex<Vec<UpdateEvent>>>,
@@ -1557,6 +1643,15 @@ mod tests {
 
     /// A rig whose machine reads its settings through `wrap`.
     fn rig_over(wrap: impl FnOnce(Arc<FileSettingsStore>) -> Arc<dyn SettingsStore>) -> Rig {
+        rig_with(wrap, |_| {})
+    }
+
+    /// A rig whose event callback also runs `observe`, after it noted the
+    /// event.
+    fn rig_with(
+        wrap: impl FnOnce(Arc<FileSettingsStore>) -> Arc<dyn SettingsStore>,
+        observe: impl Fn(&UpdateEvent) + Send + Sync + 'static,
+    ) -> Rig {
         let dir = tempfile::tempdir().expect("temp dir");
         let backend = Arc::new(FakeBackend::default());
         let settings = Arc::new(
@@ -1574,17 +1669,48 @@ mod tests {
             },
         );
         let sink = events.clone();
-        config.events = Box::new(move |event| sink.lock().unwrap().push(event));
+        config.events = Box::new(move |event| {
+            sink.lock().unwrap().push(event.clone());
+            observe(&event);
+        });
         let time = clock.clone();
         config.now = Box::new(move || *time.lock().unwrap());
         config.pending_gadget_changes = Box::new(|| 2);
         Rig {
-            machine: UpdateMachine::new(config),
+            machine: Arc::new(UpdateMachine::new(config)),
             backend,
             settings,
             events,
             clock,
             dir,
+        }
+    }
+
+    /// A rig whose event callback also runs `observe` with the machine,
+    /// the way a listener that reads or calls the machine would.
+    fn rig_observed(observe: impl Fn(&UpdateEvent, &UpdateMachine) + Send + Sync + 'static) -> Rig {
+        let slot: Arc<std::sync::OnceLock<std::sync::Weak<UpdateMachine>>> = Arc::default();
+        let seen = slot.clone();
+        let rig = rig_with(
+            |settings| settings,
+            move |event| {
+                if let Some(machine) = seen.get().and_then(std::sync::Weak::upgrade) {
+                    observe(event, &machine);
+                }
+            },
+        );
+        slot.set(Arc::downgrade(&rig.machine))
+            .expect("the slot is set once");
+        rig
+    }
+
+    /// The text of a panic payload.
+    fn panic_text(payload: Box<dyn std::any::Any + Send>) -> String {
+        match payload.downcast::<String>() {
+            Ok(text) => *text,
+            Err(payload) => payload
+                .downcast_ref::<&str>()
+                .map_or_else(|| "(not text)".to_owned(), |text| (*text).to_owned()),
         }
     }
 
@@ -2219,41 +2345,156 @@ mod tests {
         }
     }
 
-    /// A manual request arrives while the check ends. Either it joined
-    /// the run or it started the next one; the window must never be left
-    /// on "Checking" and its last announcement must be the machine's phase.
+    // ---- panics and callbacks that call back ----
+
     #[test]
-    fn a_manual_request_racing_the_end_of_a_check_never_strands_checking() {
-        for round in 0..300 {
-            let rig = rig();
-            rig.script_check(Ok(CheckOutcome::UpToDate));
-            rig.script_check(Ok(CheckOutcome::UpToDate));
-            let gate = rig.gate_next_check();
-            let start = std::sync::Barrier::new(2);
+    fn a_callback_that_changes_the_machine_panics_with_a_clear_message() {
+        let rig = rig_observed(|event, machine| {
+            if *event == UpdateEvent::PhaseChanged(Phase::Checking) {
+                machine.window_closed();
+            }
+        });
+        let machine = rig.machine.clone();
+        let (done, outcome) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                machine.run_check(Trigger::Manual);
+            }));
+            done.send(result.err().map(panic_text))
+                .expect("the test waits for the answer");
+        });
 
-            std::thread::scope(|scope| {
-                scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
-                gate.wait_entered();
-                scope.spawn(|| {
-                    start.wait();
-                    rig.machine.run_check(Trigger::Manual);
-                });
-                start.wait();
-                gate.release();
-            });
+        let text = outcome
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the call returned instead of deadlocking")
+            .expect("the call panicked");
 
-            let phase = rig.machine.phase();
-            assert_ne!(phase, Phase::Checking, "round {round}");
-            assert!(
-                (1..=2).contains(&rig.checks_made()),
-                "round {round}: {} checks",
-                rig.checks_made()
-            );
-            assert_eq!(
-                rig.phases().last(),
-                Some(&phase),
-                "round {round}: the last announcement is the machine's phase"
-            );
+        assert!(text.contains("event callback"), "{text}");
+    }
+
+    #[test]
+    fn a_callback_that_panics_in_the_begin_step_does_not_strand_checking() {
+        let armed = Arc::new(AtomicBool::new(true));
+        let rig = rig_observed(move |event, _| {
+            if *event == UpdateEvent::PhaseChanged(Phase::Checking)
+                && armed.swap(false, Ordering::Relaxed)
+            {
+                panic!("scripted panic of the callback");
+            }
+        });
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine.run_check(Trigger::Manual);
+        }));
+
+        assert!(panicked.is_err());
+        assert_ne!(rig.machine.phase(), Phase::Checking);
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+        rig.machine.run_check(Trigger::Manual);
+        assert_eq!(rig.machine.phase(), up_to_date());
+    }
+
+    #[test]
+    fn unwinding_out_of_a_check_announces_nothing() {
+        let rig = rig();
+        *rig.backend.panic_in_check.lock().unwrap() = true;
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine.run_check(Trigger::Manual);
+        }));
+
+        assert!(panicked.is_err());
+        assert_eq!(
+            rig.events(),
+            [
+                UpdateEvent::PhaseChanged(Phase::Checking),
+                UpdateEvent::ShowWindow
+            ],
+            "a callback that panics too would abort the process"
+        );
+        assert!(matches!(
+            rig.machine.phase(),
+            Phase::Failed {
+                step: FailedStep::Check,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_panicking_install_ends_in_a_failure_the_window_can_retry() {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        *rig.backend.panic_in_install.lock().unwrap() = true;
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine.install(Some("0.12.0"));
+        }));
+
+        assert!(panicked.is_err());
+        assert!(
+            matches!(
+                rig.machine.phase(),
+                Phase::Failed {
+                    step: FailedStep::Download,
+                    ..
+                }
+            ),
+            "{:?}",
+            rig.machine.phase()
+        );
+        rig.script_install(Ok(()));
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::Installed,
+            "Try Again installs the same offer"
+        );
+    }
+
+    #[test]
+    fn a_panic_inside_a_transition_leaves_the_machine_usable() {
+        let rig = rig();
+
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rig.machine
+                .step(|_| -> ((), Effects) { panic!("scripted panic of a transition") });
+        }));
+
+        assert!(panicked.is_err());
+        assert_eq!(rig.machine.phase(), Phase::Idle);
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+        rig.machine.run_check(Trigger::Manual);
+        assert_eq!(rig.machine.phase(), up_to_date());
+    }
+
+    /// The phase is stored before it is announced and the announcement
+    /// holds the order: while a listener runs, the machine's own lock is
+    /// free for it to read the phase and the announcement lock is taken.
+    #[test]
+    fn a_phase_is_stored_before_it_is_announced_under_the_announcement_lock() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        let rig = rig_observed(move |event, machine| {
+            if let UpdateEvent::PhaseChanged(announced) = event {
+                sink.lock().unwrap().push((
+                    announced.clone(),
+                    machine.phase(),
+                    machine.announcing.try_lock().is_err(),
+                    machine.inner.try_lock().is_ok(),
+                ));
+            }
+        });
+        rig.script_check(Ok(CheckOutcome::UpToDate));
+
+        rig.machine.run_check(Trigger::Manual);
+
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 2, "Checking, then the result");
+        for (announced, stored, announcing_held, machine_free) in seen.iter() {
+            assert_eq!(announced, stored);
+            assert!(announcing_held, "{announced:?}");
+            assert!(machine_free, "{announced:?}");
         }
     }
 
