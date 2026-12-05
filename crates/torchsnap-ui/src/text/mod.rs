@@ -5,4 +5,5 @@
 //! Text editing: the GPUI-free editor state and the `TextField` entity.
 
 pub mod editor_state;
+pub mod highlight;
 pub mod text_field;

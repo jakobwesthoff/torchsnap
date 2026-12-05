@@ -6,8 +6,6 @@
 //! subtitle with the query's matches highlighted, and a 2 px left border
 //! that turns accent when the row is selected.
 
-use std::ops::Range;
-
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, FontWeight, HighlightStyle, MouseMoveEvent,
     SharedString, StyledText, Window, div, prelude::*, px,
@@ -15,6 +13,7 @@ use gpui::{
 
 use super::ResultIcon;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::text::highlight::highlight_ranges;
 use torchsnap_ui::theme;
 
 type ClickHandler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -177,35 +176,6 @@ impl RenderOnce for ResultRow {
     }
 }
 
-/// Turns matched char positions into the sorted, merged byte ranges
-/// `StyledText::with_highlights` expects. Positions past the end are
-/// ignored.
-pub fn highlight_ranges(
-    text: &str,
-    char_positions: &[usize],
-    style: HighlightStyle,
-) -> Vec<(Range<usize>, HighlightStyle)> {
-    let mut positions = char_positions.to_vec();
-    positions.sort_unstable();
-    positions.dedup();
-    let byte_offsets: Vec<usize> = text.char_indices().map(|(offset, _)| offset).collect();
-    let mut ranges: Vec<Range<usize>> = Vec::new();
-    for position in positions {
-        let Some(&start) = byte_offsets.get(position) else {
-            continue;
-        };
-        let end = byte_offsets
-            .get(position + 1)
-            .copied()
-            .unwrap_or(text.len());
-        match ranges.last_mut() {
-            Some(last) if last.end == start => last.end = end,
-            _ => ranges.push(start..end),
-        }
-    }
-    ranges.into_iter().map(|range| (range, style)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -278,32 +248,5 @@ mod tests {
         cx.simulate_mouse_move(outside, None, Modifiers::none());
         cx.simulate_click(outside, Modifiers::none());
         assert_eq!((moves.get(), clicks.get()), (moves_before, 1));
-    }
-
-    /// The byte ranges as `(start, end)` pairs.
-    fn ranges(text: &str, positions: &[usize]) -> Vec<(usize, usize)> {
-        highlight_ranges(text, positions, HighlightStyle::default())
-            .into_iter()
-            .map(|(range, _)| (range.start, range.end))
-            .collect()
-    }
-
-    #[test]
-    fn adjacent_positions_merge_into_one_range() {
-        assert_eq!(ranges("Safari", &[0, 1, 2]), [(0, 3)]);
-        assert_eq!(ranges("Safari", &[0, 2]), [(0, 1), (2, 3)]);
-    }
-
-    #[test]
-    fn positions_are_chars_and_ranges_are_bytes() {
-        // `ü` and `ß` take two bytes each.
-        assert_eq!(ranges("Grüße", &[2, 3]), [(2, 6)]);
-        assert_eq!(ranges("Grüße", &[4]), [(6, 7)]);
-    }
-
-    #[test]
-    fn unsorted_duplicate_and_out_of_range_positions_are_tolerated() {
-        assert_eq!(ranges("Safari", &[3, 1, 1, 2, 40]), [(1, 4)]);
-        assert!(ranges("", &[0]).is_empty());
     }
 }
