@@ -300,10 +300,9 @@ host: list entry, `card`, facts, badge, group, empty state, status line,
 split with detail, button, divider, spacer, code, progress, spinner,
 placeholders, dialog frame.
 
-- **Code** is a `div` with `overflow: scroll` and `mono` text. Before it
-  replaces the windowed code view, a long text in one `text` element is
-  measured. If it is too slow, `text` itself draws only the lines in
-  view.
+- **Code** is a `virtual_list` with one `mono` text line per row, so only
+  the lines in view are drawn. For 5 000 lines in a 600 by 400 point pane,
+  one `text` element took 6.4 ms a frame, the windowed code view 0.3 ms.
 - **Progress** is a track `div` with an inner `div` whose width is a
   fraction. The indeterminate state uses `animate`.
 - **Split with detail** keeps its facts as a footer at the bottom of the

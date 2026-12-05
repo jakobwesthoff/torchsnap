@@ -7,7 +7,7 @@ tags: [gpui-rewrite]
 ---
 # Write the shared components of the gadget UI
 
-Step 1.7 of `docs/spec/gadget-ui-plan.md`. List entry, `card`, facts, badge, group, empty state, status line, split with detail (facts footer, image at most a third of the row and 240 pt), button, divider, spacer, code, progress, spinner, placeholders (one wait of 150 ms, still under Reduce Motion) and dialog frame, each generic over `Ui`, with their heights as constants.
+Step 1.7 of `docs/spec/gadget-ui-plan.md`. List entry, `card`, facts, badge, group, empty state, status line, split with detail (facts footer, image at most a third of the row and 240 pt), button, divider, spacer, code, progress, spinner, placeholders (one wait of 150 ms, still under Reduce Motion) and dialog frame, each a function in `torchsnap-ui-kit` that returns a `Primitive<A>`, with their heights as constants.
 
 ## Done when
 
