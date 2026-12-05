@@ -873,19 +873,22 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         size: torchsnap_gadget_ui::ui::RowSize,
     ) -> AnyElement {
         let id = SharedString::from(format!("view-stand-in:{}:{index}", collection.path()));
-        if !self.stand_ins {
-            return div()
-                .id(ElementId::from(id))
-                .w_full()
-                .flex_none()
-                .h(px(size.points()))
-                .into_any_element();
+        let selected = self.selected == Some(SurfaceStop::Item(index));
+        let row = PlaceholderRow::new(ElementId::from(id), size.points())
+            .blank(!self.stand_ins)
+            .selected(selected)
+            .into_any_element();
+        let row = if self.stand_ins {
+            torchsnap_ui::layout::selectable(format!("view-stand-in-{index}"), row)
+                .into_any_element()
+        } else {
+            row
+        };
+        if selected {
+            torchsnap_ui::layout::selectable("view-selected-place", row).into_any_element()
+        } else {
+            row
         }
-        torchsnap_ui::layout::selectable(
-            format!("view-stand-in-{index}"),
-            PlaceholderRow::new(ElementId::from(id), size.points()),
-        )
-        .into_any_element()
     }
 
     /// An inert slot: the row's room with a muted "Item not shown", and

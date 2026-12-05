@@ -11,7 +11,7 @@
 
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Styled, Window,
-    div, px,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -26,6 +26,8 @@ const SKELETON_OPACITY: f32 = 0.15;
 pub struct PlaceholderRow {
     id: ElementId,
     height: f32,
+    blank: bool,
+    selected: bool,
 }
 
 impl PlaceholderRow {
@@ -33,13 +35,32 @@ impl PlaceholderRow {
         Self {
             id: id.into(),
             height,
+            blank: false,
+            selected: false,
         }
+    }
+
+    /// Keeps the row's room without the skeleton's shapes, for the moment
+    /// before a stand-in is due.
+    #[must_use]
+    pub fn blank(mut self, blank: bool) -> Self {
+        self.blank = blank;
+        self
+    }
+
+    /// Draws the selection as `ListRow` does, for a selected place whose
+    /// item has not arrived.
+    #[must_use]
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
     }
 }
 
 impl RenderOnce for PlaceholderRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let shape = theme::palette(cx).text_muted.opacity(SKELETON_OPACITY);
+        let palette = theme::palette(cx);
+        let shape = palette.text_muted.opacity(SKELETON_OPACITY);
         let bar = |width: f32, height: f32| {
             div()
                 .w(gpui::relative(width))
@@ -48,32 +69,42 @@ impl RenderOnce for PlaceholderRow {
                 .bg(shape)
         };
         // Every row of a list has an icon box, so the skeleton has one in
-        // the same place as `ListRow` draws it.
+        // the same place as `ListRow` draws it, behind the same padding and
+        // selection border.
         let row = div()
             .id(self.id)
             .flex()
             .flex_none()
             .items_center()
             .gap(px(12.))
-            .pl(px(14.))
+            .pl(px(12.))
             .pr(px(20.))
             .h(px(self.height))
-            .child(
-                div()
-                    .flex_none()
-                    .size(px(ListIcon::SIZE))
-                    .rounded(px(8.))
-                    .bg(shape),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .gap(px(8.))
-                    .child(bar(0.4, 10.))
-                    .child(bar(0.25, 8.)),
-            );
+            .border_l(px(2.))
+            .border_color(if self.selected {
+                palette.accent
+            } else {
+                gpui::transparent_black()
+            })
+            .when(self.selected, |row| row.bg(palette.selection))
+            .when(!self.blank, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .size(px(ListIcon::SIZE))
+                        .rounded(px(8.))
+                        .bg(shape),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .gap(px(8.))
+                        .child(bar(0.4, 10.))
+                        .child(bar(0.25, 8.)),
+                )
+            });
         // A stand-in is not an option a reader can pick; the field's active
         // option says what is loading.
         Accessible::new(Role::Group).hidden().apply(row)

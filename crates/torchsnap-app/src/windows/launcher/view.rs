@@ -630,12 +630,22 @@ impl OpenedView {
                 gadget_view::inline_label(inline.title(), inline.content())
             }
             StopKey::Item(key) => {
-                let item = tree
+                let held = tree
                     .collection()?
                     .items()
                     .iter()
                     .filter_map(|slot| slot.item())
-                    .find(|item| item.key() == key)?;
+                    .find(|item| item.key() == key);
+                // An item the window no longer holds keeps its option at
+                // its known place, read like a place still loading.
+                let Some(item) = held else {
+                    return Some(ActiveOption {
+                        key: format!("\u{0}view/{}/{selected:?}", self.session.id).into(),
+                        label: "Loading".into(),
+                        position: position + 1,
+                        size: stops.len(),
+                    });
+                };
                 let title = match item.title() {
                     "" => gadget_view::UNTITLED,
                     title => title,

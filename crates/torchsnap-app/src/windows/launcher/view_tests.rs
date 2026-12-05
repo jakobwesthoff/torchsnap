@@ -3483,11 +3483,38 @@ fn a_window_that_no_longer_holds_the_selected_item_keeps_it_selected_and_tells_n
         "a window move tells the view nothing"
     );
 
+    assert_eq!(
+        active(&launcher, cx).as_deref(),
+        Some("Loading (6/10000)"),
+        "the item outside the window keeps an option at its place"
+    );
+
     cx.simulate_keystrokes("down");
     assert_eq!(
         selected(&launcher, cx),
         Some(StopKey::Pending(6)),
         "the arrow moves from the item's place"
+    );
+}
+
+#[gpui::test]
+fn a_selected_place_not_held_draws_the_selection_on_its_stand_in(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    cx.simulate_keystrokes(
+        "pagedown pagedown pagedown pagedown pagedown pagedown pagedown pagedown",
+    );
+    assert!(matches!(selected(&launcher, cx), Some(StopKey::Pending(_))));
+
+    assert!(
+        cx.debug_bounds("view-selected-place").is_some(),
+        "before the stand-ins are due"
+    );
+    cx.executor().advance_clock(STAND_IN_AFTER);
+    cx.run_until_parked();
+    assert!(
+        cx.debug_bounds("view-selected-place").is_some(),
+        "on the stand-in"
     );
 }
 
