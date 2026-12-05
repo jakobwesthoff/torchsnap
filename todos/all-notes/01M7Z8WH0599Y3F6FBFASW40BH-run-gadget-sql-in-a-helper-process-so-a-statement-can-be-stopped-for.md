@@ -2,28 +2,95 @@
 title: "Run gadget SQL in a helper process so a statement can be stopped for good"
 kind: improvement
 component: gadget-host
-horizon: someday
+status: needs-discussion
 origin: discussion
-tags: [concurrency, capabilities]
+tags: [concurrency, capabilities, gpui-rewrite]
 ---
 # Run gadget SQL in a helper process so a statement can be stopped for good
 
-Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql` (`crates/torchsnap-core/src/storage/guest_sql/mod.rs`). When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the worker thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running gadget SQL in a helper process would let the host stop a runaway statement for good. Jakob asked for this todo on 2026-11-21 (restrictions review, after asking why a SQL thread cannot simply be time-limited and terminated), as work for later.
+Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When a statement outlasts the call deadline, the host gives it up: the call traps and the gadget is turned off, but the thread keeps running until SQLite returns, because a thread cannot be killed safely. A process can. Running each gadget's SQL in a helper process lets the host stop a runaway statement for good with SIGKILL. Jakob chose this route on 2026-11-23 (asqr 01M83THQCK1FW9HY2X2JQMXS3Z) over bounded ports of `trim`, `unhex` and `json_patch`, which are ruled out; the SQL rules of `rw-sqlrules` stay as decided. Five design questions below wait for him.
 
 ## Problem
 
-What a given-up statement still holds on `gpui-rewrite` (restrictions review, 2026-11-21): one CPU core, up to the 128 MiB of SQLite memory its connection may hold, and possibly the write lock of that one gadget's own database file. Until it ends, the gadget's database does not open again, so turning the gadget back on fails with "the gadget's previous SQL statement is still ending" (`crates/torchsnap-core/src/caps/sql_storage.rs`). The app, the launcher, the host's own databases and every other gadget are not affected.
+Measured tails of one call on 16 MiB values (debug build with SQLite at opt-level 1, Apple M4 Pro; logbook `plans/sqlrules-measure-tails-release.log`): `trim` about 100 h, `unhex` about 11.6 h, `json_patch` about 8 h (the measured points, 162 ms at 64 KiB and 691 ms at 128 KiB, put it nearer 3 h), `instr` and `replace` about 22 min, `like`/`glob` about 14 min (ADR 0118). SQLite checks the progress handler and an interrupt only at loop ends and row returns, so one long instruction cannot be stopped, and a statement of 16 384 instructions can chain thousands of such calls.
 
-## Proposal
+While a given-up worker runs it holds one core, up to the 128 MiB of its connection (`guest_sql/alloc.rs`), possibly the write lock, and sorter spills and temp tables on disk. The gadget's database does not open again until it ends: turning the gadget on fails with "the gadget's previous SQL statement is still ending" (`caps/sql_storage.rs`), shown as a card note by sqlrules commit 6. The app and other gadgets are not affected.
 
-Move the gadget connections into a separate helper process that the host talks to and kills when a statement must stop.
+## Today's seam
 
-Costs:
+Everything outside `storage/guest_sql` reaches a gadget's database through `GuestDatabase` and six methods (code on `rw-sqlrules` at `ea26abc4`): `open(path, migrations, bounds, given_up, limits)` from `SqlStorageCap::open_cut_by` at gadget start, before the guest's `enable` (`wasm/bridge.rs`); `execute`, `query`, `vacuum` from the WIT `sql-handle` (`wasm/runtime/host/sql.rs`); `database_bytes` from the size warning at open; `rollback_open_transaction` from `clear_caps` when the instance ends (`wasm/runtime/instance.rs`). Calls of one instance never overlap ("Every call holds the store mutex for its full duration", `instance.rs`), so a helper never has more than one request in flight. The host's own stores (`SqlStorage`, clipboard history) share `open_confined`, `configure_connection`, `execute_on` and `query_map_on` with the gadget path (`storage/sql_storage.rs`) and stay in the app process. The gadget database file is `<app data>/gadget-home/<id>/sql/storage.sqlite3`.
 
-- an IPC layer between the host and the helper, with its own failure modes;
-- process start time for the helper;
-- a second binary to build, sign and ship with the app.
+## Designs
 
-## Revisit when
+All three keep `GuestDatabase` as the seam and kill to stop a statement.
 
-No trigger known; reconsider at the next sweep.
+- **A. One helper per gadget instance, own executable (recommended).** `Contents/MacOS/torchsnap-sql-helper`, linking SQLite, rusqlite and `torchsnap-gadget-sql`, none of GPUI, wasmtime or tokio. A kill hits one gadget only, and SQLite's process-wide state (allocator hook, `like` flags) becomes per gadget. Hardened runtime without the two entitlement exceptions of ADR 0046. Cost: a second binary to build, bundle, verify, sign and notarize.
+- **B. One helper per instance, the app re-executing itself** with a hidden flag checked first in `main`, like `--verify-update` (`crates/torchsnap-app/src/main.rs`, `src/update/verify_mode.rs`). No packaging change, but each helper loads the app's frameworks (AppKit, Metal and others) and inherits `disable-library-validation` and `allow-unsigned-executable-memory`. B can turn into A later by changing the launcher path.
+- **C. One shared helper for all gadgets.** Lowest memory, but a give-up kills every gadget's connection, a hostile gadget can trigger kills over and over, and every client needs a reconnect path. Not recommended: it gives up the isolation the work is for.
+
+Rejected outright: `fork` without `exec` from the multithreaded app; a warm pool of spare helpers (spawn is cheap, and a reused process would carry one gadget's state into the next); spawning on the first SQL call (migrations run at start, ADR 0118).
+
+| | A own binary | B re-exec | C shared |
+|---|---|---|---|
+| Kill affects | one gadget | one gadget | all gadgets |
+| Spawn per gadget start | ~1.4 ms | ~4.2 ms | once |
+| Idle RSS before SQLite | ~1.9 MiB | ~8.7 MiB | ~1.9 MiB once |
+| Entitlements | none | the app's two | none |
+| Packaging work | bundle, verify, sign, notarize | none | as A |
+
+Numbers from a std-only stand-in, release build, Apple M4 Pro, 2026-11-23, unsigned; B's stand-in links the app's 17 frameworks. 64-byte round trip over a socketpair 6.1 µs mean; 16 MiB out and back 20.7 ms median; SIGKILL to reaped 0.3 to 0.5 ms. Not measured: a signed helper, the real helper with SQLite, spawn under load.
+
+## Design A in detail
+
+**Lifecycle.** Spawned in `GuestDatabase::open` at gadget start; the first request opens the database and runs the migrations. At instance end `clear_caps` asks the helper to roll back an open transaction (reported back, so the console record about the rolled-back transaction stays) and to close; after `CLOSE_WAIT` (500 ms) the host kills it. At deadline plus `GRACE` (250 ms) the host sends SIGKILL, reaps, marks the database unusable and returns `Abandoned`, which traps the call and turns the gadget off as today. At turn-off (ADR 0119) the host kills at once. The helper must not outlive the app: a reader thread exits on EOF of its socket, with a `getppid()` poll or a kqueue `NOTE_EXIT` watch as backstop, since `socketpair` and `FD_CLOEXEC` are two calls on macOS and a command a gadget spawns in that instant could inherit the host's end. At quit all helpers close at once with one shared 500 ms wait, which removes the per-gadget sequence of rollback and close waits (part of todo [Overlap the quit steps that run one gadget after another](01M7X6VQ9QWJ0ZW5BGDRJWEY5V-overlap-the-quit-steps-that-run-one-gadget-after-another.md)).
+
+**Crate and bundle.** A new workspace crate `crates/torchsnap-sql-helper` (lib with protocol, server and `serve(stream)`, bin with a short `main`) receives the `guest_sql` worker code: worker, bounds guard with the progress handler, busy handler, per-owner allocator, size bounds. The architecture test (`crates/torchsnap-app/tests/architecture.rs`) gets a rule for it (no `gpui*`, `torchsnap-core`, `-platform`, `-ui`, `-app`). Alternative: a `[[bin]]` in core, which moves no code but leaves the boundary unchecked. `just/bundle.just` builds the helper too, `tools/bundle-app --helper` copies it, `tools/verify-bundle` checks presence, arm64, minimum macOS, paths and with `--signed` a hardened-runtime signature without entitlements, and `just sign-bundle` signs it before the bundle (`--deep` stays out). The app passes the helper's path to core through the host services: next to `current_exe()` in a bundle, `target/<profile>/` in a debug build. The app has no App Sandbox entitlement, so the child needs none.
+
+**Update swap.** The updater replaces the bundle on disk (`adapters/bundle_swap.rs`), and a user can replace the app in Finder while it runs; the old app would then spawn the new helper. The helper's first frame names a protocol version and a build id, and on a mismatch the host refuses the open with "Torchsnap was updated; quit and reopen it". B has the same problem.
+
+**IPC.** `UnixStream::pair()`, the child's end as its stdin, stdout to `/dev/null`, stderr to a pipe the host reads. Frames are a `u32` little-endian length and a payload; the receiver refuses a length over its cap (about 64 MiB, above the largest legal frame: results and values are capped at 16 MiB, migrations at 32 MiB each and sent one per frame) before allocating, and treats any decode error as a dead helper. The host treats the helper's frames as untrusted. Encoding: serde with `postcard` and `serde_bytes` (serde is already a dependency of core; licence check first) or a hand-written codec of about 200 lines. Messages: `Hello { protocol, build }`, `Migration { index, text }`, `Open { path, limits, time_left }`, `Execute`/`Query { sql, params, time_left, max_result_bytes }`, `Vacuum { time_left }`, `DatabaseBytes`, `Close`; answers `Done(Ok(..))` or `Done(Err(Failure { kind, text }))`, where `kind` carries what the host downcasts today (budget refusal, `MigrationTooLarge`, `SchemaNamesAlterFunction`, out of memory, deadline) and `text` keeps the error texts the gadget gets. `time_left` is a duration since an `Instant` does not cross processes. Estimated cost: 10 to 20 µs per small call instead of 5 to 10 µs; a 16 MiB result about 10 ms more.
+
+**After a kill.** SQLite's commit survives a process crash at any point (WAL, `synchronous = normal`). The advisory locks die with the descriptors, so the database opens again at once; the next opener rolls back the open transaction and recovers the WAL index; temp files are unlinked at creation and freed at exit; a large WAL is cut back to 16 MiB at the next checkpoint. The gadget sees what it sees today (trap, turned off, console says why), but the "still running" card note and the "still ending" refusal go away, as do `GivenUpWorkers` and `HostNoteKind::SqlWorker`. One Warn record stays. A helper's stderr goes into the gadget's console; an unexpected exit traps and turns the gadget off like a component crash (ADR 0112), with the exit status and the last stderr lines. A crash in SQLite reached by gadget SQL (such as the stack overflow of todo `01M7YY7TG75EM2TZQNTH12XDN3` on `main`) then ends the helper, not the app.
+
+**Bounds before and after.** The call deadline stays in the host, which sends `time_left`. The progress-handler deadline, the 5 s lock wait, the 128 MiB per connection, the connection limits (16 MiB result and value, 2 000 columns, 16 384 instructions, 1 MiB SQL, 127 arguments), the database size bounds, the 5 min migrations, the authorizer and allowlists move into the helper unchanged. New: a hard end of a statement at deadline plus `GRACE`; VACUUM's copy-back and the 5 min FTS rebuild budget (Jakob 2026-11-23, part of sqlrules) become real bounds. Hostcall fuel stays in wasmtime.
+
+**Tests without sleeps.** Protocol encode/decode and refusals as pure functions; `serve` over a socketpair on a thread for the SQL behaviour; the process path by re-executing the test binary with `--exact <entry test>` and an environment variable (pattern in `crates/torchsnap-app/tests/crash_hook.rs`; the 87 MB core test binary starts in under 10 ms warm, about 180 SQL tests exist); a test-only `Hang` request with an injected `GRACE` makes the kill deterministic, then checks `Abandoned`, the reaped child, reopening at once, committed rows present, uncommitted rows gone and `PRAGMA integrity_check`; a test-only `Abort` for the crash path; a parent-death test through an intermediate process; a fake helper with another protocol version for the handshake. Test-only kinds sit behind a cargo feature release builds do not enable. `bundle-smoke` in `just fullcycle` checks the helper in the bundle.
+
+**Portability.** `just check-portable` and CI check core and platform on Linux and Windows. The client is `cfg(unix)`; on other targets `GuestDatabase::open` returns "gadget SQL needs a Unix host". The helper crate must compile on both, and the recipe gets `-p torchsnap-sql-helper`.
+
+**WIT and SDK.** No change. `sql-handle.execute`, `query` and `vacuum` keep their signatures and error texts. The SDK's SQL fake stays in-process.
+
+## Plan and size
+
+Builds on `rw-sqlrules` after it merges, when no other SQL branch is open (commit 2 moves code out of `guest_sql`). About 8 commits, an estimated +2 500 / -900 lines with tests:
+
+1. Protocol, framing with caps, codec, tests; licence check of the encoding crate (S).
+2. Crate `torchsnap-sql-helper` with the worker code behind `serve(stream)`, in-process tests, architecture rule (L).
+3. `GuestDatabase` as a client: spawn, handshake, reader thread, give-up by kill, reap, test launcher by re-exec; worker thread, `GivenUpWorkers` and the host note removed (L).
+4. Helper binary and its path through the host services; the app process stops installing the per-owner allocator (M).
+5. Packaging: `bundle`, `bundle-smoke`, `bundle-app --helper`, `verify-bundle`, `sign-bundle` (M).
+6. Helper stderr into the console; an unexpected exit traps and turns the gadget off (M).
+7. Quit and turn-off: close all helpers at once, kill at turn-off (S to M).
+8. Docs: a new ADR amending 0118, 0119, 0080 and 0046; author guide on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo and shrink the quit-overlap todo (M).
+
+## Risks
+
+The update swap under a running app (handshake, needs a test); packaging and notarizing a nested executable, not yet exercised in this project (the first notarized release is the real test); process spawning in tests under load; descriptor inheritance (backstop above); a helper crash becomes a trap instead of today's `Unusable` text, which authors may notice; moving code between crates while other branches touch `guest_sql`; a few MiB per SQL gadget (two bundled SQL gadgets: calculator and bangs); a kill during VACUUM's copy-back or a checkpoint is safe by SQLite's design but cannot be placed exactly in a test.
+
+## Follow-ups the helper makes possible
+
+Not part of this work: `sqlite3_hard_heap_limit64` per helper instead of the per-owner allocator (its refusal count, which tells the budget's NOMEM from SQLite's "too large", needs a replacement first); `PRAGMA case_sensitive_like` allowed again, since only the gadget's own connection would see the flag; a memory backstop for the whole helper via `proc_pid_rusage`; a sandbox profile that confines the helper to the gadget's `sql/` directory and the temp directory.
+
+## Open decisions for Jakob
+
+1. Design A (recommended), B or C.
+2. Turn-off: kill at once (recommended) or an `Interrupt` frame first, so the guest gets the turn-off text instead of a trap.
+3. A helper crash: trap and turn the gadget off (recommended) or today's error text with an unusable database.
+4. Crate: new crate `torchsnap-sql-helper` (recommended) or a bin target in core.
+5. Encoding: serde with postcard after the licence check (recommended) or a hand-written codec.
+
+The full analysis with file and line references is in the logbook of the GPUI rewrite run, `plans/sqlproc-analysis.md` (2026-11-23).
+
+## Relations
+
+- Blocked by: the merge of branch `rw-sqlrules` onto `gpui-rewrite`
