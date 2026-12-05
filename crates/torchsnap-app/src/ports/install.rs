@@ -10,8 +10,10 @@
 //! shows the result therefore reads `pending`, not the gadget list.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use futures::stream::BoxStream;
+use torchsnap_core::gadget_install::InstallOrigin;
 use torchsnap_core::gadget_install::InstallRequestView;
 use torchsnap_core::gadget_install::PendingGadget;
 
@@ -45,4 +47,23 @@ pub trait InstallPort: Send + Sync + 'static {
     /// Takes back the install, replace or uninstall of `id` made since
     /// start. Does file work: blocks.
     fn undo(&self, id: &str) -> Result<(), PortError>;
+
+    /// Queues the archives at `paths`, absolute, and starts staging
+    /// them. A path that is no `.torchsnap` file is ignored; the same
+    /// file queued twice shows one review. Does file work: blocks.
+    fn submit(&self, paths: &[PathBuf], origin: InstallOrigin);
+
+    /// Installs the ready request `id`. The result of the install shows
+    /// in `pending`; a refusal also leaves the request failed in the
+    /// queue, with the reason. Does file work: blocks.
+    fn confirm(&self, id: &str) -> Result<(), PortError>;
+
+    /// Drops the request `id` without installing it. Does file work:
+    /// blocks.
+    fn dismiss(&self, id: &str) -> Result<(), PortError>;
+
+    /// Leaves the marker that reopens Settings on the Gadgets page, then
+    /// starts the app again once this process has exited. The caller
+    /// quits after an `Ok`. Starts a process: blocks.
+    fn restart_to_apply(&self) -> Result<(), PortError>;
 }

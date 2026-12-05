@@ -193,6 +193,7 @@ pub fn start(
         xdg_config: dirs.config_dir.clone(),
         xdg_data: dirs.data_dir.clone(),
     });
+    let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let (host_events, _) = broadcast::channel::<HostEvent>(HOST_EVENT_CAPACITY);
 
@@ -280,11 +281,16 @@ pub fn start(
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
     );
+    let relaunch: super::install::Relaunch = Arc::new(move || {
+        let app = bundle.locate().context("locate the app bundle")?;
+        bundle.relaunch(&app).context("start the app again")
+    });
     let install: Arc<dyn InstallPort> = Arc::new(CoreInstall::start(
         &app_data_dir,
         &app_cache_dir,
         registered,
         Some(platform_paths),
+        relaunch,
     ));
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(
         Arc::clone(&host),
