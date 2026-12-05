@@ -34,6 +34,14 @@ pub struct SnapshotEntry {
     pub id: String,
     pub title: String,
     pub subtitle: Option<String>,
+    /// The icon as `<kind>:<value>`: `asset:<path>`, `heroicon:<name>` or
+    /// `emoji:<text>`. A host that has none to report leaves it out.
+    #[serde(default)]
+    pub icon: Option<String>,
+    /// The filled action slots (`primary`, `secondary`, `copy`, `reveal`,
+    /// `delete`, `open_settings`) in the order the entry lists them.
+    #[serde(default)]
+    pub actions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

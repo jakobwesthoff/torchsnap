@@ -58,9 +58,19 @@ impl Instance {
         Self::start_after(|_| {})
     }
 
+    /// Starts an instance whose seeded settings also hold `extra`, an
+    /// object of setting keys.
+    fn start_with_settings(extra: Value) -> Self {
+        Self::start_configured(extra, |_| {})
+    }
+
     /// Starts an instance after `prepare` ran with the control socket's
     /// path, whose directory exists by then.
     fn start_after(prepare: impl FnOnce(&Path)) -> Self {
+        Self::start_configured(json!({}), prepare)
+    }
+
+    fn start_configured(extra_settings: Value, prepare: impl FnOnce(&Path)) -> Self {
         // `/tmp` keeps the profile's own path short; a test profile is
         // never the system temporary directory, whose path is long.
         let profile = tempfile::Builder::new()
@@ -71,11 +81,13 @@ impl Instance {
         std::fs::create_dir_all(&app_data).expect("the app data directory");
         // A seen welcome window and no update checks keep the instance
         // from opening a window or reaching the network on its own.
-        std::fs::write(
-            app_data.join("settings.json"),
-            json!({"welcome.seenRevision": 999, "updates.automaticChecks": false}).to_string(),
-        )
-        .expect("the seeded settings");
+        let mut settings = json!({"welcome.seenRevision": 999, "updates.automaticChecks": false});
+        settings
+            .as_object_mut()
+            .expect("an object")
+            .extend(extra_settings.as_object().expect("an object").clone());
+        std::fs::write(app_data.join("settings.json"), settings.to_string())
+            .expect("the seeded settings");
 
         // The directory belongs to this user, which is how the socket's
         // location is found without asking the system for the user id.
@@ -443,6 +455,172 @@ fn a_window_screenshot_writes_a_png() {
         );
         assert!(!path.exists());
     }
+}
+
+// =========================================================
+// Search results
+// =========================================================
+
+impl Instance {
+    /// Shows the launcher and returns once it is visible.
+    fn show_launcher(&self) {
+        self.call("show", Value::Null);
+        self.eventually("the launcher showing", Instance::visible);
+    }
+
+    /// Types `text` and waits for a settled snapshot of that text in which
+    /// `wanted` holds. The gadgets index apps and settings panes in the
+    /// background after the start, so a search that ran too early misses
+    /// them: the query is cleared and typed again every few seconds.
+    fn search_until(&self, text: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+        let deadline = Instant::now() + START_TIMEOUT;
+        while Instant::now() < deadline {
+            self.call("query", json!({"text": ""}));
+            self.call("query", json!({"text": text}));
+            let round = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < round {
+                let snapshot = self.call("snapshot", Value::Null);
+                if snapshot["query"] == text && snapshot["searching"] == false && wanted(&snapshot)
+                {
+                    return snapshot;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        panic!("no result for {text:?} in time:\n{}", self.app_log());
+    }
+}
+
+/// The first result of `snapshot` whose title is `title`.
+fn result_titled<'a>(snapshot: &'a Value, title: &str) -> Option<&'a Value> {
+    snapshot["results"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["title"] == title)
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn an_application_is_found_with_its_icon() {
+    let app = Instance::start();
+    app.show_launcher();
+
+    let snapshot = app.search_until("safari", |snapshot| {
+        result_titled(snapshot, "Safari").is_some_and(|entry| {
+            entry["icon"]
+                .as_str()
+                .is_some_and(|icon| icon.starts_with("asset:"))
+        })
+    });
+
+    let safari = result_titled(&snapshot, "Safari").expect("the result exists");
+    assert_eq!(safari["source"], "app-launcher", "{safari}");
+    assert!(
+        safari["actions"]
+            .as_array()
+            .expect("a list")
+            .contains(&json!("primary")),
+        "{safari}"
+    );
+}
+
+/// Pressing Enter on the entry would open the real System Settings app,
+/// and the control channel has no method that resolves a result's action
+/// without running it. The test therefore stops before the launch: it
+/// shows that the pane is found, selected and bound to the primary slot,
+/// which is the slot Enter runs.
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn a_settings_pane_is_found_and_ready_to_open() {
+    let app = Instance::start();
+    app.show_launcher();
+
+    let snapshot = app.search_until("displays", |snapshot| {
+        result_titled(snapshot, "Displays").is_some()
+    });
+
+    let index = snapshot["results"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .position(|entry| entry["title"] == "Displays")
+        .expect("the result exists");
+    let pane = &snapshot["results"][index];
+    assert_eq!(pane["source"], "system-preferences", "{pane}");
+    assert_eq!(pane["actions"], json!(["primary"]), "{pane}");
+    assert!(pane["icon"].is_string(), "{pane}");
+    assert!(
+        pane["id"].as_str().expect("a string").contains("Displays"),
+        "the id names the pane: {pane}"
+    );
+    assert!(app.visible(), "nothing ran, so the launcher stays");
+    let windows = app.call("windows", Value::Null);
+    assert_eq!(windows["windows"].as_array().expect("a list").len(), 1);
+}
+
+// =========================================================
+// The console and settings windows
+// =========================================================
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn the_console_opens_and_shows_records_while_it_is_enabled() {
+    let app = Instance::start_with_settings(json!({"devConsole.enabled": true}));
+
+    assert_eq!(
+        app.call("window.open", json!({"id": "console"})),
+        json!({"ok": true})
+    );
+
+    app.eventually("the console holding records", |app| {
+        let snapshot = app.call("window.snapshot", json!({"id": "console"}));
+        snapshot["open"] == true && snapshot["total"].as_u64().is_some_and(|total| total > 0)
+    });
+    let snapshot = app.call("window.snapshot", json!({"id": "console"}));
+    assert!(snapshot["shown"].as_u64().is_some_and(|shown| shown > 0));
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn the_console_refuses_to_open_while_it_is_disabled() {
+    let app = Instance::start_with_settings(json!({"devConsole.enabled": false}));
+
+    let error = app.call_error("window.open", json!({"id": "console"}));
+
+    assert_eq!(error["code"], -3, "{error}");
+    let windows = app.call("windows", Value::Null);
+    assert!(
+        windows["windows"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .all(|window| window["label"] != "console"),
+        "{windows}"
+    );
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
+fn the_settings_window_opens_on_the_requested_section() {
+    let app = Instance::start();
+
+    assert_eq!(
+        app.call(
+            "window.open",
+            json!({"id": "settings", "params": {"section": "gadgets"}})
+        ),
+        json!({"ok": true})
+    );
+
+    let snapshot = app.call("window.snapshot", json!({"id": "settings"}));
+    assert_eq!(snapshot["section"], "gadgets", "{snapshot}");
+    assert!(
+        snapshot["sections"]
+            .as_array()
+            .expect("a list")
+            .contains(&json!("gadgets")),
+        "{snapshot}"
+    );
 }
 
 // =========================================================

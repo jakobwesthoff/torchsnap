@@ -133,6 +133,8 @@ impl HeadlessControl {
                     id: entry.inner.id,
                     title: entry.inner.title,
                     subtitle: entry.inner.subtitle,
+                    icon: None,
+                    actions: Vec::new(),
                 }));
             }
             Ok(())
