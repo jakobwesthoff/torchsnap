@@ -21,8 +21,9 @@
 // The lane also runs the gadget's view sessions (`lane_sessions.rs`),
 // taking turns with the gadget scope. Locks are taken in one order:
 // the bridge's instance mutex, then its lane slot, then this lane's
-// state, then the push into a session's channel. A session's message
-// is pushed under the state lock, and a push never blocks.
+// state, then the request table's, then the push into a session's
+// channel. A session's message is pushed under the state lock, and a
+// push never blocks.
 // =========================================================
 
 use std::collections::VecDeque;
@@ -44,7 +45,7 @@ use torchsnap_gadget_ui::link::ValidLink;
 #[path = "lane_sessions.rs"]
 mod sessions;
 
-use sessions::{SessionTimers, SessionWork, Sessions};
+use sessions::{Mark, SessionTimers, SessionWork, Sessions};
 
 /// How long a `notify` waits after a UI call of the gadget ended, so a view
 /// that notifies from its own call does not drive itself in a loop.
@@ -126,6 +127,15 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
 
     /// The view of a session hears that the session ended.
     fn close_session(&self, id: SessionId);
+
+    /// Session `id` ended while a call of it may still be inside the
+    /// guest, or before one that is queued for it ran. Runs under the lane's
+    /// lock, as does everything the lane tells its target about a session's
+    /// phase.
+    fn session_closed(&self, _id: SessionId) {}
+
+    /// No call of session `id` can run any more.
+    fn session_forgotten(&self, _id: SessionId) {}
 
     /// Open a markdown link of a view of the gadget, as its permissions
     /// allow, off the caller's thread. Runs outside the lane's lock.
@@ -575,6 +585,7 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
     fn close(&self, session: SessionId) {
         let mut state = self.shared.lock();
         state.sessions.close(session);
+        self.shared.tell_target_of_marks(&mut state);
         self.shared.changed.notify_all();
         self.shared.start_drain(&mut state);
     }
@@ -920,6 +931,19 @@ impl<T: LaneTarget> Shared<T> {
         }
     }
 
+    /// Tells the target of the sessions that ended or left the table since
+    /// the last time. Under the state lock, so the order of the marks is the
+    /// order of the sessions' phases: the target takes the table's lock and
+    /// no other.
+    fn tell_target_of_marks(&self, state: &mut State<T>) {
+        for mark in state.sessions.take_marks() {
+            match mark {
+                Mark::Closed(id) => self.target.session_closed(id),
+                Mark::Forgotten(id) => self.target.session_forgotten(id),
+            }
+        }
+    }
+
     /// The state lock. Nothing panics while it is held, so it is never
     /// poisoned.
     fn lock(&self) -> std::sync::MutexGuard<'_, State<T>> {
@@ -1012,6 +1036,7 @@ impl<T: LaneTarget> Shared<T> {
         }
         let closed = state.closed;
         let mut finished = state.sessions.finish(id, &work, outcome, closed);
+        self.tell_target_of_marks(&mut state);
         if finished.wake && !closed {
             state.push_wake();
         }
@@ -1226,6 +1251,8 @@ mod tests {
         /// The answers that came after their caller gave up, with their
         /// events.
         late: Mutex<Vec<LateAnswer>>,
+        /// `closed:<id>` and `forgotten:<id>`, as the lane told the target.
+        marks: Mutex<Vec<String>>,
     }
 
     /// The events of a call whose caller gave up, and its answer.
@@ -1364,6 +1391,17 @@ mod tests {
 
         fn close_session(&self, id: SessionId) {
             let _ = self.session_call(format!("close:{}", id.0));
+        }
+
+        fn session_closed(&self, id: SessionId) {
+            self.marks.lock().unwrap().push(format!("closed:{}", id.0));
+        }
+
+        fn session_forgotten(&self, id: SessionId) {
+            self.marks
+                .lock()
+                .unwrap()
+                .push(format!("forgotten:{}", id.0));
         }
 
         fn open_link(&self, link: &ValidLink) -> Result<(), LinkRefused> {
@@ -2766,6 +2804,127 @@ mod tests {
         ViewSessions::close(&*rig.lane, id);
         rig.lane.enqueue(queued(tick("still")));
         assert_eq!(rig.fake.wait_for_calls(1), vec![vec![tick("still")]]);
+    }
+
+    // ----- the target hears when a session is closed and forgotten -----
+
+    fn marks(rig: &Rig) -> Vec<String> {
+        rig.fake.marks.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn the_target_hears_a_launcher_close_at_once_and_the_forgetting_after_the_close_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+        let release = hold_lane(&rig);
+
+        ViewSessions::close(&*rig.lane, id);
+
+        assert_eq!(marks(&rig), ["closed:1"], "before the guest's close runs");
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+        assert_eq!(
+            rig.fake.order_so_far().last().map(String::as_str),
+            Some("close:1")
+        );
+    }
+
+    #[test]
+    fn a_close_while_the_open_runs_is_told_at_once_and_forgotten_after_the_close_call() {
+        let rig = rig();
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, _received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+
+        ViewSessions::close(&*rig.lane, id);
+
+        assert_eq!(
+            marks(&rig),
+            ["closed:1"],
+            "the open is still inside the guest"
+        );
+        release.send(()).unwrap();
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+        assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
+    }
+
+    #[test]
+    fn a_session_closed_before_its_open_ran_is_never_told_to_the_target() {
+        let rig = held_rig();
+        let (sink, _received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+
+        ViewSessions::close(&*rig.lane, id);
+        rig.lane.open();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(marks(&rig).is_empty(), "{:?}", marks(&rig));
+        assert!(rig.fake.order_so_far().is_empty(), "no call ever ran");
+    }
+
+    #[test]
+    fn a_host_panic_in_a_session_call_is_told_as_a_close_and_forgotten_after_its_close_call() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.panic_on_session.store(true, Ordering::SeqCst);
+
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+
+        assert_eq!(received.wait(2)[1], "ended 1 Failed");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+    }
+
+    #[test]
+    fn an_open_that_fails_is_told_closed_and_forgotten() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("cannot open".into()),
+            wake_gadget: false,
+        });
+        let (sink, received) = view_sink();
+        ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+
+        assert_eq!(received.wait(1)[0], "failed 1 cannot open");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+    }
+
+    #[test]
+    fn an_open_that_fails_after_the_launcher_closed_is_told_closed_once() {
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Err("cannot open".into()),
+            wake_gadget: false,
+        });
+        let (entered, release) = rig.fake.hold_next_call();
+        let (sink, _received) = view_sink();
+        let id = ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+        entered.recv_timeout(WAIT).expect("the open runs");
+        ViewSessions::close(&*rig.lane, id);
+
+        release.send(()).unwrap();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+        assert_eq!(rig.fake.order_so_far(), ["open:1"], "the view never opened");
+    }
+
+    #[test]
+    fn closing_the_lane_tells_the_target_nothing_about_its_sessions() {
+        let rig = rig();
+        let (_id, _received) = open_session(&rig);
+
+        rig.lane.close();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(
+            marks(&rig).is_empty(),
+            "the target cancels everything itself"
+        );
     }
 
     #[test]

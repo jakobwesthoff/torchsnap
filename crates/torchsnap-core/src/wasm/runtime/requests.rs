@@ -18,7 +18,7 @@
 // an earlier instance matches nothing in the new table.
 // =========================================================
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -36,14 +36,23 @@ use crate::wasm::bindings::torchsnap::host::website_metadata::{
 
 use super::clock::Clock;
 use super::limits::GuestExport;
+use crate::views::SessionId;
 
 pub(crate) type RequestId = u64;
+
+/// Who a request belongs to. Requests are looked up by id only: the
+/// gadget is one trust domain, and its executor is shared by all owners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum RequestOwner {
+    Gadget,
+    Session(SessionId),
+}
 
 /// How many HTTP requests, commands and website lookups run at once.
 const RUNNING_NETWORK_REQUESTS: usize = 4;
 /// How many of them wait for a slot to run.
 const WAITING_NETWORK_REQUESTS: usize = 32;
-/// How many sleeps a gadget may have.
+/// How many sleeps the gadget scope, and each session, may have.
 const SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.
 const HELD_BYTES: usize = 32 * 1024 * 1024;
@@ -90,6 +99,7 @@ pub(crate) struct Work {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Completion {
     pub(crate) id: RequestId,
+    pub(crate) owner: RequestOwner,
     /// The inherited stamp, still within its ten seconds.
     pub(crate) stamp: Option<Stamp>,
 }
@@ -158,12 +168,15 @@ struct Shared {
 #[derive(Default)]
 struct State {
     entries: HashMap<RequestId, Entry>,
+    /// Sessions that ended and may still have a call inside the guest.
+    closed_owners: HashSet<SessionId>,
     held_bytes: usize,
     closed: bool,
 }
 
 struct Entry {
     kind: Kind,
+    owner: RequestOwner,
     stamp: Option<Stamp>,
     stage: Stage,
     cancel: watch::Sender<bool>,
@@ -201,9 +214,14 @@ impl RequestTable {
         }
     }
 
-    /// Starts the work and returns its id. The stamp is the one of the
-    /// starting call, `None` for a call that has none.
-    pub(crate) fn start(&self, work: Work, stamp: Option<Stamp>) -> Result<RequestId, String> {
+    /// Starts the work for `owner` and returns its id. The stamp is the one
+    /// of the starting call, `None` for a call that has none.
+    pub(crate) fn start(
+        &self,
+        work: Work,
+        stamp: Option<Stamp>,
+        owner: RequestOwner,
+    ) -> Result<RequestId, String> {
         let Work { kind, future, stop } = work;
         let ends_by_drop = matches!(stop, Stop::Drop);
         let (cancel, cancelled) = watch::channel(false);
@@ -213,12 +231,18 @@ impl RequestTable {
             if state.closed {
                 return Err("the gadget is being turned off".to_owned());
             }
-            state.check_room_for(kind)?;
+            if let RequestOwner::Session(session) = owner
+                && state.closed_owners.contains(&session)
+            {
+                return Err("the view is closed".to_owned());
+            }
+            state.check_room_for(kind, owner)?;
             let id = self.shared.ids.fetch_add(1, Ordering::SeqCst) + 1;
             state.entries.insert(
                 id,
                 Entry {
                     kind,
+                    owner,
                     stamp,
                     // A sleep needs no permit, so it runs from the start.
                     stage: if kind == Kind::Sleep {
@@ -249,6 +273,37 @@ impl RequestTable {
     pub(crate) fn cancel(&self, id: RequestId) {
         let mut state = self.shared.lock();
         state.cancel(id);
+    }
+
+    /// The session ended: every request it owns is cancelled as `cancel`
+    /// does one, and a later start for it is refused, since a call of the
+    /// session may still be inside the guest and start more.
+    pub(crate) fn close_owner(&self, session: SessionId) {
+        let owner = RequestOwner::Session(session);
+        let mut state = self.shared.lock();
+        state.closed_owners.insert(session);
+        let ids: Vec<RequestId> = state
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.owner == owner)
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ids {
+            state.cancel(id);
+        }
+    }
+
+    /// No call of the session can run any more, so its closed mark is no
+    /// longer needed. Session ids are never reused, so the mark cannot
+    /// come back to bite a later session.
+    pub(crate) fn forget_owner(&self, session: SessionId) {
+        self.shared.lock().closed_owners.remove(&session);
+    }
+
+    /// How many sessions are marked closed.
+    #[cfg(test)]
+    pub(crate) fn closed_owners(&self) -> usize {
+        self.shared.lock().closed_owners.len()
     }
 
     /// How many network permits no request holds.
@@ -351,13 +406,21 @@ impl State {
     /// Whether one more request of `kind` fits the caps. Finished outcomes
     /// the gadget has not taken and tombstones count: only taking, a call
     /// ending or the work returning frees a slot.
-    fn check_room_for(&self, kind: Kind) -> Result<(), String> {
+    ///
+    /// Sleeps are counted per owner, since each session and the gadget scope
+    /// may have `SLEEPS`; the network requests of every owner share one
+    /// count.
+    fn check_room_for(&self, kind: Kind, owner: RequestOwner) -> Result<(), String> {
         let sleeps = self
             .entries
             .values()
-            .filter(|entry| entry.kind == Kind::Sleep)
+            .filter(|entry| entry.kind == Kind::Sleep && entry.owner == owner)
             .count();
-        let network = self.entries.len() - sleeps;
+        let network = self
+            .entries
+            .values()
+            .filter(|entry| entry.kind != Kind::Sleep)
+            .count();
         match kind {
             Kind::Sleep if sleeps >= SLEEPS => {
                 Err(format!("too many sleeps: at most {SLEEPS} at once"))
@@ -475,6 +538,7 @@ impl Shared {
                 return;
             }
             let kind = entry.kind;
+            let owner = entry.owner;
             let stamp = entry
                 .stamp
                 .filter(|stamp| kind != Kind::Sleep && stamp.is_alive(self.clock.now()));
@@ -493,7 +557,7 @@ impl Shared {
                     delivered: false,
                 };
             }
-            Completion { id, stamp }
+            Completion { id, owner, stamp }
         };
         // Outside the lock: the lane takes its own lock to queue it.
         (self.ready)(completion);
@@ -719,7 +783,11 @@ mod tests {
     fn nothing_else_reported(harness: &Harness) -> bool {
         let id = harness
             .table
-            .start(immediate(Kind::Sleep, Outcome::Slept), None)
+            .start(
+                immediate(Kind::Sleep, Outcome::Slept),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("the marker starts");
         let marker = next(&harness.completions);
         assert_eq!(marker.id, id);
@@ -733,8 +801,16 @@ mod tests {
     async fn ids_start_at_one() {
         let h = harness();
 
-        let first = h.table.start(immediate(Kind::Sleep, Outcome::Slept), None);
-        let second = h.table.start(immediate(Kind::Sleep, Outcome::Slept), None);
+        let first = h.table.start(
+            immediate(Kind::Sleep, Outcome::Slept),
+            None,
+            RequestOwner::Gadget,
+        );
+        let second = h.table.start(
+            immediate(Kind::Sleep, Outcome::Slept),
+            None,
+            RequestOwner::Gadget,
+        );
 
         assert_eq!((first, second), (Ok(1), Ok(2)));
     }
@@ -744,13 +820,21 @@ mod tests {
         let h = harness();
         let first = h
             .table
-            .start(immediate(Kind::Sleep, Outcome::Slept), None)
+            .start(
+                immediate(Kind::Sleep, Outcome::Slept),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         h.table.cancel_all();
 
         let (later, _completions) = table_over(&h.ids, &h.clock);
         let second = later
-            .start(immediate(Kind::Sleep, Outcome::Slept), None)
+            .start(
+                immediate(Kind::Sleep, Outcome::Slept),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
 
         assert!(second > first, "{first} then {second}");
@@ -761,7 +845,11 @@ mod tests {
         let h = harness();
         let (other, other_completions) = table_over(&h.ids, &h.clock);
         let foreign = other
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&other_completions);
 
@@ -780,7 +868,10 @@ mod tests {
     async fn take_before_the_work_ends_answers_none_and_after_it_answers_once() {
         let h = harness();
         let (work, mut probe) = gated(Kind::Metadata, Stop::Drop);
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
 
         assert!(h.table.take(id, Kind::Metadata).is_none());
@@ -799,7 +890,11 @@ mod tests {
         let h = harness();
         let id = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -819,7 +914,9 @@ mod tests {
         // order they were started.
         for _ in 0..4 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probe.wait_started();
             probes.push(probe);
         }
@@ -833,7 +930,9 @@ mod tests {
         let (first_to_run, order) = mpsc::channel();
         for n in 4..6 {
             let (work, probe) = gated_reporting(Kind::Http, Stop::Drop, &first_to_run, n);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probes.push(probe);
         }
         assert!(
@@ -859,13 +958,13 @@ mod tests {
         for n in 1..=36 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
             h.table
-                .start(work, None)
+                .start(work, None, RequestOwner::Gadget)
                 .unwrap_or_else(|e| panic!("request {n} is refused: {e}"));
             probes.push(probe);
         }
 
         let (work, _probe) = gated(Kind::Command, Stop::Drop);
-        let refused = h.table.start(work, None);
+        let refused = h.table.start(work, None, RequestOwner::Gadget);
 
         let message = refused.expect_err("4 running and 32 waiting are the limit");
         assert!(message.contains("too many"), "{message}");
@@ -877,19 +976,21 @@ mod tests {
         let mut probes = Vec::new();
         for _ in 0..36 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probes.push(probe);
         }
         for n in 1..=16 {
             let (work, probe) = gated(Kind::Sleep, Stop::Drop);
             h.table
-                .start(work, None)
+                .start(work, None, RequestOwner::Gadget)
                 .unwrap_or_else(|e| panic!("sleep {n} is refused: {e}"));
             probes.push(probe);
         }
 
         let (work, _probe) = gated(Kind::Sleep, Stop::Drop);
-        let refused = h.table.start(work, None);
+        let refused = h.table.start(work, None, RequestOwner::Gadget);
 
         let message = refused.expect_err("16 sleeps are the limit");
         assert!(message.contains("too many"), "{message}");
@@ -902,7 +1003,11 @@ mod tests {
         for _ in 0..36 {
             ids.push(
                 h.table
-                    .start(immediate(Kind::Metadata, pending_lookup()), None)
+                    .start(
+                        immediate(Kind::Metadata, pending_lookup()),
+                        None,
+                        RequestOwner::Gadget,
+                    )
                     .expect("starts"),
             );
         }
@@ -912,7 +1017,11 @@ mod tests {
 
         assert!(
             h.table
-                .start(immediate(Kind::Metadata, pending_lookup()), None)
+                .start(
+                    immediate(Kind::Metadata, pending_lookup()),
+                    None,
+                    RequestOwner::Gadget
+                )
                 .is_err(),
             "finished but untaken outcomes keep their slots"
         );
@@ -920,7 +1029,11 @@ mod tests {
 
         assert!(
             h.table
-                .start(immediate(Kind::Metadata, pending_lookup()), None)
+                .start(
+                    immediate(Kind::Metadata, pending_lookup()),
+                    None,
+                    RequestOwner::Gadget
+                )
                 .is_ok(),
             "taking frees the slot"
         );
@@ -931,7 +1044,11 @@ mod tests {
         let h = harness();
         let id = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -947,7 +1064,11 @@ mod tests {
         let h = harness();
         let id = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -961,12 +1082,20 @@ mod tests {
         let h = harness();
         let first = h
             .table
-            .start(immediate(Kind::Http, body_of(20 * 1024 * 1024)), None)
+            .start(
+                immediate(Kind::Http, body_of(20 * 1024 * 1024)),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
         let second = h
             .table
-            .start(immediate(Kind::Http, body_of(20 * 1024 * 1024)), None)
+            .start(
+                immediate(Kind::Http, body_of(20 * 1024 * 1024)),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -987,14 +1116,22 @@ mod tests {
         let h = harness();
         let first = h
             .table
-            .start(immediate(Kind::Http, body_of(20 * 1024 * 1024)), None)
+            .start(
+                immediate(Kind::Http, body_of(20 * 1024 * 1024)),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
         h.table.take(first, Kind::Http).expect("taken");
 
         let second = h
             .table
-            .start(immediate(Kind::Http, body_of(20 * 1024 * 1024)), None)
+            .start(
+                immediate(Kind::Http, body_of(20 * 1024 * 1024)),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -1010,7 +1147,10 @@ mod tests {
     async fn cancel_drops_a_running_request_and_no_completion_follows() {
         let h = harness();
         let (work, probe) = gated(Kind::Http, Stop::Drop);
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
 
         h.table.cancel(id);
@@ -1025,7 +1165,11 @@ mod tests {
         let h = harness();
         let id = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         assert_eq!(next(&h.completions).id, id);
 
@@ -1039,7 +1183,10 @@ mod tests {
     async fn cancel_tells_a_running_command_to_end_and_lets_it_clean_up() {
         let h = harness();
         let (work, probe) = killable_command();
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
 
         h.table.cancel(id);
@@ -1055,12 +1202,17 @@ mod tests {
         let mut running = Vec::new();
         for _ in 0..4 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probe.wait_started();
             running.push(probe);
         }
         let (work, queued) = killable_command();
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
 
         h.table.cancel(id);
         running[0].finish_with(body_of(1));
@@ -1082,12 +1234,17 @@ mod tests {
         let mut running = Vec::new();
         for _ in 0..4 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probe.wait_started();
             running.push(probe);
         }
         let (work, queued) = gated(Kind::Metadata, Stop::RunsOn);
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         assert_eq!(h.table.open_requests(), 5);
 
         h.table.cancel(id);
@@ -1113,12 +1270,16 @@ mod tests {
         let mut running = Vec::new();
         for _ in 0..4 {
             let (work, probe) = gated(Kind::Http, Stop::Drop);
-            h.table.start(work, None).expect("starts");
+            h.table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probe.wait_started();
             running.push(probe);
         }
         let (work, queued) = gated(Kind::Metadata, Stop::RunsOn);
-        h.table.start(work, None).expect("starts");
+        h.table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
 
         h.table.cancel_all();
 
@@ -1132,12 +1293,17 @@ mod tests {
         let mut lookups = Vec::new();
         for _ in 0..4 {
             let (work, probe) = gated(Kind::Metadata, Stop::RunsOn);
-            let id = h.table.start(work, None).expect("starts");
+            let id = h
+                .table
+                .start(work, None, RequestOwner::Gadget)
+                .expect("starts");
             probe.wait_started();
             lookups.push((id, probe));
         }
         let (queued_work, queued) = gated(Kind::Http, Stop::Drop);
-        h.table.start(queued_work, None).expect("starts");
+        h.table
+            .start(queued_work, None, RequestOwner::Gadget)
+            .expect("starts");
 
         for (id, _) in &lookups {
             h.table.cancel(*id);
@@ -1158,7 +1324,10 @@ mod tests {
     async fn the_outcome_of_a_cancelled_lookup_is_thrown_away_without_a_completion() {
         let h = harness();
         let (work, mut probe) = gated(Kind::Metadata, Stop::RunsOn);
-        let id = h.table.start(work, None).expect("starts");
+        let id = h
+            .table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
         h.table.cancel(id);
 
@@ -1173,11 +1342,17 @@ mod tests {
     async fn cancel_all_ends_everything_and_refuses_new_requests() {
         let h = harness();
         let (work, probe) = gated(Kind::Http, Stop::Drop);
-        h.table.start(work, None).expect("starts");
+        h.table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
         let done = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 
@@ -1187,7 +1362,11 @@ mod tests {
         assert!(h.table.take(done, Kind::Metadata).is_none());
         assert!(
             h.table
-                .start(immediate(Kind::Sleep, Outcome::Slept), None)
+                .start(
+                    immediate(Kind::Sleep, Outcome::Slept),
+                    None,
+                    RequestOwner::Gadget
+                )
                 .is_err()
         );
     }
@@ -1200,7 +1379,11 @@ mod tests {
         let stamp = stamp_at(&h.clock, 7);
         let id = h
             .table
-            .start(immediate(Kind::Http, body_of(1)), Some(stamp))
+            .start(
+                immediate(Kind::Http, body_of(1)),
+                Some(stamp),
+                RequestOwner::Gadget,
+            )
             .expect("starts");
 
         let completion = next(&h.completions);
@@ -1209,6 +1392,7 @@ mod tests {
             completion,
             Completion {
                 id,
+                owner: RequestOwner::Gadget,
                 stamp: Some(stamp)
             }
         );
@@ -1219,7 +1403,9 @@ mod tests {
         let h = harness();
         let stamp = stamp_at(&h.clock, 7);
         let (work, mut probe) = gated(Kind::Http, Stop::Drop);
-        h.table.start(work, Some(stamp)).expect("starts");
+        h.table
+            .start(work, Some(stamp), RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
 
         h.clock.advance(Stamp::LIFETIME + Duration::from_millis(1));
@@ -1233,7 +1419,9 @@ mod tests {
         let h = harness();
         let stamp = stamp_at(&h.clock, 7);
         let (work, mut probe) = gated(Kind::Http, Stop::Drop);
-        h.table.start(work, Some(stamp)).expect("starts");
+        h.table
+            .start(work, Some(stamp), RequestOwner::Gadget)
+            .expect("starts");
         probe.wait_started();
 
         h.clock.advance(Stamp::LIFETIME);
@@ -1248,7 +1436,11 @@ mod tests {
         let stamp = stamp_at(&h.clock, 7);
 
         h.table
-            .start(immediate(Kind::Sleep, Outcome::Slept), Some(stamp))
+            .start(
+                immediate(Kind::Sleep, Outcome::Slept),
+                Some(stamp),
+                RequestOwner::Gadget,
+            )
             .expect("starts");
 
         assert_eq!(next(&h.completions).stamp, None);
@@ -1259,10 +1451,208 @@ mod tests {
         let h = harness();
 
         h.table
-            .start(immediate(Kind::Http, body_of(1)), None)
+            .start(
+                immediate(Kind::Http, body_of(1)),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
 
         assert_eq!(next(&h.completions).stamp, None);
+    }
+
+    // ─── owners ──────────────────────────────────────────
+
+    const SESSION_ONE: RequestOwner = RequestOwner::Session(SessionId(1));
+    const SESSION_TWO: RequestOwner = RequestOwner::Session(SessionId(2));
+
+    fn start_gated_sleeps(h: &Harness, owner: RequestOwner, count: usize) -> Vec<Probe> {
+        (0..count)
+            .map(|n| {
+                let (work, probe) = gated(Kind::Sleep, Stop::Drop);
+                h.table
+                    .start(work, None, owner)
+                    .unwrap_or_else(|e| panic!("sleep {n} of {owner:?} is refused: {e}"));
+                probe
+            })
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_session_may_start_sleeps_while_the_gadget_scope_holds_sixteen() {
+        let h = harness();
+        let _gadget = start_gated_sleeps(&h, RequestOwner::Gadget, 16);
+
+        let _session = start_gated_sleeps(&h, SESSION_ONE, 16);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_seventeenth_sleep_of_one_session_is_refused_and_another_session_still_starts() {
+        let h = harness();
+        let _first = start_gated_sleeps(&h, SESSION_ONE, 16);
+
+        let (work, _probe) = gated(Kind::Sleep, Stop::Drop);
+        let refused = h.table.start(work, None, SESSION_ONE);
+        let message = refused.expect_err("16 sleeps are the limit of one session");
+        assert!(message.contains("too many sleeps"), "{message}");
+
+        let _second = start_gated_sleeps(&h, SESSION_TWO, 1);
+        let _gadget = start_gated_sleeps(&h, RequestOwner::Gadget, 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn network_requests_are_capped_across_owners() {
+        let h = harness();
+        let mut probes = Vec::new();
+        for n in 0..36 {
+            let owner = if n < 20 {
+                RequestOwner::Gadget
+            } else {
+                SESSION_ONE
+            };
+            let (work, probe) = gated(Kind::Http, Stop::Drop);
+            h.table
+                .start(work, None, owner)
+                .unwrap_or_else(|e| panic!("request {n} is refused: {e}"));
+            probes.push(probe);
+        }
+
+        for owner in [RequestOwner::Gadget, SESSION_ONE, SESSION_TWO] {
+            let (work, _probe) = gated(Kind::Http, Stop::Drop);
+            let message = h
+                .table
+                .start(work, None, owner)
+                .expect_err("4 running and 32 waiting are the limit of the gadget");
+            assert!(
+                message.contains("too many requests"),
+                "{owner:?}: {message}"
+            );
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn close_owner_ends_only_that_sessions_requests() {
+        let h = harness();
+        // An outcome the session never took.
+        let untaken = h
+            .table
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                SESSION_ONE,
+            )
+            .expect("starts");
+        next(&h.completions);
+        // Four running requests hold every permit.
+        let mut running = Vec::new();
+        for owner in [SESSION_ONE, SESSION_ONE, SESSION_TWO, RequestOwner::Gadget] {
+            let (work, probe) = gated(Kind::Http, Stop::Drop);
+            h.table.start(work, None, owner).expect("starts");
+            probe.wait_started();
+            running.push(probe);
+        }
+        // One of the session's waits for a permit, and a sleep runs.
+        let (work, queued) = gated(Kind::Http, Stop::Drop);
+        h.table.start(work, None, SESSION_ONE).expect("starts");
+        let mut sleeps = start_gated_sleeps(&h, SESSION_ONE, 1);
+        sleeps[0].wait_started();
+        assert_eq!(h.table.open_requests(), 7);
+
+        h.table.close_owner(SessionId(1));
+
+        running[0].wait_ended();
+        running[1].wait_ended();
+        sleeps.remove(0).wait_ended();
+        assert_eq!(
+            h.table.open_requests(),
+            2,
+            "session two and the gadget keep their requests"
+        );
+        assert!(h.table.take(untaken, Kind::Metadata).is_none());
+        // The freed permits go to a request nobody cancelled, never to the
+        // cancelled one that waited.
+        let (work, started_after) = gated(Kind::Http, Stop::Drop);
+        h.table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
+        started_after.wait_started();
+        assert!(!queued.has_started(), "a cancelled request never begins");
+        for kept in &running[2..] {
+            assert!(
+                kept.ended.try_recv().is_err(),
+                "a request of another owner goes on"
+            );
+        }
+        assert!(nothing_else_reported(&h), "no completion follows a close");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_closed_owners_running_lookup_stays_a_tombstone_until_it_returns() {
+        let h = harness();
+        let mut lookups = Vec::new();
+        for _ in 0..4 {
+            let (work, probe) = gated(Kind::Metadata, Stop::RunsOn);
+            h.table.start(work, None, SESSION_ONE).expect("starts");
+            probe.wait_started();
+            lookups.push(probe);
+        }
+        let (queued_work, queued) = gated(Kind::Http, Stop::Drop);
+        h.table
+            .start(queued_work, None, RequestOwner::Gadget)
+            .expect("starts");
+
+        h.table.close_owner(SessionId(1));
+
+        assert_eq!(
+            h.table.open_requests(),
+            5,
+            "four tombstones and the waiting request"
+        );
+        assert!(
+            !queued.has_started(),
+            "the lookups still hold their permits"
+        );
+        lookups[0].finish_with(pending_lookup());
+        queued.wait_started();
+        assert!(
+            nothing_else_reported(&h),
+            "the outcome of a closed owner's lookup is thrown away"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_for_a_closed_owner_is_refused_until_it_is_forgotten() {
+        let h = harness();
+        h.table.close_owner(SessionId(1));
+
+        let refused = h
+            .table
+            .start(immediate(Kind::Sleep, Outcome::Slept), None, SESSION_ONE);
+        assert_eq!(refused, Err("the view is closed".to_owned()));
+        assert_eq!(h.table.open_requests(), 0, "nothing was added");
+        assert!(
+            h.table
+                .start(immediate(Kind::Sleep, Outcome::Slept), None, SESSION_TWO)
+                .is_ok(),
+            "another session is not affected"
+        );
+        assert_eq!(h.table.closed_owners(), 1);
+
+        h.table.forget_owner(SessionId(1));
+        assert_eq!(h.table.closed_owners(), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_completion_names_its_owner() {
+        let h = harness();
+        let id = h
+            .table
+            .start(immediate(Kind::Http, body_of(1)), None, SESSION_TWO)
+            .expect("starts");
+
+        let completion = next(&h.completions);
+
+        assert_eq!((completion.id, completion.owner), (id, SESSION_TWO));
     }
 
     // ─── what a call may do ──────────────────────────────
@@ -1330,7 +1720,11 @@ mod tests {
         let h = harness();
         let id = h
             .table
-            .start(immediate(Kind::Metadata, pending_lookup()), None)
+            .start(
+                immediate(Kind::Metadata, pending_lookup()),
+                None,
+                RequestOwner::Gadget,
+            )
             .expect("starts");
         next(&h.completions);
 

@@ -27,7 +27,7 @@ use crate::wasm::bindings::torchsnap::host::website_metadata::{
 };
 
 use super::super::GadgetState;
-use super::super::requests::{Kind, Outcome, RequestTable, Stop, Work};
+use super::super::requests::{Kind, Outcome, RequestOwner, RequestTable, Stop, Work};
 use super::command::{NO_RULES, TARGET as COMMAND_TARGET, emit_command_audit};
 use super::website_metadata::{NOT_DECLARED, TARGET as METADATA_TARGET};
 
@@ -79,7 +79,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp)
+        table.start(work, self.call_stamp, RequestOwner::Gadget)
     }
 
     fn start_command(
@@ -129,7 +129,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Kill(kill),
         };
-        table.start(work, self.call_stamp)
+        table.start(work, self.call_stamp, RequestOwner::Gadget)
     }
 
     fn start_metadata(&mut self, domain: String) -> Result<RequestId, String> {
@@ -155,7 +155,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::RunsOn,
         };
-        table.start(work, self.call_stamp)
+        table.start(work, self.call_stamp, RequestOwner::Gadget)
     }
 
     fn start_sleep(&mut self, milliseconds: u32) -> Result<RequestId, String> {
@@ -169,7 +169,7 @@ impl Host for GadgetState {
             }),
             stop: Stop::Drop,
         };
-        table.start(work, self.call_stamp)
+        table.start(work, self.call_stamp, RequestOwner::Gadget)
     }
 
     fn cancel(&mut self, request: RequestId) {

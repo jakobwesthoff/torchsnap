@@ -196,6 +196,8 @@ struct Slot {
     images: ImageStore,
     /// The parsed markdown of the newest valid tree.
     markdown: ViewMarkdown,
+    /// The lane told its target that the session ended.
+    marked_closed: bool,
 }
 
 /// The image bytes a session holds for the trees the launcher may still
@@ -436,6 +438,18 @@ pub(super) struct Sessions {
     /// before it could tell them. Filled by `close_all` and by an orphaned
     /// open that returned `Ok`; the host reads it once the instance is idle.
     owed_close: Vec<SessionId>,
+    /// What the lane tells its target of the sessions' phases, in order.
+    marks: Vec<Mark>,
+}
+
+/// A change of a session's phase the target hears of.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Mark {
+    /// The session ended, and a call of it may still be inside the guest or
+    /// queued.
+    Closed(SessionId),
+    /// No call of the session can run any more.
+    Forgotten(SessionId),
 }
 
 /// The key under which an event replaces a waiting one of the same kind.
@@ -456,6 +470,7 @@ impl Sessions {
             slots: BTreeMap::new(),
             timers,
             owed_close: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -498,6 +513,7 @@ impl Sessions {
                 window: WindowState::default(),
                 images: ImageStore::default(),
                 markdown: ViewMarkdown::default(),
+                marked_closed: false,
             },
         );
         Ok(())
@@ -644,11 +660,15 @@ impl Sessions {
             Phase::Opening(_) => {
                 self.slots.remove(&id);
             }
-            Phase::Running { .. } => slot.phase = Phase::ClosedWhileRunning,
+            Phase::Running { .. } => {
+                slot.phase = Phase::ClosedWhileRunning;
+                mark_closed(&mut self.marks, id, slot);
+            }
             Phase::Open => {
                 slot.phase = Phase::Closing;
                 slot.pending.clear();
                 slot.unsubscribe();
+                mark_closed(&mut self.marks, id, slot);
             }
             Phase::Closing | Phase::ClosedWhileRunning | Phase::CloseRunning | Phase::Orphaned => {}
         }
@@ -836,7 +856,9 @@ impl Sessions {
             return Finished::default();
         }
         if matches!(work, SessionWork::Close) {
-            self.slots.remove(&id);
+            if let Some(slot) = self.slots.remove(&id) {
+                forget(&mut self.marks, id, slot);
+            }
             return Finished::default();
         }
         let Ok(Some(outcome)) = outcome else {
@@ -848,6 +870,7 @@ impl Sessions {
                     slot.phase = Phase::Closing;
                     slot.pending.clear();
                     slot.unsubscribe();
+                    mark_closed(&mut self.marks, id, slot);
                     Finished {
                         message: Some((
                             slot.sink.clone(),
@@ -875,8 +898,8 @@ impl Sessions {
             (SessionWork::Open(_), Phase::ClosedWhileRunning) => {
                 if outcome.reply.is_ok() {
                     slot.phase = Phase::Closing;
-                } else {
-                    self.slots.remove(&id);
+                } else if let Some(slot) = self.slots.remove(&id) {
+                    forget(&mut self.marks, id, slot);
                 }
                 Finished {
                     message: None,
@@ -919,9 +942,11 @@ impl Sessions {
                     }
                     Err(reason) => {
                         let slot = self.slots.remove(&id).expect("looked up above");
+                        let sink = slot.sink.clone();
+                        forget(&mut self.marks, id, slot);
                         Finished {
                             message: Some((
-                                slot.sink,
+                                sink,
                                 ViewMessage::Failed {
                                     session: id,
                                     reason,
@@ -1062,6 +1087,11 @@ impl Sessions {
         }
     }
 
+    /// What the target has not heard yet of the sessions' phases, emptied.
+    pub(super) fn take_marks(&mut self) -> Vec<Mark> {
+        std::mem::take(&mut self.marks)
+    }
+
     /// The sessions owed a close, emptied.
     pub(super) fn take_owed_closes(&mut self) -> Vec<SessionId> {
         std::mem::take(&mut self.owed_close)
@@ -1091,9 +1121,25 @@ impl Sessions {
                 window: WindowState::default(),
                 images: ImageStore::default(),
                 markdown: ViewMarkdown::default(),
+                marked_closed: false,
             },
         );
     }
+}
+
+/// The session ended: the target hears of it once.
+fn mark_closed(marks: &mut Vec<Mark>, id: SessionId, slot: &mut Slot) {
+    if !std::mem::replace(&mut slot.marked_closed, true) {
+        marks.push(Mark::Closed(id));
+    }
+}
+
+/// `slot` leaves the table after the last call of its session returned.
+fn forget(marks: &mut Vec<Mark>, id: SessionId, slot: Slot) {
+    if !slot.marked_closed {
+        marks.push(Mark::Closed(id));
+    }
+    marks.push(Mark::Forgotten(id));
 }
 
 /// Make the reply's list what session `id` listens to, and return the

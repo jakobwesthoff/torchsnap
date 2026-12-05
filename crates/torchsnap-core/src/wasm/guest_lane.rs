@@ -561,6 +561,14 @@ impl LaneTarget for GuestTarget {
         self.session_outcome(id, self.instance.ui_update(id, events, host))
     }
 
+    fn session_closed(&self, id: SessionId) {
+        self.table.close_owner(id);
+    }
+
+    fn session_forgotten(&self, id: SessionId) {
+        self.table.forget_owner(id);
+    }
+
     fn honour_view_effects(&self, effects: Vec<Effect>) {
         // They are gadget-wide, so they carry no stamp.
         match self.links.upgrade() {
