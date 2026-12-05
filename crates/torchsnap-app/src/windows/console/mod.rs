@@ -36,6 +36,8 @@ use torchsnap_ui::theme;
 use self::keys::bindings;
 use self::model::{ConsoleEvent, ConsoleModel, Step};
 pub use self::rows::ClockZone;
+use crate::app_state;
+use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
 use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::registry;
@@ -155,8 +157,13 @@ pub struct ConsoleWindow {
 }
 
 impl ConsoleWindow {
-    fn with_port(port: Arc<dyn ConsolePort>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let model = cx.new(|cx| ConsoleModel::new(port, cx));
+    fn with_port(
+        port: Arc<dyn ConsolePort>,
+        gadgets: Entity<GadgetsModel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let model = cx.new(|cx| ConsoleModel::new(port, gadgets, cx));
         let rows_model = model.clone();
         let zone = cx.try_global::<ClockZone>().copied().unwrap_or_default();
         let columns = cx.new(|_| {
@@ -391,7 +398,10 @@ impl WindowSpec for ConsoleWindow {
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let ConsolePortGlobal(port) = cx.global::<ConsolePortGlobal>().clone();
-        Self::with_port(port, window, cx)
+        // The models exist from start step 14 on, before any window can
+        // open.
+        let gadgets = app_state::models(cx).gadgets;
+        Self::with_port(port, gadgets, window, cx)
     }
 
     fn reopen(&mut self, (): Self::Params, window: &mut Window, cx: &mut Context<Self>) {

@@ -11,13 +11,15 @@
 //! list of rows that pass the filters, indexable by position for the
 //! virtual list, the pump task that applies batches, and the crash note.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use futures::StreamExt as _;
-use gpui::{Context, EventEmitter, Task};
+use gpui::{Context, Entity, EventEmitter, Subscription, Task};
 use torchsnap_core::console::{Batch, Level, OpId, Record, Row, Source, View};
+use torchsnap_ui::theme::colors::GADGET_DOT_COUNT;
 
+use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::{ConsolePort, CrashNote};
 
 /// The target of the record the adapter writes for an unseen crash.
@@ -65,6 +67,40 @@ struct CrashProgress {
     marked: bool,
 }
 
+/// The colour a gadget id asks for: FNV-1a over its UTF-8 bytes, modulo
+/// the number of colours. The hash is written out because the colours are
+/// part of what users learn, and `std`'s hashers may change between Rust
+/// releases.
+fn preferred_slot(id: &str) -> usize {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let hash = id.bytes().fold(OFFSET_BASIS, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(PRIME)
+    });
+    (hash % GADGET_DOT_COUNT as u64) as usize
+}
+
+/// Gives every gadget a colour slot. Gadgets are served in sorted id order,
+/// each taking its preferred slot or the next free one after it (wrapping),
+/// so a gadget moves only when an earlier one collides with it. Past
+/// [`GADGET_DOT_COUNT`] gadgets no slot is free and the rest keep their
+/// preferred one.
+fn assign_dot_slots<'a>(ids: impl Iterator<Item = &'a str>) -> BTreeMap<String, usize> {
+    let sorted: BTreeSet<&str> = ids.collect();
+    let mut taken = [false; GADGET_DOT_COUNT];
+    let mut slots = BTreeMap::new();
+    for id in sorted {
+        let preferred = preferred_slot(id);
+        let slot = (0..GADGET_DOT_COUNT)
+            .map(|step| (preferred + step) % GADGET_DOT_COUNT)
+            .find(|slot| !taken[*slot])
+            .unwrap_or(preferred);
+        taken[slot] = true;
+        slots.insert(id.to_owned(), slot);
+    }
+    slots
+}
+
 pub struct ConsoleModel {
     port: Arc<dyn ConsolePort>,
     view: View,
@@ -78,10 +114,13 @@ pub struct ConsoleModel {
     /// a filter changes. Gap markers carry no number and are never
     /// selected.
     selected: Option<u64>,
-    /// Every gadget that has written a record since the window opened,
-    /// sorted. A gadget's position here picks its colour, so clearing the
-    /// buffer or evicting its records does not recolour the others.
-    gadgets: BTreeSet<String>,
+    /// The dot colour of every loaded gadget, assigned by
+    /// [`assign_dot_slots`]. It follows the loaded set, not the records, so
+    /// clearing the buffer or evicting records recolours nothing.
+    dot_slots: BTreeMap<String, usize>,
+    /// Kept so the list the slots follow lives as long as the model.
+    _gadgets: Entity<GadgetsModel>,
+    _loaded: Subscription,
     crash: CrashProgress,
     _pump: Task<()>,
     _crash_task: Task<()>,
@@ -90,7 +129,11 @@ pub struct ConsoleModel {
 impl ConsoleModel {
     /// Subscribes to the port and asks for the crash note. With the
     /// console off there is no stream and the model starts ended.
-    pub fn new(port: Arc<dyn ConsolePort>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        port: Arc<dyn ConsolePort>,
+        gadgets: Entity<GadgetsModel>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let stream = port.stream();
         let open = stream.is_some();
         let pump_task = match stream {
@@ -129,7 +172,16 @@ impl ConsoleModel {
             open,
             hovered: None,
             selected: None,
-            gadgets: BTreeSet::new(),
+            dot_slots: assign_dot_slots(gadgets.read(cx).gadgets().iter().map(|g| g.id.as_str())),
+            _loaded: cx.observe(&gadgets, |model, gadgets, cx| {
+                let loaded = gadgets.read(cx).gadgets();
+                let slots = assign_dot_slots(loaded.iter().map(|gadget| gadget.id.as_str()));
+                if slots != model.dot_slots {
+                    model.dot_slots = slots;
+                    cx.notify();
+                }
+            }),
+            _gadgets: gadgets,
             crash: CrashProgress::default(),
             _pump: pump_task,
             _crash_task: crash_task,
@@ -161,12 +213,18 @@ impl ConsoleModel {
         self.view.copy_all()
     }
 
-    /// The source's place in the sorted list of gadgets the window has
-    /// seen. The host is no gadget and has none.
+    /// The colour slot of the source's dot. The host is no gadget and has
+    /// none. A gadget that is not loaded any more (it logged before it
+    /// went) keeps the colour its id hashes to.
     pub fn dot_position(&self, source: &Source) -> Option<usize> {
         match source {
             Source::Torchsnap => None,
-            Source::Gadget(id) => self.gadgets.iter().position(|seen| seen == id),
+            Source::Gadget(id) => Some(
+                self.dot_slots
+                    .get(id)
+                    .copied()
+                    .unwrap_or_else(|| preferred_slot(id)),
+            ),
         }
     }
 
@@ -266,12 +324,6 @@ impl ConsoleModel {
         {
             self.crash.displayed = true;
         }
-        self.gadgets.extend(
-            batch
-                .records
-                .iter()
-                .filter_map(|record| record.gadget.clone()),
-        );
         let applied = self.view.apply(batch);
         for _ in 0..applied.removed_front.min(self.visible.len()) {
             self.visible.pop_front();
@@ -369,11 +421,18 @@ mod tests {
     use gpui::{AppContext as _, Entity, TestAppContext};
 
     use super::*;
+    use crate::ports::gadgets::GadgetsChange;
     use crate::test_support::console::FakeConsole;
+    use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
+    use crate::test_support::settings::{FakeSettings, settings_model};
 
     fn model(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Entity<ConsoleModel> {
         let port: Arc<dyn ConsolePort> = fake.clone();
-        cx.update(|cx| cx.new(|cx| ConsoleModel::new(port, cx)))
+        cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings, cx);
+            cx.new(|cx| ConsoleModel::new(port, gadgets, cx))
+        })
     }
 
     fn messages(model: &Entity<ConsoleModel>, cx: &mut TestAppContext) -> Vec<String> {
@@ -413,62 +472,168 @@ mod tests {
         assert_eq!(messages(&model, cx), ["held", "live"]);
     }
 
-    fn from_gadget(gadget: Option<&str>) -> Arc<torchsnap_core::console::Record> {
-        FakeConsole::record(Level::Info, gadget, "x")
+    /// The model over a console fake and a gadgets model that lists
+    /// `loaded`.
+    fn model_with_gadgets(
+        loaded: &[&str],
+        cx: &mut TestAppContext,
+    ) -> (Entity<ConsoleModel>, Arc<FakeGadgets>) {
+        let console = FakeConsole::new();
+        let gadgets = FakeGadgets::new(loaded.iter().map(|id| native(id, id)).collect());
+        let model = cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([]), cx);
+            let list = gadgets_model(gadgets.clone(), settings, cx);
+            let port: Arc<dyn ConsolePort> = console;
+            cx.new(|cx| ConsoleModel::new(port, list, cx))
+        });
+        (model, gadgets)
     }
 
+    /// The dot positions of `ids`, `None` for the host (`""`).
     fn positions(
         model: &Entity<ConsoleModel>,
-        gadgets: &[Option<&str>],
+        ids: &[&str],
         cx: &mut TestAppContext,
     ) -> Vec<Option<usize>> {
         model.read_with(cx, |model, _| {
-            gadgets
-                .iter()
-                .map(|gadget| {
-                    let source =
-                        gadget.map_or(Source::Torchsnap, |id| Source::Gadget(id.to_owned()));
+            ids.iter()
+                .map(|id| {
+                    let source = if id.is_empty() {
+                        Source::Torchsnap
+                    } else {
+                        Source::Gadget((*id).to_owned())
+                    };
                     model.dot_position(&source)
                 })
                 .collect()
         })
     }
 
-    #[gpui::test]
-    fn a_gadgets_dot_position_is_its_place_among_the_sorted_gadgets_seen(cx: &mut TestAppContext) {
-        let fake = FakeConsole::new();
-        let model = model(&fake, cx);
-        fake.send(
-            vec![
-                from_gadget(Some("emoji")),
-                from_gadget(None),
-                from_gadget(Some("calculator")),
-            ],
-            0,
-        );
-        cx.run_until_parked();
-        let all = [None, Some("calculator"), Some("emoji"), Some("unseen")];
-        assert_eq!(positions(&model, &all, cx), [None, Some(0), Some(1), None]);
+    // The FNV-1a hashes of these ids modulo 16: bangs 0, clipboard 1,
+    // aardvark 3, weather 3, calculator 13, emoji 13.
 
-        // A gadget that sorts first moves the others down by one: the
-        // colours are stable only while the set of gadgets is.
-        fake.send(vec![from_gadget(Some("aardvark"))], 0);
+    #[gpui::test]
+    fn a_gadget_without_a_collision_gets_the_slot_its_id_hashes_to(cx: &mut TestAppContext) {
+        let (model, _) = model_with_gadgets(&["calculator", "bangs", "clipboard"], cx);
+        assert_eq!(
+            positions(&model, &["bangs", "clipboard", "calculator"], cx),
+            [Some(0), Some(1), Some(13)]
+        );
+    }
+
+    #[gpui::test]
+    fn the_host_has_no_dot(cx: &mut TestAppContext) {
+        let (model, _) = model_with_gadgets(&["bangs"], cx);
+        assert_eq!(positions(&model, &[""], cx), [None]);
+    }
+
+    #[gpui::test]
+    fn of_two_colliding_gadgets_the_later_in_sorted_order_moves_on(cx: &mut TestAppContext) {
+        // Listed in reverse: the assignment follows the sorted ids, not
+        // the order of the list.
+        let (model, _) = model_with_gadgets(&["weather", "emoji", "calculator", "aardvark"], cx);
+        assert_eq!(
+            positions(&model, &["aardvark", "weather", "calculator", "emoji"], cx),
+            [Some(3), Some(4), Some(13), Some(14)]
+        );
+    }
+
+    #[gpui::test]
+    fn probing_wraps_from_the_last_slot_to_the_first(cx: &mut TestAppContext) {
+        // "one" and "p" both hash to 15.
+        let (model, _) = model_with_gadgets(&["p", "one"], cx);
+        assert_eq!(positions(&model, &["one", "p"], cx), [Some(15), Some(0)]);
+    }
+
+    #[gpui::test]
+    fn a_new_gadget_that_collides_with_nothing_moves_no_other(cx: &mut TestAppContext) {
+        let (model, gadgets) = model_with_gadgets(&["calculator", "clipboard"], cx);
+        let before = positions(&model, &["calculator", "clipboard"], cx);
+
+        gadgets.set_gadgets(vec![
+            native("calculator", "calculator"),
+            native("clipboard", "clipboard"),
+            native("bangs", "bangs"),
+        ]);
+        gadgets.announce(GadgetsChange::Resync);
         cx.run_until_parked();
-        assert_eq!(positions(&model, &all, cx), [None, Some(1), Some(2), None]);
+
+        assert_eq!(positions(&model, &["calculator", "clipboard"], cx), before);
+        assert_eq!(positions(&model, &["bangs"], cx), [Some(0)]);
+    }
+
+    #[gpui::test]
+    fn installing_a_colliding_gadget_moves_only_that_one(cx: &mut TestAppContext) {
+        let (model, gadgets) = model_with_gadgets(&["calculator", "clipboard"], cx);
+        assert_eq!(
+            positions(&model, &["calculator", "clipboard"], cx),
+            [Some(13), Some(1)]
+        );
+
+        gadgets.set_gadgets(vec![
+            native("calculator", "calculator"),
+            native("clipboard", "clipboard"),
+            native("emoji", "emoji"),
+        ]);
+        gadgets.announce(GadgetsChange::Resync);
+        cx.run_until_parked();
+
+        assert_eq!(
+            positions(&model, &["calculator", "clipboard", "emoji"], cx),
+            [Some(13), Some(1), Some(14)]
+        );
+    }
+
+    #[gpui::test]
+    fn a_new_model_with_the_same_gadgets_gives_the_same_colours(cx: &mut TestAppContext) {
+        let loaded = ["weather", "emoji", "calculator", "aardvark", "bangs"];
+        let (first, _) = model_with_gadgets(&loaded, cx);
+        let (second, _) = model_with_gadgets(&loaded, cx);
+        assert_eq!(
+            positions(&first, &loaded, cx),
+            positions(&second, &loaded, cx)
+        );
+        assert_eq!(
+            positions(&first, &["aardvark", "weather"], cx),
+            [Some(3), Some(4)]
+        );
+    }
+
+    #[gpui::test]
+    fn seventeen_gadgets_use_every_colour_and_the_last_repeats_its_preferred_one(
+        cx: &mut TestAppContext,
+    ) {
+        let ids: Vec<String> = (0..17).map(|n| format!("gadget-{n:02}")).collect();
+        let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let (model, _) = model_with_gadgets(&refs, cx);
+        let slots: Vec<usize> = positions(&model, &refs, cx)
+            .into_iter()
+            .map(|slot| slot.expect("loaded"))
+            .collect();
+
+        let first_sixteen: std::collections::BTreeSet<usize> =
+            slots[..16].iter().copied().collect();
+        assert_eq!(first_sixteen.len(), 16, "slots {slots:?}");
+        // "gadget-16" hashes to 15, which "gadget-05" holds.
+        assert_eq!(slots[16], 15);
+    }
+
+    #[gpui::test]
+    fn a_source_that_is_not_loaded_gets_its_preferred_slot(cx: &mut TestAppContext) {
+        let (model, _) = model_with_gadgets(&["clipboard"], cx);
+        assert_eq!(
+            positions(&model, &["emoji", "calculator"], cx),
+            [Some(13), Some(13)]
+        );
     }
 
     #[gpui::test]
     fn clearing_the_buffer_keeps_the_gadgets_positions(cx: &mut TestAppContext) {
-        let fake = FakeConsole::new();
-        let model = model(&fake, cx);
-        fake.send(vec![from_gadget(Some("b")), from_gadget(Some("a"))], 0);
-        cx.run_until_parked();
-
+        let (model, _) = model_with_gadgets(&["calculator", "emoji"], cx);
         model.update(cx, |model, cx| model.clear(cx));
-
         assert_eq!(
-            positions(&model, &[Some("a"), Some("b")], cx),
-            [Some(0), Some(1)]
+            positions(&model, &["calculator", "emoji"], cx),
+            [Some(13), Some(14)]
         );
     }
 

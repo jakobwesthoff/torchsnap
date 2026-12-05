@@ -26,6 +26,7 @@ use super::model::Step;
 use super::{ClockZone, ConsoleWindow, bind_keys};
 use crate::ports::console::ConsolePort;
 use crate::test_support::console::FakeConsole;
+use crate::test_support::gadgets::install_models;
 
 fn references() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/references")
@@ -146,7 +147,10 @@ fn console_image(appearance: WindowAppearance) -> RgbaImage {
             bind_keys(cx);
         },
         build: move |window: &mut Window, cx: &mut App| {
-            cx.new(|cx| ConsoleWindow::with_port(build_port, window, cx))
+            let gadgets = install_models(&["calculator", "clipboard", "emoji-picker"], cx);
+            let loaded = crate::app_state::models(cx).gadgets;
+            drop(gadgets);
+            cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
         },
         drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
             cx.run_until_parked();
