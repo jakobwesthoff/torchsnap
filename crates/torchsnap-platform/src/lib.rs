@@ -33,7 +33,7 @@ mod hotkey_ledger;
 pub mod macos;
 pub mod mascot_store;
 mod resource_name;
-#[cfg(any(test, target_os = "macos"))]
+#[cfg(all(unix, any(test, target_os = "macos")))]
 mod swap_probe;
 pub mod unsupported;
 
