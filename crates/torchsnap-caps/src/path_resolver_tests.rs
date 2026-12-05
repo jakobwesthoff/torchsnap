@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::paths::{GadgetPaths, PlatformPaths};
 use std::path::PathBuf;
+use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 
 fn test_gadget_paths() -> GadgetPaths {
     GadgetPaths {

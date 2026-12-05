@@ -19,7 +19,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::paths::{PathResolver, ResolveError};
+use torchsnap_base::paths::{PathResolver, ResolveError};
 
 pub struct PathResolverCap {
     resolver: Arc<dyn PathResolver + Send + Sync>,

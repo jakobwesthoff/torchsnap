@@ -11,7 +11,7 @@
 // WIT file.
 // =========================================================
 
-use crate::host::HostError;
+use torchsnap_host_api::host::HostError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClipboardError {

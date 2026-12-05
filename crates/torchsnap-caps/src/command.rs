@@ -21,13 +21,13 @@
 
 use std::path::PathBuf;
 
-use crate::console::{Collector, Level, Log};
-use crate::error::{Cause, Chain};
-use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
-use crate::gadget_source::path_safety::{Containment, lies_within};
-use crate::paths::PathResolver;
+use torchsnap_base::error::{Cause, Chain};
+use torchsnap_base::paths::PathResolver;
+use torchsnap_console::{Collector, Level, Log};
 use torchsnap_gadget_manifest::CommandPermissionDef;
 use torchsnap_gadget_manifest::permissions::{is_opener_name, path_tokens};
+use torchsnap_gadget_source::argv_matcher::{self, CompiledCommandRule};
+use torchsnap_gadget_source::path_safety::{Containment, lies_within};
 
 // =========================================================
 // Constants
@@ -165,7 +165,7 @@ impl CommandCapError {
                 };
                 match source {
                     Some(source)
-                        if !source.is::<crate::gadget_source::path_safety::PathError>() =>
+                        if !source.is::<torchsnap_gadget_source::path_safety::PathError>() =>
                     {
                         format!("{prefix}: {message}: {}", Chain(source.as_ref()))
                     }
@@ -198,7 +198,7 @@ impl CommandCapError {
 /// in its own message, so the gadget's text for it carries the whole
 /// chain. Every other source is shown by its own message.
 fn guest_cause(source: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
-    if source.is::<crate::gadget_source::path_safety::PathError>() {
+    if source.is::<torchsnap_gadget_source::path_safety::PathError>() {
         Chain(source).to_string()
     } else {
         source.to_string()
@@ -340,11 +340,8 @@ impl CommandCap {
     /// hand-crafted rule sets without going through the full
     /// manifest → compile pipeline. `app_data_dir` is taken as the
     /// gadget's writable area as it is.
-    #[cfg(test)]
-    pub(crate) fn from_compiled_rules(
-        rules: Vec<CompiledCommandRule>,
-        app_data_dir: PathBuf,
-    ) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn from_compiled_rules(rules: Vec<CompiledCommandRule>, app_data_dir: PathBuf) -> Self {
         Self {
             rules,
             writable: WritableAreas {
@@ -360,8 +357,9 @@ impl CommandCap {
 
     /// Create spawn directories below `base` instead of the host's
     /// temp directory, so a test can see what a run leaves behind.
-    #[cfg(test)]
-    pub(crate) fn with_spawn_base(mut self, base: PathBuf) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn with_spawn_base(mut self, base: PathBuf) -> Self {
         self.spawn_base = base;
         self
     }
@@ -767,7 +765,7 @@ fn check_guest_cwd(
     guest: Option<&str>,
     writable: &WritableAreas,
 ) -> Result<Option<PathBuf>, CommandCapError> {
-    use crate::gadget_source::path_safety::{self, PathError};
+    use torchsnap_gadget_source::path_safety::{self, PathError};
 
     let Some(guest) = guest else {
         return Ok(None);
@@ -914,7 +912,7 @@ fn sweep_stale_spawn_dirs(base: &std::path::Path, max_age: std::time::Duration) 
             .is_some_and(|age| age > max_age);
         if meta.is_dir() && owned_by_us && stale {
             make_tree_removable(&path);
-            crate::best_effort::remove_dir_all(&path);
+            torchsnap_base::best_effort::remove_dir_all(&path);
         }
     }
 }
@@ -980,7 +978,7 @@ impl Drop for SpawnDirs {
         // `remove_dir_all` cannot empty.
         make_tree_removable(&self.root);
         if let Err(e) = std::fs::remove_dir_all(&self.root) {
-            crate::record!(
+            torchsnap_console::record!(
                 self.console,
                 Warn,
                 "gadget.cap.command",
@@ -1025,7 +1023,7 @@ fn make_tree_removable(root: &std::path::Path) {
             }
             let mode = meta.permissions().mode();
             if mode & 0o700 != 0o700 {
-                crate::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode | 0o700)),
                     "a directory that cannot be made writable fails the removal that follows",
                 );
@@ -1118,7 +1116,7 @@ fn checked_path_value(
             "the value of {key} contains \"..\""
         )));
     }
-    let canonical = crate::gadget_source::path_safety::canonical_under_root(requested, root)
+    let canonical = torchsnap_gadget_source::path_safety::canonical_under_root(requested, root)
         .map_err(|e| {
             CommandCapError::denied_by(
                 format!("the value of {key} is not inside the declared root"),
@@ -1403,7 +1401,7 @@ async fn run_child_with_caps(
         }
         Some(Ok(Err(e))) => {
             abort_pipes(&stdin_task);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
                 "the spawn error is the one reported; the kill is cleanup",
             );
@@ -1411,7 +1409,7 @@ async fn run_child_with_caps(
         }
         Some(Err(_elapsed)) => {
             abort_pipes(&stdin_task);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
                 "the timeout is the one reported; the kill is cleanup",
             );
@@ -1419,7 +1417,7 @@ async fn run_child_with_caps(
         }
         None => {
             abort_pipes(&stdin_task);
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 kill_child_with_grace(&mut child, group).await,
                 "the cancellation is the one reported; the kill is cleanup",
             );
@@ -1589,16 +1587,16 @@ async fn kill_child_with_grace(
 ) -> std::io::Result<()> {
     signal_group(group, GroupSignal::Terminate);
     #[cfg(not(unix))]
-    crate::best_effort::discard(child.start_kill(), "the child may be gone already");
+    torchsnap_base::best_effort::discard(child.start_kill(), "the child may be gone already");
 
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         tokio::time::timeout(KILL_GRACE, child.wait()).await,
         "a child that outlasts the grace is killed next",
     );
 
     signal_group(group, GroupSignal::Kill);
-    crate::best_effort::discard(child.start_kill(), "the child may be gone already");
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(child.start_kill(), "the child may be gone already");
+    torchsnap_base::best_effort::discard(
         tokio::time::timeout(KILL_GRACE, child.wait()).await,
         "the child is torn down, so its status no longer matters",
     );

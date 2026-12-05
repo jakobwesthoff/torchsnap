@@ -230,7 +230,7 @@ async fn insecure_client_initialized_on_first_insecure_request() {
 
     assert!(cap.insecure_client.get().is_none());
 
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         cap.fetch(HttpRequest {
             url: server.url("/test"),
             method: HttpMethod::Get,
@@ -260,7 +260,7 @@ async fn normal_request_does_not_init_insecure_client() {
 
     let cap = HttpCap::new(vec![server.base_url()]);
 
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         cap.fetch(HttpRequest {
             url: server.url("/test"),
             method: HttpMethod::Get,
@@ -442,7 +442,7 @@ async fn a_refused_connection_keeps_the_transport_error_as_its_source() {
     let error = cap.fetch(request).expect_err("nothing listens");
 
     assert!(
-        crate::error::find_source::<reqwest::Error>(&error).is_some(),
+        torchsnap_base::error::find_source::<reqwest::Error>(&error).is_some(),
         "{error:?} has no reqwest::Error among its sources"
     );
 }
@@ -520,7 +520,7 @@ fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
         check_origin(&["https://example.com".into()], "not-a-url").expect_err("is not a URL");
 
     assert!(
-        crate::error::find_source::<url::ParseError>(&error).is_some(),
+        torchsnap_base::error::find_source::<url::ParseError>(&error).is_some(),
         "{error:?} has no url::ParseError among its sources"
     );
     assert!(matches!(error, HttpCapError::InvalidUrl(_)));
@@ -879,7 +879,7 @@ async fn the_redirect_limit_stays_ten_hops() {
     let error = cap
         .fetch(get(server.url("/r0"), None))
         .expect_err("eleven redirects are one too many");
-    let chain = crate::error::Chain(&error).to_string();
+    let chain = torchsnap_base::error::Chain(&error).to_string();
     assert!(chain.contains("too many redirects"), "{chain}");
     assert_eq!(last.calls(), 0, "the eleventh hop was followed");
 
@@ -1425,7 +1425,7 @@ fn gadget_requests_ignore_the_proxy_variables() {
             .args([
                 "--ignored",
                 "--exact",
-                "caps::http::tests::proxy_child_fetches_a_granted_server_directly",
+                "http::tests::proxy_child_fetches_a_granted_server_directly",
             ])
             .env("HTTP_PROXY", &proxy_url)
             .env("HTTPS_PROXY", &proxy_url)

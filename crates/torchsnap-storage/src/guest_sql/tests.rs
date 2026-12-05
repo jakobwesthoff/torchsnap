@@ -1268,7 +1268,7 @@ fn many_statements_in_one_call_are_refused_without_overflowing_the_stack() {
         let output = std::process::Command::new(std::env::current_exe().expect("the test binary"))
             .args([
                 "--exact",
-                "storage::guest_sql::tests::many_statements_in_one_call_are_refused_without_overflowing_the_stack",
+                "guest_sql::tests::many_statements_in_one_call_are_refused_without_overflowing_the_stack",
                 "--test-threads=1",
             ])
             .env(MANY_STATEMENTS_CHILD, "1")
@@ -2279,7 +2279,7 @@ fn a_gadget_connection_reads_busy_timeout_as_0() {
 /// characters and `b`, just under SQLite's 50 000 bytes for a pattern,
 /// against values of `a` of growing length: no match, at every start
 /// position the pattern's characters are compared. Run alone and by hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored guest_sql::tests::measure_a_long_pattern`;
+/// `cargo test -p torchsnap-storage --lib -- --ignored guest_sql::tests::measure_a_long_pattern`;
 /// it writes its report to `sqlmig-like.txt` in the system's temporary
 /// directory.
 #[test]

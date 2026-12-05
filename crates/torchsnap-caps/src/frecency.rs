@@ -13,4 +13,4 @@
 // and through the WASM integration tests.
 // =========================================================
 
-pub type FrecencyCap = crate::frecency::GadgetFrecency;
+pub type FrecencyCap = torchsnap_host_api::frecency::GadgetFrecency;

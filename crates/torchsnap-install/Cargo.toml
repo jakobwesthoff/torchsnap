@@ -22,7 +22,6 @@ url = "2"
 libc = "0.2.186"
 
 [dev-dependencies]
-torchsnap-core = { path = "../torchsnap-core", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }

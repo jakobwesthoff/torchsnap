@@ -1,0 +1,59 @@
+# torchsnap-caps
+
+The capabilities of a gadget: what it may open, fetch, read, run and store.
+Each capability is a type that holds both its implementation and its
+permission rules, so permission checking happens inside it and a caller never
+pre-checks.
+
+## How it works
+
+`ProvisionedCaps` bundles the capabilities of one gadget instance. A field is
+`Some` when the gadget asked for the capability and `None` when it did not,
+and the accessors (`caps.http()`, `caps.opener()` and so on) panic with a clear
+message on an absent one, since the host provisions every capability a
+gadget requests.
+
+The capabilities are `OpenerCap` (URLs and paths), `HttpCap`, `FilesystemCap`
+(read-only), `CommandCap`, `ClipboardCap`, `SqlStorageCap`,
+`WebsiteMetadataCap`, `IconCacheCap`, `SettingsCap`, `FrecencyCap` and
+`PathResolverCap`. The permission patterns come from the manifest, and
+`conversions` turns the permission tables of a manifest into the requests
+that build them.
+
+`FilesystemCap` expands the `${...}` substitution variables of its patterns,
+compiles them into a glob set and matches the canonical path of a request, so
+a symlink that leads out of the allowed locations is refused. `CommandCap`
+matches the requested binary and argument list against the compiled rules of
+the manifest (`torchsnap-gadget-source`'s `argv_matcher`), runs the process
+with a minimal environment and enforces its timeout and output cap. The
+blocking calls run inside `tokio::task::block_in_place`, so one gadget's call
+does not stop the others.
+
+Each capability's error has a `guest_message()`, the text a gadget reads.
+The mapping of these errors to the WIT errors of a gadget lives in
+`torchsnap-core`'s WASM host.
+
+The `test-support` feature adds `FilesystemCap::below_root`, which reads below
+a test root, `CommandCap::with_search_path`, which gives the command cap a
+search path of a test, and a few constructors and hooks the host's tests use.
+Only dev-dependencies enable it.
+
+## Getting started
+
+1. Build the capability from the manifest's rules and the paths of the gadget.
+
+   ```rust
+   let cap = FilesystemCap::new(&["${xdg-config}/*.dat".into()], &ctx)?;
+   ```
+
+2. Call it. A refusal comes back as the capability's own error.
+
+   ```rust
+   let bytes = cap.read_file(path, false)?;
+   ```
+
+3. Show a failure to the gadget with its guest message.
+
+   ```rust
+   let text = error.guest_message();
+   ```

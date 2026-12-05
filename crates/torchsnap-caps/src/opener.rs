@@ -18,8 +18,8 @@
 // tests inject mock closures for isolation.
 // =========================================================
 
-use crate::error::{Cause, Chain};
-use crate::host::{HostError, OpenLimit};
+use torchsnap_base::error::{Cause, Chain};
+use torchsnap_host_api::host::{HostError, OpenLimit};
 
 /// Error type for opener operations.
 #[derive(Debug, thiserror::Error)]
@@ -89,7 +89,7 @@ impl OpenerCap {
     /// Construct from permission config and the host's opening
     /// services.
     pub fn from_services(
-        services: std::sync::Arc<dyn crate::host::HostServices>,
+        services: std::sync::Arc<dyn torchsnap_host_api::host::HostServices>,
         permissions: OpenerPermissions,
     ) -> Self {
         let url_services = std::sync::Arc::clone(&services);

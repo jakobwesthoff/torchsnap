@@ -60,8 +60,8 @@ fn the_cap_creates_nothing_until_it_is_opened() {
         .execute(
             "INSERT INTO items (id, name) VALUES (?1, ?2)".into(),
             vec![
-                crate::storage::SqlValue::Integer(1),
-                crate::storage::SqlValue::Text("hello".into()),
+                torchsnap_storage::SqlValue::Integer(1),
+                torchsnap_storage::SqlValue::Text("hello".into()),
             ],
             roomy(),
         )
@@ -101,8 +101,8 @@ fn a_cap_with_another_bound_bounds_the_database_at_it() {
 /// and runs VACUUM, the file is back under the bound, which holds.
 #[test]
 fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
-    use crate::console::{Collector, Level};
-    use crate::gadget_status::{HostNotes, ProblemNotes};
+    use torchsnap_console::{Collector, Level};
+    use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     const MIB: u64 = 1024 * 1024;
     let fill = |rows: u32| {
@@ -131,11 +131,11 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
         database
             .query("SELECT count(*) FROM items".into(), vec![], roomy())
             .expect("reads work"),
-        [[crate::storage::SqlValue::Integer(2048)]]
+        [[torchsnap_storage::SqlValue::Integer(2048)]]
     );
     let refused = database
         .execute(fill(1024), vec![], roomy())
-        .map_err(crate::storage::GuestSqlError::into_anyhow)
+        .map_err(torchsnap_storage::GuestSqlError::into_anyhow)
         .expect_err("no new page past the bound");
     assert!(
         format!("{refused:#}").contains("database or disk is full"),
@@ -153,7 +153,9 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
         .as_slice()
     {
         [row] => match row.as_slice() {
-            [crate::storage::SqlValue::Integer(value)] => u64::try_from(*value).expect("positive"),
+            [torchsnap_storage::SqlValue::Integer(value)] => {
+                u64::try_from(*value).expect("positive")
+            }
             other => panic!("{other:?}"),
         },
         other => panic!("{other:?}"),
@@ -176,7 +178,7 @@ fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
     // About 1.3 MiB: past the bound, within the pages the database had.
     let refused_again = database
         .execute(fill(1000), vec![], roomy())
-        .map_err(crate::storage::GuestSqlError::into_anyhow)
+        .map_err(torchsnap_storage::GuestSqlError::into_anyhow)
         .expect_err("the bound holds after the VACUUM");
     assert!(
         format!("{refused_again:#}").contains("database or disk is full"),
@@ -208,7 +210,7 @@ fn a_second_open_keeps_the_data_and_runs_no_migration_again() {
         .query("SELECT name FROM items".into(), vec![], roomy())
         .expect("query");
 
-    assert_eq!(rows, [[crate::storage::SqlValue::Text("kept".into())]]);
+    assert_eq!(rows, [[torchsnap_storage::SqlValue::Text("kept".into())]]);
 }
 
 /// A gadget turned on again while a statement its last instance gave
@@ -249,7 +251,7 @@ fn a_gadget_whose_given_up_statement_still_runs_cannot_open_its_database() {
 /// behind: one table whose check names SQLite's internal `sqlite_fail`.
 fn plant_alter_function_schema(cap: &SqlStorageCap) {
     std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
-    let older = crate::storage::raw_connection(cap.db_path());
+    let older = torchsnap_storage::raw_connection(cap.db_path());
     older
         .execute_batch(
             "PRAGMA writable_schema = ON;
@@ -283,8 +285,8 @@ fn a_refused_schema_of_a_cap_without_host_notes_still_fails_the_open() {
 /// gadget's console says why.
 #[test]
 fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
-    use crate::console::{Collector, Level};
-    use crate::gadget_status::{HostNotes, ProblemNotes};
+    use torchsnap_console::{Collector, Level};
+    use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
@@ -316,13 +318,13 @@ fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
 /// app. The gadget's console says why.
 #[test]
 fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a_console_record() {
-    use crate::console::{Collector, Level};
-    use crate::gadget_status::{HostNotes, ProblemNotes};
+    use torchsnap_console::{Collector, Level};
+    use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
     std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
-    let older = crate::storage::raw_connection(cap.db_path());
+    let older = torchsnap_storage::raw_connection(cap.db_path());
     older
         .execute_batch(
             "CREATE VIRTUAL TABLE notes USING fts5(body);
@@ -355,8 +357,8 @@ fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a
 /// its console says when it was given up and when it ended.
 #[test]
 fn a_given_up_statement_is_a_host_note_until_it_ends() {
-    use crate::console::{Collector, Level};
-    use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+    use torchsnap_console::{Collector, Level};
+    use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
@@ -435,8 +437,8 @@ fn give_up_a_statement(database: &GuestDatabase) {
 /// and the notes of the first keep showing the running statement.
 #[test]
 fn a_second_set_of_host_notes_is_ignored() {
-    use crate::console::Collector;
-    use crate::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+    use torchsnap_console::Collector;
+    use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
     let cap = items_cap(&tmp);
@@ -467,8 +469,8 @@ fn a_second_set_of_host_notes_is_ignored() {
 /// A database that cannot tell its size says nothing about a bound.
 #[test]
 fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
-    use crate::console::{Collector, Level};
-    use crate::gadget_status::{HostNotes, ProblemNotes};
+    use torchsnap_console::{Collector, Level};
+    use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
     let collector = Collector::new(true);

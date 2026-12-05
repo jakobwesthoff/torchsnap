@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use crate::network::website_metadata::{
+use torchsnap_network::website_metadata::{
     LookupError, LookupMode, LookupResult, WebsiteMetadataService, validate_domain,
 };
 
@@ -65,7 +65,7 @@ impl WebsiteMetadataCap {
         let service = Arc::clone(&self.service);
         let domain = domain.to_owned();
         Ok(async move {
-            let work = crate::runtime::spawn_blocking(move || {
+            let work = torchsnap_base::runtime::spawn_blocking(move || {
                 service.lookup(&domain, LookupMode::Blocking)
             });
             match work.await {

@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::gadget_status::HostNoteKind;
-use crate::storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementBounds};
+use torchsnap_host_api::gadget_status::HostNoteKind;
+use torchsnap_storage::{GivenUpChange, GivenUpWorkers, GuestDatabase, StatementBounds};
 
 // =========================================================
 // SqlStorageConfig
@@ -80,10 +80,10 @@ pub struct SqlStorageCap {
     /// still run their statement.
     given_up: Arc<GivenUpWorkers>,
     /// The host's notes about the gadget, set once its host knows them.
-    host_notes: std::sync::OnceLock<crate::gadget_status::HostNotes>,
+    host_notes: std::sync::OnceLock<torchsnap_host_api::gadget_status::HostNotes>,
     /// Run once by the next `open`, right before the migrations start, so a
     /// test can turn the gadget off while they run.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     before_migrations: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
@@ -93,16 +93,16 @@ impl SqlStorageCap {
             db_path,
             migrations,
             migration_limit,
-            max_bytes: crate::storage::DatabaseLimits::GADGET.max_bytes,
+            max_bytes: torchsnap_storage::DatabaseLimits::GADGET.max_bytes,
             given_up: Arc::default(),
             host_notes: std::sync::OnceLock::new(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             before_migrations: std::sync::Mutex::new(None),
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_before_migrations(&self, hook: Box<dyn FnOnce() + Send>) {
         *self.before_migrations.lock().expect("not poisoned") = Some(hook);
     }
 
@@ -115,7 +115,7 @@ impl SqlStorageCap {
     /// Hand the storage the host's notes about its gadget. The first
     /// handle stays; the host gives each gadget one. A statement this
     /// gadget gives up from here on shows as a note while it runs.
-    pub fn set_host_notes(&self, notes: crate::gadget_status::HostNotes) {
+    pub fn set_host_notes(&self, notes: torchsnap_host_api::gadget_status::HostNotes) {
         let for_workers = notes.clone();
         if self.host_notes.set(notes).is_err() {
             return;
@@ -131,7 +131,7 @@ impl SqlStorageCap {
     }
 
     /// The host's notes about the storage's gadget, once its host set them.
-    pub fn host_notes(&self) -> Option<&crate::gadget_status::HostNotes> {
+    pub fn host_notes(&self) -> Option<&torchsnap_host_api::gadget_status::HostNotes> {
         self.host_notes.get()
     }
 
@@ -158,7 +158,7 @@ impl SqlStorageCap {
         if self.given_up.running() > 0 {
             anyhow::bail!("the gadget's previous SQL statement is still ending");
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(hook) = self.before_migrations.lock().expect("not poisoned").take() {
             hook();
         }
@@ -172,12 +172,12 @@ impl SqlStorageCap {
             self.migrations.clone(),
             bounds,
             Arc::clone(&self.given_up),
-            crate::storage::DatabaseLimits {
+            torchsnap_storage::DatabaseLimits {
                 max_bytes: self.max_bytes,
-                ..crate::storage::DatabaseLimits::GADGET
+                ..torchsnap_storage::DatabaseLimits::GADGET
             },
         )
-        .map_err(crate::storage::GuestSqlError::into_anyhow)
+        .map_err(torchsnap_storage::GuestSqlError::into_anyhow)
         .inspect_err(|error| self.record_refused_schema(error))?;
         self.warn_when_past_the_bound(&database);
         Ok(database)
@@ -200,7 +200,7 @@ impl SqlStorageCap {
             return;
         };
         if let Some(notes) = self.host_notes.get() {
-            crate::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
+            torchsnap_console::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
         }
     }
 
@@ -218,7 +218,7 @@ impl SqlStorageCap {
         if taken <= self.max_bytes {
             return;
         }
-        crate::record!(
+        torchsnap_console::record!(
             notes.console(),
             Warn,
             "gadget.cap.sql";

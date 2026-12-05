@@ -12,7 +12,7 @@ use torchsnap_gadget_manifest::permissions::{
 };
 use torchsnap_gadget_manifest::storage::SqlStorageDef;
 
-impl From<OpenerPermissionsDef> for crate::caps::OpenerPermissions {
+impl From<OpenerPermissionsDef> for crate::OpenerPermissions {
     fn from(def: OpenerPermissionsDef) -> Self {
         Self {
             schemes: def.schemes,
@@ -22,7 +22,7 @@ impl From<OpenerPermissionsDef> for crate::caps::OpenerPermissions {
     }
 }
 
-impl From<OpenerPermissionsDef> for crate::caps::CapRequest {
+impl From<OpenerPermissionsDef> for crate::CapRequest {
     fn from(def: OpenerPermissionsDef) -> Self {
         Self::Opener {
             permissions: def.into(),
@@ -30,7 +30,7 @@ impl From<OpenerPermissionsDef> for crate::caps::CapRequest {
     }
 }
 
-impl From<HttpPermissionsDef> for crate::caps::HttpPermissions {
+impl From<HttpPermissionsDef> for crate::HttpPermissions {
     fn from(def: HttpPermissionsDef) -> Self {
         Self {
             origins: def.origins,
@@ -39,7 +39,7 @@ impl From<HttpPermissionsDef> for crate::caps::HttpPermissions {
     }
 }
 
-impl From<HttpPermissionsDef> for crate::caps::CapRequest {
+impl From<HttpPermissionsDef> for crate::CapRequest {
     fn from(def: HttpPermissionsDef) -> Self {
         Self::Http {
             permissions: def.into(),
@@ -47,7 +47,7 @@ impl From<HttpPermissionsDef> for crate::caps::CapRequest {
     }
 }
 
-impl From<FsPermissionsDef> for crate::caps::FilesystemPermissions {
+impl From<FsPermissionsDef> for crate::FilesystemPermissions {
     fn from(def: FsPermissionsDef) -> Self {
         Self {
             read_patterns: def.read,
@@ -55,7 +55,7 @@ impl From<FsPermissionsDef> for crate::caps::FilesystemPermissions {
     }
 }
 
-impl From<FsPermissionsDef> for crate::caps::CapRequest {
+impl From<FsPermissionsDef> for crate::CapRequest {
     fn from(def: FsPermissionsDef) -> Self {
         Self::Filesystem {
             permissions: def.into(),
@@ -63,13 +63,13 @@ impl From<FsPermissionsDef> for crate::caps::CapRequest {
     }
 }
 
-impl From<Vec<CommandPermissionDef>> for crate::caps::CommandPermissions {
+impl From<Vec<CommandPermissionDef>> for crate::CommandPermissions {
     fn from(rules: Vec<CommandPermissionDef>) -> Self {
         Self { rules }
     }
 }
 
-impl From<Vec<CommandPermissionDef>> for crate::caps::CapRequest {
+impl From<Vec<CommandPermissionDef>> for crate::CapRequest {
     fn from(rules: Vec<CommandPermissionDef>) -> Self {
         Self::Command {
             permissions: rules.into(),
@@ -77,7 +77,7 @@ impl From<Vec<CommandPermissionDef>> for crate::caps::CapRequest {
     }
 }
 
-impl From<SqlStorageDef> for crate::caps::SqlStorageConfig {
+impl From<SqlStorageDef> for crate::SqlStorageConfig {
     fn from(def: SqlStorageDef) -> Self {
         Self {
             max_bytes: def.database_bytes(),
@@ -86,7 +86,7 @@ impl From<SqlStorageDef> for crate::caps::SqlStorageConfig {
     }
 }
 
-impl From<SqlStorageDef> for crate::caps::CapRequest {
+impl From<SqlStorageDef> for crate::CapRequest {
     fn from(def: SqlStorageDef) -> Self {
         Self::SqlStorage { config: def.into() }
     }

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-pub type IconCacheCap = crate::icons::IconCache;
+pub type IconCacheCap = torchsnap_images::icons::IconCache;
 
 #[cfg(test)]
 #[path = "icon_cache_tests.rs"]

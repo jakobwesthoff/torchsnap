@@ -545,7 +545,7 @@ fn the_first_commit_after_a_checkpoint_cuts_the_wal_back_to_its_limit() {
 
 /// Fills a gadget database to the real bound and runs the statements whose
 /// time grows with its size. Run alone and by hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure`;
+/// `cargo test -p torchsnap-storage --lib -- --ignored size::tests::measure`;
 /// it writes its report to `sqlsize-bench.txt` in the system's temporary
 /// directory, since sources do not print to a terminal.
 #[test]
@@ -648,7 +648,7 @@ fn measure_the_statements_at_the_gadget_bound() {
 /// `integrity_check` over each, over the whole database and over the one
 /// table, with time enough and with a deadline of 20 ms. Run alone and by
 /// hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure_the_checks`;
+/// `cargo test -p torchsnap-storage --lib -- --ignored size::tests::measure_the_checks`;
 /// it writes its report to `sqlmig-checks.txt` in the system's temporary
 /// directory.
 #[test]
@@ -750,7 +750,7 @@ fn measure_the_checks_at_the_gadget_bound() {
 /// Fills a gadget database to the bound with an R*Tree index and times
 /// `rtreecheck` over it, with time enough and with a deadline of 20 ms. Run
 /// alone and by hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure_rtreecheck`;
+/// `cargo test -p torchsnap-storage --lib -- --ignored size::tests::measure_rtreecheck`;
 /// it writes its report to `sqlmig-rtreecheck.txt` in the system's
 /// temporary directory.
 #[test]

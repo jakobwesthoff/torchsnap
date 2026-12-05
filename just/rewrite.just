@@ -65,7 +65,7 @@ lint-workspace-colours:
         *) exit 2 ;;
     esac
 
-# The `test-support` features of `torchsnap-core`, `torchsnap-storage`,
+# The `test-support` features of `torchsnap-caps`, `torchsnap-storage`,
 # `torchsnap-settings`, `torchsnap-host-api`, `torchsnap-images`,
 # `torchsnap-network` and `torchsnap-gadget-source` build test seams into
 # code that guards the gadget sandbox (a filesystem cap that reads below a
@@ -83,7 +83,7 @@ lint-workspace-colours:
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    for crate in torchsnap-core torchsnap-storage torchsnap-settings torchsnap-host-api torchsnap-images torchsnap-network torchsnap-gadget-source; do
+    for crate in torchsnap-caps torchsnap-storage torchsnap-settings torchsnap-host-api torchsnap-images torchsnap-network torchsnap-gadget-source; do
         tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
         first="$(sed -n 1p <<<"$tree")"
         case "$first" in

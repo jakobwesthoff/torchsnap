@@ -552,7 +552,7 @@ fn a_failing_backend_keeps_the_host_cause_as_its_source() {
         .expect_err("fails");
 
     assert!(
-        crate::error::find_source::<std::io::Error>(&error).is_some(),
+        torchsnap_base::error::find_source::<std::io::Error>(&error).is_some(),
         "{error:?} has no io::Error among its sources"
     );
     assert_eq!(
@@ -571,7 +571,7 @@ fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
         .expect_err("is not a URL");
 
     assert!(
-        crate::error::find_source::<url::ParseError>(&error).is_some(),
+        torchsnap_base::error::find_source::<url::ParseError>(&error).is_some(),
         "{error:?} has no url::ParseError among its sources"
     );
     assert!(matches!(error, OpenerError::InvalidUrl { .. }), "{error:?}");

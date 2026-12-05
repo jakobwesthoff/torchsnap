@@ -33,8 +33,8 @@ use std::time::UNIX_EPOCH;
 use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 
-use crate::fs_read::{self, FileReadError};
-use crate::paths::PathResolver;
+use torchsnap_base::fs_read::{self, FileReadError};
+use torchsnap_base::paths::PathResolver;
 use torchsnap_gadget_manifest::PermissionError;
 
 // =========================================================

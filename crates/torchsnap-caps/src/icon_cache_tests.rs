@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::storage::StorageKey;
 use image::{DynamicImage, ImageBuffer, Rgba};
 use tempfile::TempDir;
+use torchsnap_storage::StorageKey;
 
 fn test_image() -> DynamicImage {
     let img: ImageBuffer<Rgba<u8>, Vec<u8>> =

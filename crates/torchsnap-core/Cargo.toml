@@ -8,13 +8,6 @@ license = "MPL-2.0"
 # A member of the root workspace. The version is not a release carrier;
 # Torchsnap's version is `torchsnap-app`'s.
 
-[features]
-# A filesystem cap that reads below a test root (`FilesystemCap::below_root`) and a command cap
-# with a test's search path (`CommandCap::with_search_path`), for the
-# tests of crates that depend on this one and for this crate's own
-# integration tests. Only dev-dependencies may enable it.
-test-support = []
-
 [dependencies]
 anyhow = "1"
 blake3 = "1.8.3"
@@ -44,6 +37,7 @@ torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-network = { path = "../torchsnap-network" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
+torchsnap-caps = { path = "../torchsnap-caps" }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.1.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.11.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
@@ -68,6 +62,7 @@ libc = "0.2.186"
 httpmock = "0.9"
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }
 torchsnap-control = { path = "../torchsnap-control" }
+torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
 torchsnap-images = { path = "../torchsnap-images", features = ["test-support"] }

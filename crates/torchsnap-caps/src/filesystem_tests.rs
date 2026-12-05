@@ -9,7 +9,7 @@ use super::*;
 use std::os::unix::fs::symlink;
 use tempfile::TempDir;
 
-use crate::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 
 fn ctx_for(tmp: &TempDir) -> GadgetPaths {
     let root = tmp.path().to_path_buf();
@@ -273,7 +273,7 @@ fn a_backslash_matches_a_literal_backslash_in_a_name() {
 /// system must be denied for every file a gadget could ask for.
 #[test]
 fn nothing_the_review_sets_aside_is_readable_here() {
-    use crate::paths::{Platform, is_for_other_system};
+    use torchsnap_base::paths::{Platform, is_for_other_system};
 
     let tmp = TempDir::new().expect("tempdir");
     let home = ctx_for(&tmp).platform.home.clone();
@@ -337,7 +337,7 @@ fn a_rejected_pattern_is_a_permission_error_with_the_pattern() {
     let err = compile_fs_patterns(&["/etc/h?st".into()], &ctx).expect_err("rejected");
 
     assert!(matches!(
-        crate::error::find_source::<PermissionError>(&*err),
+        torchsnap_base::error::find_source::<PermissionError>(&*err),
         Some(PermissionError::UnsupportedGlobCharacter { pattern, character: '?' })
             if pattern == "/etc/h?st"
     ));
@@ -735,7 +735,7 @@ async fn an_io_failure_keeps_the_io_error_as_its_source() {
         .read_file(file.to_str().expect("utf-8 path"), false)
         .expect_err("the file is not readable");
 
-    let io = crate::error::find_source::<std::io::Error>(&error)
+    let io = torchsnap_base::error::find_source::<std::io::Error>(&error)
         .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
     assert_eq!(io.raw_os_error(), Some(13));
 }
@@ -806,7 +806,7 @@ async fn refusing_a_fifo_leaves_its_waiting_writer_waiting() {
     let writer_path = fifo.clone();
     let writer = std::thread::spawn(move || {
         let handle = std::fs::OpenOptions::new().write(true).open(writer_path);
-        crate::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             opened.send(()),
             "the test stopped listening once it has its answer",
         );

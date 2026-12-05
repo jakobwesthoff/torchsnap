@@ -80,7 +80,7 @@ fn a_failing_backend_keeps_the_host_error_as_its_source() {
     let error = cap.write_text("anything").expect_err("the backend fails");
 
     assert!(
-        crate::error::find_source::<HostError>(&error).is_some(),
+        torchsnap_base::error::find_source::<HostError>(&error).is_some(),
         "{error:?} has no HostError among its sources"
     );
 }

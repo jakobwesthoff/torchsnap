@@ -1145,7 +1145,7 @@ async fn declared_override_replaces_a_base_key() {
 fn cap_from_rule(
     root: &std::path::Path,
     body: &str,
-    paths: &crate::paths::GadgetPaths,
+    paths: &torchsnap_base::paths::GadgetPaths,
 ) -> anyhow::Result<CommandCap> {
     let manifest = torchsnap_gadget_manifest::Manifest::parse(&format!(
         r#"
@@ -1801,9 +1801,9 @@ async fn guest_cwd_in_other_case_resolves_inside_root() {
 
 /// Paths for a gadget whose data directory follows the host's
 /// `<app data>/gadget-home/<id>/` layout below `root`.
-fn gadget_paths(root: &std::path::Path, gadget_id: &str) -> crate::paths::GadgetPaths {
-    crate::paths::GadgetPaths {
-        platform: std::sync::Arc::new(crate::paths::PlatformPaths {
+fn gadget_paths(root: &std::path::Path, gadget_id: &str) -> torchsnap_base::paths::GadgetPaths {
+    torchsnap_base::paths::GadgetPaths {
+        platform: std::sync::Arc::new(torchsnap_base::paths::PlatformPaths {
             home: root.join("home"),
             xdg_config: root.join("home/Library/Application Support"),
             xdg_data: root.join("home/Library/Application Support"),
@@ -1847,7 +1847,7 @@ const AWAKE_START_SCRIPT: &str = "tell application \"Amphetamine\" to start new 
 #[test]
 fn awake_manifest_compiles_into_a_command_cap() {
     let manifest = torchsnap_gadget_manifest::Manifest::parse(include_str!(
-        "../../../../gadgets/awake/manifest.toml"
+        "../../../gadgets/awake/manifest.toml"
     ))
     .expect("awake's manifest parses");
     let rules = manifest
@@ -1951,7 +1951,7 @@ async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reas
         .run(&missing, options(&[]))
         .expect_err("nothing to spawn");
 
-    let io = crate::error::find_source::<std::io::Error>(&error)
+    let io = torchsnap_base::error::find_source::<std::io::Error>(&error)
         .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
     assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
     assert!(
@@ -1975,7 +1975,7 @@ fn a_missing_spawn_base_reaches_the_guest_with_the_os_reason_and_keeps_it() {
         .expect_err("no spawn base");
 
     assert!(
-        crate::error::find_source::<std::io::Error>(&error).is_some(),
+        torchsnap_base::error::find_source::<std::io::Error>(&error).is_some(),
         "{error:?} has no io::Error among its sources"
     );
     assert!(
@@ -2006,7 +2006,10 @@ async fn a_guest_cwd_outside_the_rule_root_keeps_the_path_error_and_its_text() {
         .expect_err("outside the root");
 
     assert!(
-        crate::error::find_source::<crate::gadget_source::path_safety::PathError>(&error).is_some(),
+        torchsnap_base::error::find_source::<torchsnap_gadget_source::path_safety::PathError>(
+            &error
+        )
+        .is_some(),
         "{error:?} has no PathError among its sources"
     );
     // The start refusal the gadget reads is `start-error.permission-denied`
@@ -2340,7 +2343,7 @@ async fn wait_blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(move || {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            crate::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 done_tx.send(wait()),
                 "a test that gave up no longer listens",
             );
@@ -2735,7 +2738,7 @@ async fn a_started_command_that_times_out_is_a_timeout_and_leaves_no_dirs() {
 const TERM_HELPER_DIR: &str = "TORCHSNAP_TEST_TERM_HELPER_DIR";
 
 #[cfg(unix)]
-const TERM_HELPER_TEST: &str = "caps::command::tests::term_helper";
+const TERM_HELPER_TEST: &str = "command::tests::term_helper";
 
 /// The libtest arguments that run `term_helper` alone.
 #[cfg(unix)]
@@ -2944,7 +2947,7 @@ async fn dropping_the_future_without_a_kill_ends_the_child() {
         .expect("the child opened the fifo");
 
     task.abort();
-    crate::best_effort::discard(task.await, "the aborted task ends with a cancellation");
+    torchsnap_base::best_effort::discard(task.await, "the aborted task ends with a cancellation");
 
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

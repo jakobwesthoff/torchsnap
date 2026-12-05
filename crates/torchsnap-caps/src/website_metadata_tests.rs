@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::settings::notifier::SettingsNotifier;
 use tempfile::TempDir;
+use torchsnap_settings::notifier::SettingsNotifier;
 
 fn make_cap() -> (WebsiteMetadataCap, TempDir, SettingsNotifier) {
     let tmp = TempDir::new().expect("temp dir");
@@ -138,7 +138,7 @@ async fn a_cold_cache_lookup_is_pending_and_starts_no_fetch() {
     let second = cap.lookup_cached("example.test");
     // A fetch the lookups had scheduled would run on the blocking pool
     // while this awaited one does, and show on the first mock.
-    crate::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         cap.fetch_async("other.test").expect("valid").await,
         "the test counts requests, not the result",
     );

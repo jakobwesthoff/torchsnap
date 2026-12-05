@@ -7427,6 +7427,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "torchsnap-caps",
  "torchsnap-console",
  "torchsnap-control",
  "torchsnap-core",
@@ -7454,6 +7455,35 @@ dependencies = [
  "torchsnap-gadget-manifest",
  "torchsnap-test-support",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "torchsnap-caps"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "globset",
+ "httpmock",
+ "image",
+ "libc",
+ "reqwest",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.1+spec-1.1.0",
+ "torchsnap-base",
+ "torchsnap-console",
+ "torchsnap-gadget-manifest",
+ "torchsnap-gadget-source",
+ "torchsnap-gadget-sql",
+ "torchsnap-gadget-ui",
+ "torchsnap-host-api",
+ "torchsnap-images",
+ "torchsnap-network",
+ "torchsnap-settings",
+ "torchsnap-storage",
+ "torchsnap-test-support",
+ "url",
 ]
 
 [[package]]
@@ -7514,6 +7544,7 @@ dependencies = [
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "torchsnap-base",
+ "torchsnap-caps",
  "torchsnap-console",
  "torchsnap-control",
  "torchsnap-gadget-manifest",

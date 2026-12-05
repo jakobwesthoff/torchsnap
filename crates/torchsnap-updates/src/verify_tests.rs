@@ -221,7 +221,7 @@ fn real_0_16_0_signature_is_prehashed_with_the_tauri_trusted_comment() {
 
 /// Verifies the real 0.16.0 archive with the embedded key. Run with
 /// `TORCHSNAP_REAL_UPDATE_ARCHIVE=<path to Torchsnap.app.tar.gz>
-/// cargo test -p torchsnap-core real_0_16_0_archive -- --ignored`.
+/// cargo test -p torchsnap-updates real_0_16_0_archive -- --ignored`.
 #[test]
 #[ignore = "needs the real 0.16.0 archive on disk"]
 fn real_0_16_0_archive_verifies_with_the_embedded_key() {

@@ -33,8 +33,8 @@ use std::net::IpAddr;
 
 use url::{Host, Url};
 
-use crate::error::Cause;
-use crate::network::{
+use torchsnap_base::error::Cause;
+use torchsnap_network::{
     GuardedResolver, Http, Lookup, PrivateAddressRefused, is_private, system_lookup,
 };
 
@@ -126,10 +126,10 @@ impl HttpCapError {
         // kind before any text does. The resolver's refusal would match
         // "dns" below.
         let root: &(dyn std::error::Error + 'static) = e.as_ref();
-        if let Some(refusal) = crate::error::find_source::<Refusal>(root) {
+        if let Some(refusal) = torchsnap_base::error::find_source::<Refusal>(root) {
             return refusal.clone().into();
         }
-        if let Some(refused) = crate::error::find_source::<PrivateAddressRefused>(root) {
+        if let Some(refused) = torchsnap_base::error::find_source::<PrivateAddressRefused>(root) {
             return Self::PrivateAddress(refused.to_string());
         }
 
@@ -502,8 +502,8 @@ impl HttpCap {
     /// A cap that does not check private destinations, for tests that
     /// serve on loopback under `"*"` and are about something else. The
     /// scheme, origin and redirect checks stay.
-    #[cfg(test)]
-    pub(crate) fn open_to_private_addresses(origins: Vec<String>) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn open_to_private_addresses(origins: Vec<String>) -> Self {
         Self::from_settings(ClientSettings {
             grant: Arc::new(Grant::new(origins, Vec::new(), false)),
             lookup: system_lookup(),
@@ -570,7 +570,7 @@ impl HttpCap {
         &self,
         request: HttpRequest,
         timeout_of: impl FnOnce(Option<u32>) -> Option<Duration>,
-    ) -> Result<crate::network::RequestBuilder, HttpCapError> {
+    ) -> Result<torchsnap_network::RequestBuilder, HttpCapError> {
         let url = Url::parse(&request.url).map_err(HttpCapError::InvalidUrl)?;
         self.settings.grant.check_hop(&url, None)?;
 
