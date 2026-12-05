@@ -34,7 +34,7 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (findings S3-9 a
 
 The beta-gaps audit of 2026-12-02 (blocker B5) found the same problem for a first beta: `CHANGELOG.md` `[Unreleased]` is a long log of rewrite work, and a tester needs a short lead-in above it. Jakob decided in asqr round 173 (2026-12-03) that this is done later, and asked for it to be remembered here instead of in a second todo. The lead-in is written together with the rewrite of the section above and covers:
 
-- The new engine (GPUI instead of the Tauri WebView), macOS 11.0 as the minimum and Apple silicon only.
+- The new engine (GPUI instead of the Tauri WebView), macOS 12.0 as the minimum (ADR 65) and Apple silicon only.
 - No theme choice: the app follows the operating system's appearance.
 - The old gadget views and 0.16 third-party gadgets do not run (the gadget API is `torchsnap:gadget@0.12.0`, 0.16 shipped `0.2.0`).
 - Settings carry over, but a downgrade to 0.16 after the new version has saved loses the renamed settings keys (ADR 0112).

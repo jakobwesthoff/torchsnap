@@ -8,7 +8,8 @@ tags: [gpui-rewrite]
 ---
 # Show emoji on Linux, where GPUI draws no COLRv1 glyphs
 
-Found on 2026-11-27 while giving the Linux screenshot harness emoji. With
+Found on 2026-11-27 while giving the Linux screenshot harness emoji, and
+rechecked against the source on 2026-12-04, after the GPUI update. With
 Fedora's default emoji font, GPUI draws every emoji as empty space, so the
 Linux app would show no emoji on a stock Fedora desktop. Derived from
 GPUI's code and the font file; not yet seen in a running Linux app, since
@@ -22,12 +23,16 @@ the app does not open a window on Linux yet.
   `COLR` table is version 1 with no version 0 base glyphs or layers, and
   the font has no bitmap tables.
 - GPUI's Linux text system (`gpui_wgpu::CosmicTextSystem`, in the Zed
-  checkout `crates/gpui_wgpu/src/cosmic_text_system.rs`) treats a font as
-  an emoji font only when its PostScript name is `NotoColorEmoji`
-  (`check_is_known_emoji_font`, about line 1202), and then rasterises
-  colour from `Source::ColorOutline(0)` (COLR version 0 layers) or
-  `Source::ColorBitmap` (CBDT and similar), about line 533. A COLRv1-only
-  font has neither, so the glyph comes out empty.
+  checkout `crates/gpui_wgpu/src/cosmic_text_system.rs`) marks a font as
+  a colour font when it has a `COLR`, `CBDT` or `sbix` table
+  (`has_color_glyphs`, about line 1186), and then rasterises it from
+  `Source::ColorOutline(0)` (COLR version 0 layers) or
+  `Source::ColorBitmap` (CBDT and similar), about line 536. A COLRv1-only
+  font has neither, so the glyph still comes out empty. Up to Zed
+  `faf8f0b6` the font counted as an emoji font only when its PostScript
+  name was `NotoColorEmoji`; Zed `2ef6b6b4` (pinned since 2026-12-04)
+  detects it from the tables, but COLRv1 stays unsupported. Read in the
+  source at `2ef6b6b4`, not run on Linux.
 - GTK, Firefox and Chrome draw the same font, since they bring renderers
   that read COLRv1.
 
@@ -46,11 +51,6 @@ in `/usr/local/share/torchsnap-test-fonts/`
 - Teach GPUI's Linux rasteriser COLRv1 (an upstream change to Zed's
   `gpui_wgpu`, or a patch carried on the GPUI dependency), so the system font works
   and nothing ships.
-- Widen GPUI's emoji font check. It is one string comparison with a
-  TODO of its own ("Include other common emoji fonts"), so any other
-  colour emoji font, even one GPUI could rasterise, is drawn without
-  colour today. This alone does not help with Fedora's font, which stays
-  COLRv1; it matters if the app ships or picks another font.
 - Check first how Zed itself shows emoji on Fedora, which may show a fix
   upstream already.
 

@@ -15,13 +15,13 @@ move to `use_asset`.
 
 ## The idiom
 
-An `Asset` (`crates/gpui/src/asset_cache.rs` at zed `faf8f0b6`, line 99)
+An `Asset` (`crates/gpui/src/asset_cache.rs` at zed `2ef6b6b4`, line 99)
 names a source type and an output type and returns a `Send` future from
 `load`. `window.use_asset::<A>(&source, cx)` (`crates/gpui/src/window.rs`,
-around line 4298) starts the load on the background executor on the
+around line 5024) starts the load on the background executor on the
 first ask (`asset_cache.rs`, line 28), loads each source once for the
 whole app, returns `None` until it is ready and redraws the view then.
-`cx.remove_asset::<A>(&source)` (`crates/gpui/src/app.rs`, line 3122)
+`cx.remove_asset::<A>(&source)` (`crates/gpui/src/app.rs`, line 3374)
 drops one entry; nothing evicts on its own.
 
 ## Where to start

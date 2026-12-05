@@ -36,7 +36,7 @@ Medium for the multi-directory mode (the tool's `build`, its tests in `tools/gad
 ## To assess
 
 - Is the feature-union difference acceptable for the test gate, with the release kept per gadget?
-- Does `resolver.feature-unification = "workspace"` (todo `01M8AF42Z9NQCB0A08BPD0290C`, "To watch", not stable in cargo 1.98.1) make this moot once it lands?
+- Does `resolver.feature-unification = "workspace"` (todo `01M8AF42Z9NQCB0A08BPD0290C`, "To watch", not stable in cargo 1.98.1 nor 1.100.0) make this moot once it lands?
 
 Found by Opus in the review of 2026-11-29 (tests).
 

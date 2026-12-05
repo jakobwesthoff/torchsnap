@@ -37,7 +37,7 @@ The Mac's gates are `plans/tools/lead-gates.sh` and `plans/tools/gate-plan.py` i
 
 ## To watch
 
-- cargo's `resolver.feature-unification = "workspace"` would end the one-time rebuild of each package's feature set under `-p`. cargo 1.98.1 ignores it without `-Zfeature-unification` (tried 2026-11-26). Take it up once it is stable.
+- cargo's `resolver.feature-unification = "workspace"` would end the one-time rebuild of each package's feature set under `-p`. cargo 1.98.1 and 1.100.0 ignore it without `-Zfeature-unification` (tried 2026-11-26 and 2026-12-04). Take it up once it is stable.
 
 ## Done when
 

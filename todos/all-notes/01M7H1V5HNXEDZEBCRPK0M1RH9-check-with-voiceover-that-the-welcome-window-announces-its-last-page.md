@@ -7,7 +7,7 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Check with VoiceOver that the welcome window announces its last page once
 
-The welcome window (`crates/torchsnap-app/src/windows/welcome/mod.rs`) moves focus to the forward button when it opens and after each page change on pages 1 to 3. On the last page, which has no forward button, focus goes to the page heading (`heading_focus`). The heading is no tab stop, so Tab from it reaches the page's buttons, and a second Return cannot open the launcher and finish the welcome. Each page also adds a zero-size `Role::Status` node "Page n of 4: heading" (`page_status`), because GPUI at the pinned commit (faf8f0b) has no live region and no `aria_live`.
+The welcome window (`crates/torchsnap-app/src/windows/welcome/mod.rs`) moves focus to the forward button when it opens and after each page change on pages 1 to 3. On the last page, which has no forward button, focus goes to the page heading (`heading_focus`). The heading is no tab stop, so Tab from it reaches the page's buttons, and a second Return cannot open the launcher and finish the welcome. Each page also adds a zero-size `Role::Status` node "Page n of 4: heading" (`page_status`), because GPUI at the pinned commit (faf8f0b, and the same at 2ef6b6b4, checked 2026-12-04) has no live region and no `aria_live`.
 
 ## Problem
 

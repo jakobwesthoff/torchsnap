@@ -34,7 +34,7 @@ One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and
 
 From Jakob (asqr rounds, 2026-11-15 from 19:18):
 
-- GPUI comes from Zed git. The pin stays at Zed commit `faf8f0b6980205ca2659af174790a212ae3c416a`: the next commit uses an unstable Rust feature and nothing newer builds on stable Rust 1.98.1 (`LOG/plans/rw-pin-raise-log.md`). No nightly, no patched gpui_macos.
+- GPUI comes from Zed git. On 2026-11-15 the pin stayed at Zed commit `faf8f0b6980205ca2659af174790a212ae3c416a`: the next commit used an unstable Rust feature and nothing newer built on stable Rust 1.98.1 (`LOG/plans/rw-pin-raise-log.md`). No nightly, no patched gpui_macos. On 2026-12-04 the pin moved to Zed `2ef6b6b4` with Rust 1.100.0, still stable, and macOS 12 became the minimum (ADR 65).
 - GPUI Kit: no dependency. Foreign code (GPUI examples, Kit) is read as a template. Copying a small Apache-2.0 piece is allowed only when it saves massive time or trouble, with a source and licence comment, a THIRD-PARTY-NOTICES entry and a note in the agent's report. Nothing from Zed's GPL crates.
 - New branch from `gpui-ui`, one release at parity ("get through fast first, then look again").
 - Updater: own module on the existing feed and key, with an own update window. Sparkle was checked (it can be used from Rust) and stays a possible later backend behind the updater seam. Updates reach 0.16.x users automatically; the macOS minimum is raised with feed-side protection for old Macs.

@@ -22,6 +22,6 @@ Jakob decided in asqr round 196 (2026-12-04) to fix this before the release, aft
 
 1. **The host probes the font per emoji.** On macOS CoreText can say whether a font has glyphs for a string (`CTFontGetGlyphsForCharacters` for single code points; for ZWJ sequences, whether a line lays the sequence out as one glyph). Exact, but the gadget would have to hand the host its strings, or the host would filter the gadget's grid, which crosses the line between host and gadget view.
 2. **The host reports the newest emoji version the system draws**, and the gadget leaves out entries with a newer `version`. The host can find the version by probing one known code point per emoji version once at start (or from a table of OS releases). One small value through the host API (a capability or a field of the gadget's environment); coarse, as a system can lack single emoji of an older version.
-3. **Ship data no newer than the oldest supported macOS draws** (macOS 11, `packaging/macos/min-macos`). Simplest, but users of current systems lose the newest emoji.
+3. **Ship data no newer than the oldest supported macOS draws** (macOS 12 since ADR 65, `packaging/macos/min-macos`). Simplest, but users of current systems lose the newest emoji.
 
 Linux and Windows fonts differ again; whichever way is chosen needs a rule there too.

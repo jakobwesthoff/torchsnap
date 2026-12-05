@@ -12,9 +12,9 @@ The update and settings windows each have a test `the_bindings_parse` that build
 
 ## Finding
 
-- `crates/torchsnap-app/src/windows/update/tests.rs` line 706: `fn the_bindings_parse() { assert_eq!(bindings().len(), 4); }` with the comment "`KeyBinding::new` panics on a keystroke it cannot parse."
+- `crates/torchsnap-app/src/windows/update/tests.rs` line 812: `fn the_bindings_parse() { assert_eq!(bindings().len(), 4); }` with the comment "`KeyBinding::new` panics on a keystroke it cannot parse."
 - `crates/torchsnap-app/src/windows/settings/tests.rs` line 452: the same with `2`.
-- `crates/torchsnap-app/src/keymap.rs` line 101, `all_bindings`: `app_bindings`, `text_field_bindings` and `bindings()` of the launcher, console, settings, welcome and update windows, and the modal's. `crates/torchsnap-app/src/keymap_tests.rs` line 26, `every_binding_of_the_table_parses`, builds it ("building the table is the test"), and `no_two_bindings_share_a_keystroke_and_context` walks it.
+- `crates/torchsnap-app/src/keymap.rs` line 103, `all_bindings`: `app_bindings`, `text_field_bindings` and `bindings()` of the launcher, console, settings, welcome and update windows, and the modal's. `crates/torchsnap-app/src/keymap_tests.rs` line 33, `every_binding_of_the_table_parses`, builds it ("building the table is the test"), and `no_two_bindings_share_a_keystroke_and_context` walks it.
 - The neighbouring window-contract tests are a different kind and stay: `every_binding_has_a_handler` (each window, with its focus handle, through `shell::testing::assert_bindings_have_handlers`) and `a_closed_window_releases_its_root`.
 
 ## Why it is worth less than it costs

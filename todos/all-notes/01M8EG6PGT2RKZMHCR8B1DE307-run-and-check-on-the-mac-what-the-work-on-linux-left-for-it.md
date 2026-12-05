@@ -48,56 +48,23 @@ went, as the rewrite's console has no flat view.
 
 What remains:
 
-- Record the macOS references again (`just test-visual-update` on the
-  Mac) and look at every changed picture. Since `dbaffb94` these commits
-  changed Linux references: `5ac85c39` (hint bar grows), `bb86ad6b` (row
-  note padding), `77bc7466` (dark selection warm grey), `e2a4ff53`
-  (outlined dialog cancel), `6562c2c2` (query preview, new scene
-  `launcher-view-calc-preview`), `dcf2c358` (section inset, new scene
-  `settings-stats`), `03fd2690` (statistics in `Sm`), `cf6153ba` (key
-  caps in Inter) and the light warning badge (2026-12-01, the badges and
-  the install review dialog) and the update window's release notes in
-  every state (2026-12-01, `update-downloading`, `-ready`, `-failed`), `414fd60a`
-  (one-line footer: every `launcher-*` scene 24 pt shorter, new
-  `launcher-hints-open`, story `hint-bar-more` replaces `hint-bar-wrapped`,
-  whose macOS pair is already deleted) and `0fce5c21` (rounded corners:
-  `components-group-*`, new `components-group-selected-at-its-ends` and
-  `primitives-picture-in-a-rounded-box`) and the horizontal scrollbar strip
-  (2026-12-01, `components-code-*`, `components-long-text-*`; on the Mac
-  also check with System Settings set to always show scrollbars, or with a
-  mouse attached: outside the launcher the bar stands in its strip, in the
-  launcher it shows on hover only, ADR 64), and the vertical strip
-  (2026-12-01: settings pages, lists with a vertical bar,
-  `select-long-list-open`, `sidebar-short-window`; since 2026-12-03 the
-  launcher view lists take no strip), and the 2 pt inset at both ends of
-  every track (2026-12-03: every picture that shows a bar),
-  and the framed fields (2026-12-01: `console-*`, `settings-weather-*`,
-  `settings-developer-*`, every `text-field-*` plus the new `text-field-invalid`,
-  every `select-*`, `shared-states-*`, `column-header-*`).
-  Also `settings-developer-*` again for the log level's Off choice
-  (2026-12-02), and from the night of 2026-12-02: the story pictures
-  `primitives-rows-in-their-states-*`, `primitives-virtual-list-with-sections-*`,
-  the new `components-list-with-detail-wide-*`, `components-card-*`, every
-  `badge-*`, `button-*`, `filter-pill-*`, `key-cap-default-*`, `tooltip-short-*`,
-  `settings-general-footer-*`, `launcher-mascot-info-*` and the new
-  `launcher-last-row-without-footer-*`; from 2026-12-02 every `slider-*` and
-  `shared-states-disabled-*` (slider track step 8), and every picture with an
-  off switch or a progress bar (track colour: `switch-*`, `progress-bar-*`,
-  `section-rows-*`, the settings and welcome scenes with switches,
-  `update-downloading-*`, `update-ready-*`, `launcher-view-busy-*`); the
-  mascot overlay pair `launcher-mascot-info-*` again (full text colour, one
-  scene); `shared-states-disabled-*` again (drop zone pair gone, story
-  shorter), and delete the macOS pair of `drop-zone-disabled-*`. Check on the Mac that the key caps' symbols now come
-  from Inter, as on Linux.
+- Look at the macOS references. They were recorded again on the Mac for
+  every story and window scene (`a92a752c6` on 2026-12-03, and `29c0d9204`
+  on 2026-12-04 after the GPUI update to Zed `2ef6b6b4`), so the Linux
+  and macOS sets have the same files, including the console thread scenes
+  (`console-threads-*`), the full grids (`launcher-view-grid-full-*`) and
+  `launcher-last-row-without-footer-*`, and the `drop-zone-disabled-*`
+  pair is gone. What is left is the human look at them: that the key caps'
+  symbols come from Inter, as on Linux, and, for the horizontal scrollbar
+  strip, a run with System Settings set to always show scrollbars or with
+  a mouse attached (outside the launcher the bar stands in its strip, in
+  the launcher it shows on hover only, ADR 64). The update to Zed
+  `2ef6b6b4` shifts glyph edges by sub-pixel amounts and shadows by a few
+  brightness levels, so 247 pictures of the two sets changed (the CHANGELOG
+  says why).
 - One update from a folder the user may not write (ADR 0025), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.
-- The console's thread scene (2026-12-02, `da6ff4be`): create the macOS
-  references `console-threads-{light,dark}` and
-  `console-threads-filtered-{light,dark}` (Linux has them).
-- Grids fill their height with whole rows (2026-12-02): update the macOS references
-  `launcher-view-grid-*` and `primitives-virtual-grid-*`, and create
-  `launcher-view-grid-full-*` and `launcher-view-grid-full-end-*` (Linux has them).
 - Updates in threads (2026-12-02, thread step 5): `macos/bundle_tests.rs`
   in `torchsnap-platform` does not compile on Linux (blake3 needs the Apple
   C compiler), so its changes are unbuilt: the `THREAD` const, the

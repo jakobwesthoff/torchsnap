@@ -7,7 +7,7 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Check that VoiceOver announces the launcher selection
 
-The launcher keeps focus in its query field while the arrow keys move the result selection. Screen readers should announce the selected result. Real focus-follows-selection is not possible at the pinned GPUI (faf8f0b): `aria_active_descendant` takes effect only on an ancestor of the focused node, and the field is a sibling of the result list, not an ancestor.
+The launcher keeps focus in its query field while the arrow keys move the result selection. Screen readers should announce the selected result. Real focus-follows-selection is not possible at the pinned GPUI (`faf8f0b`, and the same at `2ef6b6b4`, checked 2026-12-04): `aria_active_descendant` takes effect only on an ancestor of the focused node, and the field is a sibling of the result list, not an ancestor.
 
 ## Problem
 

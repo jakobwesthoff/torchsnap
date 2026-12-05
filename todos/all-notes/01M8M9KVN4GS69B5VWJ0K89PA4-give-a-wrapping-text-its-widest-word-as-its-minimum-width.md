@@ -20,7 +20,7 @@ minimum of nothing for now ("variant 2") and this todo for later.
 ## Why the text needs a minimum at all
 
 GPUI measures a text's smallest width (the min-content probe in
-`gpui/src/elements/text.rs`, `request_layout`) on one unwrapped line: it
+`gpui/src/elements/text.rs`, `request_layout` at `faf8f0b6`, `measure` at `2ef6b6b4`) on one unwrapped line: it
 uses a wrap width only for a definite available width. Without a minimum
 of its own, flexbox's automatic minimum keeps a wrapping text in a row at
 its whole line, so it runs past the row's edge. The kit's components set
