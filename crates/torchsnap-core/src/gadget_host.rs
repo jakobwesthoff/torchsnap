@@ -861,7 +861,7 @@ async fn run_shortcut_reactor(
 #[cfg(test)]
 thread_local! {
     /// Replaces the migration time limit on this thread.
-    static MIGRATION_LIMIT: std::cell::Cell<Option<std::time::Duration>> =
+    pub(crate) static MIGRATION_LIMIT:std::cell::Cell<Option<std::time::Duration>> =
         const { std::cell::Cell::new(None) };
 }
 
@@ -1033,19 +1033,15 @@ impl GadgetHost {
                         .join(gadget_id)
                         .join("sql")
                         .join("storage.sqlite3");
-                    let migration_strs: Vec<&str> =
-                        config.migrations.iter().map(String::as_str).collect();
-                    // A gadget's migrations are gadget SQL, so they get the
-                    // time of the longest guest call.
-                    let bounds = crate::storage::StatementBounds {
-                        deadline: std::time::Instant::now() + migration_time_limit(),
-                        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
-                        abort: None,
-                    };
-                    let storage =
-                        crate::storage::SqlStorage::open_bounded(db_path, &migration_strs, &bounds)
-                            .context("open SQL storage")?;
-                    caps.sql_storage = Some(Arc::new(SqlStorageCap::new(Arc::new(storage))));
+                    // The database is opened, and migrated, by each
+                    // instance as the gadget starts, not here: provisioning
+                    // runs for every installed gadget while the app starts,
+                    // whether the gadget is on or off.
+                    caps.sql_storage = Some(Arc::new(SqlStorageCap::new(
+                        db_path,
+                        config.migrations.clone(),
+                        migration_time_limit(),
+                    )));
                 }
                 CapRequest::Clipboard => {
                     let services = Arc::clone(&ctx.services);
@@ -5325,10 +5321,10 @@ mod host_services_tests {
     }
 
     #[test]
-    fn sql_storage_lives_under_the_app_data_dir_of_the_services() {
+    fn sql_storage_opens_under_the_app_data_dir_of_the_services_and_not_before() {
         let fixture = fixture();
 
-        GadgetHost::build_provisioned_caps(
+        let caps = GadgetHost::build_provisioned_caps(
             "notes",
             &[CapRequest::SqlStorage {
                 config: crate::caps::SqlStorageConfig {
@@ -5346,11 +5342,19 @@ mod host_services_tests {
             .app_data_dir()
             .expect("dir")
             .join("gadget-home/notes/sql/storage.sqlite3");
+        assert!(
+            !database.exists(),
+            "provisioning opened {}",
+            database.display()
+        );
+        let cap = caps.sql_storage.as_ref().expect("sql cap");
+        assert_eq!(cap.db_path(), database);
+        cap.open().expect("the database opens");
         assert!(database.exists(), "{}", database.display());
     }
 
     #[test]
-    fn a_migration_that_never_ends_fails_the_provisioning_with_the_time_limit() {
+    fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisioning() {
         // On a thread of its own, so a migration that nothing stops fails
         // the test after ten seconds instead of hanging it.
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -5358,7 +5362,7 @@ mod host_services_tests {
             super::MIGRATION_LIMIT
                 .with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
             let fixture = fixture();
-            let result = GadgetHost::build_provisioned_caps(
+            let caps = GadgetHost::build_provisioned_caps(
                 "notes",
                 &[CapRequest::SqlStorage {
                     config: crate::caps::SqlStorageConfig {
@@ -5373,8 +5377,14 @@ mod host_services_tests {
                 None,
                 &Collector::new(false).log(),
             )
-            .map(|_| ())
-            .map_err(|error| format!("{error:#}"));
+            .expect("provisioning runs no migration");
+            let result = caps
+                .sql_storage
+                .as_ref()
+                .expect("sql cap")
+                .open()
+                .map(|_| ())
+                .map_err(|error| format!("{error:#}"));
             crate::best_effort::discard(
                 sender.send(result),
                 "the test gave up waiting and dropped the receiver",

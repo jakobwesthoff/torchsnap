@@ -173,10 +173,17 @@ impl WasmGadgetInstance {
         self.with_state_mut(|state| state.gadget_source = Some(source));
     }
 
+    /// Install this instance's connection to the gadget's database. Called
+    /// by the bridge at `enable()`, before the guest's own `enable()`.
+    pub(crate) fn set_sql_storage(&self, storage: crate::storage::SqlStorage) {
+        self.with_state_mut(|state| state.sql_storage = Some(std::sync::Arc::new(storage)));
+    }
+
     /// Clean up WASM-specific lifecycle state when the instance ends:
     /// a disable, a crash or a failed start. Drains SQL handle reps from
-    /// the resource table, clears the gadget source and rolls back an
-    /// SQL transaction the guest left open.
+    /// the resource table, clears the gadget source, rolls back an SQL
+    /// transaction the guest left open and closes the instance's
+    /// connection to its database.
     pub fn clear_caps(&self) {
         self.with_state_mut(|state| {
             state.gadget_source = None;
@@ -194,9 +201,10 @@ impl WasmGadgetInstance {
             // the guest reaches its database only from inside a call. A
             // transaction still open here was begun by a call that trapped
             // or was stopped before its `COMMIT`, and no later call of this
-            // instance will end it.
-            if let Some(sql) = &state.caps.sql_storage {
-                match sql.storage().rollback_open_transaction() {
+            // instance will end it. The handles above held the only other
+            // references to the connection, so taking it out closes it.
+            if let Some(storage) = state.sql_storage.take() {
+                match storage.rollback_open_transaction() {
                     Ok(false) => {}
                     Ok(true) => crate::record!(
                         state.console,

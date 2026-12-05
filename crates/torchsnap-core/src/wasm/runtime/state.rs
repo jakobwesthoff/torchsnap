@@ -46,6 +46,11 @@ pub struct GadgetState {
     /// enable(), cleared in clear_caps(). Lives here (not on
     /// caps) because it's a WASM bridge concern, not a capability.
     pub(crate) gadget_source: Option<Arc<dyn crate::wasm::source::GadgetSource + Send + Sync>>,
+    /// This instance's connection to the gadget's database, opened from
+    /// the SQL cap by the bridge before the guest's `enable()` and closed
+    /// in `clear_caps()`. Each instance has its own, so a transaction one
+    /// instance left open never reaches the next.
+    pub(crate) sql_storage: Option<Arc<crate::storage::SqlStorage>>,
     /// WASM resource table handle reps for open SQL connections.
     /// Tracked here (not on caps) because this is wasmtime
     /// resource lifecycle, not a capability concern. Drained
@@ -83,6 +88,7 @@ impl GadgetState {
             current_op: None,
             caps,
             gadget_source: None,
+            sql_storage: None,
             sql_handle_reps: Vec::new(),
             limiter: GuestLimiter::new(limits),
             budget: CallBudget::new(limits.tick),

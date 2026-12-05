@@ -274,6 +274,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's database is opened, and its migrations run, when the gadget
+  is turned on, no longer while Torchsnap starts. A gadget that is off
+  opens no database and no longer holds up the start, and a migration
+  that runs into its 10-second limit fails the gadget's start, with the
+  reason under its switch in Settings, instead of failing to load it. The
+  database is closed while the gadget is off.
 - Gadgets are built against gadget API 0.4, which splits the WIT into
   the packages `torchsnap:host` (the services a gadget calls) and
   `torchsnap:gadget` (what it exports). A gadget needs only the
