@@ -1337,13 +1337,16 @@ match assets::read("data/seed.json") {
 ```
 
 A file of an installed `.torchsnap` archive that decompresses to more
-than 32 MiB is refused: `read` returns `IoError` with ``gadget file
+than 32 MiB is refused, and so is such a file of a gadget in directory
+form: `read` returns `IoError` with ``gadget file
 `<path>` exceeds the 33554432-byte decompressed size limit``. The WASM
-component may reach 64 MiB and `manifest.toml` 1 MiB. An archive with
-a larger manifest does not open. Installing an archive whose component
-is larger, or whose component entry is missing, fails with the reason,
-and a larger component that reaches the gadgets
-folder another way fails when the gadget activates.
+component may reach 64 MiB and `manifest.toml` 1 MiB. An archive or
+directory with a larger manifest does not open. A path in a gadget
+directory that is not a regular file (a pipe, for instance) is refused
+as well. Installing an archive whose component is larger, or whose
+component entry is missing, fails with the reason. A larger component
+that reaches the gadgets folder another way fails when the gadget
+activates.
 
 `assets::exists(path) -> Result<bool, AssetsError>` is cheap
 (central-directory lookup for archives, `stat` for directories)

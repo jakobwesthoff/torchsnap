@@ -166,9 +166,8 @@ pub trait GadgetSource: Send + Sync {
     /// than `cap` bytes. For a caller that holds the bytes in memory and
     /// knows how large a legitimate file can be, such as an icon.
     ///
-    /// The default reads the whole file first, which suits a directory
-    /// whose files the host trusts. [`ArchiveSource`] stops decompressing
-    /// at the cap.
+    /// The default reads the whole file first and then checks its length.
+    /// [`ArchiveSource`] and [`DirectorySource`] stop reading at the cap.
     fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
         let bytes = self.read_file(path)?;
         ensure_within_cap(path, bytes.len() as u64, cap)?;
@@ -243,8 +242,14 @@ impl DirectorySource {
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
             .with_context(|| format!("read the manifest at {}", manifest_path.display()))?;
 
-        let toml_source = std::fs::read_to_string(&canonical_manifest)
-            .with_context(|| format!("read the manifest at {}", manifest_path.display()))?;
+        let toml_source = read_directory_file(
+            &canonical_manifest,
+            "manifest.toml",
+            MAX_MANIFEST_BYTES,
+            "read manifest.toml",
+        )
+        .and_then(|bytes| String::from_utf8(bytes).map_err(Into::into))
+        .with_context(|| format!("read the manifest at {}", manifest_path.display()))?;
 
         let manifest = Manifest::parse(&toml_source)
             .with_context(|| format!("parse the manifest at {}", manifest_path.display()))?;
@@ -279,21 +284,78 @@ fn existing_inside_root(root: &Path, relative: &Path) -> anyhow::Result<Option<P
     })
 }
 
+/// Open `canonical` for reading, which must be a regular file. Opening a
+/// FIFO for reading blocks until a writer shows up, so the type is checked
+/// before the open. The open itself is non-blocking and the type is checked
+/// again on the handle, which covers a file swapped for a FIFO in between.
+fn open_regular_file(
+    canonical: &Path,
+    label: &str,
+    open_failure: &str,
+) -> anyhow::Result<std::fs::File> {
+    let not_regular = || anyhow::anyhow!("gadget file `{label}` is not a regular file");
+
+    let kind = std::fs::metadata(canonical).with_context(|| open_failure.to_string())?;
+    anyhow::ensure!(kind.is_file(), not_regular());
+
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let file = options
+        .open(canonical)
+        .with_context(|| open_failure.to_string())?;
+    let opened = file.metadata().with_context(|| open_failure.to_string())?;
+    anyhow::ensure!(opened.is_file(), not_regular());
+    Ok(file)
+}
+
+/// Read the regular file at the canonical path `canonical`, refusing more
+/// than `cap` bytes. `label` names the file in errors, `read_failure` is the
+/// context of an I/O failure. The file's length only sizes the buffer.
+fn read_directory_file(
+    canonical: &Path,
+    label: &str,
+    cap: u64,
+    read_failure: &str,
+) -> anyhow::Result<Vec<u8>> {
+    let mut file = open_regular_file(canonical, label, read_failure)?;
+    let declared = file
+        .metadata()
+        .with_context(|| read_failure.to_string())?
+        .len();
+    read_capped(&mut file, label, cap, declared, read_failure)
+}
+
 impl GadgetSource for DirectorySource {
     fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
     fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        self.read_file_capped(path, MAX_ASSET_BYTES)
+    }
+
+    fn read_file_capped(&self, path: &str, cap: u64) -> anyhow::Result<Vec<u8>> {
         match self.resolve_inside_root(path)? {
-            Some(canonical) => {
-                std::fs::read(&canonical).with_context(|| format!("read the gadget file `{path}`"))
-            }
+            Some(canonical) => read_directory_file(
+                &canonical,
+                path,
+                cap,
+                &format!("read the gadget file `{path}`"),
+            ),
             // No second filesystem access: a path that did not exist
             // at the check is reported missing, never read.
             None => Err(std::io::Error::from(std::io::ErrorKind::NotFound))
                 .with_context(|| format!("read the gadget file `{path}`")),
         }
+    }
+
+    fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
+        self.read_file_capped(&self.manifest().gadget.wasm, MAX_WASM_BYTES)
     }
 
     fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
@@ -1982,5 +2044,204 @@ mod tests {
             format!("{error:#}").starts_with("decompress the gadget file `gadget.wasm`"),
             "{error:#}"
         );
+    }
+
+    // =====================================================
+    // Reads out of a gadget directory
+    //
+    // A directory in any root is as untrusted as an archive:
+    // a hand-placed gadget decides how large its files are
+    // and what sits at their paths. Sparse files give the
+    // size without the disk space.
+    // =====================================================
+
+    fn write_sparse(path: &Path, length: u64) {
+        std::fs::File::create(path)
+            .expect("create sparse file")
+            .set_len(length)
+            .expect("extend sparse file");
+    }
+
+    /// Run `work` on its own thread and give it `seconds` to answer. A
+    /// read that opens a FIFO blocks until a writer shows up, so the thread
+    /// keeps a regression from hanging the whole test run.
+    #[cfg(unix)]
+    fn answers_within<T: Send + 'static>(
+        seconds: u64,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            drop(sender.send(work()));
+        });
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(seconds))
+            .expect("the read blocked on the FIFO instead of refusing it")
+    }
+
+    #[cfg(unix)]
+    fn make_fifo(path: &Path) {
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status()
+            .expect("mkfifo exists on unix");
+        assert!(made.success());
+    }
+
+    #[test]
+    fn a_directory_file_past_the_asset_cap_is_refused() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        write_sparse(&root.join("at.bin"), MAX_ASSET_BYTES);
+        write_sparse(&root.join("over.bin"), MAX_ASSET_BYTES + 1);
+        let source = DirectorySource::open(&root).expect("open");
+
+        assert_eq!(
+            source.read_file("at.bin").expect("at the cap").len() as u64,
+            MAX_ASSET_BYTES
+        );
+        let error = source.read_file("over.bin").expect_err("past the cap");
+        assert_eq!(
+            format!("{error:#}"),
+            format!(
+                "gadget file `over.bin` exceeds the {MAX_ASSET_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    #[test]
+    fn a_directory_component_past_the_wasm_cap_is_refused() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[]);
+        write_sparse(&root.join("gadget.wasm"), MAX_WASM_BYTES + 1);
+        let source = DirectorySource::open(&root).expect("open");
+
+        let error = source.read_wasm().expect_err("past the cap");
+
+        assert_eq!(
+            format!("{error:#}"),
+            format!(
+                "gadget file `gadget.wasm` exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
+            )
+        );
+    }
+
+    /// Only a read that stops at the cap returns for a file this long;
+    /// one that reads it all, or sizes a buffer by it, runs out of memory.
+    #[test]
+    fn a_directory_file_of_sixteen_gibibytes_is_refused_at_the_cap() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        write_sparse(&root.join("huge.bin"), 16 << 30);
+        let source = DirectorySource::open(&root).expect("open");
+
+        let error = source
+            .read_file_capped("huge.bin", 10)
+            .expect_err("far past the cap");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `huge.bin` exceeds the 10-byte decompressed size limit"
+        );
+    }
+
+    #[test]
+    fn a_directory_manifest_over_its_cap_is_refused() {
+        let manifest = format!(
+            "{MINIMAL_MANIFEST}\n# {}\n",
+            "a".repeat(MAX_MANIFEST_BYTES as usize)
+        );
+        let (_dir, root) = make_gadget_dir(&manifest, &[("gadget.wasm", b"wasm")]);
+
+        let Err(error) = DirectorySource::open(&root) else {
+            panic!("a manifest of {} bytes opens", manifest.len())
+        };
+
+        assert!(
+            format!("{error:#}").ends_with(&format!(
+                "gadget file `manifest.toml` exceeds the {MAX_MANIFEST_BYTES}-byte decompressed size limit"
+            )),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_directory_manifest_keeps_its_read_context_when_missing() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let Err(error) = DirectorySource::open(dir.path()) else {
+            panic!("no manifest")
+        };
+
+        assert!(
+            format!("{error:#}").starts_with("read the manifest at "),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_directory_path_is_not_a_file_to_read() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("sub/inner.txt", b"x")]);
+        let source = DirectorySource::open(&root).expect("open");
+
+        assert!(source.read_file("sub").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_a_gadget_directory_is_refused_without_blocking() {
+        let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[("gadget.wasm", b"wasm")]);
+        make_fifo(&root.join("pipe"));
+        let source = DirectorySource::open(&root).expect("open");
+
+        let result = answers_within(10, move || source.read_file("pipe"));
+
+        let error = result.expect_err("a FIFO has no bytes to read");
+        assert_eq!(
+            format!("{error:#}"),
+            "gadget file `pipe` is not a regular file"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_named_manifest_is_refused_without_blocking() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        make_fifo(&dir.path().join("manifest.toml"));
+        let root = dir.path().to_path_buf();
+
+        let result = answers_within(10, move || DirectorySource::open(&root).map(|_| ()));
+
+        let error = result.expect_err("a FIFO is no manifest");
+        assert!(
+            format!("{error:#}").starts_with("read the manifest at "),
+            "{error:#}"
+        );
+    }
+
+    /// Serves zeros and counts how many it handed out.
+    struct CountingZeros(std::sync::Arc<std::sync::atomic::AtomicU64>);
+
+    impl std::io::Read for CountingZeros {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            buf.fill(0);
+            self.0
+                .fetch_add(buf.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            Ok(buf.len())
+        }
+    }
+
+    #[test]
+    fn a_capped_read_stops_asking_its_reader_one_byte_past_the_cap() {
+        let served = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+        let error = read_capped(
+            &mut CountingZeros(served.clone()),
+            "endless.bin",
+            100,
+            0,
+            "read endless.bin",
+        )
+        .expect_err("an endless reader exceeds any cap");
+
+        assert!(format!("{error:#}").contains("exceeds the 100-byte"));
+        assert_eq!(served.load(std::sync::atomic::Ordering::Relaxed), 101);
     }
 }

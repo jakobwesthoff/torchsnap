@@ -75,6 +75,3 @@ becomes inconsistent.
    mapping that uninstall relies on.
 3. Add the symlink-safety note to the `remove_dir_all` call in
    `archive_ops::remove_user_gadget` (`crates/torchsnap-core/src/gadget_install/archive_ops.rs`) as well.
-
-## Relations
-- Relates to: [Fail an oversized gadget WASM component at install and cap directory source reads](01KWH4J9BPTRAYF451YZD2145G-fail-an-oversized-gadget-wasm-component-at-install-and-cap-directory.md), decompressed-size limits for archive entries
