@@ -244,6 +244,15 @@ async fn serve(
                 }
             }
             _ = ticks.tick() => {
+                // The lock is held from the check to the new entry, so a
+                // `stop` that comes meanwhile waits for the rebind and then
+                // removes the socket it bound. Nothing joins this task at
+                // quit: once `stop` has returned, no file may appear. An
+                // empty entry means `stop` came first.
+                let mut guard = bound.lock().expect("not poisoned");
+                let Some(entry) = guard.as_mut() else {
+                    continue;
+                };
                 if std::fs::symlink_metadata(&path).is_ok() {
                     continue;
                 }
@@ -257,9 +266,7 @@ async fn serve(
                 match rebind(&path) {
                     Ok((rebound, id)) => {
                         listener = rebound;
-                        if let Some(entry) = bound.lock().expect("not poisoned").as_mut() {
-                            entry.1 = id;
-                        }
+                        entry.1 = id;
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => log::info!(
                         "control: another process bound {} first, leaving it",
@@ -1291,6 +1298,63 @@ mod takeover_tests {
         wait_until(|| socket.exists()).await;
         assert_eq!(status(&socket).await["result"]["ready"], true);
         server.stop();
+    }
+
+    /// A `stop` that comes while the server rebinds a missing socket must
+    /// wait for the rebind and remove the socket it bound. At quit the
+    /// process ends right after `stop` returns, so nothing may bind the
+    /// path after that.
+    #[tokio::test]
+    async fn a_stop_waits_for_a_rebind_and_leaves_no_socket() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc::{RecvTimeoutError, channel};
+
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server_with_mock(&socket, Duration::from_millis(20));
+        server
+            .start(&(host.clone() as Arc<dyn ControlHost>))
+            .expect("starts");
+
+        // The hook holds the first directory preparation after the start,
+        // which is the rebind's.
+        let (entered_tx, entered_rx) = channel::<()>();
+        let (release_tx, release_rx) = channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let first = AtomicBool::new(true);
+        *host.prepare_hook.lock().expect("not poisoned") = Some(Arc::new(move || {
+            if !first.swap(false, Ordering::SeqCst) {
+                return;
+            }
+            entered_tx.send(()).expect("the test waits for it");
+            release_rx
+                .lock()
+                .expect("not poisoned")
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the test releases the rebind");
+        }));
+        std::fs::remove_file(&socket).expect("the file goes");
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the server starts to rebind");
+
+        let (stopped_tx, stopped_rx) = channel::<()>();
+        let stopping = std::thread::spawn(move || {
+            server.stop();
+            stopped_tx.send(()).expect("the test waits for it");
+        });
+        assert_eq!(
+            stopped_rx.recv_timeout(Duration::from_millis(200)),
+            Err(RecvTimeoutError::Timeout),
+            "stop returned while a rebind was running"
+        );
+
+        release_tx.send(()).expect("the rebind waits for it");
+        stopped_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("stop returns once the rebind is done");
+        stopping.join().expect("stop does not panic");
+        assert!(!socket.exists(), "the rebind left its socket behind");
     }
 
     #[tokio::test]

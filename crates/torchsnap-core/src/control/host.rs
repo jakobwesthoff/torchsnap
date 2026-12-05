@@ -215,6 +215,10 @@ pub(crate) mod testing {
         /// Runs inside `socket_path`, before it answers. A test blocks in it
         /// to hold the server start at the point where it asks for the path.
         pub socket_path_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+        /// Runs inside `prepare_socket_dir`, before it does anything else. A
+        /// test blocks in it to hold a server at the point where it
+        /// prepares the directory.
+        pub prepare_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
         /// How often `prepare_socket_dir` was called.
         pub prepare_calls: AtomicUsize,
         /// The first this many calls of `prepare_socket_dir` fail.
@@ -241,6 +245,11 @@ pub(crate) mod testing {
         fn prepare_socket_dir(&self) -> std::io::Result<()> {
             use std::sync::atomic::Ordering;
 
+            // Cloned out so the hook can block without holding the lock.
+            let hook = self.prepare_hook.lock().expect("not poisoned").clone();
+            if let Some(hook) = hook {
+                hook();
+            }
             let call = self.prepare_calls.fetch_add(1, Ordering::SeqCst);
             if call < self.prepare_failures.load(Ordering::SeqCst) {
                 return Err(std::io::Error::other("the directory is refused"));
