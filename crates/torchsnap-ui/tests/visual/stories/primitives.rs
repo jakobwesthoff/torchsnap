@@ -33,6 +33,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "virtual list with sections", list).sized(360.0, 220.0),
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
     Story::new("Primitives", "text alignment and wrapping", text_layout).sized(360.0, 200.0),
+    Story::new("Primitives", "text in a row", text_in_a_row).sized(360.0, 160.0),
 ];
 
 /// Fixed answers for the stories of primitives and of the components
@@ -570,6 +571,65 @@ fn text_layout(_: &mut Window, _: &mut App) -> AnyElement {
             boxed(TextAlign::End, true),
             boxed(TextAlign::Start, false),
         ],
+        ..DivProps::default()
+    }))
+}
+
+/// A long text beside an icon and beside a short label, each in a row of a
+/// 240 point box, with the box's overflow hidden: whether the text wraps
+/// inside the room the row leaves it or runs on past the box's edge.
+fn text_in_a_row(_: &mut Window, _: &mut App) -> AnyElement {
+    let sentence = "A sentence long enough to wrap onto a second line in this box";
+    let row = |first: Primitive<String>| {
+        Primitive::from(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Points(240.0),
+                    height: Size::Auto,
+                },
+                ..Sizing::default()
+            },
+            layout: Layout {
+                gap: Space::Points(8.0),
+                align: Align::Start,
+                ..Layout::default()
+            },
+            overflow: torchsnap_ui_kit::tokens::Overflow {
+                x: torchsnap_ui_kit::tokens::OverflowMode::Hidden,
+                y: torchsnap_ui_kit::tokens::OverflowMode::Visible,
+            },
+            look: Look {
+                base: Style {
+                    border: Edges::all(Some(Color::Divider)),
+                    ..Style::default()
+                },
+                ..Look::default()
+            },
+            children: vec![
+                first,
+                Primitive::from(TextProps {
+                    text: block(sentence),
+                    ..TextProps::default()
+                }),
+            ],
+            ..DivProps::default()
+        })
+    };
+    let icon = Primitive::from(IconProps {
+        icon: Icon::HeroIcon("clipboard".into()),
+        size: Default::default(),
+        color: Color::TextSecondary,
+        color_in: Default::default(),
+        label: None,
+    });
+    let label = text("Note", TextSize::Base, Color::TextSecondary);
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            gap: Space::Points(8.0),
+            ..Layout::default()
+        },
+        children: vec![row(icon), row(label)],
         ..DivProps::default()
     }))
 }
