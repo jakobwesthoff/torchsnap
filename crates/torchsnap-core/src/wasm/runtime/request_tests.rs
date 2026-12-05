@@ -387,6 +387,7 @@ fn a_granted_command_runs_and_its_exit_code_reaches_the_gadget() {
             argv: vec![CompiledArgvConstraint::AnyString],
             cwd: None,
             env: vec![],
+            bounds: Default::default(),
         };
         caps.command = Some(Arc::new(CommandCap::from_compiled_rules(
             vec![rule],

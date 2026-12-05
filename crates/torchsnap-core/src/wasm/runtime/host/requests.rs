@@ -250,6 +250,7 @@ mod tests {
                     argv: vec![CompiledArgvConstraint::AnyString],
                     cwd: None,
                     env: vec![],
+                    bounds: Default::default(),
                 }],
                 std::env::temp_dir(),
             )));

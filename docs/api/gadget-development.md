@@ -2661,6 +2661,12 @@ permission decisions never silently depend on rule ordering. No
 shell, no PTY, no streaming. See ADR 0040 and ADR 0066 for the trust
 model.
 
+A command's timeout is the gadget's own, 10 seconds without one, cut to
+the rule's `timeout-ms-max` and to 30 minutes. Its output is capped at
+4 MiB per stream, or the gadget's own cap, cut to the rule's
+`max-output-bytes` and to 64 MiB. A call that sends more stdin than the
+rule's `max-stdin-bytes` is refused as `permission-denied`.
+
 Writing the command's stdin, waiting for it and reading its output
 share the command's timeout. A process that outlives the command and
 holds its output pipes does not hold the request: 500 ms after the

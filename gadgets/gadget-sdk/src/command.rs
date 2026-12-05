@@ -127,8 +127,8 @@ impl CommandBuilder {
         self
     }
 
-    /// Wall-clock timeout for the call. Capped by the host's
-    /// hard ceiling (60s in v1).
+    /// Wall-clock timeout for the call. Capped by the rule's
+    /// `timeout-ms-max` and the host's ceiling of 30 minutes.
     pub fn timeout(mut self, duration: Duration) -> Self {
         let millis = duration.as_millis().min(u32::MAX as u128) as u32;
         self.timeout_ms = Some(millis);
@@ -139,8 +139,8 @@ impl CommandBuilder {
     /// stderr). When the cap is exceeded the host kills the
     /// child and returns
     /// [`CommandError::OutputTooLarge`] carrying the bytes
-    /// captured up to the cap. Capped by the host's hard
-    /// ceiling (64 MiB in v1).
+    /// captured up to the cap. Capped by the rule's
+    /// `max-output-bytes` and the host's ceiling of 64 MiB.
     pub fn max_output_bytes(mut self, max: u64) -> Self {
         self.max_output_bytes = Some(max);
         self

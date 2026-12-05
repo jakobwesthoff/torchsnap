@@ -34,25 +34,50 @@ use crate::wasm::path_safety::{Containment, lies_within};
 // =========================================================
 
 const DEFAULT_COMMAND_TIMEOUT_MS: u64 = 10_000;
-const MAX_COMMAND_TIMEOUT_MS: u64 = 60_000;
+/// A command runs in a request, outside the gadget's call, and a turn-off
+/// kills it with its process group, so a build or an upgrade a gadget
+/// starts may take this long.
+const MAX_COMMAND_TIMEOUT_MS: u64 = 30 * 60 * 1_000;
 const DEFAULT_COMMAND_OUTPUT_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_COMMAND_OUTPUT_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Resolve the effective command timeout from the gadget-requested
-/// value: default when unset, clamped to the host maximum.
-fn resolve_timeout_ms(requested: Option<u32>) -> u64 {
+/// value: default when unset, clamped to the rule's ceiling and the host
+/// maximum.
+fn resolve_timeout_ms(requested: Option<u32>, rule: &argv_matcher::RuleBounds) -> u64 {
     requested
         .map(|v| v as u64)
         .unwrap_or(DEFAULT_COMMAND_TIMEOUT_MS)
+        .min(rule.timeout_ms_max.map_or(u64::MAX, u64::from))
         .min(MAX_COMMAND_TIMEOUT_MS)
 }
 
 /// Resolve the effective output-size cap from the gadget-requested
-/// value: default when unset, clamped to the host maximum.
-fn resolve_max_output_bytes(requested: Option<u64>) -> u64 {
+/// value: default when unset, clamped to the rule's ceiling and the host
+/// maximum.
+fn resolve_max_output_bytes(requested: Option<u64>, rule: &argv_matcher::RuleBounds) -> u64 {
     requested
         .unwrap_or(DEFAULT_COMMAND_OUTPUT_BYTES)
+        .min(rule.max_output_bytes.unwrap_or(u64::MAX))
         .min(MAX_COMMAND_OUTPUT_BYTES)
+}
+
+/// Refuse stdin over the rule's ceiling. Unlike a timeout or an output cap
+/// it cannot be cut, since the command would read other input than the
+/// gadget sent.
+fn check_stdin(
+    stdin: Option<&[u8]>,
+    rule: &argv_matcher::RuleBounds,
+) -> Result<(), CommandCapError> {
+    match (stdin, rule.max_stdin_bytes) {
+        (Some(bytes), Some(max)) if bytes.len() as u64 > max => {
+            Err(CommandCapError::denied(format!(
+                "stdin of {} bytes is over the rule's max-stdin-bytes of {max}",
+                bytes.len()
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 // =========================================================
@@ -408,6 +433,7 @@ impl CommandCap {
                     CommandCapError::denied(format!("argument {position} {reason}"))
                 })?;
         }
+        check_stdin(options.stdin.as_deref(), &rule.bounds)?;
         let env_overrides = check_env_overrides(rule, &options.env, &self.writable)?;
         let guest_cwd = check_guest_cwd(rule, options.cwd.as_deref(), &self.writable)?;
         let rule_default_cwd = match (&guest_cwd, &rule.cwd) {
@@ -446,8 +472,8 @@ impl CommandCap {
                 cwd,
                 env,
                 stdin: options.stdin,
-                timeout_ms: resolve_timeout_ms(options.timeout_ms),
-                max_output_bytes: resolve_max_output_bytes(options.max_output_bytes),
+                timeout_ms: resolve_timeout_ms(options.timeout_ms, &rule.bounds),
+                max_output_bytes: resolve_max_output_bytes(options.max_output_bytes, &rule.bounds),
             },
             spawn_dirs,
         })
@@ -1641,40 +1667,125 @@ mod tests {
 
     // ─── timeout / output clamp arithmetic ────────────────
 
+    const NO_RULE_BOUNDS: argv_matcher::RuleBounds = argv_matcher::RuleBounds {
+        timeout_ms_max: None,
+        max_output_bytes: None,
+        max_stdin_bytes: None,
+    };
+
     #[test]
-    fn timeout_clamps_to_max() {
+    fn timeout_clamps_to_30_minutes() {
         assert_eq!(
-            resolve_timeout_ms(Some(999_999_999)),
+            resolve_timeout_ms(Some(999_999_999), &NO_RULE_BOUNDS),
+            1_800_000
+        );
+        assert_eq!(MAX_COMMAND_TIMEOUT_MS, 1_800_000);
+    }
+
+    #[test]
+    fn timeout_default_when_none() {
+        assert_eq!(
+            resolve_timeout_ms(None, &NO_RULE_BOUNDS),
+            DEFAULT_COMMAND_TIMEOUT_MS
+        );
+    }
+
+    #[test]
+    fn timeout_passes_through_in_range_value() {
+        assert_eq!(resolve_timeout_ms(Some(5_000), &NO_RULE_BOUNDS), 5_000);
+    }
+
+    #[test]
+    fn a_rules_timeout_ceiling_clamps_the_guest_and_the_default() {
+        let rule = argv_matcher::RuleBounds {
+            timeout_ms_max: Some(5_000),
+            ..NO_RULE_BOUNDS
+        };
+        assert_eq!(resolve_timeout_ms(Some(60_000), &rule), 5_000);
+        assert_eq!(resolve_timeout_ms(None, &rule), 5_000);
+        assert_eq!(resolve_timeout_ms(Some(1_000), &rule), 1_000);
+    }
+
+    #[test]
+    fn a_rules_timeout_ceiling_above_the_host_maximum_leaves_the_host_maximum() {
+        let rule = argv_matcher::RuleBounds {
+            timeout_ms_max: Some(u32::MAX),
+            ..NO_RULE_BOUNDS
+        };
+        assert_eq!(
+            resolve_timeout_ms(Some(u32::MAX), &rule),
             MAX_COMMAND_TIMEOUT_MS
         );
     }
 
     #[test]
-    fn timeout_default_when_none() {
-        assert_eq!(resolve_timeout_ms(None), DEFAULT_COMMAND_TIMEOUT_MS);
-    }
-
-    #[test]
-    fn timeout_passes_through_in_range_value() {
-        assert_eq!(resolve_timeout_ms(Some(5_000)), 5_000);
-    }
-
-    #[test]
     fn output_bytes_clamps_to_max() {
         assert_eq!(
-            resolve_max_output_bytes(Some(u64::MAX)),
+            resolve_max_output_bytes(Some(u64::MAX), &NO_RULE_BOUNDS),
             MAX_COMMAND_OUTPUT_BYTES
         );
     }
 
     #[test]
     fn output_bytes_default_when_none() {
-        assert_eq!(resolve_max_output_bytes(None), DEFAULT_COMMAND_OUTPUT_BYTES);
+        assert_eq!(
+            resolve_max_output_bytes(None, &NO_RULE_BOUNDS),
+            DEFAULT_COMMAND_OUTPUT_BYTES
+        );
     }
 
     #[test]
     fn output_bytes_passes_through_in_range_value() {
-        assert_eq!(resolve_max_output_bytes(Some(1024)), 1024);
+        assert_eq!(resolve_max_output_bytes(Some(1024), &NO_RULE_BOUNDS), 1024);
+    }
+
+    #[test]
+    fn a_rules_output_ceiling_clamps_the_guest_and_the_default() {
+        let rule = argv_matcher::RuleBounds {
+            max_output_bytes: Some(1024),
+            ..NO_RULE_BOUNDS
+        };
+        assert_eq!(resolve_max_output_bytes(Some(1024 * 1024), &rule), 1024);
+        assert_eq!(resolve_max_output_bytes(None, &rule), 1024);
+    }
+
+    /// Stdin cannot be cut without changing what the command reads, so a
+    /// call over the rule's ceiling is refused.
+    #[test]
+    fn stdin_over_the_rules_ceiling_is_refused() {
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: "/bin/cat".into(),
+                argv: vec![],
+                cwd: None,
+                env: vec![],
+                bounds: argv_matcher::RuleBounds {
+                    max_stdin_bytes: Some(4),
+                    ..NO_RULE_BOUNDS
+                },
+            }],
+            PathBuf::from("/tmp/test"),
+        );
+        let prepared = cap.prepare(
+            "/bin/cat",
+            CommandOptions {
+                args: vec![],
+                cwd: None,
+                env: vec![],
+                stdin: Some(b"12345".to_vec()),
+                timeout_ms: None,
+                max_output_bytes: None,
+            },
+        );
+        let Err(error) = prepared else {
+            panic!("expected PermissionDenied, the call was let through");
+        };
+        match error {
+            CommandCapError::PermissionDenied { message, .. } => {
+                assert!(message.contains("max-stdin-bytes"), "{message}");
+            }
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
     }
 
     // ─── permission denied ────────────────────────────────
@@ -1716,24 +1827,28 @@ mod tests {
                     argv: vec![],
                     cwd: None,
                     env: vec![],
+                    bounds: Default::default(),
                 },
                 CompiledCommandRule {
                     binary: "/bin/ls".into(),
                     argv: vec![C::Literal("-A".into())],
                     cwd: None,
                     env: vec![],
+                    bounds: Default::default(),
                 },
                 CompiledCommandRule {
                     binary: "/bin/sh".into(),
                     argv: vec![C::Literal("-c".into()), C::AnyString],
                     cwd: None,
                     env: vec![],
+                    bounds: Default::default(),
                 },
                 CompiledCommandRule {
                     binary: "/usr/bin/env".into(),
                     argv: vec![],
                     cwd: None,
                     env: vec![],
+                    bounds: Default::default(),
                 },
             ],
             paths.gadget_data,
@@ -1886,6 +2001,7 @@ mod tests {
                 argv: vec![],
                 cwd: None,
                 env: vec![],
+                bounds: Default::default(),
             }],
             gadget_paths(root.path(), "spawner").gadget_data,
         )
@@ -1929,6 +2045,7 @@ mod tests {
                 argv: vec![],
                 cwd: None,
                 env: vec![],
+                bounds: Default::default(),
             }],
             gadget_paths(root, "spawner").gadget_data,
         )
@@ -2044,6 +2161,7 @@ mod tests {
                 argv: vec![C::Literal("-c".into()), C::AnyString],
                 cwd: None,
                 env: vec![],
+                bounds: Default::default(),
             }],
             gadget_paths(root.path(), "spawner").gadget_data,
         );
@@ -2106,6 +2224,7 @@ mod tests {
                 argv: vec![C::PathUnder(root.path().to_path_buf())],
                 cwd: None,
                 env: vec![],
+                bounds: Default::default(),
             }],
             gadget_paths(root.path(), "w").gadget_data,
         );
@@ -3426,6 +3545,7 @@ end if";
                 argv: vec![],
                 cwd: None,
                 env: vec![],
+                bounds: Default::default(),
             }],
             gadget_paths(root.path(), "spawner").gadget_data,
         )
@@ -4300,6 +4420,7 @@ end if";
                     TERM_HELPER_DIR.into(),
                     C::PathUnder(fifo_root.canonicalize().expect("canonical fifo root")),
                 )],
+                bounds: Default::default(),
             }],
             gadget_paths(root, "spawner").gadget_data,
         )

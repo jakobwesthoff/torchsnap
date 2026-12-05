@@ -70,6 +70,17 @@ pub struct CompiledCommandRule {
     /// The environment variables a call may set, each with the
     /// constraint its value must meet, sorted by key.
     pub env: Vec<(String, CompiledArgvConstraint)>,
+    /// The rule's own ceilings on a call it lets through.
+    pub bounds: RuleBounds,
+}
+
+/// The ceilings a command rule puts on the calls it lets through, below the
+/// host's own. `None` leaves the host's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RuleBounds {
+    pub timeout_ms_max: Option<u32>,
+    pub max_output_bytes: Option<u64>,
+    pub max_stdin_bytes: Option<u64>,
 }
 
 // =========================================================
@@ -166,6 +177,11 @@ pub fn compile_rule(
         argv,
         cwd,
         env,
+        bounds: RuleBounds {
+            timeout_ms_max: raw.timeout_ms_max,
+            max_output_bytes: raw.max_output_bytes,
+            max_stdin_bytes: raw.max_stdin_bytes,
+        },
     })
 }
 
@@ -473,6 +489,25 @@ mod tests {
         let compiled = compile_rule(&raw, 0, &default_ctx()).expect("compile");
 
         assert_eq!(compiled.cwd, Some(PathBuf::from("/tmp/home/projects")));
+    }
+
+    #[test]
+    fn compile_carries_the_rules_ceilings() {
+        let mut raw = rule("git", vec![]);
+        raw.timeout_ms_max = Some(5_000);
+        raw.max_output_bytes = Some(1_024);
+        raw.max_stdin_bytes = Some(64);
+
+        let compiled = compile_rule(&raw, 0, &default_ctx()).expect("compile");
+
+        assert_eq!(
+            compiled.bounds,
+            RuleBounds {
+                timeout_ms_max: Some(5_000),
+                max_output_bytes: Some(1_024),
+                max_stdin_bytes: Some(64),
+            }
+        );
     }
 
     #[test]

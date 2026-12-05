@@ -460,6 +460,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's command may run for up to 30 minutes instead of 60 seconds.
 - A gadget's HTTP request may ask for a timeout of up to 5 minutes
   instead of 30 seconds; without one it still gets 10 seconds.
 - A gadget's database migrations may run for 5 minutes instead of 10
@@ -897,6 +898,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A command rule's `timeout-ms-max`, `max-output-bytes` and
+  `max-stdin-bytes` apply: they cut a gadget's timeout and output cap,
+  and a call with more stdin is refused. Before, only the host's own
+  ceilings applied.
 - The calculator's error, such as for `=s`, reads as a sentence in normal
   text behind a red error icon instead of a large red headline. Every
   gadget that shows an error with the SDK's `ui::content::error` gets the

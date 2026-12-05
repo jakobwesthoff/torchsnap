@@ -6,6 +6,8 @@ Date: 2026-11-20
 
 Accepted
 
+Amends [51. Install gadgets through a review queue with staged copies](0051-install-gadgets-through-a-review-queue-with-staged-copies.md)
+
 Amended by [119. Run a gadget's calls on a lane and cut a call when the user
 turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
 
@@ -72,8 +74,15 @@ Killing it does not take back a request it has already handed to
 LaunchServices. A request, a command or a lookup a gadget starts runs outside the
 call, over the `requests` imports, and costs the call nothing.
 
-**Commands.** Writing a command's stdin, waiting for it and draining its
-stdout and stderr share the command's timeout. When the timeout passes, the
+**Commands.** A command's timeout is the gadget's own, 10 seconds without
+one, cut to the matched rule's `timeout-ms-max` and to 30 minutes. Its output
+cap per stream is the gadget's own, 4 MiB without one, cut to the rule's
+`max-output-bytes` and to 64 MiB. A call whose stdin is longer than the rule's
+`max-stdin-bytes` is refused as `permission-denied`: stdin cannot be cut
+without the command reading other input than the gadget sent. ADR 51 says the
+host does not enforce these per-rule limits; it does, and the install review
+still does not show them. Writing a command's stdin, waiting for it and
+draining its stdout and stderr share the command's timeout. When the timeout passes, the
 process group gets a terminate signal and, after up to 250 ms, a kill signal,
 and the pipe readers and the stdin writer are abandoned, so a process that
 left the group and keeps the pipes open cannot hold the call. That kill
