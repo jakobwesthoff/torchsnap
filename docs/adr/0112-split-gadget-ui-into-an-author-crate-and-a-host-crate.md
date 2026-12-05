@@ -6,7 +6,7 @@ Date: 2026-11-25
 
 Accepted
 
-Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the placement rules live in `gadgets/gadget-ui-host`)
+Amends [100. Evolve the gadget interfaces additively in two packages and check every change against the released copy](0100-evolve-the-gadget-interfaces-additively-in-two-packages-and-check-every-change-against-the-released-copy.md) (the check of a tree lives in `gadgets/gadget-ui-host`)
 
 Amended by [113. Send the gadget UI tree as strict JSON](0113-send-the-gadget-ui-tree-as-strict-json.md)
 
@@ -23,13 +23,11 @@ crate through the SDK.
 The crate is split in two.
 
 **`torchsnap-gadget-ui`** keeps what an author uses and what both sides
-share: commands and effects, items and inlines, the node types and
-builders, `geometry`, `layout`, `excerpt`, `filter`, `limits`, `link`,
-`highlight`, `text`, the JSON text of a tree `wire`, the encoders and the
-serde types of the nodes. The
-module `geometry` stays here because the nodes, the collection builders
-and the wire names use it, and the SDK, core and the launcher compute the
-same positions from it.
+share: commands and effects (`cmd`), the rows of a search (`item`),
+views and their subscriptions (`view`, `sub`), `excerpt`, `filter`,
+`highlight`, `limits`, `link`, `prop`, the JSON text of a tree (`wire`)
+and the encoders (`encode`). The primitives, the components and the text
+helpers are in the kit, `torchsnap-ui-kit`, which both crates use.
 
 **`torchsnap-gadget-ui-host`** (`gadgets/gadget-ui-host`) holds the
 check of a tree (`decode`, `primitive_check`), which refuses the
@@ -53,18 +51,19 @@ gadget tests read: `Caps`, `validate_results`, `FromWire`, `Root` and
 or without the `testing` feature, so a gadget's production code cannot
 name a host type.
 
-Two numbers the author side needs moved to `limits`: `SECTIONS` and
-`LINE_GRAPHEMES`, which `Caps::HOST` reads. `clean_line` and
-`cut_graphemes` moved to `text`.
+`Caps::HOST` reads two numbers of the author side: `SECTIONS` from the
+model crate's `limits` and `LINE_GRAPHEMES` from the kit's `text`, where
+`clean_line` and `cut_graphemes` are too.
 
 **No gadget depends on `torchsnap-gadget-ui-host`.** The SDK names it
 only as an optional dependency that its `testing` feature turns on. Two
 tests of the architecture test enforce this:
 
 - `CRATE_RULES` in `dependencies.rs` bans every other `torchsnap-*`
-  crate for the host crate except `torchsnap-gadget-ui`, and
-  `torchsnap-gadget-ui` keeps its ban on every `torchsnap-*` crate, so
-  the model crate cannot reach the host crate. The host crate is on the
+  crate for the host crate except `torchsnap-gadget-ui` and
+  `torchsnap-ui-kit`, and `torchsnap-gadget-ui` keeps its ban on every
+  `torchsnap-*` crate except the kit, so the model crate cannot reach the
+  host crate. The host crate is on the
   ban lists of `torchsnap-ui`, `torchsnap-gadget-sql` and
   `torchsnap-gadget-tool`, and on the rows of `torchsnap-host-api` and
   `torchsnap-gadget-runtime` in `CORE_FAMILY_LAYERS`.
@@ -111,10 +110,7 @@ Items that the host crate reads from the model crate and the kit are
 `Slot::wire_name`. `Icon` and `Slot` are `#[non_exhaustive]`, so the
 matches over them in the host crate have a wildcard arm each.
 
-The tests that call the validator moved with it. The tests that read the
-counters of the excerpt and the matcher, which exist in the test build of
-the model crate only, stay in `torchsnap-gadget-ui`
-(`excerpt_counters_tests.rs`).
+The tests that call the validator moved with it.
 
 The doc tests of the validated types now name `torchsnap_gadget_ui_host`;
 before they had no import of `model` and failed to compile for that reason.
