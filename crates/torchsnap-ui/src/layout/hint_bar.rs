@@ -59,7 +59,17 @@ enum Content {
         primary: Option<HintItem>,
         others: Vec<HintItem>,
     },
-    Error(SharedString),
+    Line(LineLevel, SharedString),
+}
+
+/// How much a line in place of the hints asks for attention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LineLevel {
+    /// Something did not work; the whole line is red.
+    Error,
+    /// The user has to do something again; the icon is amber and the text
+    /// reads like the rest of the window.
+    Warning,
 }
 
 impl HintBar {
@@ -94,7 +104,16 @@ impl HintBar {
     pub fn error(id: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
         Self {
             id: id.into(),
-            content: Content::Error(message.into()),
+            content: Content::Line(LineLevel::Error, message.into()),
+        }
+    }
+
+    /// One line with an amber warning icon, cut to the bar's width, with
+    /// the whole message as a tooltip.
+    pub fn warning(id: impl Into<SharedString>, message: impl Into<SharedString>) -> Self {
+        Self {
+            id: id.into(),
+            content: Content::Line(LineLevel::Warning, message.into()),
         }
     }
 }
@@ -106,7 +125,9 @@ impl RenderOnce for HintBar {
             Content::Hints { primary, others } => {
                 hints_bar(&self.id, primary, others, &palette).into_any_element()
             }
-            Content::Error(message) => error_bar(&self.id, message, &palette).into_any_element(),
+            Content::Line(level, message) => {
+                line_bar(&self.id, level, message, &palette).into_any_element()
+            }
         }
     }
 }
@@ -190,13 +211,31 @@ fn hints_accessible<'a>(items: impl Iterator<Item = &'a HintItem>) -> Accessible
 }
 
 /// The line is cut to one row, so the label carries the whole message for
-/// assistive technology.
-fn error_accessible(message: &SharedString) -> Accessible {
-    Accessible::labelled(Role::Alert, message.clone())
+/// assistive technology. An error interrupts as an alert; a warning waits
+/// its turn as a status.
+fn line_accessible(level: LineLevel, message: &SharedString) -> Accessible {
+    let role = match level {
+        LineLevel::Error => Role::Alert,
+        LineLevel::Warning => Role::Status,
+    };
+    Accessible::labelled(role, message.clone())
+}
+
+/// The colours of the icon and the text of a line.
+fn line_colours(level: LineLevel, palette: &Palette) -> (gpui::Hsla, gpui::Hsla) {
+    match level {
+        LineLevel::Error => (palette.error, palette.error),
+        LineLevel::Warning => (palette.warning, palette.text_primary),
+    }
 }
 
 /// A border and padding around one 20 pt line, as high as the key caps.
-fn error_bar(id: &SharedString, message: SharedString, palette: &Palette) -> Div {
+fn line_bar(id: &SharedString, level: LineLevel, message: SharedString, palette: &Palette) -> Div {
+    let (icon, text) = line_colours(level, palette);
+    let part = match level {
+        LineLevel::Error => "error",
+        LineLevel::Warning => "warning",
+    };
     div()
         .flex()
         .items_center()
@@ -207,19 +246,19 @@ fn error_bar(id: &SharedString, message: SharedString, palette: &Palette) -> Div
         .py(px(10.))
         .text_size(px(12.))
         .line_height(px(20.))
-        .text_color(palette.error)
+        .text_color(text)
         .child(
             svg()
                 .path("heroicons/exclamation-triangle.svg")
                 .size(px(16.))
                 .flex_none()
-                .text_color(palette.error),
+                .text_color(icon),
         )
         // The line is cut to one row, so the tooltip carries the whole
         // message.
         .child(
-            error_accessible(&message)
-                .apply(div().id(ElementId::from(SharedString::from(format!("{id}-error")))))
+            line_accessible(level, &message)
+                .apply(div().id(ElementId::from(SharedString::from(format!("{id}-{part}")))))
                 .flex_1()
                 .min_w_0()
                 .truncate()
@@ -372,9 +411,39 @@ mod tests {
     fn the_error_line_is_an_alert_that_carries_the_whole_message() {
         let message: SharedString = "Safari failed: no such file or directory".into();
         assert_eq!(
-            error_accessible(&message),
+            line_accessible(LineLevel::Error, &message),
             Accessible::labelled(Role::Alert, message)
         );
+    }
+
+    #[test]
+    fn the_warning_line_is_a_status_that_carries_the_whole_message() {
+        let message: SharedString = "Changed, press again".into();
+        assert_eq!(
+            line_accessible(LineLevel::Warning, &message),
+            Accessible::labelled(Role::Status, message)
+        );
+    }
+
+    #[test]
+    fn a_warning_has_the_warning_icon_and_text_in_the_body_colour() {
+        let palette = crate::theme::Colors::light();
+        assert_eq!(
+            line_colours(LineLevel::Warning, &palette),
+            (palette.warning, palette.text_primary)
+        );
+        assert_eq!(
+            line_colours(LineLevel::Error, &palette),
+            (palette.error, palette.error)
+        );
+    }
+
+    #[gpui::test]
+    fn the_warning_bar_has_the_same_height(cx: &mut TestAppContext) {
+        let height = laid_out_height(cx, || {
+            HintBar::warning("bar", "Changed, press again").into_any_element()
+        });
+        assert_eq!(height, HintBar::HEIGHT);
     }
 
     #[gpui::test]

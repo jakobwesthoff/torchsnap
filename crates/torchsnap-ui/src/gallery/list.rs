@@ -27,6 +27,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Hint bar", "one line", hint_bar_short).sized(480.0, 100.0),
     Story::new("Hint bar", "wrapped", hint_bar_wrapped).sized(420.0, 120.0),
     Story::new("Hint bar", "error", hint_bar_error).sized(480.0, 100.0),
+    Story::new("Hint bar", "warning", hint_bar_warning).sized(480.0, 100.0),
     Story::new("Item grid", "emoji with caption", item_grid).sized(680.0, 220.0),
     Story::new("Placeholder", "rows skeleton", placeholder_rows_skeleton).sized(420.0, 200.0),
     Story::new("Placeholder", "rows ellipsis", placeholder_rows_ellipsis).sized(420.0, 200.0),
@@ -105,6 +106,10 @@ fn hint_bar_error(_: &mut Window, _: &mut App) -> AnyElement {
         "Safari failed: no such file or directory",
     )
     .into_any_element()
+}
+
+fn hint_bar_warning(_: &mut Window, _: &mut App) -> AnyElement {
+    HintBar::warning("story-hint-bar-warning", "Changed, press again").into_any_element()
 }
 
 fn icon_kinds(_: &mut Window, _: &mut App) -> AnyElement {
