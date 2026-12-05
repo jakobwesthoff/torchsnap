@@ -12,27 +12,64 @@ The windows in torchsnap-app have more code than the whole UI library
 1 885, welcome 849, update 609; together 16 756 against torchsnap-ui's
 14 412. Jakob: plugging UI components together should not take that much;
 the windows hold much state and repeat much that belongs in one reusable
-place. Split each window into rendering, state and glue, find repeated
-patterns (keys, selection, paging, view sessions, jobs, layout arithmetic),
-and propose what moves into models or shared components, with effort.
+place. The review split each window into rendering, state and glue and
+found the repeated patterns below. This todo holds the part that is not
+done yet.
 
-## Findings (architecture review, 2026-11-24)
+## Done (2026-11-25)
 
-- Result: the windows are large mainly because of what they are, not repetition. Of 21 140 lines in windows and shared, 3 370 (16 %) are screenshot tests counted as production, and `shared/gadget_view` (3 384) serves the launcher only, so the launcher is about 11 000 lines. Windows without screenshots are about 13 800, close to torchsnap-ui (14 400).
-- Repeated patterns add up to about 1 450 lines (7 %), about 640 of them test code: screenshot light/dark helper (550 to 650, S), declarative General and Developer pages (300 to 400, M), window shell (100 to 150, S to M), notice and banner merge plus one save-failure model (100 to 130, S to M), timed "Copied" feedback helper (100, S), services, text styles, login wording (about 150 together, S).
-- State: only the launcher needs a model (`Launcher` 39 fields, `OpenedView` 41 fields in `view.rs`, `session.rs:16` already has the F6 TODO). It saves no lines, gains headless tests. L. Update's notes cache belongs in `UpdateModel` (S).
-- Update (719): 470 real lines, 141 text rules, 108 screenshots. Lean target about 450 production lines. Welcome (974): four hand-built div chains plus its own switch row. On shared Row, Section and a window shell it falls to about 650 with screenshots. M.
-- Recommendation: screenshot helper first, then small helpers, window shell, notice merge, declarative pages, welcome, and the launcher model after the layout chain fixes.
-- Effort: about 3 to 4 weeks for all but the launcher model (L on its own).
-- Open: count test code apart in the size figure (recommend yes). Host-only items in the settings page model, host side only (recommend yes). Launcher model before or after layout fixes (recommend after).
+- The screenshot test helper: `Scene::new`, `check_both` and
+  `assert_both_appearances` (`torchsnap-ui` `test_support::screenshot`,
+  app `test_support::screenshots`), used by every window's screenshot
+  tests.
+- Welcome on `Section`, `SwitchRow` and `Label`; its own switch row is
+  gone.
+- Update on `Label`; its notes cache lives in `UpdateModel`.
+- Of the window shell, only what two or more windows share is extracted:
+  `FocusCycling::focus_cycling` (update, welcome, console, settings) and
+  `shell::spec::centered_options` (update, console). Bindings, services
+  and init differ per window and stay there.
 
-Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and/windows-review-2026-11-24.md)
+## Remaining (sizes are the review's estimates)
+
+- Declarative General and Developer settings pages (300 to 400 lines,
+  M). `host_pages.rs` already does Appearance, Frecency and Website
+  Metadata this way. Gaps to close first: a toggle backed by
+  `LoginItemModel`, an Escape row whose description follows the chosen
+  value, a read-only path line with an Open action. Emblem and About stay
+  hand-built. Host-only items go on the host side of the page model, not
+  into the gadget manifest format.
+- Notice and banner merge, with one save-failure model (100 to 130
+  lines, S to M): `Banner` and `LauncherNotice` carry the same fields; the
+  save failure's wording and retry rule sit in two windows. The launcher
+  notice has its own look (one line, cut text), so the merge is a style.
+- A timed "Copied" feedback helper (about 100 lines, S): console
+  `mod.rs` hand-rolls what `CopyButton` does, and the launcher, the mascot
+  overlay and `page_view` repeat the "show for N ms then hide" timer.
+- Smaller items (about 150 lines together, S): one `Services` build for
+  the settings pages, the login item read and its error wording on
+  `LoginItemModel` (welcome and General say the same thing in different
+  words), the `install_fixture` and `AppState` setup that the welcome
+  and settings screenshot tests repeat (about 40 test lines).
+- The launcher: a window-scoped model (`session.rs` F6). A `NoticesModel`
+  (3 fields, about 110 lines, M) and a `ViewSessionModel` for
+  `OpenedView` (41 fields, L). It saves no lines and gains headless tests.
+  Do it after the layout chain fixes (V6, V10).
+- `shared/gadget_view` serves the launcher only; split it into separate
+  files and move it under `windows/launcher` (see the decision below).
+  Check first whether the gadget-ui split already did it.
 
 ## Decisions
 
 - 2026-11-24, Jakob: make welcome and update lean in the next round.
+  Done on 2026-11-25.
 - 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain.
 - 2026-11-24, Jakob: split `shared/gadget_view` into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
+- 2026-11-25, lead: take the shared `Section` and `SwitchRow` look in the
+  welcome choices card instead of bending the shared component to the old
+  card; text in the type scale takes the scale's line height.
+
+Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move-the-windows-state-and-repeated-patterns-into-shared-models-and/windows-review-2026-11-24.md)
 
 ## Relations
 

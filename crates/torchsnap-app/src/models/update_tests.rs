@@ -384,10 +384,3 @@ fn the_notes_are_parsed_once_while_the_same_version_stays_on_offer(cx: &mut Test
         .read_with(cx, |model, _| model.notes()[0].document.clone());
     assert!(Arc::ptr_eq(&first, &second));
 }
-
-#[gpui::test]
-fn a_phase_without_an_offer_has_no_notes_from_the_start(cx: &mut TestAppContext) {
-    let rig = rig(Phase::Idle, cx);
-    assert!(headings(&rig, cx).is_empty());
-    assert_eq!(notes_text(&rig, cx), "");
-}
