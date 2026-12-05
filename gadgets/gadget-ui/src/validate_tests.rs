@@ -512,7 +512,11 @@ fn equal_keys_in_different_containers_do_not_collide() {
         keyed("row2", stack(vec![4])),
         keyed("x", text_node("b")),
     ]);
-    assert!(accepted(&wire).diagnostics.is_empty());
+    let checked = accepted(&wire);
+    assert!(checked.diagnostics.is_empty());
+    let rows = children(&checked.value);
+    assert_eq!(content_of(&children(&rows[0])[0]), "a");
+    assert_eq!(content_of(&children(&rows[1])[0]), "b");
 }
 
 #[test]
