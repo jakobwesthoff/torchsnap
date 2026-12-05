@@ -6,9 +6,8 @@
 //! host's bridge. `bundled_gadget_pages.rs` only reads their manifests;
 //! these tests also run the component, so a gadget that stops answering
 //! `settings_stats` or `settings_clear_history` fails here and not on a
-//! user's settings page. They send what the page sends: the item's
-//! `message` as the method and `{"kind":"stats"}` or `{"kind":"action"}`
-//! as the payload.
+//! user's settings page. They ask what the page asks: `Gadget::stats` and
+//! `Gadget::settings_action` with the item's name.
 //!
 //! The component comes from one of two places, in this order:
 //!
@@ -25,19 +24,16 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde::Deserialize;
-use serde_json::{Value, json};
 use torchsnap_core::caps::{
     CapRequest, ClipboardCap, HttpCap, OpenerCap, OpenerPermissions, ProvisionedCaps,
     SqlStorageCap, WebsiteMetadataCap,
 };
-use torchsnap_core::gadgets::Gadget;
+use torchsnap_core::gadgets::{Gadget, SettingsActionReply, StatLine};
 use torchsnap_core::host::HostError;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::page::SettingsPage;
 use torchsnap_core::settings::{FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore};
-use torchsnap_core::sinks::{MessageSink, SinkClosed};
 use torchsnap_core::storage::SqlStorage;
 use torchsnap_core::wasm::bridge::WasmGadgetBridge;
 use torchsnap_core::wasm::logging::channel::LoggingSystem;
@@ -222,61 +218,20 @@ fn enabled_bridge(source: Arc<dyn GadgetSource + Send + Sync>, data: &Path) -> W
 }
 
 // =========================================================
-// The replies, as the settings window reads them
+// Settings page calls
 // =========================================================
 
-/// The reader of `settings_stats` answers, as in the app crate's
-/// `windows/settings/sources/gadget.rs`.
-#[derive(Deserialize)]
-struct StatsReply {
-    rows: Vec<StatRow>,
+fn ask_stats(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<Vec<StatLine>> {
+    Gadget::stats(bridge, item)
 }
 
-#[derive(Deserialize)]
-struct StatRow {
-    label: String,
-    value: String,
-}
-
-/// The reader of action answers: `{}` or `{"message": ".."}`.
-#[derive(Deserialize)]
-struct ActionReply {
-    message: Option<String>,
-}
-
-struct DiscardingSink;
-
-impl MessageSink for DiscardingSink {
-    fn send(&self, _value: Value) -> Result<(), SinkClosed> {
-        Ok(())
-    }
-}
-
-/// A settings page call the way the page sends it: the item's `message`
-/// as the method, and the kind of item as the payload.
-fn ask(bridge: &WasmGadgetBridge, method: &str, kind: &str) -> anyhow::Result<Value> {
-    Gadget::handle_message(
-        bridge,
-        method,
-        json!({ "kind": kind }),
-        Arc::new(DiscardingSink),
-    )
-}
-
-fn ask_stats(bridge: &WasmGadgetBridge, method: &str) -> anyhow::Result<Value> {
-    ask(bridge, method, "stats")
-}
-
-fn ask_action(bridge: &WasmGadgetBridge, method: &str) -> anyhow::Result<Value> {
-    ask(bridge, method, "action")
+fn ask_action(bridge: &WasmGadgetBridge, item: &str) -> anyhow::Result<SettingsActionReply> {
+    Gadget::settings_action(bridge, item)
 }
 
 fn stats_of(bridge: &WasmGadgetBridge) -> Vec<(String, String)> {
-    let answer = ask_stats(bridge, "settings_stats").expect("settings_stats answers");
-    let reply: StatsReply =
-        serde_json::from_value(answer).expect("the answer has the shape the page reads");
-    reply
-        .rows
+    ask_stats(bridge, "settings_stats")
+        .expect("settings_stats answers")
         .into_iter()
         .map(|row| (row.label, row.value))
         .collect()
@@ -332,11 +287,8 @@ fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
 #[test]
 fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
     with_enabled_gadget("calculator", |bridge| {
-        let answer = ask_action(bridge, "settings_clear_history").expect("the clear answers");
-        assert_eq!(answer, json!({}));
-        let reply: Option<ActionReply> =
-            serde_json::from_value(answer).expect("the answer has the shape the page reads");
-        assert_eq!(reply.and_then(|reply| reply.message), None);
+        let reply = ask_action(bridge, "settings_clear_history").expect("the clear answers");
+        assert_eq!(reply, SettingsActionReply::default());
 
         assert_eq!(
             stats_of(bridge),
@@ -349,28 +301,11 @@ fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
 #[test]
 fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
     with_enabled_gadget("calculator", |bridge| {
-        let error =
-            ask_action(bridge, "settings_refresh").expect_err("the calculator has no refresh");
-        assert!(
-            format!("{error:#}").contains("unknown settings action: settings_refresh"),
-            "{error:#}"
-        );
-    });
-}
-
-#[test]
-fn the_calculator_refuses_a_settings_call_that_names_no_kind() {
-    with_enabled_gadget("calculator", |bridge| {
-        let error = Gadget::handle_message(
-            bridge,
-            "settings_stats",
-            json!({}),
-            Arc::new(DiscardingSink),
-        )
-        .expect_err("the payload names no kind");
-        assert!(
-            format!("{error:#}").contains("names no `kind`"),
-            "{error:#}"
+        let reply = ask_action(bridge, "settings_refresh").expect("the call itself works");
+        assert_eq!(
+            reply.message.as_deref(),
+            Some("unknown settings action: settings_refresh"),
+            "the gadget reports the refusal as a message"
         );
     });
 }
