@@ -50,6 +50,12 @@ own list in the related todo.
   `launcher-view-list-end`, `launcher-view-list-with-detail-image-failed`,
   `launcher-view-placeholder-selected`,
   `primitives-pictures-that-do-not-come`, `primitives-text-in-a-row`).
+- The docs site's developer console page (`../torchsnap-docs`, branch
+  `gpui-rewrite`, `development/devtools.mdx`, docs commit `3612152`) has
+  no screenshots: take light and dark ones of the rewrite's console
+  window and replace the unreferenced `devtools-console-*.png` and
+  `devtools-flat-*.png`. Check on the way which modifier the console's
+  keys use (the page writes Cmd).
 - The macOS references of the launcher scenes that changed on Linux:
   `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
   28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`
