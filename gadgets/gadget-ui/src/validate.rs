@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::geometry::RowSize;
+use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, Tone};
 use crate::report::{Caps, Checked, DiagnosticKind, Diagnostics, Refusal, RefusalKind};
 use crate::text::{clean_block_text, clean_text, is_blank};
@@ -329,7 +329,12 @@ enum Mode {
     Content,
     InlineContent,
     ViewContent,
+    /// The cell of a grid's item.
+    CellContent,
 }
+
+/// What a grid's cell may hold.
+const CELL_KINDS: &[&str] = &["ts.stack", "ts.text", "ts.icon", "ts.badge", "ts.time"];
 
 /// Kinds a later step adds to views, refused with a reason that names the
 /// step.
@@ -505,6 +510,15 @@ impl<'a> Walker<'a> {
                     ),
                 ));
             }
+        }
+        if self.mode == Mode::CellContent && !CELL_KINDS.contains(&wire_node.kind.as_str()) {
+            return Err(refuse(
+                RefusalKind::MisplacedKind,
+                format!(
+                    "a grid's cell holds texts, icons, badges and times in stacks, not {:?}",
+                    wire_node.kind
+                ),
+            ));
         }
         if self.mode == Mode::InlineContent {
             let kind = wire_node.kind.as_str();
@@ -1040,13 +1054,14 @@ impl<'a> Walker<'a> {
     fn ignore_view_only(&mut self, props: &Props<'a>, path: &str) {
         let found = props.values.iter().any(|(name, value)| {
             *name == "accessories"
+                || *name == "cell"
                 || (name.ends_with(".destructive") && **value == Value::Flag(true))
         });
         if found {
             self.diagnostics.push(
                 DiagnosticKind::ViewOnly,
                 path,
-                "accessories and destructive flags take effect only in a view, they are ignored here",
+                "accessories, cells and destructive flags take effect only in a view, they are ignored here",
             );
         }
     }
@@ -1276,6 +1291,8 @@ struct InList<'p> {
     /// The host filters the list with the matcher, so the gadget's
     /// highlights are dropped.
     matcher: bool,
+    /// The items are cells of a grid, so they may have a cell.
+    grid: bool,
 }
 
 /// The most accessories a row shows.
@@ -1412,6 +1429,27 @@ impl<'a> Walker<'a> {
             Some(_) => self.accessories(&props, &path),
             None => Vec::new(),
         };
+        let cell = match (list, props.values.get("cell")) {
+            (Some(InList { grid: true, .. }), Some(Value::Nodes(nodes))) => match nodes[..] {
+                [] => None,
+                [cell] => self.cell(cell, &path, depth + 1)?,
+                _ => {
+                    return Err(refuse(
+                        RefusalKind::MisplacedKind,
+                        format!("{path}: an item has one cell"),
+                    ));
+                }
+            },
+            (Some(_), Some(_)) => {
+                self.diagnostics.push(
+                    DiagnosticKind::MisplacedKind,
+                    &path,
+                    "a list's row has no cell, the cell is dropped",
+                );
+                None
+            }
+            _ => None,
+        };
 
         Ok(Some(ValidItem {
             key,
@@ -1424,8 +1462,28 @@ impl<'a> Walker<'a> {
             keywords,
             icon,
             accessories,
+            cell,
             actions,
         }))
+    }
+
+    /// The cell of a grid's item: leaves in stacks, walked as content
+    /// without actions. Any other kind refuses the tree, as only code puts
+    /// it there.
+    fn cell(
+        &mut self,
+        index: u32,
+        item: &str,
+        depth: usize,
+    ) -> Result<Option<ValidNode<Icon>>, Refusal> {
+        let path = format!("{item}/#cell");
+        let mode = std::mem::replace(&mut self.mode, Mode::CellContent);
+        let cell = self.node(index, Some(&path), 0, depth, &mut HashSet::new());
+        self.mode = mode;
+        if let Some(refusal) = self.refused.take() {
+            return Err(refusal);
+        }
+        cell
     }
 
     /// The icon a node names through `icon-kind` and `icon`.
@@ -1802,18 +1860,6 @@ impl<'a> Walker<'a> {
         let Some((key, path)) = self.key_and_path(node, parent, position, siblings) else {
             return Ok(Some(Unplaced::Dropped));
         };
-        // A grid would decode as rows, since its layout is not a known
-        // value yet; it is refused before the properties are read.
-        if node
-            .props
-            .iter()
-            .any(|prop| prop.name == "layout" && prop.value == Value::Text("grid".into()))
-        {
-            return Err(refuse(
-                RefusalKind::LaterStep,
-                "the grid layout arrives with a later step and cannot be used in a view yet",
-            ));
-        }
         let def = vocabulary::find("ts.collection").expect("the vocabulary lists ts.collection");
         let props = self.collect(def, node, &path);
         if props.needs_newer_level() {
@@ -1836,9 +1882,27 @@ impl<'a> Walker<'a> {
         // Highlights are the host matcher's to set, unless the matcher ran
         // where the list was built and set them already.
         let matcher_applied = flag_of(node, "matcher-applied");
+        let layout = match props.text("layout") {
+            Some("grid") if props.text("row-size").is_some() => {
+                return Err(refuse(
+                    RefusalKind::MisplacedKind,
+                    format!("{path}: a grid's cells have a size class, not a row size"),
+                ));
+            }
+            Some("grid") => CollectionLayout::Grid(
+                props.named("cell-size", CellSize::from_wire_name, CellSize::Small),
+                props.named("aspect", Aspect::from_wire_name, Aspect::Square),
+            ),
+            _ => CollectionLayout::Rows(props.named(
+                "row-size",
+                RowSize::from_wire_name,
+                RowSize::Single,
+            )),
+        };
         let in_list = InList {
             path: &path,
             matcher: filter == Filter::Matcher && !matcher_applied,
+            grid: matches!(layout, CollectionLayout::Grid(..)),
         };
 
         // The inline and the items are stops of one selection, so an
@@ -1976,7 +2040,7 @@ impl<'a> Walker<'a> {
             select_index,
             filter,
             loading: props.values.get("loading") == Some(&&Value::Flag(true)),
-            row_size: props.named("row-size", RowSize::from_wire_name, RowSize::Single),
+            layout,
             matcher_applied,
             no_matches: props.values.get("no-matches") == Some(&&Value::Flag(true)),
         });

@@ -31,6 +31,8 @@ mod filter_tests;
 pub mod geometry;
 #[cfg(test)]
 mod geometry_tests;
+#[cfg(test)]
+mod grid_tests;
 mod inline;
 mod item;
 pub mod layout;
@@ -85,15 +87,17 @@ pub mod ui {
         Badge, Divider, Facts, IconBuilder, Progress, Spacer, Stack, Text, Time, badge, divider,
         facts, hstack, icon, progress, spacer, text, time, vstack,
     };
-    pub use crate::collection::{Collection, Empty, MAX_SECTIONS, Status, empty, list, status};
+    pub use crate::collection::{
+        Collection, Empty, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
+    };
     pub use crate::dump;
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
     pub use crate::geometry;
-    pub use crate::geometry::RowSize;
+    pub use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
-    pub use crate::item::{Accessory, Item, item};
+    pub use crate::item::{Accessory, Cell, Item, item};
     pub use crate::layout;
     pub use crate::layout::{Fit, fit};
     pub use crate::link;

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::ScoredInline;
-use crate::node::Tone;
+use crate::node::{Content, Tone};
 use crate::ui::Key;
 use crate::{Action, Actions};
 
@@ -87,7 +87,31 @@ pub struct Item<M> {
     title_highlights: Vec<u32>,
     subtitle_highlights: Vec<u32>,
     accessories: Vec<Accessory>,
+    cell: Option<Cell>,
     actions: Actions<M>,
+}
+
+/// What a grid's cell shows of its item: an icon, or a few leaves (texts,
+/// icons, badges, times) in stacks. The item's title is the cell's name and
+/// its caption, so a cell need not repeat it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell(pub(crate) Content);
+
+impl Cell {
+    /// One icon filling the cell.
+    pub fn icon(icon: Icon) -> Self {
+        Self(crate::build::icon(icon).into())
+    }
+
+    /// Leaves in stacks. The host refuses a tree whose cell holds anything
+    /// else.
+    pub fn leaves(content: impl Into<Content>) -> Self {
+        Self(content.into())
+    }
+
+    pub fn content(&self) -> &Content {
+        &self.0
+    }
 }
 
 /// Start a row: `key` identifies it within its list, `title` is what the
@@ -102,6 +126,7 @@ pub fn item<M>(key: impl Into<Key>, title: impl Into<String>) -> Item<M> {
         title_highlights: Vec::new(),
         subtitle_highlights: Vec::new(),
         accessories: Vec::new(),
+        cell: None,
         actions: Actions::new(),
     }
 }
@@ -137,6 +162,13 @@ impl<M> Item<M> {
     /// Add something to show at the row's right edge, in a view's list.
     pub fn accessory(mut self, accessory: Accessory) -> Self {
         self.accessories.push(accessory);
+        self
+    }
+
+    /// What the item's cell shows in a grid. A list's row has no cell; the
+    /// host drops it there.
+    pub fn cell(mut self, cell: Cell) -> Self {
+        self.cell = Some(cell);
         self
     }
 
@@ -217,6 +249,10 @@ impl<M> Item<M> {
         &self.accessories
     }
 
+    pub fn cell_ref(&self) -> Option<&Cell> {
+        self.cell.as_ref()
+    }
+
     pub fn actions(&self) -> &Actions<M> {
         &self.actions
     }
@@ -232,6 +268,7 @@ impl<M> Item<M> {
             title_highlights: self.title_highlights,
             subtitle_highlights: self.subtitle_highlights,
             accessories: self.accessories,
+            cell: self.cell,
             actions: self.actions,
         }
     }
@@ -249,6 +286,7 @@ pub struct ItemParts<M> {
     pub title_highlights: Vec<u32>,
     pub subtitle_highlights: Vec<u32>,
     pub accessories: Vec<Accessory>,
+    pub cell: Option<Cell>,
     pub actions: Actions<M>,
 }
 

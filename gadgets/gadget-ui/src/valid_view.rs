@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use crate::Action;
 use crate::filter::{Fields, Filtered, MatchFields, filter_items};
-use crate::geometry::RowSize;
+use crate::geometry::CollectionLayout;
 use crate::valid::{ValidInline, ValidItem, ValidNode};
 
 /// A view that passed the validator. Only this crate builds one, so the
@@ -196,7 +196,7 @@ pub struct ValidCollection<I> {
     pub(crate) select_index: Option<u32>,
     pub(crate) filter: Filter,
     pub(crate) loading: bool,
-    pub(crate) row_size: RowSize,
+    pub(crate) layout: CollectionLayout,
     pub(crate) matcher_applied: bool,
     pub(crate) no_matches: bool,
 }
@@ -251,8 +251,9 @@ impl<I> ValidCollection<I> {
         self.initial_index
     }
 
-    pub fn row_size(&self) -> RowSize {
-        self.row_size
+    /// Rows of one height class, or a grid of cells.
+    pub fn layout(&self) -> CollectionLayout {
+        self.layout
     }
 
     /// The gadget's side filtered the list by the query with the matcher,
@@ -326,7 +327,7 @@ impl<I> ValidCollection<I> {
             select_index: self.select_index,
             filter: self.filter,
             loading: self.loading,
-            row_size: self.row_size,
+            layout: self.layout,
             matcher_applied: self.matcher_applied,
             no_matches: self.no_matches,
         }

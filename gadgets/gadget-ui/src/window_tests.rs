@@ -8,7 +8,7 @@
 
 use std::cell::Cell;
 
-use crate::geometry::RowSize;
+use crate::geometry::{CollectionLayout, RowSize};
 use crate::node::CollectionNode;
 use crate::ui::{self, Accessory, Caps, DiagnosticKind, RefusalKind, ValidCollection};
 use crate::window::{self, WindowRequest};
@@ -432,13 +432,19 @@ fn a_whole_list_writes_its_total_and_no_offset() {
 fn rows_writes_the_row_size_class() {
     let keys = keys(3);
     let node: ui::Node<Msg> = list(&keys, 0).rows(RowSize::Triple).into();
-    assert_eq!(collection_of(node.clone()).row_size, RowSize::Triple);
+    assert_eq!(
+        collection_of(node.clone()).layout,
+        CollectionLayout::Rows(RowSize::Triple)
+    );
     let wire = encode(node);
     assert_eq!(
         prop(&wire.nodes[0], "row-size"),
         Some(&Value::Text("triple".into()))
     );
-    assert_eq!(collection(&valid(&wire).value).row_size(), RowSize::Triple);
+    assert_eq!(
+        collection(&valid(&wire).value).layout(),
+        CollectionLayout::Rows(RowSize::Triple)
+    );
 }
 
 fn t(name: &str, value: &str) -> Prop {

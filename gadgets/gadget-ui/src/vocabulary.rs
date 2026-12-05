@@ -172,7 +172,9 @@ pub const TIME_STYLES: &[&str] = &["relative", "date", "date-time"];
 pub const ICON_SIZES: &[&str] = &["small", "regular"];
 pub const ICON_KINDS: &[&str] = &["hero-icon", "data-url", "asset-icon", "emoji", "app-icon"];
 pub const FACT_KINDS: &[&str] = &["text", "relative", "date", "date-time"];
-pub const LAYOUTS: &[&str] = &["rows"];
+pub const LAYOUTS: &[&str] = &["rows", "grid"];
+pub const CELL_SIZES: &[&str] = &["small", "medium", "large"];
+pub const ASPECTS: &[&str] = &["square", "landscape", "portrait"];
 pub const ROW_SIZES: &[&str] = &["single", "double", "triple"];
 pub const FILTERS: &[&str] = &["gadget", "matcher"];
 
@@ -299,6 +301,7 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("icon-kind", PropType::Text).closed(ICON_KINDS),
             PropDef::new("icon", PropType::Text),
             PropDef::new("accessories", PropType::Nodes),
+            PropDef::new("cell", PropType::Nodes),
             PropDef::new("action.primary.label", PropType::Text),
             PropDef::new("action.primary.command", PropType::Text),
             PropDef::new("action.primary.destructive", PropType::Flag),
@@ -339,6 +342,8 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("select-index", PropType::Int),
             PropDef::new("initial-index", PropType::Int),
             PropDef::new("row-size", PropType::Text).one_of("single", ROW_SIZES),
+            PropDef::new("cell-size", PropType::Text).one_of("small", CELL_SIZES),
+            PropDef::new("aspect", PropType::Text).one_of("square", ASPECTS),
             PropDef::new("matcher-applied", PropType::Flag).must(),
             PropDef::new("no-matches", PropType::Flag),
         ],

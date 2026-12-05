@@ -7,6 +7,7 @@
 //! for content whose lines are known (`max_lines`, or one line), so
 //! authors and tests can check a view without a window.
 
+use crate::geometry::CollectionLayout;
 use crate::node::{Axis, Content, EmptyNode, IconSize, Kind, Node, TextStyle};
 use crate::valid::{ValidKind, ValidNode};
 
@@ -108,12 +109,21 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
         Kind::Collection(collection) => match &collection.empty {
             Some(empty) if collection.items.is_empty() => empty_height(empty, metrics),
             _ => {
-                collection.items.len() as f32 * collection.row_size.points()
+                collection.items.len() as f32 * item_height(collection.layout)
                     + collection.sections.len() as f32 * SECTION_HEADER_HEIGHT
             }
         },
         Kind::Empty(empty) => empty_height(empty, metrics),
         Kind::Status(_) => metrics.text_caption,
+    }
+}
+
+/// The height of one item: its row, or for a grid a cell of the class's
+/// narrowest width, as if each cell stood on a row of its own.
+fn item_height(layout: CollectionLayout) -> f32 {
+    match layout {
+        CollectionLayout::Rows(size) => size.points(),
+        CollectionLayout::Grid(size, aspect) => aspect.height_for(size.min_width()),
     }
 }
 

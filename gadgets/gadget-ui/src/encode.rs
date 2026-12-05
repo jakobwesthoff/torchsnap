@@ -6,6 +6,7 @@
 
 use std::fmt;
 
+use crate::geometry::{CollectionLayout, RowSize};
 use crate::inline::{Inline, ScoredInline};
 use crate::item::{Accessory, Item, Scored};
 use crate::node::{CollectionNode, EmptyNode, FactValue, Kind, Node};
@@ -193,9 +194,21 @@ fn push_collection<M>(
     let index = reserve(nodes, "ts.collection", key);
     let mut props = vec![
         text_prop("label", &collection.label),
-        text_prop("layout", "rows"),
         Prop::new("total", Value::Int(i64::from(collection.total))),
     ];
+    match collection.layout {
+        CollectionLayout::Rows(size) => {
+            props.push(text_prop("layout", "rows"));
+            if size != RowSize::Single {
+                props.push(text_prop("row-size", size.wire_name()));
+            }
+        }
+        CollectionLayout::Grid(size, aspect) => {
+            props.push(text_prop("layout", "grid"));
+            props.push(text_prop("cell-size", size.wire_name()));
+            props.push(text_prop("aspect", aspect.wire_name()));
+        }
+    }
     if collection.offset > 0 {
         props.push(Prop::new(
             "offset",
@@ -210,9 +223,6 @@ fn push_collection<M>(
         if let Some(index) = index {
             props.push(Prop::new(name, Value::Int(i64::from(index))));
         }
-    }
-    if collection.row_size != crate::geometry::RowSize::Single {
-        props.push(text_prop("row-size", collection.row_size.wire_name()));
     }
     if let Some(initial) = &collection.initial {
         props.push(text_prop("initial", initial));
@@ -306,6 +316,10 @@ fn push_item<M>(
         .collect();
     if !accessories.is_empty() {
         props.push(Prop::new("accessories", Value::Nodes(accessories)));
+    }
+    if let Some(cell) = item.cell_ref() {
+        let at = push(nodes, cell.content(), &mut |never| match *never {})?;
+        props.push(Prop::new("cell", Value::Nodes(vec![at])));
     }
     nodes[index as usize].props = props;
     Ok(index)

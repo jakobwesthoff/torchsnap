@@ -6,10 +6,11 @@
 //! moves through, its empty state, and the status line.
 
 use std::fmt;
+use std::marker::PhantomData;
 use std::ops::Range;
 
 use crate::filter::{MatchText, MatcherFilter};
-use crate::geometry::RowSize;
+use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::node::{CollectionNode, EmptyNode, Kind, Node, SectionStart, StatusNode};
@@ -22,10 +23,19 @@ use crate::{Action, Icon};
 /// them join it, so a list never loses an item to the cap.
 pub const MAX_SECTIONS: usize = 4_096;
 
-/// A list of items, see [`list`]. It borrows the slices its items come
-/// from and builds the items only when it turns into a node, then only
-/// those of the window the host asked for.
-pub struct Collection<'a, M> {
+/// A list of items, see [`list`] and [`grid`]. It borrows the slices its
+/// items come from and builds the items only when it turns into a node,
+/// then only those of the window the host asked for. `L` says whether its
+/// items are rows or cells, so a method of one layout is missing on the
+/// other.
+///
+/// ```compile_fail
+/// // Rows have a height class, cells a size class set by `grid`. `rows`
+/// // is a method of `Collection<'_, M, Rows>` only, so a grid has none.
+/// use torchsnap_gadget_ui::ui::{self, Aspect, CellSize, RowSize};
+/// let _ = ui::grid::<()>("Emoji", CellSize::Small, Aspect::Square).rows(RowSize::Double);
+/// ```
+pub struct Collection<'a, M, L = Rows> {
     key: Option<String>,
     /// Everything but the items, which `parts` describe.
     node: CollectionNode<M>,
@@ -33,7 +43,16 @@ pub struct Collection<'a, M> {
     /// The index of each part's first item, filled when the list turns
     /// into a node, so finding an item's part is a binary search.
     firsts: Vec<u32>,
+    _layout: PhantomData<fn() -> L>,
 }
+
+/// The layout marker of a [`Collection`] whose items are rows.
+#[derive(Debug)]
+pub enum Rows {}
+
+/// The layout marker of a [`Collection`] whose items are a grid's cells.
+#[derive(Debug)]
+pub enum Grid {}
 
 /// A run of the list's items: one built item, or a slice the items are
 /// built from on demand. The item is boxed, as most lists are made of a
@@ -49,7 +68,7 @@ struct Source<'a, M> {
     build: Box<dyn Fn(usize) -> Item<M> + 'a>,
 }
 
-impl<M> fmt::Debug for Collection<'_, M> {
+impl<M, L> fmt::Debug for Collection<'_, M, L> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Collection")
             .field("key", &self.key)
@@ -60,7 +79,27 @@ impl<M> fmt::Debug for Collection<'_, M> {
 }
 
 /// A list whose items are rows, named `label` for a screen reader.
-pub fn list<'a, M>(label: impl Into<String>) -> Collection<'a, M> {
+pub fn list<'a, M>(label: impl Into<String>) -> Collection<'a, M, Rows> {
+    collection(label, CollectionLayout::Rows(RowSize::Single))
+}
+
+/// A list whose items are cells of a grid, named `label` for a screen
+/// reader. The host fits as many columns of at least `size`'s width as the
+/// pane holds; `aspect` sets a cell's height from its width. Each item
+/// shows its [`crate::ui::Cell`] and its title below the grid while it is
+/// selected.
+pub fn grid<'a, M>(
+    label: impl Into<String>,
+    size: CellSize,
+    aspect: Aspect,
+) -> Collection<'a, M, Grid> {
+    collection(label, CollectionLayout::Grid(size, aspect))
+}
+
+fn collection<'a, M, L>(
+    label: impl Into<String>,
+    layout: CollectionLayout,
+) -> Collection<'a, M, L> {
     Collection {
         key: None,
         node: CollectionNode {
@@ -77,16 +116,26 @@ pub fn list<'a, M>(label: impl Into<String>) -> Collection<'a, M> {
             select_index: None,
             matcher: None,
             loading: false,
-            row_size: RowSize::Single,
+            layout,
             matcher_applied: false,
             no_matches: false,
         },
         parts: Vec::new(),
         firsts: Vec::new(),
+        _layout: PhantomData,
     }
 }
 
-impl<'a, M> Collection<'a, M> {
+impl<M> Collection<'_, M, Rows> {
+    /// The height class of the rows: a title with one, two or three
+    /// subtitle lines. One line without it.
+    pub fn rows(mut self, size: RowSize) -> Self {
+        self.node.layout = CollectionLayout::Rows(size);
+        self
+    }
+}
+
+impl<'a, M, L> Collection<'a, M, L> {
     common_methods!();
 
     /// Add one item after the ones added so far.
@@ -131,13 +180,6 @@ impl<'a, M> Collection<'a, M> {
             first,
         });
         self.items(elements, key, build)
-    }
-
-    /// The height class of the rows: a title with one, two or three
-    /// subtitle lines. One line without it.
-    pub fn rows(mut self, size: RowSize) -> Self {
-        self.node.row_size = size;
-        self
     }
 
     /// What shows while the list has no item.
@@ -414,13 +456,22 @@ fn utf16_offsets(text: &str, chars: &[u32]) -> Vec<u32> {
     offsets
 }
 
-/// The nodes an item takes on the wire: its own and one per accessory.
+/// The nodes an item takes on the wire: its own, one per accessory and
+/// those of its cell.
 fn nodes_of<M>(item: &Item<M>) -> u32 {
-    1 + item.accessory_list().len() as u32
+    let cell = item.cell_ref().map_or(0, |cell| tree_nodes(cell.content()));
+    1 + item.accessory_list().len() as u32 + cell
 }
 
-impl<M> From<Collection<'_, M>> for Node<M> {
-    fn from(collection: Collection<'_, M>) -> Self {
+fn tree_nodes<M>(node: &Node<M>) -> u32 {
+    match node.kind() {
+        Kind::Stack(stack) => 1 + stack.children.iter().map(tree_nodes).sum::<u32>(),
+        _ => 1,
+    }
+}
+
+impl<M, L> From<Collection<'_, M, L>> for Node<M> {
+    fn from(collection: Collection<'_, M, L>) -> Self {
         let key = collection.key.clone();
         let node = collection.finish(window::current());
         Node::new(key, Kind::Collection(node))

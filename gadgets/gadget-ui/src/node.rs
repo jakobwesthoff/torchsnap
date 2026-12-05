@@ -9,7 +9,7 @@
 use std::marker::PhantomData;
 
 use crate::filter::MatcherFilter;
-use crate::geometry::RowSize;
+use crate::geometry::CollectionLayout;
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::ui::Key;
@@ -188,8 +188,8 @@ pub struct CollectionNode<M> {
     pub matcher: Option<MatcherFilter>,
     /// The host shows progress and keeps the items it has.
     pub loading: bool,
-    /// The height class of the rows.
-    pub row_size: RowSize,
+    /// Rows of one height class, or a grid of cells.
+    pub layout: CollectionLayout,
     /// The matcher filtered the list by the query where it was built, so
     /// `items` and `total` count the matches and the host does not filter
     /// again.

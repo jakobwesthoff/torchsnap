@@ -606,6 +606,15 @@
           "since": 1
         },
         {
+          "name": "cell",
+          "type": "nodes",
+          "required": false,
+          "default": null,
+          "values": [],
+          "class": "decorative",
+          "since": 1
+        },
+        {
           "name": "action.primary.label",
           "type": "text",
           "required": false,
@@ -788,7 +797,8 @@
           "required": false,
           "default": "rows",
           "values": [
-            "rows"
+            "rows",
+            "grid"
           ],
           "class": "decorative",
           "since": 1
@@ -904,6 +914,32 @@
             "single",
             "double",
             "triple"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "cell-size",
+          "type": "text",
+          "required": false,
+          "default": "small",
+          "values": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "class": "decorative",
+          "since": 1
+        },
+        {
+          "name": "aspect",
+          "type": "text",
+          "required": false,
+          "default": "square",
+          "values": [
+            "square",
+            "landscape",
+            "portrait"
           ],
           "class": "decorative",
           "since": 1

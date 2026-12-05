@@ -76,6 +76,14 @@ impl Aspect {
     }
 }
 
+/// How a collection lays out its items: rows of one height class, or a
+/// grid of cells of one size class and shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollectionLayout {
+    Rows(RowSize),
+    Grid(CellSize, Aspect),
+}
+
 /// A grid has at most this many columns, however wide its pane.
 pub const MAX_COLUMNS: u32 = 12;
 

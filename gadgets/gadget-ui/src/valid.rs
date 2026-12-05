@@ -438,6 +438,7 @@ pub struct ValidItem<I> {
     pub(crate) keywords: Vec<String>,
     pub(crate) icon: Option<I>,
     pub(crate) accessories: Vec<ValidAccessory<I>>,
+    pub(crate) cell: Option<ValidNode<I>>,
     pub(crate) actions: Actions<String>,
 }
 
@@ -456,6 +457,7 @@ pub struct ValidItemParts<I> {
     pub keywords: Vec<String>,
     pub icon: Option<I>,
     pub accessories: Vec<ValidAccessory<I>>,
+    pub cell: Option<ValidNode<I>>,
     pub actions: Actions<String>,
 }
 
@@ -508,6 +510,11 @@ impl<I> ValidItem<I> {
         &self.accessories
     }
 
+    /// What the item's cell shows, in a grid only: leaves in stacks.
+    pub fn cell(&self) -> Option<&ValidNode<I>> {
+        self.cell.as_ref()
+    }
+
     /// The commands are the strings the gadget encoded its messages to.
     pub fn actions(&self) -> &Actions<String> {
         &self.actions
@@ -527,6 +534,9 @@ impl<I> ValidItem<I> {
                 ValidAccessory::Badge { label, .. } => label.hash(&mut hasher),
                 ValidAccessory::Icon(_) => {}
             }
+        }
+        if let Some(cell) = &self.cell {
+            cell.hash_text(&mut hasher);
         }
         hash_actions(&self.actions, &mut hasher);
         hasher.finish()
@@ -550,6 +560,7 @@ impl<I> ValidItem<I> {
                 .into_iter()
                 .map(|accessory| accessory.map_icon(&mut *resolve))
                 .collect(),
+            cell: self.cell.map(|cell| cell.map_icons(&mut *resolve)),
             actions: self.actions,
         }
     }
@@ -561,6 +572,9 @@ impl<I> ValidItem<I> {
         if let Some(subtitle) = &self.subtitle {
             self.subtitle_highlights =
                 convert(subtitle, std::mem::take(&mut self.subtitle_highlights));
+        }
+        if let Some(cell) = &mut self.cell {
+            cell.convert_highlights(convert);
         }
         self
     }
@@ -578,6 +592,7 @@ impl<I> ValidItem<I> {
             keywords: self.keywords,
             icon: self.icon,
             accessories: self.accessories,
+            cell: self.cell,
             actions: self.actions,
         }
     }

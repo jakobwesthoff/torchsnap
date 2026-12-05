@@ -253,13 +253,22 @@ fn kinds_of_a_later_step_are_refused_with_that_reason() {
         ]);
         assert_eq!(refusal(&wire), RefusalKind::LaterStep, "{kind}");
     }
+}
+
+#[test]
+fn a_grid_is_a_collection_of_a_view() {
     let grid = tree(vec![node(
         "ts.collection",
         None,
         vec![t("label", "Emoji"), t("layout", "grid")],
         vec![],
     )]);
-    assert_eq!(refusal(&grid), RefusalKind::LaterStep);
+    let view = ok(&grid).value;
+    assert_eq!(
+        view.collection().expect("a collection").layout(),
+        ui::CollectionLayout::Grid(ui::CellSize::Small, ui::Aspect::Square),
+        "the defaults"
+    );
 }
 
 #[test]

@@ -71,6 +71,12 @@ wire_names!(Tone {
 wire_names!(TimeStyle { Relative => "relative", Date => "date", DateTime => "date-time" });
 wire_names!(IconSize { Small => "small", Regular => "regular" });
 wire_names!(crate::geometry::RowSize { Single => "single", Double => "double", Triple => "triple" });
+wire_names!(crate::geometry::CellSize { Small => "small", Medium => "medium", Large => "large" });
+wire_names!(crate::geometry::Aspect {
+    Square => "square",
+    Landscape => "landscape",
+    Portrait => "portrait",
+});
 
 impl crate::Slot {
     /// The name the slot has inside property names, as in
