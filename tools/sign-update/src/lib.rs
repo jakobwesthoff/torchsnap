@@ -48,6 +48,10 @@ pub enum Error {
     VerifyFailed,
     WriteSignature(PathBuf),
     TrustedComment,
+    KeyDirectory(PathBuf),
+    KeyExists(PathBuf),
+    WriteKey(PathBuf),
+    GenerateFailed,
 }
 
 impl fmt::Display for Error {
@@ -78,6 +82,18 @@ impl fmt::Display for Error {
             Error::TrustedComment => {
                 write!(f, "the trusted comment is not timestamp, file and version")
             }
+            Error::KeyDirectory(path) => {
+                write!(f, "cannot create the key directory {}", path.display())
+            }
+            Error::KeyExists(path) => {
+                write!(
+                    f,
+                    "{} exists already, it is never overwritten",
+                    path.display()
+                )
+            }
+            Error::WriteKey(path) => write!(f, "cannot write the key to {}", path.display()),
+            Error::GenerateFailed => write!(f, "generating the key pair failed"),
         }
     }
 }
@@ -271,4 +287,53 @@ fn verify_like_the_updater(
     } else {
         Err(Error::VerifyFailed)
     }
+}
+
+// =========================================================
+// Throwaway keys
+// =========================================================
+
+/// File names `generate_test_key` writes below its directory.
+pub const TEST_KEY_FILE: &str = "test.key";
+pub const TEST_PUBKEY_FILE: &str = "test.key.pub";
+
+/// Writes a key pair without a password to `dir`, in the forms of the
+/// release key: the secret key and the public key are each the base64 of
+/// a minisign key file, so `sign_update` and the updater read them like
+/// the real ones. The update rehearsal trusts this pair through
+/// `TORCHSNAP_UPDATE_PUBKEY`, and nothing else should use it.
+///
+/// An existing file is never replaced: the rehearsal's directory is
+/// fresh, and a path that already holds a key could be a real one.
+pub fn generate_test_key(dir: &Path) -> Result<(PathBuf, PathBuf), Error> {
+    fs::create_dir_all(dir).map_err(|_| Error::KeyDirectory(dir.to_path_buf()))?;
+    let key_path = dir.join(TEST_KEY_FILE);
+    let pubkey_path = dir.join(TEST_PUBKEY_FILE);
+    for path in [&key_path, &pubkey_path] {
+        if path.exists() {
+            return Err(Error::KeyExists(path.clone()));
+        }
+    }
+
+    let pair =
+        minisign::KeyPair::generate_unencrypted_keypair().map_err(|_| Error::GenerateFailed)?;
+    let secret = pair
+        .sk
+        .to_box(Some("throwaway key of the update rehearsal"))
+        .map_err(|_| Error::GenerateFailed)?;
+    let public = pair.pk.to_box().map_err(|_| Error::GenerateFailed)?;
+
+    write_new(&key_path, &STANDARD.encode(secret.to_string()))?;
+    write_new(&pubkey_path, &STANDARD.encode(public.to_string()))?;
+    Ok((key_path, pubkey_path))
+}
+
+fn write_new(path: &Path, text: &str) -> Result<(), Error> {
+    use std::io::Write as _;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(text.as_bytes()))
+        .map_err(|_| Error::WriteKey(path.to_path_buf()))
 }
