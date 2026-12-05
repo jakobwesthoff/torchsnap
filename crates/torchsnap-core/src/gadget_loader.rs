@@ -266,6 +266,7 @@ pub fn load_wasm_gadgets(
         }
     }
 
+    ctx.host.set_bundled_dev_ids(ctx.bundled_ids.clone());
     Ok(count)
 }
 
@@ -853,6 +854,25 @@ mod tests {
             .expect("app data dir")
             .join("gadget-home/endless/sql/storage.sqlite3");
         assert!(!database.exists(), "{}", database.display());
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_loader_hands_the_bundled_ids_to_the_host() {
+        let mut fixture = fixture();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &LogContext::test_context(),
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let ids = fixture.host.bundled_dev_ids();
+        assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
     }
 
     #[test]

@@ -34,13 +34,14 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
 use crate::commands::types::{
-    Effect, GadgetResponse, GadgetViewRef, HostEffect, ResultSource, ScoredEntry, SearchMessage,
-    Slot, SourcedEntry,
+    Effect, GadgetResponse, GadgetViewRef, HostEffect, InlineAnswer, InlineOffer, InlineView,
+    ResultSource, ScoredEntry, SearchMessage, Slot, SourcedEntry,
 };
 use crate::console::{Collector, Log};
-use crate::entry_store::{EntryStore, SearchGeneration};
+use crate::entry_store::{EntryStore, InlineUnresolved, SearchGeneration};
 use crate::error::{Chain, SharedError};
 use crate::frecency::FrecencyStore;
+use crate::gadget_notes::GadgetNotes;
 use crate::gadget_status::{
     CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer, apply_enabled_setting, retry_with,
     start_gadget,
@@ -48,6 +49,7 @@ use crate::gadget_status::{
 use crate::gadgets::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim, UserStamp};
 use crate::host::{HostEvent, HostServices, ShortcutRegistration};
 use crate::icons::IconCache;
+use crate::inline_pool::InlinePool;
 use crate::network::website_metadata::WebsiteMetadataService;
 use crate::search_refresh::{RefreshHub, Searched};
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
@@ -101,10 +103,29 @@ fn sends_a_batch(response: &GadgetResponse) -> bool {
     !matches!(response, GadgetResponse::WithInline { results: None, .. })
 }
 
-/// Distinguishes CustomUI from InlineUI in `process_gadget_response`.
+/// What kind of view a response asks for in `process_gadget_response`.
 enum ViewKind {
     Custom,
-    Inline,
+}
+
+/// Takes the inline part out of an answer, leaving the rows part.
+fn take_inline(response: &mut GadgetResponse) -> InlineAnswer {
+    match response {
+        GadgetResponse::WithInline { inline, .. } => std::mem::replace(inline, InlineAnswer::None),
+        _ => InlineAnswer::None,
+    }
+}
+
+/// The inline view on screen for the search of `generation`, and what
+/// decides which one that is.
+#[derive(Default)]
+struct InlineState {
+    generation: Option<SearchGeneration>,
+    pool: InlinePool,
+    /// The winner the launcher was last told about, with its serial.
+    shown: Option<(u64, InlineOffer)>,
+    /// A message about the inline was sent in this search.
+    sent: bool,
 }
 
 // =========================================================
@@ -845,6 +866,16 @@ pub struct GadgetHost {
     status: Arc<StatusAnnouncer>,
     /// The search on screen and when a gadget may refresh its part of it.
     refresh: Arc<RefreshHub>,
+    /// Which gadget's inline view the launcher shows.
+    inline: std::sync::Mutex<InlineState>,
+    /// The serial of the next inline view sent. It only grows, across
+    /// searches, so a serial names one showing for the life of the host.
+    next_inline_serial: std::sync::atomic::AtomicU64,
+    /// What the host tells the user about gadgets it refused something of.
+    notes: GadgetNotes,
+    /// The ids of `gadgets/bundled.toml` a debug build reads: a development
+    /// gadget with one of them counts as bundled.
+    bundled_dev_ids: std::sync::RwLock<Vec<String>>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -939,6 +970,10 @@ impl GadgetHost {
             problem_notes: Arc::new(ProblemNotes::default()),
             status: Arc::new(StatusAnnouncer::default()),
             refresh: RefreshHub::new(),
+            inline: std::sync::Mutex::default(),
+            next_inline_serial: std::sync::atomic::AtomicU64::new(1),
+            notes: GadgetNotes::new(Arc::new(crate::wasm::runtime::clock::SystemClock)),
+            bundled_dev_ids: std::sync::RwLock::default(),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
         }
@@ -948,6 +983,140 @@ impl GadgetHost {
     /// process's collector.
     pub(crate) fn console(&self) -> &Log {
         &self.console
+    }
+
+    // =========================================================
+    // Inline views
+    // =========================================================
+
+    /// The ids of the development gadgets that ship with the app. A gadget
+    /// of the development root counts as bundled when its id is listed.
+    pub(crate) fn set_bundled_dev_ids(&self, ids: Vec<String>) {
+        *self
+            .bundled_dev_ids
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = ids;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bundled_dev_ids(&self) -> Vec<String> {
+        self.bundled_dev_ids
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    #[cfg(test)]
+    fn set_notes_clock(&mut self, clock: Arc<dyn crate::wasm::runtime::clock::Clock>) {
+        self.notes = GadgetNotes::new(clock);
+    }
+
+    /// Whether `gadget_id` ships with the app: a native or system gadget,
+    /// or a development gadget of the bundled list. A gadget of the user's
+    /// directory is somebody else's, whatever its id.
+    fn is_bundled(&self, gadget_id: &str) -> bool {
+        self.slots
+            .iter()
+            .find(|slot| slot.gadget.id() == gadget_id)
+            .is_some_and(|slot| match slot.source_kind {
+                GadgetSourceKind::Builtin | GadgetSourceKind::System => true,
+                GadgetSourceKind::Dev => self
+                    .bundled_dev_ids
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .iter()
+                    .any(|id| id == gadget_id),
+                GadgetSourceKind::User => false,
+            })
+    }
+
+    fn lock_inline(&self) -> std::sync::MutexGuard<'_, InlineState> {
+        self.inline
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A new search starts: no gadget has offered an inline view yet.
+    fn begin_inline(&self, generation: SearchGeneration) {
+        *self.lock_inline() = InlineState {
+            generation: Some(generation),
+            ..InlineState::default()
+        };
+    }
+
+    /// Take in what `source`'s answer says about its inline view, and
+    /// return the messages the launcher needs for it: a note when the view
+    /// was refused, and the new winner when the winner changed.
+    /// `refreshed` marks an answer to a refresh, whose change of winner
+    /// the user may not have expected.
+    fn update_inline(
+        &self,
+        generation: SearchGeneration,
+        source: &str,
+        answer: InlineAnswer,
+        refreshed: bool,
+    ) -> Vec<SearchMessage> {
+        let mut messages = Vec::new();
+        let offer = match answer {
+            InlineAnswer::None => None,
+            InlineAnswer::Offer(offer) => Some(*offer),
+            InlineAnswer::Refused(reason) => {
+                if let Some(note) = self.notes.note(source, &reason) {
+                    messages.push(SearchMessage::Note {
+                        gadget: note.gadget,
+                        text: note.text,
+                    });
+                }
+                None
+            }
+        };
+
+        let mut state = self.lock_inline();
+        if state.generation != Some(generation) {
+            return messages;
+        }
+        state.pool.offer(source, offer);
+        let winner = state.pool.winner(|id| self.is_bundled(id)).cloned();
+        if winner.as_ref() == state.shown.as_ref().map(|(_, offer)| offer) {
+            return messages;
+        }
+        state.sent = true;
+        match winner {
+            Some(winner) => {
+                let serial = self
+                    .next_inline_serial
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                self.entry_store.insert_inline(
+                    generation,
+                    &winner.owner,
+                    &winner.key,
+                    serial,
+                    winner.actions.clone(),
+                );
+                state.shown = Some((serial, winner.clone()));
+                messages.push(SearchMessage::Inline(Some(InlineView {
+                    serial,
+                    offer: winner,
+                    refreshed,
+                })));
+            }
+            None => {
+                state.shown = None;
+                messages.push(SearchMessage::Inline(None));
+            }
+        }
+        messages
+    }
+
+    /// The search of `generation` is done: the launcher still waits for
+    /// the definitive word on the inline view when nothing was sent.
+    fn finish_inline(&self, generation: SearchGeneration) -> Option<SearchMessage> {
+        let mut state = self.lock_inline();
+        if state.generation != Some(generation) || state.sent {
+            return None;
+        }
+        state.sent = true;
+        Some(SearchMessage::Inline(None))
     }
 
     pub fn set_console(&mut self, console: Log) {
@@ -1315,25 +1484,34 @@ impl GadgetHost {
         if !self.entry_store.is_current(generation) {
             return;
         }
-        let Some(response) = response else {
+        let Some(mut response) = response else {
             return;
         };
-        if !sends_a_batch(&response) {
-            return;
+        let inline = take_inline(&mut response);
+        let mut closed = false;
+
+        if sends_a_batch(&response) {
+            let (_view, mut entries) =
+                self.process_gadget_response(response, gadget_id, prefix_mode);
+            self.frecency.apply_scores(gadget_id, &mut entries);
+            if prefix_mode {
+                entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
+            } else {
+                entries.sort_by(|a, b| a.cmp_sort_key(b));
+            }
+            self.store_sourced_entries(generation, &entries);
+            closed |= search
+                .sink
+                .send(SearchMessage::Refreshed {
+                    source: gadget_id.to_owned(),
+                    entries,
+                })
+                .is_err();
         }
-        let (_view, mut entries) = self.process_gadget_response(response, gadget_id, prefix_mode);
-        self.frecency.apply_scores(gadget_id, &mut entries);
-        if prefix_mode {
-            entries.sort_by_key(|entry| std::cmp::Reverse(entry.inner.score));
-        } else {
-            entries.sort_by(|a, b| a.cmp_sort_key(b));
+        for message in self.update_inline(generation, gadget_id, inline, true) {
+            closed |= search.sink.send(message).is_err();
         }
-        self.store_sourced_entries(generation, &entries);
-        let sent = search.sink.send(SearchMessage::Refreshed {
-            source: gadget_id.to_owned(),
-            entries,
-        });
-        if sent.is_err() {
+        if closed {
             self.refresh.end(&search.sink);
         }
     }
@@ -1641,6 +1819,7 @@ impl GadgetHost {
         // Entries of an older, still-running search arrive tagged
         // with its generation and are dropped by the store.
         let generation = self.entry_store.begin_search();
+        self.begin_inline(generation);
         self.refresh.begin(generation, Arc::clone(&sink));
         let on_results: &dyn ResultSink = &*sink;
 
@@ -1676,19 +1855,17 @@ impl GadgetHost {
             .expect("prefix search task not panicked");
 
             let mut custom_gadget_view = None;
-            let mut inline_gadget_view = None;
             let mut entries = Vec::new();
+            let mut inline = InlineAnswer::None;
 
-            if let Some(response) = response {
+            if let Some(mut response) = response {
+                inline = take_inline(&mut response);
                 let (view_ref, results) = self.process_gadget_response(
                     response, &source, true, // prefix mode — CustomUI allowed
                 );
 
-                if let Some((kind, vr)) = view_ref {
-                    match kind {
-                        ViewKind::Custom => custom_gadget_view = Some(vr),
-                        ViewKind::Inline => inline_gadget_view = Some(vr),
-                    }
+                if let Some((ViewKind::Custom, vr)) = view_ref {
+                    custom_gadget_view = Some(vr);
                 }
 
                 entries.extend(results);
@@ -1710,14 +1887,19 @@ impl GadgetHost {
                     source: ResultSource::Gadget { id: source.clone() },
                     entries,
                     custom_gadget_view,
-                    inline_gadget_view,
                     matched_prefix: Some(prefix_owned.clone()),
                 }),
                 "the receiver may be gone",
             );
+            for message in self.update_inline(generation, &source, inline, false) {
+                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
+            }
             self.refresh
                 .record(generation, &source, &searched_text, Some(&prefix_owned));
             drop(keystroke);
+            if let Some(message) = self.finish_inline(generation) {
+                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
+            }
             crate::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
@@ -1757,7 +1939,6 @@ impl GadgetHost {
                 source: ResultSource::Catalog,
                 entries: catalog_results,
                 custom_gadget_view: None,
-                inline_gadget_view: None,
                 matched_prefix: None,
             }),
             "the receiver may be gone",
@@ -1784,61 +1965,49 @@ impl GadgetHost {
 
         // Drain the JoinSet — each completed task yields one
         // gadget's results, preserving incremental delivery.
-        let mut inline_claimed = false;
-
         while let Some(result) = join_set.join_next().await {
             let (source, response) = result.expect("query search task not panicked");
 
-            let response = match response {
-                Some(r) if sends_a_batch(&r) => r,
-                _ => {
-                    keystrokes.remove(&source);
-                    continue;
-                }
+            let Some(mut response) = response else {
+                keystrokes.remove(&source);
+                continue;
             };
+            let inline = take_inline(&mut response);
 
-            let (view_ref, mut entries) = self.process_gadget_response(
-                response, &source, false, // non-prefix — CustomUI downgraded
-            );
+            // A gadget with no rows tree takes no part in the list: no
+            // batch, so nothing it sent before is evicted or replaced.
+            if sends_a_batch(&response) {
+                let (_view, mut entries) = self.process_gadget_response(
+                    response, &source, false, // non-prefix — CustomUI downgraded
+                );
 
-            self.frecency.apply_scores(&source, &mut entries);
-            entries.sort_by(|a, b| a.cmp_sort_key(b));
+                self.frecency.apply_scores(&source, &mut entries);
+                entries.sort_by(|a, b| a.cmp_sort_key(b));
 
-            let inline_gadget_view = match view_ref {
-                Some((ViewKind::Inline, vr)) if !inline_claimed => {
-                    inline_claimed = true;
-                    Some(vr)
-                }
-                Some((ViewKind::Inline, _)) => {
-                    crate::record!(
-                        self.console.for_gadget(&source),
-                        Warn,
-                        "gadget.search";
-                        "Dropped the InlineUI of {source}: another gadget already claimed the inline slot"
-                    );
-                    None
-                }
-                _ => None,
-            };
+                self.store_sourced_entries(generation, &entries);
 
-            self.store_sourced_entries(generation, &entries);
-
-            // Always emit; a gadget going from results to empty
-            // relies on this message to evict its prior entries.
-            crate::best_effort::discard(
-                on_results.send(SearchMessage::SearchResults {
-                    source: ResultSource::Gadget { id: source.clone() },
-                    entries,
-                    custom_gadget_view: None,
-                    inline_gadget_view,
-                    matched_prefix: None,
-                }),
-                "the receiver may be gone",
-            );
+                // Always emit; a gadget going from results to empty
+                // relies on this message to evict its prior entries.
+                crate::best_effort::discard(
+                    on_results.send(SearchMessage::SearchResults {
+                        source: ResultSource::Gadget { id: source.clone() },
+                        entries,
+                        custom_gadget_view: None,
+                        matched_prefix: None,
+                    }),
+                    "the receiver may be gone",
+                );
+            }
+            for message in self.update_inline(generation, &source, inline, false) {
+                crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
+            }
             self.refresh.record(generation, &source, query, None);
             keystrokes.remove(&source);
         }
 
+        if let Some(message) = self.finish_inline(generation) {
+            crate::best_effort::discard(on_results.send(message), "the receiver may be gone");
+        }
         crate::best_effort::discard(
             on_results.send(SearchMessage::Done),
             "the receiver may be gone",
@@ -2009,8 +2178,19 @@ impl GadgetHost {
             }
         };
 
+        self.run_command(source, &command, stamp, services)
+    }
+
+    /// Hand `command` to `source`'s gadget and apply what it answers.
+    fn run_command(
+        &self,
+        source: &str,
+        command: &str,
+        stamp: Option<UserStamp>,
+        services: &dyn HostServices,
+    ) -> anyhow::Result<Vec<Effect>> {
         let gadget_slot = find_dispatch_target(&self.slots, source)?;
-        let outcome = gadget_slot.gadget.execute_stamped(&command, stamp)?;
+        let outcome = gadget_slot.gadget.execute_stamped(command, stamp)?;
         apply_host_effect(services, outcome.host);
         // The host's share leaves the launcher nothing to show.
         let mut effects = outcome.effects;
@@ -2026,6 +2206,48 @@ impl GadgetHost {
             EntryPoint::Result,
             effects,
         ))
+    }
+
+    /// Run the action in `slot` of the inline view `(source, key, serial)`:
+    /// hand its command to the gadget that drew it. A view that is no
+    /// longer the one on screen runs nothing, quietly: the key press meant
+    /// an earlier view.
+    ///
+    /// The Tokio runtime precondition of [`GadgetHost::execute`] holds
+    /// here too, and `stamp` is the user interaction behind the call.
+    pub fn execute_inline(
+        &self,
+        source: &str,
+        key: &str,
+        serial: u64,
+        slot: Slot,
+        stamp: Option<UserStamp>,
+        services: &dyn HostServices,
+    ) -> anyhow::Result<Vec<Effect>> {
+        let command = match self.entry_store.inline_command(source, key, serial, slot) {
+            Ok(command) => command,
+            Err(InlineUnresolved::Stale) => {
+                crate::record!(
+                    self.console.for_gadget(source),
+                    Debug,
+                    "gadget.execute",
+                    entry = key;
+                    "The inline view '{key}' of {source} is not the one on screen any more, nothing ran"
+                );
+                return Ok(Vec::new());
+            }
+            Err(InlineUnresolved::EmptySlot) => {
+                crate::record!(
+                    self.console.for_gadget(source),
+                    Error,
+                    "gadget.execute",
+                    entry = key;
+                    "The inline view '{key}' of {source} has no action in slot {slot:?} (bug: the UI should only offer filled slots)"
+                );
+                return Ok(Vec::new());
+            }
+        };
+        self.run_command(source, &command, stamp, services)
     }
 
     pub fn handle_message(
@@ -2280,25 +2502,13 @@ fn process_gadget_response(
                 "Dropped the CustomUI of {source}: it is only supported in prefix mode"
             );
         }
-        GadgetResponse::InlineUI { view, data, .. } => {
-            view_ref = Some((
-                ViewKind::Inline,
-                GadgetViewRef {
-                    gadget_id: source.to_string(),
-                    view: view.clone(),
-                    data: data.clone(),
-                },
-            ));
-        }
         GadgetResponse::Results(_) | GadgetResponse::WithInline { .. } => {}
     }
 
     let entries: Vec<SourcedEntry> = match response {
         GadgetResponse::Results(results) => results,
         GadgetResponse::WithInline { results, .. } => results.unwrap_or_default(),
-        GadgetResponse::CustomUI { results, .. } | GadgetResponse::InlineUI { results, .. } => {
-            results
-        }
+        GadgetResponse::CustomUI { results, .. } => results,
     }
     .into_iter()
     .map(|r| SourcedEntry::new(source.to_string(), r))
@@ -2760,23 +2970,6 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
-    fn search_returns_inline_ui() {
-        let gadget = MockGadget::new("test").with_search_response(GadgetResponse::InlineUI {
-            view: "result".into(),
-            data: None,
-            results: vec![],
-        });
-
-        let result = ErasedSearch::search(&gadget, "42", None);
-        match result.unwrap() {
-            GadgetResponse::InlineUI { view, .. } => {
-                assert_eq!(view, "result");
-            }
-            _ => panic!("expected InlineUI variant"),
-        }
-    }
-
     // =======================================================
     // Gadget::search_prefixes() contract tests
     // =======================================================
@@ -3143,39 +3336,6 @@ pub(super) mod tests {
         assert!(view.is_none());
         // Entries are still extracted from the CustomUI response.
         assert_eq!(entries.len(), 2);
-    }
-
-    #[test]
-    fn inline_ui_produces_view_ref() {
-        let response = GadgetResponse::InlineUI {
-            view: "result".into(),
-            data: Some(serde_json::json!({"result": "42"})),
-            results: vec![],
-        };
-        let (view, entries) =
-            process_gadget_response(response, "calc", false, &Collector::new(false).log());
-        let (kind, vr) = view.unwrap();
-        assert!(matches!(kind, ViewKind::Inline));
-        assert_eq!(vr.view, "result");
-        assert!(entries.is_empty());
-    }
-
-    #[test]
-    fn inline_ui_allowed_in_both_modes() {
-        // InlineUI should work regardless of prefix/non-prefix mode.
-        for allow_custom in [true, false] {
-            let response = GadgetResponse::InlineUI {
-                view: "v".into(),
-                data: None,
-                results: vec![],
-            };
-            let (view, _) =
-                process_gadget_response(response, "p", allow_custom, &Collector::new(false).log());
-            assert!(
-                view.is_some(),
-                "InlineUI should produce view ref with allow_custom={allow_custom}"
-            );
-        }
     }
 
     #[test]
@@ -5024,7 +5184,7 @@ mod host_services_tests {
     use super::*;
     use crate::caps::{CapRequest, OpenerPermissions};
     use crate::commands::types::{
-        Action, CatalogEntry, EntryActions, InlineAnswer, NativeOutcome, ViewRequest,
+        Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
     };
     use crate::gadgets::{ErasedSearch, GadgetShortcut};
     use crate::host::testing::RecordingHost;
@@ -5112,10 +5272,14 @@ mod host_services_tests {
         }
 
         fn add_gadget(&mut self, gadget: Arc<dyn Gadget>) {
+            self.add_gadget_of_kind(gadget, GadgetSourceKind::Builtin);
+        }
+
+        fn add_gadget_of_kind(&mut self, gadget: Arc<dyn Gadget>, kind: GadgetSourceKind) {
             let (shortcut_signal, _unread) = mpsc::channel(1);
             self.host.slots.push(GadgetSlot::new(
                 gadget,
-                GadgetSourceKind::Builtin,
+                kind,
                 SlotLinks {
                     failures: Arc::new(EnableFailures::default()),
                     crashes: Arc::new(CrashNotes::default()),
@@ -6213,9 +6377,9 @@ mod host_services_tests {
         (sink, received, arrived_rx)
     }
 
-    /// The titles of the entries of each `Refreshed` message, and of the
-    /// results of a gadget, in the order the messages came.
-    fn titles(received: &Received) -> Vec<String> {
+    /// The messages of a search as lines, rows and inline views alike, in
+    /// the order they came.
+    fn messages_of(received: &Received) -> Vec<String> {
         received
             .lock()
             .expect("not poisoned")
@@ -6237,8 +6401,25 @@ mod host_services_tests {
                         .collect::<Vec<_>>()
                         .join(",")
                 ),
+                SearchMessage::Inline(None) => "inline none".to_owned(),
+                SearchMessage::Inline(Some(view)) => format!(
+                    "inline {}/{}{}",
+                    view.offer.owner,
+                    view.offer.key,
+                    if view.refreshed { " (refreshed)" } else { "" }
+                ),
+                SearchMessage::Note { gadget, text } => format!("note {gadget} {text}"),
                 SearchMessage::Done => "done".to_owned(),
             })
+            .collect()
+    }
+
+    /// The row batches of a search and its end: [`messages_of`] without the
+    /// lines about the inline view and notes.
+    fn titles(received: &Received) -> Vec<String> {
+        messages_of(received)
+            .into_iter()
+            .filter(|line| !line.starts_with("inline") && !line.starts_with("note"))
             .collect()
     }
 
@@ -6424,6 +6605,410 @@ mod host_services_tests {
             results: Some(vec![entry_of("a")]),
         });
         assert_eq!(messages, ["results ", "results a", "done"]);
+    }
+
+    // ---- inline views ---------------------------------------
+
+    fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
+        InlineOffer {
+            owner: owner.to_owned(),
+            key: key.to_owned(),
+            title: format!("{owner} says"),
+            score,
+            actions: EntryActions::new().primary("Run", format!("{owner}-run")),
+            content: torchsnap_gadget_ui::ui::ValidNode {
+                key: None,
+                path: "/".to_owned(),
+                kind: torchsnap_gadget_ui::ui::ValidKind::Divider,
+            },
+        }
+    }
+
+    fn offering(owner: &str, key: &str, score: u32) -> GadgetResponse {
+        GadgetResponse::WithInline {
+            inline: InlineAnswer::Offer(Box::new(inline_offer(owner, key, score))),
+            results: None,
+        }
+    }
+
+    fn taking_back() -> GadgetResponse {
+        GadgetResponse::WithInline {
+            inline: InlineAnswer::None,
+            results: None,
+        }
+    }
+
+    /// A gadget that answers with the next of its scripted answers and
+    /// repeats the last one, and writes down every command it runs.
+    struct ScriptedGadget {
+        id: String,
+        prefixes: Vec<String>,
+        answers: Mutex<Vec<GadgetResponse>>,
+        ran: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl ScriptedGadget {
+        fn new(id: &str, answers: Vec<GadgetResponse>) -> Arc<Self> {
+            Arc::new(Self {
+                id: id.to_owned(),
+                prefixes: Vec::new(),
+                answers: Mutex::new(answers),
+                ran: Arc::default(),
+            })
+        }
+
+        fn with_prefix(id: &str, prefix: &str, answers: Vec<GadgetResponse>) -> Arc<Self> {
+            Arc::new(Self {
+                id: id.to_owned(),
+                prefixes: vec![prefix.to_owned()],
+                answers: Mutex::new(answers),
+                ran: Arc::default(),
+            })
+        }
+
+        fn ran(&self) -> Vec<String> {
+            self.ran.lock().expect("not poisoned").clone()
+        }
+    }
+
+    impl Gadget for ScriptedGadget {
+        fn id(&self) -> &str {
+            &self.id
+        }
+
+        fn search_prefixes(&self) -> Arc<[String]> {
+            Arc::from(self.prefixes.as_slice())
+        }
+    }
+
+    impl ErasedSearch for ScriptedGadget {
+        fn search(&self, _query: &str, _prefix: Option<&str>) -> Option<GadgetResponse> {
+            let mut answers = self.answers.lock().expect("not poisoned");
+            if answers.len() > 1 {
+                Some(answers.remove(0))
+            } else {
+                answers.first().cloned()
+            }
+        }
+
+        fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+            self.execute_stamped(command, None)
+        }
+
+        fn execute_stamped(
+            &self,
+            command: &str,
+            _stamp: Option<crate::gadgets::UserStamp>,
+        ) -> anyhow::Result<NativeOutcome> {
+            self.ran
+                .lock()
+                .expect("not poisoned")
+                .push(command.to_owned());
+            Ok(NativeOutcome::none())
+        }
+    }
+
+    /// A started host over `gadgets` (each with the kind it was loaded
+    /// from), and the notes clock a test moves.
+    fn inline_host(
+        gadgets: Vec<(Arc<ScriptedGadget>, GadgetSourceKind)>,
+    ) -> (
+        Arc<GadgetHost>,
+        Arc<crate::wasm::runtime::clock::FakeClock>,
+        Arc<RecordingHost>,
+    ) {
+        let mut fixture = fixture();
+        for (gadget, kind) in gadgets {
+            fixture.add_gadget_of_kind(gadget, kind);
+        }
+        let services = Arc::clone(&fixture.services);
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let clock = crate::wasm::runtime::clock::FakeClock::new();
+        fixture
+            .host
+            .set_notes_clock(Arc::clone(&clock) as Arc<dyn crate::wasm::runtime::clock::Clock>);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        for slot in &host.slots {
+            slot.running.store(true, Ordering::SeqCst);
+        }
+        (host, clock, services)
+    }
+
+    fn search_messages(host: &Arc<GadgetHost>, query: &str) -> (Received, Vec<String>) {
+        let (sink, received, _arrived) = collecting_sink();
+        crate::runtime::block_on(host.search(query, sink));
+        let lines = messages_of(&received);
+        (received, lines)
+    }
+
+    fn only(lines: &[String], start: &str) -> Vec<String> {
+        lines
+            .iter()
+            .filter(|line| line.starts_with(start))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn the_best_inline_of_all_gadgets_is_the_last_one_sent() {
+        let (host, _, _) = inline_host(vec![
+            (
+                ScriptedGadget::new("a", vec![offering("a", "k", 400)]),
+                GadgetSourceKind::User,
+            ),
+            (
+                ScriptedGadget::new("b", vec![offering("b", "k", 900)]),
+                GadgetSourceKind::User,
+            ),
+        ]);
+        let (_, lines) = search_messages(&host, "anything");
+        let inlines = only(&lines, "inline");
+        assert_eq!(
+            inlines.last().map(String::as_str),
+            Some("inline b/k"),
+            "{lines:?}"
+        );
+        assert!(!inlines.contains(&"inline none".to_owned()), "{lines:?}");
+        assert_eq!(lines.last().map(String::as_str), Some("done"));
+    }
+
+    #[test]
+    fn a_search_without_an_inline_sends_one_definitive_none_before_done() {
+        let (host, _, _) = inline_host(vec![(
+            ScriptedGadget::new("a", vec![GadgetResponse::Results(vec![])]),
+            GadgetSourceKind::User,
+        )]);
+        let (_, lines) = search_messages(&host, "anything");
+        assert_eq!(only(&lines, "inline"), ["inline none"], "{lines:?}");
+        let n = lines.len();
+        assert_eq!(&lines[n - 2..], ["inline none", "done"]);
+    }
+
+    #[test]
+    fn an_empty_query_sends_no_inline_message() {
+        let (host, _, _) = inline_host(vec![]);
+        let (_, lines) = search_messages(&host, "");
+        assert_eq!(lines, ["done"]);
+    }
+
+    #[test]
+    fn a_tie_goes_to_a_bundled_gadget_even_when_its_id_sorts_later() {
+        let tied = || {
+            vec![
+                (
+                    ScriptedGadget::new("aaa", vec![offering("aaa", "k", 1_000)]),
+                    GadgetSourceKind::User,
+                ),
+                (
+                    ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+                    GadgetSourceKind::System,
+                ),
+            ]
+        };
+        let (host, _, _) = inline_host(tied());
+        let (_, lines) = search_messages(&host, "x");
+        assert_eq!(
+            only(&lines, "inline").last().map(String::as_str),
+            Some("inline calculator/k")
+        );
+    }
+
+    #[test]
+    fn a_user_gadget_with_the_id_of_a_bundled_one_is_not_bundled() {
+        // A release-shaped host has no development ids: a user gadget
+        // called `calculator` is somebody else's.
+        let (host, _, _) = inline_host(vec![
+            (
+                ScriptedGadget::new("aaa", vec![offering("aaa", "k", 1_000)]),
+                GadgetSourceKind::User,
+            ),
+            (
+                ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+                GadgetSourceKind::User,
+            ),
+        ]);
+        let (_, lines) = search_messages(&host, "x");
+        assert_eq!(
+            only(&lines, "inline").last().map(String::as_str),
+            Some("inline aaa/k")
+        );
+    }
+
+    #[test]
+    fn a_development_gadget_is_bundled_only_when_bundled_toml_lists_it() {
+        let build = |listed: &[&str]| {
+            let (host, _, _) = inline_host(vec![
+                (
+                    ScriptedGadget::new("aaa", vec![offering("aaa", "k", 1_000)]),
+                    GadgetSourceKind::User,
+                ),
+                (
+                    ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+                    GadgetSourceKind::Dev,
+                ),
+            ]);
+            host.set_bundled_dev_ids(listed.iter().map(|id| (*id).to_owned()).collect());
+            let (_, lines) = search_messages(&host, "x");
+            only(&lines, "inline").last().cloned()
+        };
+        assert_eq!(
+            build(&["calculator"]).as_deref(),
+            Some("inline calculator/k")
+        );
+        assert_eq!(build(&[]).as_deref(), Some("inline aaa/k"));
+    }
+
+    #[test]
+    fn the_prefix_path_offers_the_inline_of_its_one_gadget() {
+        let (host, _, _) = inline_host(vec![(
+            ScriptedGadget::with_prefix("calc", "=", vec![offering("calc", "k", 10)]),
+            GadgetSourceKind::User,
+        )]);
+        let (_, lines) = search_messages(&host, "=1+1");
+        assert_eq!(only(&lines, "inline"), ["inline calc/k"], "{lines:?}");
+    }
+
+    #[test]
+    fn a_refresh_that_changes_the_winner_sends_it_flagged_and_one_that_takes_it_back_sends_none() {
+        let gadget = ScriptedGadget::new(
+            "r",
+            vec![
+                offering("r", "first", 500),
+                offering("r", "second", 500),
+                taking_back(),
+            ],
+        );
+        let (host, _, _) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+
+        crate::runtime::block_on(host.refresh_run("r"));
+        crate::runtime::block_on(host.refresh_run("r"));
+
+        let lines = messages_of(&received);
+        assert_eq!(
+            only(&lines, "inline"),
+            [
+                "inline r/first",
+                "inline r/second (refreshed)",
+                "inline none"
+            ],
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_refresh_with_the_same_inline_sends_nothing() {
+        let gadget = ScriptedGadget::new("r", vec![offering("r", "k", 500)]);
+        let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+        crate::runtime::block_on(host.refresh_run("r"));
+        assert_eq!(only(&messages_of(&received), "inline"), ["inline r/k"]);
+    }
+
+    #[test]
+    fn a_refresh_answer_without_rows_still_updates_the_inline() {
+        let gadget =
+            ScriptedGadget::new("r", vec![offering("r", "a", 500), offering("r", "b", 500)]);
+        let (host, _, _) = inline_host(vec![(gadget, GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+        crate::runtime::block_on(host.refresh_run("r"));
+        let lines = messages_of(&received);
+        assert_eq!(
+            only(&lines, "inline").last().map(String::as_str),
+            Some("inline r/b (refreshed)")
+        );
+        assert!(
+            only(&lines, "refreshed").is_empty(),
+            "no rows tree, no rows batch: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_refused_inline_costs_a_note_once_per_two_seconds_and_never_the_rows() {
+        let refused = || GadgetResponse::WithInline {
+            inline: InlineAnswer::Refused(
+                "an inline view needs a title that shows something".into(),
+            ),
+            results: Some(vec![entry_of("row")]),
+        };
+        let (host, clock, _) = inline_host(vec![(
+            ScriptedGadget::new("calc", vec![refused()]),
+            GadgetSourceKind::User,
+        )]);
+
+        let (_, first) = search_messages(&host, "a");
+        assert!(first.contains(&"results row".to_owned()), "{first:?}");
+        assert_eq!(
+            only(&first, "note"),
+            ["note calc an inline view needs a title that shows something"]
+        );
+
+        let (_, second) = search_messages(&host, "ab");
+        assert!(
+            only(&second, "note").is_empty(),
+            "inside the window: {second:?}"
+        );
+        assert!(second.contains(&"results row".to_owned()));
+
+        clock.advance(std::time::Duration::from_secs(2));
+        let (_, third) = search_messages(&host, "abc");
+        assert_eq!(only(&third, "note").len(), 1, "{third:?}");
+    }
+
+    #[test]
+    fn running_the_inline_hands_its_command_to_the_gadget_that_drew_it() {
+        let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
+        let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+        let serial = last_inline_serial(&received).expect("an inline was sent");
+
+        host.execute_inline("calc", "answer", serial, Slot::Primary, None, &*services)
+            .expect("runs");
+
+        assert_eq!(gadget.ran(), ["calc-run"]);
+    }
+
+    #[test]
+    fn an_inline_that_is_not_the_one_on_screen_runs_nothing() {
+        let gadget = ScriptedGadget::new("calc", vec![offering("calc", "answer", 900)]);
+        let (host, _, services) = inline_host(vec![(Arc::clone(&gadget), GadgetSourceKind::User)]);
+        let (received, _) = search_messages(&host, "q");
+        let serial = last_inline_serial(&received).expect("an inline was sent");
+
+        for (key, serial, slot) in [
+            ("answer", serial + 1, Slot::Primary),
+            ("other", serial, Slot::Primary),
+            ("answer", serial, Slot::Secondary),
+        ] {
+            let effects = host
+                .execute_inline("calc", key, serial, slot, None, &*services)
+                .expect("a stale inline is dropped quietly");
+            assert!(effects.is_empty());
+        }
+        assert!(gadget.ran().is_empty());
+
+        // A new search drops the inline of the old one.
+        let _ = search_messages(&host, "qq");
+        host.execute_inline("calc", "answer", serial, Slot::Primary, None, &*services)
+            .expect("dropped quietly");
+        assert!(
+            gadget.ran().is_empty(),
+            "the serial belongs to the earlier search"
+        );
+    }
+
+    fn last_inline_serial(received: &Received) -> Option<u64> {
+        received
+            .lock()
+            .expect("not poisoned")
+            .iter()
+            .rev()
+            .find_map(|message| match message {
+                SearchMessage::Inline(Some(view)) => Some(view.serial),
+                _ => None,
+            })
     }
 
     #[test]

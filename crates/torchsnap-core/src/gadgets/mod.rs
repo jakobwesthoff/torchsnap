@@ -443,15 +443,6 @@ fn encode_response<C: Serialize>(response: GadgetResponse<C>) -> GadgetResponse 
             data,
             results: encode_scored(results),
         },
-        GadgetResponse::InlineUI {
-            view,
-            data,
-            results,
-        } => GadgetResponse::InlineUI {
-            view,
-            data,
-            results: encode_scored(results),
-        },
     }
 }
 
@@ -509,7 +500,7 @@ mod search_tests {
         }
 
         fn search(&self, query: &str, _: Option<&str>) -> Option<GadgetResponse<Command>> {
-            Some(GadgetResponse::InlineUI {
+            Some(GadgetResponse::CustomUI {
                 view: "v".into(),
                 data: None,
                 results: vec![entry(
@@ -594,10 +585,10 @@ mod search_tests {
 
     #[test]
     fn view_responses_keep_their_variant_and_encode_their_results() {
-        let Some(GadgetResponse::InlineUI { view, results, .. }) =
+        let Some(GadgetResponse::CustomUI { view, results, .. }) =
             ErasedSearch::search(&TypedGadget, "abc", None)
         else {
-            panic!("inline response stays inline");
+            panic!("a view response stays a view response");
         };
         assert_eq!(view, "v");
         let copy = results[0].actions.copy.as_ref().expect("copy kept");

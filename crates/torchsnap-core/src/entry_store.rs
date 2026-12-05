@@ -29,7 +29,7 @@
 use std::collections::HashMap;
 use std::sync::RwLock;
 
-use crate::commands::types::ScoredEntry;
+use crate::commands::types::{EntryActions, ScoredEntry, Slot};
 
 /// Identifies one `search()` call. Returned by
 /// [`EntryStore::begin_search`] and passed back with every
@@ -37,9 +37,30 @@ use crate::commands::types::ScoredEntry;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchGeneration(u64);
 
+/// The one inline view on screen, kept apart from the rows: a row whose
+/// id equals the inline's key must neither replace nor run the other's
+/// command.
+struct InlineSlot {
+    owner: String,
+    key: String,
+    serial: u64,
+    actions: EntryActions,
+}
+
+/// Why an inline action cannot run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InlineUnresolved {
+    /// The inline on screen is another one, or none: the key press meant
+    /// an earlier view.
+    Stale,
+    /// The inline has no action in that slot.
+    EmptySlot,
+}
+
 struct Inner {
     generation: SearchGeneration,
     entries: HashMap<(String, String), ScoredEntry>,
+    inline: Option<InlineSlot>,
 }
 
 pub struct EntryStore {
@@ -58,6 +79,7 @@ impl EntryStore {
             inner: RwLock::new(Inner {
                 generation: SearchGeneration(0),
                 entries: HashMap::new(),
+                inline: None,
             }),
         }
     }
@@ -68,6 +90,7 @@ impl EntryStore {
         let mut inner = self.inner.write().expect("entry store not poisoned");
         inner.generation = SearchGeneration(inner.generation.0 + 1);
         inner.entries.clear();
+        inner.inline = None;
         inner.generation
     }
 
@@ -94,6 +117,52 @@ impl EntryStore {
         }
     }
 
+    /// Keep the actions of the inline view that wins now, produced by the
+    /// search of `generation`. Replaces the one before it. Dropped when a
+    /// newer search has started.
+    pub fn insert_inline(
+        &self,
+        generation: SearchGeneration,
+        owner: &str,
+        key: &str,
+        serial: u64,
+        actions: EntryActions,
+    ) {
+        let mut inner = self.inner.write().expect("entry store not poisoned");
+        if inner.generation != generation {
+            return;
+        }
+        inner.inline = Some(InlineSlot {
+            owner: owner.to_owned(),
+            key: key.to_owned(),
+            serial,
+            actions,
+        });
+    }
+
+    /// The command behind `slot` of the inline view `(owner, key, serial)`,
+    /// if that is the one on screen.
+    pub fn inline_command(
+        &self,
+        owner: &str,
+        key: &str,
+        serial: u64,
+        slot: Slot,
+    ) -> Result<String, InlineUnresolved> {
+        let inner = self.inner.read().expect("entry store not poisoned");
+        let shown = inner
+            .inline
+            .as_ref()
+            .filter(|inline| inline.owner == owner && inline.key == key && inline.serial == serial)
+            .ok_or(InlineUnresolved::Stale)?;
+        shown
+            .actions
+            .iter()
+            .find(|(filled, _)| *filled == slot)
+            .map(|(_, action)| action.command.clone())
+            .ok_or(InlineUnresolved::EmptySlot)
+    }
+
     /// Look up an entry by `(source, entry_id)`. Returns a
     /// clone — the caller owns the returned value and the
     /// store lock is released immediately.
@@ -109,7 +178,7 @@ impl EntryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::types::EntryActions;
+    use crate::commands::types::{EntryActions, Slot};
     use crate::unicode::Utf16Positions;
 
     fn entry(id: &str, score: u32) -> ScoredEntry {
@@ -248,6 +317,118 @@ mod tests {
         assert_eq!(
             retrieved.actions.primary.map(|a| a.command).as_deref(),
             Some(r#"{"OpenUrl":"https://example.com"}"#)
+        );
+    }
+
+    // ---- the inline view's slot ----------------------------
+
+    fn commands(primary: &str) -> EntryActions {
+        EntryActions::new().primary("Do", primary.to_owned())
+    }
+
+    #[test]
+    fn the_command_of_a_filled_inline_slot_is_found_by_owner_key_and_serial() {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        store.insert_inline(generation, "calc", "answer", 7, commands("copy"));
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Primary),
+            Ok("copy".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_empty_slot_is_named_apart_from_a_stale_inline() {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        store.insert_inline(generation, "calc", "answer", 7, commands("copy"));
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Secondary),
+            Err(InlineUnresolved::EmptySlot)
+        );
+    }
+
+    #[test]
+    fn another_serial_key_or_owner_finds_nothing() {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        store.insert_inline(generation, "calc", "answer", 7, commands("copy"));
+        for (owner, key, serial) in [
+            ("calc", "answer", 6),
+            ("calc", "other", 7),
+            ("other", "answer", 7),
+        ] {
+            assert_eq!(
+                store.inline_command(owner, key, serial, Slot::Primary),
+                Err(InlineUnresolved::Stale),
+                "{owner} {key} {serial}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_newer_winner_replaces_the_slot() {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        store.insert_inline(generation, "calc", "answer", 7, commands("old"));
+        store.insert_inline(generation, "other", "x", 8, commands("new"));
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Primary),
+            Err(InlineUnresolved::Stale)
+        );
+        assert_eq!(
+            store.inline_command("other", "x", 8, Slot::Primary),
+            Ok("new".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_new_search_and_an_old_generation_drop_the_inline() {
+        let store = EntryStore::new();
+        let old = store.begin_search();
+        store.insert_inline(old, "calc", "answer", 7, commands("copy"));
+        let current = store.begin_search();
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Primary),
+            Err(InlineUnresolved::Stale)
+        );
+        store.insert_inline(old, "calc", "answer", 8, commands("late"));
+        assert_eq!(
+            store.inline_command("calc", "answer", 8, Slot::Primary),
+            Err(InlineUnresolved::Stale),
+            "the older search's inline arrived too late"
+        );
+        store.insert_inline(current, "calc", "answer", 9, commands("now"));
+        assert!(
+            store
+                .inline_command("calc", "answer", 9, Slot::Primary)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_row_with_the_inlines_key_is_a_different_entry() {
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        let mut row = entry("answer", 1);
+        row.actions = commands("row-command");
+        store.insert(generation, "calc", &[row]);
+        store.insert_inline(generation, "calc", "answer", 7, commands("inline-command"));
+
+        assert_eq!(
+            store
+                .get("calc", "answer")
+                .expect("the row stays")
+                .actions
+                .primary,
+            Some(crate::commands::types::Action::labeled(
+                "Do",
+                "row-command".to_owned()
+            ))
+        );
+        assert_eq!(
+            store.inline_command("calc", "answer", 7, Slot::Primary),
+            Ok("inline-command".to_owned())
         );
     }
 }

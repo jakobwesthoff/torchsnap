@@ -437,12 +437,6 @@ pub enum GadgetResponse<C = String> {
         inline: InlineAnswer,
         results: Option<Vec<ScoredEntry<C>>>,
     },
-    /// Gadget requests inline UI (rendered above the result list).
-    InlineUI {
-        view: String,
-        data: Option<serde_json::Value>,
-        results: Vec<ScoredEntry<C>>,
-    },
 }
 
 /// An inline view a gadget offered with a search answer, after the host
@@ -461,6 +455,19 @@ pub struct InlineOffer {
     /// The commands are the strings the gadget encoded its messages to.
     pub actions: EntryActions,
     pub content: torchsnap_gadget_ui::ui::ValidNode<EntryIcon>,
+}
+
+/// The inline view the launcher shows, with the serial that names this
+/// showing of it: running one of its actions presents the serial back,
+/// so a key press that meant an earlier view runs nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineView {
+    pub serial: u64,
+    pub offer: InlineOffer,
+    /// It replaced a view the user was already looking at, because a
+    /// gadget refreshed. A key press right after such a change is held
+    /// back, as it is for a row.
+    pub refreshed: bool,
 }
 
 /// What a gadget's answer says about its inline view.
@@ -524,14 +531,24 @@ pub enum SearchMessage {
         /// When a query gadget requested custom UI, this contains
         /// a view reference. `None` for standard list rendering.
         custom_gadget_view: Option<GadgetViewRef>,
-        /// When a query gadget requested inline UI, this contains
-        /// a view reference for the inline component rendered above
-        /// the result list.
-        inline_gadget_view: Option<GadgetViewRef>,
         /// The prefix that triggered exclusive routing. Sent to the
         /// launcher so it knows which prefix was
         /// matched. `None` when no prefix routing occurred.
         matched_prefix: Option<String>,
+    },
+    /// The inline view that wins for the search on screen, or `None` when
+    /// no gadget offers one. The first one of a search is definitive: the
+    /// launcher keeps the previous search's inline view, marked stale,
+    /// until it arrives or `Done` does. Not serialized: its commands are
+    /// the launcher's to never see.
+    #[serde(skip)]
+    Inline(Option<InlineView>),
+    /// The host refused something a gadget sent that the user would have
+    /// seen. The launcher shows the line in its footer, naming the gadget.
+    #[serde(skip)]
+    Note {
+        gadget: String,
+        text: String,
     },
     /// A gadget answered its last search again, because it asked for a
     /// refresh. The entries replace the ones the launcher holds for
@@ -597,6 +614,16 @@ mod scored_entry_tests {
         let sourced = SourcedEntry::new("gadget".to_string(), sample_scored_entry());
         let json = serde_json::to_value(&sourced).expect("serialize");
         assert!(!json.to_string().contains("secret"), "{json}");
+    }
+
+    #[test]
+    fn the_inline_and_note_messages_never_serialize() {
+        let note = SearchMessage::Note {
+            gadget: "calculator".to_owned(),
+            text: "refused".to_owned(),
+        };
+        assert!(serde_json::to_value(&note).is_err());
+        assert!(serde_json::to_value(SearchMessage::Inline(None)).is_err());
     }
 
     #[test]

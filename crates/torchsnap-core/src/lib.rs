@@ -24,10 +24,12 @@ pub mod gadget_host;
 pub mod gadget_install;
 pub mod gadget_loader;
 pub mod gadget_name;
+pub(crate) mod gadget_notes;
 pub mod gadget_status;
 pub mod gadgets;
 pub mod host;
 pub mod icons;
+pub(crate) mod inline_pool;
 #[cfg(test)]
 mod log_capture;
 pub mod mascot;

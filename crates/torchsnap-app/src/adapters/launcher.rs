@@ -331,6 +331,8 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
             })
         }
         core_types::SearchMessage::Done => Some(SearchMessage::Done),
+        // The launcher has no inline view or gadget note line yet.
+        core_types::SearchMessage::Inline(_) | core_types::SearchMessage::Note { .. } => None,
     }
 }
 
