@@ -48,7 +48,7 @@ pub enum PathError {
     /// `root` could not be canonicalized — typically because
     /// the directory does not exist. The check is meaningless
     /// without a real root.
-    #[error("root path `{root}` could not be canonicalized: {source}")]
+    #[error("root path `{root}` could not be canonicalized")]
     RootCanonicalize {
         root: PathBuf,
         #[source]
@@ -60,8 +60,8 @@ pub enum PathError {
     /// non-existence we walk past). Distinct from
     /// `EscapesRoot` so callers can distinguish "I/O failed"
     /// from "this path is outside its declared root".
-    #[error("candidate path canonicalization failed: {0}")]
-    CandidateCanonicalize(std::io::Error),
+    #[error("candidate path canonicalization failed")]
+    CandidateCanonicalize(#[source] std::io::Error),
 
     /// A symlink on the candidate path points at something that
     /// does not exist. Its target cannot be canonicalized and
@@ -686,5 +686,33 @@ mod tests {
 
         let err = existing_under_root(&link.join("missing.json"), root.path()).unwrap_err();
         assert!(matches!(err, PathError::EscapesRoot { .. }));
+    }
+
+    #[test]
+    fn a_root_that_cannot_be_canonicalized_keeps_the_io_error_as_its_source() {
+        let candidate = Path::new("/tmp/whatever");
+        let missing = Path::new("/this/does/not/exist/anywhere");
+
+        let error = canonical_under_root(candidate, missing).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "root path `/this/does/not/exist/anywhere` could not be canonicalized"
+        );
+        assert_eq!(
+            crate::error::Chain(&error).to_string(),
+            "root path `/this/does/not/exist/anywhere` could not be canonicalized: \
+             No such file or directory (os error 2)"
+        );
+    }
+
+    #[test]
+    fn a_candidate_that_cannot_be_canonicalized_keeps_the_io_error_as_its_source() {
+        let error = PathError::CandidateCanonicalize(std::io::Error::from_raw_os_error(13));
+
+        assert_eq!(error.to_string(), "candidate path canonicalization failed");
+        let source = crate::error::find_source::<std::io::Error>(&error)
+            .expect("the io error is a source of the path error");
+        assert_eq!(source.raw_os_error(), Some(13));
     }
 }

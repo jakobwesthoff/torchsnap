@@ -52,7 +52,7 @@ const MAX_FAVICON_SIZE: u64 = 256 * 1024;
 /// modes. The service layer maps them to `MetadataResult` variants.
 #[derive(Error, Debug)]
 pub enum FetchError {
-    #[error("HTTP request failed: {0}")]
+    #[error("HTTP request failed")]
     Http(#[from] anyhow::Error),
 
     #[error("response is not HTML (content-type: {content_type})")]
@@ -281,5 +281,17 @@ mod tests {
         assert_eq!(looks_compressed(b"<svg "), None);
         // Empty body
         assert_eq!(looks_compressed(&[]), None);
+    }
+
+    #[test]
+    fn a_failed_request_keeps_its_chain_as_the_source_of_the_fetch_error() {
+        let cause = anyhow::anyhow!("connection refused").context("send the request");
+        let error = FetchError::Http(cause);
+
+        assert_eq!(error.to_string(), "HTTP request failed");
+        assert_eq!(
+            crate::error::Chain(&error).to_string(),
+            "HTTP request failed: send the request: connection refused"
+        );
     }
 }

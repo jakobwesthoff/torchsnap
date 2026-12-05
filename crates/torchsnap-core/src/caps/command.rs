@@ -22,7 +22,7 @@
 use std::path::PathBuf;
 
 use crate::console::{Collector, Level, Log};
-use crate::error::Cause;
+use crate::error::{Cause, Chain};
 use crate::paths::PathResolver;
 use crate::wasm::argv_matcher::{self, CompiledCommandRule};
 use crate::wasm::manifest::CommandPermissionDef;
@@ -123,12 +123,25 @@ impl CommandCapError {
         match self {
             Self::PermissionDenied { message, source } | Self::SpawnFailed { message, source } => {
                 match source {
-                    Some(source) => format!("{message}: {source}"),
+                    Some(source) => format!("{message}: {}", guest_cause(source.as_ref())),
                     None => message.clone(),
                 }
             }
             Self::Timeout | Self::OutputTooLarge(..) => self.to_string(),
         }
+    }
+}
+
+/// The text of a source as the gadget saw it.
+///
+/// A path error used to print the io error of a failed canonicalization
+/// in its own message, so the gadget's text for it carries the whole
+/// chain. Every other source is shown by its own message.
+fn guest_cause(source: &(dyn std::error::Error + Send + Sync + 'static)) -> String {
+    if source.is::<crate::wasm::path_safety::PathError>() {
+        Chain(source).to_string()
+    } else {
+        source.to_string()
     }
 }
 
@@ -2868,6 +2881,34 @@ end if";
                 "{message}"
             ),
             other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+    }
+
+    /// The io cause of a root that cannot be canonicalized is part of
+    /// the text the gadget sees, whether the path error prints it or a
+    /// source of the path error carries it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_guest_cwd_under_a_missing_rule_root_tells_the_gadget_the_os_reason() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let missing_root = root.path().join("home/projects");
+        let guest_cwd = missing_root.join("repo");
+        let cap = pwd_cap(root.path(), Some("${home}/projects"));
+
+        let error = cap
+            .run("/bin/pwd", with_cwd(&guest_cwd))
+            .expect_err("the rule root does not exist");
+
+        match WitCommandError::from(error) {
+            WitCommandError::SpawnFailed(message) => assert_eq!(
+                message,
+                format!(
+                    "resolve working directory \"{}\": root path `{}` could not be \
+                     canonicalized: No such file or directory (os error 2)",
+                    guest_cwd.display(),
+                    missing_root.display()
+                )
+            ),
+            other => panic!("expected SpawnFailed, got {other:?}"),
         }
     }
 }

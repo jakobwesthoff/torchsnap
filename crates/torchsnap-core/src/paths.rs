@@ -197,8 +197,9 @@ enum Token<'a> {
     Variable(&'a str),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 enum TokenizeError {
+    #[error("unterminated `${{...}}` reference at `{0}`")]
     Unterminated(String),
 }
 
@@ -487,5 +488,17 @@ mod tests {
             ResolveError::UnknownVariable(name) => assert_eq!(name, "gadget-data"),
             other => panic!("expected UnknownVariable, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn an_unterminated_reference_reads_the_same_as_its_resolve_error() {
+        let tokenized = iter_variable_tokens("a ${home")
+            .find_map(Result::err)
+            .expect("the reference is never closed");
+
+        assert_eq!(
+            tokenized.to_string(),
+            "unterminated `${...}` reference at `${home`"
+        );
     }
 }

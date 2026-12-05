@@ -78,14 +78,14 @@ pub struct CompiledCommandRule {
 
 #[derive(Debug, Error)]
 pub enum CompileError {
-    #[error("rule {rule_index} {field}: {source}")]
+    #[error("rule {rule_index} {field}")]
     Resolve {
         rule_index: usize,
         field: String,
         #[source]
         source: ResolveError,
     },
-    #[error("rule {rule_index} {position} regex `{pattern}` failed to compile: {source}")]
+    #[error("rule {rule_index} {position} regex `{pattern}` failed to compile")]
     Regex {
         rule_index: usize,
         position: String,
@@ -93,7 +93,7 @@ pub enum CompileError {
         #[source]
         source: regex::Error,
     },
-    #[error("rule {rule_index} {position} glob `{pattern}` failed to compile: {source}")]
+    #[error("rule {rule_index} {position} glob `{pattern}` failed to compile")]
     Glob {
         rule_index: usize,
         position: String,
@@ -888,5 +888,63 @@ mod tests {
         let m = matches(&rules, "mdfind", &args(&["query"])).expect("matches r3");
         assert_eq!(m.binary, "mdfind");
         assert!(matches(&rules, "git", &args(&["push"])).is_err());
+    }
+
+    #[test]
+    fn a_compile_error_keeps_its_cause_out_of_its_own_message() {
+        // Built from a `String` so clippy's `invalid_regex` lint, which reads
+        // literals only, does not reject the deliberately broken pattern.
+        let unclosed = String::from("(");
+        let regex_error = Regex::new(&unclosed).expect_err("an unclosed group");
+        let error = CompileError::Regex {
+            rule_index: 2,
+            position: "argv[1]".into(),
+            pattern: "(".into(),
+            source: regex_error.clone(),
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "rule 2 argv[1] regex `(` failed to compile"
+        );
+        assert_eq!(
+            crate::error::Chain(&error).to_string(),
+            format!("rule 2 argv[1] regex `(` failed to compile: {regex_error}")
+        );
+    }
+
+    #[test]
+    fn a_glob_compile_error_keeps_its_cause_out_of_its_own_message() {
+        let glob_error = Glob::new("[").expect_err("an unclosed class");
+        let error = CompileError::Glob {
+            rule_index: 0,
+            position: "env `X`".into(),
+            pattern: "[".into(),
+            source: glob_error.clone(),
+        };
+
+        assert_eq!(
+            error.to_string(),
+            "rule 0 env `X` glob `[` failed to compile"
+        );
+        assert_eq!(
+            crate::error::Chain(&error).to_string(),
+            format!("rule 0 env `X` glob `[` failed to compile: {glob_error}")
+        );
+    }
+
+    #[test]
+    fn an_unknown_variable_in_a_rule_keeps_the_resolve_error_as_its_source() {
+        let error = CompileError::Resolve {
+            rule_index: 1,
+            field: "cwd".into(),
+            source: ResolveError::UnknownVariable("nope".into()),
+        };
+
+        assert_eq!(error.to_string(), "rule 1 cwd");
+        assert_eq!(
+            crate::error::Chain(&error).to_string(),
+            "rule 1 cwd: unknown variable `${nope}`"
+        );
     }
 }

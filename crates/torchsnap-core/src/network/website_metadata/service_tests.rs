@@ -608,3 +608,10 @@ impl std::fmt::Debug for LookupResult {
         }
     }
 }
+
+#[test]
+fn an_invalid_domain_names_the_domain() {
+    let error = LookupError::InvalidDomain("https://example.com".into());
+
+    assert_eq!(error.to_string(), "invalid domain: https://example.com");
+}

@@ -83,16 +83,9 @@ pub struct GadgetShortcut {
 /// error chain: what a WASM gadget's `enable()` returned, or the root
 /// cause of a guest trap. The chain around it keeps the host's
 /// context for the log.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
 pub struct GadgetMessage(pub String);
-
-impl std::fmt::Display for GadgetMessage {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for GadgetMessage {}
 
 // =========================================================
 // Gadget Trait
@@ -463,5 +456,16 @@ mod search_tests {
         let error =
             ErasedSearch::execute(&TypedGadget, "{\"Other\":1}").expect_err("not a Command");
         assert!(error.to_string().starts_with("command decode:"), "{error}");
+    }
+
+    #[test]
+    fn a_gadget_message_is_its_text_and_an_error_in_a_chain() {
+        let message = GadgetMessage("the key is missing".into());
+        assert_eq!(message.to_string(), "the key is missing");
+
+        let chain = anyhow::Error::new(message).context("enable the gadget");
+        let found = crate::error::find_source::<GadgetMessage>(chain.as_ref())
+            .expect("the message is in the chain");
+        assert_eq!(found.0, "the key is missing");
     }
 }

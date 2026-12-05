@@ -26,14 +26,17 @@ use super::host::ControlHost;
 // by the server framing layer.
 // =========================================================
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ControlError {
     /// A precondition is not met (e.g., dismiss while already hidden).
+    #[error("{message}")]
     InvalidState { message: String },
     /// An unexpected internal failure.
+    #[error("{message}")]
     Internal { message: String },
     /// The launcher did not answer a request in time. A retry can
     /// succeed.
+    #[error("{message}")]
     Unanswered { message: String },
 }
 
@@ -107,5 +110,41 @@ impl HandlerRegistry {
 
     pub fn get(&self, method: &str) -> Option<&dyn Handler> {
         self.handlers.get(method).map(|b| b.as_ref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_variant_displays_its_message_and_keeps_its_code() {
+        let cases = [
+            (
+                ControlError::InvalidState {
+                    message: "already hidden".into(),
+                },
+                -1,
+            ),
+            (
+                ControlError::Internal {
+                    message: "the store failed".into(),
+                },
+                -3,
+            ),
+            (
+                ControlError::Unanswered {
+                    message: "no answer in time".into(),
+                },
+                -4,
+            ),
+        ];
+
+        for (error, code) in cases {
+            assert_eq!(error.to_string(), error.message());
+            assert_eq!(error.code(), code);
+            let as_error: &dyn std::error::Error = &error;
+            assert!(as_error.source().is_none());
+        }
     }
 }

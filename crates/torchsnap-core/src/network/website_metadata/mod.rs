@@ -126,11 +126,12 @@ pub enum LookupResult {
 
 /// Errors returned by `lookup` for client-side mistakes that the
 /// host can detect without touching the network.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum LookupError {
     /// Domain string is empty, oversized (>253 bytes per RFC 1035),
     /// or contains characters that are not valid in a bare domain
     /// (scheme separator `://`, path `/`, port `:`, whitespace, etc.).
+    #[error("invalid domain: {0}")]
     InvalidDomain(String),
 }
 
