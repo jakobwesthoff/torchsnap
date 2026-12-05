@@ -230,6 +230,9 @@ struct Runnable {
     /// What the footer names it by when its action fails.
     title: String,
     actions: Vec<Action>,
+    /// The row as the user saw it, which a click carries from the frame
+    /// that drew it.
+    shown: Option<SourcedEntry>,
 }
 
 impl Runnable {
@@ -241,6 +244,7 @@ impl Runnable {
             },
             title: entry.title.clone(),
             actions: entry.actions.clone(),
+            shown: Some(entry.clone()),
         }
     }
 
@@ -253,6 +257,7 @@ impl Runnable {
             },
             title: view.title.clone(),
             actions: view.actions.clone(),
+            shown: None,
         }
     }
 }
@@ -1059,6 +1064,25 @@ impl Launcher {
         if self.confirm.is_some() {
             return;
         }
+        // A row runs only as it reads now. A click runs what the frame
+        // under the pointer drew, so a row that went or changed since then
+        // runs nothing.
+        let row = match &target.address {
+            Address::Row { source, id } => {
+                let current = self
+                    .results
+                    .entries()
+                    .iter()
+                    .find(|entry| &entry.source == source && &entry.id == id);
+                match (current, &target.shown) {
+                    (Some(current), Some(shown)) if same_row(shown, current) => {
+                        Some(current.clone())
+                    }
+                    _ => return,
+                }
+            }
+            Address::Inline { .. } => None,
+        };
         let Some(action) = target
             .actions
             .iter()
@@ -1086,15 +1110,6 @@ impl Launcher {
                 .settings
                 .read(cx)
                 .get::<keys::ConfirmDestructive>();
-        let row = match &target.address {
-            Address::Row { source, id } => self
-                .results
-                .entries()
-                .iter()
-                .find(|entry| &entry.source == source && &entry.id == id)
-                .cloned(),
-            Address::Inline { .. } => None,
-        };
         if asks && let Some(row) = row {
             self.confirm = Some(confirm::Confirmation {
                 slot,
@@ -1545,6 +1560,9 @@ impl Render for Launcher {
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
 
+        // Painting first: a newly painted tree can end a waiting question,
+        // and nothing below may draw one that ended.
+        self.paint_view(cx);
         let confirmation = self.confirm.as_ref().map(|waiting| {
             let confirm = cx.weak_entity();
             let cancel = cx.weak_entity();
@@ -1864,7 +1882,6 @@ impl Launcher {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        self.paint_view(cx);
         self.follow_view_scrollbar(cx);
         let in_content = self.content_focused(window, cx);
         let room = self.view_room();

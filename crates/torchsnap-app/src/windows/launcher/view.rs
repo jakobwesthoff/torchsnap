@@ -1878,6 +1878,13 @@ impl Launcher {
     /// The confirmation's action button: pressing it is the user's input
     /// that confirms.
     pub(super) fn click_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The stop must read and run as when the question opened, in the
+        // tree painted now; otherwise the question ends unanswered.
+        if !self.confirmation_holds_on_painted() {
+            self.confirm = None;
+            cx.notify();
+            return;
+        }
         let Some(confirmation) = self.confirm.take() else {
             return;
         };
@@ -1973,13 +1980,38 @@ impl Launcher {
         let Some(open) = &mut self.view else {
             return;
         };
-        if let Some(version) = open.paint()
-            && !open.closed
-        {
+        let Some(version) = open.paint() else {
+            return;
+        };
+        // A question asked on the tree painted before ends unanswered when
+        // the stop reads or runs otherwise in this one.
+        if !self.confirmation_holds_on_painted() {
+            self.confirm = None;
+        }
+        if let Some(open) = self.view.as_ref().filter(|open| !open.closed) {
             session::session(cx)
                 .port
                 .report_painted(&open.session, version);
         }
+    }
+
+    /// Whether a waiting question about a view's stop is still about the
+    /// stop as the painted tree has it. A question about a row, or none,
+    /// holds.
+    fn confirmation_holds_on_painted(&self) -> bool {
+        let Some(Confirmation {
+            target: ConfirmTarget::ViewStop {
+                stop, fingerprint, ..
+            },
+            ..
+        }) = &self.confirm
+        else {
+            return true;
+        };
+        self.view
+            .as_ref()
+            .and_then(|open| open.painted.as_ref())
+            .is_some_and(|(_, tree)| view_stops::stop_fingerprint(stop, tree) == *fingerprint)
     }
 
     /// Whether the launcher's notice already names `gadget`'s crash.

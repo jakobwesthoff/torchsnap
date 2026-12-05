@@ -3741,6 +3741,94 @@ fn a_tree_that_takes_the_stop_away_or_changes_it_closes_the_overlay_unanswered(
     assert!(activations(&port.calls()).is_empty());
 }
 
+/// The version of the tree the launcher painted last.
+fn painted_version(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<u64> {
+    launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.painted.as_ref().map(|(version, _)| *version))
+    })
+}
+
+#[gpui::test]
+fn a_question_asked_on_the_painted_tree_ends_when_a_newer_tree_that_changes_the_stop_is_painted(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    set_confirm_destructive(&launcher, true, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            Some(emptying_view("paperback")),
+            Vec::new(),
+            Origin::Launcher,
+        ),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(CHANGE_DWELL);
+    cx.run_until_parked();
+    port.calls();
+    // A tree that changes the stop arrives, and the click comes before the
+    // frame that paints it: the question is about the painted tree's stop.
+    launcher.update_in(cx, |launcher, window, cx| {
+        let changed = view_update(
+            1,
+            2,
+            Some(emptying_view("hardcover")),
+            Vec::new(),
+            Origin::Launcher,
+        );
+        launcher.apply_view_message(1, changed, window, cx);
+        let painted = launcher.view.as_ref().and_then(|open| open.painted.clone());
+        assert_eq!(painted.map(|(version, _)| version), Some(1), "no frame yet");
+        launcher.click_view_stop(SurfaceStop::Item(0), cx);
+        assert!(launcher.confirm.is_some(), "the question opened");
+    });
+    for _ in 0..2 {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+    assert_eq!(painted_version(&launcher, cx), Some(2));
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.click_confirm(window, cx)
+    });
+    cx.run_until_parked();
+
+    assert!(
+        activations(&port.calls()).is_empty(),
+        "the confirmation ran the changed stop's action"
+    );
+    assert!(!waiting(&launcher, cx), "the question ended unanswered");
+}
+
+/// One book whose Enter empties it for good, under `subtitle`.
+fn emptying_view(subtitle: &str) -> Arc<ViewTree> {
+    let node: ui::Node<String> = ui::list("Books")
+        .item(
+            ui::item("dune", "dune").subtitle(subtitle).with_actions(
+                torchsnap_gadget_ui::Actions {
+                    primary: Some(
+                        torchsnap_gadget_ui::Action::labeled("Empty", "empty dune".to_owned())
+                            .destructive(),
+                    ),
+                    ..Default::default()
+                },
+            ),
+        )
+        .into();
+    Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    )
+}
+
 #[gpui::test]
 fn a_tick_tree_that_leaves_the_stop_unchanged_keeps_the_overlay(cx: &mut TestAppContext) {
     let port = calc();

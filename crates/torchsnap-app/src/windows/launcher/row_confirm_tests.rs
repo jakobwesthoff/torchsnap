@@ -248,6 +248,54 @@ fn a_click_on_a_row_under_the_question_runs_nothing(cx: &mut TestAppContext) {
 
     assert!(executed(&backend).is_empty());
     assert!(waiting(&launcher, cx));
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.list.selected()),
+        0,
+        "the pointer moved the selection under the question"
+    );
+    assert!(!field_focused(&launcher, cx), "the click reached the field");
+    assert!(action_focused(&launcher, cx));
+}
+
+/// Runs `slot` of `row` as a click on a frame that drew it does.
+fn click_row(
+    launcher: &Entity<Launcher>,
+    row: &SourcedEntry,
+    slot: ActionSlot,
+    cx: &mut VisualTestContext,
+) {
+    let target = Runnable::row(row);
+    launcher.update_in(cx, |launcher, window, cx| {
+        launcher.run(target, slot, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_click_on_a_row_that_is_gone_runs_nothing(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+
+    click_row(&launcher, &note(3, "drawn before"), ActionSlot::Delete, cx);
+
+    assert!(executed(&backend).is_empty(), "a row that is gone ran");
+    assert!(!waiting(&launcher, cx));
+}
+
+#[gpui::test]
+fn a_click_on_a_row_drawn_before_it_changed_runs_nothing(cx: &mut TestAppContext) {
+    let backend = backend(vec![note(0, "alpha")]);
+    let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
+    // The frame drew alpha before its Delete became destructive.
+    let drawn = entry(0, "alpha", &[ActionSlot::Primary, ActionSlot::Delete]);
+
+    click_row(&launcher, &drawn, ActionSlot::Delete, cx);
+
+    assert!(
+        executed(&backend).is_empty(),
+        "the click ran the changed row without asking"
+    );
+    assert!(!waiting(&launcher, cx));
 }
 
 #[gpui::test]

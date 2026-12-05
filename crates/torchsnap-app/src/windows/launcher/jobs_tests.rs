@@ -219,12 +219,13 @@ fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
 }
 
 /// Starts the probe's action from the launcher in `handle`, without
-/// letting the executor run anything.
+/// letting the executor run anything. The action starts as a confirmed
+/// or checked one does: the probe's row is in no result list.
 fn start_action(handle: WindowHandle<Launcher>, cx: &mut TestAppContext) {
     cx.update(|cx| {
         handle
             .update(cx, |launcher, window, cx| {
-                launcher.run(
+                launcher.execute(
                     Runnable::row(&action_entry()),
                     ActionSlot::Primary,
                     window,
