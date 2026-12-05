@@ -2,7 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for tools/notarize and the recipes of just/sign.just. A stub
+# Tests for tools/notarize and the recipes of just/sign.just and
+# just/dmg.just. A stub
 # `xcrun` first on PATH stands in for Apple: it records its arguments
 # and answers `notarytool submit` with the verdict the test asks for, so
 # the credential and status logic runs without the notary service.
@@ -281,6 +282,83 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
         result = self.just("notarize-app", status="Invalid", **DEVELOPER_ID, **API_KEY)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("stapler" in c for c in self.calls()))
+
+
+# A stub `spctl` answers like Gatekeeper does for a notarized disk image
+# when STUB_SPCTL is `accept`, and like it does for any other file
+# otherwise.
+STUB_SPCTL = """#!/usr/bin/env bash
+if [ "${STUB_SPCTL:-}" = accept ]; then
+    echo "${@: -1}: accepted" >&2
+    echo "source=Notarized Developer ID" >&2
+    exit 0
+fi
+echo "${@: -1}: rejected" >&2
+exit 3
+"""
+
+
+@unittest.skipUnless(shutil.which("just") and shutil.which("codesign"), "needs just and codesign")
+class DmgRecipesTest(StubbedCase):
+    """Run the signing and notarizing recipes of just/dmg.just on a stand-in DMG."""
+
+    def setUp(self):
+        StubbedCase.setUp(self)
+        spctl = self.stubs / "spctl"
+        spctl.write_text(STUB_SPCTL)
+        spctl.chmod(0o755)
+        # The recipes only hand the file to codesign and the notary
+        # service, which the refusals and the stubs never open.
+        self.dmg = self.scratch / "Torchsnap.dmg"
+        self.dmg.write_bytes(b"stand-in disk image")
+
+    def just(self, recipe, *args, **env):
+        return subprocess.run(
+            ["just", recipe, *args],
+            cwd=REPO, capture_output=True, text=True, env=self.env(**env),
+        )
+
+    def test_just_lists_the_dmg_recipes(self):
+        summary = subprocess.run(
+            ["just", "--summary"], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout.split()
+        for recipe in ("dmg", "sign-dmg", "notarize-dmg", "signed-dmg"):
+            self.assertIn(recipe, summary)
+
+    def test_sign_dmg_refuses_an_ad_hoc_identity(self):
+        result = self.just("sign-dmg", str(self.dmg))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("needs a Developer ID", result.stderr)
+
+    def test_sign_dmg_of_a_missing_image_fails_with_a_hint(self):
+        result = self.just("sign-dmg", str(self.scratch / "missing.dmg"), **DEVELOPER_ID)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("just dmg", result.stderr)
+
+    def test_notarize_dmg_of_a_missing_image_fails_with_a_hint(self):
+        result = self.just("notarize-dmg", str(self.scratch / "missing.dmg"), **DEVELOPER_ID, **API_KEY)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("just dmg", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_notarize_dmg_submits_the_image_and_staples_it(self):
+        result = self.just("notarize-dmg", str(self.dmg), STUB_SPCTL="accept", **DEVELOPER_ID, **API_KEY)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        submit, staple, validate = self.calls()
+        self.assertTrue(submit.startswith(f"notarytool submit {self.dmg} "), submit)
+        self.assertEqual(staple, f"stapler staple {self.dmg}")
+        self.assertEqual(validate, f"stapler validate -q {self.dmg}")
+
+    def test_notarize_dmg_fails_when_gatekeeper_rejects_the_image(self):
+        result = self.just("notarize-dmg", str(self.dmg), **DEVELOPER_ID, **API_KEY)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Gatekeeper does not accept", result.stderr)
+
+    def test_signed_dmg_stops_before_building_without_the_credential_file(self):
+        missing = self.scratch / "release.env"
+        result = self.just("signed-dmg", TORCHSNAP_RELEASE_ENV=str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{missing} not found", result.stderr)
 
 
 if __name__ == "__main__":

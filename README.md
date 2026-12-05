@@ -285,8 +285,19 @@ needs to run under the hardened runtime (ADR 0017). It signs with
 The tool runs dmgbuild through uv, with the versions pinned in the
 script, and neither signs nor notarizes. The window layout is
 `packaging/macos/dmg-settings.py` and the background picture is
-`assets/dmg-background/dmg-background.tiff`. `just release-build` signs
-the DMG with `codesign` and notarizes it with `tools/notarize`.
+`assets/dmg-background/dmg-background.tiff`. `just sign-dmg` signs a
+DMG with the Developer ID, and `just notarize-dmg` notarizes it, staples
+the ticket and checks that Gatekeeper accepts it. `just release-build`
+does the same in its own steps.
+
+`just signed-dmg` builds a DMG to hand out from the working tree, on any
+branch: it runs `bundle`, `sign-bundle`, `notarize-app`, `dmg`,
+`sign-dmg` and `notarize-dmg` in that order, with the credentials of the
+release file (`~/.config/torchsnap/release.env`, or
+`TORCHSNAP_RELEASE_ENV`) sourced only for the signing and notarizing
+steps. It stages nothing and publishes nothing; the DMG is
+`target/bundle/Torchsnap.dmg` and reports the version in
+`crates/torchsnap-app/Cargo.toml`.
 
 Sign anything meant for other people. An unsigned bundle fails
 `syspolicy_check distribution` with the fatal error "Code has no
