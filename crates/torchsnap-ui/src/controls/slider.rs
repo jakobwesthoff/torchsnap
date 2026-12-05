@@ -412,9 +412,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::controls::testing::{Count, focus_first_tab_stop, paints_border, press};
+    use crate::controls::testing::{Count, focus_first_tab_stop, press, ring_pixels};
     use crate::test_support::{laid_out_height, probe};
-    use crate::theme;
 
     #[test]
     fn snap_table() {
@@ -814,17 +813,27 @@ mod tests {
         press(cx, "right");
         press(cx, "end");
         assert_eq!(count.get(), 0);
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
+        let (before, after) = ring_pixels(
+            || {
+                Slider::new("s", 50.0, 0.0, 100.0, "S")
+                    .disabled(true)
+                    .into_any_element()
+            },
+            1,
+        );
+        assert_eq!(before, after, "a disabled control takes no focus ring");
     }
 
-    #[gpui::test]
-    fn the_slider_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
-        let cx = open(cx, &Log::showing(50.0));
-        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
-        assert!(!paints_border(cx, ring));
-        focus_first_tab_stop(cx);
-        assert!(paints_border(cx, ring));
+    #[test]
+    fn the_slider_is_a_tab_stop_and_shows_the_focus_ring() {
+        let (before, after) = ring_pixels(
+            || Slider::new("s", 50.0, 0.0, 100.0, "S").into_any_element(),
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
     }
 
     #[gpui::test]

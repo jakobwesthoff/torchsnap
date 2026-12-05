@@ -29,6 +29,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::actions::focus_ring;
 use crate::text::editor_state::EditorState;
 use crate::theme;
 
@@ -893,6 +894,7 @@ impl Render for TextField {
                 .id(self.id.clone())
                 .key_context(context)
                 .track_focus(&self.focus_handle)
+                .focus_visible(|style| focus_ring(style, cx))
                 .w_full(),
         );
         let root = if self.disabled {
@@ -921,6 +923,21 @@ mod tests {
 
     use super::*;
     use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+
+    #[test]
+    fn the_field_shows_the_focus_ring_after_tab() {
+        let (before, after) = crate::controls::testing::ring_pixels_of_view(
+            |window, cx| {
+                cx.new(|cx| TextField::new("query", "Search", window, cx))
+                    .into()
+            },
+            1,
+        );
+        assert!(
+            after > before,
+            "{before} ring pixels before Tab, {after} after"
+        );
+    }
 
     actions!(text_field_test, [HostCopy, HostConfirm, HostUp]);
 
