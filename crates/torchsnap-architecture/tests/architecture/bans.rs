@@ -19,8 +19,10 @@ use syn::{Field, ItemEnum, ItemStruct, ItemTrait, ItemType, ItemUnion, LitStr, M
 struct SelectableTextDefinitions(Vec<usize>);
 
 impl SelectableTextDefinitions {
+    const NAME: &'static str = "SelectableText";
+
     fn check(&mut self, name: &Ident) {
-        if name == "SelectableText" {
+        if name == Self::NAME {
             self.0.push(line_of(name.span()));
         }
     }
@@ -230,7 +232,10 @@ fn no_gpui_crate_orders_a_window_out() {
     let offenders: Vec<PathBuf> = ["torchsnap-platform", "torchsnap-ui", "torchsnap-app"]
         .iter()
         .flat_map(|name| rust_files(&crate_dir(name).join("src")))
-        .filter(|file| !order_out_names(&parse_rust_file(file)).is_empty())
+        .filter(|file| {
+            parse_rust_file_mentioning(file, &[OrderOutNames::NAME])
+                .is_some_and(|parsed| !order_out_names(&parsed).is_empty())
+        })
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -239,7 +244,10 @@ fn no_gpui_crate_orders_a_window_out() {
 fn no_selectable_text_type_exists() {
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
-        .filter(|file| !selectable_text_definitions(&parse_rust_file(file)).is_empty())
+        .filter(|file| {
+            parse_rust_file_mentioning(file, &[SelectableTextDefinitions::NAME])
+                .is_some_and(|parsed| !selectable_text_definitions(&parsed).is_empty())
+        })
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -288,7 +296,10 @@ fn system_font_names(file: &syn::File) -> Vec<usize> {
 fn no_source_names_a_system_font() {
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
-        .filter(|file| !system_font_names(&parse_rust_file(file)).is_empty())
+        .filter(|file| {
+            parse_rust_file_mentioning(file, &[SystemFontNames::NAME])
+                .is_some_and(|parsed| !system_font_names(&parsed).is_empty())
+        })
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -314,7 +325,10 @@ fn no_source_prints_to_a_terminal() {
             let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
             in_src && !pre_logger
         })
-        .filter(|file| prints_to_a_terminal(&parse_rust_file(file)))
+        .filter(|file| {
+            parse_rust_file_mentioning(file, &TerminalPrints::MACROS)
+                .is_some_and(|parsed| prints_to_a_terminal(&parsed))
+        })
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }

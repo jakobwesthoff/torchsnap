@@ -27,6 +27,22 @@ pub(crate) fn parse_rust_file(path: &Path) -> syn::File {
     parse_source(&read(path), &path.display().to_string())
 }
 
+/// Parses the Rust file at `path` if its text holds one of `needles`.
+///
+/// Parsing is what a rule over the whole workspace spends its time on. A
+/// rule whose every offence is an identifier or a literal that spells a
+/// needle as written skips the parse of every file without one, which is
+/// nearly all of them, and still decides on the tree for the rest. A rule
+/// that has to see a name put together by `concat!` or written with
+/// escapes cannot use it.
+pub(crate) fn parse_rust_file_mentioning(path: &Path, needles: &[&str]) -> Option<syn::File> {
+    let text = read(path);
+    needles
+        .iter()
+        .any(|needle| text.contains(needle))
+        .then(|| parse_source(&text, &path.display().to_string()))
+}
+
 /// Parses a snippet of a planted test.
 pub(crate) fn snippet(text: &str) -> syn::File {
     parse_source(text, "the planted snippet")
