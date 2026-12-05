@@ -183,6 +183,31 @@ setting_key!(
     FileLevel::Warn
 );
 
+/// What Escape does in the launcher's search field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EscapeMode {
+    /// Clears the whole field, a prefix included, then closes.
+    Clear,
+    /// Clears the text after a prefix, then the prefix, then closes.
+    Prefix,
+    /// Closes the launcher at once.
+    Close,
+}
+
+impl EscapeMode {
+    /// The modes in the order the General page lists them.
+    pub const ALL: [EscapeMode; 3] = [EscapeMode::Clear, EscapeMode::Prefix, EscapeMode::Close];
+}
+
+setting_key!(
+    /// What Escape does in the launcher's search field.
+    LauncherEscape,
+    "launcher.escape",
+    EscapeMode,
+    EscapeMode::Clear
+);
+
 /// A stored value that does not have its key's type.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrongType {
@@ -295,6 +320,29 @@ mod tests {
             let (value, wrong) = read::<LogFileLevel>(Some(&bad)).expect_err("a bad level");
             assert_eq!(value, FileLevel::Warn);
             assert_eq!(wrong.key, "logFile.level");
+            assert_eq!(wrong.found, bad);
+        }
+    }
+
+    #[test]
+    fn escape_clears_the_search_until_the_user_picks_another_mode() {
+        assert_eq!(read::<LauncherEscape>(None), Ok(EscapeMode::Clear));
+        for (mode, word) in EscapeMode::ALL
+            .into_iter()
+            .zip(["clear", "prefix", "close"])
+        {
+            let stored = to_stored::<LauncherEscape>(&mode);
+            assert_eq!(stored, json!(word));
+            assert_eq!(read::<LauncherEscape>(Some(&stored)), Ok(mode));
+        }
+    }
+
+    #[test]
+    fn an_escape_mode_nobody_knows_reads_as_clear_and_is_reported() {
+        for bad in [json!("dismiss"), json!("Clear"), json!(1), json!(false)] {
+            let (value, wrong) = read::<LauncherEscape>(Some(&bad)).expect_err("a bad mode");
+            assert_eq!(value, EscapeMode::Clear);
+            assert_eq!(wrong.key, "launcher.escape");
             assert_eq!(wrong.found, bad);
         }
     }

@@ -1423,7 +1423,7 @@ impl Launcher {
 
     /// What the search row's Escape hint says: what Escape does now.
     pub(super) fn search_row_escape(&self, window: &Window, cx: &App) -> &'static str {
-        escape::hint(self.escape_outcome(self.content_focused(window, cx)))
+        escape::hint(self.escape_outcome(self.content_focused(window, cx), cx))
     }
 
     fn key_context(&self) -> KeyContext {
@@ -1895,7 +1895,7 @@ impl Launcher {
             ) => Some(LauncherFooter::warning(text.clone())),
             (Some(FooterLine { text, .. }), _) => Some(LauncherFooter::error(text.clone())),
             (None, Some(line)) => Some(LauncherFooter::error(line.to_owned())),
-            (None, None) => Some(LauncherFooter::hints(self.view_footer(in_content))),
+            (None, None) => Some(LauncherFooter::hints(self.view_footer(in_content, cx))),
         };
         div()
             .flex()
@@ -1940,7 +1940,7 @@ impl Launcher {
 
     /// The hints of the open view's footer: the selected stop's slots,
     /// Ctrl+D and Ctrl+U while the detail overflows, and Escape's.
-    pub(super) fn view_footer(&self, in_content: bool) -> slots::FooterState {
+    pub(super) fn view_footer(&self, in_content: bool, cx: &App) -> slots::FooterState {
         let Some(open) = &self.view else {
             return slots::FooterState::default();
         };
@@ -1974,7 +1974,7 @@ impl Launcher {
         state.hints.push(slots::Hint {
             combo: torchsnap_ui::keys::Combo::key("Escape"),
             also: None,
-            label: self.escape_hint(in_content).to_owned(),
+            label: self.escape_hint(in_content, cx).to_owned(),
         });
         state
     }

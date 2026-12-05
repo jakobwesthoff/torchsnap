@@ -1147,6 +1147,7 @@ fn typing_that_filters_the_selected_item_away_tells_a_subscribed_view(cx: &mut T
 
 use super::super::escape::{Activation, EscapeOutcome};
 use super::super::view_stack::{MAX_STACK, OpenOrigin, RequestedView, StackLevel};
+use torchsnap_core::settings::keys::{EscapeMode, LauncherEscape};
 
 fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
     launcher.read_with(cx, |launcher, cx| {
@@ -1155,12 +1156,19 @@ fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
 }
 
 fn outcome(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> EscapeOutcome {
-    launcher.read_with(cx, |launcher, _| launcher.escape_outcome(false))
+    launcher.read_with(cx, |launcher, cx| launcher.escape_outcome(false, cx))
 }
 
 fn escape(cx: &mut VisualTestContext) {
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
+}
+
+fn set_escape_mode(launcher: &Entity<Launcher>, mode: EscapeMode, cx: &mut VisualTestContext) {
+    launcher.update(cx, |_, cx| {
+        let settings = session::session(cx).settings.clone();
+        settings.update(cx, |settings, cx| settings.set::<LauncherEscape>(mode, cx));
+    });
 }
 
 fn rows(titles: &[&str]) -> Vec<SourcedEntry> {
@@ -1226,11 +1234,23 @@ fn opened(calls: &[ViewCall]) -> Vec<OpenViewRequest> {
 }
 
 #[gpui::test]
-fn escape_on_a_search_prefix_list_clears_the_query_then_the_prefix_then_dismisses(
+fn escape_on_a_search_prefix_list_clears_the_whole_query_then_dismisses(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, ":smile", cx);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[gpui::test]
+fn escape_by_prefix_on_a_search_prefix_list_clears_the_query_then_the_prefix_then_dismisses(
     cx: &mut TestAppContext,
 ) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Prefix, cx);
     type_query(&launcher, ":smile", cx);
 
     escape(cx);
@@ -1259,6 +1279,7 @@ fn a_refused_shortcut_view_after_a_search_prefix_leaves_escape_to_dismiss(cx: &m
 fn going_back_to_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &mut TestAppContext) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Prefix, cx);
     type_query(&launcher, ":smile", cx);
     open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
 
@@ -1272,6 +1293,7 @@ fn going_back_to_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &mut TestA
 fn a_view_that_ends_over_a_search_prefix_list_keeps_the_prefix_for_escape(cx: &mut TestAppContext) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Prefix, cx);
     type_query(&launcher, ":smile", cx);
     open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
 
@@ -1311,11 +1333,68 @@ fn a_view_that_ends_over_a_prefix_view_shows_the_list_for_that_views_text(cx: &m
 }
 
 #[gpui::test]
-fn escape_on_a_prefix_view_clears_the_text_after_the_prefix_then_the_prefix(
+fn escape_on_a_prefix_view_clears_the_whole_field_and_closes_the_view(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=2", cx);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[gpui::test]
+fn escape_on_a_bare_prefix_clears_it_and_closes_the_view(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::ClearQuery);
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
+fn escape_set_to_close_closes_from_a_search_prefix_a_prefix_view_and_a_stacked_view(
     cx: &mut TestAppContext,
 ) {
     let port = stack_port();
     let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Close, cx);
+
+    type_query(&launcher, ":smile", cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+    type_query(&launcher, "=2", cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
+}
+
+#[gpui::test]
+fn the_escape_hint_follows_the_mode(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let hint = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, cx| launcher.escape_hint(false, cx))
+    };
+    assert_eq!(hint(&launcher, cx), "Clear");
+    set_escape_mode(&launcher, EscapeMode::Prefix, cx);
+    assert_eq!(hint(&launcher, cx), "Remove prefix");
+    set_escape_mode(&launcher, EscapeMode::Close, cx);
+    assert_eq!(hint(&launcher, cx), "Close");
+}
+
+#[gpui::test]
+fn escape_by_prefix_on_a_prefix_view_clears_the_text_after_the_prefix_then_the_prefix(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Prefix, cx);
     type_query(&launcher, "=2", cx);
 
     escape(cx);
@@ -1425,7 +1504,7 @@ fn back_from_a_view_opened_view_rebuilds_the_previous_view_once_without_routing(
     assert_eq!(selected(&launcher, cx), Some(item_stop("banana")));
     assert_eq!(
         outcome(&launcher, cx),
-        EscapeOutcome::RemovePrefix,
+        EscapeOutcome::ClearQuery,
         "the typed prefix view at the bottom keeps its Escape"
     );
 }
@@ -1613,10 +1692,12 @@ fn a_view_with_a_prefix_opens_by_action_as_if_typed_and_clears_the_stack(cx: &mu
             Some(Activation::Prefix { .. })
         ));
     });
-    escape(cx);
-    assert_eq!(field(&launcher, cx), "=");
+    // As if typed: Escape clears the field and closes the view, with no
+    // way back to the result list.
     escape(cx);
     assert_eq!(field(&launcher, cx), "");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+    assert_eq!(outcome(&launcher, cx), EscapeOutcome::Dismiss);
 }
 
 #[gpui::test]
@@ -2526,6 +2607,59 @@ fn a_close_at_a_typed_view_removes_the_prefix_only_with_the_latest_stamp(cx: &mu
     cx.run_until_parked();
     assert_eq!(field(&launcher, cx), "");
     assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+/// A typed view's `close` removes the prefix whatever Escape is set to:
+/// the gadget's close never closes the launcher.
+fn a_close_at_a_typed_view_removes_the_prefix_in(mode: EscapeMode, cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    set_escape_mode(&launcher, mode, cx);
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(1, 1, None, vec![Effect::Close], Some(stamp), true),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "", "{mode:?}");
+    assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
+}
+
+#[gpui::test]
+fn a_close_at_a_typed_view_removes_the_prefix_when_escape_clears(cx: &mut TestAppContext) {
+    a_close_at_a_typed_view_removes_the_prefix_in(EscapeMode::Clear, cx);
+}
+
+#[gpui::test]
+fn a_close_at_a_typed_view_removes_the_prefix_when_escape_clears_by_prefix(
+    cx: &mut TestAppContext,
+) {
+    a_close_at_a_typed_view_removes_the_prefix_in(EscapeMode::Prefix, cx);
+}
+
+#[gpui::test]
+fn a_close_at_a_typed_view_removes_the_prefix_when_escape_closes(cx: &mut TestAppContext) {
+    a_close_at_a_typed_view_removes_the_prefix_in(EscapeMode::Close, cx);
+}
+
+#[gpui::test]
+fn a_close_in_the_middle_of_the_stack_goes_back_when_escape_closes(cx: &mut TestAppContext) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+    set_escape_mode(&launcher, EscapeMode::Close, cx);
+    type_query(&launcher, "a", cx);
+    open_from(&launcher, request("entry", ""), OpenOrigin::Results, cx);
+    open_from(&launcher, request("other", ""), OpenOrigin::View, cx);
+    port.calls();
+
+    port.deliver(2, view_update(2, 1, None, vec![Effect::Close], None, false));
+    cx.run_until_parked();
+
+    let calls = port.calls();
+    assert_eq!(calls[0], ViewCall::Close(session(2)));
+    assert_eq!(opened(&calls)[0].view, "entry", "the level below rebuilt");
 }
 
 #[gpui::test]
@@ -4356,7 +4490,7 @@ fn the_escape_labels_say_back_to_search_while_a_control_of_the_card_has_focus(
     let escape_hint = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
         launcher.update_in(cx, |launcher, window, cx| {
             let in_content = launcher.content_focused(window, cx);
-            launcher.escape_hint(in_content)
+            launcher.escape_hint(in_content, cx)
         })
     };
     assert_eq!(escape_hint(&launcher, cx), "Clear");
@@ -4799,9 +4933,9 @@ fn detail_scrolled(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f
 }
 
 fn has_scroll_hint(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
-    launcher.read_with(cx, |launcher, _| {
+    launcher.read_with(cx, |launcher, cx| {
         launcher
-            .view_footer(false)
+            .view_footer(false, cx)
             .hints
             .iter()
             .any(|hint| hint.label == "Scroll" && hint.also.is_some())
@@ -4878,7 +5012,7 @@ fn footer_primary(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Op
     launcher.update_in(cx, |launcher, window, cx| {
         let in_content = launcher.content_focused(window, cx);
         launcher
-            .view_footer(in_content)
+            .view_footer(in_content, cx)
             .primary
             .map(|hint| hint.label)
     })

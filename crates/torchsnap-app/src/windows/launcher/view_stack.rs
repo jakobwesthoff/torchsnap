@@ -14,11 +14,12 @@
 //! launcher stores the text as its query first, so the field's change
 //! handler sees nothing new.
 
-use gpui::{Context, Focusable as _, Window};
+use gpui::{App, Context, Focusable as _, Window};
 use torchsnap_core::commands::types::ViewRequest;
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_core::settings::keys;
 
-use super::escape::{self, Activation, EscapeOutcome, EscapeState};
+use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
 use super::view_stops::StopKey;
 use super::{Launcher, Stop, session};
@@ -112,8 +113,6 @@ impl Launcher {
             .update(cx, |input, cx| input.set_text(text, window, cx));
     }
 
-    /// The field's text after the prefix, and how the launcher's state
-    /// came about.
     /// Whether a host overlay waits in the view's place.
     fn overlay_open(&self) -> bool {
         self.view
@@ -121,6 +120,8 @@ impl Launcher {
             .is_some_and(|open| open.confirm.is_some())
     }
 
+    /// The field's text after the prefix, and how the launcher's state
+    /// came about.
     fn escape_inputs(&self) -> (String, Activation) {
         match &self.view {
             Some(open) => (open.query.clone(), open.activation.clone()),
@@ -141,31 +142,43 @@ impl Launcher {
         }
     }
 
+    /// The user's Escape setting, read from the settings model so a choice
+    /// made a moment ago counts before it is saved.
+    fn escape_mode(cx: &App) -> EscapeMode {
+        session::session(cx)
+            .settings
+            .read(cx)
+            .get::<keys::LauncherEscape>()
+    }
+
     /// What Escape does now, with focus on a control of the card other
     /// than the field when `in_content`.
-    pub(super) fn escape_outcome(&self, in_content: bool) -> EscapeOutcome {
+    pub(super) fn escape_outcome(&self, in_content: bool, cx: &App) -> EscapeOutcome {
         let (query, activation) = self.escape_inputs();
         escape::escape_outcome(&EscapeState {
             overlay_open: self.overlay_open(),
             focus_in_surface: in_content,
+            field_empty: self.query.is_empty(),
             query_after_prefix: &query,
             activation: &activation,
+            mode: Self::escape_mode(cx),
         })
     }
 
     /// The footer's words for Escape.
-    pub(super) fn escape_hint(&self, in_content: bool) -> &'static str {
-        escape::hint(self.escape_outcome(in_content))
+    pub(super) fn escape_hint(&self, in_content: bool, cx: &App) -> &'static str {
+        escape::hint(self.escape_outcome(in_content, cx))
     }
 
     /// Escape.
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let in_content = self.content_focused(window, cx);
-        match self.escape_outcome(in_content) {
+        match self.escape_outcome(in_content, cx) {
             EscapeOutcome::ClearQuery => {
-                // The prefix stays; the change routes as typing would.
-                let keep = match self.escape_inputs().1 {
-                    Activation::Prefix { prefix } => prefix,
+                // Only the Prefix mode keeps a prefix; the change routes as
+                // typing would.
+                let keep = match (Self::escape_mode(cx), self.escape_inputs().1) {
+                    (EscapeMode::Prefix, Activation::Prefix { prefix }) => prefix,
                     _ => String::new(),
                 };
                 self.input

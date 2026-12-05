@@ -1583,9 +1583,11 @@ impl Launcher {
     }
 
     /// A view's `close`: what Escape would do at the view with its query
-    /// empty. Going back a level needs no stamp, as it leaves the user in
-    /// the launcher; closing the launcher or the typed prefix needs the
-    /// user's latest one.
+    /// empty, by the Prefix table whatever the user's Escape setting, so a
+    /// gadget's close never closes the launcher where Escape would not.
+    /// Going back a level needs no stamp, as it leaves the user in the
+    /// launcher; closing the launcher or the typed prefix needs the user's
+    /// latest one.
     fn close_asked(&mut self, current: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = &self.view else {
             return;
@@ -1593,8 +1595,10 @@ impl Launcher {
         let outcome = escape::escape_outcome(&EscapeState {
             overlay_open: false,
             focus_in_surface: false,
+            field_empty: false,
             query_after_prefix: "",
             activation: &open.activation,
+            mode: escape::EscapeMode::Prefix,
         });
         match outcome {
             EscapeOutcome::Back => self.go_back(window, cx),

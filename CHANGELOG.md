@@ -99,6 +99,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a result, Cmd+Return on a history row opens it with its details and
   "Remove from History", and Escape goes back. "Open in Calculator"
   (Cmd+Return) on the answer above the results continues there.
+- Settings, General, "Escape key" picks what Escape does in the
+  launcher's search field. "Clear the search, then close", the default,
+  clears the whole query with a prefix such as `:` or `=`, and the next
+  Escape closes the launcher. "Clear the text after the prefix, then the
+  prefix, then close" takes one more press behind a prefix. "Close the
+  launcher" closes it at once. In a view opened from a result or from
+  another view, Escape on an empty field goes back one level, except under
+  "Close the launcher".
 - A gadget whose name has control or invisible characters, is longer than
   40 characters, or looks like "Torchsnap", a native gadget or a bundled
   gadget (also with look-alike letters from other scripts) is not loaded,
@@ -542,9 +550,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget view that is taller than the launcher shows a scrollbar beside
   it, which can be dragged or clicked. One step of the mouse wheel scrolls
   the view by one row of its list, or one row of cells of its grid.
-- Escape behind a search prefix such as `:` first clears what was typed
-  after the prefix, then removes the prefix, and only then closes the
-  launcher.
 - For gadget authors: the gadget API is 0.9. The world gains the `ui`
   export, through which a gadget will describe and run its views, and the
   `ui-host` import; `define_gadget!` answers `ui` for a gadget without

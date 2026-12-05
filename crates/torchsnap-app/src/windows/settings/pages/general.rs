@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The General page: launch at login, Show in Dock, the launcher shortcut,
-//! updates, the About section with the acknowledgements, and below them
+//! what Escape does in the launcher, updates, the About section with the acknowledgements, and below them
 //! the emblem, which links to torchsnap.app, with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
@@ -26,11 +26,12 @@ use gpui::{
 };
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
-    GlobalShortcut, SettingKey as _, ShowInDock, UpdatesAutomaticChecks,
+    EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock, UpdatesAutomaticChecks,
 };
 use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
+use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
@@ -63,6 +64,12 @@ const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
 /// Under the Show in Dock switch.
 const DOCK_DESCRIPTION: &str = "Keeps the Torchsnap icon in the Dock and the app switcher, \
                                 and shows a menu bar.";
+
+/// Under the Escape select.
+const ESCAPE_DESCRIPTION: &str = "What Escape does in the search field.";
+
+/// The width of the Escape select, which holds the longest option.
+const ESCAPE_SELECT_WIDTH: f32 = 240.0;
 
 /// Under the automatic-checks switch.
 const PRIVACY: &str = "Once a day, Torchsnap asks torchsnap.app for the newest version. \
@@ -220,6 +227,11 @@ impl General {
         self.services.login.read(cx).shown()
     }
 
+    /// What Escape does in the launcher, as the select shows it.
+    pub fn escape_mode(&self, cx: &App) -> EscapeMode {
+        self.services.settings.read(cx).get::<LauncherEscape>()
+    }
+
     /// Whether the switch takes input: not while the system answers.
     pub fn login_ready(&self, cx: &App) -> bool {
         self.services.login.read(cx).ready()
@@ -268,6 +280,15 @@ fn build_line_text(line: String) -> Text {
 /// Wraps `element` so a test finds it under the debug selector `id`.
 fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
     torchsnap_ui::layout::selectable(id, element)
+}
+
+/// The words the Escape select shows for `mode`.
+fn escape_label(mode: EscapeMode) -> &'static str {
+    match mode {
+        EscapeMode::Clear => "Clear the search, then close",
+        EscapeMode::Prefix => "Clear the text after the prefix, then the prefix, then close",
+        EscapeMode::Close => "Close the launcher",
+    }
 }
 
 /// The reason launch at login did not change, as an alert named by its
@@ -345,6 +366,44 @@ impl Render for General {
 
         let shortcut = Section::new("general-shortcut-section")
             .child(div().px(px(16.)).py(px(10.)).child(self.shortcut.clone()));
+
+        // =====================================================
+        // Launcher
+        // =====================================================
+
+        let escape_options = EscapeMode::ALL
+            .into_iter()
+            .map(|mode| SelectOption::new(escape_label(mode), escape_label(mode)))
+            .collect();
+        let escape_row = Row::new("general-escape-row", "Escape key")
+            .description(ESCAPE_DESCRIPTION)
+            .control(selectable(
+                "general-escape-mode",
+                Select::new(
+                    "general-escape-select",
+                    "Escape key",
+                    escape_options,
+                    Some(escape_label(self.escape_mode(cx)).into()),
+                )
+                .width(ESCAPE_SELECT_WIDTH)
+                .on_change({
+                    let settings = settings.clone();
+                    move |chosen, _, cx| {
+                        let Some(mode) = EscapeMode::ALL
+                            .into_iter()
+                            .find(|mode| escape_label(*mode) == chosen.as_ref())
+                        else {
+                            return;
+                        };
+                        settings.update(cx, |settings, cx| {
+                            settings.set::<LauncherEscape>(mode, cx);
+                        });
+                    }
+                }),
+            ));
+        let launcher = Section::new("general-launcher")
+            .title("Launcher")
+            .child(escape_row);
 
         // =====================================================
         // Updates
@@ -457,6 +516,7 @@ impl Render for General {
             .child(heading("page-title-General", "General", cx))
             .child(startup)
             .child(shortcut)
+            .child(launcher)
             .child(updates)
             .children(about)
             .child(footer)
@@ -849,6 +909,71 @@ mod tests {
     }
 
     #[gpui::test]
+    fn escape_clears_the_search_until_a_stored_mode_says_otherwise(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|_, cx| rig.page.read(cx).escape_mode(cx)),
+            EscapeMode::Clear
+        );
+
+        let (rig, cx) = self::rig(Fake::new(), &[("launcher.escape", json!("close"))], cx);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.update(|_, cx| rig.page.read(cx).escape_mode(cx)),
+            EscapeMode::Close
+        );
+    }
+
+    #[gpui::test]
+    fn choosing_an_escape_mode_writes_the_key(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        click(cx, "select-trigger");
+        cx.run_until_parked();
+        // Clear, Prefix, Close: the second.
+        click(cx, "select-option-1");
+        settle(cx);
+
+        assert_eq!(
+            rig.settings.stored("launcher.escape"),
+            Some(json!("prefix"))
+        );
+    }
+
+    #[test]
+    fn the_escape_options_read_as_the_page_offers_them() {
+        let labels: Vec<&str> = EscapeMode::ALL.into_iter().map(escape_label).collect();
+        assert_eq!(
+            labels,
+            [
+                "Clear the search, then close",
+                "Clear the text after the prefix, then the prefix, then close",
+                "Close the launcher",
+            ]
+        );
+    }
+
+    #[gpui::test]
+    fn the_launcher_section_sits_between_the_shortcut_and_the_updates(cx: &mut TestAppContext) {
+        let (_rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+
+        let dock = cx
+            .debug_bounds("general-show-in-dock")
+            .expect("the dock switch");
+        let escape = cx
+            .debug_bounds("general-escape-mode")
+            .expect("the escape select");
+        let updates = cx
+            .debug_bounds("general-automatic-checks")
+            .expect("the updates switch");
+        assert!(dock.bottom() <= escape.top());
+        assert!(escape.bottom() <= updates.top());
+    }
+
+    #[gpui::test]
     fn the_dock_switch_sits_under_launch_at_login(cx: &mut TestAppContext) {
         let (_rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
@@ -1119,9 +1244,10 @@ mod tests {
         let mut backward = tab_order(cx, false);
         backward.reverse();
 
-        // Launch at login, Show in Dock, the shortcut recorder, automatic
-        // checks, Show Welcome, Check for Updates, the emblem link.
-        assert_eq!(forward.len(), 7);
+        // Launch at login, Show in Dock, the shortcut recorder, the Escape
+        // select, automatic checks, Show Welcome, Check for Updates, the
+        // emblem link.
+        assert_eq!(forward.len(), 8);
         assert_eq!(forward, backward);
     }
 
@@ -1139,9 +1265,9 @@ mod tests {
                 page.emblem.read(cx).focus_handle().clone(),
             )
         });
-        assert_eq!(order.len(), 8);
-        assert_eq!(order[6], open, "Open follows Check for Updates");
-        assert_eq!(order[7], emblem, "the emblem comes last");
+        assert_eq!(order.len(), 9);
+        assert_eq!(order[7], open, "Open follows Check for Updates");
+        assert_eq!(order[8], emblem, "the emblem comes last");
     }
 
     #[gpui::test]
@@ -1169,7 +1295,7 @@ mod tests {
         let (rig, cx) = rig(Fake::new(), &[], cx);
         cx.run_until_parked();
         rig.change(true, cx);
-        assert_eq!(tab_order(cx, true).len(), 6);
+        assert_eq!(tab_order(cx, true).len(), 7);
     }
 
     #[gpui::test]

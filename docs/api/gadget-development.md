@@ -781,9 +781,9 @@ launcher does next:
   place (ADR 0124). Escape on an empty field brings the result list back
   with its query and the row the action ran on. A view the gadget holds
   a prefix for, such as the calculator's `=`, opens as if the prefix and
-  the query were typed: the field shows both, and Escape clears the text
-  after the prefix, then the prefix, with no way back to the result
-  list. A view the gadget does not list shows `<gadget>: this view is
+  the query were typed: the field shows both, and Escape treats them as
+  typed text, by default clearing the field and closing the view, with no
+  way back to the result list. A view the gadget does not list shows `<gadget>: this view is
   not available` in the footer.
 
 An action that has work to wait for (a request, a command) answers at
@@ -1262,8 +1262,9 @@ A shortcut has no open launcher: `open-settings` opens the gadget's
 section in Settings, and `open-view` shows the launcher on the view, with
 the request's argument and query; Escape on its empty field closes the
 launcher. A view the gadget holds a prefix for opens as if the prefix
-and the query were typed, and Escape clears the text after the prefix,
-then the prefix, before the next Escape closes the launcher.
+and the query were typed, and Escape treats them as typed text: by
+default it clears the field and closes the view, and the next Escape
+closes the launcher.
 
 ---
 
