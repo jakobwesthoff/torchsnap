@@ -13,6 +13,7 @@ use crate::theme;
 pub const STORIES: &[Story] = &[
     Story::new("Scroll view", "overflowing", scroll_view).sized(320.0, 160.0),
     Story::new("Virtual list", "uniform rows", virtual_list).sized(320.0, 160.0),
+    Story::new("Virtual list", "variable rows", virtual_list_variable).sized(320.0, 160.0),
 ];
 
 fn row_label(index: usize, cx: &App) -> AnyElement {
@@ -42,6 +43,37 @@ fn virtual_list(window: &mut Window, cx: &mut App) -> AnyElement {
         VirtualList::uniform("story-virtual-list-rows", 1000, |index, _, cx| {
             row_label(index, cx)
         })
+    });
+    div().h(px(128.)).child(list).into_any_element()
+}
+
+/// A row of 24, 40 or 56 points, with a rule under it so the heights show.
+fn variable_row(index: usize, cx: &App) -> AnyElement {
+    let palette = theme::palette(cx);
+    let height = [24., 40., 56.][index % 3];
+    div()
+        .w_full()
+        .h(px(height))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(palette.border)
+        .text_color(palette.text_primary)
+        .child(format!("Row {index}"))
+        .into_any_element()
+}
+
+/// Rows of unequal height: the scrollbar thumb is sized from the
+/// estimate until the rows are measured.
+fn virtual_list_variable(window: &mut Window, cx: &mut App) -> AnyElement {
+    let list = window.use_keyed_state("story-virtual-list-variable", cx, |_, _| {
+        VirtualList::variable(
+            "story-virtual-list-variable-rows",
+            1000,
+            px(40.),
+            |index, _, cx| variable_row(index, cx),
+        )
     });
     div().h(px(128.)).child(list).into_any_element()
 }

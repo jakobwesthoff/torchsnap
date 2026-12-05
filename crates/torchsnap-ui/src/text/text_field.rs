@@ -380,6 +380,12 @@ impl TextField {
         cx.notify();
     }
 
+    /// Selects the whole text from the owner's side, as Cmd+A does.
+    pub(crate) fn select_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.select_all();
+        self.selection_changed(window, cx);
+    }
+
     /// The text as painted: the text itself, or its bullets while masked.
     fn shown_text(&self) -> Cow<'_, str> {
         if self.masked {
@@ -1962,6 +1968,19 @@ mod tests {
         field.read_with(cx, |field, _| {
             field.last_layout.as_ref().map(|line| line.text.to_string())
         })
+    }
+
+    #[gpui::test]
+    fn the_owner_can_select_the_whole_text(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        cx.simulate_input("calculator");
+        field.update_in(cx, |field, window, cx| {
+            field.state.move_to(3);
+            field.select_all(window, cx);
+        });
+
+        assert_eq!(read(&field, cx), ("calculator".to_string(), 0..10));
+        assert!(field.read_with(cx, |field, _| field.state().has_selection()));
     }
 
     #[gpui::test]

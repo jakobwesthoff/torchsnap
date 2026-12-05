@@ -6,7 +6,8 @@
 //! strings of the product.
 
 use gpui::{
-    AnyElement, App, Focusable, IntoElement, ParentElement, SharedString, Styled, Window, div,
+    AnyElement, App, EntityInputHandler, Focusable, IntoElement, ParentElement, SharedString,
+    Styled, Window, div,
 };
 
 use super::Story;
@@ -18,6 +19,10 @@ pub const STORIES: &[Story] = &[
     Story::new("Text field", "with text", with_text),
     Story::new("Text field", "disabled", disabled),
     Story::new("Text field", "focused", focused),
+    Story::new("Text field", "masked with text", masked),
+    Story::new("Text field", "with selection", selected),
+    Story::new("Text field", "masked with selection", masked_selected),
+    Story::new("Text field", "composing", composing),
 ];
 
 /// How a story's field starts. The field is an entity, so it lives in
@@ -28,6 +33,28 @@ struct Setup {
     placeholder: &'static str,
     disabled: bool,
     focused: bool,
+    masked: bool,
+    /// Selects all of `text`.
+    selected: bool,
+    /// An uncommitted input method composition after `text`.
+    composing: Option<&'static str>,
+}
+
+impl Setup {
+    /// A field with `text` that is not disabled, focused, masked, selected
+    /// or composing.
+    const fn plain(id: &'static str, text: &'static str) -> Self {
+        Self {
+            id,
+            text,
+            placeholder: "Search gadgets",
+            disabled: false,
+            focused: false,
+            masked: false,
+            selected: false,
+            composing: None,
+        }
+    }
 }
 
 fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
@@ -36,6 +63,15 @@ fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
         field.set_placeholder(setup.placeholder, cx);
         field.set_text(setup.text, window, cx);
         field.set_disabled(setup.disabled, cx);
+        field.set_masked(setup.masked, cx);
+        if setup.selected {
+            field.select_all(window, cx);
+        }
+        if let Some(composition) = setup.composing {
+            // The call the input method makes for each step of a
+            // composition: the text is marked and painted underlined.
+            field.replace_and_mark_text_in_range(None, composition, None, window, cx);
+        }
         if setup.focused {
             window.focus(&field.focus_handle(cx), cx);
         }
@@ -50,28 +86,12 @@ fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn empty(window: &mut Window, cx: &mut App) -> AnyElement {
-    field(
-        Setup {
-            id: "story-text-field-empty",
-            text: "",
-            placeholder: "Search gadgets",
-            disabled: false,
-            focused: false,
-        },
-        window,
-        cx,
-    )
+    field(Setup::plain("story-text-field-empty", ""), window, cx)
 }
 
 fn with_text(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
-        Setup {
-            id: "story-text-field-text",
-            text: "calculator",
-            placeholder: "Search gadgets",
-            disabled: false,
-            focused: false,
-        },
+        Setup::plain("story-text-field-text", "calculator"),
         window,
         cx,
     )
@@ -80,11 +100,8 @@ fn with_text(window: &mut Window, cx: &mut App) -> AnyElement {
 fn disabled(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
         Setup {
-            id: "story-text-field-disabled",
-            text: "calculator",
-            placeholder: "Search gadgets",
             disabled: true,
-            focused: false,
+            ..Setup::plain("story-text-field-disabled", "calculator")
         },
         window,
         cx,
@@ -96,11 +113,56 @@ fn disabled(window: &mut Window, cx: &mut App) -> AnyElement {
 fn focused(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
         Setup {
-            id: "story-text-field-focused",
-            text: "calculator",
-            placeholder: "Search gadgets",
-            disabled: false,
             focused: true,
+            ..Setup::plain("story-text-field-focused", "calculator")
+        },
+        window,
+        cx,
+    )
+}
+
+/// A secret shows as bullets, one per character.
+fn masked(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup {
+            masked: true,
+            ..Setup::plain("story-text-field-masked", "hunter2")
+        },
+        window,
+        cx,
+    )
+}
+
+/// A selection paints without focus and hides the cursor, so the story
+/// does not depend on the blink.
+fn selected(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup {
+            selected: true,
+            ..Setup::plain("story-text-field-selected", "calculator")
+        },
+        window,
+        cx,
+    )
+}
+
+fn masked_selected(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup {
+            masked: true,
+            selected: true,
+            ..Setup::plain("story-text-field-masked-selected", "hunter2")
+        },
+        window,
+        cx,
+    )
+}
+
+fn composing(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup {
+            composing: Some("ka"),
+            ..Setup::plain("story-text-field-composing", "calc")
         },
         window,
         cx,

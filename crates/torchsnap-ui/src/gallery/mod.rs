@@ -29,6 +29,7 @@
 //! [`Story::sized`].
 
 pub mod base_controls;
+pub mod columns;
 pub mod containers;
 pub mod layout;
 pub mod list;
@@ -104,6 +105,7 @@ pub const SOURCES: &[&[Story]] = &[
     layout::STORIES,
     containers::STORIES,
     scroll::STORIES,
+    columns::STORIES,
     slider::STORIES,
     markdown::STORIES,
     modal::STORIES,
