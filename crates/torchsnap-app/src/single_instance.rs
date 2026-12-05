@@ -3,13 +3,181 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The single-instance guard, the first step of `main`, before the
-//! application exists.
+//! application exists, and what the running instance does with a launch
+//! another process forwards.
 //!
-//! TODO: acquire the endpoint through the platform's `SingleInstance`;
-//! as secondary, forward argv and cwd and exit 0 (F8a).
+//! A second launch hands its argv and working directory to the first and
+//! exits 0. Without paths the first instance shows the launcher; with
+//! paths it passes them on as files to install (architecture section 5.6,
+//! step 2 and 18).
 
-/// Returns the exit code when another instance runs and this launch was
-/// handed to it.
+use std::path::{Path, PathBuf};
+
+use gpui::App;
+use torchsnap_platform::{ForwardedLaunch, InstanceRole, SingleInstance};
+
+use crate::windows;
+
+/// What the running instance does with a forwarded launch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchAction {
+    ShowLauncher,
+    /// Archive paths to install, absolute.
+    Open(Vec<PathBuf>),
+}
+
+/// Reads argv as the system hands it to the app: the arguments that are
+/// not flags are paths, relative ones to `cwd` because the first instance
+/// runs elsewhere.
+pub fn route(launch: &ForwardedLaunch) -> LaunchAction {
+    let paths: Vec<PathBuf> = launch
+        .args
+        .iter()
+        .filter(|arg| !arg.is_empty() && !arg.starts_with('-'))
+        .map(|arg| launch.cwd.join(Path::new(arg)))
+        .collect();
+    if paths.is_empty() {
+        LaunchAction::ShowLauncher
+    } else {
+        LaunchAction::Open(paths)
+    }
+}
+
+/// Runs `action` on the main thread.
+pub fn deliver(action: LaunchAction, cx: &mut App) {
+    match action {
+        LaunchAction::ShowLauncher => windows::launcher::session::show(cx),
+        // TODO: hand the paths to `OpenIntake` once it exists, which
+        // queues them for the install model (F6, S6).
+        LaunchAction::Open(paths) => {
+            log::info!(
+                "single instance: {} file(s) to open: {paths:?}",
+                paths.len()
+            );
+        }
+    }
+}
+
+/// Claims the endpoint through `service`. Returns the exit code when
+/// another instance runs and this launch was handed to it, or when the
+/// endpoint cannot be claimed: a second instance that went on regardless
+/// would start gadgets and rebind the control socket of the first.
+pub fn guard_with(service: &dyn SingleInstance, args: Vec<String>, cwd: PathBuf) -> Option<i32> {
+    match service.acquire() {
+        Ok(InstanceRole::Primary) => None,
+        Ok(InstanceRole::Secondary) => match service.forward(&ForwardedLaunch { args, cwd }) {
+            Ok(()) => Some(0),
+            Err(error) => {
+                eprintln!("torchsnap: cannot reach the running instance: {error}");
+                Some(1)
+            }
+        },
+        Err(error) => {
+            eprintln!("torchsnap: cannot claim the single-instance endpoint: {error}");
+            Some(1)
+        }
+    }
+}
+
+/// The guard for this process, over the real endpoint.
+#[cfg(target_os = "macos")]
+pub fn guard() -> Option<i32> {
+    let service = match torchsnap_platform::macos::single_instance::process_instance() {
+        Ok(service) => service,
+        Err(error) => {
+            eprintln!("torchsnap: cannot claim the single-instance endpoint: {error}");
+            return Some(1);
+        }
+    };
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+    guard_with(&*service, std::env::args().skip(1).collect(), cwd)
+}
+
+// TODO: a Linux guard over a platform implementation of the same trait.
+#[cfg(not(target_os = "macos"))]
 pub fn guard() -> Option<i32> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use torchsnap_platform::fake::Fake;
+
+    use super::*;
+
+    fn launch(args: &[&str]) -> ForwardedLaunch {
+        ForwardedLaunch {
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            cwd: PathBuf::from("/work/dir"),
+        }
+    }
+
+    #[test]
+    fn a_launch_without_arguments_shows_the_launcher() {
+        assert_eq!(route(&launch(&[])), LaunchAction::ShowLauncher);
+    }
+
+    #[test]
+    fn a_launch_with_only_flags_or_empty_arguments_shows_the_launcher() {
+        assert_eq!(
+            route(&launch(&["--verbose", ""])),
+            LaunchAction::ShowLauncher
+        );
+    }
+
+    #[test]
+    fn relative_paths_resolve_against_the_forwarding_processs_directory() {
+        assert_eq!(
+            route(&launch(&["a.tgz", "/abs/b.tgz"])),
+            LaunchAction::Open(vec![
+                PathBuf::from("/work/dir/a.tgz"),
+                PathBuf::from("/abs/b.tgz")
+            ])
+        );
+    }
+
+    #[test]
+    fn the_primary_goes_on_and_forwards_nothing() {
+        let fake = Fake::new();
+        let code = guard_with(&*fake.platform().single_instance, vec![], "/".into());
+        assert_eq!(code, None);
+        assert_eq!(fake.calls(), ["SingleInstance::acquire"]);
+    }
+
+    #[test]
+    fn a_secondary_forwards_its_arguments_and_exits_zero() {
+        let fake = Fake::new();
+        fake.state().instance_role = InstanceRole::Secondary;
+        let code = guard_with(
+            &*fake.platform().single_instance,
+            vec!["a.tgz".into()],
+            "/".into(),
+        );
+        assert_eq!(code, Some(0));
+        assert_eq!(
+            fake.calls(),
+            [
+                "SingleInstance::acquire",
+                "SingleInstance::forward [\"a.tgz\"]"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_secondary_whose_forward_fails_exits_nonzero() {
+        let fake = Fake::new();
+        fake.state().instance_role = InstanceRole::Secondary;
+        fake.fail("SingleInstance::forward");
+        let code = guard_with(&*fake.platform().single_instance, vec![], "/".into());
+        assert_eq!(code, Some(1));
+    }
+
+    #[test]
+    fn a_failed_acquire_stops_the_start_instead_of_running_a_second_instance() {
+        let fake = Fake::new();
+        fake.fail("SingleInstance::acquire");
+        let code = guard_with(&*fake.platform().single_instance, vec![], "/".into());
+        assert_eq!(code, Some(1));
+        assert_eq!(fake.calls(), ["SingleInstance::acquire"]);
+    }
 }
