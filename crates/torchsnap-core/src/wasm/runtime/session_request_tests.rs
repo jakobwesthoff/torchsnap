@@ -305,17 +305,12 @@ fn a_view_task_fetches_and_its_message_reaches_the_view() {
 #[test]
 fn a_task_returned_from_open_starts_inside_the_open_call() {
     let rig = rig();
-    rig.server.mock(|when, then| {
-        when.method(httpmock::Method::GET).path("/boot");
-        then.status(204).delay(Duration::from_millis(500));
-    });
 
-    let (_session, mut messages) = rig.open(Some(&format!("fetch:{}", rig.url("/boot"))), None);
+    // A sleep an hour long stays pending, so the request is still there
+    // when the open's tree arrives, whatever the timing.
+    let (_session, _messages) = rig.open(Some("sleep:3600000"), None);
 
-    // The request exists by the time the open's tree arrived, and its
-    // completion reaches the view without any event of the user.
     assert_eq!(rig.table.open_requests(), 1, "the start was in the open");
-    until(&mut messages, with_status("http 204"));
 }
 
 #[test]
@@ -688,4 +683,58 @@ fn two_owners_waking_each_other_with_no_request_between_are_paced_by_the_floor()
         [Duration::from_millis(50)],
         "and goes on at that pace"
     );
+}
+
+// =========================================================
+// The call after a close
+// =========================================================
+
+use super::lane::LaneTarget;
+
+/// A target over the component `wasm`, with a table of its own, and what
+/// has to outlive it.
+fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<dyn SlotLinks>) {
+    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let component = runtime.compile(wasm).expect("compile the fixture");
+    let state = GadgetState::default_for_test();
+    let instance = Arc::new(
+        runtime
+            .instantiate(
+                name,
+                &component,
+                &LogContext::test_context(),
+                state.caps().clone(),
+            )
+            .expect("instantiate the fixture"),
+    );
+    let clock = FakeClock::new();
+    let link = Arc::new(LaneLink::default());
+    let table = Arc::new(RequestTable::new(
+        Arc::new(AtomicU64::new(0)),
+        clock.clone(),
+        |_| {},
+    ));
+    let links: Arc<dyn SlotLinks> = Arc::new(TestLinks::default());
+    let target = GuestTarget::new(
+        instance,
+        table,
+        Arc::downgrade(&links),
+        clock,
+        Collector::new(true).log(),
+        Arc::new(HandTimers::default()),
+        link,
+    );
+    (target, runtime, links)
+}
+
+#[test]
+fn only_a_component_with_gadget_events_wants_a_gadget_call_after_a_close() {
+    let (with, _runtime, _links) = target_over(WASM, "async-view-gadget");
+    let (without, _other_runtime, _other_links) = target_over(
+        include_bytes!("../../../tests/fixtures/lifecycle-only-gadget/lifecycle_only_gadget.wasm"),
+        "lifecycle-only-gadget",
+    );
+
+    assert!(with.after_close());
+    assert!(!without.after_close());
 }

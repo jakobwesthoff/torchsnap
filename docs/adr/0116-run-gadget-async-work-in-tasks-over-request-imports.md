@@ -53,8 +53,10 @@ a waiting future calls `cancel`.
   by the calling gadget, and a foreign id behaves like an unknown one.
 - A request is owned by the gadget or by the session whose call started
   it. Closing a session cancels its requests on the host, also when the
-  view's `close` never runs, and a start that a call of an ended session
-  makes is refused.
+  view's `close` never runs, and a start that a call of a session the
+  launcher closed makes is refused. When the gadget is turned off, the sessions
+  end first and the table then cancels everything and refuses every start, so
+  a call that is still running starts nothing from that moment.
 - The host caps network requests per gadget across its sessions (4 running
   and 32 waiting) and sleeps per owner (16 per session and 16 at gadget
   scope, at least 50 ms each).
@@ -100,8 +102,8 @@ the host calls the gadget once after a view's `close` when the component
 exports `gadget-events`.
 
 A native view's tasks run on core's runtime. The model crate asks for
-`Send` futures when its `send-tasks` feature is on, which only core and the
-app turn on. A replaced key, a cancel and a closed session abort a task at
+`Send` futures when its `send-tasks` feature is on, which core turns on
+(the app gets it through core). A replaced key, a cancel and a closed session abort a task at
 its next await; its output carries no stamp, and a panic in it ends the
 session as a panic in the view's `update` does.
 

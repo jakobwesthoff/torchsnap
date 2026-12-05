@@ -918,8 +918,10 @@ which is the newest stamp among the call's events (a completion's
 included) and the open's stamp for an `open`. The stamp lives 30 minutes
 (`UserStamp::LIFETIME`). A sleep never lends one, so a task that sleeps and
 then asks for `dismiss` is dropped. A task's message is judged like an
-update with a user event, except that `open-settings` needs the user's own
-keystroke. The tree a task's message produces takes the dwell like any tree
+update with a user event while it still carries a stamp, that is while the
+request was started by a user event less than 30 minutes ago, except that
+`open-settings` needs the user's own keystroke. Without a stamp it is judged
+as an update without a user event. The tree a task's message produces takes the dwell like any tree
 that answers nothing the user typed or ran. A task started through
 `to_gadget` runs in the gadget scope, and its requests carry no stamp of
 the view's.
@@ -928,8 +930,10 @@ A task of a view can wake a task of the gadget or of another session, with
 a oneshot, say. The host then makes a call of that owner without events.
 Eight such wakes in a row since the last call that carried an event run at
 once, and every later one waits 50 ms; the console says so at the 200th.
-Closing a view drops its tasks, which can wake a gadget task, so the host
-calls the gadget once more after a view's `close`.
+Closing a view drops its tasks, which can wake a gadget task, so after a
+view's `close` that the launcher's close made, and only when the gadget
+exports `gadget-events`, the host calls the gadget once more. A close at
+turn-off, quit or crash makes no such call.
 
 ### Talking to the gadget and to other sessions
 
