@@ -24,7 +24,7 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
-use torchsnap_gadget_sdk::EntryIcon;
+use torchsnap_gadget_sdk::Icon;
 use torchsnap_gadget_sdk::filesystem;
 use torchsnap_gadget_sdk::platform::{self, Os};
 
@@ -109,7 +109,7 @@ pub(crate) trait KeepAwakeBackend {
 
     /// Icon shown on the gadget's entries while this backend is
     /// selected. `None` means the gadget's default icon is used.
-    fn entry_icon(&self) -> Option<EntryIcon>;
+    fn entry_icon(&self) -> Option<Icon>;
 }
 
 // =========================================================

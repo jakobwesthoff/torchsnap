@@ -36,11 +36,11 @@
 //!
 //! let icon = website_metadata::favicon_or(
 //!     "example.com",
-//!     EntryIcon::HeroIcon("globe-alt".into()),
+//!     Icon::HeroIcon("globe-alt".into()),
 //! );
 //! ```
 
-use crate::EntryIcon;
+use crate::Icon;
 use crate::executor::{RequestError, awaited, settled};
 use crate::imports::requests;
 use crate::website_metadata_host::{self, LookupResult, WebsiteMetadataError};
@@ -107,7 +107,7 @@ pub async fn lookup_async(domain: &str) -> Result<Metadata, RequestError<Website
 /// outcome (cold cache, no data, unreachable, error). The
 /// canonical idiom for gadgets that just want a favicon-or-
 /// default for a domain in their result list.
-pub fn favicon_or(domain: &str, fallback: EntryIcon) -> EntryIcon {
+pub fn favicon_or(domain: &str, fallback: Icon) -> Icon {
     match lookup_cached(domain) {
         Metadata::Found(entry) => icon_of(entry.favicon, fallback),
         Metadata::NoData | Metadata::Unreachable | Metadata::Pending => fallback,
@@ -116,8 +116,8 @@ pub fn favicon_or(domain: &str, fallback: EntryIcon) -> EntryIcon {
 
 /// The favicon reference of a cache entry as an icon, or `fallback` for a
 /// site without one.
-fn icon_of(favicon: Option<String>, fallback: EntryIcon) -> EntryIcon {
-    favicon.map_or(fallback, EntryIcon::AssetIcon)
+fn icon_of(favicon: Option<String>, fallback: Icon) -> Icon {
+    favicon.map_or(fallback, Icon::AssetIcon)
 }
 
 // =========================================================
@@ -168,19 +168,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn favicon_or_returns_an_icon_of_the_model_crate() {
+        let fakes = crate::testing::fakes();
+        fakes.set_website(
+            "example.com",
+            LookupResult::Hit(CacheEntry {
+                title: None,
+                description: None,
+                favicon: Some("torchsnap-favicon://localhost/e.png".into()),
+            }),
+        );
+        let fallback = Icon::HeroIcon("globe-alt".into());
+
+        assert_eq!(
+            favicon_or("example.com", fallback.clone()),
+            Icon::AssetIcon("torchsnap-favicon://localhost/e.png".into())
+        );
+        assert_eq!(favicon_or("unknown.example", fallback.clone()), fallback);
+    }
+
+    #[test]
     fn a_favicon_reference_becomes_an_asset_icon() {
         let icon = icon_of(
             Some("torchsnap-favicon://localhost/a.png".into()),
-            EntryIcon::Emoji("x".into()),
+            Icon::Emoji("x".into()),
         );
         assert!(
-            matches!(icon, EntryIcon::AssetIcon(ref r) if r == "torchsnap-favicon://localhost/a.png")
+            matches!(icon, Icon::AssetIcon(ref r) if r == "torchsnap-favicon://localhost/a.png")
         );
     }
 
     #[test]
     fn a_site_without_a_favicon_gets_the_fallback() {
-        let icon = icon_of(None, EntryIcon::Emoji("x".into()));
-        assert!(matches!(icon, EntryIcon::Emoji(ref e) if e == "x"));
+        let icon = icon_of(None, Icon::Emoji("x".into()));
+        assert!(matches!(icon, Icon::Emoji(ref e) if e == "x"));
     }
 }

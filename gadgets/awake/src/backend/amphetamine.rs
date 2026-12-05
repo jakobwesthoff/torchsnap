@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use torchsnap_gadget_sdk::command::{self, CommandError, CommandResult};
 use torchsnap_gadget_sdk::command_types::CommandOptions;
-use torchsnap_gadget_sdk::{EntryIcon, RequestError};
+use torchsnap_gadget_sdk::{Icon, RequestError};
 
 use super::{
     AMPHETAMINE_BUNDLE_ID, BackendFuture, KeepAwakeBackend, SessionKind, SessionRequest,
@@ -198,8 +198,8 @@ impl KeepAwakeBackend for AmphetamineBackend {
         Box::pin(async { run_osascript(STOP_SCRIPT, ACTION_TIMEOUT).await.map(|_| ()) })
     }
 
-    fn entry_icon(&self) -> Option<EntryIcon> {
-        Some(EntryIcon::AppIcon(AMPHETAMINE_BUNDLE_ID.to_string()))
+    fn entry_icon(&self) -> Option<Icon> {
+        Some(Icon::AppIcon(AMPHETAMINE_BUNDLE_ID.to_string()))
     }
 }
 
@@ -480,7 +480,7 @@ mod tests {
         assert!(
             matches!(
                 AmphetamineBackend.entry_icon(),
-                Some(EntryIcon::AppIcon(ref id)) if id == "com.if.Amphetamine"
+                Some(Icon::AppIcon(ref id)) if id == "com.if.Amphetamine"
             ),
             "expected the Amphetamine bundle id app icon"
         );

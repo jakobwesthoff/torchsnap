@@ -324,8 +324,8 @@ fn build_spec(status: &Result<SessionStatus, String>, parsed: &Query) -> EntrySp
 /// The fallback icon for entries with no real application to
 /// point at: the error entry, and any entry the backend does not
 /// supply its own icon for.
-fn default_icon() -> EntryIcon {
-    EntryIcon::HeroIcon("bolt".to_string())
+fn default_icon() -> Icon {
+    Icon::HeroIcon("bolt".to_string())
 }
 
 /// Choose the icon for the entry `search()` is about to build.
@@ -334,10 +334,7 @@ fn default_icon() -> EntryIcon {
 /// so it never shows that application's icon. Otherwise the
 /// backend's icon wins, falling back to the default when the
 /// backend does not supply one.
-fn resolve_icon(
-    status: &Result<SessionStatus, String>,
-    backend_icon: Option<EntryIcon>,
-) -> EntryIcon {
+fn resolve_icon(status: &Result<SessionStatus, String>, backend_icon: Option<Icon>) -> Icon {
     match status {
         Err(_) => default_icon(),
         Ok(_) => backend_icon.unwrap_or_else(default_icon),
@@ -347,10 +344,10 @@ fn resolve_icon(
 /// Map the pure [`EntrySpec`] onto a scored row, carrying the
 /// caller-chosen `icon`. Kept a pure mapper: the backend-dependent
 /// icon choice lives in `search()`.
-fn spec_to_entry(spec: EntrySpec, icon: EntryIcon) -> Scored<Op> {
+fn spec_to_entry(spec: EntrySpec, icon: Icon) -> Scored<Op> {
     let row = ui::item(spec.id, spec.title)
         .subtitle(spec.subtitle)
-        .icon(icon.into());
+        .icon(icon);
     match spec.action {
         Some((label, op)) => row.primary(label, op),
         None => row,
@@ -1152,8 +1149,8 @@ mod tests {
     /// backend's `entry_icon()` returns, so tests can tell "the
     /// icon `spec_to_entry` was given" apart from "the default
     /// bolt icon" by construction rather than by value overlap.
-    fn app_icon() -> EntryIcon {
-        EntryIcon::AppIcon("com.if.Amphetamine".to_string())
+    fn app_icon() -> Icon {
+        Icon::AppIcon("com.if.Amphetamine".to_string())
     }
 
     fn assert_is_app_icon(icon: Option<&Icon>) {
@@ -1229,12 +1226,10 @@ mod tests {
     #[test]
     fn resolve_icon_error_status_is_default_even_with_a_backend_icon() {
         let status: Result<SessionStatus, String> = Err("boom".to_string());
-        assert!(
-            matches!(resolve_icon(&status, None), EntryIcon::HeroIcon(ref name) if name == "bolt")
-        );
+        assert!(matches!(resolve_icon(&status, None), Icon::HeroIcon(ref name) if name == "bolt"));
         assert!(matches!(
             resolve_icon(&status, Some(app_icon())),
-            EntryIcon::HeroIcon(ref name) if name == "bolt"
+            Icon::HeroIcon(ref name) if name == "bolt"
         ));
     }
 
@@ -1242,7 +1237,7 @@ mod tests {
     fn resolve_icon_ok_status_falls_back_to_default_without_a_backend_icon() {
         assert!(matches!(
             resolve_icon(&inactive(), None),
-            EntryIcon::HeroIcon(ref name) if name == "bolt"
+            Icon::HeroIcon(ref name) if name == "bolt"
         ));
     }
 
@@ -1250,7 +1245,7 @@ mod tests {
     fn resolve_icon_ok_status_uses_the_backend_icon_when_present() {
         assert!(matches!(
             resolve_icon(&inactive(), Some(app_icon())),
-            EntryIcon::AppIcon(ref id) if id == "com.if.Amphetamine"
+            Icon::AppIcon(ref id) if id == "com.if.Amphetamine"
         ));
     }
 }
