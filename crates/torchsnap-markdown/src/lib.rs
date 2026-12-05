@@ -12,7 +12,9 @@
 //! its target only when that is an `http` or `https` URL. Everything
 //! else becomes plain text.
 //!
-//! The module is pure: it knows nothing about GPUI.
+//! The crate knows nothing about GPUI or the product's domain, so core
+//! and the ui crate may both depend on it (ADR 0073). A [`Document`]
+//! holds plain owned data, so an `Arc<Document>` can cross threads.
 
 use comrak::nodes::{AstNode, ListType, NodeValue};
 use comrak::{Arena, Options, parse_document};
@@ -346,6 +348,12 @@ mod tests {
             text.push('\n');
         }
         text
+    }
+
+    #[test]
+    fn a_document_can_cross_threads() {
+        fn send_and_sync<T: Send + Sync>() {}
+        send_and_sync::<Document>();
     }
 
     #[test]

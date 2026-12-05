@@ -52,6 +52,15 @@ fn crate_dir(name: &str) -> PathBuf {
     workspace_root().join("crates").join(name)
 }
 
+/// The crates under `crates/`: the app and the crates it is built from.
+const CRATES: &[&str] = &[
+    "torchsnap-core",
+    "torchsnap-platform",
+    "torchsnap-markdown",
+    "torchsnap-ui",
+    "torchsnap-app",
+];
+
 // =========================================================
 // Rule 1: dependency direction (`cargo metadata`)
 // =========================================================
@@ -209,6 +218,11 @@ const CRATE_RULES: &[CrateRule] = &[
         transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
         direct_bans: &[],
     },
+    CrateRule {
+        name: "torchsnap-markdown",
+        transitive_bans: &["gpui*", "tauri*", "torchsnap-*"],
+        direct_bans: &[],
+    },
 ];
 
 fn dependency_violations(graph: &Graph, rules: &[CrateRule]) -> Vec<String> {
@@ -324,12 +338,7 @@ fn test_support_violations(crate_name: &str, manifest: &str) -> Vec<String> {
 
 #[test]
 fn no_default_build_enables_test_support() {
-    for name in [
-        "torchsnap-core",
-        "torchsnap-platform",
-        "torchsnap-ui",
-        "torchsnap-app",
-    ] {
+    for name in CRATES {
         let manifest = read(&crate_dir(name).join("Cargo.toml"));
         let violations = test_support_violations(name, &manifest);
         assert!(violations.is_empty(), "{violations:#?}");
@@ -525,18 +534,13 @@ fn prints_to_a_terminal(text: &str) -> bool {
 /// its one `report` helper writes to stderr directly.
 const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
 
-/// The Rust files of the four crates: sources, tests, examples, build
+/// The Rust files of the [`CRATES`]: sources, tests, examples, build
 /// scripts and the core fixture crates.
 fn all_crate_files() -> Vec<PathBuf> {
-    [
-        "torchsnap-core",
-        "torchsnap-platform",
-        "torchsnap-ui",
-        "torchsnap-app",
-    ]
-    .iter()
-    .flat_map(|name| rust_files(&crate_dir(name)))
-    .collect()
+    CRATES
+        .iter()
+        .flat_map(|name| rust_files(&crate_dir(name)))
+        .collect()
 }
 
 #[test]
@@ -638,14 +642,9 @@ fn no_source_prints_to_a_terminal() {
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
         .filter(|file| {
-            let in_src = [
-                "torchsnap-core",
-                "torchsnap-platform",
-                "torchsnap-ui",
-                "torchsnap-app",
-            ]
-            .iter()
-            .any(|name| file.starts_with(crate_dir(name).join("src")));
+            let in_src = CRATES
+                .iter()
+                .any(|name| file.starts_with(crate_dir(name).join("src")));
             let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
             in_src && !pre_logger
         })
@@ -702,12 +701,20 @@ const UI_WORD_EXEMPT: &[&str] = &[
 ];
 
 /// The lines of `text` (outside its test module) that hold a product
-/// word as a whole word.
+/// word as a whole word. The name of a crate in `UI_MAY_USE`, as code
+/// spells it (`torchsnap_markdown`), does not count.
 fn product_word_lines(text: &str) -> Vec<String> {
+    let allowed: Vec<String> = UI_MAY_USE
+        .iter()
+        .map(|name| name.replace('-', "_"))
+        .collect();
     without_test_module(text)
         .lines()
         .enumerate()
         .filter(|(_, line)| {
+            let line = allowed
+                .iter()
+                .fold((*line).to_owned(), |line, name| line.replace(name, ""));
             line.split(|c: char| !c.is_ascii_alphabetic())
                 .any(|word| PRODUCT_WORDS.contains(&word.to_ascii_lowercase().as_str()))
         })
@@ -1099,6 +1106,26 @@ mod planted {
         assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
     }
 
+    /// Core and the ui crate both use the Markdown crate, so it may use
+    /// neither them nor GPUI.
+    #[test]
+    fn the_markdown_crate_depending_on_gpui_or_another_torchsnap_crate_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-markdown", "torchsnap-gadget-ui"),
+            ("torchsnap-markdown", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = crate_rule_violations(&graph);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-markdown depends on gpui (banned: gpui*)",
+                "torchsnap-markdown depends on torchsnap-gadget-ui (banned: torchsnap-*)",
+            ]
+        );
+    }
+
     #[test]
     fn ui_may_depend_on_the_markdown_crate() {
         let graph = graph(&[("torchsnap-ui", "torchsnap-markdown")]);
@@ -1238,6 +1265,19 @@ mod planted {
         assert_eq!(product_word_lines("// ported from React").len(), 1);
         assert_eq!(product_word_lines("// the Gadgets page").len(), 1);
         assert!(product_word_lines("// the strip reacts to the pointer").is_empty());
+    }
+
+    /// The ui crate names the crates of `UI_MAY_USE` in its imports, and
+    /// only those names are exempt.
+    #[test]
+    fn a_crate_the_ui_crate_may_use_is_no_product_word() {
+        assert!(product_word_lines("use torchsnap_markdown::{Block, Document};").is_empty());
+        assert!(product_word_lines("//! Draws a [`torchsnap_markdown::Document`].").is_empty());
+        assert_eq!(product_word_lines("use torchsnap_core::icons;").len(), 1);
+        assert_eq!(
+            product_word_lines("use torchsnap_markdown::parse; // the launcher").len(),
+            1
+        );
     }
 
     #[test]

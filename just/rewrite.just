@@ -3,11 +3,12 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Quality gates of the root Cargo workspace: `torchsnap-core`,
-# `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app`, the GPUI
-# build of Torchsnap (ADR 0073). `quality.just` hangs each recipe into
-# its aggregate, so `just fullcycle` runs them next to the gadget gates.
+# `torchsnap-platform`, `torchsnap-markdown`, `torchsnap-ui` and
+# `torchsnap-app`, the GPUI build of Torchsnap (ADR 0073). `quality.just`
+# hangs each recipe into its aggregate, so `just fullcycle` runs them
+# next to the gadget gates.
 
-# Run the tests of the root workspace (core, platform, ui, app)
+# Run the tests of the root workspace (core, platform, markdown, ui, app)
 test-workspace:
     cargo test --workspace
 

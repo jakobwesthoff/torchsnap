@@ -7418,6 +7418,7 @@ dependencies = [
  "tokio",
  "torchsnap-core",
  "torchsnap-gadget-ui",
+ "torchsnap-markdown",
  "torchsnap-platform",
  "torchsnap-ui",
 ]
@@ -7489,6 +7490,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-markdown"
+version = "0.0.0"
+dependencies = [
+ "comrak",
+]
+
+[[package]]
 name = "torchsnap-platform"
 version = "0.0.0"
 dependencies = [
@@ -7532,7 +7540,6 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "chrono",
- "comrak",
  "flate2",
  "global-hotkey",
  "gpui",
@@ -7544,6 +7551,7 @@ dependencies = [
  "simplecss",
  "smallvec",
  "tempfile",
+ "torchsnap-markdown",
  "unicode-segmentation",
 ]
 

@@ -49,6 +49,8 @@ at the repository root:
 - `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
   that core, the app and the gadget SDK share, which every gadget builds
   for `wasm32-wasip2`.
+- `torchsnap-markdown`: the Markdown parser that core and the ui crate
+  both use, host-only and without GPUI.
 
 Allowed dependencies:
 
@@ -56,12 +58,16 @@ Allowed dependencies:
 |---|---|---|
 | `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-ui` | `tauri*`, `torchsnap-*` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 | `torchsnap-gadget-ui` | `gpui*`, `tauri*`, `torchsnap-*` | |
+| `torchsnap-markdown` | `gpui*`, `tauri*`, `torchsnap-*` | |
 
 `gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
-dependency.
+dependency. Of the `torchsnap-*` crates, `torchsnap-ui` may depend on
+`torchsnap-markdown` only. Every other `torchsnap-*` crate of the
+workspace is one of its bans by name, and a crate in neither list fails
+the test.
 
 Inside `torchsnap-app`, a window module under `windows/` imports no
 other window, no adapter and nothing of the bridge; `shared/` imports

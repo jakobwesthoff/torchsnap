@@ -2,11 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The release-notes Markdown subset: parse with `comrak`, render as
-//! blocks.
+//! Draws a [`torchsnap_markdown::Document`] as blocks of text.
 //!
 //! TODO: U5 fills this module.
 
 mod link_box;
-pub mod parse;
 pub mod view;

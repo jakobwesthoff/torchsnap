@@ -2,13 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The release notes of the update window and the gadget validator
-//! judge links with two implementations of one rule, because the ui
-//! crate may not depend on the gadget model. This test runs one corpus
-//! through both so they cannot drift apart.
+//! The Markdown parser and the gadget validator judge links with two
+//! implementations of one rule, because the Markdown crate may not
+//! depend on the gadget model. This test runs one corpus through both so
+//! they cannot drift apart.
 
 use torchsnap_gadget_ui::ui::link;
-use torchsnap_ui::markdown::parse::is_safe_link;
+use torchsnap_markdown::is_safe_link;
 
 const SCHEMES: &[&str] = &[
     "https://",

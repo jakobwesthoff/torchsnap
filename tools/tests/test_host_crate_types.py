@@ -36,13 +36,13 @@ class RootWorkspaceCrateTypesTest(unittest.TestCase):
         self.assertIsNotNone(shutil.which("cargo"), "cargo is not on PATH")
         self.packages = workspace_packages(ROOT_MANIFEST)
 
-    def test_the_root_workspace_holds_the_four_crates_and_the_release_tool(self):
+    def test_the_root_workspace_holds_the_app_crates_and_the_release_tool(self):
         # The release tool `torchsnap-sign-update` (ADR 0086) builds with
-        # the root lockfile like the four app crates.
+        # the root lockfile like the app crates.
         self.assertEqual(
             sorted(package["name"] for package in self.packages),
-            ["torchsnap-app", "torchsnap-core", "torchsnap-platform",
-             "torchsnap-sign-update", "torchsnap-ui"])
+            ["torchsnap-app", "torchsnap-core", "torchsnap-markdown",
+             "torchsnap-platform", "torchsnap-sign-update", "torchsnap-ui"])
 
     def test_every_root_library_is_a_plain_rust_library(self):
         # The GPUI app links its libraries statically into one binary;

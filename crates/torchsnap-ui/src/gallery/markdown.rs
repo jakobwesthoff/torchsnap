@@ -5,12 +5,12 @@
 //! Stories of the `MarkdownView`. The sample notes are demo content, not
 //! strings of the product.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{AnyElement, App, IntoElement, Window};
+use torchsnap_markdown::parse;
 
 use super::Story;
-use crate::markdown::parse::parse;
 use crate::markdown::view::MarkdownView;
 
 pub const STORIES: &[Story] = &[
@@ -22,7 +22,7 @@ pub const STORIES: &[Story] = &[
 
 /// A view whose links go nowhere: the gallery has no opener.
 fn view(id: &'static str, markdown: &str) -> AnyElement {
-    MarkdownView::new(id, Rc::new(parse(markdown)), |_, _, _| {}).into_any_element()
+    MarkdownView::new(id, Arc::new(parse(markdown)), |_, _, _| {}).into_any_element()
 }
 
 fn release_notes(_: &mut Window, _: &mut App) -> AnyElement {

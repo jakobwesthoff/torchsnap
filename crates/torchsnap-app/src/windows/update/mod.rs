@@ -23,7 +23,6 @@ mod tests;
 #[cfg(all(test, feature = "visual-tests"))]
 mod screenshots;
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -33,9 +32,9 @@ use gpui::{
 };
 use serde_json::json;
 use torchsnap_core::updates::state::Phase;
+use torchsnap_markdown::{Document, parse};
 use torchsnap_platform::Opener;
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
-use torchsnap_ui::markdown::parse::{Document, parse};
 use torchsnap_ui::theme;
 
 use self::words::{
@@ -99,7 +98,7 @@ pub fn init_with(opener: Arc<dyn Opener>, cx: &mut App) {
 /// One release of the notes, parsed once per offer.
 struct NoteSection {
     heading: String,
-    document: Rc<Document>,
+    document: Arc<Document>,
 }
 
 pub struct UpdateWindow {
@@ -175,7 +174,7 @@ impl UpdateWindow {
                     Some(date) => format!("{} ({date})", release.version),
                     None => release.version.clone(),
                 },
-                document: Rc::new(parse(&release.notes)),
+                document: Arc::new(parse(&release.notes)),
             })
             .collect();
         self.notes_text = available

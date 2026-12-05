@@ -7,16 +7,18 @@ root. Setting up a checkout and the common recipes are in the
 
 ## The crates
 
-The app is four crates (ADR 0073). `gadgets/` is a second workspace with
-its own lockfile. The fixture crates in `crates/torchsnap-core/tests/fixtures`
-are standalone wasm crates, each with a `[workspace]` of its own. The root
-workspace has a fifth member, `tools/sign-update`, the release signing tool.
+The app is four crates and the Markdown parser they share (ADR 0073).
+`gadgets/` is a second workspace with its own lockfile. The fixture
+crates in `crates/torchsnap-core/tests/fixtures` are standalone wasm
+crates, each with a `[workspace]` of its own. The root workspace has a
+sixth member, `tools/sign-update`, the release signing tool.
 
 | Crate | Holds |
 |-------|-------|
 | `torchsnap-core` | Host logic: gadget runtime and host, settings, control server, updater engine, logging collector, mascot selection. No UI toolkit. |
 | `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
-| `torchsnap-ui` | GPUI components, theme, text editing, markdown and the gallery of stories. |
+| `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
+| `torchsnap-ui` | GPUI components, theme, text editing, the Markdown view and the gallery of stories. |
 | `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
 
 `crates/torchsnap-app/tests/architecture.rs` fails when a rule below is
@@ -31,13 +33,19 @@ dependencies count, not dev-dependencies and build-dependencies.
 |-------|---------------------------------------|-----------------------------|
 | `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate | `objc2*` |
+| `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
+| `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 
 So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through
 `torchsnap-platform`. GPUI itself depends on `objc2`, which is why the
 ban is on direct dependencies only.
+
+The ui crate may use `torchsnap-markdown` (`UI_MAY_USE` in
+`tests/architecture.rs`) and bans every other `torchsnap-*` crate by
+name. A new `torchsnap-*` crate in the workspace fails the test until it
+is added to one of the two lists.
 
 Other rules the test checks:
 
@@ -51,7 +59,8 @@ Other rules the test checks:
   reads text and a re-export would hide a path from it.
 - Outside `gallery/`, `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
   the test module of each file, `torchsnap-ui` names none of the words
-  Torchsnap, gadget, launcher, React and Tailwind. Components take their
+  Torchsnap, gadget, launcher, React and Tailwind, except in the names of
+  the crates it may use (`torchsnap_markdown`). Components take their
   strings as parameters and know no product.
 - Files under `torchsnap-app/src/shared/` name `crate::ports` or
   `crate::models` only if they are on the list in `tests/architecture.rs`,
@@ -65,9 +74,9 @@ Other rules the test checks:
 - No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
   contains `orderOut`.
 - No type named `SelectableText` exists.
-- Every `.rs` file of the four crates starts with the MPL header, after
+- Every `.rs` file of the five crates starts with the MPL header, after
   a shebang line if there is one.
-- No file under `src/` of the four crates prints with `println!`,
+- No file under `src/` of the five crates prints with `println!`,
   `eprintln!`, `print!`, `eprint!` or `dbg!`, except `src/single_instance.rs`
   of the app, which runs before the logger exists. Use the `log` crate.
 
@@ -82,7 +91,8 @@ build does not), then a scan for colour literals, then
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate
-  when run from the root. `torchsnap-core` has none.
+  when run from the root. `torchsnap-core` and `torchsnap-markdown` have
+  none.
 - All three disallow `std::process::Command::{status, output, spawn}`,
   `std::thread::sleep`, `std::sync::mpsc::Receiver::{recv, recv_timeout}`,
   `tokio::time::sleep` and the macros `println!`, `eprintln!` and `dbg!`.
@@ -91,10 +101,11 @@ build does not), then a scan for colour literals, then
   `SettingsNotifier`, `FrecencyStore`, `IconCache`,
   `WebsiteMetadataService`, `FaviconStore`, `LoggingSystem`). Only
   `adapters/` names them, through one `#![expect]` in `adapters/mod.rs`.
-- `unwrap_used` is denied in platform, ui and app (`[lints.clippy]` in
-  their manifests). Use `expect()` with the reason it cannot fail.
+- `unwrap_used` is denied in platform, markdown, ui and app
+  (`[lints.clippy]` in their manifests). Use `expect()` with the reason
+  it cannot fail.
 - `let_underscore_must_use`, `map_err_ignore` and `unused_result_ok` are
-  denied in all four crates, tests included. A result nobody needs goes
+  denied in all five crates, tests included. A result nobody needs goes
   through `torchsnap_core::best_effort::discard` (with the reason),
   `best_effort::remove_file` or `remove_dir_all` (leftovers), or
   `torchsnap_ui::released::ignore_released` (an update of a view that may
@@ -112,7 +123,7 @@ build does not), then a scan for colour literals, then
 - The rustdoc step fails on any rustdoc warning, such as a broken or
   redundant doc link or text in angle brackets that rustdoc reads as an
   HTML tag (write it in backticks). It checks the docs of every item,
-  private ones included. The four crates allow
+  private ones included. The five crates allow
   `rustdoc::private_intra_doc_links` (`[lints.rustdoc]` in their
   manifests), so a public item's docs may link a private item. A doc link
   to an item that exists only under `cfg(test)` does not resolve; name it

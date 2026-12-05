@@ -1,0 +1,22 @@
+[package]
+name = "torchsnap-markdown"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's Markdown subset: parses Markdown into a block model with safe links, without GPUI"
+
+[dependencies]
+comrak = { version = "0.59", default-features = false }
+
+[lints.clippy]
+unwrap_used = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+return_self_not_must_use = "warn"
+
+# `just lint-workspace-docs` documents private items too, so a link from
+# a public item to a private one resolves in the docs it checks.
+[lints.rustdoc]
+private_intra_doc_links = "allow"

@@ -47,13 +47,13 @@ test-gadgets:
 # tools that check single lines. It stays out of `fullcycle`, and needs
 # cargo-llvm-cov and the `llvm-tools` rustup component (`just doctor`
 # checks both). `coverage-crates` covers the root workspace (core,
-# platform, ui, app and the release tool). The gadget workspace has no
-# coverage recipe.
+# platform, markdown, ui, app and the release tool). The gadget
+# workspace has no coverage recipe.
 
 # Write test coverage reports for the Rust crates
 coverage: coverage-crates
 
-# Write test coverage reports for the root workspace (core, platform, ui, app).
+# Write test coverage reports for the root workspace (core, platform, markdown, ui, app).
 # The clean comes first because a report built on top of earlier runs'
 # leftovers in the llvm-cov target maps counts onto lines that no longer
 # hold that code.

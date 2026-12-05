@@ -9,7 +9,8 @@ Torchsnap is a desktop application written in Rust. Its windows are
 built with GPUI, and the code is split into four crates:
 `torchsnap-core` (host logic), `torchsnap-platform` (operating system
 services), `torchsnap-ui` (components and theme) and `torchsnap-app`
-(windows and the `torchsnap` binary), see ADR 0073. Gadgets are WASM
+(windows and the `torchsnap` binary), plus `torchsnap-markdown`, the
+Markdown parser core and ui share, see ADR 0073. Gadgets are WASM
 components targeting `wasm32-wasip2`, distributed as single-file
 `.torchsnap` archives. `torchsnap-core` loads them at runtime via
 `wasmtime`, mediates every host capability through a manifest-declared
@@ -89,8 +90,8 @@ first time `cargo` runs in the repository.
 
 Torchsnap uses [`just`](https://github.com/casey/just) as its task
 runner. The app is one Cargo workspace at the repository root (the
-crates `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui` and
-`torchsnap-app`); gadgets are a second workspace in `gadgets/`, built
+crates `torchsnap-core`, `torchsnap-platform`, `torchsnap-markdown`,
+`torchsnap-ui` and `torchsnap-app`); gadgets are a second workspace in `gadgets/`, built
 with plain `cargo build --release` against the `wasm32-wasip2` target.
 `cargo-component` is **not** used. WIT inspection and formatting use
 `wasm-tools`.

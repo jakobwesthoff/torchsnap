@@ -13,6 +13,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontStyle, FontWeight, InteractiveElement,
@@ -20,9 +21,9 @@ use gpui::{
     StatefulInteractiveElement, Styled, StyledText, TextRun, TextStyle, UnderlineStyle, Window,
     div, px,
 };
+use torchsnap_markdown::{Block, Document, Inline};
 
 use super::link_box::{link_box, scrolled_to, write_link_bounds};
-use super::parse::{Block, Document, Inline};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::theme::{Colors, Metrics, TextSize, Theme};
@@ -100,7 +101,7 @@ pub(crate) fn list_marker(start: Option<u64>, index: usize) -> String {
 #[derive(IntoElement)]
 pub struct MarkdownView {
     id: ElementId,
-    document: Rc<Document>,
+    document: Arc<Document>,
     on_open: OpenLink,
     label: Option<SharedString>,
     scroll: Option<ScrollHandle>,
@@ -109,7 +110,7 @@ pub struct MarkdownView {
 impl MarkdownView {
     pub fn new(
         id: impl Into<ElementId>,
-        document: Rc<Document>,
+        document: Arc<Document>,
         on_open: impl Fn(&str, &mut Window, &mut App) + 'static,
     ) -> Self {
         Self {
@@ -457,9 +458,9 @@ mod tests {
     use gpui::{
         FontStyle, FontWeight, Modifiers, TestAppContext, TextStyle, UnderlineStyle, point, px,
     };
+    use torchsnap_markdown::parse;
 
     use super::*;
-    use crate::markdown::parse::parse;
     use crate::test_support::probe;
 
     fn plain(text: &str) -> Inline {
@@ -573,7 +574,7 @@ mod tests {
     }
 
     fn view_of(markdown: &str, opened: Rc<RefCell<Vec<String>>>) -> impl Fn() -> gpui::AnyElement {
-        let document = Rc::new(parse(markdown));
+        let document = Arc::new(parse(markdown));
         move || {
             let opened = opened.clone();
             MarkdownView::new("notes", document.clone(), move |url, _, _| {
@@ -723,7 +724,7 @@ mod tests {
     fn a_link_that_takes_focus_scrolls_into_view_of_its_scroll_view(cx: &mut TestAppContext) {
         use crate::scroll::ScrollView;
         let handle = ScrollHandle::new();
-        let document = Rc::new(parse(&format!(
+        let document = Arc::new(parse(&format!(
             "{}[last](https://example.com/last)",
             "filler line\n\n".repeat(30)
         )));
@@ -757,7 +758,7 @@ mod tests {
     ) -> (ScrollHandle, &'a mut gpui::VisualTestContext) {
         use crate::scroll::ScrollView;
         let handle = ScrollHandle::new();
-        let document = Rc::new(parse(markdown));
+        let document = Arc::new(parse(markdown));
         let tracked = handle.clone();
         let (_, cx) = probe(cx, move || {
             gpui::div()
