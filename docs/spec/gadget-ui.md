@@ -311,8 +311,8 @@ pub struct Style {
   it has drawn so far, widening in the frame after a wider row comes into
   view. With `reading` its rows are
   lines to read, such as code, not items to choose: the list is a stop of
-  Tab but never the active stop, and Ctrl+D and Ctrl+U scroll it (see
-  "The search field"). With `active` a list takes the search field's keys
+  Tab but never the active stop, it scrolls by pixels instead of by whole
+  rows, and Ctrl+D and Ctrl+U scroll it (see "The search field"). With `active` a list takes the search field's keys
   (see "Tab stops"); a list marked `reading` and `active` is refused.
 - A `virtual_grid` declares a minimum cell width, from 16 to 400 points,
   and an aspect ratio, from 0.25 to 4. The host takes as many columns as
@@ -334,8 +334,12 @@ pub struct Style {
   height counts each cell as `2 × min_cell_width / aspect` points high:
   every column is narrower than twice the minimum cell width, in a pane
   of any width, and a grid has at most a row per cell.
-- Both scroll by whole rows (a grid by its rows), and a section header
-  counts as a row. A wheel moves one row per line; a trackpad's motion
+- A list without `reading` and a grid scroll by whole rows (a grid by its
+  rows), and a section header counts as a row. A list marked `reading`
+  scrolls by pixels: the wheel and the trackpad move it by their own
+  deltas, a dragged scrollbar rests where it is dropped, Ctrl+D and
+  Ctrl+U move it by half its height, and it remembers no rest. The rest
+  of this bullet is about the lists and grids that snap. A wheel moves one row per line; a trackpad's motion
   adds up until it makes a row, so a slow swipe still scrolls and a fast
   one moves several rows. Where the list rests depends on the way it
   moved. Scrolled down, by the wheel, the trackpad, PageDown, Ctrl+D or
@@ -550,11 +554,8 @@ view. While the search field has focus, Ctrl+D and Ctrl+U scroll that
 `div` by half its height. The kit's scroll area is such a `div`, and the
 clipboard history's detail scrolls in one. A view without such a `div`
 scrolls its first list marked `reading` from the field instead, such as
-code that does not wrap. Such a list moves by half the rows it holds
-whole, rounded down and at least one, through its own steps by rows, and
-the move counts as scrolling down or up: after Ctrl+D the bottom row is
-whole and flush with the bottom edge, after Ctrl+U the top row with the
-top edge (see "Virtual collections"). While the tree shows an overlay, only such a
+code that does not wrap. Such a list moves by half its height in
+points, as a scrolling `div` does. While the tree shows an overlay, only such a
 `div` or list inside the overlay counts, as the scrim covers the rest.
 The footer names Ctrl+D and Ctrl+U while what they scroll holds more than
 it shows.

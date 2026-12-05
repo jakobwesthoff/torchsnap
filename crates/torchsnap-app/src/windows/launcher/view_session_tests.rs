@@ -6905,19 +6905,14 @@ fn code_in_pane(lines: usize, height: f32) -> Tree {
     Tree::from(pane)
 }
 
-/// Ctrl+D and Ctrl+U move a list by half the rows in view, through the
-/// list's own steps, and count as scrolling down and up: after Ctrl+D the
-/// bottom row is whole, after Ctrl+U the top row. A pane of 110 points
-/// holds 5 whole lines of 20 points and a cut one, so half is 2 rows, and
-/// a move by rows lands apart from a move by half the pane's points.
+/// Ctrl+D and Ctrl+U move a list of lines to read by half its height in
+/// points, not by rows: a pane of 110 points moves by 55, which is no
+/// multiple of the 20 point lines.
 #[gpui::test]
-fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_rows_as_a_direction(cx: &mut TestAppContext) {
-    let row = torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
+fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_height(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 110.0)]), cx);
     assert_eq!(detail_viewport(&launcher, cx), 110.0);
 
-    // From the top the first step completes the cut 6th line, the second
-    // brings in the 7th; the next two the 8th and 9th.
     let mut moves = Vec::new();
     for key in ["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"] {
         press(cx, key);
@@ -6928,32 +6923,24 @@ fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_rows_as_a_direction(cx: &mu
     assert_eq!(
         moves,
         [
-            ("ctrl-d", 7.0 * row - 110.0),
-            ("ctrl-d", 9.0 * row - 110.0),
-            // From 70 the top line (60 to 80) is cut: the first step up
-            // completes it, the second brings in the one above.
-            ("ctrl-u", 2.0 * row),
+            ("ctrl-d", 55.0),
+            ("ctrl-d", 110.0),
+            ("ctrl-u", 55.0),
             ("ctrl-u", 0.0),
         ],
-        "the bottom line whole after Ctrl+D, the top line after Ctrl+U"
     );
 }
 
-/// A pane with less than two whole rows still moves by one.
+/// A pane lower than a line still moves, by half its height.
 #[gpui::test]
-fn ctrl_d_moves_unwrapped_code_by_one_row_at_least(cx: &mut TestAppContext) {
-    let row = torchsnap_ui_kit::components::CODE_LINE_HEIGHT;
+fn ctrl_d_moves_unwrapped_code_in_a_low_pane_by_half_its_height(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_tree(column(vec![code_in_pane(80, 30.0)]), cx);
     assert_eq!(detail_viewport(&launcher, cx), 30.0);
 
     press(cx, "ctrl-d");
     settle(cx);
     settle(cx);
-    assert_eq!(
-        detail_scrolled(&launcher, cx),
-        2.0 * row - 30.0,
-        "the cut second line came in whole at the bottom"
-    );
+    assert_eq!(detail_scrolled(&launcher, cx), 15.0);
 }
 
 // =========================================================

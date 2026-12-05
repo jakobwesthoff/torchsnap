@@ -506,6 +506,10 @@ pub(super) struct Collection<'a, A> {
     /// The rows scroll sideways together, the content as wide as the
     /// widest row drawn so far; otherwise each cell cuts its item.
     pub(super) scroll_x: bool,
+    /// The rows scroll by whole rows and rest on a row. A list of lines to
+    /// read scrolls by pixels instead, as the rows are no items to move a
+    /// selection through.
+    pub(super) snap: bool,
 }
 
 impl<A: Clone + 'static> Collection<'_, A> {
@@ -597,14 +601,17 @@ impl<A: Clone + 'static> Collection<'_, A> {
                 }
                 followed.update(cx, |followed, _| *followed = Some(reveal));
             }
-            // The list stays where the wheel or a revealed row left it; any
-            // other offset goes to the nearest line top (`Lines::rest_at`).
-            let to = lines.rest_at(scrolled, height, *rest.read(cx));
-            if (to - scrolled).abs() > SAME_PLACE {
-                scrolled = to;
-                handle.set_offset(point(handle.offset().x, px(-to)));
+            if self.snap {
+                // The list stays where the wheel or a revealed row left
+                // it; any other offset goes to the nearest line top
+                // (`Lines::rest_at`).
+                let to = lines.rest_at(scrolled, height, *rest.read(cx));
+                if (to - scrolled).abs() > SAME_PLACE {
+                    scrolled = to;
+                    handle.set_offset(point(handle.offset().x, px(-to)));
+                }
+                remember_rest(&rest, to, height, cx);
             }
-            remember_rest(&rest, to, height, cx);
         }
 
         if let Some(report) = &context.report {
@@ -615,17 +622,20 @@ impl<A: Clone + 'static> Collection<'_, A> {
                     visible: lines.visible_items(scrolled, height),
                 },
             );
-            // The owner scrolls a list of lines to read from the search
-            // field, by its rows.
+            // The owner scrolls a list from the search field: by its rows
+            // when it snaps to them, else by half its height like a
+            // scrolling `div`.
             report.scroller_drawn(context.path.clone(), handle.clone());
-            report.rows_drawn(
-                context.path.clone(),
-                RowScroll {
-                    lines: lines.clone(),
-                    handle: handle.clone(),
-                    rest: rest.clone(),
-                },
-            );
+            if self.snap {
+                report.rows_drawn(
+                    context.path.clone(),
+                    RowScroll {
+                        lines: lines.clone(),
+                        handle: handle.clone(),
+                        rest: rest.clone(),
+                    },
+                );
+            }
         }
         let visible = lines.in_view(scrolled, height);
 
@@ -744,10 +754,15 @@ impl<A: Clone + 'static> Collection<'_, A> {
         // The content prepaints after the scroll area recorded the
         // viewport on the handle, so from here on the handle holds this
         // collection's viewport.
-        let content = div()
-            .relative()
-            .h(px(lines.height))
-            .on_scroll(wheel)
+        let content = div().relative().h(px(lines.height));
+        // Without the listener the scroll area moves the list by the
+        // event's own pixels.
+        let content = if self.snap {
+            content.on_scroll(wheel)
+        } else {
+            content
+        };
+        let content = content
             .on_children_prepainted(move |_, _, cx| {
                 if !*laid_out.read(cx) {
                     laid_out.update(cx, |laid_out, _| *laid_out = true);

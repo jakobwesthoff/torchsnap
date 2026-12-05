@@ -1985,6 +1985,17 @@ fn rows_in_pane(
     pane_height: f32,
     sections: Vec<torchsnap_ui_kit::primitives::Section>,
 ) -> Primitive<String> {
+    list_in_pane(total, row_height, pane_height, sections, false)
+}
+
+/// Like [`rows_in_pane`], a list of lines to read when `reading`.
+fn list_in_pane(
+    total: u32,
+    row_height: f32,
+    pane_height: f32,
+    sections: Vec<torchsnap_ui_kit::primitives::Section>,
+    reading: bool,
+) -> Primitive<String> {
     let rows = (0..total)
         .map(|n| {
             keyed(
@@ -2006,7 +2017,7 @@ fn rows_in_pane(
         sections,
         placeholder: keyed("placeholder", width(10.0), Overflow::default(), Vec::new()),
         scroll_x: false,
-        reading: false,
+        reading,
         active: false,
     });
     let pane = Sizing {
@@ -2084,6 +2095,102 @@ fn a_section_title_counts_as_a_line_in_both_directions(cx: &mut TestAppContext) 
         below_the_pane_top(cx, "row-0"),
         0.0,
         "the first title went, row 0 is whole at the top"
+    );
+}
+
+#[gpui::test]
+fn a_list_to_read_scrolls_by_the_pixels_of_the_wheel(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        list_in_pane(30, 20.0, 100.0, Vec::new(), true),
+    );
+    settle(cx);
+    wheel_down(cx, 8.0);
+    assert_eq!(
+        below_the_pane_top(cx, "row-0"),
+        -8.0,
+        "8 points are 8 points"
+    );
+    wheel_down(cx, 13.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -21.0);
+}
+
+#[gpui::test]
+fn a_list_to_read_stays_between_rows_in_the_next_frames(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        list_in_pane(30, 20.0, 100.0, Vec::new(), true),
+    );
+    settle(cx);
+    wheel_down(cx, 7.0);
+    for _ in 0..3 {
+        cx.update(|window, _| window.refresh());
+        settle(cx);
+    }
+    assert_eq!(below_the_pane_top(cx, "row-0"), -7.0);
+}
+
+#[gpui::test]
+fn a_dragged_scrollbar_of_a_list_to_read_rests_where_it_is_dropped(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        list_in_pane(30, 20.0, 100.0, Vec::new(), true),
+    );
+    settle(cx);
+    let thumb = cx
+        .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+        .expect("30 rows in a 100 point pane need a thumb");
+    let grab = thumb.center();
+    let to = gpui::point(grab.x, grab.y + px(13.0));
+    cx.simulate_mouse_down(grab, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, gpui::Modifiers::none());
+    settle(cx);
+    let scrolled = -below_the_pane_top(cx, "row-0");
+    assert!(scrolled > 0.0, "the drag scrolled");
+    assert_ne!(scrolled % 20.0, 0.0, "scrolled {scrolled} points");
+}
+
+#[gpui::test]
+fn half_a_page_of_a_list_to_read_is_half_its_viewport_in_points(cx: &mut TestAppContext) {
+    // 105 points are 5.25 rows: a list by rows would move 2 of them, 40.
+    let (report, cx) = draw_reporting(
+        cx,
+        Rc::default(),
+        list_in_pane(30, 20.0, 105.0, Vec::new(), true),
+    );
+    cx.update(|window, app| {
+        report.scroll_half_page("test/pane/list", true, app);
+        window.refresh();
+    });
+    settle(cx);
+    assert_eq!(below_the_pane_top(cx, "row-0"), -52.5);
+    cx.update(|window, app| {
+        report.scroll_half_page("test/pane/list", false, app);
+        window.refresh();
+    });
+    settle(cx);
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0);
+}
+
+#[gpui::test]
+fn a_list_to_read_does_not_scroll_past_its_ends(cx: &mut TestAppContext) {
+    let cx = draw(
+        cx,
+        Rc::default(),
+        list_in_pane(10, 20.0, 90.0, Vec::new(), true),
+    );
+    settle(cx);
+    wheel_down(cx, -30.0);
+    assert_eq!(below_the_pane_top(cx, "row-0"), 0.0);
+    wheel_down(cx, 500.0);
+    assert_eq!(
+        below_the_pane_top(cx, "row-9"),
+        70.0,
+        "the last row is flush"
     );
 }
 

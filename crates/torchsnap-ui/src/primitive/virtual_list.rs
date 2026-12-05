@@ -32,6 +32,7 @@ pub(super) fn render<A: Clone + 'static>(
         sections: &props.sections,
         placeholder: &props.placeholder,
         scroll_x: props.scroll_x,
+        snap: !props.reading,
     }
     .render(context, owner, window, cx)
 }

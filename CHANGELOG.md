@@ -591,6 +591,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A list a gadget marks `reading`, such as the lines of `code` and
+  `long_text`, scrolls by pixels with the wheel, the trackpad and the
+  scrollbar, and Ctrl+D and Ctrl+U move it by half its height. Lists and
+  grids without `reading` keep scrolling by whole rows.
+
 - For gadget authors: Torchsnap refuses a search answer or a published
   catalog whole when one of its rows breaks a rule, as it refuses a view's
   tree, and names the row in the console. It no longer cleans, cuts or

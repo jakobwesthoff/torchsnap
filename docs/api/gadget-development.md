@@ -1462,16 +1462,17 @@ is shown, and another note's detail starts at its top.
   each line is a row of a list that scrolls sideways, so only
   the lines in view are drawn and a long text is cut into excerpts like
   any list. Its lines are read, not chosen: the search field's arrows and
-  Return pass it by, and Ctrl+D and Ctrl+U scroll it from the field when
-  the view has no scroll area, by half the lines in view: after Ctrl+D
-  the bottom line is whole, after Ctrl+U the top line. Wrapped (`wrap: true`), the text is one
+  Return pass it by, it scrolls by pixels, not by whole rows, and Ctrl+D
+  and Ctrl+U scroll it from the field when the view has no scroll area, by
+  half its height. Wrapped (`wrap: true`), the text is one
   `text` as tall as its lines, which scrolls with what holds it, such as
   a scroll area.
 - `ui::long_text(ui::LongText::new(key, text))` shows a text of many lines in
   the normal font; set `family: ui::tokens::Family::Mono` for the monospaced
   one. It is the list of lines of `code` without wrapping: each line is a
   row that scrolls sideways, only the lines in view are drawn, and the search
-  field's arrows and Return pass it by. `LongText::new` takes a `Block`, which
+  field's arrows and Return pass it by, and it scrolls by pixels, not by
+  whole rows. `LongText::new` takes a `Block`, which
   holds 128 000 characters at most. `ui::LongText::from_lines(key, lines)`
   takes one string a line, as a `Vec<String>` or a `ui::RowSource` that builds
   the lines of the range it is asked for, such as a log read from a file. Such

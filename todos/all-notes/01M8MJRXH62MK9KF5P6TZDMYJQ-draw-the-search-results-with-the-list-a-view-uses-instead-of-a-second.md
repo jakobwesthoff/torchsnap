@@ -96,5 +96,5 @@ well:
 
 - Verdict: refine. Holds (line numbers drifted).
 - Do now: the smaller step (draw a page as one tree with one owner instead of eight) and the pointer rule. The view ignores the pointer position (`Launcher::point_view` takes `_position`), so a key press in a view is undone by a tiny mouse move; file that as a bug of its own and fix it with the shared `HoverGate`.
-- Later, as a design question with 01M8MK28XG: whether the inline view becomes a list header or stays its own stop. Opus's addendum shows that a list sized by the layout (not by row arithmetic) would also remove the inline view's measuring.
+- Later, as a design question: whether the inline view becomes a list header or stays its own stop. Opus's addendum shows that a list sized by the layout (not by row arithmetic) would also remove the inline view's measuring. Collections with a selection keep scrolling by whole rows (Jakob, asqr round 95, 2026-11-30; only `reading` lists scroll by pixels).
 - The missing pointer gate of a view was fixed in the commit that adds this line (2026-11-29); the refactor stays open.

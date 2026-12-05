@@ -558,9 +558,10 @@ pub struct VirtualListProps<N> {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scroll_x: bool,
     /// The rows are lines to read, such as code, not items to choose: the
-    /// list is never the stop that takes the search field's keys, and
-    /// Ctrl+D and Ctrl+U scroll it from the field when no `div` of the view
-    /// is marked `scroll_from_field`.
+    /// list is never the stop that takes the search field's keys, it
+    /// scrolls by pixels instead of by whole rows, and Ctrl+D and Ctrl+U
+    /// scroll it from the field when no `div` of the view is marked
+    /// `scroll_from_field`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
     /// The list takes the search field's keys, as a tabgroup marked
