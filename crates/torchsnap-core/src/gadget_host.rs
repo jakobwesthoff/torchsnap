@@ -194,8 +194,8 @@ impl EntryPoint {
 /// Hold `effects` against `entry_point` and do what the host does
 /// itself. Returns what the launcher still has to act on: for a result
 /// action the effects it honours, for a shortcut none, since no launcher
-/// is open. Every effect that cannot be honoured is dropped with one
-/// warn about the gadget.
+/// is open. The effects that cannot be honoured are dropped with one warn
+/// about the gadget for each kind.
 fn apply_effects(
     services: &dyn HostServices,
     console: &Log,
@@ -204,6 +204,7 @@ fn apply_effects(
     effects: Vec<Effect>,
 ) -> Vec<Effect> {
     let mut for_launcher = Vec::new();
+    let mut drops: Vec<(&'static str, usize)> = Vec::new();
     for effect in effects {
         match (entry_point, effect) {
             (EntryPoint::Result, kept @ (Effect::Dismiss | Effect::OpenView(_))) => {
@@ -224,17 +225,37 @@ fn apply_effects(
             (EntryPoint::Shortcut, Effect::OpenView(request)) => {
                 services.show_launcher_with_gadget_view(gadget_id, &request.view, None);
             }
-            (entry_point, dropped) => {
-                crate::record!(
-                    console.for_gadget(gadget_id),
-                    Warn,
-                    "gadget.effect",
-                    effect = dropped.name();
-                    "Dropped the {} effect of {gadget_id} at a {} entry point: it has no meaning there",
-                    dropped.name(),
-                    entry_point.name()
-                );
+            (_, dropped) => {
+                let name = dropped.name();
+                match drops.iter_mut().find(|(known, _)| *known == name) {
+                    Some((_, count)) => *count += 1,
+                    None => drops.push((name, 1)),
+                }
             }
+        }
+    }
+    // One record per kind with its count, so a gadget that answers with
+    // thousands of effects does not fill the console.
+    for (name, count) in drops {
+        if count == 1 {
+            crate::record!(
+                console.for_gadget(gadget_id),
+                Warn,
+                "gadget.effect",
+                effect = name;
+                "Dropped the {name} effect of {gadget_id} at a {} entry point: it has no meaning there",
+                entry_point.name()
+            );
+        } else {
+            crate::record!(
+                console.for_gadget(gadget_id),
+                Warn,
+                "gadget.effect",
+                effect = name,
+                count = count as u64;
+                "Dropped {count} {name} effects of {gadget_id} at a {} entry point: they have no meaning there",
+                entry_point.name()
+            );
         }
     }
     for_launcher
@@ -4759,6 +4780,39 @@ mod host_services_tests {
                 records[0].message
             );
         }
+    }
+
+    #[test]
+    fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
+        let (calls, records) = press_shortcut_answering(outcome_of(vec![Effect::Close; 1_000]));
+
+        assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
+        assert_eq!(records.len(), 1, "{} records", records.len());
+        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert!(
+            records[0].message.contains("1000") && records[0].message.contains("close"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
+    fn different_dropped_effects_write_one_warn_each_in_the_order_they_came() {
+        let (_, records) = press_shortcut_answering(outcome_of(vec![
+            Effect::Close,
+            Effect::ShowMessage("a".into()),
+            Effect::Close,
+            Effect::ShowMessage("b".into()),
+            Effect::Close,
+        ]));
+
+        assert_eq!(records.len(), 2, "{records:#?}");
+        assert!(records[0].message.contains("3") && records[0].message.contains("close"));
+        assert!(
+            records[1].message.contains("2") && records[1].message.contains("show-message"),
+            "{}",
+            records[1].message
+        );
     }
 
     #[test]

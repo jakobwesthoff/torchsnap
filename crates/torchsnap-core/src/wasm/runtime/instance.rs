@@ -278,7 +278,7 @@ impl WasmGadgetInstance {
         drop(call);
 
         let outcome = match result {
-            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects)),
+            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects, &self.console)),
             Ok(Err(msg)) => Err(anyhow::anyhow!(
                 "gadget shortcut_pressed() returned error: {msg}"
             )),
@@ -481,7 +481,7 @@ impl WasmGadgetInstance {
         drop(call);
 
         let outcome = match result {
-            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects)),
+            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects, &self.console)),
             Ok(Err(msg)) => Err(anyhow::anyhow!("gadget execute() returned error: {msg}")),
             Err(error) => Err(error),
         };

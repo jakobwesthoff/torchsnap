@@ -207,7 +207,24 @@ impl From<torchsnap::gadget::ui_types::Effect> for torchsnap_gadget_ui::Effect {
 /// share (quit, devtools).
 pub(crate) fn outcome_of(
     effects: Vec<torchsnap::gadget::ui_types::Effect>,
+    console: &crate::console::Log,
 ) -> native::NativeOutcome {
+    // `props` is room for what later versions add. The host does not read
+    // them, and a gadget that sets them learns so here.
+    for effect in &effects {
+        if let torchsnap::gadget::ui_types::Effect::OpenView(request) = effect
+            && !request.props.is_empty()
+        {
+            crate::record!(
+                console,
+                Warn,
+                "gadget.effect",
+                view = request.view.as_str();
+                "Ignored the props of the request for the view {}: this host does not read them",
+                request.view
+            );
+        }
+    }
     native::NativeOutcome {
         effects: effects.into_iter().map(Into::into).collect(),
         host: None,
@@ -644,7 +661,7 @@ mod tests {
             }),
         ];
 
-        let outcome = outcome_of(wit);
+        let outcome = outcome_of(wit, &crate::console::Collector::new(true).log());
 
         assert_eq!(outcome.host, None);
         assert_eq!(
@@ -670,8 +687,49 @@ mod tests {
     }
 
     #[test]
+    fn a_view_request_with_props_is_decoded_without_them_and_logged_naming_the_gadget() {
+        use torchsnap::gadget::tree::{Prop, Value};
+        use torchsnap::gadget::ui_types::{Effect as Wit, ViewRequest};
+
+        let collector = crate::console::Collector::new(true);
+        let request = |props| {
+            Wit::OpenView(ViewRequest {
+                view: "history".into(),
+                argument: None,
+                query: None,
+                props,
+            })
+        };
+        let wit = vec![
+            request(vec![Prop {
+                name: "n".into(),
+                value: Value::Int(3),
+            }]),
+            request(vec![]),
+        ];
+
+        let outcome = outcome_of(wit, &collector.log().for_gadget("things"));
+
+        assert_eq!(outcome.effects.len(), 2);
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.effect")
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Warn);
+        assert_eq!(records[0].gadget.as_deref(), Some("things"));
+        assert!(
+            records[0].message.contains("props"),
+            "{}",
+            records[0].message
+        );
+    }
+
+    #[test]
     fn an_empty_wit_answer_is_an_outcome_without_effects() {
-        assert_eq!(outcome_of(vec![]), native::NativeOutcome::none());
+        let console = crate::console::Collector::new(true).log();
+        assert_eq!(outcome_of(vec![], &console), native::NativeOutcome::none());
     }
 
     #[test]
