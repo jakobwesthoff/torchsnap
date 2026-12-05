@@ -644,17 +644,24 @@ fn measure_the_statements_at_the_gadget_bound() {
     std::fs::write(&report_path, report).expect("write the report");
 }
 
-/// Fills gadget databases to the real bound, two with a plain table of
-/// rows of 1000 bytes and of 64 KiB and one with an FTS5 index, and times
-/// `quick_check` over each: over the whole database and over the one table,
-/// with time enough and with deadlines of 100 and 20 ms. Run alone and by hand:
-/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure_quick_check`;
-/// it writes its report to `sqlmig-quickcheck.txt` in the system's
-/// temporary directory.
+/// Fills gadget databases to the bound, with a plain table of rows of 1000
+/// bytes, one of rows of 64 KiB, a table and an index of its text, an FTS5
+/// index and an R*Tree index, and times `quick_check` and
+/// `integrity_check` over each, over the whole database and over the one
+/// table, with time enough and with a deadline of 20 ms. Run alone and by
+/// hand:
+/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure_the_checks`;
+/// it writes its report to `sqlmig-checks.txt` in the system's temporary
+/// directory.
 #[test]
-#[ignore = "fills 256 MiB three times; a measurement, not a check"]
-fn measure_quick_check_at_the_gadget_bound() {
+#[ignore = "fills the gadget bound five times; a measurement, not a check"]
+fn measure_the_checks_at_the_gadget_bound() {
     use std::fmt::Write as _;
+    let schema = format!(
+        "{SCHEMA} CREATE TABLE keyed (id INTEGER PRIMARY KEY, k TEXT NOT NULL); \
+         CREATE INDEX keyed_k ON keyed (k); \
+         CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1, y0, y1);"
+    );
     let mut report = String::new();
     let fills = [
         (
@@ -668,18 +675,36 @@ fn measure_quick_check_at_the_gadget_bound() {
              INSERT INTO blobs (v) SELECT randomblob(65536) FROM c",
         ),
         (
+            "keyed",
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10000) \
+             INSERT INTO keyed (k) SELECT hex(randomblob(32)) FROM c",
+        ),
+        (
             "notes",
             "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 1000) \
              INSERT INTO notes (body) SELECT replace(hex(randomblob(600)), 'A', ' ') FROM c",
         ),
+        (
+            "boxes",
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10000) \
+             INSERT INTO boxes (x0, x1, y0, y1) \
+             SELECT x * 7919 % 100000, x * 7919 % 100000 + 1, x * 104729 % 100000, \
+             x * 104729 % 100000 + 1 FROM c",
+        ),
     ];
+    let bounds_of = |limit: Duration| StatementBounds {
+        deadline: Instant::now() + limit,
+        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        abort: None,
+    };
     for (table, batch) in fills {
         let dir = tempfile::tempdir().expect("create temp dir");
-        let database = open_with(&db_path(&dir), &[SCHEMA], DatabaseLimits::GADGET);
+        let mut database = open_with(&db_path(&dir), &[&schema], DatabaseLimits::GADGET);
         let started = Instant::now();
         let mut batches = 0;
         let stopped = loop {
-            let filled = execute(&database, batch);
+            let filled =
+                database.execute(batch.to_owned(), vec![], bounds_of(Duration::from_secs(60)));
             if filled.is_err() {
                 break filled;
             }
@@ -692,26 +717,18 @@ fn measure_quick_check_at_the_gadget_bound() {
             started.elapsed()
         )
         .expect("a String takes the text");
-        let mut database = database;
-        for (label, limit) in [
-            ("time enough", Duration::from_secs(600)),
-            ("100 ms", Duration::from_millis(100)),
-            ("20 ms", Duration::from_millis(20)),
-        ] {
+        for limit in [Duration::from_secs(600), Duration::from_millis(20)] {
             for sql in [
                 "PRAGMA quick_check(1)".to_owned(),
                 format!("SELECT * FROM pragma_quick_check('{table}')"),
+                "PRAGMA integrity_check(1)".to_owned(),
+                format!("SELECT * FROM pragma_integrity_check('{table}')"),
             ] {
-                let bounds = StatementBounds {
-                    deadline: Instant::now() + limit,
-                    max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
-                    abort: None,
-                };
                 let started = Instant::now();
-                let result = database.query(sql.clone(), vec![], bounds);
+                let result = database.query(sql.clone(), vec![], bounds_of(limit));
                 writeln!(
                     report,
-                    "  {sql} ({label}): {:?}, {result:?}",
+                    "  {sql} ({limit:?}): {:?}, {result:?}",
                     started.elapsed()
                 )
                 .expect("a String takes the text");
@@ -723,11 +740,11 @@ fn measure_quick_check_at_the_gadget_bound() {
                         started.elapsed()
                     )
                     .expect("a String takes the text");
-                    database = open_with(&db_path(&dir), &[SCHEMA], DatabaseLimits::GADGET);
+                    database = open_with(&db_path(&dir), &[&schema], DatabaseLimits::GADGET);
                 }
             }
         }
     }
-    let report_path = std::env::temp_dir().join("sqlmig-quickcheck.txt");
+    let report_path = std::env::temp_dir().join("sqlmig-checks.txt");
     std::fs::write(&report_path, report).expect("write the report");
 }

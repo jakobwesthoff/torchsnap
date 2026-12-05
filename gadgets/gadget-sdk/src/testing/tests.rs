@@ -720,6 +720,26 @@ fn a_case_sensitive_like_of_a_prefix_searches_an_index() {
     );
 }
 
+/// The checks of the database take time in proportion to it, and a
+/// deadline stops them as any statement.
+#[test]
+fn quick_check_and_integrity_check_run() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE items (name TEXT)", &[])
+        .expect("creates the table");
+    for sql in [
+        "PRAGMA quick_check",
+        "PRAGMA integrity_check(1)",
+        "SELECT * FROM pragma_integrity_check('items')",
+    ] {
+        let row = sql_storage::query_one(&db, sql, &[])
+            .unwrap_or_else(|error| panic!("{sql}: {error}"))
+            .expect("one row");
+        assert_eq!(row.text(0), Some("ok"), "{sql}");
+    }
+}
+
 /// A call sends one statement; 100 000 of them fit its 1 MiB of SQL and
 /// are refused without a stack frame for each.
 #[test]

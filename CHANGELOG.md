@@ -95,11 +95,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own databases are not counted against it. A gadget's SQL may use only
   the pragmas that keep to these bounds: it may set `user_version`,
   `application_id`, `foreign_keys`, `defer_foreign_keys`, `query_only`
-  and `case_sensitive_like`,
-  set `journal_mode` to `wal`, run `quick_check`, and read the schema and
-  the settings Torchsnap chose; every other pragma fails with "not
-  authorized". Of
-  SQLite's functions, `json_patch`, `json_pretty`, `unhex` and the R*Tree
+  and `case_sensitive_like`, set `journal_mode` to `wal`, run
+  `quick_check` and `integrity_check`, and read the schema and the
+  settings Torchsnap chose; every other pragma fails with "not
+  authorized". Of SQLite's functions, `json_patch`, `json_pretty`, `unhex` and the R*Tree
   check functions fail with "not authorized" too, as does reading `dbstat`.
   Called from a column's default, or from a constraint of a database
   written before, such a function fails with "<name>() is not allowed in a

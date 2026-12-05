@@ -918,11 +918,22 @@ fn a_gadget_connection_refuses_a_journal_mode_other_than_wal() {
     assert_refused(&open_in(&dir), "PRAGMA journal_mode = MEMORY");
 }
 
-/// One instruction of it walks the whole database.
 #[test]
-fn a_gadget_connection_refuses_integrity_check() {
+fn a_gadget_runs_integrity_check_over_a_table_and_the_whole_database() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    assert_refused(&open_in(&dir), "PRAGMA integrity_check");
+    let database = open_in(&dir);
+    insert(&database, "a");
+    let ok = [[SqlValue::Text("ok".into())]];
+
+    assert_eq!(run(&database, "PRAGMA integrity_check").expect("whole"), ok);
+    assert_eq!(
+        run(&database, "PRAGMA integrity_check(1)").expect("one error"),
+        ok
+    );
+    assert_eq!(
+        run(&database, "SELECT * FROM pragma_integrity_check('items')").expect("one table"),
+        ok
+    );
 }
 
 #[test]

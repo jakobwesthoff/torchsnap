@@ -116,8 +116,8 @@ A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
 set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
 `query_only` and `case_sensitive_like`, set `journal_mode` to `wal`, run
-`quick_check` with any
-value, read the schema pragmas and read the settings the host chose,
+`quick_check` and `integrity_check` with any value, read the schema
+pragmas and read the settings the host chose,
 `recursive_triggers` among them. It may
 call the functions whose time grows no faster than their arguments, and
 FTS3's `optimize`; `json_patch`, `jsonb_patch`, `json_pretty`, `unhex`, the
@@ -289,15 +289,21 @@ the size of the database. At the 256 MiB bound, measured through a gadget's
 connection in a debug build on an Apple Silicon Mac, `'rebuild'` took 3.1
 seconds and `'integrity-check'` 0.8 seconds, `count(*)` and `DROP TABLE`
 less than 0.04 seconds, and `'optimize'` and a delete of a tenth of an FTS5
-index's rows failed with "database or disk is full". `quick_check`, which a
-gadget may run over the whole database or one table, also takes time in
-proportion to its size: at the bound, `quick_check(1)` over the whole
-database took 0.08 seconds with rows of 1000 bytes, 0.03 seconds with
-rows of 64 KiB and 1.1 seconds with an FTS5 index (Apple M4 Pro). SQLite
-looks at the progress handler on each page of a B-tree it checks, and a
-deadline of 20 ms stopped the check of the first and of the FTS5 database
-after 20 to 22 ms; the check of the database of 64 KiB rows ended at
-33 ms and failed on the deadline then. Sorter spill files and
+index's rows failed with "database or disk is full". `quick_check` and
+`integrity_check`, which a gadget may run over the whole database or one
+table, take time in proportion to its size too; SQLite's code calls
+`quick_check` linear and `integrity_check`, which also checks every index
+against its table, O(N log N). With the database filled to the bound
+(debug build, Apple M4 Pro), `quick_check(1)` and `integrity_check(1)`
+over the whole database each took 0.09 seconds with rows of 1000 bytes,
+0.04 seconds with rows of 64 KiB, 1.2 seconds with an FTS5 index and 5.9
+to 6.3 seconds with an R*Tree index, whose check `quick_check` runs as
+well; on a table of short texts with an index of them `quick_check(1)`
+took 0.16 seconds and `integrity_check(1)` 3.7. SQLite looks at the
+progress handler on each page of a B-tree it checks and in the loops of
+the index check, and a deadline of 20 ms stopped every check at 20 to
+33 ms; only on the database of 64 KiB rows did the checks end their run
+of 38 ms and fail on the deadline then. Sorter spill files and
 the tables SQLite builds for one statement stay on disk without a bound for
 as long as that statement runs. A gadget's database otherwise takes at most
 256 MiB for the gadget's own writes, 16 MiB more for each update whose

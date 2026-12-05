@@ -1783,9 +1783,10 @@ keeps working.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
   `foreign_keys`, `defer_foreign_keys`, `query_only` and
   `case_sensitive_like`; set
-  `journal_mode` to `wal`, the mode the host uses; run `quick_check`
-  over the whole database or one table, which takes time in proportion
-  to the database; read the schema
+  `journal_mode` to `wal`, the mode the host uses; run `quick_check` and
+  `integrity_check` over the whole database or one table, which take
+  time in proportion to the database and stop at the call's time limit;
+  read the schema
   (`table_info`, `table_xinfo`, `table_list`, `index_list`, `index_info`,
   `index_xinfo`, `foreign_key_list`, `foreign_key_check`); and read the
   settings the host chose (`journal_mode`, `synchronous`, `busy_timeout`,
@@ -1794,8 +1795,7 @@ keeps working.
   `collation_list`, `recursive_triggers`). Every other pragma fails with
   `not authorized`, reading as well as setting: some change how much
   memory or time the connection takes (`temp_store`, `cache_size`,
-  `mmap_size`, `threads`), some walk the whole database in one step
-  (`integrity_check`).
+  `mmap_size`, `threads`).
 - Of SQLite's functions a gadget may call those whose time grows no
   faster than their arguments: the core, aggregate, window, date and
   time, JSON and full-text search functions, FTS3's `optimize` among
