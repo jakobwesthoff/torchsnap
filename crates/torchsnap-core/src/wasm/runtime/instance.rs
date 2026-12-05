@@ -130,6 +130,17 @@ impl WasmGadgetInstance {
         !timed_out.timed_out()
     }
 
+    /// Whether a guest call of this instance runs now.
+    pub(crate) fn has_running_calls(&self) -> bool {
+        *self.calls.count.lock().expect("call count not poisoned") > 0
+    }
+
+    /// Whether `abort` was called.
+    #[cfg(test)]
+    pub(crate) fn is_aborted(&self) -> bool {
+        self.abort.is_set()
+    }
+
     /// Ends the call that runs now, and every later one, at the next look of
     /// the epoch callback: the gadget is being turned off and its store is
     /// not used again.

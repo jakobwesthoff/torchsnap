@@ -1222,6 +1222,16 @@ impl Gadget for WasmGadgetBridge {
         }
     }
 
+    fn abort_calls(&self) {
+        // An abort flag on an idle instance would also cut the guest's
+        // `disable()` that `disable_by` calls after the wait.
+        if let Some(instance) = self.current_instance()
+            && instance.has_running_calls()
+        {
+            instance.abort();
+        }
+    }
+
     fn begin_shutdown(&self) {
         // A start that still runs would hold the lifecycle lock that the
         // disable waits for until its time limit.
@@ -4014,6 +4024,47 @@ migrations = ["migrations/001_init.sql"]
             "the idle wait of 5 s was not skipped: {:?}",
             started.elapsed()
         );
+        assert!(!bridge.instance_is_some());
+    }
+
+    #[test]
+    fn abort_calls_cuts_a_call_that_runs_and_leaves_the_instance_in_place() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_behind_a_busy_lane(tmp.path(), std::time::Duration::from_millis(50));
+        let instance = bridge.current_instance().expect("an instance");
+
+        Gadget::abort_calls(&*bridge);
+
+        assert!(instance.is_aborted(), "the running call is cut");
+        assert!(
+            bridge.instance_is_some(),
+            "the disable that follows still takes the instance"
+        );
+        bridge.disable();
+    }
+
+    #[test]
+    fn abort_calls_leaves_an_idle_gadget_alone_so_its_disable_still_runs() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+        let instance = bridge.current_instance().expect("an instance");
+
+        Gadget::abort_calls(&*bridge);
+
+        assert!(
+            !instance.is_aborted(),
+            "an abort flag would cut the guest's disable() as well"
+        );
+    }
+
+    #[test]
+    fn abort_calls_on_a_disabled_gadget_does_nothing() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _collector, _causes) = cutting_bridge(tmp.path());
+        bridge.disable();
+
+        Gadget::abort_calls(&*bridge);
+
         assert!(!bridge.instance_is_some());
     }
 

@@ -89,10 +89,16 @@ seconds is not waited for: the abort goes out at once, for a user disable as
 for quit. The thread that delivers a settings change is blocked for that
 time.
 
-Quit begins the shutdown of every gadget first. The 3 second wait is shared;
-the cut and the waits after it run per stuck gadget, one after another.
+Quit begins the shutdown of every gadget first, then waits for all of them
+under one shared deadline of 3 seconds. When the deadline passes, the host
+cuts the running call of every gadget that is still busy at the same moment,
+so the 1 second waits for the cut overlap. A gadget with no call running is
+not cut. Quit with several stuck gadgets therefore takes about 3 seconds plus
+one abort window. A gadget whose call ignores the cut still holds the quit
+for its abort window and the bounded release of its capabilities, about 2
+seconds, one gadget after another.
 `01M7X6VQ9QWJ0ZW5BGDRJWEY5V-abort-every-stuck-gadget-at-once-when-the-app-quits.md`
-plans to abort them all at once.
+covers that remainder.
 
 A call that ends after the lane closed settles nothing and arms no timer.
 

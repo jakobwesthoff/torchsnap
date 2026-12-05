@@ -546,17 +546,31 @@ impl GadgetSlot {
         self.submit(SlotChange::Start, serde_json::Value::Null);
     }
 
+    /// Cuts the start that runs, unless the queue already holds a newer
+    /// switch back on. An off the drain already took is left alone: the
+    /// drain applies it itself, and what runs by now may be a start the
+    /// user wanted after it.
+    fn cut_start_for_pending_off(&self) {
+        if self.dispatcher.pending(&SlotChange::Enabled) == Some(serde_json::Value::Bool(false)) {
+            self.gadget.abort_start();
+        }
+    }
+
     /// Deliver a settings change to this gadget. When another caller
     /// is draining this slot's dispatcher, this returns at once and
     /// that caller applies the change after the ones before it.
     fn submit(&self, change: SlotChange, value: serde_json::Value) {
         // A switch that goes off while `enable()` runs would wait for the
         // lifecycle lock, which the start holds until it ends. Cutting the
-        // start here lets the lock go sooner.
-        if matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false) {
-            self.gadget.abort_start();
-        }
+        // start lets the lock go sooner. The change is queued first, so a
+        // switch back on that follows it coalesces over the off before the
+        // decision to cut is taken.
+        let switched_off =
+            matches!(change, SlotChange::Enabled) && value == serde_json::Value::Bool(false);
         self.dispatcher.enqueue(change, value);
+        if switched_off {
+            self.cut_start_for_pending_off();
+        }
 
         // A panic is caught per change. Left to unwind, it would keep
         // the dispatcher's drain flag set and silence this gadget for
@@ -2034,6 +2048,12 @@ impl GadgetHost {
 /// before `disable()` runs. A gadget that is not running has nothing to
 /// disable, and one without a `disable()` is not waited for.
 fn disable_slots(slots: &[GadgetSlot]) {
+    disable_slots_within(slots, QUIT_WAIT);
+}
+
+/// `disable_slots` with `quit_wait` as the time the calls still running get
+/// before they are cut.
+fn disable_slots_within(slots: &[GadgetSlot], quit_wait: std::time::Duration) {
     for slot in slots {
         slot.shutting_down.store(true, Ordering::SeqCst);
     }
@@ -2045,20 +2065,49 @@ fn disable_slots(slots: &[GadgetSlot]) {
             slot.gadget.begin_shutdown();
         }
     }
-    let deadline = std::time::Instant::now() + QUIT_WAIT;
-    for slot in slots {
-        if !slot.gadget.has_disable() {
-            continue;
+    let deadline = std::time::Instant::now() + quit_wait;
+    // `running` is cleared before `disable_by` starts, so the gadget being
+    // disabled is marked here for as long as that call lasts.
+    let disabling: Vec<AtomicBool> = slots.iter().map(|_| AtomicBool::new(false)).collect();
+    let disabling = &disabling;
+    std::thread::scope(|scope| {
+        // The gadgets are waited for one after another, so a gadget that
+        // ignores the deadline would hold the cut of the next one back by
+        // its whole abort window. The watchdog cuts every call that still
+        // runs at the deadline, so those windows overlap. The quit ends
+        // its wait early by dropping `quit_done`.
+        let (quit_done, quit_over) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if quit_over.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                for (slot, disabling) in slots.iter().zip(disabling) {
+                    let alive =
+                        slot.running.load(Ordering::SeqCst) || disabling.load(Ordering::SeqCst);
+                    if slot.gadget.has_disable() && alive {
+                        slot.gadget.abort_calls();
+                    }
+                }
+            }
+        });
+        for (slot, disabling) in slots.iter().zip(disabling) {
+            if !slot.gadget.has_disable() {
+                continue;
+            }
+            let _lifecycle = slot
+                .lifecycle
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Marked before `running` is cleared, so the watchdog never
+            // sees a gadget that is about to be disabled as already off.
+            disabling.store(slot.running.load(Ordering::SeqCst), Ordering::SeqCst);
+            if slot.running.swap(false, Ordering::SeqCst) {
+                slot.enabled.store(false, Ordering::SeqCst);
+                slot.gadget.disable_by(deadline);
+            }
+            disabling.store(false, Ordering::SeqCst);
         }
-        let _lifecycle = slot
-            .lifecycle
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if slot.running.swap(false, Ordering::SeqCst) {
-            slot.enabled.store(false, Ordering::SeqCst);
-            slot.gadget.disable_by(deadline);
-        }
-    }
+        drop(quit_done);
+    });
 }
 
 /// How long a quitting app waits for the calls gadgets still run before it
@@ -3513,6 +3562,14 @@ pub(super) mod tests {
             teardown: Mutex<Vec<(&'static str, usize)>>,
             /// The deadline `disable_by` got.
             deadline: Mutex<Option<std::time::Instant>>,
+            /// A `disable_by` of a gadget that is stuck in host code waits
+            /// for `abort_calls` and notes whether the cut came.
+            stuck: bool,
+            cut: (Mutex<bool>, std::sync::Condvar),
+            /// When each `abort_calls` came.
+            cut_at: Mutex<Vec<std::time::Instant>>,
+            /// Whether the cut was there when the stuck `disable_by` ended.
+            ended_cut: AtomicBool,
         }
 
         impl Default for RecordingGadget {
@@ -3534,6 +3591,10 @@ pub(super) mod tests {
                     has_disable: true,
                     teardown: Mutex::new(Vec::new()),
                     deadline: Mutex::new(None),
+                    stuck: false,
+                    cut: (Mutex::new(false), std::sync::Condvar::new()),
+                    cut_at: Mutex::new(Vec::new()),
+                    ended_cut: AtomicBool::new(false),
                 }
             }
         }
@@ -3564,6 +3625,18 @@ pub(super) mod tests {
             fn end(&self, event: &'static str) {
                 self.events.lock().expect("not poisoned").push(event);
                 self.in_flight.fetch_sub(1, Ordering::SeqCst);
+            }
+
+            /// A gadget whose `disable_by` returns only once `abort_calls`
+            /// came, or after two seconds, so a missing cut fails a test
+            /// instead of hanging it.
+            fn stuck_until_cut(mut self) -> Self {
+                self.stuck = true;
+                self
+            }
+
+            fn cut_times(&self) -> Vec<std::time::Instant> {
+                self.cut_at.lock().expect("not poisoned").clone()
             }
 
             fn without_disable(mut self) -> Self {
@@ -3623,7 +3696,28 @@ pub(super) mod tests {
             fn disable_by(&self, deadline: std::time::Instant) {
                 self.note_teardown("disable_by");
                 *self.deadline.lock().expect("not poisoned") = Some(deadline);
+                if self.stuck {
+                    let (flag, cut) = &self.cut;
+                    let (flag, _) = cut
+                        .wait_timeout_while(
+                            flag.lock().expect("not poisoned"),
+                            std::time::Duration::from_secs(2),
+                            |cut| !*cut,
+                        )
+                        .expect("not poisoned");
+                    self.ended_cut.store(*flag, Ordering::SeqCst);
+                }
                 self.disable();
+            }
+
+            fn abort_calls(&self) {
+                self.cut_at
+                    .lock()
+                    .expect("not poisoned")
+                    .push(std::time::Instant::now());
+                let (flag, cut) = &self.cut;
+                *flag.lock().expect("not poisoned") = true;
+                cut.notify_all();
             }
 
             fn abort_start(&self) {
@@ -4395,6 +4489,112 @@ pub(super) mod tests {
             );
         }
 
+        /// Slots for `count` running gadgets that do not stop until they are cut.
+        fn stuck_slots(count: usize) -> (Vec<GadgetSlot>, Vec<Arc<RecordingGadget>>) {
+            let fixtures: Vec<Fixture> = (0..count)
+                .map(|_| {
+                    fixture(RecordingGadget::default().stuck_until_cut(), true).already_running()
+                })
+                .collect();
+            let gadgets = fixtures.iter().map(|f| Arc::clone(&f.gadget)).collect();
+            let slots = fixtures
+                .into_iter()
+                .map(|f| {
+                    Arc::try_unwrap(f.slot)
+                        .unwrap_or_else(|_| panic!("the fixture holds the only slot handle"))
+                })
+                .collect();
+            (slots, gadgets)
+        }
+
+        #[test]
+        fn quit_cuts_every_stuck_gadget_at_the_deadline_without_waiting_for_the_others() {
+            let (slots, gadgets) = stuck_slots(3);
+
+            disable_slots_within(&slots, std::time::Duration::from_millis(20));
+
+            for gadget in &gadgets {
+                assert!(
+                    gadget.ended_cut.load(Ordering::SeqCst),
+                    "the cut came before the wait of this gadget ended"
+                );
+                let deadline = gadget
+                    .deadline
+                    .lock()
+                    .expect("not poisoned")
+                    .expect("a deadline");
+                let cuts = gadget.cut_times();
+                assert_eq!(cuts.len(), 1, "one cut per gadget");
+                assert!(cuts[0] >= deadline, "no cut before the deadline");
+            }
+        }
+
+        #[test]
+        fn quit_cuts_nothing_when_every_gadget_stops_before_the_deadline() {
+            let first = fixture(RecordingGadget::default(), true).already_running();
+            let second = fixture(
+                RecordingGadget {
+                    id: "second",
+                    ..RecordingGadget::default()
+                },
+                true,
+            )
+            .already_running();
+            let gadgets = [Arc::clone(&first.gadget), Arc::clone(&second.gadget)];
+            let slots: Vec<GadgetSlot> = [first, second]
+                .into_iter()
+                .map(|f| Arc::try_unwrap(f.slot).unwrap_or_else(|_| panic!("one handle")))
+                .collect();
+            let (done, finished) = std_mpsc::channel();
+
+            let quitter = std::thread::spawn(move || {
+                disable_slots_within(&slots, std::time::Duration::from_secs(60));
+                done.send(()).expect("the test waits for the quit");
+            });
+
+            finished
+                .recv_timeout(GATE_TIMEOUT)
+                .expect("the quit does not wait for the deadline of a gadget that stopped");
+            quitter.join().expect("the quit finishes");
+            assert!(gadgets.iter().all(|g| g.cut_times().is_empty()));
+        }
+
+        #[test]
+        fn quit_cuts_neither_a_gadget_that_is_off_nor_one_with_nothing_to_disable() {
+            let off = fixture(RecordingGadget::default().stuck_until_cut(), false);
+            let plain = fixture(
+                RecordingGadget {
+                    id: "plain",
+                    ..RecordingGadget::default().without_disable()
+                },
+                true,
+            )
+            .already_running();
+            let busy = fixture(
+                RecordingGadget {
+                    id: "busy",
+                    ..RecordingGadget::default().stuck_until_cut()
+                },
+                true,
+            )
+            .already_running();
+            let gadgets = [
+                Arc::clone(&off.gadget),
+                Arc::clone(&plain.gadget),
+                Arc::clone(&busy.gadget),
+            ];
+            let slots: Vec<GadgetSlot> = [off, plain, busy]
+                .into_iter()
+                .map(|f| Arc::try_unwrap(f.slot).unwrap_or_else(|_| panic!("one handle")))
+                .collect();
+
+            disable_slots_within(&slots, std::time::Duration::from_millis(20));
+
+            assert_eq!(gadgets[0].cut_times().len(), 0, "off");
+            assert_eq!(gadgets[1].cut_times().len(), 0, "nothing to disable");
+            assert_eq!(gadgets[2].cut_times().len(), 1, "stuck");
+        }
+
         #[test]
         fn switching_a_gadget_off_cuts_its_start_before_it_waits_for_the_lifecycle() {
             let (gadget, gate) = RecordingGadget::default().with_enable_gate();
@@ -4410,6 +4610,55 @@ pub(super) mod tests {
 
             let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
             assert_eq!(calls, ["abort_start"], "while enable() still runs");
+            gate.release();
+            starting.join().expect("the start thread ends");
+        }
+
+        #[test]
+        fn a_pending_off_cuts_the_start_that_runs() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
+
+            f.slot.cut_start_for_pending_off();
+
+            let calls: Vec<&str> = f.gadget.teardown_calls().iter().map(|c| c.0).collect();
+            assert_eq!(calls, ["abort_start"]);
+        }
+
+        #[test]
+        fn a_switch_back_on_queued_after_the_off_keeps_the_start() {
+            let f = fixture(RecordingGadget::default(), true);
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(false));
+            f.slot.dispatcher.enqueue(SlotChange::Enabled, json!(true));
+
+            f.slot.cut_start_for_pending_off();
+
+            assert!(f.gadget.teardown_calls().is_empty());
+        }
+
+        #[test]
+        fn an_off_a_drain_already_took_cuts_nothing() {
+            let f = fixture(RecordingGadget::default(), true);
+
+            f.slot.cut_start_for_pending_off();
+
+            assert!(f.gadget.teardown_calls().is_empty());
+        }
+
+        #[test]
+        fn a_switch_off_is_queued_before_the_start_is_cut() {
+            let (gadget, gate) = RecordingGadget::default().with_enable_gate();
+            let f = fixture(gadget, true);
+            let starting = f.start_on_thread();
+            gate.wait_until_started();
+
+            f.slot.submit(SlotChange::Enabled, json!(false));
+
+            assert_eq!(
+                f.slot.dispatcher.pending(&SlotChange::Enabled),
+                Some(json!(false)),
+                "the start's drain has not reached the off yet"
+            );
             gate.release();
             starting.join().expect("the start thread ends");
         }
