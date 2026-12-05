@@ -24,6 +24,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::{SqlHandle, SqlValue, query_all, query_one};
 use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpRequest};
@@ -40,43 +41,14 @@ const BANG_SCORE: u32 = 1000;
 const BUNDLED_BANG_PATH: &str = "assets/bang.json";
 
 struct BangsPlugin;
-define_legacy_gadget!(BangsPlugin);
+define_gadget!(BangsPlugin);
 
 // =========================================================
-// Lifecycle
+// The gadget
 //
-// `enable()` populates the bang DB on first run. `disable()`
-// clears the pending-URL cell.
-// =========================================================
-
-impl Lifecycle for BangsPlugin {
-    fn enable() -> Result<(), String> {
-        let db = sql_storage::connection();
-        match check_has_data(&db) {
-            Ok(true) => {
-                info!("Bangs enabled (existing data in SQL store)");
-            }
-            Ok(false) => {
-                // First launch after install, or the SQL
-                // store was cleared. Try network first; fall
-                // back to the bundled `bang.json`.
-                import_from_best_source(&db);
-                info!("Bangs enabled (imported bang database)");
-            }
-            Err(e) => {
-                error!("Bangs enable: could not check SQL state: {e}");
-            }
-        }
-        Ok(())
-    }
-
-    fn disable() {
-        info!("Bangs disabled");
-    }
-}
-
-// =========================================================
-// Search
+// Query-only: the bang database lives in SQL, so the gadget
+// keeps no state of its own. `start` fills the database on
+// first run.
 // =========================================================
 
 /// What a bang result's actions do. Both carry the resolved
@@ -96,21 +68,62 @@ fn url_row(key: String, title: String, url: String) -> ui::Item<Command> {
         .copy(Action::labeled("Copy URL", Command::CopyUrl(url)))
 }
 
-// Query-only gadget: `entries()` keeps the trait's empty default.
-impl Search for BangsPlugin {
-    type Command = Command;
+impl Gadget for BangsPlugin {
+    type Msg = Command;
 
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
-        let Some((bang_trigger, bang_token_idx)) = find_bang_token(&query) else {
-            return SearchResponse::nothing();
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        let db = sql_storage::connection();
+        match check_has_data(&db) {
+            Ok(true) => {
+                info!("Bangs enabled (existing data in SQL store)");
+            }
+            Ok(false) => {
+                // First launch after install, or the SQL
+                // store was cleared. Try network first; fall
+                // back to the bundled `bang.json`.
+                import_from_best_source(&db);
+                info!("Bangs enabled (imported bang database)");
+            }
+            Err(e) => {
+                error!("Bangs enable: could not check SQL state: {e}");
+            }
+        }
+        Ok((BangsPlugin, Cmd::none()))
+    }
+
+    fn stop(self) {
+        info!("Bangs disabled");
+    }
+
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(Command::OpenUrl(url)) => match opener::open_url(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("open URL: {e}")),
+            },
+            GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
+                Ok(()) => Cmd::dismiss(),
+                Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
+            },
+            _ => Cmd::none(),
+        }
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        _matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        let Some((bang_trigger, bang_token_idx)) = find_bang_token(query) else {
+            return (SearchResponse::nothing(), Cmd::none());
         };
 
         let db = sql_storage::connection();
         let Ok(Some(bang)) = lookup_bang(&db, bang_trigger) else {
-            return SearchResponse::nothing();
+            return (SearchResponse::nothing(), Cmd::none());
         };
 
-        let clean_query = remove_bang_token(&query, bang_token_idx);
+        let clean_query = remove_bang_token(query, bang_token_idx);
 
         // Build the resolved URL: either the template with
         // the query substituted, or the bare domain if there
@@ -150,19 +163,21 @@ impl Search for BangsPlugin {
             .title_highlights(title_highlight_positions)
             .scored(BANG_SCORE);
 
-        SearchResponse::results(vec![entry])
+        (SearchResponse::results(vec![entry]), Cmd::none())
     }
 
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
-        match command {
-            Command::OpenUrl(url) => {
-                opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
+    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
+        let db = sql_storage::connection();
+        let reply: serde_json::Value = match messaging::decode_request::<Request>(method, payload)?
+        {
+            Request::SettingsStats => {
+                query_stats(&db).map(|stats| settings_stats_reply(&stats).into())?
             }
-            Command::CopyUrl(url) => {
-                clipboard::write_text(&url).map_err(|e| format!("copy URL to clipboard: {e}"))?;
+            Request::SettingsRefresh => {
+                try_import_from_network(&db).map(|()| ActionReply::done().into())?
             }
-        }
-        Ok(Cmd::dismiss())
+        };
+        messaging::to_response(&reply)
     }
 }
 
@@ -181,28 +196,6 @@ enum Request {
     /// message's error, which the page shows under the button.
     SettingsRefresh,
 }
-
-impl Messaging for BangsPlugin {
-    type Request = Request;
-
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
-        let db = sql_storage::connection();
-        match request {
-            Request::SettingsStats => {
-                query_stats(&db).map(|stats| settings_stats_reply(&stats).into())
-            }
-            Request::SettingsRefresh => {
-                try_import_from_network(&db).map(|()| ActionReply::done().into())
-            }
-        }
-    }
-}
-
-// =========================================================
-// Tasks — none
-// =========================================================
-
-impl_noop_tasks!(BangsPlugin);
 
 // =========================================================
 // Bang lookup
@@ -593,19 +586,286 @@ fn query_stats(db: &SqlHandle) -> Result<BangStats, String> {
 }
 
 // =========================================================
-// Pure-function tests
+// Tests
 //
-// SQL / HTTP / assets paths are exercised by the host's own
-// integration tests through the WASM gadget boundary (see
-// `crates/torchsnap-core/tests/bundled_gadget_wasm.rs`). The tests here cover
-// only the pure token-parsing helpers, which are trivial
-// to exercise in the native `cargo test` pass.
+// The token-parsing helpers are tested as pure functions. The
+// gadget as a whole runs against the SDK's fakes: an in-memory
+// database with the manifest's migrations, a canned answer for
+// the bang download and an inline `bang.json` for the bundled
+// fallback.
 // =========================================================
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use torchsnap_gadget_sdk::messaging;
+
+    // ----- the gadget against the fakes ----------------------
+
+    use torchsnap_gadget_sdk::logging::Level;
+    use torchsnap_gadget_sdk::testing::{self, Fakes, Opened};
+    use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpResponse;
+    use torchsnap_gadget_sdk::torchsnap::host::website_metadata::{CacheEntry, LookupResult};
+
+    /// Two bangs in the shape of DuckDuckGo's `bang.js`. The real file
+    /// is downloaded by `just asset-bang-data` and is not in a fresh
+    /// checkout, so no test reads it.
+    const BANGS: &str = r#"[
+        {"t":"g","s":"Google","u":"https://www.google.com/search?q={{{s}}}","d":"www.google.com","c":"Online Services","sc":"Search","r":100},
+        {"t":"yt","s":"YouTube","u":"https://www.youtube.com/results?search_query={{{s}}}","d":"www.youtube.com","r":50}
+    ]"#;
+
+    const NETWORK_URL: &str = "https://duckduckgo.com/bang.js";
+
+    fn ok(body: &str) -> HttpResponse {
+        HttpResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    /// Start with the bundled file in the assets fake and no network.
+    fn started_offline() -> testing::TestGadget<BangsPlugin> {
+        testing::start_with::<BangsPlugin>(|fakes| {
+            fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes())
+        })
+        .expect("bangs starts")
+    }
+
+    fn stats_rows(gadget: &mut testing::TestGadget<BangsPlugin>) -> Vec<(String, String)> {
+        let reply = testing::message(gadget, "settings_stats", "{}").expect("stats answer");
+        let value: serde_json::Value = serde_json::from_str(&reply).expect("JSON");
+        value["rows"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|row| {
+                (
+                    row["label"].as_str().expect("label").to_owned(),
+                    row["value"].as_str().expect("value").to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn row_value(rows: &[(String, String)], label: &str) -> Option<String> {
+        rows.iter()
+            .find(|(name, _)| name == label)
+            .map(|(_, value)| value.clone())
+    }
+
+    fn records_at(level: Level) -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| record.level as u8 == level as u8)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_database_without_network_imports_the_bundled_bangs() {
+        let mut gadget = started_offline();
+        let rows = stats_rows(&mut gadget);
+        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("2"));
+        assert_eq!(row_value(&rows, "Unique services").as_deref(), Some("2"));
+        assert_eq!(
+            row_value(&rows, "Source").as_deref(),
+            Some("Built-in fallback")
+        );
+        assert_eq!(Fakes::current().assets_read(), [BUNDLED_BANG_PATH]);
+    }
+
+    #[test]
+    fn a_restart_finds_the_data_and_does_not_import_again() {
+        let mut gadget = started_offline();
+        testing::restart(&mut gadget).expect("restarts");
+        assert_eq!(
+            Fakes::current().assets_read(),
+            [BUNDLED_BANG_PATH],
+            "the second start read nothing"
+        );
+        assert_eq!(
+            row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
+            Some("2")
+        );
+    }
+
+    #[test]
+    fn a_reachable_network_is_the_first_source() {
+        let mut gadget = testing::start_with::<BangsPlugin>(|fakes| {
+            fakes.respond_http(NETWORK_URL, ok(BANGS));
+        })
+        .expect("bangs starts");
+        let rows = stats_rows(&mut gadget);
+        assert_eq!(
+            row_value(&rows, "Source").as_deref(),
+            Some("Downloaded from DuckDuckGo")
+        );
+        assert!(Fakes::current().assets_read().is_empty());
+    }
+
+    #[test]
+    fn a_network_that_answers_an_error_falls_back_to_the_bundled_bangs() {
+        let mut gadget = testing::start_with::<BangsPlugin>(|fakes| {
+            fakes.respond_http(
+                NETWORK_URL,
+                HttpResponse {
+                    status: 503,
+                    headers: Vec::new(),
+                    body: Vec::new(),
+                },
+            );
+            fakes.put_asset(BUNDLED_BANG_PATH, BANGS.as_bytes());
+        })
+        .expect("bangs starts");
+        let rows = stats_rows(&mut gadget);
+        assert_eq!(
+            row_value(&rows, "Source").as_deref(),
+            Some("Built-in fallback")
+        );
+    }
+
+    #[test]
+    fn without_network_and_without_the_bundled_file_the_gadget_starts_empty_and_says_so() {
+        let gadget = testing::start::<BangsPlugin>().expect("start never fails on missing data");
+        let errors = records_at(Level::Error);
+        assert!(
+            errors
+                .iter()
+                .any(|m| m.contains("bundled import also failed")),
+            "{errors:?}"
+        );
+        assert!(testing::search(&gadget, "!g rust").0.is_nothing());
+    }
+
+    #[test]
+    fn a_bang_query_answers_the_resolved_url_as_a_row() {
+        let gadget = started_offline();
+        let (response, _) = testing::search(&gadget, "!g rust lang");
+        assert_eq!(response.rows().len(), 1);
+        let scored = &response.rows()[0];
+        assert_eq!(scored.score, BANG_SCORE);
+        assert_eq!(scored.item.key(), "!g");
+        assert_eq!(scored.item.title_text(), "Open 'rust lang' in Google");
+        assert_eq!(
+            scored.item.subtitle_text(),
+            Some("https://www.google.com/search?q=rust%20lang")
+        );
+    }
+
+    #[test]
+    fn a_bang_without_a_query_opens_the_service_domain() {
+        let gadget = started_offline();
+        let (response, _) = testing::search(&gadget, "!yt");
+        let scored = &response.rows()[0];
+        assert_eq!(scored.item.title_text(), "Open YouTube");
+        assert_eq!(
+            scored.item.subtitle_text(),
+            Some("https://www.youtube.com/")
+        );
+    }
+
+    #[test]
+    fn the_row_shows_the_favicon_the_host_has() {
+        let gadget = started_offline();
+        Fakes::current().set_website(
+            "www.google.com",
+            LookupResult::Hit(CacheEntry {
+                title: None,
+                description: None,
+                favicon: Some("torchsnap-favicon://localhost/g.png".into()),
+            }),
+        );
+        let (response, _) = testing::search(&gadget, "!g x");
+        assert_eq!(
+            response.rows()[0].item.icon_ref(),
+            Some(&Icon::AssetIcon(
+                "torchsnap-favicon://localhost/g.png".into()
+            ))
+        );
+    }
+
+    #[test]
+    fn an_unknown_bang_and_a_query_without_one_take_no_part() {
+        let gadget = started_offline();
+        assert!(testing::search(&gadget, "!zzz rust").0.is_nothing());
+        assert!(testing::search(&gadget, "rust").0.is_nothing());
+    }
+
+    #[test]
+    fn refreshing_downloads_again_and_replaces_the_data() {
+        let mut gadget = started_offline();
+        Fakes::current().respond_http(
+            NETWORK_URL,
+            ok(r#"[{"t":"x","s":"X","u":"https://x.test/?q={{{s}}}","d":"x.test"}]"#),
+        );
+        let reply = testing::message(&mut gadget, "settings_refresh", "{}").expect("refreshes");
+        assert_eq!(reply, "{}");
+        let rows = stats_rows(&mut gadget);
+        assert_eq!(row_value(&rows, "Total bangs").as_deref(), Some("1"));
+        assert_eq!(
+            row_value(&rows, "Source").as_deref(),
+            Some("Downloaded from DuckDuckGo")
+        );
+    }
+
+    #[test]
+    fn a_refresh_that_cannot_download_fails_with_the_reason_and_keeps_the_data() {
+        let mut gadget = started_offline();
+        let error = testing::message(&mut gadget, "settings_refresh", "{}")
+            .expect_err("no network in the test");
+        assert!(error.contains("fetch bang.js"), "{error}");
+        assert_eq!(
+            row_value(&stats_rows(&mut gadget), "Total bangs").as_deref(),
+            Some("2")
+        );
+    }
+
+    #[test]
+    fn opening_and_copying_a_url_dismisses() {
+        let mut gadget = started_offline();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://a.test".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyUrl("https://b.test".into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(
+            Fakes::current().opened(),
+            [Opened::Url("https://a.test".into())]
+        );
+        assert_eq!(testing::clipboard_text().as_deref(), Some("https://b.test"));
+    }
+
+    #[test]
+    fn a_failing_opener_or_clipboard_shows_the_error_and_writes_no_record_of_its_own() {
+        let mut gadget = started_offline();
+        records_at(Level::Error);
+        Fakes::current().fail_opener(true);
+        Fakes::current().fail_clipboard(true);
+        let opened = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::OpenUrl("https://a.test".into())),
+        );
+        let copied = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyUrl("https://b.test".into())),
+        );
+        match (opened.effects(), copied.effects()) {
+            ([Effect::ShowMessage(open)], [Effect::ShowMessage(copy)]) => {
+                assert!(open.starts_with("open URL: "), "{open}");
+                assert!(copy.starts_with("copy URL to clipboard: "), "{copy}");
+            }
+            other => panic!("expected two failure messages, got {other:?}"),
+        }
+        assert!(records_at(Level::Error).is_empty());
+    }
 
     #[test]
     fn url_actions_open_on_enter_and_copy_on_cmd_c() {
