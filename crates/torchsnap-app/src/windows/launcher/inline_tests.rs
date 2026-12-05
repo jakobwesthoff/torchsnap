@@ -241,7 +241,7 @@ fn answered<'a>(
         },
         cx,
     );
-    send(port, SearchMessage::Inline(view), cx);
+    send(port, SearchMessage::Inline(view.map(Box::new)), cx);
     cx.executor().advance_clock(CHANGE_DWELL);
     (launcher, cx)
 }
@@ -396,7 +396,11 @@ fn a_late_view_takes_the_selection_while_the_user_has_not_moved_it(cx: &mut Test
     let (launcher, cx) = answered(&port, rows(3), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
 
-    send(&port, SearchMessage::Inline(Some(calculator(2))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(calculator(2)))),
+        cx,
+    );
 
     assert_eq!(selection(&launcher, cx), None);
 }
@@ -407,7 +411,11 @@ fn a_late_view_leaves_a_selection_the_user_moved(cx: &mut TestAppContext) {
     let (launcher, cx) = answered(&port, rows(3), None, cx);
     cx.simulate_keystrokes("down");
 
-    send(&port, SearchMessage::Inline(Some(calculator(2))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(calculator(2)))),
+        cx,
+    );
 
     assert_eq!(selection(&launcher, cx), Some(1));
 }
@@ -470,7 +478,7 @@ fn a_new_query_keeps_the_old_view_stale_until_its_search_names_one(cx: &mut Test
 
     send(
         &port,
-        SearchMessage::Inline(Some(answer("next", 2, &[]))),
+        SearchMessage::Inline(Some(Box::new(answer("next", 2, &[])))),
         cx,
     );
     assert_eq!(inline_of(&launcher, cx), Some(("next".to_owned(), false)));
@@ -496,7 +504,11 @@ fn the_first_message_of_a_search_replaces_the_old_rows_even_if_it_is_a_view(
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     type_query(&launcher, "2+2", cx);
 
-    send(&port, SearchMessage::Inline(Some(calculator(1))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(calculator(1)))),
+        cx,
+    );
 
     assert_eq!(
         launcher.read_with(cx, |launcher, _| launcher.results.len()),
@@ -683,7 +695,7 @@ fn height_after(next: InlineView, cx: &mut TestAppContext) -> (f32, f32) {
     let (launcher, cx) = answered(&port, rows(12), Some(calculator(1)), cx);
     let measured = launcher.read_with(cx, |launcher, _| launcher.inline_height());
     let next = launcher.update(cx, |launcher, cx| {
-        launcher.apply_message(SearchMessage::Inline(Some(next)), false, cx);
+        launcher.apply_message(SearchMessage::Inline(Some(Box::new(next))), false, cx);
         launcher.inline_height()
     });
     (measured, next)
@@ -757,7 +769,9 @@ fn the_card_never_outgrows_the_window_with_a_view(cx: &mut TestAppContext) {
     // after it.
     {
         let sinks = port.sinks.lock().expect("not poisoned");
-        sinks.last().expect("a search is running")(SearchMessage::Inline(Some(calculator(1))));
+        sinks.last().expect("a search is running")(SearchMessage::Inline(Some(Box::new(
+            calculator(1),
+        ))));
     }
     for _ in 0..3 {
         cx.run_until_parked();
@@ -921,7 +935,11 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
 
-    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(2, "5")))),
+        cx,
+    );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(port.inlines_run().is_empty(), "at once");
@@ -953,7 +971,11 @@ fn a_view_a_refresh_changed_takes_no_enter_for_400_ms(cx: &mut TestAppContext) {
 fn a_slot_key_and_a_click_wait_for_a_changed_view_as_well(cx: &mut TestAppContext) {
     let port = Arc::new(InlinePort::default());
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
-    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(2, "5")))),
+        cx,
+    );
 
     cx.simulate_keystrokes("cmd-c");
     let frame = cx
@@ -972,7 +994,7 @@ fn a_refresh_that_sends_the_same_view_again_holds_nothing_back(cx: &mut TestAppC
     let mut again = calculator(2);
     again.refreshed = true;
 
-    send(&port, SearchMessage::Inline(Some(again)), cx);
+    send(&port, SearchMessage::Inline(Some(Box::new(again))), cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
@@ -987,7 +1009,7 @@ fn a_view_the_users_typing_changed_holds_nothing_back(cx: &mut TestAppContext) {
 
     let mut next = refreshed(2, "5");
     next.refreshed = false;
-    send(&port, SearchMessage::Inline(Some(next)), cx);
+    send(&port, SearchMessage::Inline(Some(Box::new(next))), cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
@@ -1000,7 +1022,11 @@ fn a_view_that_takes_the_selection_from_a_row_takes_no_enter_for_400_ms(cx: &mut
     let (launcher, cx) = answered(&port, rows(2), None, cx);
     assert_eq!(selection(&launcher, cx), Some(0));
 
-    send(&port, SearchMessage::Inline(Some(calculator(1))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(calculator(1)))),
+        cx,
+    );
     advance(100, cx);
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -1034,7 +1060,11 @@ fn view_after_typing<'a>(
         cx,
     );
     advance(after_ms, cx);
-    send(port, SearchMessage::Inline(Some(calculator(1))), cx);
+    send(
+        port,
+        SearchMessage::Inline(Some(Box::new(calculator(1)))),
+        cx,
+    );
     (launcher, cx)
 }
 
@@ -1079,7 +1109,11 @@ fn a_changed_view_holds_back_none_of_the_rows_keys(cx: &mut TestAppContext) {
     let (_launcher, cx) = answered(&port, rows(2), Some(calculator(1)), cx);
     cx.simulate_keystrokes("down");
 
-    send(&port, SearchMessage::Inline(Some(refreshed(2, "5"))), cx);
+    send(
+        &port,
+        SearchMessage::Inline(Some(Box::new(refreshed(2, "5")))),
+        cx,
+    );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 

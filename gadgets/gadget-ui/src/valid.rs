@@ -26,6 +26,8 @@ use crate::panes::ImageFit;
 /// let _forged = ui::ValidNode {
 ///     key: None,
 ///     path: "/".to_owned(),
+///     key_path: "/".to_owned(),
+///     state_taken: false,
 ///     kind: valid.kind().clone(),
 /// };
 /// ```
@@ -33,6 +35,10 @@ use crate::panes::ImageFit;
 pub struct ValidNode<I> {
     pub(crate) key: Option<String>,
     pub(crate) path: String,
+    /// Filled by the validator's last pass, see [`ValidNode::key_path`].
+    pub(crate) key_path: String,
+    /// An earlier stateful node of the tree holds the same key path.
+    pub(crate) state_taken: bool,
     pub(crate) kind: ValidKind<I>,
 }
 
@@ -156,6 +162,27 @@ impl<I> ValidNode<I> {
         &self.kind
     }
 
+    /// The identity the host keeps the node's state by: the keys of its
+    /// keyed ancestors and its own key, or `#n` for a node without a key,
+    /// counting it among the siblings that have none. An ancestor without
+    /// a key adds nothing, so a sibling that comes and goes before a keyed
+    /// node does not change it, as it changes [`ValidNode::path`].
+    pub fn key_path(&self) -> &str {
+        &self.key_path
+    }
+
+    /// The key path for a node whose state the host keeps (a scroll's
+    /// offset, a code view's scroll, the focused link of markdown), unless
+    /// an earlier such node of the tree took the same key path. `None` for
+    /// every other node; the host then keeps no state for it.
+    pub fn state_key(&self) -> Option<&str> {
+        let stateful = matches!(
+            self.kind,
+            ValidKind::Scroll { .. } | ValidKind::Code { .. } | ValidKind::Markdown { .. }
+        );
+        (stateful && !self.state_taken).then_some(self.key_path.as_str())
+    }
+
     /// The same tree with every icon passed through `resolve`. An icon
     /// `resolve` returns `None` for is dropped; its node stays.
     pub fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidNode<J> {
@@ -237,6 +264,8 @@ impl<I> ValidNode<I> {
         ValidNode {
             key: self.key,
             path: self.path,
+            key_path: self.key_path,
+            state_taken: self.state_taken,
             kind,
         }
     }

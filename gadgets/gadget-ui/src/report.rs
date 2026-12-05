@@ -154,6 +154,13 @@ pub enum DiagnosticKind {
     /// estimated taller than half the launcher's room, so the list pane
     /// shows few rows, or the content is clipped on a small screen.
     TallAboveSplit,
+    /// A scroll, code or markdown node has the key path of an earlier one,
+    /// so the host keeps no state for it.
+    StateKeyTaken,
+    /// An author's check only: a code node, or markdown with links, has no
+    /// key and follows a sibling without one, so its state resets when
+    /// such a sibling comes or goes.
+    UnkeyedState,
     /// The tree names more images than the host takes; the rest show its
     /// placeholder.
     ImagesCut,

@@ -629,6 +629,64 @@ impl<M> ScoredInline<M> {
     }
 }
 
+/// An author's check: a warning for each code node, or markdown with
+/// links, that has no key and follows a sibling without one. Its key path
+/// counts it among such siblings, so one that a `.when(..)` adds before it
+/// resets its scroll or its focused link.
+fn warn_unkeyed_state(checked: &mut crate::Checked<crate::valid_view::ValidView<Icon>>) {
+    use crate::valid::{ValidKind, ValidNode};
+    fn walk(node: &ValidNode<Icon>, found: &mut Vec<String>) {
+        let at_risk = match node.kind() {
+            ValidKind::Code { .. } => true,
+            // A cheap test for a link, as the model crate parses no
+            // markdown; a false alarm costs a key.
+            ValidKind::Markdown { source } => source.contains("]("),
+            _ => false,
+        };
+        let after_unkeyed = node
+            .key_path()
+            .rsplit_once("/#")
+            .is_some_and(|(_, count)| count != "0");
+        if at_risk && node.key().is_none() && after_unkeyed {
+            found.push(node.path().to_owned());
+        }
+        match node.kind() {
+            ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
+                children.iter().for_each(|child| walk(child, found));
+            }
+            ValidKind::Scroll { child } => walk(child, found),
+            _ => {}
+        }
+    }
+    let view = &checked.value;
+    let mut found = Vec::new();
+    for node in view
+        .header()
+        .iter()
+        .chain(view.between())
+        .chain(view.footer())
+    {
+        walk(node, &mut found);
+    }
+    if let Some(split) = view.split() {
+        match split.second() {
+            crate::valid_view::ValidPane::Detail(detail) => {
+                if let Some(content) = detail.content() {
+                    walk(content, &mut found);
+                }
+            }
+            crate::valid_view::ValidPane::Content(node) => walk(node, &mut found),
+        }
+    }
+    for path in found {
+        checked.diagnostics.push(crate::Diagnostic {
+            kind: crate::DiagnosticKind::UnkeyedState,
+            path,
+            detail: "this node has no key and follows a sibling without one, so its scroll or focused link resets when such a sibling comes or goes; give it a key".to_owned(),
+        });
+    }
+}
+
 /// An author's check: a warning when what stands above a view's split is
 /// estimated taller than half the launcher's room. The list pane keeps one
 /// row at least and the content above is clipped to the rest, so a tall
@@ -711,6 +769,7 @@ impl<M> Node<M> {
         let mut checked = crate::validate::validate_view(&wire, &crate::Caps::HOST)?;
         warn_unlabelled_accessory_icons(&mut checked);
         warn_tall_above_split(&mut checked);
+        warn_unkeyed_state(&mut checked);
         // The window keeps a collection's items within 1 000 nodes; the
         // rest of the tree beyond as many leaves the window less room than
         // it asks for, and the SDK shortens it.

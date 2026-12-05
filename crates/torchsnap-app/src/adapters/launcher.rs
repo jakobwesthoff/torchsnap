@@ -441,9 +441,9 @@ fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> 
             })
         }
         core_types::SearchMessage::Done => Some(SearchMessage::Done),
-        core_types::SearchMessage::Inline(view) => {
-            Some(SearchMessage::Inline(view.map(convert_inline)))
-        }
+        core_types::SearchMessage::Inline(view) => Some(SearchMessage::Inline(
+            view.map(|view| Box::new(convert_inline(view))),
+        )),
         core_types::SearchMessage::Note { gadget, text } => {
             Some(SearchMessage::Note { gadget, text })
         }

@@ -826,7 +826,7 @@ impl Launcher {
                             .live_inline()
                             .is_some_and(|shown| !same_view(shown, view))
                 });
-                self.show_inline(view);
+                self.show_inline(view.map(|view| *view));
                 self.settle_selection();
                 let now = cx.background_executor().now();
                 let answers_typing = self.search_started_at.is_some_and(|started| {

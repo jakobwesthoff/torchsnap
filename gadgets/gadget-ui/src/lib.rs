@@ -40,6 +40,8 @@ pub mod highlight;
 mod icon_tests;
 mod inline;
 mod item;
+#[cfg(test)]
+mod key_path_tests;
 pub mod layout;
 pub mod link;
 #[cfg(test)]

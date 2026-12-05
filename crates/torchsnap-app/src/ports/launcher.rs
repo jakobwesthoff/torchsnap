@@ -127,7 +127,8 @@ pub enum SearchMessage {
     /// The inline view that wins for this search, or `None` when no gadget
     /// offers one. The first one of a search is definitive for it; a later
     /// one replaces it.
-    Inline(Option<InlineView>),
+    /// Boxed, as a view's tree is far larger than the other messages.
+    Inline(Option<Box<InlineView>>),
     /// The host refused something `gadget` sent that the user would have
     /// seen, such as an inline view that breaks a rule. `text` says why.
     Note { gadget: String, text: String },

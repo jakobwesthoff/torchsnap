@@ -563,7 +563,15 @@ impl<'a> Walker<'a> {
         };
 
         let why = match self.decode(wire_node, &path, depth) {
-            Ok(Some(kind)) => return Ok(Some(ValidNode { key, path, kind })),
+            Ok(Some(kind)) => {
+                return Ok(Some(ValidNode {
+                    key,
+                    path,
+                    key_path: String::new(),
+                    state_taken: false,
+                    kind,
+                }));
+            }
             Ok(None) => return Ok(None),
             Err(why) => why,
         };
@@ -934,6 +942,8 @@ impl<'a> Walker<'a> {
                 } else {
                     format!("{path}/more")
                 },
+                key_path: String::new(),
+                state_taken: false,
                 kind: ValidKind::Text {
                     content: format!("... {more} more"),
                     style: TextStyle::Caption,
@@ -1118,7 +1128,10 @@ pub fn validate_content(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidNod
         return Err(refusal);
     }
     match root? {
-        Some(root) => Ok(walker.diagnostics.finish(root)),
+        Some(mut root) => {
+            KeyPaths::default().assign(&mut root, &mut walker.diagnostics);
+            Ok(walker.diagnostics.finish(root))
+        }
         None => Err(refuse(
             RefusalKind::RootUnusable,
             "the root node cannot be used",
@@ -1345,12 +1358,13 @@ pub fn validate_inline(
     if let Some(refusal) = walker.refused.take() {
         return Err(refusal);
     }
-    let Some(content) = content? else {
+    let Some(mut content) = content? else {
         return Err(refuse(
             RefusalKind::InlineContent,
             "the content node of the inline view cannot be used",
         ));
     };
+    KeyPaths::default().assign(&mut content, &mut walker.diagnostics);
 
     let natural =
         layout::estimate_valid_height(&content, &layout::HOST) + 2.0 * layout::HOST.frame_padding_y;
@@ -2530,6 +2544,73 @@ impl<'a> Walker<'a> {
     }
 }
 
+// =========================================================
+// Key paths
+//
+// The host keeps a node's state (a scroll offset, the focused link of
+// markdown) by its key path, not by its positional path, so a sibling
+// that a `.when(..)` adds before it does not reset the state. The last
+// pass of the validator gives every node its key path, in tree order, and
+// takes the state identity of a stateful node whose key path an earlier
+// one holds.
+// =========================================================
+
+#[derive(Default)]
+struct KeyPaths {
+    /// How many nodes without a key each parent had so far, by the
+    /// parent's positional path.
+    unkeyed: HashMap<String, usize>,
+    /// The key paths stateful nodes hold.
+    stateful: HashSet<String>,
+}
+
+impl KeyPaths {
+    fn assign(&mut self, node: &mut ValidNode<Icon>, diagnostics: &mut Diagnostics) {
+        let (parent, _) = node.path.rsplit_once('/').unwrap_or(("", ""));
+        // The positional path names a keyed ancestor by its escaped key and
+        // one without a key by `#n`, which the key path leaves out.
+        let mut key_path: String = parent
+            .split('/')
+            .filter(|segment| !segment.is_empty() && !segment.starts_with('#'))
+            .flat_map(|segment| ["/", segment])
+            .collect();
+        match &node.key {
+            Some(key) => {
+                key_path.push('/');
+                key_path.push_str(&path_segment(key));
+            }
+            None if node.path == "/" => key_path.push('/'),
+            None => {
+                let count = self.unkeyed.entry(parent.to_owned()).or_default();
+                key_path.push_str(&format!("/#{count}"));
+                *count += 1;
+            }
+        }
+        node.key_path = key_path;
+        if node.state_key().is_some() && !self.stateful.insert(node.key_path.clone()) {
+            node.state_taken = true;
+            diagnostics.push(
+                DiagnosticKind::StateKeyTaken,
+                &node.path,
+                format!(
+                    "an earlier node has the key path {:?}, so the host keeps no state for this one; give it a key of its own",
+                    node.key_path
+                ),
+            );
+        }
+        let children: Vec<&mut ValidNode<Icon>> = match &mut node.kind {
+            ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
+                children.iter_mut().collect()
+            }
+            ValidKind::Scroll { child } => vec![&mut **child],
+            _ => Vec::new(),
+        };
+        for child in children {
+            self.assign(child, diagnostics);
+        }
+    }
+}
+
 /// Check and decode a view's tree: display nodes, at most one inline
 /// before at most one collection, each standing only in vertical stacks,
 /// and at most one status line.
@@ -2545,14 +2626,45 @@ pub fn validate_view(wire: &WireTree, caps: &Caps) -> Result<Checked<ValidView<I
     }
     let status = walker.status.take();
     let ViewParts {
-        header,
-        inline,
-        between,
-        collection,
-        footer,
-        split,
+        mut header,
+        mut inline,
+        mut between,
+        mut collection,
+        mut footer,
+        mut split,
         in_split: _,
     } = parts;
+    // In tree order, so the earlier of two stateful nodes keeps its state.
+    let mut key_paths = KeyPaths::default();
+    for node in &mut header {
+        key_paths.assign(node, &mut walker.diagnostics);
+    }
+    if let Some(inline) = &mut inline {
+        key_paths.assign(&mut inline.content, &mut walker.diagnostics);
+    }
+    for node in &mut between {
+        key_paths.assign(node, &mut walker.diagnostics);
+    }
+    if let Some(collection) = &mut collection {
+        for item in collection.items.iter_mut().filter_map(ValidSlot::item_mut) {
+            if let Some(cell) = &mut item.cell {
+                key_paths.assign(cell, &mut walker.diagnostics);
+            }
+        }
+    }
+    for node in &mut footer {
+        key_paths.assign(node, &mut walker.diagnostics);
+    }
+    if let Some(split) = &mut split {
+        match &mut split.second {
+            ValidPane::Detail(detail) => {
+                if let Some(content) = &mut detail.content {
+                    key_paths.assign(content, &mut walker.diagnostics);
+                }
+            }
+            ValidPane::Content(node) => key_paths.assign(node, &mut walker.diagnostics),
+        }
+    }
     Ok(walker.diagnostics.finish(ValidView {
         header,
         inline,

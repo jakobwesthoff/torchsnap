@@ -294,6 +294,13 @@ impl<I> ValidSlot<I> {
         }
     }
 
+    pub(crate) fn item_mut(&mut self) -> Option<&mut ValidItem<I>> {
+        match self {
+            ValidSlot::Item(item) => Some(item),
+            ValidSlot::Inert => None,
+        }
+    }
+
     fn map_icons<J>(self, resolve: &mut impl FnMut(I) -> Option<J>) -> ValidSlot<J> {
         match self {
             ValidSlot::Item(item) => ValidSlot::Item(Box::new(item.map_icons(resolve))),
