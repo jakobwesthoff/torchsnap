@@ -32,7 +32,7 @@ for display (ADR 78).
 
 ## Revisit when
 
-The gadget UI conversion (`docs/spec/gadget-ui-plan.md`, phases 1 to 3)
+The gadget UI conversion (`docs/spec/gadget-ui-plan.md`, phases 1 to 4)
 is done.
 
 ## Relations
