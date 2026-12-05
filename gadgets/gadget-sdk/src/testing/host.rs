@@ -118,14 +118,21 @@ pub mod http {
 
     use super::{not_faked, state};
 
-    /// Answers with the first canned response whose URL prefix matches.
-    /// A request nobody prepared an answer for is an `other` error.
+    /// Answers with the canned response registered for exactly this URL,
+    /// else with the first one whose URL prefix matches, so `/network/{id}`
+    /// is not answered with the body prepared for `/network`. A request
+    /// nobody prepared an answer for is an `other` error.
     pub fn fetch(request: &HttpRequest) -> Result<HttpResponse, HttpError> {
         state::with(|s| {
-            s.http_requests.push(request.url.clone());
-            s.http_responses
-                .iter()
-                .find(|(prefix, _)| request.url.starts_with(prefix.as_str()))
+            s.http_requests.push(request.clone());
+            let exact = s.http_responses.iter().find(|(url, _)| *url == request.url);
+            let by_prefix = || {
+                s.http_responses
+                    .iter()
+                    .find(|(prefix, _)| request.url.starts_with(prefix.as_str()))
+            };
+            exact
+                .or_else(by_prefix)
                 .map(|(_, response)| response.clone())
                 .ok_or_else(|| HttpError::Other(not_faked(&format!("http.fetch {}", request.url))))
         })

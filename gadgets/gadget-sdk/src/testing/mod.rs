@@ -25,7 +25,7 @@
 use std::path::Path;
 
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::HttpResponse;
+use crate::torchsnap::host::http_types::{HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::LookupResult;
 
@@ -151,14 +151,20 @@ impl Fakes {
     // ---- http ---------------------------------------------
 
     /// Answer a request whose URL starts with `url_prefix` with
-    /// `response`. The first matching answer wins.
+    /// `response`. An answer registered for the exact URL wins over a
+    /// prefix answer, and among prefix answers the first one wins.
     pub fn respond_http(&self, url_prefix: &str, response: HttpResponse) {
         state::with(|s| s.http_responses.push((url_prefix.to_owned(), response)));
     }
 
-    /// The URLs the gadget fetched, oldest first.
-    pub fn http_requests(&self) -> Vec<String> {
+    /// The requests the gadget sent, whole, oldest first.
+    pub fn http_requests(&self) -> Vec<HttpRequest> {
         state::with(|s| s.http_requests.clone())
+    }
+
+    /// The URLs of the requests the gadget sent, oldest first.
+    pub fn http_urls(&self) -> Vec<String> {
+        state::with(|s| s.http_requests.iter().map(|r| r.url.clone()).collect())
     }
 
     // ---- website metadata ---------------------------------

@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use crate::logging::{Field, Level};
 use crate::torchsnap::host::frecency::FrecencyItem;
-use crate::torchsnap::host::http_types::HttpResponse;
+use crate::torchsnap::host::http_types::{HttpRequest, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
 use crate::torchsnap::host::website_metadata::LookupResult;
 
@@ -51,7 +51,7 @@ pub(crate) struct State {
     pub arch: Arch,
     pub path_variables: HashMap<String, String>,
     pub http_responses: Vec<(String, HttpResponse)>,
-    pub http_requests: Vec<String>,
+    pub http_requests: Vec<HttpRequest>,
     pub website: HashMap<String, LookupResult>,
     pub logs: Vec<LogRecord>,
     pub min_level: Option<Level>,

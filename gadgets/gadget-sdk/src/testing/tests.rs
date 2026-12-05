@@ -223,7 +223,7 @@ fn an_http_request_without_a_canned_answer_is_not_faked() {
         }
         other => panic!("expected the not-faked error, got {other:?}"),
     }
-    assert_eq!(fakes.http_requests(), ["https://example.com/a"]);
+    assert_eq!(fakes.http_urls(), ["https://example.com/a"]);
 }
 
 #[test]
@@ -238,6 +238,32 @@ fn the_first_canned_http_answer_that_matches_the_url_wins() {
     );
     let second = http::fetch(&request("http://localhost:9993/network")).expect("canned");
     assert_eq!(second.status, 500);
+}
+
+#[test]
+fn an_exact_http_answer_beats_an_earlier_prefix_answer() {
+    let fakes = fakes();
+    fakes.respond_http("http://localhost:9993/network", response(200, "list"));
+    fakes.respond_http("http://localhost:9993/network/abc", response(200, "one"));
+    let one = http::fetch(&request("http://localhost:9993/network/abc")).expect("canned");
+    assert_eq!(one.body, b"one");
+    let list = http::fetch(&request("http://localhost:9993/network")).expect("canned");
+    assert_eq!(list.body, b"list");
+}
+
+#[test]
+fn a_fetched_request_is_recorded_whole() {
+    let fakes = fakes();
+    fakes.respond_http("http://localhost:9993/", response(200, "ok"));
+    let mut sent = request("http://localhost:9993/network/abc");
+    sent.method = HttpMethod::Delete;
+    sent.headers = vec![("X-ZT1-Auth".to_owned(), "secret".to_owned())];
+    sent.body = Some(b"{}".to_vec());
+    http::fetch(&sent).expect("canned");
+    let [seen] = fakes.http_requests().try_into().expect("one request");
+    assert!(matches!(seen.method, HttpMethod::Delete));
+    assert_eq!(seen.headers, sent.headers);
+    assert_eq!(seen.body.as_deref(), Some(b"{}".as_slice()));
 }
 
 #[test]

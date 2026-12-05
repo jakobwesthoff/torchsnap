@@ -752,7 +752,7 @@ mod tests {
 
     use torchsnap_gadget_sdk::logging::Level;
     use torchsnap_gadget_sdk::testing::{self, Fakes};
-    use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpResponse;
+    use torchsnap_gadget_sdk::torchsnap::host::http_types::{HttpMethod, HttpResponse};
 
     const STATUS_URL: &str = "http://localhost:9993/status";
     const NETWORK_URL: &str = "http://localhost:9993/network";
@@ -887,11 +887,43 @@ mod tests {
         );
         assert_eq!(cmd.effects(), [Effect::Dismiss]);
         let requests = Fakes::current().http_requests();
+        let [leave] = requests.last_chunk().expect("a request");
+        assert_eq!(leave.url, format!("{NETWORK_URL}/{JOINED_ID}"));
+        assert!(matches!(leave.method, HttpMethod::Delete), "{leave:?}");
         assert!(
-            requests
-                .iter()
-                .any(|url| url == &format!("{NETWORK_URL}/{JOINED_ID}")),
-            "{requests:?}"
+            leave
+                .headers
+                .contains(&("X-ZT1-Auth".to_owned(), "secret".to_owned())),
+            "{leave:?}"
+        );
+    }
+
+    #[test]
+    fn toggling_a_network_that_is_not_joined_joins_it_and_records_a_placeholder() {
+        let mut gadget = start_validated();
+        let fakes = Fakes::current();
+        let other = "8056c2e21c000002";
+        fakes.respond_http(&format!("{NETWORK_URL}/{other}"), answer(200, "{}"));
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Toggle(other.into())));
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        let requests = fakes.http_requests();
+        let [join] = requests.last_chunk().expect("a request");
+        assert_eq!(join.url, format!("{NETWORK_URL}/{other}"));
+        assert!(matches!(join.method, HttpMethod::Post), "{join:?}");
+        assert_eq!(join.body.as_deref(), Some(b"{}".as_slice()));
+        assert!(
+            join.headers
+                .contains(&("X-ZT1-Auth".to_owned(), "secret".to_owned())),
+            "{join:?}"
+        );
+        let rows = history::list_all(&history::connection()).expect("history reads");
+        let row = rows
+            .iter()
+            .find(|row| row.id == other)
+            .expect("placeholder row");
+        assert_eq!(
+            row.last_status.as_deref(),
+            Some("\"REQUESTING_CONFIGURATION\"")
         );
     }
 
