@@ -13,7 +13,6 @@
 use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global, Task};
-use torchsnap_core::error::SharedError;
 
 use crate::bridge::call::BlockingPool;
 use crate::ports::PortError;
@@ -101,7 +100,7 @@ impl MaintenanceModel {
         cx.background_executor().spawn(async move {
             match job.await {
                 Ok(result) => result,
-                Err(error) => Err(PortError::caused_by(failure, SharedError::new(error))),
+                Err(error) => Err(PortError::caused_by(failure, error)),
             }
         })
     }
@@ -201,6 +200,7 @@ fn unix_ms_now() -> i64 {
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
+    use torchsnap_core::error::SharedError;
 
     use super::*;
     use crate::test_support::maintenance::FakeMaintenance;

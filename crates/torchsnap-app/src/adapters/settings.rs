@@ -70,6 +70,7 @@ impl SettingsPort for CoreSettings {
 mod tests {
     use futures::executor::block_on;
     use serde_json::json;
+    use torchsnap_core::error::find_source;
     use torchsnap_core::settings::FileSettingsStore;
 
     use super::*;
@@ -145,6 +146,9 @@ mod tests {
             )),
             "{detail}"
         );
+        let cause = error.cause.as_ref().expect("the store error is kept");
+        let io = find_source::<std::io::Error>(&***cause).expect("the io error below it is kept");
+        assert_eq!(io.kind(), std::io::ErrorKind::IsADirectory);
         assert_eq!(store.get("frecency.enabled"), Some(json!(false)));
         assert!(matches!(block_on(changes.next()), Some(Broadcast::Item(_))));
     }

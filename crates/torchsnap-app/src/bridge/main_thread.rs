@@ -19,6 +19,7 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{App, Global};
+use torchsnap_core::error::SharedError;
 
 /// How long `ask` waits for the main thread. The Tauri build waits as
 /// long for its frontend's snapshot.
@@ -42,6 +43,14 @@ pub enum BridgeError {
     /// runtime shutting down.
     #[error("a background task failed")]
     TaskFailed,
+}
+
+/// A model keeps a bridge failure as the cause of a [`PortError`]
+/// (`crate::ports::PortError`) without a conversion of its own.
+impl From<BridgeError> for SharedError {
+    fn from(error: BridgeError) -> Self {
+        Self::new(error)
+    }
 }
 
 /// A handle to the foreground queue. Cheap to clone and `Send`. Clones

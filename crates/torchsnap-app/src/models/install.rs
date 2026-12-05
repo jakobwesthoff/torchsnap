@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_core::error::SharedError;
 use torchsnap_core::gadget_install::{
     InstallOrigin, InstallRequestView, PendingGadget, QueueArrival,
 };
@@ -217,10 +216,7 @@ impl InstallModel {
         cx.spawn(async move |this, cx| {
             let outcome = match job.await {
                 Ok(outcome) => outcome,
-                Err(error) => Err(PortError::caused_by(
-                    "Torchsnap did not restart",
-                    SharedError::new(error),
-                )),
+                Err(error) => Err(PortError::caused_by("Torchsnap did not restart", error)),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| match outcome {
                 Ok(()) => cx.emit(RestartStarted),
@@ -260,7 +256,7 @@ impl InstallModel {
             let error = match job.await {
                 Ok(Ok(())) => return,
                 Ok(Err(error)) => error,
-                Err(error) => PortError::caused_by(failure, SharedError::new(error)),
+                Err(error) => PortError::caused_by(failure, error),
             };
             torchsnap_ui::released::ignore_released(this.update(cx, |this, cx| {
                 log::warn!("{failure}: {error}");
@@ -300,6 +296,7 @@ mod tests {
     use std::rc::Rc;
 
     use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
+    use torchsnap_core::error::SharedError;
     use torchsnap_core::gadget_install::InstallOrigin;
     use torchsnap_core::gadget_install::pending::PendingKind;
 
