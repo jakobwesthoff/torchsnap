@@ -14,6 +14,6 @@ Found in the plan review of the doctor coverage work (rw-doctor, 2026-11-18). Th
 
 A contributor with the stock shell sees `mapfile: command not found` in the middle of `just fullcycle`.
 
-## Suggested fix
+## Decision
 
-Read the ids with a `while IFS= read -r id` loop, which bash 3.2 runs, or have `just doctor` require bash 4 and name it in the README's tool list. The loop needs no new tool.
+Jakob (asqr 2026-11-18): require a modern bash rather than writing for 3.2 ("von mir aus sogar bash 5"). `just doctor` checks that the `bash` found first on `PATH` is version 5 or newer and names Homebrew's `bash` as the fix; the README's tool list and the Brewfile name it. The recipes keep `#!/usr/bin/env bash` and may use bash 5 features.
