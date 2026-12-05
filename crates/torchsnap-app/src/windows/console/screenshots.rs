@@ -292,3 +292,80 @@ fn console_details_dark() {
         Tolerance::EXACT,
     );
 }
+
+/// Records on both sides of midnight, the first one after it selected, so
+/// the picture shows that the divider is no part of the row's fill.
+fn midnight_fixture() -> Vec<Arc<Record>> {
+    vec![
+        record(1, 86_397, Level::Info, None, "Torchsnap started", &[]),
+        record(
+            2,
+            86_399,
+            Level::Warn,
+            Some("clipboard"),
+            "The clipboard history is larger than the limit",
+            &[("size", "14 MiB")],
+        ),
+        record(3, 86_401, Level::Info, None, "Search finished", &[]),
+        record(4, 86_402, Level::Debug, None, "Loaded gadget", &[]),
+    ]
+}
+
+fn midnight_image(appearance: WindowAppearance) -> RgbaImage {
+    let fake = FakeConsole::new();
+    fake.hold(midnight_fixture());
+    let port: Arc<dyn ConsolePort> = fake;
+    let build_port = port.clone();
+    capture(Scene {
+        size: size(px(900.), px(330.)),
+        appearance,
+        setup: |cx: &mut App| {
+            Theme::set_reduce_motion(true, cx);
+            cx.set_global(ClockZone::Fixed(
+                chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
+            ));
+            cx.bind_keys(crate::keymap::all_bindings());
+        },
+        build: move |window: &mut Window, cx: &mut App| {
+            let gadgets = install_models(&["clipboard"], cx);
+            let loaded = crate::app_state::models(cx).gadgets;
+            drop(gadgets);
+            cx.new(|cx| ConsoleWindow::with_port(build_port, loaded, window, cx))
+        },
+        drive: move |cx: &mut HeadlessAppContext, handle: &WindowHandle<ConsoleWindow>| {
+            cx.run_until_parked();
+            handle
+                .update(cx, |console, _, cx| {
+                    console.model.update(cx, |model, cx| {
+                        for _ in 0..3 {
+                            model.select(Step::Next, 10, cx);
+                        }
+                    });
+                })
+                .expect("the window is open");
+            cx.run_until_parked();
+            drop(port);
+        },
+        view: std::marker::PhantomData,
+    })
+}
+
+#[test]
+fn console_midnight_light() {
+    assert_matches_reference(
+        &references(),
+        "console-midnight-light",
+        &midnight_image(WindowAppearance::Light),
+        Tolerance::EXACT,
+    );
+}
+
+#[test]
+fn console_midnight_dark() {
+    assert_matches_reference(
+        &references(),
+        "console-midnight-dark",
+        &midnight_image(WindowAppearance::Dark),
+        Tolerance::EXACT,
+    );
+}

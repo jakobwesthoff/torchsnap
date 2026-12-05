@@ -33,22 +33,41 @@ pub(super) fn row(
     index: usize,
     cx: &mut App,
 ) -> AnyElement {
-    let (row, hovered, selected) = {
+    let (row, previous, hovered, selected) = {
         let model = model.read(cx);
-        (model.row(index).cloned(), model.hovered(), model.selected())
+        (
+            model.row(index).cloned(),
+            model.previous_record(index).cloned(),
+            model.hovered(),
+            model.selected(),
+        )
     };
     match row {
         Some(Row::Record(record)) => {
             let hovered = hovered == Some(record.seq);
             let selected = selected == Some(record.seq);
-            record_row(
+            let element = record_row(
                 model,
                 columns,
                 zone,
                 &record,
                 RowState { hovered, selected },
                 cx,
-            )
+            );
+            // The divider is part of the record's list item, so the row
+            // indices that selection and scrolling use stay those of the
+            // records and gap markers.
+            let day = zone.day(record.time);
+            match previous {
+                Some(previous) if zone.day(previous.time) != day => div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .child(day_divider(record.seq, &day, cx))
+                    .child(element)
+                    .into_any_element(),
+                _ => element,
+            }
         }
         Some(Row::Gap { missed }) => gap_row(index, missed, cx),
         None => div().into_any_element(),
@@ -111,17 +130,31 @@ pub enum ClockZone {
 impl gpui::Global for ClockZone {}
 
 impl ClockZone {
-    /// `HH:MM:SS.mmm` of `time` in this zone.
-    fn format(self, time: std::time::SystemTime) -> String {
-        const CLOCK: &str = "%H:%M:%S%.3f";
+    fn format_with(self, time: std::time::SystemTime, pattern: &str) -> String {
         match self {
-            ClockZone::Local => DateTime::<Local>::from(time).format(CLOCK).to_string(),
+            ClockZone::Local => DateTime::<Local>::from(time).format(pattern).to_string(),
             ClockZone::Fixed(offset) => DateTime::<chrono::Utc>::from(time)
                 .with_timezone(&offset)
-                .format(CLOCK)
+                .format(pattern)
                 .to_string(),
         }
     }
+
+    /// `HH:MM:SS.mmm` of `time` in this zone.
+    fn format(self, time: std::time::SystemTime) -> String {
+        self.format_with(time, "%H:%M:%S%.3f")
+    }
+
+    /// `YYYY-MM-DD` of `time` in this zone, the date form of a copied line.
+    /// It names the divider and tells whether two records share a day.
+    fn day(self, time: std::time::SystemTime) -> String {
+        self.format_with(time, "%Y-%m-%d")
+    }
+}
+
+/// The divider's node, named by the day it announces.
+fn day_accessible(day: &str) -> Accessible {
+    Accessible::labelled(Role::Group, day.to_owned())
 }
 
 /// `HH:MM:SS.mmm` of the record in `zone`.
@@ -330,6 +363,29 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
     Accessible::labelled(Role::Group, text.clone())
         .apply(div().id(ElementId::NamedInteger("console-gap".into(), index as u64)))
         .debug_selector(|| "console-gap".into())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(28.))
+        .mx(px(12.))
+        .border_t_1()
+        .border_b_1()
+        .border_color(palette.border_divider)
+        .font_family(theme.fonts.mono)
+        .text_size(px(11.))
+        .text_color(palette.text_tertiary)
+        .child(text)
+        .into_any_element()
+}
+
+/// The line between two records that lie on different days.
+fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
+    let palette = theme::palette(cx);
+    let theme = theme::Theme::of(cx);
+    let text = SharedString::from(day.to_owned());
+    day_accessible(day)
+        .apply(div().id(ElementId::NamedInteger("console-day".into(), seq)))
+        .debug_selector(cell_selector("console-day", seq))
         .flex()
         .items_center()
         .justify_center()
@@ -744,6 +800,44 @@ mod tests {
 #[cfg(test)]
 mod zone_tests {
     use super::*;
+
+    fn utc() -> FixedOffset {
+        FixedOffset::east_opt(0).expect("zero is an offset")
+    }
+
+    fn at_millis(millis: u64) -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis)
+    }
+
+    const DAY: u64 = 24 * 3600 * 1000;
+
+    #[test]
+    fn the_day_follows_the_zone() {
+        let last_of_the_first_day = at_millis(DAY - 1);
+        let first_of_the_second_day = at_millis(DAY);
+        assert_eq!(
+            ClockZone::Fixed(utc()).day(last_of_the_first_day),
+            "1970-01-01"
+        );
+        assert_eq!(
+            ClockZone::Fixed(utc()).day(first_of_the_second_day),
+            "1970-01-02"
+        );
+        let five_hours_east = FixedOffset::east_opt(5 * 3600).expect("five hours is an offset");
+        assert_eq!(
+            ClockZone::Fixed(five_hours_east).day(last_of_the_first_day),
+            "1970-01-02",
+            "23:59 UTC is already the next day five hours east"
+        );
+    }
+
+    #[test]
+    fn the_divider_is_a_group_named_by_its_day() {
+        assert_eq!(
+            day_accessible("1970-01-02"),
+            Accessible::labelled(Role::Group, "1970-01-02")
+        );
+    }
 
     #[test]
     fn the_clock_shows_the_time_in_the_zone_it_is_given() {

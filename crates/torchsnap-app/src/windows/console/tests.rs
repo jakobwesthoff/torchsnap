@@ -2065,3 +2065,136 @@ fn the_window_keys_work_after_the_focused_new_rows_button_is_pressed(cx: &mut Te
         "the find key, bound under the window's context, still works"
     );
 }
+
+// =========================================================
+// The date divider
+// =========================================================
+
+const DAY_MILLIS: u64 = 24 * 3600 * 1000;
+
+/// A record `millis` after the epoch, which is 1970-01-01 00:00 in the
+/// UTC zone the tests open the window in.
+fn at_millis(seq: u64, millis: u64) -> Arc<Record> {
+    let mut record = Arc::unwrap_or_clone(sourced(seq, None, None));
+    record.time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(millis);
+    Arc::new(record)
+}
+
+fn divider_above_row(visual: &mut VisualTestContext, seq: u64) -> bool {
+    let selector: &'static str = Box::leak(format!("console-day-{seq}").into_boxed_str());
+    visual.debug_bounds(selector).is_some()
+}
+
+#[gpui::test]
+fn a_divider_shows_where_the_day_changes(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(
+        vec![
+            at_millis(1, DAY_MILLIS - 2000),
+            at_millis(2, DAY_MILLIS - 1000),
+            at_millis(3, DAY_MILLIS + 1000),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+
+    assert!(
+        !divider_above_row(visual, 1),
+        "the first row has no divider"
+    );
+    assert!(!divider_above_row(visual, 2), "same day as record 1");
+    assert!(divider_above_row(visual, 3), "the day changes at record 3");
+    let divider = cell(visual, "console-day", 3);
+    let before = cell(visual, "console-row", 2);
+    let after = cell(visual, "console-row", 3);
+    assert!(divider.top() >= before.bottom(), "{divider:?} {before:?}");
+    assert!(divider.bottom() <= after.top(), "{divider:?} {after:?}");
+}
+
+#[gpui::test]
+fn a_gap_between_two_days_puts_the_divider_before_the_later_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![at_millis(1, DAY_MILLIS - 1000)], 0);
+    fake.send(vec![at_millis(2, DAY_MILLIS + 1000)], 4);
+    visual.run_until_parked();
+
+    assert!(visual.debug_bounds("console-gap").is_some(), "the gap row");
+    assert!(divider_above_row(visual, 2));
+    let gap = visual.debug_bounds("console-gap").expect("the gap row");
+    let divider = cell(visual, "console-day", 2);
+    assert!(divider.top() >= gap.bottom(), "{divider:?} {gap:?}");
+}
+
+#[gpui::test]
+fn a_gap_inside_one_day_adds_no_divider(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![at_millis(1, 1000)], 0);
+    fake.send(vec![at_millis(2, 2000)], 4);
+    visual.run_until_parked();
+
+    assert!(visual.debug_bounds("console-gap").is_some(), "the gap row");
+    assert!(!divider_above_row(visual, 2));
+}
+
+#[gpui::test]
+fn the_previous_record_skips_gap_markers_and_ends_at_the_first_row(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    fake.send(vec![at_millis(1, 1000)], 0);
+    fake.send(vec![at_millis(2, 2000)], 4);
+    visual.run_until_parked();
+
+    // Rows: record 1, gap, record 2.
+    let previous = |index: usize, visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, cx| {
+                window.model.read(cx).previous_record(index).map(|r| r.seq)
+            })
+            .expect("alive")
+    };
+    assert_eq!(previous(0, visual), None);
+    assert_eq!(previous(1, visual), Some(1));
+    assert_eq!(previous(2, visual), Some(1));
+}
+
+#[gpui::test]
+fn after_the_front_evicts_the_new_first_row_loses_its_divider_and_the_list_stays_tight(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (handle, visual) = window(cx);
+    // Record 1 is on the first day, all others on the second, so record 2
+    // carries the divider until record 1 leaves.
+    let mut records = vec![at_millis(1, 1000)];
+    let total = torchsnap_core::console::MAX_ROWS as u64;
+    records.extend((2..=total).map(|seq| at_millis(seq, DAY_MILLIS + seq)));
+    fake.send(records, 0);
+    visual.run_until_parked();
+    let list = handle
+        .read_with(visual, |window, _| window.list.clone())
+        .expect("alive");
+    visual.update(|_, cx| list.update(cx, |list, cx| list.scroll_to_row(0, cx)));
+    visual.run_until_parked();
+    assert!(divider_above_row(visual, 2), "record 2 starts day two");
+    let top = cell(visual, "console-row", 1).top();
+
+    fake.send(vec![at_millis(total + 1, DAY_MILLIS + total + 1)], 0);
+    visual.run_until_parked();
+
+    assert!(
+        !divider_above_row(visual, 2),
+        "record 2 is the first row now"
+    );
+    let first = cell(visual, "console-row", 2);
+    let second = cell(visual, "console-row", 3);
+    assert_eq!(first.top(), top, "no space is left where the divider was");
+    assert_eq!(second.top(), first.bottom());
+}

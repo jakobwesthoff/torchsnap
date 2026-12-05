@@ -202,6 +202,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadget is turned on again, which starts it with a fresh instance, or
   Torchsnap restarts. The crash is written to the developer console with
   its backtrace.
+- The developer console shows the date on a divider line between two records
+  that lie on different days, so a session across midnight no longer
+  looks out of order. The Time column still shows the time only.
 
 ### Changed
 

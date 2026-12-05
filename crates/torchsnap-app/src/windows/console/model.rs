@@ -210,6 +210,18 @@ impl ConsoleModel {
         self.visible.get(index)
     }
 
+    /// The nearest record above the row at `index`, gap markers skipped.
+    pub fn previous_record(&self, index: usize) -> Option<&Arc<Record>> {
+        self.visible
+            .iter()
+            .take(index)
+            .rev()
+            .find_map(|row| match row {
+                Row::Record(record) => Some(record),
+                Row::Gap { .. } => None,
+            })
+    }
+
     /// Every visible row as one line, for "Copy all".
     pub fn copy_all(&self) -> String {
         self.view.copy_all()
