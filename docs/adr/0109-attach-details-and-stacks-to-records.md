@@ -28,32 +28,38 @@ launcher open) could not be traced to code without a debugger.
   while any thread resolves, and none inside std's backtrace code. A
   resolution that starts between that check and the capture still makes the
   capturing thread wait for the lock until it ends.
-- Error records capture always, warn records only while the console
-  collects. A host record about a gadget captures only while the console
-  collects. Info and below never capture. Each writer of records takes at
+- Error and warn records capture while the console collects, and with
+  the console off when the log file takes the record. A host record about a
+  gadget captures only while the console collects. A record of the `log`
+  crate captures for the file when its error is not about a gadget, or its
+  warning comes from a `torchsnap*` target and is not about a gadget. Info
+  and below never capture. Each writer of records takes at
   most 20 error captures and 5 warn captures per second.
 - The console marks a row that has details with a chip per detail after
   its fields, and names them in the row's label. The row's copy button and
   `c` copy the line followed by each detail, its text indented by four
   spaces. "Copy all" copies one line per record.
-- The log file line of an error ends with ` stack=<frames>`, as the last
-  field: the frames of the code that logged, the frames of the panic and
+- The log file line of an error or warning ends with ` stack=<frames>`,
+  as the last field: the frames of the code that logged, the frames of the panic and
   logging machinery left out, at most 40 frames and 8 KiB, cut at whole
   frames, through the text rule of ADR 101. A message can contain
   ` stack=` too, so a reader splits at the last occurrence. The writer
   thread resolves the stack, asks the stack budget before it resolves and
-  writes the plain line when the resolution fails. The file takes at most 64 KiB of stack text per 60 s window; over
-  that a line is written without its stack and one note says so. A warning
-  and a host record about a gadget carry no stack in the file.
+  writes the plain line when the resolution fails. The file takes at most 960 KiB of error stack text and 320 KiB of
+  warning stack text per 60 s window, counted apart so a burst of warnings
+  cannot use up the budget errors need; over its share a line is written
+  without its stack and one note names the kind. A host record about a
+  gadget carries no stack in the file.
 - A release build has no debug info, so a stack has function names and no
   source positions.
 
 Amendment to ADR 101: its caps paragraph gains the stack: a line is the
-message cap plus 8 KiB, and a window takes 64 KiB of stack text on top of
-what a gadget can write.
+message cap plus 8 KiB, and a window takes 1280 KiB of stack text on top
+of what a gadget can write.
 
 ## Consequences
 
 - The console shows which rows carry a stack and copies it with the row.
-- Every error in `torchsnap.log` of a release build says where it was
-  logged from, up to the stack budget.
+- Every error and every warning of Torchsnap's own code in
+  `torchsnap.log` of a release build says where it was logged from, up to
+  the stack budget.

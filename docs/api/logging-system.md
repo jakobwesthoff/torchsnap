@@ -318,20 +318,38 @@ up, records of other crates from `warn` up. A stderr line is
 stderr.
 
 - With `TORCHSNAP_PROFILE_DIR` set, the directory is `<profile>/logs`.
-- The file is rotated before a line would take it past 1 MiB: it
-  becomes `torchsnap.log.1`, replacing the older generation.
-- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`. Fields and
-  durations stay with the console.
-- The line of an error ends with ` stack=<frames>`: the frames of the code
-  that logged the error, joined by ` | `, at most 40 frames and 8 KiB, cut
-  at whole frames. `stack=` is the last field, and the frames contain `=`. A
-  message can contain ` stack=` as well, so a reader splits at the last
-  occurrence (`rsplit_once(" stack=")`).
-  A release build has function names and no source positions. The writer
-  thread resolves the stack, and the file takes at most 64 KiB of stack
-  text per 60 s: over that a line is written without its stack and one
-  note says so. Warnings carry no stack in the file, and neither do
-  records about a gadget.
+- A file holds at most 5 MiB. Ten files stay: `torchsnap.log`, the
+  newest finished file `torchsnap.log.1` as plain text, and
+  `torchsnap.log.2.gz` to `torchsnap.log.9.gz`, gzip-compressed. A rotation
+  only renames files; the writer thread compresses the file that was `.1`
+  when it has no line waiting.
+- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`, then the
+  record's fields, its duration and its stack, each only when the record
+  has one: `... failed count=3 note="two words" duration=12.4ms stack=...`.
+  - Fields are ` key=value`, at most 16. A key keeps letters, digits, `_`,
+    `.` and `-`; every other character becomes `_`. A value is one escaped
+    line, cut to 512 bytes (the `trap` of a host record to 4 KiB), and in
+    double quotes when it holds a space, a quote or an `=`. The value of
+    `query`, `command` and `argv` is written as `<hidden>`: they hold
+    what a person typed. A gadget's own message and fields reach the file as
+    the gadget wrote them, with URL queries and credentials removed, so a
+    gadget keeps typed text under the key `query`.
+  - The duration is `850us`, `12.4ms` or `3.21s`.
+  - The line of an error or warning ends with ` stack=<frames>`: the
+    frames of the code that logged it, joined by ` | `, at most 40 frames
+    and 8 KiB, cut at whole frames. `stack=` is the last field, and the
+    frames contain `=`. A message can contain ` stack=` as well, so a reader
+    splits at the last occurrence (`rsplit_once(" stack=")`). A release build
+    has function names and no source positions. The writer thread resolves
+    the stack. The file takes at most 960 KiB of error stack text and 320
+    KiB of warning stack text per 60 s: over its share a line is written
+    without its stack and one note says so. Records about a gadget and
+    warnings of dependencies carry no stack.
+- A gadget's lines and the host records of its capability calls
+  (`gadget.cap.*`) are limited to 600 lines and 320 KiB per 60 s and
+  gadget, counted apart for the two classes, and their messages are cut to
+  1 KiB. The first line over the limit writes one note, and the first line
+  of the next window says how many were dropped.
 - The logger puts each line on a queue of 256 lines and a writer thread
   does the I/O. A full queue drops the new line.
 
@@ -403,9 +421,10 @@ joined by ` | `, at most 40 frames and 8 KiB.
 | Fields per record | 16 |
 | Details per record | 4, each name 32 bytes, each text 64 KiB |
 | Stacks captured | errors 20 per second, warnings 5 per second |
-| Stack text in the log file | 64 KiB per 60 s, a line takes 40 frames and 8 KiB |
+| Stack text in the log file | errors 960 KiB and warnings 320 KiB per 60 s, a line takes 40 frames and 8 KiB |
 | "Still running" warning | 5 s |
-| Log file | about 1 MiB, one older generation |
+| Log file | 5 MiB per file, ten files, eight of them gzip-compressed |
+| Gadget lines in the log file | 600 lines and 320 KiB per 60 s and class |
 
 Each ring drops its oldest record first. The values come from
 `Limits::default` and the constants in `record.rs` and `collector.rs`.

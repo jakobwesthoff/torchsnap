@@ -34,11 +34,16 @@ Debug builds write no file and keep logging to stderr.
   set it is `<profile>/logs`, so a test instance never writes into the
   user's Logs folder.
 - The directory and the file are created when the first record arrives.
-- The file is rotated before a line would take it past 1 MiB: it
-  becomes `torchsnap.log.1`, replacing the older generation, and a new
-  file starts. A file left by the last run continues and counts toward
-  the cap.
-- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`.
+- The file is rotated before a line would take it past 5 MiB. Ten files
+  stay: `torchsnap.log`, the newest finished file `torchsnap.log.1` as
+  plain text, and `torchsnap.log.2.gz` to `torchsnap.log.9.gz`,
+  gzip-compressed. A rotation only renames files. The writer thread
+  compresses the file that was `.1` when its queue is empty, so the line
+  that caused the rotation does not wait for it, and a file left
+  uncompressed by a quit is compressed at the next start. A file left by
+  the last run continues and counts toward the cap.
+- A line is `<RFC 3339 time> <LEVEL> <target>: <message>`, followed by the
+  fields, the duration and the stack of the record (ADR 101, 109).
 - The logger formats the line and puts it on a queue of 256 lines. A
   writer thread does the I/O. A full queue drops the new line, so no
   thread, the main thread included, waits for the disk.
@@ -62,13 +67,14 @@ unchanged.
   set by the app when a log file exists. `Collector::record_guest`
   hands it each guest record of level warn and above, also while the
   console is off, and the line reads
-  `<time> <LEVEL> gadget:<id>: <message>`. Fields and durations stay
-  with the console. Info and below never reach the file. A gadget asks
+  `<time> <LEVEL> gadget:<id>: <message>` followed by its fields and
+  duration (ADR 101). Info and below never reach the file. A gadget asks
   `enabled(level)` before it formats a record. With the console off,
   the host answers yes for warn and error because of this mirror (and
   for info and above in debug builds, whose stderr mirror takes
   those), so a release build formats no gadget record below warn.
-- At most two files of about 1 MiB each stay on disk.
+- At most ten files of up to 5 MiB each stay on disk, eight of them
+  compressed.
 - A normal quit flushes the writer, so no logged record is lost. A
   panic, a kill or a crash can lose the lines still queued. `crash.log`
   covers panics.

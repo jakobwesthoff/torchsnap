@@ -21,6 +21,11 @@
 //! takes warn and error records only, so `trace!`, `debug!` and
 //! `info!` cost one host call there.
 //!
+//! Warn and error records, their pairs included, go into a log file that
+//! users attach to bug reports. The file writes the value of the key
+//! `query` as `<hidden>`, so a value the user typed belongs under that
+//! key or stays out of the record.
+//!
 //! Something that takes time is an [`Op`]. It writes one record when
 //! it ends, with the time it took:
 //!

@@ -26,7 +26,9 @@ file exists for such cases.
   operations. The watchdog ticks while the console collects or a file
   mirror is set, and the stuck warning goes to the file through the
   host mirror of ADR 101. The operation stays inert otherwise: it takes
-  no console id and keeps no field.
+  no console id. For a failure that the log file takes, it keeps up to
+  16 fields (a hidden field's value is never read) and its start time, so
+  the file line shows what the console would (ADR 101).
 - A watched operation stops being watched before its end line is
   written, so the file never shows "still running" after the end.
 - Switching the console off keeps all watched operations when a file

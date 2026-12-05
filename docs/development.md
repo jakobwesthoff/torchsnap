@@ -156,15 +156,17 @@ writes records follows these points.
 - Every variable part of a line goes through `console::file_text`, which
   redacts URLs, escapes control characters and cuts to a cap. A new
   place that writes to the file takes its text from there.
-- A field reaches the file only when `LOGGED_FIELDS` in `record.rs` lists
-  it. Add a key there only when its value holds no user data (`query`,
-  `command` and `key` do).
+- A record's fields and duration reach the file as the console shows
+  them (`console::file_fields`). The value of `query`, `command` and
+  `argv` is written as `<hidden>`: add a key to `HIDDEN_FIELDS` when its
+  value can hold what a person typed. Keys are cleaned to
+  `[A-Za-z0-9_.-]` and a record shows at most 16 fields.
 - A gadget's lines and the host records of its capability calls
-  (`gadget.cap.*` targets) are limited to 30 lines and 16 KiB per 60 s
-  and gadget, counted apart for the two classes, and their messages are
-  cut to 1 KiB. Other host records are cut to 4 KiB and not limited.
-  Give a record that a gadget can provoke at will a `gadget.cap.`
-  target.
+  (`gadget.cap.*` targets) are limited to 600 lines and 320 KiB per 60 s
+  and gadget, counted apart for the two classes, with 200 bytes charged
+  for every line besides its text, and their messages are cut to 1 KiB.
+  Other host records are cut to 4 KiB and not limited. Give a record that
+  a gadget can provoke at will a `gadget.cap.` target.
 - A test that needs the mirror calls `Collector::set_file_mirror` on its
   own collector; the app's tests leak a `Logger` and call `mirror_into`.
 

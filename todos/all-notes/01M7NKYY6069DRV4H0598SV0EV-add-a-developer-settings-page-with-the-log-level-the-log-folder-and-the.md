@@ -2,7 +2,6 @@
 title: "Add a Developer settings page with the log level, the log folder and the control channel"
 kind: feature
 component: ui
-status: blocked
 origin: request
 tags: [gpui-rewrite, logging, ux]
 ---
@@ -18,7 +17,3 @@ Jakob asked for it on 2026-11-17 (chat, after the log file decisions): "können 
 - The control channel switch moves there from the General page (`ControlChannelEnabled`, `settings/pages/general.rs` around line 402).
 
 - The developer console switch (`DevConsoleEnabled`, also on General) moves there too (Jakob, 2026-11-17 21:59).
-
-## Relations
-
-- Depends on: [Write the console detail of warnings and errors to the log file with larger compressed rotation](01M7NKYY3TZYWG0802D4N74R69-write-the-console-detail-of-warnings-and-errors-to-the-log-file-with.md)

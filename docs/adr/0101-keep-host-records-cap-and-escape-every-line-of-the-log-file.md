@@ -27,7 +27,7 @@ gadgets to the log file. Three gaps stayed open.
   a terminal escape sequence, or megabytes of text that rotate the
   file.
 - A gadget can write, or provoke a warning of the host, in a loop and
-  push the host's own records out of the two files.
+  push the host's own records out of the files.
 
 ## Decision
 
@@ -56,35 +56,45 @@ Core builds one file copy of each record and the app formats it.
   writes, and the host records of its capability calls) and to 4 KiB for
   every other host record. The limiter counts the bytes of the message
   as written, after redacting, escaping and cutting.
-- Only allow-listed fields reach the file. The list is `LOGGED_FIELDS` in
-  `record.rs`, today `trap` with 4 KiB. Fields a gadget sends never
-  reach it. The `query` of a search and the `command` of a command stay
-  console fields, and the fail messages of search, execute and the
-  command audit carry neither.
-- A per-gadget limit of 30 lines and 16 KiB per fixed window of 60 s,
+- A line ends with the fields of the record, then its duration, then
+  its stack: ` key=value` for at most 16 fields, ` duration=12.4ms`
+  (`850us`, `3.21s`), ` stack=<frames>`. The fields are the ones the
+  console shows, of host records, of gadget records and of records of the
+  `log` crate. A key is cut to 64 bytes and keeps letters, digits, `_`,
+  `.` and `-`, every other character becomes `_`, so a key cannot hold a
+  line break, a space or an `=`. A value goes through the text rule and is
+  cut to 512 bytes, the `trap` of a host record to 4 KiB. A value with a
+  space, a quote or an `=`, and an empty one, is written in double
+  quotes with `"` escaped. A gadget's message and fields reach the file
+  as the gadget wrote them, through that rule; the code cannot tell what a
+  gadget's value means.
+- The value of the keys `query`, `command` and `argv` is written as
+  `<hidden>`, for host and gadget records alike and whatever the case of
+  the key: they hold what a person typed (a search query, a command and
+  its arguments), and a file users attach to bug reports must not. The key
+  stays, so a reader sees that a value was there. The fail messages of
+  search, execute and the command audit carry none of the three.
+- A per-gadget limit of 600 lines and 320 KiB per fixed window of 60 s,
   counted apart for two classes: what the gadget writes (guest), and the
   host records of its capability calls (target starting with
-  `gadget.cap.`). The first line over the limit writes one note, the
-  first line of the next window writes how many lines were dropped. Host
-  records of every other kind (traps, enable and compile failures,
-  API mismatch, operation ends, stuck operations) are not limited. Each
-  gadget has two buckets, and a bucket admits at most 16 KiB of message
-  text per window, so a gadget writes at most 32 KiB of message text per
-  window. Across the edge of a fixed window one bucket can write the end
-  of one window and the start of the next, which makes 64 KiB of message
-  text in a short time. On top come the time, level and source of each
-  line (at most 60 lines per window) and the notes of the limiter, so
-  replacing the 2 MiB takes a gadget more than half an hour of
-  continuous writing.
+  `gadget.cap.`). A line counts its message, its fields, its duration and
+  200 bytes for the time, level and source. The first line over the limit
+  writes one note, the first line of the next window writes how many lines
+  were dropped. Host records of every other kind (traps, enable and
+  compile failures, API mismatch, operation ends, stuck operations) are
+  not limited. Across the edge of a fixed window a bucket can write the
+  end of one window and the start of the next, so a gadget writes at most
+  two classes times two budgets, 1280 KiB, in a short time. A line the host
+  wrote at the end of the current file survives nine rotations, 45 MiB of
+  new text, so replacing it takes a gadget at least 36 minutes.
 - The writer counts the lines a full queue dropped and writes one line
   with the count once the queue has room. The panic hook flushes the
   queue with a bounded wait, so a stalled disk cannot hang a crash.
 - A hung gadget call with the console off is covered by ADR 107.
 
-Amendment to ADR 0091: its consequence "Records of gadgets bypass the
-`log` crate ... Fields and durations stay with the console" now reads
-that host records also reach the file through the same mirror, and that
-allow-listed fields reach it.
+Amendment to ADR 0091: host records also reach the file through the
+same mirror as gadget records, and the fields and the duration of a
+record reach it.
 
 ## Consequences
 
@@ -93,8 +103,9 @@ allow-listed fields reach it.
 - One log record is one line. A gadget cannot forge a second record or
   send a terminal sequence into the file, and one record cannot exceed
   its cap.
-- A gadget that logs in a loop loses lines after the first 30 of a
-  minute, and the file says so. The console still shows every record.
+- A gadget that logs in a loop loses lines after the first 600 of a
+  minute or 320 KiB, and the file says so. The console still shows every
+  record.
 - The collector's file mirror takes a `FileRecord`, so the app no longer
   sees a raw message.
 - Messages of `warn` and `error` still must not carry secrets. The text

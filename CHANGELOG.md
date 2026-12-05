@@ -15,10 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all" stays one line per record. Records can carry other named text the
   same way. In a release build the stack has function names and no source
   positions.
-- Every error line of `torchsnap.log` ends with the stack of the code that
-  logged it (`stack=` with the frames joined by ` | `, at most 40 frames
-  and 8 KiB). The file takes at most 64 KiB of stack text per 60 s. The
-  line of a panic carries its stack the same way.
+- Every error line and every warning line of Torchsnap's own code in
+  `torchsnap.log` ends with the stack of the code that logged it (`stack=`
+  with the frames joined by ` | `, at most 40 frames and 8 KiB). The file
+  takes at most 960 KiB of error stacks and 320 KiB of warning stacks per
+  60 s. The line of a panic carries its stack the same way.
+- The lines of `torchsnap.log` carry what the developer console shows for
+  the record: its fields as ` key=value` (at most 16), its duration as
+  ` duration=12.4ms`, then its stack. The value of `query`, `command` and
+  `argv` is written as `<hidden>`. A gadget's fields reach the file the same
+  way, so a gadget that logs a value the user typed should use the key
+  `query`.
 - The developer console shows a warning for every capability call that
   fails for a gadget (clipboard, command, filesystem, assets, http,
   opener, path resolver, SQL and website metadata), written as the gadget
@@ -59,8 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release builds of the GPUI app write warnings and errors to
   `~/Library/Logs/Torchsnap/torchsnap.log`, also while the developer
   console is off. The file is created at the first record, is rotated at
-  1 MiB into `torchsnap.log.1`, and Console.app lists it. Gadgets'
-  warnings and errors go into it as `gadget:<id>` lines.
+  5 MiB, and Console.app lists it. Ten files stay: `torchsnap.log`, the
+  newest finished file `torchsnap.log.1` as plain text, and
+  `torchsnap.log.2.gz` to `torchsnap.log.9.gz`, gzip-compressed. Gadgets'
+  warnings and errors go into it as `gadget:<id>` lines, at most 600 lines
+  and 320 KiB per minute and class for each gadget.
 - Screen readers read the static text of the GPUI build's windows:
   statistics rows (label and value), notes, descriptions and permission lines in settings,
   the welcome pages, the update hint, the paragraphs, lists and code of

@@ -1076,8 +1076,12 @@ gadget-facing module of its own. Its `entry-icon` and
 
 The host takes records by level: every level while the user has the
 developer console on, and in a release build warn and error for its log
-file. `logging::enabled(level)` says whether a record of that level is
-taken. The SDK's macros ask it with their own level first and format
+file. The file line of a record carries its message, its `key = value`
+pairs and its duration as written, with URL queries and credentials
+removed, and users attach that file to bug reports: keep a value the user
+typed out of warn and error records, or give it the key `query`, whose
+value the file writes as `<hidden>`. `logging::enabled(level)` says whether
+a record of that level is taken. The SDK's macros ask it with their own level first and format
 nothing when it is false, so a gadget can log freely.
 
 `trace!`, `debug!`, `info!`, `warn!` and `error!` take typed
