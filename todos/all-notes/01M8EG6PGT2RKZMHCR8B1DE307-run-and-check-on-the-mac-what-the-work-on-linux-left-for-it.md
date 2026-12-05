@@ -70,7 +70,9 @@ What remains:
   and the framed fields (2026-12-01: `console-*`, `settings-weather-*`,
   `settings-developer-*`, every `text-field-*` plus the new `text-field-invalid`,
   every `select-*`, `shared-states-*`, `column-header-*`). The docs site's
-  console screenshot shows the old toolbar; take it again on the Mac. Check on the Mac that the key caps' symbols now come
+  console screenshot shows the old toolbar; take it again on the Mac.
+  Also `settings-developer-*` again for the log level's Off choice
+  (2026-12-02). Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

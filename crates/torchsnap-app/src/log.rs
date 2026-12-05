@@ -380,13 +380,18 @@ fn format_line(record: &Record) -> String {
     )
 }
 
+/// The value of [`Logger::file_level`] while the log file is off. The
+/// levels are 1 (error) to 5 (trace).
+const FILE_OFF: usize = 0;
+
 struct Logger {
     /// Whether this build writes to stderr (debug builds).
     stderr: bool,
     sink: OnceLock<Arc<dyn RecordSink>>,
     collecting: AtomicBool,
     file: OnceLock<FileSink>,
-    /// The most verbose level the file takes, as `Level as usize`.
+    /// The most verbose level the file takes, as `Level as usize`, or
+    /// [`FILE_OFF`].
     file_level: AtomicUsize,
     /// How many stacks the records of the `log` crate may capture per
     /// second.
@@ -432,14 +437,16 @@ impl Logger {
         self.file.get().is_some()
     }
 
-    /// The most verbose level the user chose for the file.
-    fn chosen_file_level(&self) -> Level {
+    /// The most verbose level the user chose for the file, `None` while it
+    /// is off.
+    fn chosen_file_level(&self) -> Option<Level> {
         match self.file_level.load(Ordering::Relaxed) {
-            1 => Level::Error,
-            2 => Level::Warn,
-            3 => Level::Info,
-            4 => Level::Debug,
-            _ => Level::Trace,
+            1 => Some(Level::Error),
+            2 => Some(Level::Warn),
+            3 => Some(Level::Info),
+            4 => Some(Level::Debug),
+            5 => Some(Level::Trace),
+            _ => None,
         }
     }
 
@@ -458,13 +465,14 @@ impl Logger {
             set_max(max_level(
                 self.stderr,
                 self.collecting(),
-                self.has_file().then(|| self.chosen_file_level()),
+                self.has_file().then(|| self.chosen_file_level()).flatten(),
             ));
         }
     }
 
-    fn set_file_level(&self, level: Level) {
-        self.file_level.store(level as usize, Ordering::Relaxed);
+    fn set_file_level(&self, level: impl Into<Option<Level>>) {
+        let stored = level.into().map_or(FILE_OFF, |level| level as usize);
+        self.file_level.store(stored, Ordering::Relaxed);
         self.refresh_max_level();
     }
 
@@ -513,11 +521,9 @@ impl Logger {
 
     fn feeds_file(&self, metadata: &Metadata) -> bool {
         self.has_file()
-            && file_takes(
-                self.chosen_file_level(),
-                metadata.level(),
-                metadata.target(),
-            )
+            && self
+                .chosen_file_level()
+                .is_some_and(|chosen| file_takes(chosen, metadata.level(), metadata.target()))
     }
 
     fn collecting(&self) -> bool {
@@ -662,20 +668,20 @@ pub fn set_collecting(on: bool) {
 }
 
 /// Follows the `log_file.level` setting: the most verbose level the log
-/// file takes.
-pub fn set_file_level(level: Level) {
+/// file takes, `None` while it is off.
+pub fn set_file_level(level: Option<Level>) {
     LOGGER.set_file_level(level);
 }
 
 /// [`set_file_level`] for the console's level type, which core uses.
-pub fn set_file_level_of_console(level: ConsoleLevel) {
-    set_file_level(match level {
+pub fn set_file_level_of_console(level: Option<ConsoleLevel>) {
+    set_file_level(level.map(|level| match level {
         ConsoleLevel::Error => Level::Error,
         ConsoleLevel::Warn => Level::Warn,
         ConsoleLevel::Info => Level::Info,
         ConsoleLevel::Debug => Level::Debug,
         ConsoleLevel::Trace => Level::Trace,
-    });
+    }));
 }
 
 /// Logs a panic as an error with its stack. The panic hook calls this for

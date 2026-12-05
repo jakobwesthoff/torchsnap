@@ -1295,8 +1295,55 @@ fn takes(collector: &Collector) -> [bool; 5] {
 fn the_file_takes_warn_and_error_until_a_level_is_set() {
     let (collector, _seen) = host_mirrored(false);
 
-    assert_eq!(collector.file_level(), Level::Warn);
+    assert_eq!(collector.file_level(), Some(Level::Warn));
     assert_eq!(takes(&collector), [false, false, false, true, true]);
+}
+
+#[test]
+fn with_the_file_off_nothing_is_taken_for_it_and_nothing_is_formatted() {
+    let (collector, seen) = host_mirrored(false);
+    collector.set_file_level(None);
+
+    assert_eq!(collector.file_level(), None);
+    assert_eq!(takes(&collector), [false; 5]);
+    assert_eq!(
+        Level::ALL.map(|asked| collector.wants_guest_record(asked)),
+        [false; 5]
+    );
+    collector
+        .log()
+        .write(Level::Error, "t", "failed", vec![], None);
+    collector.record_guest("g", None, Level::Error, "failed".into(), vec![], None);
+    assert!(taken(&seen).is_empty(), "{:?}", taken(&seen));
+}
+
+#[test]
+fn with_the_file_off_a_collecting_console_still_holds_its_records() {
+    let (collector, seen) = host_mirrored(true);
+    collector.set_file_level(None);
+
+    collector
+        .log()
+        .write(Level::Error, "t", "failed", vec![], None);
+
+    assert!(taken(&seen).is_empty());
+    assert!(collector.records().iter().any(|r| r.message == "failed"));
+    assert!(takes(&collector).iter().all(|taken| *taken));
+}
+
+#[test]
+fn switching_the_file_off_stops_at_once_and_switching_back_resumes() {
+    let (collector, seen) = host_mirrored(false);
+    let log = collector.log();
+
+    log.write(Level::Error, "t", "before", vec![], None);
+    collector.set_file_level(None);
+    log.write(Level::Error, "t", "while off", vec![], None);
+    collector.set_file_level(Level::Warn);
+    log.write(Level::Error, "t", "after", vec![], None);
+
+    let messages: Vec<_> = taken(&seen).into_iter().map(|r| r.message).collect();
+    assert_eq!(messages, ["before", "after"]);
 }
 
 #[test]

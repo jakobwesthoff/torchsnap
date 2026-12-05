@@ -53,6 +53,26 @@ fn the_log_file_level_defaults_to_warn_and_reads_what_is_stored() {
 }
 
 #[test]
+fn off_is_a_log_file_level_stored_as_the_word_off() {
+    assert_eq!(to_stored::<LogFileLevel>(&FileLevel::Off), json!("off"));
+    assert_eq!(
+        read::<LogFileLevel>(Some(&json!("off"))),
+        Ok(FileLevel::Off)
+    );
+    assert_eq!(FileLevel::Off.label(), "off");
+    assert!(FileLevel::ALL.contains(&FileLevel::Off));
+}
+
+#[test]
+fn only_off_has_no_console_level() {
+    use torchsnap_console::Level;
+    assert_eq!(FileLevel::Off.level(), None);
+    for level in Level::ALL {
+        assert_eq!(FileLevel::from(level).level(), Some(level), "{level:?}");
+    }
+}
+
+#[test]
 fn a_log_file_level_nobody_knows_reads_as_warn_and_is_reported() {
     for bad in [json!("verbose"), json!("Debug"), json!(3), json!(true)] {
         let (value, wrong) = read::<LogFileLevel>(Some(&bad)).expect_err("a bad level");
@@ -110,9 +130,11 @@ fn a_console_level_becomes_the_file_level_of_the_same_name() {
 }
 
 #[test]
-fn the_levels_map_onto_the_consoles_in_the_same_order() {
+fn the_levels_map_onto_the_consoles_in_the_same_order_and_off_comes_last() {
     use torchsnap_console::Level;
-    assert_eq!(FileLevel::ALL.map(Level::from), Level::ALL);
+    let levels: Vec<Level> = FileLevel::ALL.iter().filter_map(|l| l.level()).collect();
+    assert_eq!(levels, Level::ALL);
+    assert_eq!(FileLevel::ALL.last(), Some(&FileLevel::Off));
 }
 
 #[test]

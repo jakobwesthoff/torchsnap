@@ -124,7 +124,8 @@ impl Developer {
 
 /// The line under the level select.
 const LEVEL_DESCRIPTION: &str = "Records at this level and above are written to the log file. \
-    Dependencies stay at warnings and errors at most. A more verbose level fills the files faster.";
+    Dependencies stay at warnings and errors at most. A more verbose level fills the files faster. \
+    Off writes nothing, and an existing file stays.";
 
 /// What the path line says in a build that writes no file.
 const NO_FILE: &str = "Debug builds log to stderr and write no file.";

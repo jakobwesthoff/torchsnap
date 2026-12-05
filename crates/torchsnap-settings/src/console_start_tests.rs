@@ -52,17 +52,17 @@ fn with_the_setting_off_or_unset_nothing_is_collected() {
     }
 }
 
-use torchsnap_console::Level as FileLevel;
+use torchsnap_console::Level as ConsoleLevel;
 
 #[test]
 fn the_stored_log_file_level_is_the_collectors_and_warn_without_one() {
     let (_dir, store) = store_with(None);
     let collector = start(&store, &SettingsNotifier::new());
-    assert_eq!(collector.file_level(), FileLevel::Warn);
+    assert_eq!(collector.file_level(), Some(ConsoleLevel::Warn));
 
     store.set("log_file.level", json!("trace"));
     let collector = start(&store, &SettingsNotifier::new());
-    assert_eq!(collector.file_level(), FileLevel::Trace);
+    assert_eq!(collector.file_level(), Some(ConsoleLevel::Trace));
 }
 
 #[test]
@@ -72,10 +72,10 @@ fn a_stored_log_file_level_nobody_knows_starts_as_warn() {
 
     let collector = start(&store, &SettingsNotifier::new());
 
-    assert_eq!(collector.file_level(), FileLevel::Warn);
+    assert_eq!(collector.file_level(), Some(ConsoleLevel::Warn));
 }
 
-async fn until_level(collector: &Collector, level: FileLevel) {
+async fn until_level(collector: &Collector, level: Option<ConsoleLevel>) {
     // Ten seconds: a loaded machine can keep the follower waiting longer
     // than the two seconds the other waits in this file take.
     for _ in 0..1000 {
@@ -97,15 +97,37 @@ async fn the_log_file_level_follows_its_setting_and_survives_a_bad_value() {
     let collector = start(&store, &notifier);
 
     notifier.notify("log_file.level", json!("debug"));
-    until_level(&collector, FileLevel::Debug).await;
+    until_level(&collector, Some(ConsoleLevel::Debug)).await;
     notifier.notify("log_file.level", json!("verbose"));
-    until_level(&collector, FileLevel::Warn).await;
+    until_level(&collector, Some(ConsoleLevel::Warn)).await;
     notifier.notify("log_file.level", json!("info"));
-    until_level(&collector, FileLevel::Info).await;
+    until_level(&collector, Some(ConsoleLevel::Info)).await;
     notifier.notify("log_file.level", serde_json::Value::Null);
-    until_level(&collector, FileLevel::Warn).await;
+    until_level(&collector, Some(ConsoleLevel::Warn)).await;
     notifier.notify("log_file.level", json!("error"));
-    until_level(&collector, FileLevel::Error).await;
+    until_level(&collector, Some(ConsoleLevel::Error)).await;
+}
+
+#[test]
+fn a_stored_off_starts_the_collector_without_a_file_level() {
+    let (_dir, store) = store_with(None);
+    store.set("log_file.level", json!("off"));
+
+    let collector = start(&store, &SettingsNotifier::new());
+
+    assert_eq!(collector.file_level(), None);
+}
+
+#[tokio::test]
+async fn the_log_file_goes_off_and_comes_back_with_its_setting() {
+    let (_dir, store) = store_with(None);
+    let notifier = SettingsNotifier::new();
+    let collector = start(&store, &notifier);
+
+    notifier.notify("log_file.level", json!("off"));
+    until_level(&collector, None).await;
+    notifier.notify("log_file.level", json!("info"));
+    until_level(&collector, Some(ConsoleLevel::Info)).await;
 }
 
 async fn until(collector: &Collector, enabled: bool) {

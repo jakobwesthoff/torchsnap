@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings, Developer, has a log level "off". It writes nothing to the log
+  file and does not create it; a file that exists stays. Switching the level
+  takes effect at once. The crash report `crash.log` is written as before.
+
 - For gadget authors: an `actionable` can carry a `query_preview` (one line
   of text, `ListEntry` has the same field). While the user has the entry
   selected, the launcher's search field shows that text in place of the

@@ -118,11 +118,68 @@ fn choosing_a_level_writes_the_key(cx: &mut TestAppContext) {
 
     click(cx, "select-trigger");
     cx.run_until_parked();
-    // error, warn, info, debug, trace: the fourth.
-    click(cx, "select-option-3");
+    // off, error, warn, info, debug, trace: the fifth.
+    click(cx, "select-option-4");
     settle(cx);
 
     assert_eq!(rig.settings.stored("log_file.level"), Some(json!("debug")));
+}
+
+#[gpui::test]
+fn the_select_offers_off_first_and_then_the_levels_from_error_to_trace(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(None, &[], cx);
+    cx.run_until_parked();
+
+    click(cx, "select-trigger");
+    cx.run_until_parked();
+
+    for selector in [
+        "select-option-0",
+        "select-option-1",
+        "select-option-2",
+        "select-option-3",
+        "select-option-4",
+        "select-option-5",
+    ] {
+        assert!(cx.debug_bounds(selector).is_some(), "{selector}");
+    }
+    assert!(cx.debug_bounds("select-option-6").is_none());
+    click(cx, "select-option-0");
+    settle(cx);
+    assert_eq!(
+        cx.update(|_, cx| rig.page.read(cx).level(cx)),
+        FileLevel::Off
+    );
+}
+
+#[gpui::test]
+fn choosing_off_writes_the_word_off_and_a_stored_off_shows(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(None, &[], cx);
+    cx.run_until_parked();
+    click(cx, "select-trigger");
+    cx.run_until_parked();
+    click(cx, "select-option-0");
+    settle(cx);
+    assert_eq!(rig.settings.stored("log_file.level"), Some(json!("off")));
+
+    let (rig, cx) = self::rig(None, &[("log_file.level", json!("off"))], cx);
+    cx.run_until_parked();
+    assert_eq!(
+        cx.update(|_, cx| rig.page.read(cx).level(cx)),
+        FileLevel::Off
+    );
+}
+
+#[test]
+fn the_description_says_what_off_does() {
+    assert!(
+        LEVEL_DESCRIPTION.contains("Off writes nothing"),
+        "{LEVEL_DESCRIPTION}"
+    );
+    assert!(
+        LEVEL_DESCRIPTION.contains("existing file stays"),
+        "{LEVEL_DESCRIPTION}"
+    );
 }
 
 #[gpui::test]

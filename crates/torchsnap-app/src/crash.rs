@@ -9,7 +9,9 @@
 //! attach to a bug report. The console shows a note about it the next
 //! time it opens (LG1 design 8.5, owned by the console package), and only
 //! while the console setting is on: the file itself is written regardless,
-//! as it never leaves the machine.
+//! as it never leaves the machine. It is not the log file: the `Off` level
+//! of `log_file.level` leaves it alone, and the panic's own error record
+//! stays out of the log file while that is off.
 //!
 //! The hook runs before a panic unwinds, so it cannot see whether a
 //! `catch_unwind` further up turns the panic into a log record. It sorts

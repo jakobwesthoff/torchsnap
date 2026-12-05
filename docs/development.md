@@ -330,6 +330,12 @@ kind. The variants that mirror the WIT keep the WIT's names (`Denied`,
 ADR 0087 set what reaches `torchsnap.log`. Code that
 writes records follows these points.
 
+- The level `off` of `log_file.level` (ADR 0117) writes nothing: the
+  collector's `file_level()` and the logger's chosen level are `None`, and
+  `Collector::wants` and the `log` macros take no record for the file.
+  Ask `wants` or `enabled` before you format, as before; do not read the
+  setting yourself.
+
 - Core builds a `FileRecord` for every `warn` and `error` record of the
   host and of gadgets and hands it to the app's file mirror, also with
   the console off. Write through `Log::write`, `record!` or an

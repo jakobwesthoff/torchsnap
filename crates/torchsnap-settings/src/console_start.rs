@@ -56,11 +56,11 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
     collector
 }
 
-/// The level a stored value names. A value that is no level reads as the
-/// default, and the first read of it is reported.
-fn file_level(stored: Option<&serde_json::Value>) -> Level {
+/// The level a stored value names, `None` for off. A value that is no
+/// level reads as the default, and the first read of it is reported.
+fn file_level(stored: Option<&serde_json::Value>) -> Option<Level> {
     match keys::read::<LogFileLevel>(stored) {
-        Ok(level) => level.into(),
+        Ok(level) => level.level(),
         Err((level, wrong)) => {
             log::warn!(
                 "the setting {} holds {}, which is no log level: using {}",
@@ -68,7 +68,7 @@ fn file_level(stored: Option<&serde_json::Value>) -> Level {
                 wrong.found,
                 level.label()
             );
-            level.into()
+            level.level()
         }
     }
 }

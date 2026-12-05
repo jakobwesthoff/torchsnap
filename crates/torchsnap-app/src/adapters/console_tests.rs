@@ -10,7 +10,7 @@ use super::*;
 async fn the_logger_follows_the_log_file_level_and_survives_a_bad_value() {
     let notifier = SettingsNotifier::new();
     let (told, mut levels) = tokio::sync::mpsc::unbounded_channel();
-    follow_file_level(&notifier, Level::Warn, move |level| {
+    follow_file_level(&notifier, Some(Level::Warn), move |level| {
         told.send(level).expect("the test listens");
     });
     let mut next = async || {
@@ -21,13 +21,19 @@ async fn the_logger_follows_the_log_file_level_and_survives_a_bad_value() {
     };
 
     notifier.notify("log_file.level", serde_json::json!("debug"));
-    assert_eq!(next().await, Level::Debug);
+    assert_eq!(next().await, Some(Level::Debug));
     notifier.notify("log_file.level", serde_json::json!("verbose"));
-    assert_eq!(next().await, Level::Warn);
+    assert_eq!(next().await, Some(Level::Warn));
     notifier.notify("log_file.level", serde_json::Value::Null);
-    assert_eq!(next().await, Level::Warn);
+    assert_eq!(next().await, Some(Level::Warn));
     notifier.notify("log_file.level", serde_json::json!("trace"));
-    assert_eq!(next().await, Level::Trace, "the follower is still alive");
+    assert_eq!(
+        next().await,
+        Some(Level::Trace),
+        "the follower is still alive"
+    );
+    notifier.notify("log_file.level", serde_json::json!("off"));
+    assert_eq!(next().await, None, "off reaches the logger as no level");
 }
 
 fn console(dir: &tempfile::TempDir, enabled: bool) -> CoreConsole {

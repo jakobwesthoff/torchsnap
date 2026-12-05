@@ -272,6 +272,10 @@ struct OpenOperation {
     watched_only: bool,
 }
 
+/// The value of [`Shared::file_level`] while the log file is off: one past
+/// the last [`Level::index`].
+const FILE_OFF: u8 = Level::ALL.len() as u8;
+
 pub(super) struct Shared {
     enabled: AtomicBool,
     next_op: AtomicU64,
@@ -290,8 +294,8 @@ pub(super) struct Shared {
     file_mirror: OnceLock<FileMirror>,
     /// What each gadget may add to the log file.
     file_limiter: Mutex<FileLimiter>,
-    /// The most verbose level the log file takes, as a [`Level::index`].
-    /// Changed at run time by the Developer page's setting.
+    /// The most verbose level the log file takes, as a [`Level::index`], or
+    /// [`FILE_OFF`]. Changed at run time by the Developer page's setting.
     file_level: AtomicU8,
     /// How many stacks the host's records may capture per second.
     capture: CaptureBudget,
@@ -370,21 +374,24 @@ impl Collector {
         self.is_enabled() || (self.shared.file_mirror.get().is_some() && self.file_takes(level))
     }
 
-    /// Sets the most verbose level the log file takes. Warn is the default.
-    pub fn set_file_level(&self, level: Level) {
-        self.shared
-            .file_level
-            .store(level.index() as u8, Ordering::Relaxed);
+    /// Sets the most verbose level the log file takes, or `None` to turn
+    /// the file off. Warn is the default.
+    pub fn set_file_level(&self, level: impl Into<Option<Level>>) {
+        let stored = level.into().map_or(FILE_OFF, |level| level.index() as u8);
+        self.shared.file_level.store(stored, Ordering::Relaxed);
     }
 
-    /// The most verbose level the log file takes.
-    pub fn file_level(&self) -> Level {
-        Level::ALL[usize::from(self.shared.file_level.load(Ordering::Relaxed))]
+    /// The most verbose level the log file takes, `None` while it is off.
+    pub fn file_level(&self) -> Option<Level> {
+        Level::ALL
+            .get(usize::from(self.shared.file_level.load(Ordering::Relaxed)))
+            .copied()
     }
 
     /// Whether the log file takes a record of `level`.
     fn file_takes(&self, level: Level) -> bool {
-        level >= self.file_level()
+        self.file_level()
+            .is_some_and(|most_verbose| level >= most_verbose)
     }
 
     /// Hands the warn and error records of the host and of gadgets to

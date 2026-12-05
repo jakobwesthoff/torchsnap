@@ -279,6 +279,68 @@ fn the_logger_answers_enabled_by_the_chosen_level() {
     assert!(!logger.enabled(&own(Level::Debug)));
 }
 
+#[test]
+fn with_the_file_off_nothing_is_written_and_no_file_is_created() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("torchsnap.log");
+    let logger = Logger::new(false);
+    logger.attach_file(file_sink(&path));
+    logger.set_file_level(None);
+
+    write(&logger, Level::Error, "torchsnap_app::tray", "failed");
+    logger.panic_record("boom", "src/x.rs:1:1", None);
+
+    assert_eq!(flushed_file(&logger, &path), "");
+    assert!(!path.exists(), "the file is not created");
+    for level in [Level::Error, Level::Warn, Level::Trace] {
+        let own = Metadata::builder()
+            .level(level)
+            .target("torchsnap_core::icons")
+            .build();
+        assert!(!logger.enabled(&own), "{level}");
+    }
+}
+
+#[test]
+fn switching_the_file_off_and_on_again_keeps_appending_to_the_same_file() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let path = dir.path().join("torchsnap.log");
+    let logger = Logger::new(false);
+    logger.attach_file(file_sink(&path));
+
+    write(&logger, Level::Error, "torchsnap_app::tray", "before");
+    logger.set_file_level(None);
+    write(&logger, Level::Error, "torchsnap_app::tray", "while off");
+    logger.set_file_level(Level::Warn);
+    write(&logger, Level::Error, "torchsnap_app::tray", "after");
+
+    let text = flushed_file(&logger, &path);
+    assert!(text.contains("before"), "{text}");
+    assert!(!text.contains("while off"), "{text}");
+    assert!(text.contains("after"), "{text}");
+    assert!(
+        text.find("before") < text.find("after"),
+        "one file, in order: {text}"
+    );
+}
+
+static OFF_FILTER: Recorded = Recorded::new(usize::MAX);
+
+fn record_off_filter(filter: LevelFilter) {
+    OFF_FILTER.store(filter as usize, Ordering::SeqCst);
+}
+
+#[test]
+fn with_the_file_off_and_nothing_else_listening_the_macros_format_nothing() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let logger = Logger::with_setter(false, record_off_filter);
+    logger.attach_file(file_sink(&dir.path().join("torchsnap.log")));
+
+    logger.set_file_level(None);
+
+    assert_eq!(OFF_FILTER.load(Ordering::SeqCst), LevelFilter::Off as usize);
+}
+
 use std::sync::atomic::AtomicUsize as Recorded;
 
 static SETTER_CALLS: Recorded = Recorded::new(0);
@@ -403,7 +465,7 @@ fn the_macro_level_ends_up_matching_the_final_state_after_changes_from_many_thre
             max_level(
                 logger.stderr,
                 logger.collecting(),
-                Some(logger.chosen_file_level())
+                logger.chosen_file_level()
             ) as usize,
             "round {round}"
         );

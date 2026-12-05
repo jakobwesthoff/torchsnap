@@ -270,10 +270,11 @@ fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
 /// no level, which would end this task and leave the level where it was.
 fn follow_file_level(
     notifier: &SettingsNotifier,
-    initial: Level,
-    apply: impl Fn(Level) + Send + 'static,
+    initial: Option<Level>,
+    apply: impl Fn(Option<Level>) + Send + 'static,
 ) {
-    let initial = serde_json::to_value(keys::FileLevel::from(initial)).unwrap_or_default();
+    let initial = serde_json::to_value(initial.map_or(keys::FileLevel::Off, keys::FileLevel::from))
+        .unwrap_or_default();
     let mut watch =
         notifier.watch_with_initial::<serde_json::Value>(keys::LogFileLevel::KEY, initial);
     torchsnap_core::runtime::spawn(async move {
@@ -282,7 +283,7 @@ fn follow_file_level(
             // follower reports it, so this one stays quiet.
             let level = keys::read::<keys::LogFileLevel>(Some(&value))
                 .unwrap_or_else(|(default, _wrong)| default);
-            apply(level.into());
+            apply(level.level());
         }
     });
 }

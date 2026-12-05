@@ -17,8 +17,8 @@ users attach to bug reports.
 Jakob decided on 2026-12-01 (asqr round 138) that the developer console
 and the log file are developer tools. Whoever does not want their
 records switches them off. The developer console is off by default and has
-its own switch. The log file cannot be switched off yet; the todo "Let the
-user turn the log file off" covers that.
+its own switch. The log file got its own way to be switched off the same
+day: [117. Let the user turn the log file off](0117-let-the-user-turn-the-log-file-off.md).
 
 The decision came up while the console learned to list the events a gadget
 took in its `gadget.update` record. Those events hold action commands,

@@ -116,8 +116,9 @@ setting_key!(
     false
 );
 
-/// The most verbose level the log file records: the console's `Level`
-/// under the names the settings file stores, in the console's order.
+/// What the log file records: the most verbose level of the console's
+/// `Level` under the names the settings file stores, or `Off`, which
+/// writes nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum FileLevel {
@@ -126,22 +127,25 @@ pub enum FileLevel {
     Info,
     Warn,
     Error,
+    Off,
 }
 
 impl FileLevel {
-    /// The levels in the order of the console's `Level::ALL`, the most
-    /// verbose first.
-    pub const ALL: [FileLevel; 5] = [
+    /// The choices in the order of the console's `Level::ALL`, the most
+    /// verbose first, with `Off` after the least verbose level.
+    pub const ALL: [FileLevel; 6] = [
         FileLevel::Trace,
         FileLevel::Debug,
         FileLevel::Info,
         FileLevel::Warn,
         FileLevel::Error,
+        FileLevel::Off,
     ];
 
     /// The word the page shows and the settings file stores.
     pub fn label(self) -> &'static str {
         match self {
+            FileLevel::Off => "off",
             FileLevel::Error => "error",
             FileLevel::Warn => "warn",
             FileLevel::Info => "info",
@@ -149,16 +153,17 @@ impl FileLevel {
             FileLevel::Trace => "trace",
         }
     }
-}
 
-impl From<FileLevel> for torchsnap_console::Level {
-    fn from(level: FileLevel) -> Self {
-        match level {
-            FileLevel::Error => Self::Error,
-            FileLevel::Warn => Self::Warn,
-            FileLevel::Info => Self::Info,
-            FileLevel::Debug => Self::Debug,
-            FileLevel::Trace => Self::Trace,
+    /// The console level the file takes, `None` for `Off`.
+    pub fn level(self) -> Option<torchsnap_console::Level> {
+        use torchsnap_console::Level;
+        match self {
+            FileLevel::Off => None,
+            FileLevel::Error => Some(Level::Error),
+            FileLevel::Warn => Some(Level::Warn),
+            FileLevel::Info => Some(Level::Info),
+            FileLevel::Debug => Some(Level::Debug),
+            FileLevel::Trace => Some(Level::Trace),
         }
     }
 }
@@ -177,7 +182,7 @@ impl From<torchsnap_console::Level> for FileLevel {
 }
 
 setting_key!(
-    /// The most verbose level the log file records (ADR 0087).
+    /// What the log file records (ADR 0087, ADR 0088).
     LogFileLevel,
     "log_file.level",
     FileLevel,

@@ -5,8 +5,8 @@ gadgets, host code in `torchsnap-core` and the other crates. One
 collector in `torchsnap-core` takes every record and keeps them in a
 bounded in-memory buffer that the developer console reads (ADR 0084).
 A release build also writes records to a log file (ADR 0087), warn and
-error by default and down to the level the Developer page sets
-(ADR 0087).
+error by default and down to the level the Developer page sets. The page
+can also turn the file off (ADR 0117).
 
 The collector holds no buffer and takes no record while the developer
 console is off. The setting `dev_console.enabled` is off by default.
@@ -143,7 +143,7 @@ answers per call, and the gadget does not keep the answer:
 |---|---|
 | Developer console on | every level |
 | Console off, debug build (guest records go to stderr) | info, warn, error |
-| Console off, release build with the log file | the log file level and above: warn and error by default |
+| Console off, release build with the log file | the log file level and above: warn and error by default, none when the log file is off |
 | Console off and no mirror | none |
 
 The Rust SDK wraps this in macros that ask `enabled(level)` with their
@@ -357,8 +357,10 @@ A release build writes the records of the `log` crate, of every target,
 to `~/Library/Logs/Torchsnap/torchsnap.log`, whether the console is on or
 off. Gadget records are written as well, with the target `gadget:<id>`.
 The level from which records are written is the setting `log_file.level`
-(Settings, Developer): `error`, `warn`, `info`, `debug` or `trace`, `warn`
-by default. Records of Torchsnap's own crates, of the host and of gadgets
+(Settings, Developer): `off`, `error`, `warn`, `info`, `debug` or `trace`,
+`warn` by default. `off` writes nothing and creates no file; a file that
+exists stays, and the setting applies at once in both directions (ADR 0117).
+`crash.log` is a separate report and is written whatever the setting says. Records of Torchsnap's own crates, of the host and of gadgets
 go in down to that level. A record of a dependency goes in at the stricter
 of warn and the chosen level. Debug builds write no file and
 log to stderr: records of targets that start with `torchsnap` from `info`
