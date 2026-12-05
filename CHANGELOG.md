@@ -609,7 +609,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   application with any file or URL; a gadget that opens files uses
   `[permissions.opener] open-path = true`. A command whose program is a
   symbolic link to an opener under another name is refused when the
-  gadget runs it.
+  gadget runs it, and a command runs the file that was checked, so a link
+  changed between the check and the start cannot swap in another program.
 - Installing a gadget from something that is not a regular file, such as
   a named pipe or a folder, fails with "the gadget archive is not a
   regular file". A named pipe had hung the install.

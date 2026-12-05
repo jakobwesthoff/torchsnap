@@ -13,11 +13,10 @@ Amends [66. Bind command grants to what the install review shows](0066-bind-comm
 ## Context
 
 A command rule names its binary as a bare name or an absolute path
-(ADR 40). A call is matched against the rule by the exact string, and
-the host spawns that string with `tokio::process::Command::new` in
-`crates/torchsnap-core/src/caps/command.rs`. For a bare name the
-operating system searches the child's `PATH`, which ADR 66 fixes to
-`/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`. A
+(ADR 40). A call is matched against the rule by the exact string. For
+a bare name the host searches the child's `PATH`, which ADR 66 fixes to
+`/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`, and
+spawns the file it finds, with the string as argv[0] (ADR 123). A
 gadget cannot set `PATH`, and the host's own `PATH` is not passed on.
 
 The search runs at every spawn. On a Mac with Homebrew, the Homebrew

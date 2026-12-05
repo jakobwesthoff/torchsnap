@@ -12,6 +12,8 @@ Amended by [66. Bind command grants to what the install review shows](0066-bind-
 
 Amended by [113. Look up a bare command binary on the fixed PATH at each spawn](0113-look-up-a-bare-command-binary-on-the-fixed-path-at-each-spawn.md)
 
+Amended by [123. Refuse an opener as a command's program and run the file that was checked](0123-refuse-an-opener-as-a-commands-program-and-run-the-file-that-was-checked.md)
+
 ## Context
 
 ADR 0036 set the trust-model invariant: the WIT capability surface is
