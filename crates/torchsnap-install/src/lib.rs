@@ -430,16 +430,19 @@ fn undo(
             archive_ops::restore_backup(paths, gadget_id)
                 .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            restored_version(paths, registered, gadget_id)?
+            restored_version(paths, registered, gadget_id)
         }
         // A backup here is the first install of this session, replaced
         // since; without one the install was the only one and goes.
         PendingChange::Installed { .. } => {
-            if archive_ops::restore_backup(paths, gadget_id)
-                .with_context(|| format!("restore the backup of `{gadget_id}`"))?
-            {
-                let manifest = manifest_on_disk(paths, gadget_id)
-                    .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?;
+            if archive_ops::has_backup(paths, gadget_id) {
+                // The record needs the manifest of the archive that comes
+                // back. Reading it from the backup first means an unreadable
+                // one fails the undo before any file has moved.
+                let manifest = manifest_of_archive(&paths.backup(gadget_id))
+                    .with_context(|| format!("read the manifest of the backup of `{gadget_id}`"))?;
+                archive_ops::restore_backup(paths, gadget_id)
+                    .with_context(|| format!("restore the backup of `{gadget_id}`"))?;
                 let version = manifest.gadget.version.clone();
                 pending.record_install(gadget_id, manifest);
                 Some(version)
@@ -473,7 +476,7 @@ fn undo(
             archive_ops::remove_marker(paths, gadget_id)
                 .with_context(|| format!("remove the uninstall marker of `{gadget_id}`"))?;
             pending.forget(gadget_id);
-            restored_version(paths, registered, gadget_id)?
+            restored_version(paths, registered, gadget_id)
         }
     };
 
@@ -486,27 +489,29 @@ fn undo(
     })
 }
 
-/// The version of the archive that an undo put back. An archive that did
-/// not load at startup is not read: its manifest is why it did not load.
+/// The version of the archive that an undo put back. It is information
+/// for the caller only: the files are back when this runs, so a manifest
+/// that cannot be read is logged and answers `None` instead of failing an
+/// undo that has happened. An archive that did not load at startup is not
+/// read: its manifest is why it did not load.
 fn restored_version(
     paths: &InstallPaths,
     registered: &RegisteredGadgets,
     gadget_id: &str,
-) -> anyhow::Result<Option<String>> {
-    if registered.get(gadget_id).is_none() {
-        return Ok(None);
+) -> Option<String> {
+    registered.get(gadget_id)?;
+    match manifest_of_archive(&paths.archive(gadget_id)) {
+        Ok(manifest) => Some(manifest.gadget.version),
+        Err(e) => {
+            log::warn!("failed to read the version of the restored `{gadget_id}`: {e:#}");
+            None
+        }
     }
-    let manifest = manifest_on_disk(paths, gadget_id)
-        .with_context(|| format!("read the manifest of the restored `{gadget_id}`"))?;
-    Ok(Some(manifest.gadget.version))
 }
 
-fn manifest_on_disk(
-    paths: &InstallPaths,
-    gadget_id: &str,
-) -> anyhow::Result<torchsnap_gadget_manifest::Manifest> {
-    Ok(ArchiveSource::open(paths.archive(gadget_id))
-        .context("read the restored archive")?
+fn manifest_of_archive(archive: &Path) -> anyhow::Result<torchsnap_gadget_manifest::Manifest> {
+    Ok(ArchiveSource::open(archive)
+        .context("read the archive")?
         .manifest()
         .clone())
 }

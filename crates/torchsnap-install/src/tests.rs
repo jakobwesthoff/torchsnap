@@ -449,6 +449,83 @@ fn undo_of_an_uninstall_after_a_replace_returns_to_the_startup_version() {
     assert!(pending.get("weather").is_none());
 }
 
+/// Overwrite the backup of `id` with bytes that are no archive, so the
+/// manifest of what an undo restores cannot be read.
+fn corrupt_backup(paths: &InstallPaths, id: &str) {
+    std::fs::write(paths.backup(id), b"not an archive").expect("overwrite the backup");
+}
+
+#[test]
+fn undo_of_a_replace_succeeds_when_the_restored_manifest_cannot_be_read() {
+    let (_root, paths) = temp_paths();
+    let registry = registered_user_gadget(&paths, "weather", "1.0.0");
+    let mut pending = PendingChanges::default();
+    let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
+    install(&paths, &registry, &mut pending, &v2).expect("replace");
+    corrupt_backup(&paths, "weather");
+
+    let undone = undo(&paths, &registry, &mut pending, "weather")
+        .expect("the files are back, so the undo happened");
+
+    assert_eq!(undone.restored_version, None);
+    assert!(!undone.requires_restart);
+    assert_eq!(
+        std::fs::read(paths.archive("weather")).expect("restored archive"),
+        b"not an archive"
+    );
+    assert!(!paths.backup("weather").exists());
+    assert!(pending.get("weather").is_none());
+}
+
+#[test]
+fn undo_of_an_uninstall_succeeds_when_the_restored_manifest_cannot_be_read() {
+    let (_root, paths) = temp_paths();
+    let registry = registered_user_gadget(&paths, "weather", "1.0.0");
+    let mut pending = PendingChanges::default();
+    uninstall(&paths, &registry, &mut pending, "weather").expect("uninstall");
+    corrupt_backup(&paths, "weather");
+
+    let undone = undo(&paths, &registry, &mut pending, "weather")
+        .expect("the files are back, so the undo happened");
+
+    assert_eq!(undone.restored_version, None);
+    assert!(!undone.requires_restart);
+    assert_eq!(
+        std::fs::read(paths.archive("weather")).expect("restored archive"),
+        b"not an archive"
+    );
+    assert!(!paths.uninstall_marker("weather").exists());
+    assert!(pending.get("weather").is_none());
+}
+
+#[test]
+fn undo_of_a_replaced_pending_install_fails_untouched_when_the_backup_cannot_be_read() {
+    // The pending record needs the first install's manifest, so an
+    // unreadable backup is a real failure and nothing may have moved.
+    let (_root, paths) = temp_paths();
+    let registry = RegisteredGadgets::default();
+    let mut pending = PendingChanges::default();
+    let (_a, v1) = archive_with_manifest("weather", "1.0.0", "");
+    let (_b, v2) = archive_with_manifest("weather", "1.1.0", "");
+    install(&paths, &registry, &mut pending, &v1).expect("fresh install");
+    install(&paths, &registry, &mut pending, &v2).expect("replace");
+    corrupt_backup(&paths, "weather");
+
+    let error = undo(&paths, &registry, &mut pending, "weather")
+        .expect_err("the first install cannot be recorded");
+
+    assert!(format!("{error:#}").contains("manifest"), "{error:#}");
+    assert_eq!(
+        manifest_of(&paths.archive("weather")).gadget.version,
+        "1.1.0"
+    );
+    assert!(paths.backup("weather").exists());
+    assert!(matches!(
+        pending.get("weather").and_then(pending::PendingChange::manifest),
+        Some(m) if m.gadget.version == "1.1.0"
+    ));
+}
+
 #[test]
 fn undo_without_a_change_in_this_session_is_rejected() {
     let (_root, paths) = temp_paths();

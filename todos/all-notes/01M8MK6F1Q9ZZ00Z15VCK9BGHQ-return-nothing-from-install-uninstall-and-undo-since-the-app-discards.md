@@ -40,6 +40,7 @@ Small. Check `crates/torchsnap-install` tests, the app's install model and port 
 
 - Verdict: do. Effort: small.
 - Holds, one correction: `manifest_on_disk` stays, as the `PendingChange::Installed` arm of `undo` uses it for `record_install`; only `restored_version` goes. The error-after-success path is real in the code (`restored_version(...)?` after the files moved); remove it with a regression test first.
+- The undo's error after success was fixed in the commit that adds this line (2026-11-29); the rest stays open.
 - Before naming step N9b (same types). Moot if 01M8MJXK9T removes undo; do it anyway if that decision waits.
 
 ## Relations

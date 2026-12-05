@@ -1277,6 +1277,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Undoing a gadget replace or uninstall no longer reports "The change
+  was not undone" when the restored archive's manifest cannot be read.
+  The files were already back by then, so the undo had happened. Undoing
+  a replaced pending install, which must read that manifest to record the
+  first install, now reads it before moving any file and fails without
+  changing anything.
+
 - In a gadget's view, scrolling the list with the arrow keys no longer
   hands the selection back to the row under the mouse pointer. The
   pointer selects a row only when it moves onto it, as in the result

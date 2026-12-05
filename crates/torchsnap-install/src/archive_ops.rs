@@ -25,6 +25,11 @@ fn is_entry(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
+/// Whether a backup of `gadget_id` is waiting to be restored.
+pub fn has_backup(paths: &InstallPaths, gadget_id: &str) -> bool {
+    is_entry(&paths.backup(gadget_id))
+}
+
 /// Place `source` at `gadgets/<id>.torchsnap`.
 ///
 /// The copy goes to a dot-prefixed temp file in the same directory
