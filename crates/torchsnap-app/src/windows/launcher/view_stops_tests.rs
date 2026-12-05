@@ -190,6 +190,7 @@ fn geometry_of<'a>(
             inline: Some((0.0, 60.0)),
             height,
             above: 0.0,
+            list_viewport: None,
         },
     }
 }
@@ -456,6 +457,7 @@ fn page_down_in_a_long_list_moves_by_a_page_of_places() {
             inline: None,
             height: 10_000.0 * ROW_HEIGHT,
             above: 0.0,
+            list_viewport: None,
         },
     };
     assert_eq!(
@@ -512,6 +514,7 @@ fn rows_geometry<'a>(
             inline: None,
             height: count as f32 * ROW_HEIGHT,
             above: 0.0,
+            list_viewport: None,
         },
     }
 }
@@ -629,6 +632,7 @@ fn the_inline_stop_pages_like_a_view_paged_from_its_inline() {
                     inline: None,
                     height: count as f32 * ROW_HEIGHT,
                     above: 56.0,
+                    list_viewport: None,
                 },
             };
             let target = geometry

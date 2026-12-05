@@ -174,6 +174,9 @@ pub struct SurfaceMeasure {
     pub height: f32,
     /// How tall what stands above a split is; 0 without one.
     pub above: f32,
+    /// How tall the pane the list scrolls in is; `None` before a frame has
+    /// laid it out and for a view with no list.
+    pub list_viewport: Option<f32>,
 }
 
 /// A gadget's view as an element.
@@ -765,16 +768,10 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                         )
                     }),
                     height: f32::from(column.size.height),
-                    // What stands above a split; without one, all that
-                    // is not the list's pane.
-                    above: parts.above.map_or_else(
-                        || {
-                            parts.pane.map_or(0.0, |pane| {
-                                f32::from(bounds.size.height - pane.size.height)
-                            })
-                        },
-                        |above| f32::from(above.size.height),
-                    ),
+                    above: parts
+                        .above
+                        .map_or(0.0, |above| f32::from(above.size.height)),
+                    list_viewport: parts.pane.map(|pane| f32::from(pane.size.height)),
                 };
                 if let Some(on_measure) = &on_measure {
                     on_measure(measure, window, cx);
@@ -932,7 +929,8 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                 .size_full()
                 .overflow_hidden()
                 .child(column)
-                .children(overlay),
+                .children(overlay)
+                .child(marker(|parts, bounds| parts.pane = Some(bounds))),
             div()
                 .debug_selector(|| "view-split-second".into())
                 .size_full()
@@ -1557,7 +1555,7 @@ struct SectionPart<'a, I> {
 /// The bounds the markers of one layout reported.
 #[derive(Default)]
 struct SurfaceParts {
-    /// The list's pane of a view without a split.
+    /// The pane the list scrolls in.
     pane: Option<gpui::Bounds<gpui::Pixels>>,
     list: Option<gpui::Bounds<gpui::Pixels>>,
     inline: Option<gpui::Bounds<gpui::Pixels>>,

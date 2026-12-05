@@ -540,6 +540,7 @@ impl ResultStops {
                 inline: None,
                 height: self.count as f32 * Self::row_height(),
                 above: 0.0,
+                list_viewport: None,
             },
         }
     }

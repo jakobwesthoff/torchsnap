@@ -251,10 +251,6 @@ pub(super) struct OpenedView {
     pub(super) scroll: f32,
     /// The view's layout as the last frame laid it out.
     pub(super) measure: SurfaceMeasure,
-    /// The height of the area the view is drawn in, as the last frame laid
-    /// it out; `None` before the first frame. The rows the view builds and
-    /// asks for follow it.
-    viewport: Option<f32>,
     /// What the matcher kept of the list, for the query and tree version
     /// it was filtered for.
     filtered: Option<(String, u64, Option<Arc<Filtered>>)>,
@@ -1002,8 +998,8 @@ impl Launcher {
                 inline: None,
                 height: 0.0,
                 above: 0.0,
+                list_viewport: None,
             },
-            viewport: None,
             filtered: None,
             subscribes_selection: false,
             told_selection: None,
@@ -1295,41 +1291,15 @@ impl Launcher {
         }
     }
 
-    /// The height the view's list pages in: the area's, below what stands
-    /// above the list. The surface keeps that content short enough to leave
-    /// the list one row.
+    /// The height the view's list pages in: the pane it scrolls in, as the
+    /// last frame laid it out, and before the first frame the whole card's,
+    /// which is more than the pane can have. The surface keeps what stands
+    /// above the list short enough to leave the list one row.
     pub(super) fn list_window_height(&self) -> f32 {
-        let above = self.view.as_ref().map_or(0.0, |open| open.measure.above);
-        (self.view_window_height() - above).max(0.0)
-    }
-
-    /// The height the view's area has: as the last frame laid it out, and
-    /// before the first frame the whole card's, which is more than the area
-    /// can have.
-    pub(super) fn view_window_height(&self) -> f32 {
         self.view
             .as_ref()
-            .and_then(|open| open.viewport)
+            .and_then(|open| open.measure.list_viewport)
             .unwrap_or_else(|| self.frame_card_height())
-    }
-
-    /// The height of the view's area as GPUI laid it out. A height that
-    /// differs from the known one draws once more, so the rows the area
-    /// shows follow it.
-    pub(super) fn view_viewport_measured(&mut self, height: f32, cx: &mut Context<Self>) {
-        let Some(open) = &mut self.view else {
-            return;
-        };
-        if open.viewport != Some(height) {
-            open.viewport = Some(height);
-            let window_height = self.list_window_height();
-            if let Some(open) = &mut self.view {
-                let (_, most) = open.scroll_extent(window_height);
-                open.scroll = open.scroll.min(most);
-            }
-            self.ask_view_window(cx);
-            cx.notify();
-        }
     }
 
     /// Ends the view's session, if one shows.

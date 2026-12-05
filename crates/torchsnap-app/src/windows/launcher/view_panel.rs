@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    ScrollEvent, Styled, Window, canvas, div, px,
+    ScrollEvent, Styled, Window, div, px,
 };
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::list::ListRow;
@@ -26,13 +26,9 @@ use crate::ports::launcher::{ActionSlot, EntryIcon};
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
 
-/// What runs with the height the view's area was laid out at.
-pub(super) type ViewportHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
-
 /// What the card shows while a view is open: the view in the height the
 /// card leaves, which is what the card's fixed height holds besides the
-/// search row, the caption and the footer. The view area reports the
-/// height it was laid out at.
+/// search row, the caption and the footer.
 #[derive(IntoElement)]
 pub(super) struct ViewPanel {
     pub(super) surface: Option<ViewSurface<EntryIcon>>,
@@ -40,23 +36,12 @@ pub(super) struct ViewPanel {
     pub(super) caption: Option<AnyElement>,
     pub(super) footer: Option<LauncherFooter>,
     pub(super) on_wheel: ScrollHandler,
-    pub(super) on_viewport: ViewportHandler,
 }
 
 impl RenderOnce for ViewPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        let (on_wheel, on_viewport) = (self.on_wheel, self.on_viewport);
-        // Reports the area's height once it is laid out, so the rows it
-        // shows follow it.
-        let viewport = canvas(
-            move |bounds, window, cx| on_viewport(f32::from(bounds.size.height), window, cx),
-            |_, (), _, _| {},
-        )
-        .absolute()
-        .top(px(0.))
-        .left(px(0.))
-        .size_full();
+        let on_wheel = self.on_wheel;
         div()
             .flex()
             .flex_col()
@@ -84,8 +69,7 @@ impl RenderOnce for ViewPanel {
                             .left(px(0.))
                             .w_full()
                             .child(bar)
-                    }))
-                    .child(viewport),
+                    })),
             )
             .children(self.caption)
             .children(self.footer)
@@ -99,7 +83,6 @@ impl Launcher {
     pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
         self.follow_view_scrollbar(cx);
         let in_content = self.content_focused(window, cx);
-        let window_height = self.view_window_height();
         let list_window = self.list_window_height();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let now = cx.background_executor().now();
@@ -129,7 +112,7 @@ impl Launcher {
                 Arc::clone(tree),
                 icons,
                 self.time_source.clone(),
-                window_height,
+                list_window,
             )
             .session(open.session.id)
             .detail_scroll(open.detail_scroll.clone())
@@ -229,14 +212,6 @@ impl Launcher {
                 let delta = -f32::from(event.delta.pixel_delta(px(line)).y);
                 this.scroll_view(delta, cx);
             })),
-            on_viewport: {
-                let launcher = cx.weak_entity();
-                Rc::new(move |height, _, cx| {
-                    torchsnap_ui::released::ignore_released(
-                        launcher.update(cx, |this, cx| this.view_viewport_measured(height, cx)),
-                    );
-                })
-            },
         }
     }
 

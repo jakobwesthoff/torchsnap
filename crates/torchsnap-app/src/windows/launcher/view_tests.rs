@@ -4817,7 +4817,7 @@ fn a_scrollbar_drag_scrolls_the_view_and_asks_for_the_window_there(cx: &mut Test
 /// Whether every place the room shows is held by the shown tree.
 fn shown_places_held(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> bool {
     launcher.update(cx, |launcher, _| {
-        let room = launcher.view_window_height();
+        let room = launcher.list_window_height();
         launcher
             .view
             .as_mut()
@@ -5331,11 +5331,10 @@ fn the_list_of_a_split_pages_in_its_pane_below_what_stands_above(cx: &mut TestAp
             .measure
             .above;
         assert!(above > 0.0, "the title stands above the split");
-        assert_eq!(
-            launcher.list_window_height(),
-            launcher.view_window_height() - above
-        );
     });
+    let (_, pane, _, _) = box_of(cx, "view-split-first");
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    assert_eq!(known, pane);
 }
 
 #[gpui::test]
@@ -6717,29 +6716,33 @@ fn the_detail_of_another_item_starts_at_its_top(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_view_pages_by_the_height_its_area_was_laid_out_at(cx: &mut TestAppContext) {
+fn a_view_pages_by_the_height_of_the_pane_its_list_scrolls_in(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_split_detail(vec![photo()], 3, cx);
-    let area = view_area_height(cx);
-    let known = launcher.read_with(cx, |launcher, _| launcher.view_window_height());
-    assert_eq!(known, area);
-    // A grid's caption stands under the area inside the card, so the area
-    // is the shorter by it and the view pages by what is left.
-    let (_port, launcher, cx) = on_split(true, 1, cx);
-    let area = view_area_height(cx);
-    let known = launcher.read_with(cx, |launcher, _| launcher.view_window_height());
-    assert_eq!(known, area);
+    let (_, pane, _, _) = box_of(cx, "view-split-first");
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    assert_eq!(known, pane);
+    // Without a split the list's pane is what the display nodes leave.
+    let (_port, launcher, cx) = on_inline_over_list(cx);
+    let (_, pane, _, _) = box_of(cx, "view-list-pane");
+    let known = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
+    assert_eq!(known, pane);
 }
 
 #[gpui::test]
 fn before_its_first_frame_a_view_pages_by_the_whole_card(cx: &mut TestAppContext) {
     let (_port, launcher, cx) = on_split_detail(vec![photo()], 3, cx);
     let (laid_out, card) = launcher.update(cx, |launcher, _| {
-        let laid_out = launcher.view_window_height();
+        let laid_out = launcher.list_window_height();
         // The state of a view that no frame has laid out yet.
-        launcher.view.as_mut().expect("the view").viewport = None;
+        launcher
+            .view
+            .as_mut()
+            .expect("the view")
+            .measure
+            .list_viewport = None;
         (laid_out, launcher.frame_card_height())
     });
-    let before = launcher.read_with(cx, |launcher, _| launcher.view_window_height());
+    let before = launcher.read_with(cx, |launcher, _| launcher.list_window_height());
     assert_eq!(before, card);
     assert!(laid_out < card, "{laid_out} in a card of {card}");
 }
