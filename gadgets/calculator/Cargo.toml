@@ -2,6 +2,7 @@
 name = "calculator-gadget"
 version = "0.1.0"
 edition = "2024"
+license = "MPL-2.0"
 
 # This crate targets wasm32-wasip2 and is built with
 # `cargo build --target wasm32-wasip2`, not the host target.

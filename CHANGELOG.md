@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The app bundle ships the licence texts of the Rust crates linked into
+  the app and compiled into the bundled gadgets as
+  `Contents/Resources/licenses/Rust-crates.txt`. `just bundle` collects
+  them with cargo-about (`just install-cargo-about`) and fails on a
+  licence outside the allow-list in `packaging/licences/about.toml`.
 - Gadget manifests take an optional `api = "0.3"` in `[gadget]`, the
   gadget API the component was built for. A gadget built for another API
   fails to start in Settings with "<Gadget> was made for an older version

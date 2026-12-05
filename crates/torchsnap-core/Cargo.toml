@@ -4,6 +4,7 @@ version = "0.16.0"
 description = "Launcher core of Torchsnap: search, gadgets, frecency, icons, settings and the control server, without any UI toolkit"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
+license = "MPL-2.0"
 # A member of the root workspace. The version is not a release carrier;
 # Torchsnap's version is `torchsnap-app`'s.
 
