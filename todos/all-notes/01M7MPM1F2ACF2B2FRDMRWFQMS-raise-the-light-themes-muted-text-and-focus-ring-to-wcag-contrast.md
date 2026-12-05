@@ -42,6 +42,8 @@ Changed colours change the visual references; regenerate them with `just test-vi
 
 - 2026-11-17 21:59, Jakob (asqr 01M7NMQ9CNNTFNGHA72GQ3B35Q): light focus ring #9c3900 (7.00:1 on white); at text fields the ring sits 2 px outside the field with the corner radius grown by the offset. The dark ring stays open: #ff6900 cannot be seen around orange controls ("da müssen wir uns was anderes ausdenken"); a further render round decides it.
 
+- 2026-11-17 22:05 and 22:06, Jakob (asqr 01M7NN33Y1SJGV81127BYWR9E9, 01M7NN98WHY9YFVH2T6CRMF24Q): the dark focus ring is #ffb86a (9.98:1 against the dark card), and in both themes the ring sits 2 px outside every control (button, switch, text field and the rest) with its corner radius grown by the offset, so the surface shows between control and ring. With the light #9c3900 this settles the focus ring; every colour of this todo is now decided.
+
 ## Relations
 
 - Relates to: [Make Torchsnap's GPUI windows accessible](01KMH2C7PEM81PX3TWGQHSZ4TJ-make-torchsnaps-gpui-windows-accessible.md), which lists contrast only as an unmeasured check
