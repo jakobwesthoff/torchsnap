@@ -333,7 +333,7 @@ def rehearse(scratch, args):
     pubkey = (keys / "test.key.pub").read_text().strip()
 
     binary = build_binary(args)
-    if not (REPO / "target/bundled-gadgets").is_dir():
+    if not glob.glob(str(REPO / "target/bundled-gadgets/*.torchsnap")):
         run(["just", "stage-bundled-gadgets"], cwd=REPO)
     say(f"assembling bundles {OLD_VERSION} and {NEW_VERSION} from {binary}")
     old_app = assemble_bundle(binary, OLD_VERSION, scratch / "build/old")
@@ -404,8 +404,11 @@ def rehearse(scratch, args):
         control_call(sock, "update.install")
         if not expects_install(variant):
             failed = wait_for(phase, lambda p: p["state"] == "failed", 90, "the refusal of the install")
-            wanted = "signature" if variant == "bad-signature" else "signed for version"
-            check(wanted in failed["message"], f"the window reports the refusal ({failed['message']})")
+            # The window words both refusals alike; the detail stays in the log.
+            check("could not be verified" in failed["message"],
+                  f"the window reports the failed verification ({failed['message']})")
+            check(any(ARCHIVE_NAME in line for line in server_requests(log)),
+                  "the archive was downloaded before it was refused")
             check(installed_version(installed) == OLD_VERSION, f"the installed version stays {OLD_VERSION}")
             check(first["pid"] in pids_running(installed), "the old process keeps running")
             return
@@ -435,6 +438,9 @@ def rehearse(scratch, args):
         check(set(leftovers(scratch)) <= tmp_before, "no update staging directory is left in the temp folder")
     finally:
         stop_bundle_processes(scratch / "Applications/Torchsnap.app")
+        # The app's sockets live outside the scratch directory, in a
+        # directory named after the profile path.
+        shutil.rmtree(pathlib.Path(control_socket(scratch / "profile", uid)).parent, ignore_errors=True)
         server.terminate()
         server.wait(timeout=10)
 
