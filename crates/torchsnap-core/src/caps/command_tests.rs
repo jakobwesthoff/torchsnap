@@ -603,13 +603,14 @@ async fn a_program_missing_at_the_check_does_not_run_when_it_appears_later() {
 
         let error = run.await.expect_err("the program was missing at the check");
 
-        match WitCommandError::from(error) {
-            WitCommandError::SpawnFailed(message) => assert_eq!(
-                message,
-                format!("spawn `{binary}`: No such file or directory (os error 2)")
-            ),
-            other => panic!("{binary}: expected SpawnFailed, got {other:?}"),
-        }
+        assert!(
+            matches!(error, CommandCapError::SpawnFailed { .. }),
+            "{binary}: {error:?}"
+        );
+        assert_eq!(
+            error.guest_message(),
+            format!("spawn `{binary}`: No such file or directory (os error 2)")
+        );
         assert!(!marker.exists(), "{binary}: the late program ran");
     }
 }
@@ -1927,8 +1928,6 @@ fn attaching_a_console_writes_the_load_time_notes_once_as_warn_records() {
 
 // ─── What a gadget sees, and what the host keeps ─────────
 
-use crate::wasm::bindings::torchsnap::host::command::CommandError as WitCommandError;
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reason() {
     let root = tempfile::TempDir::new().expect("tempdir");
@@ -1955,13 +1954,14 @@ async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reas
     let io = crate::error::find_source::<std::io::Error>(&error)
         .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
     assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
-    match WitCommandError::from(error) {
-        WitCommandError::SpawnFailed(message) => assert_eq!(
-            message,
-            format!("spawn `{missing}`: No such file or directory (os error 2)")
-        ),
-        other => panic!("expected SpawnFailed, got {other:?}"),
-    }
+    assert!(
+        matches!(error, CommandCapError::SpawnFailed { .. }),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.guest_message(),
+        format!("spawn `{missing}`: No such file or directory (os error 2)")
+    );
 }
 
 #[test]
@@ -1978,16 +1978,18 @@ fn a_missing_spawn_base_reaches_the_guest_with_the_os_reason_and_keeps_it() {
         crate::error::find_source::<std::io::Error>(&error).is_some(),
         "{error:?} has no io::Error among its sources"
     );
-    match WitCommandError::from(error) {
-        WitCommandError::SpawnFailed(message) => assert!(
-            message.starts_with(&format!(
-                "create the spawn directory in \"{}\": No such file or directory (os error 2)",
-                missing_base.display()
-            )),
-            "{message}"
-        ),
-        other => panic!("expected SpawnFailed, got {other:?}"),
-    }
+    assert!(
+        matches!(error, CommandCapError::SpawnFailed { .. }),
+        "{error:?}"
+    );
+    let message = error.guest_message();
+    assert!(
+        message.starts_with(&format!(
+            "create the spawn directory in \"{}\": No such file or directory (os error 2)",
+            missing_base.display()
+        )),
+        "{message}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2111,17 +2113,18 @@ async fn a_guest_cwd_under_a_missing_rule_root_tells_the_gadget_the_os_reason() 
         .run("/bin/pwd", with_cwd(&guest_cwd))
         .expect_err("the rule root does not exist");
 
-    match WitCommandError::from(error) {
-        WitCommandError::SpawnFailed(message) => assert_eq!(
-            message,
-            format!(
-                "resolve working directory: root path `{}` could not be \
-                     canonicalized: No such file or directory (os error 2)",
-                missing_root.display()
-            )
-        ),
-        other => panic!("expected SpawnFailed, got {other:?}"),
-    }
+    assert!(
+        matches!(error, CommandCapError::SpawnFailed { .. }),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.guest_message(),
+        format!(
+            "resolve working directory: root path `{}` could not be \
+                 canonicalized: No such file or directory (os error 2)",
+            missing_root.display()
+        )
+    );
 }
 
 // ─── the call's ceiling holds for pipes ───────────────

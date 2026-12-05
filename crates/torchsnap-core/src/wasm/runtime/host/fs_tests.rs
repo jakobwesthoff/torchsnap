@@ -198,3 +198,37 @@ async fn the_same_file_reads_in_gadget_events_update_and_in_a_view_call() {
         assert_eq!(read.expect("reads"), b"milk", "{export:?}");
     }
 }
+
+#[test]
+fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
+    use crate::caps::FilesystemError;
+
+    assert!(matches!(
+        Wit::from(FilesystemError::PermissionDenied("denied".into())),
+        Wit::PermissionDenied(message) if message == "denied"
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::InvalidPath("bad".into())),
+        Wit::InvalidPath(message) if message == "bad"
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::NotFound),
+        Wit::NotFound
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::Io(std::io::Error::from_raw_os_error(13))),
+        Wit::Io(message) if message == "Permission denied (os error 13)"
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::NotRegularFile),
+        Wit::NotAFile
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::TooLarge(7)),
+        Wit::TooLarge(7)
+    ));
+    assert!(matches!(
+        Wit::from(FilesystemError::Dataless),
+        Wit::NotDownloaded
+    ));
+}

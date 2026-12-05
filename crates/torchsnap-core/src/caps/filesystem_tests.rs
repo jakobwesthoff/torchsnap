@@ -704,8 +704,6 @@ fn cap_with_an_unreadable_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn an_io_failure_reaches_the_guest_as_the_os_message() {
-    use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
-
     let tmp = TempDir::new().expect("tempdir");
     let (cap, file) = cap_with_an_unreadable_file(&tmp);
     if std::fs::File::open(&file).is_ok() {
@@ -716,8 +714,10 @@ async fn an_io_failure_reaches_the_guest_as_the_os_message() {
         .read_file(file.to_str().expect("utf-8 path"), false)
         .expect_err("the file is not readable");
 
-    match Wit::from(error) {
-        Wit::Io(message) => assert_eq!(message, "Permission denied (os error 13)"),
+    match error {
+        FilesystemError::Io(source) => {
+            assert_eq!(source.to_string(), "Permission denied (os error 13)");
+        }
         other => panic!("expected Io, got {other:?}"),
     }
 }
@@ -915,8 +915,6 @@ async fn small_and_empty_files_are_read() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
-    use crate::wasm::bindings::torchsnap::host::filesystem::FsError as Wit;
-
     let tmp = TempDir::new().expect("tempdir");
     let (cap, dir) = cap_for_dat_files(&tmp);
     let folder = dir.join("folder.dat");
@@ -927,11 +925,13 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
         .set_len(READ_CAP + 1)
         .expect("extend");
 
-    let not_regular = Wit::from(read(&cap, &folder).expect_err("a directory"));
-    let too_large = Wit::from(read(&cap, &over).expect_err("over the cap"));
+    let not_regular = read(&cap, &folder).expect_err("a directory");
+    let too_large = read(&cap, &over).expect_err("over the cap");
 
     match (not_regular, too_large) {
-        (Wit::NotAFile, Wit::TooLarge(limit)) => assert_eq!(limit, READ_CAP),
+        (FilesystemError::NotRegularFile, FilesystemError::TooLarge(limit)) => {
+            assert_eq!(limit, READ_CAP);
+        }
         other => panic!("expected not-a-file and too-large, got {other:?}"),
     }
 }

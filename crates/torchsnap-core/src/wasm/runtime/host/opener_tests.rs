@@ -476,3 +476,28 @@ fn a_failing_open_within_the_ceiling_reaches_the_gadget() {
     );
     assert!(!state.budget.stopped_at_ceiling());
 }
+
+#[test]
+fn an_opener_error_reaches_the_guest_in_its_own_case_with_its_guest_message() {
+    let denied = OpenerError::PermissionDenied("scheme".into());
+    let denied_message = denied.guest_message();
+    assert!(matches!(Wit::from(denied), Wit::PermissionDenied(text) if text == denied_message));
+
+    let unparseable = OpenerError::InvalidUrl {
+        url: "not a url".into(),
+        source: url::ParseError::RelativeUrlWithoutBase,
+    };
+    assert!(matches!(
+        Wit::from(unparseable),
+        Wit::InvalidUrl(text) if text == "not a url"
+    ));
+
+    let relative = OpenerError::RelativePath;
+    let relative_message = relative.guest_message();
+    assert!(matches!(Wit::from(relative), Wit::InvalidPath(text) if text == relative_message));
+
+    let failed = OpenerError::BackendFailure("no handler".into());
+    let failed_message = failed.guest_message();
+    assert!(matches!(Wit::from(failed), Wit::Other(text) if text == failed_message));
+    assert_eq!(failed_message, "no handler");
+}

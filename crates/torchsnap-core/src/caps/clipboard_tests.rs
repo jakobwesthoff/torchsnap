@@ -56,8 +56,6 @@ fn error_display_includes_message() {
 
 #[test]
 fn a_failing_backend_reaches_the_guest_as_write_to_clipboard_and_the_host_chain() {
-    use crate::wasm::bindings::torchsnap::host::clipboard::ClipboardError as Wit;
-
     let cap = ClipboardCap::new(Box::new(|_| {
         Err(HostError::Clipboard(Box::new(std::io::Error::other(
             "pasteboard busy",
@@ -66,12 +64,11 @@ fn a_failing_backend_reaches_the_guest_as_write_to_clipboard_and_the_host_chain(
 
     let error = cap.write_text("anything").expect_err("the backend fails");
 
-    match Wit::from(error) {
-        Wit::Other(message) => {
-            assert_eq!(message, "write to clipboard: pasteboard busy");
-        }
-        other => panic!("a backend failure is `other`, not {other:?}"),
-    }
+    assert!(
+        matches!(error, ClipboardError::BackendFailure(_)),
+        "{error:?}"
+    );
+    assert_eq!(error.guest_message(), "write to clipboard: pasteboard busy");
 }
 
 #[test]

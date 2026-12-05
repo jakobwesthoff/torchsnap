@@ -69,3 +69,14 @@ fn a_failed_write_with_the_console_off_writes_nothing() {
 
     assert_eq!(collector.len(), 0);
 }
+
+#[test]
+fn a_clipboard_backend_failure_reaches_the_guest_as_other_with_its_guest_message() {
+    let error = ClipboardError::BackendFailure(HostError::Clipboard(Box::new(
+        std::io::Error::other("pasteboard busy"),
+    )));
+    let message = error.guest_message();
+
+    assert!(matches!(Wit::from(error), Wit::Other(text) if text == message));
+    assert_eq!(message, "write to clipboard: pasteboard busy");
+}

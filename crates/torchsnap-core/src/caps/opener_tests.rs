@@ -529,8 +529,6 @@ fn opener_with(backend: fn() -> HostError) -> OpenerCap {
 
 #[test]
 fn a_failing_backend_reaches_the_guest_as_the_host_chain() {
-    use crate::wasm::bindings::torchsnap::host::opener::OpenerError as Wit;
-
     let cap = opener_with(|| {
         HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
     });
@@ -539,7 +537,8 @@ fn a_failing_backend_reaches_the_guest_as_the_host_chain() {
         .open_url("https://example.com", &OpenLimit::none())
         .expect_err("fails");
 
-    assert!(matches!(Wit::from(error), Wit::Other(message) if message == "no handler for the URL"));
+    assert!(matches!(error, OpenerError::BackendFailure(_)), "{error:?}");
+    assert_eq!(error.guest_message(), "no handler for the URL");
 }
 
 #[test]
@@ -565,8 +564,6 @@ fn a_failing_backend_keeps_the_host_cause_as_its_source() {
 
 #[test]
 fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
-    use crate::wasm::bindings::torchsnap::host::opener::OpenerError as Wit;
-
     let cap = opener_with(|| HostError::OpenUrl("unused".into()));
 
     let error = cap
@@ -577,5 +574,6 @@ fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
         crate::error::find_source::<url::ParseError>(&error).is_some(),
         "{error:?} has no url::ParseError among its sources"
     );
-    assert!(matches!(Wit::from(error), Wit::InvalidUrl(url) if url == "not a url"));
+    assert!(matches!(error, OpenerError::InvalidUrl { .. }), "{error:?}");
+    assert_eq!(error.guest_message(), "not a url");
 }

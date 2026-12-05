@@ -37,3 +37,45 @@ fn the_refusals_with_a_case_of_their_own_keep_it() {
         StartError::InvalidArgument(_)
     ));
 }
+
+// ---- cap error -> WIT error -----------------------------------
+
+#[test]
+fn an_http_cap_error_reaches_the_guest_in_its_own_case_with_its_guest_message() {
+    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
+
+    let cause = || -> crate::error::Cause { "outer message".into() };
+
+    assert!(matches!(
+        Wit::from(HttpCapError::PermissionDenied("http://b".into())),
+        Wit::PermissionDenied(message) if message == "http://b"
+    ));
+    assert!(matches!(
+        Wit::from(HttpCapError::PrivateAddress("a private address".into())),
+        Wit::PermissionDenied(message) if message == "a private address"
+    ));
+    assert!(matches!(
+        Wit::from(HttpCapError::ConnectionRefused(cause())),
+        Wit::ConnectionRefused(message) if message == "outer message"
+    ));
+    assert!(matches!(Wit::from(HttpCapError::Timeout), Wit::Timeout));
+    assert!(matches!(
+        Wit::from(HttpCapError::DnsFailed(cause())),
+        Wit::DnsFailed(message) if message == "outer message"
+    ));
+    assert!(matches!(
+        Wit::from(HttpCapError::TlsFailed(cause())),
+        Wit::TlsFailed(message) if message == "outer message"
+    ));
+    assert!(matches!(
+        Wit::from(HttpCapError::Other(cause())),
+        Wit::Other(message) if message == "outer message"
+    ));
+    assert!(matches!(
+        Wit::from(HttpCapError::InvalidMethod {
+            method: "BAD METHOD".into(),
+            source: cause(),
+        }),
+        Wit::Other(message) if message == "invalid HTTP method `BAD METHOD`: outer message"
+    ));
+}

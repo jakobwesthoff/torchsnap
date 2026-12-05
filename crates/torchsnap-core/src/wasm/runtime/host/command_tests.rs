@@ -233,3 +233,26 @@ fn with_the_console_off_the_file_shows_the_reason_and_hides_the_arguments() {
         "{records:?}"
     );
 }
+
+#[test]
+fn a_command_cap_error_reaches_the_guest_in_its_own_case() {
+    let spawn = CommandCapError::SpawnFailed {
+        message: "spawn `x`: gone".into(),
+        source: None,
+    };
+    let spawn_message = spawn.guest_message();
+    assert!(matches!(Wit::from(spawn), Wit::SpawnFailed(text) if text == spawn_message));
+
+    let denied = CommandCapError::PermissionDenied {
+        message: "no rule".into(),
+        source: None,
+    };
+    let denied_message = denied.guest_message();
+    assert!(matches!(Wit::from(denied), Wit::SpawnFailed(text) if text == denied_message));
+
+    assert!(matches!(Wit::from(CommandCapError::Timeout), Wit::Timeout));
+    assert!(matches!(
+        Wit::from(CommandCapError::OutputTooLarge(b"out".to_vec(), b"err".to_vec())),
+        Wit::OutputTooLarge((stdout, stderr)) if stdout == b"out" && stderr == b"err"
+    ));
+}

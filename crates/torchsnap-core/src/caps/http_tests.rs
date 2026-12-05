@@ -424,18 +424,15 @@ fn refused_request() -> (HttpCap, HttpRequest) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refused_connection_reaches_the_guest_as_the_outer_message() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     let (cap, request) = refused_request();
 
     let error = cap.fetch(request).expect_err("nothing listens");
 
-    match Wit::from(error) {
-        Wit::ConnectionRefused(message) => {
-            assert_eq!(message, "send HTTP request");
-        }
-        other => panic!("expected ConnectionRefused, got {other:?}"),
-    }
+    assert!(
+        matches!(error, HttpCapError::ConnectionRefused(_)),
+        "{error:?}"
+    );
+    assert_eq!(error.guest_message(), "send HTTP request");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -480,8 +477,6 @@ fn get(url: String, max_body_bytes: Option<u64>) -> HttpRequest {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_streamed_body_over_the_limit_reaches_the_guest_with_the_size_sentence() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
     raw.extend_from_slice(&[b'x'; 300]);
     raw.extend_from_slice(b"\r\n0\r\n\r\n");
@@ -492,19 +487,15 @@ async fn a_streamed_body_over_the_limit_reaches_the_guest_with_the_size_sentence
         .fetch(get(url, Some(100)))
         .expect_err("the body is too big");
 
-    match Wit::from(error) {
-        Wit::Other(message) => assert_eq!(
-            message,
-            "response body (300 bytes so far) exceeds max size limit (100 bytes)"
-        ),
-        other => panic!("expected Other, got {other:?}"),
-    }
+    assert!(matches!(error, HttpCapError::Other(_)), "{error:?}");
+    assert_eq!(
+        error.guest_message(),
+        "response body (300 bytes so far) exceeds max size limit (100 bytes)"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_body_cut_off_mid_stream_reaches_the_guest_as_a_failed_chunk_read() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     // The chunk header promises 300 bytes, the server closes after 5.
     let mut raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\n".to_vec();
     raw.extend_from_slice(b"hello");
@@ -513,11 +504,14 @@ async fn a_body_cut_off_mid_stream_reaches_the_guest_as_a_failed_chunk_read() {
 
     let error = cap.fetch(get(url, None)).expect_err("the body is cut off");
 
-    let message = match Wit::from(error) {
-        Wit::Other(message) | Wit::ConnectionRefused(message) => message,
-        other => panic!("expected a transport error, got {other:?}"),
-    };
-    assert_eq!(message, "read response chunk");
+    assert!(
+        matches!(
+            error,
+            HttpCapError::Other(_) | HttpCapError::ConnectionRefused(_)
+        ),
+        "{error:?}"
+    );
+    assert_eq!(error.guest_message(), "read response chunk");
 }
 
 #[test]
@@ -538,8 +532,6 @@ fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
 
 #[test]
 fn an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     let error = to_reqwest_method(HttpMethod::Other("BAD METHOD".into()))
         .expect_err("a space is not a token character");
 
@@ -547,15 +539,14 @@ fn an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause() {
         std::error::Error::source(&error).is_some(),
         "{error:?} keeps no cause"
     );
-    match Wit::from(error) {
-        Wit::Other(message) => {
-            assert_eq!(
-                message,
-                "invalid HTTP method `BAD METHOD`: invalid HTTP method"
-            );
-        }
-        other => panic!("expected Other, got {other:?}"),
-    }
+    assert!(
+        matches!(error, HttpCapError::InvalidMethod { .. }),
+        "{error:?}"
+    );
+    assert_eq!(
+        error.guest_message(),
+        "invalid HTTP method `BAD METHOD`: invalid HTTP method"
+    );
 }
 
 // ─── The awaited twin ────────────────────────────────────
@@ -830,12 +821,12 @@ async fn a_redirect_refusal_holds_on_the_insecure_tls_client() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_refusal_reaches_the_guest_as_permission_denied_with_the_hop_origin() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     let (result, b_origin, _) = redirect_off_the_list(false);
 
-    match result.map_err(Wit::from) {
-        Err(Wit::PermissionDenied(message)) => assert_eq!(message, b_origin),
+    match result {
+        Err(error @ HttpCapError::PermissionDenied(_)) => {
+            assert_eq!(error.guest_message(), b_origin);
+        }
         other => panic!("expected PermissionDenied, got {other:?}"),
     }
 }
@@ -1383,25 +1374,27 @@ async fn a_name_that_cannot_be_resolved_is_still_a_dns_failure() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_address_refusal_reaches_the_guest_as_permission_denied() {
-    use crate::wasm::bindings::torchsnap::host::http::HttpError as Wit;
-
     let (result, _) = fetch_through_rebinding(
         |port| vec![format!("http://rebind.test:{port}")],
         |port| format!("http://rebind.test:{port}/x"),
         false,
     );
-    match result.map_err(Wit::from) {
-        Err(Wit::PermissionDenied(message)) => assert_eq!(message, REBIND_REFUSAL),
-        other => panic!("expected PermissionDenied, got {other:?}"),
+    match result {
+        Err(error @ HttpCapError::PrivateAddress(_)) => {
+            assert_eq!(error.guest_message(), REBIND_REFUSAL);
+        }
+        other => panic!("expected PrivateAddress, got {other:?}"),
     }
 
     let refused = start_error(&HttpCap::new(vec!["*".into()]), "http://10.0.0.1/");
-    match Wit::from(refused) {
-        Wit::PermissionDenied(message) => {
-            assert_eq!(message, "http://10.0.0.1 is a private address");
-        }
-        other => panic!("expected PermissionDenied, got {other:?}"),
-    }
+    assert!(
+        matches!(refused, HttpCapError::PrivateAddress(_)),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.guest_message(),
+        "http://10.0.0.1 is a private address"
+    );
 }
 
 /// Run by `gadget_requests_ignore_the_proxy_variables` in a child
