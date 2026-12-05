@@ -527,6 +527,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   socket of a test profile moves with it (`info.socketPath` reports the
   path); an instance of an older build and one of this build do not see
   each other's endpoint.
+- A settings change that cannot be written to `settings.json` is shown
+  for every setting, not only for shortcut fields. The Settings window
+  shows a banner with the cause and a Retry button, and the launcher
+  shows a notice with Retry and Dismiss. Torchsnap tries again with the
+  next change, on Retry and when it quits; changes that still cannot be
+  saved are lost at quit. Quit used to skip the save when nothing was
+  queued, so settings from an earlier failed save were lost even when the
+  disk had recovered.
 
 ## [0.16.0] - 2026-11-06
 

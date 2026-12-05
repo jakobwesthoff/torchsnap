@@ -59,8 +59,14 @@ a new `set`, at most one write at a time, one save per write, then one
 announcement per key. A window close and quit write at once. The values of
 unanswered writes, kept per key, tell the model's own announcements
 apart from changes made elsewhere: an announcement equal to one of them
-is the echo of that write. A failed save keeps the mirror and emits
-`SettingsSaveFailed`.
+is the echo of that write. A failed save keeps the mirror, emits
+`SettingsSaveFailed` and stays readable as `save_failure` until a write
+of the model succeeds, which emits `SettingsSaved`. The store keeps the
+values in memory, so the next save writes them. A save is tried again by
+the next change, by `retry_save` and at quit, where an empty queue still
+writes while a save has failed or a drain runs. The values of a drain
+whose job was lost are kept apart from the queue and sent with the next
+write.
 
 There is no call to switch a gadget on or off. The switch writes
 `enabled.<id>` through `SettingsModel`; `GadgetsModel` reads it there.
