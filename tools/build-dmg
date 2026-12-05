@@ -1,0 +1,88 @@
+#!/usr/bin/env -S uv run --quiet --script
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["dmgbuild==1.6.7", "ds-store==1.3.3", "mac-alias==2.2.3"]
+# ///
+
+#
+# Build the styled DMG of an app bundle (ADR 0087).
+#
+# The window layout (size, icon positions, background picture) comes
+# from `packaging/macos/dmg-settings.py`. dmgbuild writes it into the
+# image's `.DS_Store` itself instead of scripting Finder, so the build
+# needs `hdiutil` (part of macOS) and no screen. The tool neither signs
+# nor notarizes: the caller signs the image afterwards.
+#
+# dmgbuild and the two libraries it writes the `.DS_Store` and the
+# background alias with are MIT licensed and pinned to exact versions, so
+# a new release cannot change the layout unnoticed.
+#
+# Usage:
+#   tools/build-dmg --app target/bundle/Torchsnap.app --out target/bundle/Torchsnap.dmg
+#       [--volume-name Torchsnap] [--background <picture>] [--settings <file>]
+
+import argparse
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+DEFAULT_SETTINGS = ROOT / "packaging" / "macos" / "dmg-settings.py"
+DEFAULT_BACKGROUND = ROOT / "assets" / "dmg-background" / "dmg-background.tiff"
+
+
+def fail(message):
+    print(f"build-dmg: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser(description="Build the styled DMG of an app bundle.")
+    parser.add_argument("--app", type=pathlib.Path, required=True, help="the .app bundle")
+    parser.add_argument("--out", type=pathlib.Path, required=True, help="the .dmg to write")
+    parser.add_argument("--volume-name", default="Torchsnap", help="title of the mounted volume")
+    parser.add_argument("--background", type=pathlib.Path, default=DEFAULT_BACKGROUND)
+    parser.add_argument("--settings", type=pathlib.Path, default=DEFAULT_SETTINGS)
+    return parser.parse_args(argv)
+
+
+def main(argv):
+    args = parse_arguments(argv)
+
+    # Bad inputs are reported before dmgbuild creates and mounts an
+    # image: a failure after that point leaves a mounted volume behind.
+    if not args.app.is_dir():
+        fail(f"{args.app} is not an app bundle directory")
+    for label, path in (("background", args.background), ("settings", args.settings)):
+        if not path.is_file():
+            fail(f"the {label} file {path} does not exist")
+
+    import dmgbuild
+
+    # The output of an earlier run goes first so that a failed build never
+    # leaves a stale image that looks like a fresh one.
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.unlink(missing_ok=True)
+
+    # dmgbuild joins `name@2x.tiff` neighbours of the background into one
+    # multi-resolution file. The tracked TIFF already holds both
+    # resolutions, so that search is off and the file is copied into the
+    # image byte for byte.
+    dmgbuild.build_dmg(
+        str(args.out),
+        args.volume_name,
+        settings_file=str(args.settings),
+        defines={
+            "app": str(args.app.resolve()),
+            "background": str(args.background.resolve()),
+        },
+        lookForHiDPI=False,
+    )
+    print(f"build-dmg: wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
