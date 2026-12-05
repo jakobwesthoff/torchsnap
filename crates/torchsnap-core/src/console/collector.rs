@@ -7,6 +7,7 @@
 //! setting is on (ADR 0084).
 
 use std::collections::{HashMap, VecDeque};
+use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -61,6 +62,46 @@ pub const STUCK_AFTER: Duration = Duration::from_secs(5);
 
 /// Open operations the collector tracks for the "still running" check.
 const MAX_TRACKED_OPERATIONS: usize = 256;
+
+// =========================================================
+// Guest records on stderr
+//
+// In debug builds a guest record is also written to stderr, the way
+// the app's logger writes host records, so the output of a dev run
+// shows what gadgets log. The mirror sits in front of the `enabled`
+// check of `record_guest` and never touches the buffer: writing a line
+// to stderr collects nothing, so the rule that an off console holds no
+// record stays intact. Gadgets are Torchsnap's own code, hence the
+// threshold of the app's logger for its own crates applies.
+// =========================================================
+
+/// Where the mirrored lines go.
+type Mirror = Box<dyn Fn(&str) + Send + Sync>;
+
+/// The most verbose level that is mirrored.
+const MIRROR_FROM: Level = Level::Info;
+
+/// The stderr line of a guest record, or `None` below [`MIRROR_FROM`].
+/// The format is the one of the app's logger, with `gadget:<id>` as the
+/// target. Fields and durations stay with the console.
+fn guest_mirror_line(gadget: &str, level: Level, message: &str) -> Option<String> {
+    if level < MIRROR_FROM {
+        return None;
+    }
+    Some(format!(
+        "torchsnap {} gadget:{gadget}: {message}",
+        level.label()
+    ))
+}
+
+fn stderr_mirror() -> Option<Mirror> {
+    cfg!(debug_assertions).then(|| {
+        Box::new(|line: &str| {
+            // A failed write to stderr has nowhere left to be reported.
+            writeln!(std::io::stderr().lock(), "{line}").ok();
+        }) as Mirror
+    })
+}
 
 // =========================================================
 // Buffer
@@ -176,6 +217,9 @@ pub(super) struct Shared {
     /// records themselves live in the rings.
     newest: watch::Sender<u64>,
     open_operations: Mutex<HashMap<OpId, OpenOperation>>,
+    /// Receives the stderr line of each guest record that passes
+    /// [`guest_mirror_line`]. `None` in release builds.
+    mirror: Option<Mirror>,
 }
 
 impl Shared {
@@ -209,6 +253,10 @@ impl Collector {
     }
 
     pub fn with_limits(enabled: bool, limits: Limits) -> Self {
+        Self::build(enabled, limits, stderr_mirror())
+    }
+
+    fn build(enabled: bool, limits: Limits, mirror: Option<Mirror>) -> Self {
         let (newest, _) = watch::channel(0);
         let collector = Self {
             shared: Arc::new(Shared {
@@ -222,10 +270,18 @@ impl Collector {
                 }),
                 newest,
                 open_operations: Mutex::new(HashMap::new()),
+                mirror,
             }),
         };
         collector.set_enabled(enabled);
         collector
+    }
+
+    /// Whether guest records are written to stderr whatever the console
+    /// setting says. A gadget asks the host before it formats a record,
+    /// so the host answers yes to that as well.
+    pub fn mirrors_guest_records(&self) -> bool {
+        self.shared.mirror.is_some()
     }
 
     /// One atomic load. Every way in checks this before it formats or
@@ -302,6 +358,11 @@ impl Collector {
         fields: Vec<(String, Value)>,
         duration: Option<Duration>,
     ) {
+        if let Some(mirror) = &self.shared.mirror
+            && let Some(line) = guest_mirror_line(gadget, level, &message)
+        {
+            mirror(&line);
+        }
         if !self.is_enabled() {
             return;
         }
@@ -574,6 +635,85 @@ mod tests {
 
     fn on() -> Collector {
         Collector::new(true)
+    }
+
+    // ---- guest records on stderr ---------------------------------
+
+    fn mirrored(enabled: bool) -> (Collector, Arc<Mutex<Vec<String>>>) {
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&lines);
+        let mirror: Mirror = Box::new(move |line| {
+            sink.lock()
+                .expect("a test sink is never poisoned")
+                .push(line.to_owned());
+        });
+        (
+            Collector::build(enabled, Limits::default(), Some(mirror)),
+            lines,
+        )
+    }
+
+    fn lines(sink: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+        sink.lock().expect("a test sink is never poisoned").clone()
+    }
+
+    #[test]
+    fn a_guest_record_is_mirrored_with_level_gadget_and_message() {
+        let (collector, sink) = mirrored(false);
+        collector.record_guest(
+            "hello-world",
+            None,
+            Level::Warn,
+            "icon dropped".into(),
+            vec![],
+            None,
+        );
+        assert_eq!(
+            lines(&sink),
+            ["torchsnap WARN gadget:hello-world: icon dropped"]
+        );
+    }
+
+    #[test]
+    fn guest_records_below_info_are_not_mirrored() {
+        let (collector, sink) = mirrored(false);
+        for level in [Level::Trace, Level::Debug] {
+            collector.record_guest("g", None, level, "quiet".into(), vec![], None);
+        }
+        for level in [Level::Info, Level::Warn, Level::Error] {
+            collector.record_guest("g", None, level, "loud".into(), vec![], None);
+        }
+        assert_eq!(lines(&sink).len(), 3);
+    }
+
+    #[test]
+    fn mirroring_with_the_console_off_collects_nothing() {
+        let (collector, sink) = mirrored(false);
+        for i in 0..100 {
+            collector.record_guest("g", None, Level::Error, format!("guest {i}"), vec![], None);
+        }
+        assert_eq!(lines(&sink).len(), 100);
+        assert_eq!(collector.len(), 0);
+        assert!(!collector.holds_buffer());
+    }
+
+    #[test]
+    fn a_collecting_console_mirrors_and_collects_each_guest_record_once() {
+        let (collector, sink) = mirrored(true);
+        collector.record_guest("g", None, Level::Info, "both".into(), vec![], None);
+        assert_eq!(lines(&sink).len(), 1);
+        let held = collector.records();
+        assert_eq!(held.iter().filter(|r| r.message == "both").count(), 1);
+    }
+
+    #[test]
+    fn a_collector_without_a_mirror_writes_no_line_and_says_so() {
+        let collector = Collector::build(false, Limits::default(), None);
+        assert!(!collector.mirrors_guest_records());
+        collector.record_guest("g", None, Level::Error, "x".into(), vec![], None);
+        assert_eq!(collector.len(), 0);
+        let (mirrored, _) = mirrored(false);
+        assert!(mirrored.mirrors_guest_records());
     }
 
     // ---- off: D22 -----------------------------------------------

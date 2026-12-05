@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Debug builds of the GPUI app write gadget log records of level info
+  and above to stderr as `torchsnap WARN gadget:<id>: <message>`, also
+  while the developer console is off. Nothing is collected for the
+  console in that case.
 - The GPUI launcher shows a notice under the search row when gadgets
   that are turned on failed to start, with buttons to open the Gadgets
   settings page or dismiss it until another gadget fails.

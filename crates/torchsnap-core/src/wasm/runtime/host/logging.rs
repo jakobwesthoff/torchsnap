@@ -42,7 +42,7 @@ fn value(value: WitValue) -> Value {
 
 impl bindings::torchsnap::gadget::logging::Host for GadgetState {
     fn enabled(&mut self) -> bool {
-        self.console.enabled()
+        self.console.enabled() || self.console.collector().mirrors_guest_records()
     }
 
     fn log(
@@ -138,7 +138,9 @@ mod tests {
     fn enabled_follows_the_collector_and_a_guest_call_while_off_stores_nothing() {
         let collector = Collector::new(false);
         let mut state = state_with(&collector);
-        assert!(!state.enabled());
+        // A build that mirrors guest records to stderr wants every
+        // record, since the gadget formats only what the host asks for.
+        assert_eq!(state.enabled(), cfg!(debug_assertions));
         state.log(WitLevel::Error, "dropped".into(), vec![], None);
         assert_eq!(collector.len(), 0);
         collector.set_enabled(true);
