@@ -26,4 +26,4 @@ All planned ADRs exist with links both ways; repository docs and `CLAUDE.md` des
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
-- Depends on: [Remove Tauri and the React frontend and cut over the repository](01M7G9E6BTZ1X8HEFTE4Q69BGR-cut-over-the-repository-to-the-new-recipes-and-move-the-mascot-assets.md)
+- Depends on: [Check the repository cutover on a fresh clone, a signed DMG and CI](01M7G9E6BTZ1X8HEFTE4Q69BGR-check-the-repository-cutover-on-a-fresh-clone-a-signed-dmg-and-ci.md)
