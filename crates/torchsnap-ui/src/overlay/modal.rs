@@ -4,9 +4,11 @@
 
 //! `Modal`: a card over a dimmed scrim that blocks the window behind it.
 //!
-//! Render a modal as a direct child of the window's root element: the
-//! scrim is positioned at the root's edges and painted on top of
-//! everything else. Escape runs the cancel handler, Tab stays inside the
+//! Render a modal as a child of the element it covers, usually the
+//! window's root: the scrim is positioned at that element's edges and
+//! painted on top of everything else. A modal inside a positioned element
+//! covers only that element, and the key contexts of that element and its
+//! ancestors apply while the card has focus. Escape runs the cancel handler, Tab stays inside the
 //! card (see [`FocusTrap`]), and the primary button has focus when the
 //! modal opens, so Enter confirms. Clicking the scrim does nothing: the
 //! install review and other confirmations end through a button.
@@ -33,8 +35,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Refineable, RenderOnce, SharedString, StyleRefinement, Styled,
-    Window, deferred, div, px,
+    KeyBinding, ParentElement, Pixels, Refineable, RenderOnce, SharedString, StyleRefinement,
+    Styled, Window, deferred, div, px,
 };
 
 use super::focus_trap::FocusTrap;
@@ -96,6 +98,8 @@ pub struct Modal {
     primary: Option<Button>,
     on_cancel: Option<Handler>,
     focus_return: Option<ElementId>,
+    primary_focus: Option<FocusHandle>,
+    scrim_radius: Pixels,
 }
 
 impl Modal {
@@ -111,7 +115,25 @@ impl Modal {
             primary: None,
             on_cancel: None,
             focus_return: None,
+            primary_focus: None,
+            scrim_radius: Pixels::ZERO,
         }
+    }
+
+    /// Rounds the scrim's corners, for a modal over a rounded element.
+    #[must_use]
+    pub fn scrim_radius(mut self, radius: Pixels) -> Self {
+        self.scrim_radius = radius;
+        self
+    }
+
+    /// The handle the primary button tracks, for a caller that moves focus
+    /// to it later, such as back from a control that left the frame.
+    /// Without one the modal keeps its own.
+    #[must_use]
+    pub fn primary_focus(mut self, handle: FocusHandle) -> Self {
+        self.primary_focus = Some(handle);
+        self
     }
 
     /// Names the place focus returns to when the modal closes. Modals
@@ -227,7 +249,11 @@ impl RenderOnce for Modal {
         });
         let (trap, primary_handle) = {
             let state = state.read(cx);
-            (state.trap.clone(), state.primary.clone())
+            let primary = self.primary_focus.clone();
+            (
+                state.trap.clone(),
+                primary.unwrap_or_else(|| state.primary.clone()),
+            )
         };
         // The slot is read on the first frame, before the deferred call
         // below moves focus into the modal, so it holds the opener.
@@ -307,6 +333,7 @@ impl RenderOnce for Modal {
             .debug_selector(|| "modal-scrim".into())
             .absolute()
             .inset_0()
+            .rounded(self.scrim_radius)
             .occlude()
             .flex()
             .items_center()
@@ -341,6 +368,11 @@ mod tests {
         cancelled: Count,
         primary_disabled: bool,
         with_primary: bool,
+        /// The handle the primary button tracks, when the host keeps one.
+        primary_focus: Option<FocusHandle>,
+        /// The modal sits in a positioned box in the window's corner
+        /// instead of at the root.
+        boxed: bool,
     }
 
     impl Host {
@@ -354,6 +386,8 @@ mod tests {
                 cancelled: Count::default(),
                 primary_disabled: false,
                 with_primary: true,
+                primary_focus: None,
+                boxed: false,
             }
         }
     }
@@ -390,7 +424,23 @@ mod tests {
                             .on_click(move |_, _| confirmed.bump()),
                     );
                 }
-                root = root.child(modal);
+                if let Some(handle) = &self.primary_focus {
+                    modal = modal.primary_focus(handle.clone());
+                }
+                root = if self.boxed {
+                    root.child(
+                        div()
+                            .debug_selector(|| "box".into())
+                            .absolute()
+                            .top(px(10.))
+                            .left(px(20.))
+                            .w(px(300.))
+                            .h(px(200.))
+                            .child(modal),
+                    )
+                } else {
+                    root.child(modal)
+                };
             }
             root
         }
@@ -487,6 +537,25 @@ mod tests {
             view.read_with(cx, |host, _| (host.confirmed.get(), host.dismissed.get()));
         assert_eq!(confirmed, 1, "enter runs the primary button");
         assert_eq!(dismissed, 0);
+    }
+
+    #[gpui::test]
+    fn a_primary_focus_handle_of_the_caller_takes_focus_on_open(cx: &mut TestAppContext) {
+        let handle = cx.update(|cx| cx.focus_handle());
+        let mut host = Host::new();
+        host.primary_focus = Some(handle.clone());
+        let (_, cx) = open(cx, host);
+        assert!(focused_is(&handle, cx), "the caller's handle has focus");
+    }
+
+    #[gpui::test]
+    fn a_modal_in_a_positioned_box_covers_that_box(cx: &mut TestAppContext) {
+        let mut host = Host::new();
+        host.boxed = true;
+        let (_, cx) = open(cx, host);
+        let area = cx.debug_bounds("box").expect("the box is drawn");
+        let scrim = cx.debug_bounds("modal-scrim").expect("the scrim is drawn");
+        assert_eq!(scrim, area);
     }
 
     #[gpui::test]

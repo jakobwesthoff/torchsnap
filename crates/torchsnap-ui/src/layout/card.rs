@@ -22,6 +22,9 @@ pub struct Card {
 }
 
 impl Card {
+    /// The radius of the card's corners, for a layer drawn over the card.
+    pub const CORNER_RADIUS: f32 = 16.0;
+
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self { base: div().id(id) }
     }
@@ -51,7 +54,7 @@ impl RenderOnce for Card {
         self.base
             .flex()
             .flex_col()
-            .rounded(px(16.))
+            .rounded(px(Self::CORNER_RADIUS))
             .bg(palette.surface)
             .shadow(card_shadow(&palette))
             .overflow_hidden()
