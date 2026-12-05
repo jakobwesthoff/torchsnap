@@ -9,7 +9,7 @@ mod common;
 use std::fs;
 use std::process::{Command, Output};
 
-use common::{Build, MANIFEST, Sandbox, fake_sdk, gadget, stub_cargo, write};
+use common::{Build, MANIFEST, Sandbox, fake_sdk, gadget, stamped_manifest, stub_cargo, write};
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
 
 struct Run {
@@ -170,7 +170,10 @@ fn the_manifest_is_left_stamped_for_the_next_run() {
 
 #[test]
 fn pack_packs_a_built_gadget() {
-    let run = Run::current();
+    let run = Run::new(
+        &format!("{}.0", GADGET_PACKAGE_API.track()),
+        &stamped_manifest(),
+    );
     write(&run.dir.join("demo_gadget.wasm"), b"\0asm");
     let output = run
         .command()

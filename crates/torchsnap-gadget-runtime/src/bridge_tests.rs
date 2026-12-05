@@ -290,9 +290,14 @@ fn bridge_declaring_api(
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
         .expect("fixture manifest is readable");
+    let declared = format!("api = \"{}\"", api::GADGET_PACKAGE_API.track());
+    assert!(
+        fixture_manifest.contains(&declared),
+        "the fixture manifest declares the host's api"
+    );
     let manifest = crate::manifest::Manifest::parse(&fixture_manifest.replacen(
-        "[gadget]\n",
-        &format!("[gadget]\napi = \"{api}\"\n"),
+        &declared,
+        &format!("api = \"{api}\""),
         1,
     ))
     .expect("manifest with an api parses");
@@ -388,126 +393,6 @@ fn a_gadget_built_for_the_hosts_api_enables() {
 
     assert!(bridge.current_instance().is_some());
     assert_eq!(warnings(&collector), Vec::<String>::new());
-}
-
-#[test]
-fn a_component_for_an_older_api_without_an_api_field_gets_the_same_message() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("old-api-gadget");
-    let source: Arc<dyn GadgetSource + Send + Sync> =
-        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let (context, collector) = collecting_console();
-    let compile_cache = shared_compile_cache(&source);
-    let bridge = WasmGadgetBridge::new(
-        source.manifest().clone(),
-        test_runtime(),
-        context,
-        source,
-        tmp.path(),
-        compile_cache,
-        test_caps(),
-    )
-    .expect("bridge construction");
-
-    let error = Gadget::enable(&bridge).expect_err("the linker lacks the 0.1.0 import");
-
-    assert_eq!(
-        format!("{error:#}"),
-        "Old API Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
-    );
-    assert_eq!(
-        warnings(&collector),
-        [format!(
-            "built for gadget API 0.1, this Torchsnap needs {}, rebuild the gadget against the current SDK",
-            api::GADGET_PACKAGE_API.track()
-        )]
-    );
-}
-
-#[test]
-fn the_gates_typed_mismatch_reaches_the_bridge_as_one() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let bridge = test_bridge("old-api-gadget", tmp.path()).expect("bridge construction");
-
-    let error = bridge
-        .ensure_instance()
-        .map(|_| ())
-        .expect_err("the gate refuses the 0.1.0 imports");
-
-    // The linker's own message also names the import, so the text
-    // alone would not show that the gate's typed error got through.
-    assert!(
-        error.downcast_ref::<api::ApiMismatch>().is_some(),
-        "{error:#}"
-    );
-}
-
-/// The fixture imports nothing and exports the interfaces of an older
-/// minor, so the export check refuses it, not the import gate.
-#[test]
-fn a_gadget_built_for_an_older_minor_is_refused_with_the_rebuild_wording() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("previous-api-gadget", tmp.path());
-
-    let instance_error = bridge
-        .ensure_instance()
-        .map(|_| ())
-        .expect_err("its exports are of another minor");
-    assert!(
-        instance_error.downcast_ref::<api::ApiMismatch>().is_some(),
-        "{instance_error:#}"
-    );
-
-    let error = Gadget::enable(&bridge).expect_err("its exports are of another minor");
-    assert_eq!(
-        format!("{error:#}"),
-        "Previous API Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
-    );
-    assert!(
-        warnings(&collector)
-            .iter()
-            .any(|warning| warning.contains("rebuild the gadget")
-                && warning.contains(&format!("needs {}", api::GADGET_PACKAGE_API.track()))),
-        "{:?}",
-        warnings(&collector)
-    );
-}
-
-/// The fixture imports `torchsnap:host/requests` of a track the host
-/// does not know yet, with a call that does not exist. The host reads
-/// the version of the import and tells the user to update Torchsnap
-/// where the gadget has no bug.
-#[test]
-fn a_gadget_that_imports_a_newer_api_needs_a_newer_torchsnap() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, collector) = test_bridge_collecting("newer-api-gadget", tmp.path());
-
-    let instance_error = bridge
-        .ensure_instance()
-        .map(|_| ())
-        .expect_err("the host has no such import");
-    let mismatch = instance_error
-        .downcast_ref::<api::ApiMismatch>()
-        .unwrap_or_else(|| panic!("a typed mismatch, got {instance_error:#}"));
-    assert_eq!(
-        mismatch.user_message("Newer API Test Gadget"),
-        "Newer API Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
-    );
-
-    let error = Gadget::enable(&bridge).expect_err("the host has no such import");
-    assert_eq!(
-        format!("{error:#}"),
-        "Newer API Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
-    );
-    assert!(
-        warnings(&collector).iter().any(|warning| {
-            warning.contains("imports torchsnap:host")
-                && warning.contains("0.999")
-                && warning.ends_with("update Torchsnap")
-        }),
-        "{:?}",
-        warnings(&collector)
-    );
 }
 
 // ---- optional exports --------------------------------
@@ -2719,7 +2604,7 @@ fn enable_refuses_a_prefix_under_a_bundled_one_names_it_and_tears_the_gadget_dow
 fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = bridge_with_manifest("requests-gadget", tmp.path(), |manifest| {
-        manifest.gadget.api = Some(api::GADGET_PACKAGE_API.newer_track());
+        manifest.gadget.api = api::GADGET_PACKAGE_API.newer_track();
     })
     .with_prefix_context(bundled(&["rq"]));
 
@@ -2924,6 +2809,7 @@ description = "broken wasm"
 version = "0.0.0"
 wasm = "bad.wasm"
 icon = "heroicons:x-mark"
+api = "0.12"
 "#,
     )
     .expect("write manifest");
@@ -2972,6 +2858,7 @@ description = "missing migration"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
+api = "0.12"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -3016,6 +2903,7 @@ description = "a bound"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
+api = "0.12"
 
 [storage.sql]
 migrations = []
@@ -3065,7 +2953,9 @@ fn requests_for_manifest(manifest_tail: &str) -> Vec<torchsnap_caps::CapRequest>
         format!(
             "[gadget]\nid = \"requests-gadget\"\nname = \"Requests\"\n\
                  description = \"asks for caps\"\nversion = \"0.0.0\"\n\
-                 wasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:circle-stack\"\n{manifest_tail}"
+                 wasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:circle-stack\"\n\
+                 api = \"{}\"\n{manifest_tail}",
+            api::GADGET_PACKAGE_API.track()
         ),
     )
     .expect("write manifest");
@@ -5582,6 +5472,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
+api = "0.12"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -6153,6 +6044,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
+api = "0.12"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -6269,6 +6161,7 @@ description = "gadget with scheduled tasks"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:clock"
+api = "0.12"
 
 [schedules.hourly]
 cron = "0 * * * *"

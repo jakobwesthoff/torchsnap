@@ -119,7 +119,7 @@ that starts work on a capability has the records of its requests.
 A gadget built against one release has to keep loading until the API
 declares a new major version (ADR 0026). At 0.x the runtime matches an
 import of a package only to the same minor, so every minor refuses the
-gadgets of the previous minor. The gadget's `api` and its imports decide:
+gadgets of the previous minor. The gadget's `api` decides (required, ADR 0056):
 a gadget of an older minor reads "<Gadget> was made for an older version
 of Torchsnap. Install an updated version of the gadget.", and one of a
 newer minor "<Gadget> needs a newer version of Torchsnap. Update

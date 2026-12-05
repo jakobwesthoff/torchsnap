@@ -23,6 +23,7 @@ fn manifest(version: &str, extra: &str) -> Manifest {
             version = "{version}"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             {extra}
             "#
     ))

@@ -1032,8 +1032,9 @@ fn gadget_with_migrations(name: &str, migrations: &[&str]) -> PathBuf {
         format!(
             "[gadget]\nid = \"fixture\"\nname = \"Fixture\"\n\
              description = \"A gadget of the SDK harness tests\"\nversion = \"0.1.0\"\n\
-             wasm = \"fixture.wasm\"\nicon = \"heroicons:beaker\"\n\n\
-             [storage.sql]\nmigrations = [{listed}]\n"
+             wasm = \"fixture.wasm\"\nicon = \"heroicons:beaker\"\napi = \"{}\"\n\n\
+             [storage.sql]\nmigrations = [{listed}]\n",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
         ),
     )
     .expect("writes the manifest");

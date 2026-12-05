@@ -42,7 +42,7 @@ One raw fixture, `faults-gadget` or `minimal-gadget` itself, that misbehaves on 
 
 Second step, independent of the first: put the remaining fixture crates into one cargo workspace under `tests/fixtures/` with one `Cargo.lock` and one `target/`, and move the shared skeleton into a small `fixture-support` crate or macro. `build-test-fixtures` then is one `cargo build --release --workspace` plus the copy loop.
 
-Left alone: the hand-made WAT fixtures for API versions (`old-api`, `newer-api`, `previous-api`) and the fixtures that must lack an export (`lifecycle-only`, `no-lifecycle`, `events-only`, `query-only`), since a missing export cannot be a runtime switch. `collection-plain-gadget` also stays apart, because the name-section test reads what its build links.
+Left alone: the fixtures that must lack an export (`lifecycle-only`, `no-lifecycle`, `events-only`, `query-only`), since a missing export cannot be a runtime switch. `collection-plain-gadget` also stays apart, because the name-section test reads what its build links.
 
 What would be lost: the guarantee that a fault fixture contains nothing but the fault. A fixture with switches could misbehave through the switch code itself. `bounds-gadget` shows the risk is small. A fault in `enable` needs a channel that exists before `enable` runs; if no setting or manifest value reaches the guest that early, those two fixtures stay separate crates.
 
@@ -62,4 +62,4 @@ Found by Fable in the review of 2026-11-29 (tests).
 
 - Verdict: refine. Effort: medium.
 - Holds. Do the second step first: one cargo workspace for the fixtures with a shared skeleton crate removes the 7 GB of build directories and most of the rebuild time without touching a test. The fault switch per fixture (the first step) then follows, starting with the faults that a query or action name can select; the enable-time faults need a channel before `enable` and may stay apart.
-- 01M8MK6N02 removes two fixtures (old-api, newer-api) and adds the `api` line to the rest; do it before. 01M8MK8F9A's `test_fixture_crates.py` loses its subject with the workspace.
+- 01M8MK8F9A's `test_fixture_crates.py` loses its subject with the workspace.

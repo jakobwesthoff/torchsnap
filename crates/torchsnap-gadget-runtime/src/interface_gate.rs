@@ -25,8 +25,6 @@ use wasmtime::component::Component;
 
 use torchsnap_caps::ProvisionedCaps;
 
-use super::manifest::api;
-
 // =========================================================
 // Constants
 // =========================================================
@@ -77,10 +75,6 @@ enum Import {
     Ungated,
     /// An interface that needs the capability of the same name.
     Gated(String),
-    /// A versioned `torchsnap:*` name of another API than this host's. It is
-    /// reported as such, so the user hears "update" or "rebuild" and not
-    /// that an interface is unknown.
-    Mismatch(api::ApiMismatch),
     /// Anything else: another package, another namespace, a name that is
     /// no interface, or an interface this host does not have.
     Unknown(String),
@@ -94,13 +88,6 @@ fn classify(import: &str) -> Import {
         return Import::Wasi;
     }
     let split = split_import(import);
-    // `from_linker_error` finds a package name anywhere in a message, so
-    // only a name whose package is exactly one of ours may reach it.
-    if matches!(split, Some((HOST_PACKAGE | GADGET_PACKAGE, _)))
-        && let Some(mismatch) = api::from_linker_error(import)
-    {
-        return Import::Mismatch(mismatch);
-    }
     match split {
         Some((HOST_PACKAGE, interface)) if UNGATED_HOST.contains(&interface) => Import::Ungated,
         Some((HOST_PACKAGE, interface)) if GATED.contains(&interface) => {
@@ -115,8 +102,10 @@ fn classify(import: &str) -> Import {
 /// `caps`. Returns `Ok(())` when every gated import has a
 /// corresponding provisioned capability, or a descriptive
 /// error listing the missing interfaces. An import of another
-/// gadget API is an [`api::ApiMismatch`] in the error, which the
-/// bridge turns into the message for the user.
+/// version of a Torchsnap package is not judged here: the manifest's
+/// `api` says which API the gadget was built for, the host judges that
+/// alone, and a component that contradicts it fails to link with
+/// wasmtime's message, which names the import.
 pub fn validate(
     component: &Component,
     engine: &Engine,
@@ -142,7 +131,6 @@ fn validate_imports<'a>(
     for import in imports {
         match classify(import) {
             Import::Wasi | Import::Ungated => {}
-            Import::Mismatch(mismatch) => return Err(anyhow::Error::new(mismatch)),
             Import::Gated(interface) => {
                 if !is_provisioned(&interface, caps) {
                     missing.push(interface);

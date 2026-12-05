@@ -29,6 +29,11 @@ pub enum ManifestError {
         #[source]
         source: toml::de::Error,
     },
+    #[error(
+        "`[gadget] api` is missing: it names the gadget API the component was built for, \
+         `cargo torchsnap build` writes it into the manifest"
+    )]
+    MissingApi,
     #[error("invalid manifest")]
     InvalidApi {
         #[source]

@@ -2466,7 +2466,7 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.12"                 # optional; written by `cargo torchsnap build`
+api         = "0.12"                 # required; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2483,9 +2483,10 @@ refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
 the versions: "built for gadget API 0.11, this Torchsnap needs 0.12,
-rebuild the gadget against the current SDK". Without `api` the host
-reads the version from a versioned import of another API, such as
-`torchsnap:gadget/...@0.3.0`, and shows the same message.
+rebuild the gadget against the current SDK". A manifest without `api`
+does not load and says so (ADR 0056). A component that declares the
+host's `api` but imports another version of an interface fails to link
+with wasmtime's message, which names the import.
 `cargo torchsnap build` (which `just build-gadget` runs) writes the
 value of the WIT packages into `manifest.toml` before it packs the
 archive. A value that is not

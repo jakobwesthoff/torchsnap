@@ -8,44 +8,6 @@ use super::*;
 const OPTIONAL_EXPORTS: [&str; 3] = ["gadget-events", "query", "ui"];
 
 #[test]
-fn an_export_of_another_track_of_the_gadget_package_is_an_api_mismatch() {
-    let newer = api::GADGET_PACKAGE_API.newer_track();
-    let newer_query = format!("torchsnap:gadget/query@{newer}.0");
-    for name in [
-        "torchsnap:gadget/lifecycle@0.3.0",
-        newer_query.as_str(),
-        "torchsnap:gadget/tasks@0.1.0",
-    ] {
-        let mismatch = foreign_api_export(["wasi:cli/run@0.2.0", name]);
-        assert!(mismatch.is_some(), "{name}");
-    }
-    let newer = foreign_api_export([format!("torchsnap:gadget/lifecycle@{newer}.0").as_str()])
-        .expect("newer");
-    assert!(newer.to_string().contains("update Torchsnap"), "{newer}");
-    let older = foreign_api_export(["torchsnap:gadget/lifecycle@0.3.0"]).expect("older");
-    assert!(older.to_string().contains("rebuild"), "{older}");
-}
-
-#[test]
-fn exports_of_the_hosts_track_and_of_other_packages_are_no_mismatch() {
-    let track = api::GADGET_PACKAGE_API.track();
-    let own = [
-        format!("torchsnap:gadget/lifecycle@{track}.0"),
-        format!("torchsnap:gadget/lifecycle@{track}.1"),
-        format!("torchsnap:gadget/lifecycle@{track}.0-rc.1"),
-    ];
-    let others = [
-        "torchsnap:host/lifecycle@0.3.0",
-        "xtorchsnap:gadget/lifecycle@0.3.0",
-        "other:pkg/lifecycle@0.3.0",
-        "wasi:cli/run@0.2.0",
-    ];
-    for name in own.iter().map(String::as_str).chain(others) {
-        assert!(foreign_api_export([name]).is_none(), "{name}");
-    }
-}
-
-#[test]
 fn the_export_names_carry_the_package_and_its_version() {
     assert_eq!(
         export_name("query"),

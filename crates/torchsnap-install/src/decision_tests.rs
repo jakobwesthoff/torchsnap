@@ -12,6 +12,12 @@ fn newer_api() -> String {
 }
 
 fn manifest(version: &str, extra: &str) -> Manifest {
+    let hosts_api = format!("api = \"{}\"", api::GADGET_PACKAGE_API.track());
+    let api_line = if extra.contains("api = ") {
+        ""
+    } else {
+        &hosts_api
+    };
     Manifest::parse(&format!(
         r#"
             [gadget]
@@ -21,6 +27,7 @@ fn manifest(version: &str, extra: &str) -> Manifest {
             version = "{version}"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            {api_line}
             {extra}
             "#
     ))
@@ -142,6 +149,7 @@ fn named(id: &str, name: &str) -> Manifest {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             "#
     ))
     .expect("test manifest parses")

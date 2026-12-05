@@ -461,9 +461,13 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
     .expect("write the migration");
     std::fs::write(
         gadget.join("manifest.toml"),
-        "[gadget]\nid = \"endless\"\nname = \"Endless\"\ndescription = \"d\"\n\
+        format!(
+            "[gadget]\nid = \"endless\"\nname = \"Endless\"\ndescription = \"d\"\n\
              version = \"0.0.0\"\nwasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:beaker\"\n\
+             api = \"{}\"\n\
              [storage.sql]\nmigrations = [\"migrations/001_endless.sql\"]\n",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+        ),
     )
     .expect("write the manifest");
 

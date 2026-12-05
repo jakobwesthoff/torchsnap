@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::Manifest;
+use crate::test_helpers::declaring_hosts_api;
 
 // =====================================================
 // Manifest path guard
@@ -30,7 +31,7 @@ fn reject_gadget_wasm_with_traversal() {
             wasm = "../../etc/passwd"
             icon = "heroicons:beaker"
         "#;
-    let err = Manifest::parse(toml).unwrap_err();
+    let err = Manifest::parse(&declaring_hosts_api(toml)).unwrap_err();
     assert!(
         crate::chain::Chain(&err)
             .to_string()
@@ -56,7 +57,7 @@ fn reject_gadget_wasm_absolute_path() {
             wasm = "/etc/passwd"
             icon = "heroicons:beaker"
         "#;
-    let err = Manifest::parse(toml).unwrap_err();
+    let err = Manifest::parse(&declaring_hosts_api(toml)).unwrap_err();
     assert!(
         crate::chain::Chain(&err)
             .to_string()
@@ -78,7 +79,7 @@ fn reject_icon_asset_with_traversal() {
             wasm = "ok.wasm"
             icon = "../../.ssh/id_rsa"
         "#;
-    let err = Manifest::parse(toml).unwrap_err();
+    let err = Manifest::parse(&declaring_hosts_api(toml)).unwrap_err();
     assert!(
         crate::chain::Chain(&err)
             .to_string()
@@ -101,7 +102,8 @@ fn accept_heroicon_icon_reference() {
             wasm = "ok.wasm"
             icon = "heroicons:beaker"
         "#;
-    Manifest::parse(toml).expect("HeroIcon references must pass the path guard");
+    Manifest::parse(&declaring_hosts_api(toml))
+        .expect("HeroIcon references must pass the path guard");
 }
 
 #[test]
@@ -118,7 +120,7 @@ fn reject_sql_migration_with_traversal() {
             [storage.sql]
             migrations = ["migrations/001_init.sql", "../secret.sql"]
         "#;
-    let err = Manifest::parse(toml).unwrap_err();
+    let err = Manifest::parse(&declaring_hosts_api(toml)).unwrap_err();
     assert!(
         crate::chain::Chain(&err).to_string().contains("migrations"),
         "{err}"
@@ -145,5 +147,5 @@ fn accept_full_manifest_with_every_path_field_valid() {
             [storage.sql]
             migrations = ["migrations/001_init.sql", "migrations/002_tweak.sql"]
         "#;
-    Manifest::parse(toml).expect("fully valid manifest must parse");
+    Manifest::parse(&declaring_hosts_api(toml)).expect("fully valid manifest must parse");
 }

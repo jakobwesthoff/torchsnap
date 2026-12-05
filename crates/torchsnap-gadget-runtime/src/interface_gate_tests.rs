@@ -7,6 +7,7 @@ use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
+use crate::manifest::api;
 use crate::runtime::WasmRuntime;
 use torchsnap_caps::*;
 
@@ -417,12 +418,10 @@ fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
     ] {
         assert_eq!(classify(&versioned(ungated)), Import::Ungated, "{ungated}");
     }
-    assert!(
-        matches!(
-            classify("torchsnap:gadget/catalog@0.6.0"),
-            Import::Mismatch(_)
-        ),
-        "a catalog of another track is the API mismatch"
+    assert_eq!(
+        classify("torchsnap:gadget/catalog@0.6.0"),
+        Import::Ungated,
+        "the version is the manifest's `api` to judge, not the gate's"
     );
     assert_eq!(
         classify(&versioned("torchsnap:host/opener@TRACK.0")),
@@ -455,31 +454,7 @@ fn classify_refuses_every_name_it_does_not_know() {
 }
 
 #[test]
-fn classify_reports_another_gadget_api_as_a_mismatch_before_judging_the_name() {
-    let older = classify("torchsnap:gadget/clipboard@0.1.0");
-    assert!(
-        matches!(&older, Import::Mismatch(m) if m.to_string().contains("API 0.1")),
-        "{older:?}"
-    );
-    let previous = classify("torchsnap:gadget/logging@0.3.0");
-    assert!(
-        matches!(&previous, Import::Mismatch(m) if m.to_string().contains("rebuild")),
-        "{previous:?}"
-    );
-    let newer = classify(&versioned("torchsnap:gadget/no-such-interface@NEWER.0"));
-    assert!(
-        matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
-        "{newer:?}"
-    );
-    let host_package = classify(&versioned("torchsnap:host/clipboard@NEWER.0"));
-    assert!(
-        matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
-        "{host_package:?}"
-    );
-}
-
-#[test]
-fn classify_reads_a_version_only_from_the_two_torchsnap_packages() {
+fn classify_refuses_look_alikes_of_the_two_torchsnap_packages() {
     for name in [
         "xtorchsnap:host/a@NEWER.0",
         "xtorchsnap:gadget/a@0.1.0",
@@ -506,15 +481,6 @@ fn classify_reads_the_track_of_a_prerelease_or_a_build_version() {
         assert_eq!(
             classify(&versioned(name)),
             Import::Gated("clipboard".to_owned()),
-            "{name}"
-        );
-    }
-    for name in [
-        "torchsnap:host/clipboard@NEWER.0-rc.1",
-        "torchsnap:gadget/types@0.3.0+build.7",
-    ] {
-        assert!(
-            matches!(classify(&versioned(name)), Import::Mismatch(_)),
             "{name}"
         );
     }
@@ -711,18 +677,6 @@ fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
     );
 }
 
-#[test]
-fn validate_imports_returns_the_mismatch_as_a_typed_error() {
-    let imports = ["torchsnap:gadget/clipboard@0.1.0"];
-    let error =
-        validate_imports(imports.into_iter(), &empty_caps(), &gid("g")).expect_err("old api");
-    let mismatch = error.downcast_ref::<api::ApiMismatch>().expect("typed");
-    assert!(
-        mismatch.user_message("G").contains("older version"),
-        "{mismatch}"
-    );
-}
-
 // =====================================================
 // Committed and built components
 // =====================================================
@@ -790,22 +744,15 @@ fn hosts_track() -> String {
     format!("@{}.", api::HOST_PACKAGE_API.track())
 }
 
-/// The fixtures that are made for an API other than the host's and are
-/// never rebuilt: the refusals they stand for need that.
-const FROZEN_FIXTURES: [&str; 3] = ["old-api-gadget", "previous-api-gadget", "newer-api-gadget"];
-
 /// A fixture built before the last WIT change would load as a
 /// refusal and hide behind a test that expects one.
 #[test]
-fn every_committed_fixture_but_the_frozen_ones_imports_only_the_hosts_track() {
+fn every_committed_fixture_imports_only_the_hosts_track() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
     for entry in std::fs::read_dir(&fixtures).expect("the fixtures directory exists") {
         let dir = entry.expect("a directory entry").path();
         let Some(wasm) = wasm_of(&dir) else { continue };
-        if FROZEN_FIXTURES.iter().any(|frozen| dir.ends_with(frozen)) {
-            continue;
-        }
         for import in declared_api_imports(&wasm) {
             assert!(
                 import.contains(&hosts_track()),
@@ -876,37 +823,18 @@ fn the_wit_declares_none_of_the_removed_request_calls_and_no_lookup_mode() {
 
 /// The fixture check reads the import section instead of compiling, so it
 /// stands only while the section names what the compiled component
-/// imports. One fixture of the host's track and one of an old track keep
-/// that true.
+/// imports.
 #[test]
 fn the_import_section_names_what_the_compiled_component_imports() {
     let runtime = test_runtime();
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    for fixture in ["bounds-gadget", "old-api-gadget"] {
-        let wasm = wasm_of(&fixtures.join(fixture)).expect("the fixture has a manifest");
-        let mut declared = declared_api_imports(&wasm);
-        let mut compiled = api_imports(&runtime, &wasm);
-        declared.sort();
-        compiled.sort();
-        assert!(!compiled.is_empty(), "{fixture} imports the gadget API");
-        assert_eq!(declared, compiled, "{fixture}");
-    }
-}
-
-#[test]
-fn the_old_api_fixture_stays_on_the_old_api() {
-    let runtime = test_runtime();
-    let dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/old-api-gadget");
-    let wasm = wasm_of(&dir).expect("the fixture has a manifest");
-    let imports = api_imports(&runtime, &wasm);
-    assert!(!imports.is_empty());
-    assert!(
-        imports
-            .iter()
-            .all(|import| !import.contains(&hosts_track())),
-        "{imports:?}"
-    );
+    let wasm = wasm_of(&fixtures.join("bounds-gadget")).expect("the fixture has a manifest");
+    let mut declared = declared_api_imports(&wasm);
+    let mut compiled = api_imports(&runtime, &wasm);
+    declared.sort();
+    compiled.sort();
+    assert!(!compiled.is_empty(), "bounds-gadget imports the gadget API");
+    assert_eq!(declared, compiled);
 }
 
 /// Enable-ready check of every gadget of the `gadgets/` workspace as

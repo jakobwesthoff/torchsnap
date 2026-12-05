@@ -16,7 +16,7 @@ The compatibility check, the released copy in `gadgets/released-api/`, the relea
 
 - Declare 1.0.0 through one `R6 major` entry in `gadgets/released-api/accepted-breaks.toml` against the last 0.x release. From 1.0 an entry against a release fails, so a later major first changes the guard.
 - Build a gadget for 1.0.0 and keep it as a frozen fixture, with a test that loads it on a host of a later minor.
-- Move the fixture `newer-api-gadget` from `torchsnap:host/requests@0.999.0` to `1.999.0`.
+- Bring back the rule that from 1.0 a gadget of an older minor of the same major runs: `api::judge` in `gadget-manifest` compares the declared `api` with the host's by plain equality while the API is 0.x (ADR 0056).
 - Give the SDK crates semver, which they do not have while the WIT is at 0.x.
 - Put the levels table and the credentials rule (a secret is a `secret` setting, drawn and stored by the host) into the author documentation in torchsnap-docs `next`.
 

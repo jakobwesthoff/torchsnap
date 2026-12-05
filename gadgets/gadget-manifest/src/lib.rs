@@ -164,10 +164,9 @@ pub struct GadgetMeta {
     /// The gadget API the component was built for, as `major.minor` of
     /// the WIT package (e.g., `"0.5"`). The host compares it with its own
     /// when it enables the gadget and when it reviews an install, and
-    /// names the mismatch. `just build-gadget` writes it. Omit it and a
-    /// component for another API fails with a linker message instead.
-    #[serde(default)]
-    pub api: Option<String>,
+    /// names the mismatch. The manifest must carry it: `cargo torchsnap
+    /// build` writes it.
+    pub api: String,
 }
 
 // =========================================================
@@ -459,7 +458,7 @@ impl Manifest {
 
     /// Whether the gadget API the manifest declares is the host's.
     pub fn check_gadget_api(&self) -> Result<(), api::ApiMismatch> {
-        api::check(self.gadget.api.as_deref())
+        api::check(&self.gadget.api)
     }
 
     /// Parse a manifest from TOML source text.
@@ -476,15 +475,25 @@ impl Manifest {
     /// than ignored: the author would otherwise lose the routing without a
     /// word.
     pub fn parse(toml_source: &str) -> Result<Self, ManifestError> {
+        // A missing `api` gets its own message, which says how the field
+        // is written. The derived error for a missing field would only
+        // name it.
+        let header: toml::Table =
+            toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
+        if header
+            .get("gadget")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|gadget| !gadget.contains_key("api"))
+        {
+            return Err(ManifestError::MissingApi);
+        }
         let Header { gadget } =
             toml::from_str(toml_source).map_err(|source| ManifestError::NotToml { source })?;
 
         // The comparison with the host's API waits for `enable` and the
         // install review, which can show it. A value that is no
         // `major.minor` fails the load here.
-        if let Some(api) = &gadget.api {
-            api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
-        }
+        api::parse(&gadget.api).map_err(|source| ManifestError::InvalidApi { source })?;
         // Judged with the header for every API, like `api`.
         if let Err(source) = semver::Version::parse(&gadget.version) {
             return Err(ManifestError::InvalidVersion {

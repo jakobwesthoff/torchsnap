@@ -411,6 +411,7 @@ fn fixture(files: &[(&str, &[u8])]) -> Fixture {
             version = "1.0.0"
             wasm = "pictured.wasm"
             icon = "heroicons:cube"
+            api = "0.12"
             "#,
     )
     .expect("the manifest is written");
@@ -599,6 +600,7 @@ fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking
             version = "1.0.0"
             wasm = "lying.wasm"
             icon = "heroicons:cube"
+            api = "0.12"
         "#;
     let (_dir, path) = write_archive_declaring(manifest, "icon.png", &png, u64::MAX);
     let source: Arc<dyn GadgetSource> =

@@ -18,7 +18,7 @@ use wasmtime::component::{Component, Instance, InstancePre};
 
 use crate::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, query, ui};
 
-use crate::manifest::{Manifest, api};
+use crate::manifest::Manifest;
 use torchsnap_settings::page::Item;
 
 use super::into_anyhow;
@@ -56,20 +56,6 @@ pub(crate) fn has_export(component: &Component, interface: &str) -> bool {
         .is_some()
 }
 
-/// The API mismatch a component's export names show, if one of them is
-/// an interface of the gadget package on another track than this host's.
-/// Such an export is no `lifecycle` of this host's, and without this the
-/// author would read only that the interface is missing.
-fn foreign_api_export<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<api::ApiMismatch> {
-    names
-        .into_iter()
-        .filter(|name| {
-            name.split_once('/')
-                .is_some_and(|(package, _)| package == GADGET_PACKAGE)
-        })
-        .find_map(api::from_linker_error)
-}
-
 impl GadgetExports {
     /// Load the exports of `instance`, which `pre` instantiated.
     ///
@@ -84,11 +70,6 @@ impl GadgetExports {
         instance: &Instance,
     ) -> anyhow::Result<Self> {
         if !has_export(component, "lifecycle") {
-            let exports = component.component_type();
-            let names = exports.exports(store.engine()).map(|(name, _)| name);
-            if let Some(mismatch) = foreign_api_export(names) {
-                return Err(anyhow::Error::new(mismatch));
-            }
             return Err(missing_export("lifecycle"));
         }
         let lifecycle = lifecycle::GuestIndices::new(pre)

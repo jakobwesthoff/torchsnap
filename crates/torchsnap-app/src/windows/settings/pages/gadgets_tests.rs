@@ -120,6 +120,7 @@ fn a_rows_permissions_come_from_its_manifest() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             [permissions]
             clipboard = true
             "#,
@@ -273,6 +274,7 @@ fn the_permission_line_names_the_groups_and_flags_broad_access() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             [permissions]
             clipboard = true
             [[permissions.command]]
@@ -1072,6 +1074,7 @@ fn gadget_with_a_bounded_command() -> GadgetDescription {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             [[permissions.command]]
             binary = "git"
             cwd = "${home}/projects"
@@ -1122,6 +1125,7 @@ fn user_gadget_with_a_permission() -> GadgetDescription {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             [permissions]
             clipboard = true
             "#,

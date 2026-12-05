@@ -6,10 +6,10 @@
 //!
 //! A WIT package at `0.x` breaks with every minor version, and a
 //! component built for another one fails to instantiate with a message
-//! about a missing linker instance. A gadget that declares the API it
-//! was built for gets a readable error instead. The field is optional,
-//! so a manifest without it loads as before and still gets the linker
-//! message.
+//! about a missing linker instance. The manifest therefore has to say
+//! which API the component was built for, and the host judges that
+//! declaration alone: it never reads the version out of an import name or
+//! out of wasmtime's error text.
 
 use std::fmt;
 
@@ -89,11 +89,9 @@ impl ApiParseError {
 pub struct ApiMismatch {
     declared: String,
     newer: bool,
-    /// The registration the declared version was judged against.
-    row: PackageApi,
 }
 
-/// Which way a version misses the host's registration.
+/// Which way a declared version misses the host's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Direction {
     Older,
@@ -102,64 +100,31 @@ enum Direction {
 
 /// Whether something built against `declared` runs on `host`'s
 /// registration. A `0.x` package breaks with every minor, so only the
-/// same minor runs. From 1.0 on a minor adds to the one before, so any
-/// minor up to the host's runs.
+/// same version runs.
 fn judge(host: &PackageApi, declared: (u32, u32)) -> Result<(), Direction> {
-    let (major, minor) = declared;
-    let runs = major == host.major
-        && if major == 0 {
-            minor == host.minor
-        } else {
-            minor <= host.minor
-        };
-    if runs {
-        Ok(())
-    } else if declared > (host.major, host.minor) {
-        Err(Direction::Newer)
-    } else {
-        Err(Direction::Older)
-    }
-}
-
-/// [`judge`] for a declared `major.minor` text. One that does not parse
-/// counts as older, since the manifest parser rejects those before a
-/// gadget gets here.
-fn judge_declared(host: &PackageApi, declared: &str) -> Result<(), Direction> {
-    match parse(declared) {
-        Ok(version) => judge(host, version),
-        Err(_) => Err(Direction::Older),
+    let host_version = (host.major, host.minor);
+    match declared.cmp(&host_version) {
+        std::cmp::Ordering::Equal => Ok(()),
+        std::cmp::Ordering::Greater => Err(Direction::Newer),
+        std::cmp::Ordering::Less => Err(Direction::Older),
     }
 }
 
 impl fmt::Display for ApiMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let declared = &self.declared;
-        let row = &self.row;
-        let built_for = if row.package == HOST_PACKAGE_API.package {
-            format!("imports {} {declared}", row.package)
-        } else {
-            format!("built for gadget API {declared}")
-        };
+        let host = GADGET_PACKAGE_API.track();
         if self.newer {
             write!(
                 f,
-                "{built_for}, this Torchsnap supports up to {}, update Torchsnap",
-                row.track()
-            )
-        } else if row.major == 0 {
-            write!(
-                f,
-                "{built_for}, this Torchsnap needs {}, rebuild the gadget against the \
-                 current SDK",
-                row.track()
+                "built for gadget API {declared}, this Torchsnap supports up to {host}, \
+                 update Torchsnap"
             )
         } else {
             write!(
                 f,
-                "{built_for}, this Torchsnap runs {}.0 to {}, rebuild the gadget against \
-                 the current SDK",
-                row.major,
-                row.track()
+                "built for gadget API {declared}, this Torchsnap needs {host}, rebuild the \
+                 gadget against the current SDK"
             )
         }
     }
@@ -182,66 +147,17 @@ impl ApiMismatch {
 
 impl std::error::Error for ApiMismatch {}
 
-/// Reads an API mismatch out of the error wasmtime gives for a
-/// component whose gadget imports the host does not provide, such as
-/// ``component imports instance `torchsnap:gadget/clipboard@0.1.0`, but
-/// a matching implementation was not found in the linker``, or out of the
-/// text for an export function the host lacks. That is the failure of a
-/// gadget built for another WIT version that declares no `api`. Anything
-/// that names no versioned `torchsnap:gadget` or `torchsnap:host` item, or
-/// a version this host runs, is some other failure and keeps wasmtime's
-/// own text.
-pub fn from_linker_error(message: &str) -> Option<ApiMismatch> {
-    mismatch_in(&HOST_GADGET_API, message)
-}
-
-/// [`from_linker_error`] against the registrations in `table`.
-fn mismatch_in(table: &[PackageApi], message: &str) -> Option<ApiMismatch> {
-    // The first package name in the text is the one wasmtime complains
-    // about, whichever of the two packages it is.
-    let (start, row) = table
-        .iter()
-        .filter_map(|row| {
-            let prefix = format!("{}/", row.package);
-            message.find(&prefix).map(|start| (start, row))
-        })
-        .min_by_key(|(start, _)| *start)?;
-    let after_prefix = &message[start + row.package.len() + 1..];
-    let name_end = after_prefix.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))?;
-    let version = after_prefix[name_end..].strip_prefix('@')?;
-    let version_len = version
-        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
-        .unwrap_or(version.len());
-    let mut parts = version[..version_len].split('.');
-    let declared = format!("{}.{}", parts.next()?, parts.next()?);
-    let direction = judge_declared(row, &declared).err()?;
-    Some(ApiMismatch {
-        declared,
-        newer: direction == Direction::Newer,
-        row: *row,
-    })
-}
-
 /// Whether a gadget that declares `declared` can run on this host. A
-/// gadget that declares nothing passes: the host cannot tell.
-pub fn check(declared: Option<&str>) -> Result<(), ApiMismatch> {
-    check_against(&HOST_GADGET_API, declared)
-}
-
-/// [`check`] against the registrations in `table`, where the row of the
-/// gadget package judges the declared `api`.
-fn check_against(table: &[PackageApi], declared: Option<&str>) -> Result<(), ApiMismatch> {
-    let Some(declared) = declared else {
-        return Ok(());
+/// declaration that is not `major.minor` counts as older, since the
+/// manifest parser rejects those before a gadget gets here.
+pub fn check(declared: &str) -> Result<(), ApiMismatch> {
+    let direction = match parse(declared) {
+        Ok(version) => judge(&GADGET_PACKAGE_API, version),
+        Err(_) => Err(Direction::Older),
     };
-    let row = table
-        .iter()
-        .find(|row| row.package == GADGET_PACKAGE_API.package)
-        .expect("the table has a row for the gadget package");
-    judge_declared(row, declared).map_err(|direction| ApiMismatch {
+    direction.map_err(|direction| ApiMismatch {
         declared: declared.to_owned(),
         newer: direction == Direction::Newer,
-        row: *row,
     })
 }
 

@@ -6,7 +6,7 @@
 //! settings page item ids, and the permissions that are left.
 
 use crate::Manifest;
-use crate::test_helpers::minimal;
+use crate::test_helpers::{minimal, minimal_declaring};
 
 /// The text of the first error in the chain of a refusal, with its causes.
 fn refusal(source: &str) -> String {
@@ -69,8 +69,9 @@ fn a_tasks_array_is_refused_with_the_new_form() {
 
 #[test]
 fn a_tasks_array_of_a_gadget_for_another_api_is_not_judged() {
-    let manifest = Manifest::parse(&minimal(
-        "api = \"0.2\"\n[[tasks]]\nid = \"heartbeat\"\nschedule = \"* * * * *\"",
+    let manifest = Manifest::parse(&minimal_declaring(
+        "0.2",
+        "[[tasks]]\nid = \"heartbeat\"\nschedule = \"* * * * *\"",
     ))
     .expect("the header parses");
     assert!(manifest.schedules.is_empty());

@@ -43,17 +43,16 @@ fn accept_storage_sql_without_a_permissions_table() {
 // =====================================================
 
 #[test]
-fn api_is_optional() {
-    let m = Manifest::parse(&minimal("")).expect("should parse");
-    assert_eq!(m.gadget.api, None);
-    assert_eq!(m.check_gadget_api(), Ok(()));
+fn api_is_required() {
+    let without_api = minimal("").replace("api = ", "# api = ");
+    Manifest::parse(&without_api).expect_err("a manifest must declare `api`");
 }
 
 #[test]
 fn api_of_the_host_passes_the_check() {
     let track = api::GADGET_PACKAGE_API.track();
     let m = Manifest::parse(&minimal(&format!("api = \"{track}\""))).expect("should parse");
-    assert_eq!(m.gadget.api.as_deref(), Some(track.as_str()));
+    assert_eq!(m.gadget.api, track);
     assert_eq!(m.check_gadget_api(), Ok(()));
 }
 
@@ -110,6 +109,7 @@ fn parse_full_manifest() {
             version = "2.3.1"
             wasm = "clipboard_manager.wasm"
             icon = "heroicons:clipboard-document-list"
+            api = "0.12"
 
             [settings]
             retention_days = 90
@@ -249,6 +249,7 @@ fn parse_asset_icon_simple_path() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "assets/icon.webp"
+            api = "0.12"
         "#;
     let m = Manifest::parse(toml).expect("should parse");
     match &m.gadget.icon {
@@ -267,6 +268,7 @@ fn parse_asset_icon_bare_filename() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "icon.webp"
+            api = "0.12"
         "#;
     let m = Manifest::parse(toml).expect("should parse");
     assert!(matches!(&m.gadget.icon, GadgetIcon::Asset(p) if p == "icon.webp"));
@@ -282,6 +284,7 @@ fn reject_heroicons_prefix_without_name() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:"
+            api = "0.12"
         "#;
     let err = Manifest::parse(toml).unwrap_err();
     assert!(
@@ -328,6 +331,7 @@ fn parse_settings_with_mixed_types() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
 
             [settings]
             enabled = true
@@ -375,6 +379,7 @@ fn parse_multiple_shortcuts() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
 
             [shortcuts]
             open-history = { label = "Open History", default = "CmdOrCtrl+Shift+V" }
@@ -406,6 +411,7 @@ fn reject_missing_id() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
         "#;
     assert!(Manifest::parse(toml).is_err());
 }
@@ -419,6 +425,7 @@ fn reject_missing_name() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
         "#;
     assert!(Manifest::parse(toml).is_err());
 }
@@ -432,6 +439,7 @@ fn reject_missing_description() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
         "#;
     assert!(Manifest::parse(toml).is_err());
 }
@@ -445,6 +453,7 @@ fn reject_missing_version() {
             description = "Test"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
         "#;
     assert!(Manifest::parse(toml).is_err());
 }
@@ -458,6 +467,7 @@ fn reject_missing_wasm() {
             description = "Test"
             version = "0.1.0"
             icon = "heroicons:beaker"
+            api = "0.12"
         "#;
     assert!(Manifest::parse(toml).is_err());
 }
@@ -512,6 +522,7 @@ fn ignore_unknown_fields_in_gadget_section() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
             author = "Unknown Author"
             license = "MIT"
         "#;
@@ -534,6 +545,7 @@ fn frontend_tables_parse_and_are_ignored() {
             version = "0.1.0"
             wasm = "test.wasm"
             icon = "heroicons:beaker"
+            api = "0.12"
 
             [frontend]
             launcher-bundle = "../outside/launcher.js"
@@ -567,6 +579,7 @@ description = "Test-only manifest with two command rules"
 version = "0.0.0"
 wasm = "command_rules.wasm"
 icon = "heroicons:beaker"
+api = "0.12"
 
 [[permissions.command]]
 binary = "/bin/echo"

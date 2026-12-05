@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{
-    Build, MANIFEST, Sandbox, fake_sdk, gadget, member_bytes, members, recorded_calls, stub_cargo,
-    write,
+    Build, MANIFEST, Sandbox, fake_sdk, gadget, member_bytes, members, recorded_calls,
+    stamped_manifest, stub_cargo, write,
 };
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
 use torchsnap_gadget_tool::{Error, Options, build, package};
@@ -362,7 +362,7 @@ fn built_project(manifest: &str) -> Project {
 
 #[test]
 fn package_packs_a_built_gadget_without_running_cargo() {
-    let project = built_project(MANIFEST);
+    let project = built_project(&stamped_manifest());
     let before = project.manifest();
     let packed = package(&project.dir).expect("packs");
     assert_eq!(packed.archive, project.archive());
@@ -378,7 +378,7 @@ fn package_packs_a_built_gadget_without_running_cargo() {
 
 #[test]
 fn package_needs_the_component_at_the_path_the_manifest_names() {
-    let project = Project::current(MANIFEST);
+    let project = Project::current(&stamped_manifest());
     let error = package(&project.dir).expect_err("no component");
     assert!(matches!(error, Error::NoComponent { .. }), "{error}");
     assert!(error.to_string().contains("demo_gadget.wasm"), "{error}");
@@ -387,7 +387,7 @@ fn package_needs_the_component_at_the_path_the_manifest_names() {
 
 #[test]
 fn package_refuses_what_the_host_refuses() {
-    let project = built_project(&MANIFEST.replace("0.1.0", "one"));
+    let project = built_project(&stamped_manifest().replace("0.1.0", "one"));
     let error = package(&project.dir).expect_err("bad version");
     assert!(matches!(error, Error::Manifest(_)), "{error}");
     assert!(!project.archive().exists());
@@ -409,7 +409,7 @@ fn package_refuses_a_gadget_built_for_another_api() {
 
 #[test]
 fn package_reports_the_hosts_warnings() {
-    let project = built_project(&MANIFEST.replace("wasm =", "colour = \"red\"\nwasm ="));
+    let project = built_project(&stamped_manifest().replace("wasm =", "colour = \"red\"\nwasm ="));
     let packed = package(&project.dir).expect("packs");
     assert_eq!(packed.warnings.len(), 1, "{:?}", packed.warnings);
 }

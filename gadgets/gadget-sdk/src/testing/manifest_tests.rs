@@ -33,12 +33,21 @@ impl Gadget for Plain {
 without_views!(Plain);
 
 /// A manifest with every field the host requires, with `gadget` appended
-/// to its `[gadget]` table and `rest` after it.
+/// to its `[gadget]` table and `rest` after it. It declares the host's
+/// `api` unless `gadget` declares one.
 fn manifest(gadget: &str, rest: &str) -> String {
+    let api = if gadget.contains("api = ") {
+        String::new()
+    } else {
+        format!(
+            "api = \"{}\"\n",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+        )
+    };
     format!(
         "[gadget]\nid = \"fixture\"\nname = \"Fixture\"\ndescription = \"A gadget of the SDK \
          harness tests\"\nversion = \"0.1.0\"\nwasm = \"fixture.wasm\"\nicon = \
-         \"heroicons:beaker\"\n{gadget}\n{rest}\n"
+         \"heroicons:beaker\"\n{api}{gadget}\n{rest}\n"
     )
 }
 
@@ -185,6 +194,22 @@ fn a_migration_path_outside_the_gadget_fails_the_start() {
         ),
         "invalid `storage.sql.migrations` entry `../x.sql`: gadget file path `../x.sql` escapes \
          the gadget root"
+    );
+}
+
+#[test]
+fn a_manifest_without_api_fails_the_start() {
+    let text = manifest("", "").replace(
+        &format!(
+            "api = \"{}\"\n",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+        ),
+        "",
+    );
+    let refused = refusal_line("no-api", &text);
+    assert!(
+        refused.contains("`[gadget] api` is missing") && refused.contains("cargo torchsnap build"),
+        "{refused}"
     );
 }
 

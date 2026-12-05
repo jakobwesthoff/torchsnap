@@ -33,12 +33,7 @@ fn every_gadget_manifest_of_the_repository_carries_the_current_api() {
         };
         let manifest = Manifest::parse(&text)
             .unwrap_or_else(|error| panic!("{} does not parse: {error}", path.display()));
-        assert_eq!(
-            manifest.gadget.api.as_deref(),
-            Some(current.as_str()),
-            "{}",
-            path.display()
-        );
+        assert_eq!(manifest.gadget.api, current, "{}", path.display());
         assert!(
             manifest.unknown_keys.is_empty(),
             "{}: {:?}",

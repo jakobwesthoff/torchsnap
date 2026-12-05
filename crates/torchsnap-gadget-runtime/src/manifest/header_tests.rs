@@ -146,7 +146,7 @@ fn a_refused_manifest_keeps_the_header_and_declares_nothing_else() {
     assert_eq!(m.gadget.id.as_str(), "test-gadget");
     assert_eq!(m.gadget.name, "Test Gadget");
     assert_eq!(m.gadget.wasm, "test.wasm");
-    assert_eq!(m.gadget.api.as_deref(), Some(newer().as_str()));
+    assert_eq!(m.gadget.api, newer());
     assert!(m.settings.is_empty());
     assert!(m.shortcuts.is_empty());
     assert!(m.schedules.is_empty());

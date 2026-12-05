@@ -27,6 +27,19 @@ icon = \"heroicons:hand-raised\"
 clipboard = true
 ";
 
+/// [`MANIFEST`] as `build` leaves it: with the `api` it stamped. `pack`
+/// and `package` do not stamp, so they need a manifest that has it.
+pub fn stamped_manifest() -> String {
+    MANIFEST.replacen(
+        "\n\n[permissions]",
+        &format!(
+            "\napi = \"{}\"\n\n[permissions]",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+        ),
+        1,
+    )
+}
+
 /// A temporary directory with the canonical path cargo reports back.
 pub struct Sandbox {
     _tmp: TempDir,

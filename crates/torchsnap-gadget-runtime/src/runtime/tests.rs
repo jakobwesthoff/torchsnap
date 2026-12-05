@@ -20,11 +20,28 @@ use torchsnap_console::testing::{collecting_console, quiet_console};
 const MINIMAL_GADGET_WASM: &[u8] =
     include_bytes!("../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
 
-/// Bytes of the committed `old-api-gadget` fixture, a component that
-/// imports an older version of the gadget interfaces than the linker
-/// offers.
-const OLD_API_GADGET_WASM: &[u8] =
-    include_bytes!("../../tests/fixtures/old-api-gadget/old_api_gadget.wasm");
+/// A component that imports the instance `torchsnap:gadget/clipboard@0.1.0`
+/// with one function `f`, which no linker of this host offers. Written out
+/// in the binary format: a type section with one instance type that
+/// declares a function type and exports a function of it, then an import
+/// section naming that instance type.
+fn unlinkable_component() -> Vec<u8> {
+    let name = b"torchsnap:gadget/clipboard@0.1.0";
+    let mut component = vec![0x00, b'a', b's', b'm', 0x0d, 0x00, 0x01, 0x00];
+    component.extend([
+        0x07, 0x0e, 0x01, // type section: one type
+        0x42, 0x02, // an instance type with two declarations
+        0x01, 0x40, 0x00, 0x01, 0x00, // a function type without parameters or result
+        0x04, 0x00, 0x01, b'f', 0x01, 0x00, // an export `f` of that function type
+    ]);
+    // Import section: one import named `name`, an instance of type 0.
+    let section_len = u8::try_from(1 + 1 + 1 + name.len() + 2).expect("the section is short");
+    let name_len = u8::try_from(name.len()).expect("the name is short");
+    component.extend([0x0a, section_len, 0x01, 0x00, name_len]);
+    component.extend(name);
+    component.extend([0x05, 0x00]);
+    component
+}
 
 /// Construct a bare `WasmRuntime` for tests. Engine-only
 /// — logging plumbing flows through `instantiate` via the
@@ -106,13 +123,13 @@ fn a_failed_compile_keeps_the_engines_error_below_its_own_context() {
 fn a_failed_instantiation_keeps_the_linker_error_below_its_own_context() {
     let runtime = test_runtime();
     let component = runtime
-        .compile(OLD_API_GADGET_WASM)
-        .expect("the old-API fixture compiles");
+        .compile(&unlinkable_component())
+        .expect("the component compiles");
 
     let error = runtime
         .instantiate(&gid("old-api"), &component, &quiet_console(), test_caps())
         .err()
-        .expect("the linker lacks the 0.1.0 import");
+        .expect("the linker lacks the import");
 
     assert_eq!(error.to_string(), "instantiate WASM gadget");
     let chain = format!("{error:#}");
@@ -740,6 +757,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
+api = "0.12"
 "#,
     )
     .expect("write manifest");
@@ -775,6 +793,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
+api = "0.12"
 "#;
     let (dir, path) = torchsnap_gadget_source::test_helpers::write_archive(
         manifest,

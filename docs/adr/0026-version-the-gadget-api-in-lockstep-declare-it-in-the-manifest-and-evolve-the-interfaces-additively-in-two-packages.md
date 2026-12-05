@@ -16,6 +16,8 @@ Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget 
 
 Amended by [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
 
+Amended by [56. Require api in a gadget manifest and judge it alone](0056-require-api-in-a-gadget-manifest-and-judge-it-alone.md)
+
 ## Context
 
 The 0.3 WIT was one package, `torchsnap:gadget@0.3.0`, and the package

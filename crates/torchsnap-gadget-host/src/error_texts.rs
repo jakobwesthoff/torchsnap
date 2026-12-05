@@ -837,14 +837,14 @@ fn an_unknown_key_in_the_permissions() {
     let extra = "[permissions]\nsql_storage = true";
     assert_eq!(
         rejected_manifest(&minimal(extra)),
-        "invalid manifest: TOML parse error at line 10, column 1\n   |\n10 | sql_storage = true\n   \
+        "invalid manifest: TOML parse error at line 11, column 1\n   |\n11 | sql_storage = true\n   \
          | ^^^^^^^^^^^\nunknown field `sql_storage`, expected one of `opener`, `http`, \
          `filesystem`, `command`, `website-metadata`, `clipboard`, `app-icons`, `path-resolver`, \
          `inline-view`\n"
     );
     assert_eq!(
         reason(extra),
-        "invalid manifest: TOML parse error at line 10, column 1"
+        "invalid manifest: TOML parse error at line 11, column 1"
     );
 }
 

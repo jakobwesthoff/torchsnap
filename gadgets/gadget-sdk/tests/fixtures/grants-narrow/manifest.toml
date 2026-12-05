@@ -5,6 +5,7 @@ description = "A gadget of the SDK harness tests"
 version = "0.1.0"
 wasm = "fixture.wasm"
 icon = "heroicons:beaker"
+api = "0.12"
 
 [permissions]
 clipboard = true

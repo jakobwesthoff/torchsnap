@@ -39,6 +39,7 @@ fn ready_request(id: &str) -> InstallRequestView {
         version = "1.0.0"
         wasm = "gadget.wasm"
         icon = "heroicons:beaker"
+        api = "0.12"
         "#,
     )
     .expect("the test manifest parses");

@@ -48,3 +48,13 @@ fn write_archive_without_manifest_has_no_manifest_entry() {
 
     assert!(ArchiveSource::open(&path).is_err());
 }
+
+#[test]
+fn a_manifest_declares_the_hosts_api_unless_the_test_brings_its_own() {
+    let hosts = torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track();
+    assert_eq!(minimal("").matches("api = ").count(), 1);
+    assert!(minimal("").contains(&format!("api = \"{hosts}\"")));
+    let own = minimal("api = \"0.2\"");
+    assert_eq!(own.matches("api = ").count(), 1);
+    assert!(own.contains("api = \"0.2\""));
+}

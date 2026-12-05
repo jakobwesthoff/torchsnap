@@ -641,6 +641,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget manifest must declare `api` in `[gadget]`. A manifest without it
+  fails to load with a message that names the key and says that
+  `cargo torchsnap build` writes it. Torchsnap no longer guesses the API of a
+  gadget from the names of its imports or from the text of wasmtime's link
+  error. A gadget that declares the right `api` but imports another version
+  of an interface fails with wasmtime's own link error, which names the
+  import. Gadgets built with `cargo torchsnap build` are not affected.
+
 - The developer console's text filter is about two and a half times
   faster, as it no longer copies every record for every keystroke. It searches
   the message, target, gadget id, field keys and field values one by one,

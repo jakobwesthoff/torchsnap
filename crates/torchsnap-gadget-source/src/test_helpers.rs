@@ -4,10 +4,27 @@
 
 //! Shared test fixtures for manifest unit tests.
 
+/// The `api` line a test manifest gets: this host's, unless `extra`
+/// declares one of its own, which a test of another API needs.
+fn api_line(extra: &str) -> String {
+    let declared = extra
+        .lines()
+        .any(|line| line.trim_start().starts_with("api = "));
+    if declared {
+        String::new()
+    } else {
+        format!(
+            "api = \"{}\"",
+            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+        )
+    }
+}
+
 /// Build a minimal valid manifest TOML, optionally appending extra
 /// sections. Used by every manifest sub-module's test suite to avoid
 /// repeating the full required-field boilerplate.
 pub fn minimal(extra: &str) -> String {
+    let api = api_line(extra);
     format!(
         r#"
         [gadget]
@@ -17,6 +34,7 @@ pub fn minimal(extra: &str) -> String {
         version = "0.1.0"
         wasm = "test.wasm"
         icon = "heroicons:beaker"
+        {api}
         {extra}
         "#
     )
@@ -131,6 +149,7 @@ pub fn archive_with_manifest(
     version: &str,
     extra_toml: &str,
 ) -> (tempfile::TempDir, std::path::PathBuf) {
+    let api = api_line(extra_toml);
     let manifest = format!(
         r#"
         [gadget]
@@ -140,6 +159,7 @@ pub fn archive_with_manifest(
         version = "{version}"
         wasm = "gadget.wasm"
         icon = "heroicons:beaker"
+        {api}
         {extra_toml}
         "#
     );

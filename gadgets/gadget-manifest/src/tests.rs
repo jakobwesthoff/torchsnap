@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::test_helpers::minimal;
+use crate::test_helpers::{minimal, minimal_declaring};
 
 fn with_version(version: &str, extra: &str) -> String {
     minimal(extra).replace("version = \"0.1.0\"", &format!("version = \"{version}\""))
@@ -47,9 +47,27 @@ fn a_version_that_is_no_semantic_version_refuses_the_manifest() {
 /// gets the same refusal.
 #[test]
 fn a_gadget_for_another_api_with_a_bad_version_is_refused() {
-    let error = Manifest::parse(&with_version("latest", "api = \"0.2\""))
-        .expect_err("the version is checked for every API");
+    let source =
+        minimal_declaring("0.2", "").replace("version = \"0.1.0\"", "version = \"latest\"");
+    let error = Manifest::parse(&source).expect_err("the version is checked for every API");
     assert_eq!(error.to_string(), version_refusal("latest"));
+}
+
+/// The host cannot judge a gadget that does not say which API it was
+/// built for, so the load fails and names the field and the tool that
+/// writes it.
+#[test]
+fn a_manifest_without_api_is_refused_naming_the_field() {
+    let source = "[gadget]\nid = \"no-api\"\nname = \"No API\"\ndescription = \"d\"\n\
+                  version = \"0.1.0\"\nwasm = \"no_api.wasm\"\nicon = \"heroicons:beaker\"\n";
+
+    let error = Manifest::parse(source).expect_err("`api` is required");
+
+    let text = error.to_string();
+    assert!(
+        text.contains("`[gadget] api`") && text.contains("cargo torchsnap build"),
+        "{text}"
+    );
 }
 
 // ----- unknown keys ------------------------------------------------
@@ -74,17 +92,15 @@ fn unknown_keys_of_the_root_and_the_gadget_table_are_listed() {
 /// reads has no unknown key.
 #[test]
 fn every_key_the_host_reads_is_known() {
-    let manifest = Manifest::parse(&minimal(&format!(
-        "api = \"{}\"\n\
-             [settings]\nflag = true\n\
-             [shortcuts]\nopen = {{ label = \"Open\", default = \"CmdOrCtrl+O\" }}\n\
+    let manifest = Manifest::parse(&minimal(
+        "[settings]\nflag = true\n\
+             [shortcuts]\nopen = { label = \"Open\", default = \"CmdOrCtrl+O\" }\n\
              [storage.sql]\nmigrations = []\n\
              [schedules.a]\ncron = \"* * * * *\"\n\
              [permissions]\napp-icons = true\n\
              [[settings-page.section]]\ntitle = \"Main\"\n\
              [[settings-page.section.item]]\ntype = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"",
-        api::GADGET_PACKAGE_API.track()
-    )))
+    ))
     .expect("the manifest parses");
     assert!(
         manifest.unknown_keys.is_empty(),
@@ -114,8 +130,9 @@ fn keys_inside_other_tables_are_not_listed() {
 /// its header, so none of its keys is judged.
 #[test]
 fn a_gadget_for_another_api_lists_no_unknown_key() {
-    let manifest = Manifest::parse(&minimal(
-        "api = \"0.2\"\nauthor = \"Jane\"\n[frontend]\nx = 1",
+    let manifest = Manifest::parse(&minimal_declaring(
+        "0.2",
+        "author = \"Jane\"\n[frontend]\nx = 1",
     ))
     .expect("the header parses");
     assert!(

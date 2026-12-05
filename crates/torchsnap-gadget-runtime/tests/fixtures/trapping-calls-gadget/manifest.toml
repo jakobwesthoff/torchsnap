@@ -5,6 +5,7 @@ description = "Test-only fixture whose guest calls trap on demand"
 version = "0.0.0"
 wasm = "trapping_calls_gadget.wasm"
 icon = "heroicons:exclamation-triangle"
+api = "0.12"
 
 # The task exists so a test can drive the scheduler's per-fire step with
 # the id `trap`; the schedule is never reached by a wall clock.
