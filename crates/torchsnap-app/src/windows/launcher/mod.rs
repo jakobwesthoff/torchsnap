@@ -49,7 +49,7 @@ pub mod search_input;
 pub mod session;
 
 use actions::LAUNCHER_CONTEXT;
-pub use actions::bind_keys;
+pub use actions::bindings;
 
 // =========================================================
 // Geometry (analysis section 4.3, `src/launcher/layout.ts`)
@@ -619,7 +619,6 @@ pub fn init(port: Arc<dyn LauncherPort>, cx: &mut App) {
         },
         cx,
     );
-    bind_keys(cx);
     if std::env::var_os("TORCHSNAP_GPUI_SHOW").is_some() {
         show_on_start(cx);
     }
@@ -741,7 +740,7 @@ mod tests {
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
         let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
-            bind_keys(cx);
+            cx.bind_keys(bindings());
             cx.set_global(LauncherSession::new(
                 backend,
                 Arc::new(HeroIconAssets::new(assets_dir())),
@@ -987,6 +986,48 @@ mod tests {
         launcher.read_with(cx, |launcher, _| {
             assert!(launcher.icons.peek(&icon).is_some())
         });
+    }
+
+    // ---- key table ----
+
+    #[gpui::test]
+    fn every_launcher_binding_has_a_handler(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(Vec::new()), cx);
+        launcher.update_in(cx, |launcher, window, cx| {
+            let focus = launcher.input.focus_handle(cx);
+            for binding in bindings() {
+                assert!(
+                    window.is_action_available_in(binding.action(), &focus),
+                    "{} has no handler in the launcher",
+                    binding.action().name()
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn the_five_readline_keys_are_bound_in_the_input() {
+        let keys: Vec<(String, String)> = bindings()
+            .iter()
+            .filter(|binding| binding.keystrokes()[0].inner().modifiers.control)
+            .map(|binding| {
+                (
+                    binding.keystrokes()[0].inner().unparse(),
+                    binding.action().name().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("ctrl-a", "search_input::Home"),
+                ("ctrl-e", "search_input::End"),
+                ("ctrl-u", "search_input::DeleteToStart"),
+                ("ctrl-k", "search_input::DeleteToEnd"),
+                ("ctrl-w", "search_input::DeleteWordBackward"),
+            ]
+            .map(|(key, action)| (key.to_owned(), action.to_owned()))
+        );
     }
 
     // ---- frame signal ----

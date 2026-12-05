@@ -16,7 +16,7 @@ use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 
 use super::session::LauncherSession;
-use super::{Launcher, WINDOW_WIDTH, bind_keys};
+use super::{Launcher, WINDOW_WIDTH, bindings};
 use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, IconBytes, LauncherPort, SearchHandle, SearchMessage,
     SearchSink, SourcedEntry,
@@ -87,7 +87,7 @@ fn launcher_image(appearance: WindowAppearance) -> RgbaImage {
         size: size(px(WINDOW_WIDTH), px(900.)),
         appearance,
         setup: |cx: &mut App| {
-            bind_keys(cx);
+            cx.bind_keys(bindings());
             cx.set_global(LauncherSession::new(
                 Arc::new(FixtureBackend(fixture_entries())),
                 Arc::new(HeroIconAssets::new(assets_dir())),

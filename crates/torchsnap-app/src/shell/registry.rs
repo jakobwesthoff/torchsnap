@@ -313,6 +313,31 @@ pub fn list(cx: &mut App) -> Vec<WindowInfo> {
         .collect()
 }
 
+/// The open window that is the application's active window, if any.
+pub fn active_window(cx: &mut App) -> Option<WindowId> {
+    let open: Vec<(WindowId, AnyWindowHandle)> = registry(cx)
+        .open
+        .iter()
+        .map(|(id, handle)| (*id, *handle))
+        .collect();
+    open.into_iter().find_map(|(id, handle)| {
+        handle
+            .update(cx, |_, window, _| window.is_window_active())
+            .ok()
+            .filter(|active| *active)
+            .map(|_| id)
+    })
+}
+
+/// Minimizes the window `id`.
+pub fn minimize(id: WindowId, cx: &mut App) {
+    if let Some(handle) = registry(cx).open.get(&id).copied() {
+        handle
+            .update(cx, |_, window, _| window.minimize_window())
+            .ok();
+    }
+}
+
 pub fn is_open(id: WindowId, cx: &App) -> bool {
     cx.try_global::<Registry>()
         .is_some_and(|registry| registry.open.contains_key(&id))

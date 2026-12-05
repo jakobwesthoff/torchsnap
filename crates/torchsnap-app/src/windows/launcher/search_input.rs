@@ -61,14 +61,14 @@ const INPUT_CONTEXT: &str = "SearchInput";
 /// only then and otherwise reaches the launcher's copy slot.
 const HAS_SELECTION: &str = "has_selection";
 
-/// Binds the input's keys. Call once at startup.
-pub fn bind_keys(cx: &mut App) {
+/// The input's keys.
+pub fn bindings() -> Vec<KeyBinding> {
     let ctx = Some(INPUT_CONTEXT);
     let selected = Some("SearchInput && has_selection");
     // `!slot_delete` holds only while no context on the focus path carries
     // the key, so an entry with a delete slot takes Cmd+Backspace.
     let no_delete_slot = Some("SearchInput && !slot_delete");
-    cx.bind_keys([
+    vec![
         KeyBinding::new("backspace", Backspace, ctx),
         KeyBinding::new("shift-backspace", Backspace, ctx),
         KeyBinding::new("delete", Delete, ctx),
@@ -92,7 +92,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("ctrl-u", DeleteToStart, ctx),
         KeyBinding::new("ctrl-k", DeleteToEnd, ctx),
         KeyBinding::new("ctrl-w", DeleteWordBackward, ctx),
-    ]);
+    ]
 }
 
 // =========================================================
@@ -944,7 +944,7 @@ mod tests {
 
     fn host(cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTestContext) {
         cx.update(|cx| {
-            bind_keys(cx);
+            cx.bind_keys(bindings());
             cx.bind_keys([KeyBinding::new("cmd-c", CopyResult, Some("Launcher"))]);
         });
         cx.add_window_view(|window, cx| {
