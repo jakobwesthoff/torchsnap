@@ -45,15 +45,20 @@ impl FocusTrap {
         &self.handle
     }
 
-    /// Makes `container` the trap's container: it tracks the handle,
-    /// forms a tab group so its controls stay together in the tab order,
-    /// and handles Tab and Shift+Tab.
+    /// Makes `container` the trap's container: it tracks the handle and
+    /// forms a tab group so its controls stay together in the tab order.
+    /// The owner steps the trap itself ([`FocusTrap::step`]); see
+    /// [`FocusTrap::attach`] for a container that handles the keys.
+    pub fn contain<E: InteractiveElement>(&self, container: E) -> E {
+        container.track_focus(&self.handle).tab_group()
+    }
+
+    /// Makes `container` the trap's container ([`FocusTrap::contain`]) and
+    /// handles Tab and Shift+Tab on it.
     pub fn attach<E: InteractiveElement>(&self, container: E) -> E {
         let forward = self.clone();
         let backward = self.clone();
-        container
-            .track_focus(&self.handle)
-            .tab_group()
+        self.contain(container)
             .on_action(move |_: &FocusNext, window, cx| forward.step(true, window, cx))
             .on_action(move |_: &FocusPrev, window, cx| backward.step(false, window, cx))
     }

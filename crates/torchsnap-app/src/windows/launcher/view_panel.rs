@@ -16,14 +16,12 @@ use gpui::{
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::{Card, HintAction};
-use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
-use torchsnap_ui_kit::stops::Stop;
 
-use super::actions::{CONTENT_FOCUS, Cancel, SCROLLER_FOCUS, ScrollDetail};
+use super::actions::{Cancel, ScrollDetail};
 use super::results::PAGE_SIZE;
 use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
@@ -39,22 +37,12 @@ pub(super) struct ViewPanel {
     pub(super) tree: Option<AnyElement>,
     pub(super) busy: Option<ProgressBar>,
     pub(super) footer: Option<LauncherFooter>,
-    /// A link or a scrolling `div` of the view has the focus: Return and the
-    /// arrows belong to it, not to the launcher's selection.
-    pub(super) content_focus: bool,
-    /// A scrolling `div` has the focus: the arrows and page keys scroll it.
-    pub(super) scroller_focus: bool,
 }
 
 impl RenderOnce for ViewPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let area = div().id("view-area").debug_selector(|| "view-area".into());
-        let area = match (self.content_focus, self.scroller_focus) {
-            (_, true) => area.key_context(format!("{CONTENT_FOCUS} {SCROLLER_FOCUS}").as_str()),
-            (true, false) => area.key_context(CONTENT_FOCUS),
-            (false, false) => area,
-        };
         v_flex()
             .flex_1()
             .min_h_0()
@@ -105,8 +93,6 @@ impl Launcher {
         let busy = self
             .view_busy(cx)
             .then(|| ProgressBar::new("view-busy", "Working").pulsing());
-        let content_focus = open.keyboard.content_stop_focused(window);
-        let scroller_focus = open.keyboard.scroller_focused(window);
         let shown = open
             .tree
             .as_ref()
@@ -155,13 +141,7 @@ impl Launcher {
             ))),
         }
         .map(|footer| self.footer_in_card(footer));
-        ViewPanel {
-            tree,
-            busy,
-            footer,
-            content_focus,
-            scroller_focus,
-        }
+        ViewPanel { tree, busy, footer }
     }
 
     /// The owner of this frame of the view's tree `version`.
@@ -177,20 +157,9 @@ impl Launcher {
         let keyboard = &open.keyboard;
         // The member that draws focused: the selection of the tabgroup,
         // list or grid that has the keyboard focus.
-        let focused = match keyboard.report.focused_stop(window) {
-            Some(FocusedStop::Stop(path)) => keyboard
-                .keyboard
-                .stop_at(&path)
-                .filter(|&stop| {
-                    matches!(
-                        keyboard.keyboard.stops()[stop],
-                        Stop::Group(_) | Stop::Collection(_)
-                    )
-                })
-                .and_then(|stop| keyboard.keyboard.current(stop))
-                .map(|current| current.path),
-            _ => None,
-        };
+        let focused = keyboard
+            .focused_selection(window)
+            .map(|current| current.path);
         let requests = owner::image_requests(&keyboard.report, window.scale_factor());
         let shown = self
             .content_images

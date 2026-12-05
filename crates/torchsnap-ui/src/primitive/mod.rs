@@ -236,6 +236,18 @@ pub struct ModalArea {
     pub corner_radius: Pixels,
 }
 
+/// The key context of a view's stop that takes Return or the arrows itself:
+/// a markdown link and a scrolling `div`. The element that holds the focus
+/// carries it, so it is on the key path exactly while that stop has the
+/// focus, and a binding that must leave those keys alone requires its
+/// absence.
+pub const CONTENT_FOCUS: &str = "content_focus";
+
+/// The key context a scrolling `div` of a view carries beside
+/// [`CONTENT_FOCUS`] while it has the focus; the arrows and the page keys
+/// scroll it then.
+pub const SCROLLER_FOCUS: &str = "scroller_focus";
+
 /// The debug selector of an overlay's scrim, for tests that look up the
 /// area it covers.
 pub const OVERLAY_SCRIM_SELECTOR: &str = "overlay-scrim";

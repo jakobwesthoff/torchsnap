@@ -13,9 +13,9 @@ use super::source::{Horizontal, ScrollSource};
 use crate::a11y::{Accessible, Role};
 use gpui::{
     AbsoluteLength, AnyElement, App, DefiniteLength, Div, ElementId, FocusHandle,
-    InteractiveElement, IntoElement, Length, ParentElement, Pixels, Refineable, RenderOnce,
-    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled,
-    Window, div, prelude::FluentBuilder, px,
+    InteractiveElement, IntoElement, KeyContext, Length, ParentElement, Pixels, Refineable,
+    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement,
+    Styled, Window, div, prelude::FluentBuilder, px,
 };
 use torchsnap_ui_kit::tokens::OverflowMode;
 
@@ -38,6 +38,7 @@ pub struct ScrollView {
     id: ElementId,
     handle: Option<ScrollHandle>,
     focus: Option<FocusHandle>,
+    focus_context: Option<KeyContext>,
     label: Option<SharedString>,
     x: OverflowMode,
     y: OverflowMode,
@@ -61,6 +62,7 @@ impl ScrollView {
             id: id.into(),
             handle: None,
             focus: None,
+            focus_context: None,
             label: None,
             x: OverflowMode::Visible,
             y: OverflowMode::Auto,
@@ -91,6 +93,13 @@ impl ScrollView {
     #[must_use]
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.focus = Some(handle.clone());
+        self
+    }
+
+    /// Puts `context` on the key path while the area has the focus ([`ScrollView::track_focus`]).
+    #[must_use]
+    pub fn focus_context(mut self, context: impl Into<KeyContext>) -> Self {
+        self.focus_context = Some(context.into());
         self
     }
 
@@ -209,6 +218,9 @@ impl RenderOnce for ScrollView {
             .track_scroll(&handle)
             .when_some(self.focus.as_ref(), |content, focus| {
                 content.track_focus(focus)
+            })
+            .when_some(self.focus_context, |content, context| {
+                content.key_context(context)
             })
             .children(self.children);
 

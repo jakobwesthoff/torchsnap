@@ -26,7 +26,7 @@ The flag serves a view with two scrolling divs whose author wants the field to s
 
 The field scrolls the first scrolling `div` in tree order (inside the overlay while one shows), else the first `reading` list. Remove the prop, its check, `marked`, `SecondScrollFromField` and the spec's "at most one" sentences. A view may then hold several scroll areas; Tab reaches the others.
 
-If the keyboard model changes as proposed in `01M8MJVE7T5047FSDNZJ04FS57` (a current stop the host keeps), Ctrl+D and Ctrl+U could scroll the current stop when it scrolls, and the first one otherwise.
+Real focus decides which stop counts (the host keeps no current stop), so Ctrl+D and Ctrl+U could scroll the focused stop when it scrolls, and the marked one otherwise.
 
 What it loses: an author cannot point the field's scroll keys at a `div` that is not the first. If that is ever needed, order in the tree is the lever.
 

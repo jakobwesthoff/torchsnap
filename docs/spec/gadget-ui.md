@@ -535,7 +535,11 @@ and Shift+Tab move between the stops in the order GPUI keeps for them,
 inside the launcher card's focus trap. GPUI's Tab visits every handle of
 the window, so while the tree shows an overlay the stops behind it take
 none. A tree drawn without stops, as an inline view is, takes no focus
-handle, and the focus stays in the search field.
+handle, and the focus stays in the search field. Real focus is the only
+source of which stop counts: it is read live from the handles, and the
+focused element carries the key context that routes the keys. The host
+keeps no second record of a current stop; whether one is needed is
+decided with the design of a text `input` primitive.
 
 A selection lives under its stop's key path, the keys of the stop's keyed
 ancestors and its own, so it survives a new tree that moves unkeyed nodes
@@ -545,8 +549,12 @@ has put the focus on a tabgroup, list or grid, everything that reads the
 selection goes by that stop's, and else by the active stop's: the
 arrows, Return, the slot keys and which of them are enabled, Left and
 Right of a grid, the footer, the view's `selection-changed`, the dwell
-and the item remembered for the way back. A focus move between stops
-tells the view the selection that counts now.
+and the item remembered for the way back. Tab or Shift+Tab onto a stop
+whose selection differs from the one that counted is the user's move of
+the selection, as an arrow is: the view's `selection-changed` carries the
+move's stamp, and the entry's `query_preview` shows in the search field
+as it does after an arrow. The focus going back to the field, as when the next tree no longer
+holds the focused stop, tells the view the active stop's selection.
 
 A key is unique only among its siblings, so the view's
 `selection-changed` carries the key path of the stop the selection rests
@@ -607,8 +615,12 @@ arrows its members' places give it (see "Tab stops"), a list Up and Down,
 and a grid all four while it has more than one column. The field keeps
 everything else, the arrows the group does not take included. PageDown
 and PageUp move a list's or grid's selection by the rows in view, and a
-tabgroup's to its last or first member. A character typed while a group
-has focus goes back to the search field.
+tabgroup's to its last or first member. A character typed while a stop
+of the view has focus goes back to the search field: the field takes the
+focus and the character. Shortcuts, whitespace (Space presses the focused
+control) and keys typed under an overlay stay where they are. The host
+puts that first character into the field itself, so it cannot start a
+dead-key or IME composition; the composition starts with the next key.
 
 A scrolling `div` can mark itself `scroll_from_field`, at most one per
 view. While the search field has focus, Ctrl+D and Ctrl+U scroll that

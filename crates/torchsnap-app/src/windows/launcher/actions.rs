@@ -17,8 +17,12 @@
 //! Cmd+,, which keeps the app's binding of that key from taking it before
 //! the key rule (`open_settings_slot_unbinding`).
 
-use gpui::{Context, InteractiveElement, KeyBinding, KeyDownEvent, Keystroke, Window, actions};
+use gpui::{
+    Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding, KeyDownEvent,
+    Keystroke, Window, actions,
+};
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
+use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
 
 use super::results::{self, PageTarget};
@@ -61,10 +65,6 @@ pub struct ScrollStop {
     pub page: bool,
 }
 
-/// The launcher's context key while a scrolling `div` of the view has the
-/// focus; the arrows and the page keys scroll it then.
-pub(crate) const SCROLLER_FOCUS: &str = "scroller_focus";
-
 /// Moves the selection by one step.
 #[derive(Clone, Copy, Debug, PartialEq, gpui::Action)]
 #[action(namespace = launcher, no_json)]
@@ -72,9 +72,12 @@ pub struct MoveSelection(pub ViewSelectionMove);
 
 pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
 
-/// The launcher's context key while focus is on a control of the card
-/// other than the field. The arrows and Return then reach that control.
-pub(crate) const CONTENT_FOCUS: &str = "content_focus";
+/// The key context of a control of the card other than the field that has
+/// focus: a notice's or a confirmation's button, or a link or a scrolling
+/// `div` of a view (`torchsnap_ui::primitive::CONTENT_FOCUS`, which the
+/// view's own elements carry). The arrows and Return then reach that
+/// control.
+pub(crate) use torchsnap_ui::primitive::CONTENT_FOCUS;
 
 /// The key context of a waiting confirmation, around its dialog.
 pub(super) const CONFIRM_CONTEXT: &str = "LauncherConfirm";
@@ -214,6 +217,13 @@ impl Launcher {
             .on_action(cx.listener(Self::scroll_detail_action))
             .on_action(cx.listener(Self::scroll_stop_action))
             .on_action(cx.listener(Self::run_slot_action))
+            .on_action(cx.listener(|this, _: &FocusNext, window, cx| {
+                this.step_focus(true, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrev, window, cx| {
+                this.step_focus(false, window, cx);
+            }))
+            .on_key_down(cx.listener(Self::type_into_field))
             .capture_key_down(cx.listener(Self::key_rule))
     }
 
@@ -251,6 +261,66 @@ impl Launcher {
             cx.notify();
         }
         self.run_slot_key(slot, window, cx);
+    }
+
+    /// Tab and Shift+Tab: the card's focus trap steps the focus along the
+    /// controls of the card. A step onto a stop of a view that changes whose
+    /// selection counts, such as from the field's active list to another
+    /// list, is the user's move of the selection, as an arrow is.
+    fn step_focus(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.counted_stop(window);
+        self.trap.step(forward, window, cx);
+        if self.counted_stop(window) != before {
+            self.focus_moved_view_selection(window, cx);
+        }
+    }
+
+    /// The stop of the open view whose selection counts in `window`.
+    fn counted_stop(&self, window: &Window) -> Option<usize> {
+        self.view
+            .as_ref()
+            .and_then(|open| open.keyboard.current_stop(Some(window)))
+    }
+
+    /// A letter typed while a stop of the view has focus goes to the search
+    /// field, which takes the focus back with it. The key's text is put in
+    /// the field here, so it cannot start a dead-key or IME composition: the
+    /// platform sends a composition to the element that has focus when the
+    /// key goes down.
+    ///
+    /// Shortcuts and whitespace stay out. Space presses the focused control,
+    /// and a shortcut belongs to its binding. A confirmation or a view's
+    /// overlay holds the focus in its dialog, so nothing typed there reaches
+    /// the field behind it.
+    fn type_into_field(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(text) = event.keystroke.key_char.as_deref() else {
+            return;
+        };
+        let modifiers = event.keystroke.modifiers;
+        let is_text = text.chars().all(|c| !c.is_control() && !c.is_whitespace());
+        let on_a_stop = self.confirm.is_none()
+            && self.view.as_ref().is_some_and(|open| {
+                !open.keyboard.keyboard.overlay_shows()
+                    && open.keyboard.report.focused_stop(window).is_some()
+            });
+        if !on_a_stop || !is_text || modifiers.control || modifiers.platform || modifiers.function {
+            return;
+        }
+        cx.stop_propagation();
+        window.focus(&self.input.focus_handle(cx), cx);
+        // The field tells the launcher that its text changed, which cannot
+        // happen while the launcher handles this key.
+        let (input, text) = (self.input.clone(), text.to_owned());
+        window.defer(cx, move |window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_text_in_range(None, &text, window, cx);
+            });
+        });
     }
 
     fn move_selection_action(

@@ -27,7 +27,7 @@ use torchsnap_markdown::{Block, Document, Inline};
 use super::link_box::{link_box, scrolled_to, write_link_bounds};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
-use crate::primitive::style;
+use crate::primitive::{CONTENT_FOCUS, style};
 use crate::theme::{Colors, Metrics, TextMetrics, Theme};
 
 /// What a click on a link calls: the link's place among the document's
@@ -35,6 +35,10 @@ use crate::theme::{Colors, Metrics, TextMetrics, Theme};
 /// has already restricted to `http` and `https`. Two links to one URL
 /// keep apart by their place.
 pub type OpenLink = Rc<dyn Fn(usize, &str, &mut Window, &mut App)>;
+
+/// Told the first link's index and the focus handles of one text element's
+/// links.
+type LinkHandles = Rc<dyn Fn(usize, &[FocusHandle])>;
 
 /// Width of the marker column of a list item. Nested lists indent by it.
 const MARKER_WIDTH: f32 = 20.0;
@@ -107,7 +111,7 @@ pub struct MarkdownView {
     id: ElementId,
     document: Arc<Document>,
     on_open: OpenLink,
-    on_focus: Option<OpenLink>,
+    on_handles: Option<LinkHandles>,
     label: Option<SharedString>,
     scroll: Option<ScrollHandle>,
     link_stops: bool,
@@ -123,7 +127,7 @@ impl MarkdownView {
             id: id.into(),
             document,
             on_open: Rc::new(on_open),
-            on_focus: None,
+            on_handles: None,
             label: None,
             scroll: None,
             link_stops: true,
@@ -139,14 +143,12 @@ impl MarkdownView {
         self
     }
 
-    /// Runs with the place and the target of the link that has focus, in
-    /// every frame while one has it, so the owner can say where it goes.
+    /// Runs for every text element that holds links, in every frame, with
+    /// the index in reading order of its first link and the focus handles
+    /// of its links, so the owner can ask which of them has focus.
     #[must_use]
-    pub fn on_link_focus(
-        mut self,
-        on_focus: impl Fn(usize, &str, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_focus = Some(Rc::new(on_focus));
+    pub fn on_link_handles(mut self, on_handles: impl Fn(usize, &[FocusHandle]) + 'static) -> Self {
+        self.on_handles = Some(Rc::new(on_handles));
         self
     }
 
@@ -218,7 +220,7 @@ struct Build {
     theme: Theme,
     base: TextStyle,
     on_open: OpenLink,
-    on_focus: Option<OpenLink>,
+    on_handles: Option<LinkHandles>,
     scroll: Option<ScrollHandle>,
     link_stops: bool,
     /// Numbers every element that needs an id of its own, so that ids stay
@@ -392,8 +394,8 @@ impl Build {
         let StyledInlines {
             text, runs, links, ..
         } = styled;
-        if let (Some(index), Some(on_focus)) = (focused_any, &self.on_focus) {
-            on_focus(first_link + index, &links[index].1, window, cx);
+        if let Some(on_handles) = &self.on_handles {
+            on_handles(first_link, &handles);
         }
         let text = SharedString::from(text);
         let styled_text = StyledText::new(text.clone()).with_runs(runs);
@@ -435,6 +437,7 @@ impl Build {
                     .left_0()
                     .size_0()
                     .track_focus(&handle.clone().tab_stop(self.link_stops))
+                    .key_context(CONTENT_FOCUS)
                     .focusable()
                     .on_a11y_action(gpui::AccessibleAction::Click, move |_, window, cx| {
                         on_action(first_link + index, &action_url, window, cx);
@@ -470,7 +473,7 @@ impl RenderOnce for MarkdownView {
             theme,
             base,
             on_open: self.on_open,
-            on_focus: self.on_focus,
+            on_handles: self.on_handles,
             scroll: self.scroll,
             link_stops: self.link_stops,
             next: Cell::new(0),

@@ -18,11 +18,11 @@ use crate::shared::launcher_parts::LauncherMascot;
 
 /// What the window holds. `root` is the window's root with its key
 /// context, focus and action handlers. The card stands in the trap, which
-/// keeps Tab inside it. While `behind_overlay`, an overlay is open, the
-/// host's confirmation or a view's, and the screen reader cannot reach the
-/// card: the confirmation stands beside it, and a view's overlay draws its
-/// dialog deferred, which puts the dialog beside the card in the
-/// accessibility tree too.
+/// the launcher's Tab handler steps, so Tab stays inside it. While
+/// `behind_overlay`, an overlay is open, the host's confirmation or a
+/// view's, and the screen reader cannot reach the card: the confirmation
+/// stands beside it, and a view's overlay draws its dialog deferred, which
+/// puts the dialog beside the card in the accessibility tree too.
 #[derive(IntoElement)]
 pub(super) struct LauncherRoot {
     pub(super) root: Stateful<Div>,
@@ -38,7 +38,7 @@ impl RenderOnce for LauncherRoot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let root = self.root.child(
             self.trap
-                .attach(div())
+                .contain(div())
                 .absolute()
                 .top(px(CARD_TOP_OFFSET))
                 .left(px(SHADOW_PADDING))

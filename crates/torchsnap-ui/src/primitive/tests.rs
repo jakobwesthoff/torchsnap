@@ -1469,6 +1469,29 @@ fn a_list_is_a_tab_stop(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_report_finds_a_link_focused_since_the_last_frame(cx: &mut TestAppContext) {
+    let markdown = Primitive::from(MarkdownProps {
+        source: torchsnap_ui_kit::text::Block::sanitized("[docs](https://example.com) and more"),
+    });
+    let tree = keyed("note", width(200.0), Overflow::default(), vec![markdown]);
+    let (report, cx) = draw_reporting(cx, Rc::default(), tree);
+
+    // The focus moves and the owner reads it before another frame is drawn.
+    let focused = cx.update(|window, cx| {
+        window.focus_next(cx);
+        report.focused_stop(window)
+    });
+
+    assert_eq!(
+        focused,
+        Some(report::FocusedStop::Link {
+            path: "test/note/#0".into(),
+            index: 0
+        })
+    );
+}
+
+#[gpui::test]
 fn a_click_on_a_link_inside_an_actionable_runs_nothing_of_the_actionable(cx: &mut TestAppContext) {
     let markdown = Primitive::from(MarkdownProps {
         source: torchsnap_ui_kit::text::Block::sanitized("[docs](https://example.com) and more"),

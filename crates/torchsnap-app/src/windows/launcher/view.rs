@@ -27,7 +27,6 @@ use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
-use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
 
@@ -190,15 +189,6 @@ pub(super) struct OpenedView {
     /// Whether the last frame's detail was taller than its pane, which the
     /// key context and the footer go by.
     detail_overflowed: bool,
-    /// Whether a link or a scrolling `div` of the view had the focus in the
-    /// last frame. A frame's key context goes by the report of the frame
-    /// before it, so a change redraws once, and the Return that follows a
-    /// Tab onto a link finds the link's context.
-    content_focused: bool,
-    /// The stop of the view that had the focus in the last frame. A move
-    /// between two of them changes the selection that counts, so it redraws
-    /// for the key context and tells the view where the selection is.
-    focused_stop: Option<FocusedStop>,
     /// The input of the newest query, by its sequence number: the tree that
     /// answers it selects the first member of every stop, unless the user
     /// moved first.
@@ -799,8 +789,6 @@ impl Launcher {
             outstanding: Outstanding::opened(now),
             excerpts: CollectionAsks::default(),
             detail_overflowed: false,
-            content_focused: false,
-            focused_stop: None,
             initial_for: None,
             selection_moved: false,
             preview_dismissed: false,
@@ -955,6 +943,27 @@ impl Launcher {
         }
     }
 
+    /// Tab or Shift+Tab put the focus on a stop of the view whose selection
+    /// differs from the one that counted before: the user moved the
+    /// selection, as an arrow does.
+    pub(super) fn focus_moved_view_selection(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let stamp = session::interaction(cx).bump();
+        let now = cx.background_executor().now();
+        if self.confirm.is_some() {
+            return;
+        }
+        let Some(open) = self.view.as_mut() else {
+            return;
+        };
+        open.user_input(now);
+        open.remembered = None;
+        open.initial_for = None;
+        open.selection_moved = true;
+        open.preview_dismissed = false;
+        self.tell_view_selection(Some(stamp), Some(window), cx);
+        cx.notify();
+    }
+
     /// The pointer moved to `position` over the actionable at `path` of
     /// session `session`'s tree in `window`: it takes the selection when
     /// the pointer really moved onto it (see [`HoverGate`]).
@@ -1083,9 +1092,8 @@ impl Launcher {
 
     /// A frame of the view was laid out: asks the excerpts of its long lists
     /// and grids that the items in view need, decodes the pictures it drew
-    /// for their boxes, and redraws once when the detail's overflow or the
-    /// stop that has the focus, which the keys go by, changed. A focus move
-    /// between stops moves the selection that counts, which the view hears.
+    /// for their boxes, and redraws once when the detail's overflow changed
+    /// or a picture arrived late.
     pub(super) fn view_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut() else {
             return;
@@ -1121,12 +1129,6 @@ impl Launcher {
         let overflows = open.keyboard.detail_overflows();
         let overflow_changed =
             std::mem::replace(&mut open.detail_overflowed, overflows) != overflows;
-        let in_content = open.keyboard.content_stop_focused(window);
-        let content_changed =
-            std::mem::replace(&mut open.content_focused, in_content) != in_content;
-        let focused = open.keyboard.report.focused_stop(window);
-        let stop_changed = std::mem::replace(&mut open.focused_stop, focused.clone()) != focused;
-        let focus_changed = content_changed || stop_changed;
         self.content_images.update(cx, |images, cx| {
             images.want(
                 &owner,
@@ -1136,12 +1138,9 @@ impl Launcher {
                 cx,
             );
         });
-        if stop_changed {
-            self.tell_view_selection(None, Some(&*window), cx);
-        }
         // The frame is still being drawn, and GPUI drops a notify made
         // during a draw; the deferred one redraws once it is over.
-        if overflow_changed || focus_changed || pictures_late {
+        if overflow_changed || pictures_late {
             let this = cx.weak_entity();
             cx.defer(move |cx| {
                 torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));

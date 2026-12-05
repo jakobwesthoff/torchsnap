@@ -19,7 +19,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_ui_kit::Slot;
-use torchsnap_ui_kit::stops::Stop;
 
 use futures::StreamExt as _;
 use gpui::{
@@ -28,7 +27,6 @@ use gpui::{
 };
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
-use torchsnap_ui::primitive::report::FocusedStop;
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
 use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
@@ -89,9 +87,6 @@ pub(super) struct ViewBlock {
     error: Option<String>,
     /// The version the host was told the page painted.
     painted: Option<u64>,
-    /// The stop that had the focus in the last frame, so a move of the
-    /// focus redraws the selection.
-    focused: Option<FocusedStop>,
     _pump: Option<Task<()>>,
 }
 
@@ -163,7 +158,6 @@ impl PageView {
             keyboard: ViewKeyboard::new(0),
             error: None,
             painted: None,
-            focused: None,
             _pump: None,
         };
         match opened {
@@ -343,8 +337,8 @@ impl PageView {
     }
 
     /// The frame of the item's tree is drawn: the host hears which version
-    /// the user sees, and a move of the focus draws the selection again.
-    fn view_frame(&mut self, pos: Pos, window: &mut Window, cx: &mut Context<Self>) {
+    /// the user sees.
+    fn view_frame(&mut self, pos: Pos) {
         let Some(block) = self.views.get_mut(&pos) else {
             return;
         };
@@ -353,15 +347,6 @@ impl PageView {
         {
             block.painted = Some(*version);
             block.port.report_settings_view_painted(session, *version);
-        }
-        let focused = block.keyboard.report.focused_stop(window);
-        if std::mem::replace(&mut block.focused, focused.clone()) != focused {
-            // The frame is being drawn, and GPUI drops a notify made
-            // during a draw; the deferred one redraws once it is over.
-            let this = cx.weak_entity();
-            cx.defer(move |cx| {
-                torchsnap_ui::released::ignore_released(this.update(cx, |_, cx| cx.notify()));
-            });
         }
     }
 
@@ -390,21 +375,10 @@ impl PageView {
             // The member that draws selected is the one of the stop that
             // has the focus: the page has no search field that owns a
             // selection of its own.
-            let focused = match block.keyboard.report.focused_stop(window) {
-                Some(FocusedStop::Stop(path)) => block
-                    .keyboard
-                    .keyboard
-                    .stop_at(&path)
-                    .filter(|&stop| {
-                        matches!(
-                            block.keyboard.keyboard.stops()[stop],
-                            Stop::Group(_) | Stop::Collection(_)
-                        )
-                    })
-                    .and_then(|stop| block.keyboard.keyboard.current(stop))
-                    .map(|current| current.path),
-                _ => None,
-            };
+            let focused = block
+                .keyboard
+                .focused_selection(window)
+                .map(|current| current.path);
             let owner = ViewOwner {
                 handler,
                 session: session.id,
@@ -429,9 +403,9 @@ impl PageView {
                 Rc::new(owner) as Rc<dyn TreeOwner<String>>,
             )
             .report_to(block.keyboard.report.clone())
-            .on_frame(move |window, cx| {
+            .on_frame(move |_, cx| {
                 torchsnap_ui::released::ignore_released(
-                    weak.update(cx, |this, cx| this.view_frame(pos, window, cx)),
+                    weak.update(cx, |this, _| this.view_frame(pos)),
                 );
             });
             let moves = cx.listener(move |this, action: &MoveViewSelection, window, cx| {

@@ -587,6 +587,9 @@ impl Launcher {
                     .and_then(|_| this.confirm_keys.focus_handle())
                     .unwrap_or_else(|| field.clone());
                 window.focus(&target, cx);
+                // The focus left the stop whose selection counted, so the
+                // active stop's counts again.
+                this.tell_view_selection(None, Some(&*window), cx);
                 // GPUI draws no frame for a focus move made while it reports
                 // a loss.
                 window.defer(cx, |window, _| window.refresh());

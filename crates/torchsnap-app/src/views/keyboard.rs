@@ -81,22 +81,34 @@ impl ViewKeyboard {
         self.keyboard.settle(&tree.tree, &documents, reset);
     }
 
+    /// The focused tabgroup, list or grid: the stop whose selection counts
+    /// while it has the keyboard focus. A scrolling `div` or a link has
+    /// none.
+    fn focused_selecting_stop(&self, window: &Window) -> Option<usize> {
+        let FocusedStop::Stop(path) = self.report.focused_stop(window)? else {
+            return None;
+        };
+        let stop = self.keyboard.stop_at(&path)?;
+        matches!(
+            self.keyboard.stops()[stop],
+            Stop::Group(_) | Stop::Collection(_)
+        )
+        .then_some(stop)
+    }
+
+    /// What the focused tabgroup, list or grid has selected, the member or
+    /// row that draws focused and that the arrows and Return act on.
+    /// `None` while the focus rests elsewhere.
+    pub(crate) fn focused_selection(&self, window: &Window) -> Option<Current> {
+        self.keyboard.current(self.focused_selecting_stop(window)?)
+    }
+
     /// The stop the selection that counts lives in: the focused tabgroup,
     /// list or grid, else the active stop.
     pub(crate) fn current_stop(&self, window: Option<&Window>) -> Option<usize> {
-        let focused = window
-            .and_then(|window| self.report.focused_stop(window))
-            .and_then(|focused| match focused {
-                FocusedStop::Stop(path) => self.keyboard.stop_at(&path),
-                FocusedStop::Link { .. } => None,
-            })
-            .filter(|&stop| {
-                matches!(
-                    self.keyboard.stops()[stop],
-                    Stop::Group(_) | Stop::Collection(_)
-                )
-            });
-        focused.or(self.keyboard.active())
+        window
+            .and_then(|window| self.focused_selecting_stop(window))
+            .or(self.keyboard.active())
     }
 
     /// The selection that counts.
@@ -175,11 +187,6 @@ impl ViewKeyboard {
         matches!(self.keyboard.stops()[stop], Stop::Scroller { .. }).then_some(path)
     }
 
-    /// Whether a scrolling `div` of the view has the focus.
-    pub(crate) fn scroller_focused(&self, window: &Window) -> bool {
-        self.focused_scroller(window).is_some()
-    }
-
     /// Scrolls the scrolling `div` that has the focus by a line, or by its
     /// height for `page`, down for `down`. Returns whether one had it.
     pub(crate) fn scroll_focused(&self, down: bool, page: bool, window: &Window) -> bool {
@@ -204,19 +211,6 @@ impl ViewKeyboard {
         match self.report.focused_stop(window)? {
             FocusedStop::Link { path, index } => Some((path, index)),
             FocusedStop::Stop(_) => None,
-        }
-    }
-
-    /// Whether the focus is on a link or a scrolling `div` of the view, which
-    /// take Return and the arrows themselves.
-    pub(crate) fn content_stop_focused(&self, window: &Window) -> bool {
-        match self.report.focused_stop(window) {
-            Some(FocusedStop::Link { .. }) => true,
-            Some(FocusedStop::Stop(path)) => self
-                .keyboard
-                .stop_at(&path)
-                .is_some_and(|stop| matches!(self.keyboard.stops()[stop], Stop::Scroller { .. })),
-            None => false,
         }
     }
 }

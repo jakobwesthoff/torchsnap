@@ -4,8 +4,9 @@
 
 //! A `markdown`: the owner's parsed document drawn by the markdown view,
 //! whose links the owner opens. Each link is a tab stop, except in a leaf
-//! and in a tree drawn without stops, where it is clicked only. The link
-//! that has the keyboard focus goes to the frame report.
+//! and in a tree drawn without stops, where it is clicked only. The focus
+//! handle of every link goes to the frame report, which reads the focus
+//! from them.
 
 use std::rc::Rc;
 
@@ -40,7 +41,11 @@ pub(super) fn render<A: Clone + 'static>(
     let view = match context.report.clone() {
         Some(report) => {
             let path = context.path.clone();
-            view.on_link_focus(move |index, _, _, _| report.link_focused(path.clone(), index))
+            view.on_link_handles(move |first_link, handles| {
+                for (offset, handle) in handles.iter().enumerate() {
+                    report.link_drawn(path.clone(), first_link + offset, handle.clone());
+                }
+            })
         }
         None => view,
     };

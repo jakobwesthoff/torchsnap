@@ -15,7 +15,7 @@ In the launcher, assistive technology hears a view's selection through the searc
 
 ## Suggested fix
 
-Give each kind of stop the role that matches what it is: a button role for an actionable, a list or grid role for a collection with its selected item, a group role for a tabgroup. Do it after the keyboard focus fix of todo 01M8MJVE7T, which keeps real focus as the only source and reports focused handles live. Check the result with VoiceOver on the Mac (umbrella todo below).
+Give each kind of stop the role that matches what it is: a button role for an actionable, a list or grid role for a collection with its selected item, a group role for a tabgroup. Real focus is the only source of the stop that counts, and the frame report holds every stop's focus handle, links included, read live; a role goes on the same element that carries the stop's handle and key context. Check the result with VoiceOver on the Mac (umbrella todo below).
 
 ## Relations
 

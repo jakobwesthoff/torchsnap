@@ -5674,6 +5674,126 @@ fn the_arrows_and_page_keys_scroll_a_focused_detail_pane(cx: &mut TestAppContext
     );
 }
 
+#[gpui::test]
+fn tab_then_down_in_one_frame_scrolls_the_detail_and_leaves_the_list(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_list_with_detail(60, cx);
+    tab(cx);
+    let selected = launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.keyboard.current(None))
+    });
+
+    // No frame is drawn between the two keys.
+    cx.simulate_keystrokes("tab down");
+
+    assert_eq!(
+        detail_scrolled(&launcher, cx),
+        torchsnap_ui::scroll::handle_steps::LINE_STEP
+    );
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| {
+            launcher
+                .view
+                .as_ref()
+                .and_then(|open| open.keyboard.current(None))
+        }),
+        selected,
+        "Down moved the list"
+    );
+}
+
+// =========================================================
+// A letter typed on a stop goes to the search field
+// =========================================================
+
+#[gpui::test]
+fn a_letter_typed_while_a_stop_has_focus_goes_to_the_search_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_tools(&port, cx);
+    tab(cx);
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(TOOLS));
+
+    cx.simulate_keystrokes("x");
+
+    assert!(
+        field_focused(&launcher, cx),
+        "the letter did not take focus back"
+    );
+    assert_eq!(field(&launcher, cx), "=x");
+}
+
+#[gpui::test]
+fn a_letter_typed_while_a_link_has_focus_goes_to_the_search_field(cx: &mut TestAppContext) {
+    let (_port, launcher, cx) = on_link_view(cx);
+    tab(cx);
+    tab(cx);
+    assert!(in_content(&launcher, cx), "Tab reached a link");
+
+    cx.simulate_keystrokes("x");
+
+    assert!(field_focused(&launcher, cx));
+    assert_eq!(field(&launcher, cx), "=x");
+}
+
+#[gpui::test]
+fn a_shortcut_or_a_space_typed_on_a_stop_stays_off_the_search_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_tools(&port, cx);
+    tab(cx);
+
+    cx.simulate_keystrokes("ctrl-x space");
+
+    assert!(!field_focused(&launcher, cx));
+    assert_eq!(field(&launcher, cx), "=");
+}
+
+#[gpui::test]
+fn a_letter_typed_on_the_buttons_of_a_views_overlay_stays_off_the_search_field(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(notes_under(Some(delete_note_dialog(Some("Keep Note"))))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle(cx);
+    tab(cx);
+    assert!(
+        focused_stop(&launcher, cx).is_some(),
+        "a dialog button has focus"
+    );
+
+    cx.simulate_keystrokes("x");
+
+    assert!(!field_focused(&launcher, cx));
+    assert_eq!(field(&launcher, cx), "=");
+}
+
+#[gpui::test]
+fn a_letter_typed_on_a_control_of_the_card_other_than_a_stop_stays_there(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    cx.simulate_keystrokes("tab");
+    assert!(in_content(&launcher, cx), "a confirmation button has focus");
+
+    cx.simulate_keystrokes("x");
+
+    assert!(!field_focused(&launcher, cx));
+    assert_eq!(field(&launcher, cx), "=");
+}
+
 // =========================================================
 // Final review fixes
 // =========================================================
@@ -7092,10 +7212,16 @@ fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut
     assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
     cx.executor().advance_clock(SELECTION_DELAY);
     cx.run_until_parked();
+    let told = selections(&port);
+    assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(
-        selections(&port),
-        [(Some("r0".to_owned()), None)],
+        told[0].0.as_deref(),
+        Some("r0"),
         "the focus move put the selection that counts on the right list"
+    );
+    assert!(
+        told[0].1.is_some(),
+        "Tab is the user's move, so it is stamped"
     );
 
     press(cx, "down");
@@ -7104,6 +7230,71 @@ fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut
     let sent = selections(&port);
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(sent[0].0.as_deref(), Some("r1"));
+}
+
+#[gpui::test]
+fn a_tab_onto_another_stop_counts_as_the_users_move_and_one_onto_the_active_stop_does_not(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, false, cx);
+    let moved = |launcher: &Entity<Launcher>, cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |launcher, _| {
+            launcher
+                .view
+                .as_ref()
+                .is_some_and(|open| open.selection_moved)
+        })
+    };
+
+    tab(cx);
+    assert!(
+        !moved(&launcher, cx),
+        "the left list is the active stop, its selection did not change"
+    );
+
+    tab(cx);
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
+    assert!(
+        moved(&launcher, cx),
+        "the right list's selection counts now"
+    );
+}
+
+#[gpui::test]
+fn the_focus_the_next_tree_takes_away_tells_the_view_the_selection_that_counts_again(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, true, cx);
+    tab(cx);
+    tab(cx);
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+    selections(&port);
+
+    // A tree without the right list takes the focus away from it.
+    let left_only = checked(Tree::from(DivProps {
+        children: vec![pane(rows_list(
+            "left",
+            (0..5)
+                .map(|n| opening_row(&format!("l{n}"), false))
+                .collect(),
+        ))],
+        ..DivProps::default()
+    }));
+    port.deliver(1, tree_update(1, 2, (left_only, true), 0));
+    settle(cx);
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+
+    assert!(field_focused(&launcher, cx));
+    let told = selections(&port);
+    assert_eq!(
+        told.last().and_then(|(key, _)| key.as_deref()),
+        Some("l0"),
+        "the active stop's selection counts again: {told:?}"
+    );
 }
 
 #[gpui::test]
@@ -7125,27 +7316,6 @@ fn the_delete_key_runs_on_the_row_of_the_focused_second_list(cx: &mut TestAppCon
         [(1, "/#0/#1/right/r1".to_owned(), Slot::Delete)]
     );
     assert_eq!(selected_in(&launcher, RIGHT, cx).as_deref(), Some("r1"));
-}
-
-#[gpui::test]
-fn a_focus_move_between_the_views_stops_draws_the_launcher_again(cx: &mut TestAppContext) {
-    let port = calc();
-    let (launcher, cx) = on_two_lists(&port, false, cx);
-    tab(cx);
-    let notified = std::rc::Rc::new(std::cell::Cell::new(0));
-    let subscription = cx.update(|_, cx| {
-        let notified = notified.clone();
-        cx.observe(&launcher, move |_, _| notified.set(notified.get() + 1))
-    });
-
-    tab(cx);
-
-    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
-    assert!(
-        notified.get() > 0,
-        "the key context the next key finds is drawn for the right list"
-    );
-    drop(subscription);
 }
 
 /// A list keyed `rows` of three rows above a grid keyed `emoji` of 30

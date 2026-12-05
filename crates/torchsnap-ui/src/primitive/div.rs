@@ -8,14 +8,14 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, Styled, Window,
-    div,
+    AnyElement, App, InteractiveElement, IntoElement, KeyContext, ParentElement, ScrollHandle,
+    Styled, Window, div,
 };
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::DivProps;
 use torchsnap_ui_kit::tokens::OverflowMode;
 
-use super::{Context, TreeOwner, children, corners, look, style};
+use super::{CONTENT_FOCUS, Context, SCROLLER_FOCUS, TreeOwner, children, corners, look, style};
 use crate::scroll::ScrollView;
 use crate::theme::Theme;
 
@@ -114,7 +114,10 @@ fn scroll_container<A: Clone + 'static>(
         .overflow(props.overflow.x, props.overflow.y)
         .track(&handle);
     if let Some(focus) = &focus {
-        view = view.track_focus(focus);
+        let mut context = KeyContext::default();
+        context.add(CONTENT_FOCUS);
+        context.add(SCROLLER_FOCUS);
+        view = view.track_focus(focus).focus_context(context);
     }
     let view = sized(view, props, context);
 

@@ -5,12 +5,13 @@
 //! What the renderer tells the owner of a tree about the last frame: where
 //! each actionable was laid out, which rows of a list or grid were in view
 //! and in how many columns, the scroll handle of each scrolling `div`, list
-//! and grid, the box of each image, the focus handle of each tab stop and
-//! the link that has focus. The owner reads it between frames, when a key comes in: the
-//! neighbour search of [`super::stops`] takes the bounds, the index walk
-//! the columns, a page key the rows in view, Ctrl+D and Ctrl+U a list's
-//! rows or a handle,
-//! the image decoder the boxes and Tab the focus handles.
+//! and grid, the box of each image, and the focus handle of each tab stop
+//! and of each markdown link. The owner reads it between frames, when a key
+//! comes in: the neighbour search of [`super::stops`] takes the bounds, the
+//! index walk the columns, a page key the rows in view, Ctrl+D and Ctrl+U a
+//! list's rows or a handle, the image decoder the boxes and Tab the focus
+//! handles. Which stop has the focus is asked of the handles when the owner
+//! reads, not recorded while the frame draws.
 //!
 //! Every entry is keyed by the node's path, the one [`super::stops`] names
 //! the stop by. A frame starts the report over, so a node that is no
@@ -68,7 +69,9 @@ struct Frame {
     rows: HashMap<SharedString, RowScroll>,
     images: Vec<ImageFrame>,
     focus: HashMap<SharedString, FocusHandle>,
-    focused_link: Option<(SharedString, usize)>,
+    /// The focus handle of every markdown link: the markdown's path, the
+    /// link's index in reading order and its handle.
+    links: Vec<(SharedString, usize, FocusHandle)>,
 }
 
 /// The report of the last frame of one tree, shared between the renderer,
@@ -86,6 +89,7 @@ impl fmt::Debug for FrameReport {
             .field("scrollers", &frame.scrollers.len())
             .field("images", &frame.images.len())
             .field("focus", &frame.focus.len())
+            .field("links", &frame.links.len())
             .finish()
     }
 }
@@ -159,10 +163,15 @@ impl FrameReport {
     }
 
     /// The tab stop that has the keyboard focus in `window`, if one of the
-    /// tree's has.
+    /// tree's has. The handles are the last frame's, the focus is read now,
+    /// so a stop that took the focus since that frame is found.
     pub fn focused_stop(&self, window: &Window) -> Option<FocusedStop> {
         let frame = self.0.borrow();
-        if let Some((path, index)) = &frame.focused_link {
+        if let Some((path, index, _)) = frame
+            .links
+            .iter()
+            .find(|(_, _, handle)| handle.is_focused(window))
+        {
             return Some(FocusedStop::Link {
                 path: path.clone(),
                 index: *index,
@@ -205,7 +214,7 @@ impl FrameReport {
         frame.rows.clear();
         frame.images.clear();
         frame.focus.clear();
-        frame.focused_link = None;
+        frame.links.clear();
     }
 
     pub(super) fn image_drawn(&self, image: ImageFrame) {
@@ -216,8 +225,8 @@ impl FrameReport {
         self.0.borrow_mut().focus.insert(path, handle);
     }
 
-    pub(super) fn link_focused(&self, path: SharedString, index: usize) {
-        self.0.borrow_mut().focused_link = Some((path, index));
+    pub(super) fn link_drawn(&self, path: SharedString, index: usize, handle: FocusHandle) {
+        self.0.borrow_mut().links.push((path, index, handle));
     }
 
     pub(super) fn laid_out(&self, path: SharedString, bounds: Bounds<Pixels>) {

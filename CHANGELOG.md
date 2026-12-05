@@ -1594,6 +1594,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A letter typed while Tab has put the focus on a stop of a launcher view
+  goes to the search field, as the spec says. Before, it was lost. The
+  first letter cannot start a dead-key or IME composition; the next key can.
+- Tab or Shift+Tab onto another list, grid or tabgroup of a launcher view
+  counts as the user moving the selection, as an arrow does: the view's
+  `selection-changed` carries the move's stamp and the entry's
+  `query_preview` shows in the search field.
 - A grid, such as the emoji picker's, no longer cuts its last row at the
   bottom edge. It shows as many whole rows as fit and spreads the spare
   height between them, while each cell keeps its square.
