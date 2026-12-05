@@ -20,7 +20,7 @@ Checked at base `93d8336a` on 2026-11-20. `extract_all_formats` (`crates/torchsn
 ## Open questions
 
 - Multiple files: one preview per image file, or one entry with several previews. The "one clipboard change = one entry" model suggests one entry.
-- A size cap for loaded images (raw photos can be large). Step U5's image preview has its own limits (architecture 9.7, the 8 MiB cap and 2048-pixel preview named in the U5 todo).
+- A size cap for loaded images (raw photos can be large). The image preview of the clipboard history view (`clipboard/preview.rs`) caps its picture at 2048 px.
 - Where the preview data lives: a separate format name excluded from `captured_to_clipboard_contents`, or a column of its own.
 
-The preview is visible once the clipboard history view returns with step U5 of the gadget API plan; the capture side can land before.
+The clipboard history view and its image preview exist, so a loaded picture shows as soon as the capture side stores it.

@@ -1,26 +1,32 @@
 ---
-title: "Show app index statistics and a force-refresh in app-launcher settings"
+title: "Show app index statistics and repair help in app-launcher settings"
 kind: feature
 component: gadgets
 origin: incident
 ---
 
-# Show app index statistics and a force-refresh in app-launcher settings
+# Show app index statistics and repair help in app-launcher settings
 
 After the 2026-07-15 missing-apps incident, the app-launcher gadget should
 get a settings surface that makes the state of the application index
 visible and repairable by the user. The request came after the incident
 described in the directory-scan fallback todo.
 
+Done since 2026-11-29: the force refresh. Commit `11c21f968` added a
+"Rescan applications" action item with the button "Rescan now" to the page
+(`settings_page` in `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`).
+It runs a discovery at once and replies "Found N applications". It waits
+for a discovery that runs instead of starting beside it. The statistics,
+the time display and the help text below are not built (checked
+2026-12-01).
+
 ## Requested contents
 
 - Index statistics (e.g. number of discovered applications).
 - A "last indexed" time display. The gadget already tracks this as
-  `last_refresh: Arc<AtomicI64>` on `AppLauncherGadget`
+  `last_refresh_unix_seconds: Arc<AtomicI64>` on `AppLauncherGadget`
   (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`). It only needs to be
   exposed.
-- A button to force a re-read of the index, bypassing the 5-minute refresh
-  interval (`REFRESH_INTERVAL_SECS = 300` in the same file).
 - Help text describing how to repair a damaged Spotlight index when the
   numbers look implausible. Discovery uses `mdfind`, and
   `sudo mdutil -E /` erases and rebuilds the volume's Spotlight index.
@@ -65,9 +71,8 @@ during the missing-apps incident:
   continues longer, but app bundles appeared early.
 - **torchsnap-side recovery.** No app action is needed. The next background
   refresh after the store is repopulated picks the apps up
-  (`REFRESH_INTERVAL_SECS = 300`), and an app restart forces immediate
-  re-discovery. The force-reindex button requested above covers this
-  without a restart.
+  (`REFRESH_INTERVAL_SECS = 300`), and the "Rescan now" button forces
+  immediate re-discovery without a restart.
 - **Escalation options (discussed, not exercised, because the plain rebuild
   sufficed):** cycling `sudo mdutil -i off /` and `sudo mdutil -i on /` to
   rewrite the store configuration; granting the terminal Full Disk Access;
@@ -86,18 +91,14 @@ alone can silently break the index that app discovery depends on.
 
 ## Where it goes
 
-Settings pages are data (ADR 0077). A native gadget declares its page in
-`Gadget::settings_page`, as the clipboard gadget does
-(`crates/torchsnap-builtin-gadgets/src/clipboard/settings_page.rs`), and
-answers its `stats` and `action` items in its own `Gadget::stats` and
-`Gadget::settings_action` (`crates/torchsnap-builtin-gadgets/src/lib.rs`), as
-the clipboard gadget does. A `note` item carries the help text.
-
-The force refresh must bypass `refresh_is_due` and clear
-`retry_not_before`, the 30 s hold after a failed refresh, or the button does
-nothing in that window. While a refresh runs (`refreshing` set), the button
-starts none and says so. The refresh is otherwise only started from
-`entries()` during a search (`maybe_trigger_background_refresh`).
+Settings pages are data (ADR 0077). The page is `settings_page()` in
+`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`; it holds only the
+rescan `Item::Action` so far. The statistics are an `Item::Stats` that the
+gadget answers in a `stats` method, as the clipboard gadget does
+(`crates/torchsnap-builtin-gadgets/src/clipboard/settings_page.rs` and
+`stats` in `clipboard/mod.rs`). The "last indexed" time reads
+`last_refresh_unix_seconds`, which `replace_apps` stamps. A `note` item
+carries the help text.
 
 ## Relations
 

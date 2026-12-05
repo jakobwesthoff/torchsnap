@@ -25,8 +25,8 @@ without a rule, a test or a cap check.
   and still range-checks `section_height`; lines 720 to 727 pass both to
   `check_excerpt`, which then checks the order and bounds of sections that
   may not exist.
-- `gadgets/gadget-ui-host/src/primitive_check.rs` line 344 counts a
-  grid's sections against `caps.sections`, and lines 614 to 622 add their
+- `gadgets/gadget-ui-host/src/primitive_check.rs` line 361 counts a
+  grid's sections against `caps.sections`, and lines 638 to 642 add their
   titles to the tree's text bytes.
 - `gadgets/gadget-ui/src/excerpt.rs` line 278 hands a grid's `sections`
   to the excerpt cut, which merges sections past the cap (line 329).
@@ -35,9 +35,9 @@ without a rule, a test or a cap check.
   `sections: &[]`).
 - `gadgets/ui-kit/src/components/collections.rs` lines 123 and 127: the
   `Grid` component always writes `None` and an empty list.
-- Tests that hold the rule: `wire_tests.rs` line 652
+- Tests that hold the rule: `wire_tests.rs` line 705
   (`check_reports_a_grid_with_sections`), `primitive_check_tests.rs` line
-  636 (`a_grid_with_sections_is_refused`).
+  656 (`a_grid_with_sections_is_refused`).
 - The spec repeats it twice ("A grid has no sections: the host refuses a
   grid with `sections`").
 

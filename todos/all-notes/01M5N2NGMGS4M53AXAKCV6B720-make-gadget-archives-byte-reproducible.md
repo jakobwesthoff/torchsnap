@@ -11,7 +11,7 @@ Two builds of an unchanged gadget give `.torchsnap` archives with different byte
 
 ## Problem
 
-The cause found on 2026-10-23 is fixed in the packer. `package-gadget` (`just/gadgets.just`, lines 59-63) now runs `cargo torchsnap pack`, and `tools/gadget-tool/src/pack.rs` (lines 48-49) sorts the members and writes fixed timestamps, so the same files pack to the same bytes. The test `the_same_files_pack_to_the_same_bytes` in `tools/gadget-tool/tests/pack.rs` (line 89) covers this for the packer.
+The cause found on 2026-10-23 is fixed in the packer. `package-gadget` (`just/gadgets.just`, lines 59-63) now runs `cargo torchsnap pack`, and `pack` in `tools/gadget-tool/src/pack.rs` sorts the members and writes fixed timestamps, so the same files pack to the same bytes. The test `the_same_files_pack_to_the_same_bytes` in `tools/gadget-tool/tests/pack.rs` (line 89) covers this for the packer.
 
 What remains is to make sure every bundled gadget goes through this tool and to check the result per gadget.
 

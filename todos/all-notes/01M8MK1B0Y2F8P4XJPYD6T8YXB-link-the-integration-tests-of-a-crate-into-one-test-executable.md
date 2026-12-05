@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance, to
 ---
 # Link the integration tests of a crate into one test executable
 
-`torchsnap-app` has eleven files under `tests/`, and cargo links each into an executable of its own against the whole app, core and wasmtime. Four of them come out at 192 MB each and hold one, one, three and twelve tests. Several say they are separate files because "the process holds one test", which nextest gives every test anyway since ADR 0107. One `tests/integration/main.rs` with the files as modules would link once.
+`torchsnap-app` has ten files under `tests/`, and cargo links each into an executable of its own against the whole app, core and wasmtime. Four of them come out at 192 MB each and hold one, one, three and twelve tests. Several say they are separate files because "the process holds one test", which nextest gives every test anyway since ADR 0107. One `tests/integration/main.rs` with the files as modules would link once.
 
 ## Finding
 
@@ -24,17 +24,16 @@ Sizes of the test executables of the last full gate build (`/scratch/jakob/cargo
 | `heroicons` | 74 MB | 2 |
 | `async_channels` | 47 MB | 5 |
 | `keyed_state` | 46 MB | 2 |
-| `link_rule` | 10 MB | 2 |
 | `control`, `single_instance_processes` | 7 MB each | 15 ignored, 5 |
 
-`unwind_log_stack` builds on macOS only. That is about 950 MB of executables and ten link steps beside the unit tests, for 48 tests. The README ("Building and testing efficiently") measures what a link costs: after a one-file change in `torchsnap-app`, `cargo test --workspace` takes 43 s and writes 0.49 GB, almost all of it relinking these executables.
+`unwind_log_stack` builds on macOS only. That is about 940 MB of executables and nine link steps on Linux beside the unit tests, for 46 tests. The README ("Building and testing efficiently") measures what a link costs: after a one-file change in `torchsnap-app`, `cargo test --workspace` takes 43 s and writes 0.49 GB, almost all of it relinking these executables.
 
 Why the files are apart, from their module docs:
 
 - `console_log_stack.rs`, `stack_lines.rs`, `unwind_log_stack.rs`: "The process holds one test: the log file is attached once per process." And "the test lives outside the crate so that the logging code sits in a different file".
 - `crash_hook.rs`, `console_crash_note.rs`, `single_instance_processes.rs`: the test executable starts itself again as a subprocess with an environment variable that selects a helper test.
 - `async_channels.rs`, `keyed_state.rs`: probes of GPUI and tokio behaviour ("which lifetime does state created under an element id have?"), which use nothing of the app.
-- `heroicons.rs`, `link_rule.rs`: checks across crates.
+- `heroicons.rs`: a check across crates. (`link_rule.rs` went with `13a07160e`, which moved link checking to `torchsnap-link`.)
 
 `tools/gadget-tool/tests/` has six executables the same way (`build`, `cli`, `pack`, `real_build`, `repository_gadgets`, `sdk_api`, 15 to 25 MB each), `torchsnap-gadget-runtime/tests/` four, `torchsnap-core/tests/` three.
 

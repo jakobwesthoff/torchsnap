@@ -29,4 +29,4 @@ One gate sentence in the `clipboard` interface comment, mirroring the `website-m
 
 ## Relations
 
-- Relates to: [Update the gadget developer docs after the provisioning refactor](01KR6K1J31B0P9J2R5PVCSHEYW-update-the-gadget-developer-docs-after-the-provisioning-refactor.md), the same `[permissions]` section of the repository guide
+- Relates to: [Document the host-side capability provisioning design](01KR6K1J31B0P9J2R5PVCSHEYW-document-the-host-side-capability-provisioning-design.md), which documents the host side of the same permissions

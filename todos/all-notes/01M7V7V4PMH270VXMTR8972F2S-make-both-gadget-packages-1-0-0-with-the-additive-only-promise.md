@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design, security, migration, testing]
 ---
 # Make both gadget packages 1.0.0 with the additive-only promise
 
-Both packages `torchsnap:host` and `torchsnap:gadget` are at 0.11.0, and each 0.x minor refuses the gadgets of the previous minor. This item declares 1.0.0, the first compatibility promise: within a major only additions are made, so a gadget built for 1.0 runs on every 1.x host without a translation layer.
+Both packages `torchsnap:host` and `torchsnap:gadget` are at 0.12.0, and each 0.x minor refuses the gadgets of the previous minor. This item declares 1.0.0, the first compatibility promise: within a major only additions are made, so a gadget built for 1.0 runs on every 1.x host without a translation layer.
 
 The compatibility check, the released copy in `gadgets/released-api/`, the release guard, the version rule with the "needs a newer Torchsnap" refusal, the `other(string)` case of every error variant, the hostile-gadget fixture and the levels table are in place (ADR 96, ADR 104). What remains is the declaration.
 
@@ -34,7 +34,7 @@ The compatibility check, the released copy in `gadgets/released-api/`, the relea
 
 ## Relations
 
-- Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
+- Part of: [Finish the declarative gadget API and gadget UI rebuild](01M7V7NPYBDJYBJDA0HGQHS6R5-finish-the-declarative-gadget-api-and-gadget-ui-rebuild.md)
 - Depends on: [Ask for a user action before a gadget opens a link or writes the clipboard](01M85WC9TS49CWANJ3KVGMXJYB-ask-for-a-user-action-before-a-gadget-opens-a-link-or-writes-the.md)
 - Depends on: [Give gadget views actions of their own in the footer](01M85WCRF6QN5KDEGX6H0GDN4V-give-gadget-views-actions-of-their-own-in-the-footer.md)
 - Depends on: [Gate insecure_tls behind a manifest grant for HTTP gadget requests](01M4HJW32ME6CWYC1QPX7YJ5NR-gate-insecure-tls-behind-a-manifest-grant-for-http-gadget-requests.md)

@@ -12,7 +12,7 @@ Several scripts under `tools/` and tests under `tools/tests/` were written for o
 
 ## Finding
 
-- `tools/count-gadget-ui-code` (97 lines) with `tools/tests/test_count_gadget_ui_code.py`: "the measure the conversion to layout primitives reports before and after (docs/spec/gadget-ui-plan.md, steps 1.1 and 4.4)". No recipe calls it; only the plan names it.
+- `tools/count-gadget-ui-code` (97 lines) with `tools/tests/test_count_gadget_ui_code.py`: "the measure the conversion to layout primitives reports before and after (docs/spec/gadget-ui-plan.md, steps 1.1 and 4.4)". No recipe calls it; only the plan names it, and the plan has the number it reports.
 - `tools/bench-memory-windows` (228 lines): memory per window of the GPUI build, a QA step of the rewrite (its profile directories are named `ts-qa3.*`). No recipe in `just/` calls it. `tools/png-check` (146 lines, a hand-written PNG reader for five colour types) exists only for its `--check-pixels` option, with `tools/tests/test_png_check.py` (283 lines).
 - `tools/tests/test_cutover_recipes.py` (618 lines): "static checks of the recipes, the CI workflow and the benchmark tools after the Tauri host and bun left the repository". It reads the recipe texts with regular expressions. Part of it pins absences that cannot come back by accident (`test_no_recipe_file_names_tauri_bun_or_a_gpui_twin`, `test_no_tool_is_a_bun_script`, `test_the_tauri_plist_check_is_gone`, `test_there_is_no_bun_and_no_tauri`, `test_it_leaves_no_frontend_outputs`, `test_no_recipe_refers_to_the_removed_icon_pipeline`, `test_memsnap_describes_no_webkit_children`, `test_bench_memory_has_no_stage_gadgets_flag_since_the_build_stages`); the rest pins the wording of recipes (`test_the_gadget_clippy_recipe_keeps_its_command`).
 - `just/rewrite.just` holds the quality gates of the root workspace. Its name is the migration's; its header still explains itself as "the GPUI build of Torchsnap".
@@ -23,7 +23,7 @@ A one-time measurement tool has no second run to wait for. A test that says "no 
 
 ## Proposal
 
-- Delete `tools/count-gadget-ui-code` and its test once the plan's phase 4 has reported its number (or now, with the number written into the plan).
+- Delete `tools/count-gadget-ui-code` and its test, and reword the sentence in `docs/spec/gadget-ui-plan.md` (line 37) that names the tool. This is unblocked: commit `fcc6a9e46` wrote the phase 4 number into the plan.
 - Delete `tools/bench-memory-windows`, `tools/png-check` and its test, unless the per-window measurement is going to be repeated for a release; then give it a recipe.
 - Cut `test_cutover_recipes.py` down to the checks that guard something that can still break (the order "stage gadgets before the build", the deployment target source, the licence files in the bundle) and delete the absence checks. The tests pair may have a view on the rest.
 - Rename `just/rewrite.just` to `just/workspace.just` and reword its header.
@@ -44,7 +44,7 @@ The tests pair filed the test files of this finding on their own (see Relations)
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: refine. Effort: small.
-- Holds, with a conflict the todo misses: `tools/bench-memory-windows` and `tools/png-check` are planned to be extended by the open todo `01M7H1W2BG` (build the GPUI app on Linux), and the release checklist todo on memory names the measurement. Keep those two until that is settled; delete `count-gadget-ui-code` (after writing its number into the plan) and rename `just/rewrite.just`.
+- Holds, with a conflict the todo misses: `tools/bench-memory-windows` and `tools/png-check` are planned to be extended by the open todo `01M7H1W2BG` (build the GPUI app on Linux), and the release checklist todo on memory names the measurement. Keep those two until that is settled; delete `count-gadget-ui-code` (its number is in the plan since `fcc6a9e46`, so nothing waits) and rename `just/rewrite.just`.
 
 ## Relations
 

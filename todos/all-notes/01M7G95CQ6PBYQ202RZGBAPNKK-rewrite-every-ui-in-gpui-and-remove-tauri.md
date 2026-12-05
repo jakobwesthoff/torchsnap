@@ -71,7 +71,7 @@ Open, as todos that point here with `Part of` (updated 2026-11-20):
 - "Finish the ADRs, repository docs and todo sweep after the rewrite": doc notes, the release notes in `CHANGELOG.md`, the CLAUDE.md release order, and X8 after the release.
 - "Let the launcher drop in from slightly above and grow into place" (component `ui`).
 
-Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0078 (`a24ebcdc`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Rebuild the gadget API and gadget UI on one declarative model" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `92b80f1c`).
+Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0078 (`a24ebcdc`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Finish the declarative gadget API and gadget UI rebuild" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `92b80f1c`).
 
 Other open todos of the rewrite, filed during the sweep: the accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo.
 

@@ -7,8 +7,7 @@ tags: [ux]
 # Support user-provided themes beyond light and dark
 
 The GPUI build has two fixed palettes, `Colors::light()` and
-`Colors::dark()` in `crates/torchsnap-ui/src/theme/colors.rs` (`Palette` is
-an alias of `Colors`), and follows
+`Colors::dark()` in `crates/torchsnap-ui/src/theme/colors.rs`, and follows
 the OS appearance; there is no theme setting (module documentation of
 `crates/torchsnap-ui/src/theme/mod.rs`, `Theme::sync`). Users should be
 able to install and switch between alternative visual themes beyond the
@@ -17,7 +16,7 @@ built-in light and dark.
 ## What needs to be designed
 
 - **Theme format**: What does a user-provided theme consist of?
-  - A file of values for the `Palette` fields?
+  - A file of values for the `Colors` fields?
   - A JSON/TOML manifest with color values?
   - Support for custom fonts, border radii, spacing?
   - Can themes override component-level styles or only tokens?
@@ -51,7 +50,7 @@ built-in light and dark.
 
 ## Relationship to current system
 
-Every window takes its colours from one `Palette` value
+Every window takes its colours from one `Colors` value
 (`crates/torchsnap-ui/src/theme/mod.rs`, `palette(cx)`), chosen from the
 OS appearance. The seam for other colours exists: a `ThemeSet` holds a
 `light` and a `dark` `Colors`, and `Theme::install` replaces the standard

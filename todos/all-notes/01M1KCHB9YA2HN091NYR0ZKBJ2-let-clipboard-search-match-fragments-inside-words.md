@@ -16,10 +16,10 @@ Scope: `crates/torchsnap-builtin-gadgets/src/clipboard/`. Requires a schema migr
 and a full reindex of `clipboard_fts`.
 
 The search runs in the storage layer (the FTS queries in `storage.rs`), so the
-work and its tests need no UI. In the GPUI rewrite the clipboard history
-view is not reachable until step U5 of the gadget API plan migrates it, so
-the result is visible in the app only from then on. Code checked at base
-`93d8336a` on 2026-11-20.
+work and its tests need no UI. The clipboard history view
+exists (`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`), so the
+result is visible in the app. Code checked at base `93d8336a` on
+2026-11-20; `clipboard_fts` still has no `tokenize=` argument (2026-12-01).
 
 ## Problem
 
