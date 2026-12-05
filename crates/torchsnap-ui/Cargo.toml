@@ -1,0 +1,9 @@
+[package]
+name = "torchsnap-ui"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's GPUI components and theme, free of Torchsnap's domain types"
+
+[dependencies]

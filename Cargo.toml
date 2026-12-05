@@ -1,0 +1,24 @@
+# The GPUI build of Torchsnap: four crates with a fixed dependency
+# direction (ADR 0073). `src-tauri/` and `gadgets/` are workspaces of
+# their own with their own lockfiles; the core fixture crates are
+# standalone wasm crates that `just build-test-fixtures` builds one by
+# one.
+[workspace]
+resolver = "3"
+members = [
+    "crates/torchsnap-core",
+    "crates/torchsnap-platform",
+    "crates/torchsnap-ui",
+    "crates/torchsnap-app",
+]
+exclude = ["src-tauri", "gadgets", "crates/torchsnap-core/tests/fixtures"]
+
+# The one place the GPUI pin lives. `cargo add` cannot pick `gpui` out of
+# Zed's repository (it finds several copies), so these lines are written
+# by hand. Pin: plans/gpui-source.md in the experiment logbook.
+# `torchsnap-core` inherits nothing from here while `src-tauri` still
+# depends on it by path.
+[workspace.dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }
+gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "faf8f0b6980205ca2659af174790a212ae3c416a", features = ["font-kit"] }

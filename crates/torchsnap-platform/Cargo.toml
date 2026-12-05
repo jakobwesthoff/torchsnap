@@ -1,0 +1,9 @@
+[package]
+name = "torchsnap-platform"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's operating system services behind traits, with a macOS implementation, recording fakes and an unsupported fallback"
+
+[dependencies]

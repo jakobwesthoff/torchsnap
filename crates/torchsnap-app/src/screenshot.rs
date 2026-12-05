@@ -14,7 +14,8 @@
 //! is a fake with made-up glyph metrics.
 //!
 //! References live in `tests/references/<name>.png` and are tracked. Each
-//! run writes the actual image to `target/screenshots/<name>.png`. To
+//! run writes the actual image to the workspace's
+//! `target/screenshots/<name>.png`. To
 //! accept a changed rendering, run the tests with
 //! `TORCHSNAP_UPDATE_REFERENCES=1` and commit the changed PNGs.
 
@@ -150,7 +151,7 @@ fn reference_path(name: &str) -> PathBuf {
 
 fn actual_path(name: &str) -> PathBuf {
     manifest_dir()
-        .join("target/screenshots")
+        .join("../../target/screenshots")
         .join(format!("{name}.png"))
 }
 
