@@ -19,6 +19,8 @@ Found on 2026-11-20 in the lead's second opus diff review of step U2 (guest boun
 
 That is about 8 million comparisons of 8 MiB each. It holds the store thread and the `SqlStorage` mutex, so a disable or quit that meets this call waits far past the call's ceiling (limit + 30 s). Read in the code, not reproduced (2026-11-20). Bundled gadgets do not issue such queries; a hostile third-party gadget could.
 
+A related memory limit, found in the third review of U2 the same day: U2 caps a guest statement at 256 columns and 16 MiB per value, and refuses a result row over the 16 MiB result cap before the host copies it. SQLite still builds the row first, so `SELECT randomblob(16000000), ...` with 256 columns makes SQLite allocate about 4 GiB of result registers. No SQLite heap limit is set on gadget connections. A fix: keep the product of the column limit and `SQLITE_LIMIT_LENGTH` for guest statements within the host budget, or run guest statements where a heap limit can apply (the worker-thread design below with its own allocator limit, or `sqlite3_hard_heap_limit64` if it can be scoped).
+
 ## Suggested fix
 
 Either of:
