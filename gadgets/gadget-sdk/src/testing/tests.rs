@@ -104,9 +104,9 @@ fn a_failing_opener_refuses_every_call() {
 #[test]
 fn a_setting_reads_back_as_the_json_that_was_stored() {
     let fakes = fakes();
-    assert_eq!(settings::get::<u32>("retentionDays"), None);
-    fakes.set_setting("retentionDays", "30");
-    assert_eq!(settings::get::<u32>("retentionDays"), Some(30));
+    assert_eq!(settings::get::<u32>("retention_days"), None);
+    fakes.set_setting("retention_days", "30");
+    assert_eq!(settings::get::<u32>("retention_days"), Some(30));
     assert_eq!(settings::get_or("missing", 7_u32), 7);
 }
 
@@ -1306,7 +1306,7 @@ fn the_settings_table_of_the_manifest_seeds_the_settings_fake() {
         .load_manifest(&fixture("settings-seed"))
         .expect("loads");
     assert_eq!(settings::get::<bool>("enabledFlag"), Some(true));
-    assert_eq!(settings::get::<u32>("retentionDays"), Some(30));
+    assert_eq!(settings::get::<u32>("retention_days"), Some(30));
     assert_eq!(
         settings::get::<String>("greeting").as_deref(),
         Some("hello")

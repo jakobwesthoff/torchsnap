@@ -38,20 +38,20 @@ are not in that table. The host reads and writes them as raw JSON.
 
 | Key | Type | Default | Meaning |
 | --- | ---- | ------- | ------- |
-| `globalShortcut` | string | `CmdOrCtrl+Shift+Space` | The launcher's global shortcut, an accelerator |
-| `controlChannel.enabled` | bool | `false` | Whether the control socket listens |
-| `mascotMode` | string | `center` | `center`, `sidekick` or `off` |
-| `randomMascots` | bool | `true` | Whether each show draws a random mascot instead of the original |
-| `showNsfwMascots` | bool | `true` | Whether the mascot selection may draw mascots flagged NSFW |
+| `global_shortcut` | string | `CmdOrCtrl+Shift+Space` | The launcher's global shortcut, an accelerator |
+| `control_channel.enabled` | bool | `false` | Whether the control socket listens |
+| `mascot_mode` | string | `center` | `center`, `sidekick` or `off` |
+| `random_mascots` | bool | `true` | Whether each show draws a random mascot instead of the original |
+| `show_nsfw_mascots` | bool | `true` | Whether the mascot selection may draw mascots flagged NSFW |
 | `frecency.enabled` | bool | `true` | Whether frecency is used |
-| `websiteMetadata.cacheTtlDays` | integer | `30` | Days a fetched website title or favicon is kept, 1 to 90 |
-| `updates.automaticChecks` | bool or unset | unset | The answer to "check for updates automatically". Unset until the user answered, which counts as no |
-| `updates.lastCheck` | integer or unset | unset | Unix seconds of the last successful update check |
-| `updates.skippedVersion` | string or unset | unset | The version the user chose to skip |
-| `devConsole.enabled` | bool | `false` | Whether the developer console collects logs and is offered in the tray and the launcher |
-| `logFile.level` | string | `"warn"` | The most verbose level the log file takes: `error`, `warn`, `info`, `debug` or `trace`. Any other value reads as `warn` |
-| `showInDock` | bool | `false` | Whether the app runs as a regular app with a Dock icon and a Cmd+Tab entry. Off keeps it an Accessory app |
-| `launcher.confirmDestructive` | bool | `false` | Whether the launcher asks before it runs an action marked as one that cannot be undone |
+| `website_metadata.cache_ttl_days` | integer | `30` | Days a fetched website title or favicon is kept, 1 to 90 |
+| `updates.automatic_checks` | bool or unset | unset | The answer to "check for updates automatically". Unset until the user answered, which counts as no |
+| `updates.last_check` | integer or unset | unset | Unix seconds of the last successful update check |
+| `updates.skipped_version` | string or unset | unset | The version the user chose to skip |
+| `dev_console.enabled` | bool | `false` | Whether the developer console collects logs and is offered in the tray and the launcher |
+| `log_file.level` | string | `"warn"` | The most verbose level the log file takes: `error`, `warn`, `info`, `debug` or `trace`. Any other value reads as `warn` |
+| `show_in_dock` | bool | `false` | Whether the app runs as a regular app with a Dock icon and a Cmd+Tab entry. Off keeps it an Accessory app |
+| `launcher.confirm_destructive` | bool | `false` | Whether the launcher asks before it runs an action marked as one that cannot be undone |
 | `launcher.escape` | string | `clear` | What Escape does in the search field: `clear`, `prefix` or `close` |
 
 A key missing from `settings.json` reads as its default. So does a value
@@ -60,7 +60,7 @@ keys that can be unset, `null` and a missing key mean the same, which is
 how `SettingsStore::notify` announces a removed key. At start-up the host
 writes the defaults of the first seven keys into the file when they are
 missing (`ensure_start_defaults`). The three update keys,
-`devConsole.enabled`, `logFile.level`, `showInDock` and the two `launcher.`
+`dev_console.enabled`, `log_file.level`, `show_in_dock` and the two `launcher.`
 keys stay unset until the user sets them.
 
 ## Writing settings (ADR 0006)
@@ -141,7 +141,7 @@ shortcut re-registration.
 Splits at the first `.` after the prefix and enqueues the relative
 `setting-key` as a setting change. The handler forwards
 `(key, value)` to `gadget.setting_changed(key, value)`. Gadgets see
-relative keys (`"retentionDays"`), never the full path.
+relative keys (`"retention_days"`), never the full path.
 
 The slot holds the host's `EnableFailures` and the shortcut reactor's
 sender itself, so the handler is the same whichever caller drains.
@@ -280,7 +280,7 @@ Typical guest code:
 ```rust
 use torchsnap_gadget_sdk::prelude::*;
 
-let manual: String = settings::get_or_else("manualToken", String::new);
+let manual: String = settings::get_or_else("manual_token", String::new);
 ```
 
 ### Reacting to changes
@@ -293,7 +293,7 @@ ZeroTier starts its token check again when the user pastes a token:
 fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
     match event {
         // ...
-        GadgetEvent::SettingChanged { key, .. } if key == "manualToken" => {
+        GadgetEvent::SettingChanged { key, .. } if key == "manual_token" => {
             // The user pasted a new token; re-resolve and
             // re-validate against the daemon.
             begin_auth(self.runtime.get_mut())
@@ -316,8 +316,8 @@ setting change honours `rerun_query`, `report_problem` and
 
 ```toml
 [settings]
-manualToken = ""
-retentionDays = 30
+manual_token = ""
+retention_days = 30
 ```
 
 The bridge converts each value with `serde_json::to_value(toml_value)`
@@ -337,7 +337,7 @@ This is **not** part of the gadget-facing API; native gadgets use
 for non-gadget subsystems that observe global settings:
 
 - `FrecencyStore`: watches its own retention / enable settings.
-- `control`: watches the `controlChannel.*` keys to start/stop
+- `control`: watches the `control_channel.*` keys to start/stop
   the Unix socket server.
 - `WebsiteMetadataService`: watches cache / network settings.
 - The dev console collector (`crates/torchsnap-settings/src/console_start.rs`): watches its enable
@@ -375,7 +375,7 @@ gadget's lane as the `shortcut(id)` event of `gadget-events.update`.
 runs a full unregister/re-register cycle every time it is called:
 
 1. `shortcut_requests` lists every shortcut in the order that decides
-   collisions: the launcher's `globalShortcut` first, then each
+   collisions: the launcher's `global_shortcut` first, then each
    declaration of each active gadget, read from
    `gadgets.<gadget_id>.<settings_key>` with `default_shortcut` as the
    fallback.
@@ -427,7 +427,7 @@ The signal is sent from two places:
   (enabling/disabling a gadget may add or remove its shortcuts).
 
 `watched_keys: HashSet<String>` is populated during
-`initialize_and_start` with `"globalShortcut"`, all
+`initialize_and_start` with `"global_shortcut"`, all
 `"enabled.<id>"` keys, and all
 `"gadgets.<id>.<shortcut.settings_key>"` keys.
 

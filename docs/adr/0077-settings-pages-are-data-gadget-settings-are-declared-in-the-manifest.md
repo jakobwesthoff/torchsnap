@@ -48,8 +48,8 @@ keys:
 
 ```toml
 [settings]
-historyEnabled = true
-retentionDays = 30
+history_enabled = true
+retention_days = 30
 
 [shortcuts]
 open-history = { label = "Open History", default = "CmdOrCtrl+Shift+H" }
@@ -59,17 +59,17 @@ title = "History"
 
   [[settings-page.section.item]]
   type = "toggle"
-  key = "historyEnabled"
+  key = "history_enabled"
   label = "Keep a history"
 
   [[settings-page.section.item]]
   type = "slider"
-  key = "retentionDays"
+  key = "retention_days"
   label = "Keep entries for"
   min = 1
   max = 365
   format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
-  enabled-when = { key = "historyEnabled", is = true }
+  enabled-when = { key = "history_enabled", is = true }
 
   [[settings-page.section.item]]
   type = "shortcut"
@@ -116,7 +116,7 @@ type:
   integer stores whole numbers as JSON integers, and its `min`, `max`
   and `step` must be whole numbers. With a float default it stores
   JSON floats. A gadget that reads such a key as an integer type, as
-  the calculator reads `retentionDays` as `u32`, keeps working.
+  the calculator reads `retention_days` as `u32`, keeps working.
 - A `shortcut` item names an id of `[shortcuts]`. Its value lives
   under `gadgets.<gadget id>.shortcut.<shortcut id>`, the key the host
   registers shortcuts from, and its label defaults to the label in

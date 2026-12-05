@@ -10,7 +10,7 @@
 // - Manual: the tray's "Check for Updates..." or the Settings button.
 //   Opens the update window at once and reports every outcome there,
 //   including "up to date" and errors. Ignores a skipped version.
-// - Automatic: the scheduler, when `updates.automaticChecks` is on.
+// - Automatic: the scheduler, when `updates.automatic_checks` is on.
 //   Opens the window only when an update is found that the user did
 //   not skip; failures are only logged.
 //
@@ -71,11 +71,11 @@ use torchsnap_settings::store::SettingsStore;
 /// `true` or `false` once the user answered in the welcome window or
 /// flipped the switch in Settings. Missing means no automatic checks.
 /// The one definition of this key; the welcome window reads it from here.
-pub const AUTOMATIC_CHECKS_KEY: &str = "updates.automaticChecks";
+pub const AUTOMATIC_CHECKS_KEY: &str = "updates.automatic_checks";
 /// Unix seconds of the last successful check, manual or automatic.
-pub const LAST_CHECK_KEY: &str = "updates.lastCheck";
+pub const LAST_CHECK_KEY: &str = "updates.last_check";
 /// Version the user chose "Skip This Version" for.
-pub const SKIPPED_VERSION_KEY: &str = "updates.skippedVersion";
+pub const SKIPPED_VERSION_KEY: &str = "updates.skipped_version";
 
 /// Where the update window sends users whose copy cannot update itself.
 pub const DOWNLOAD_URL: &str =

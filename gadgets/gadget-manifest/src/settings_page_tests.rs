@@ -57,16 +57,16 @@ fn item_rejection(settings: &str, item: &str) -> String {
 
 const CALCULATOR: &str = r#"
         [settings]
-        heuristicEnabled = true
-        historyEnabled = true
-        retentionDays = 30
+        heuristic_enabled = true
+        history_enabled = true
+        retention_days = 30
 
         [[settings-page.section]]
         title = "Evaluation"
 
           [[settings-page.section.item]]
           type = "toggle"
-          key = "heuristicEnabled"
+          key = "heuristic_enabled"
           label = "Evaluate without the = prefix"
           description = "Shows a result for text that looks like maths."
 
@@ -75,18 +75,18 @@ const CALCULATOR: &str = r#"
 
           [[settings-page.section.item]]
           type = "toggle"
-          key = "historyEnabled"
+          key = "history_enabled"
           label = "Keep a history"
 
           [[settings-page.section.item]]
           type = "slider"
-          key = "retentionDays"
+          key = "retention_days"
           label = "Keep entries for"
           min = 1
           max = 365
           step = 1
           format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
-          enabled-when = { key = "historyEnabled", is = true }
+          enabled-when = { key = "history_enabled", is = true }
 
           [[settings-page.section.item]]
           type = "stats"
@@ -128,12 +128,12 @@ fn calculator_page_parses() {
     else {
         panic!("second item is the slider");
     };
-    assert_eq!(key, "retentionDays");
+    assert_eq!(key, "retention_days");
     assert_eq!((*min, *max, *step, *integer), (1.0, 365.0, 1.0, true));
     assert_eq!(format.display(365.0), "1 year");
     assert_eq!(format.display(30.0), "30 days");
     assert_eq!(enabled_when.len(), 1);
-    assert_eq!(enabled_when[0].key, "historyEnabled");
+    assert_eq!(enabled_when[0].key, "history_enabled");
     assert_eq!(enabled_when[0].test, Test::Is(json!(true)));
 
     assert_eq!(
@@ -328,9 +328,9 @@ fn unknown_action_style_is_rejected() {
 #[test]
 fn choice_option_values_are_strings() {
     let item = only_item(
-        "mascotMode = \"full\"",
+        "mascot_mode = \"full\"",
         r#"type = "choice"
-               key = "mascotMode"
+               key = "mascot_mode"
                label = "Mascot"
                options = [
                  { value = "off", label = "Off" },
@@ -437,10 +437,10 @@ fn datetime_default_counts_as_undeclared() {
 
 #[test]
 fn default_out_of_range_is_rejected() {
-    let error = rejection(&CALCULATOR.replace("retentionDays = 30", "retentionDays = 400"));
+    let error = rejection(&CALCULATOR.replace("retention_days = 30", "retention_days = 400"));
     assert_eq!(
         error,
-        "invalid settings page: section 2 \"History\", item 2 (slider \"retentionDays\"): \
+        "invalid settings page: section 2 \"History\", item 2 (slider \"retention_days\"): \
              default 400 is outside min 1 and max 365"
     );
 }

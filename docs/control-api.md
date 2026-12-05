@@ -520,7 +520,7 @@ profile, so it never touches the profile of the person running the test:
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
 then at the path `info.socket_path` reports. A test also needs a settings
 file that keeps the instance quiet:
-`{"welcome.seenRevision": 999, "updates.automaticChecks": false}` in
+`{"welcome.seen_revision": 999, "updates.automatic_checks": false}` in
 `<profile>/data/app.torchsnap/settings.json`.
 
 `tests/control.rs` in the app crate does this and runs through `just

@@ -103,7 +103,7 @@ fn the_level_defaults_to_warn_and_shows_a_stored_one(cx: &mut TestAppContext) {
         torchsnap_core::settings::keys::FileLevel::Warn
     );
 
-    let (rig, cx) = self::rig(None, &[("logFile.level", json!("trace"))], cx);
+    let (rig, cx) = self::rig(None, &[("log_file.level", json!("trace"))], cx);
     cx.run_until_parked();
     assert_eq!(
         cx.update(|_, cx| rig.page.read(cx).level(cx)),
@@ -122,7 +122,7 @@ fn choosing_a_level_writes_the_key(cx: &mut TestAppContext) {
     click(cx, "select-option-3");
     settle(cx);
 
-    assert_eq!(rig.settings.stored("logFile.level"), Some(json!("debug")));
+    assert_eq!(rig.settings.stored("log_file.level"), Some(json!("debug")));
 }
 
 #[gpui::test]
@@ -134,21 +134,21 @@ fn the_control_api_switch_writes_its_key(cx: &mut TestAppContext) {
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("controlChannel.enabled"),
+        rig.settings.stored("control_channel.enabled"),
         Some(json!(true))
     );
 }
 
 #[gpui::test]
 fn the_console_switch_writes_its_key_and_off_writes_false(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(None, &[("devConsole.enabled", json!(true))], cx);
+    let (rig, cx) = rig(None, &[("dev_console.enabled", json!(true))], cx);
     cx.run_until_parked();
 
     click(cx, "developer-dev-console");
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("devConsole.enabled"),
+        rig.settings.stored("dev_console.enabled"),
         Some(json!(false))
     );
 }
@@ -158,14 +158,14 @@ fn a_change_from_elsewhere_reaches_the_switch(cx: &mut TestAppContext) {
     let (rig, cx) = rig(None, &[], cx);
     cx.run_until_parked();
     rig.settings
-        .foreign_change("controlChannel.enabled", json!(true));
+        .foreign_change("control_channel.enabled", json!(true));
     cx.run_until_parked();
 
     click(cx, "developer-control-api");
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("controlChannel.enabled"),
+        rig.settings.stored("control_channel.enabled"),
         Some(json!(false)),
         "the click turned the shown on state off"
     );

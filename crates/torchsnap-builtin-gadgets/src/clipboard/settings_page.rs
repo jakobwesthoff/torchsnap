@@ -29,7 +29,7 @@ pub(super) fn page() -> SettingsPage {
             Section {
                 title: None,
                 items: vec![Item::Toggle {
-                    key: "bringToFrontOnPaste".to_owned(),
+                    key: "bring_to_front_on_paste".to_owned(),
                     label: "Bring to front on paste".to_owned(),
                     description: Some(
                         "Move pasted entries to the top of the history list".to_owned(),
@@ -40,7 +40,7 @@ pub(super) fn page() -> SettingsPage {
             Section {
                 title: Some("Retention".to_owned()),
                 items: vec![Item::Slider {
-                    key: "retentionDays".to_owned(),
+                    key: "retention_days".to_owned(),
                     label: "Keep entries for".to_owned(),
                     description: None,
                     min: 1.0,

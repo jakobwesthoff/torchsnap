@@ -18,7 +18,7 @@
 //! module only knows [`RecordSink`], which the console adapter implements
 //! over `Collector::record_log`, and the two switches it flips:
 //! [`attach_sink`] once the collector exists and [`set_collecting`] with
-//! the `devConsole.enabled` value. The logger is installed before either,
+//! the `dev_console.enabled` value. The logger is installed before either,
 //! so the start can log from its first step on; a record written before
 //! [`attach_sink`] reaches stderr only.
 //!
@@ -654,14 +654,14 @@ pub fn attach_sink(sink: Arc<dyn RecordSink>) {
     }
 }
 
-/// Follows the `devConsole.enabled` setting: with `true` the sink gets
+/// Follows the `dev_console.enabled` setting: with `true` the sink gets
 /// records and the macros format at every level.
 pub fn set_collecting(on: bool) {
     LOGGER.collecting.store(on, Ordering::Relaxed);
     LOGGER.refresh_max_level();
 }
 
-/// Follows the `logFile.level` setting: the most verbose level the log
+/// Follows the `log_file.level` setting: the most verbose level the log
 /// file takes.
 pub fn set_file_level(level: Level) {
     LOGGER.set_file_level(level);

@@ -112,8 +112,8 @@ fn parse_full_manifest() {
             icon = "heroicons:clipboard-document-list"
 
             [settings]
-            retentionDays = 90
-            bringToFrontOnPaste = true
+            retention_days = 90
+            bring_to_front_on_paste = true
 
             [shortcuts]
             open-clipboard = { label = "Open Clipboard History", default = "CmdOrCtrl+Shift+V" }
@@ -124,12 +124,14 @@ fn parse_full_manifest() {
     assert_eq!(m.gadget.version, "2.3.1");
 
     assert_eq!(
-        m.settings.get("retentionDays").and_then(|v| v.as_integer()),
+        m.settings
+            .get("retention_days")
+            .and_then(|v| v.as_integer()),
         Some(90)
     );
     assert_eq!(
         m.settings
-            .get("bringToFrontOnPaste")
+            .get("bring_to_front_on_paste")
             .and_then(|v| v.as_bool()),
         Some(true)
     );

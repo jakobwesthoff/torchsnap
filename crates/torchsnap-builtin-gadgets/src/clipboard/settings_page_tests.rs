@@ -19,8 +19,8 @@ fn items(page: &SettingsPage) -> Vec<&Item> {
 #[test]
 fn the_page_passes_the_validation_manifest_pages_pass() {
     let defaults = HashMap::from([
-        ("retentionDays".to_owned(), json!(30)),
-        ("bringToFrontOnPaste".to_owned(), json!(true)),
+        ("retention_days".to_owned(), json!(30)),
+        ("bring_to_front_on_paste".to_owned(), json!(true)),
     ]);
     let namespace = GadgetNamespace::new(defaults, ["open-clipboard".to_owned()]);
     page().validate(&namespace).expect("the page is valid");
@@ -37,7 +37,7 @@ fn the_page_has_the_controls_of_the_react_panel() {
     )));
     assert!(items.iter().any(|item| matches!(
         item,
-        Item::Toggle { key, .. } if key == "bringToFrontOnPaste"
+        Item::Toggle { key, .. } if key == "bring_to_front_on_paste"
     )));
     let Some(Item::Slider {
         key,
@@ -52,7 +52,7 @@ fn the_page_has_the_controls_of_the_react_panel() {
     else {
         panic!("a retention slider");
     };
-    assert_eq!((key.as_str(), *min, *max), ("retentionDays", 1.0, 365.0));
+    assert_eq!((key.as_str(), *min, *max), ("retention_days", 1.0, 365.0));
     assert!(*integer, "the gadget reads the days as an integer");
     assert_eq!(format.display(365.0), "1 year");
     assert_eq!(format.display(30.0), "30 days");

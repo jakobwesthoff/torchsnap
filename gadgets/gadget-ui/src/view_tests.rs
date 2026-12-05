@@ -121,7 +121,7 @@ fn events_carry_what_the_host_reports() {
             key: None,
         },
         Event::SettingChanged {
-            key: "historyEnabled".into(),
+            key: "history_enabled".into(),
             value: serde_json::json!(false),
         },
         Event::Msg("copy".into()),

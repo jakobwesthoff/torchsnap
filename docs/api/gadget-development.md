@@ -399,7 +399,7 @@ gadget side. A gadget keeps the value in a field of its state:
 
 ```rust
 GadgetEvent::SettingChanged { key, value } => {
-    if key == "historyEnabled" && let Ok(enabled) = serde_json::from_value(value) {
+    if key == "history_enabled" && let Ok(enabled) = serde_json::from_value(value) {
         self.history_enabled = enabled;
     }
     Cmd::none()
@@ -1975,7 +1975,7 @@ and `action` also take `enabled-when`:
 string. The item is enabled only while all conditions hold:
 
 ```toml
-enabled-when = { key = "historyEnabled", is = true }
+enabled-when = { key = "history_enabled", is = true }
 ```
 
 A slider or number whose default is a TOML integer stores integers.
@@ -1984,7 +1984,7 @@ A slider or number whose default is a TOML integer stores integers.
 
 A manifest that breaks one of these fails to parse. The message names the
 section and the item, for example `section 2 "History", item 1 (slider
-"retentionDays")`, and reports the first problem found.
+"retention_days")`, and reports the first problem found.
 
 - A page has at least one section, and a section at least one item. A
   `title` that is given is not empty.
@@ -2510,8 +2510,8 @@ JSON-compatible scalars / structures.
 
 ```toml
 [settings]
-heuristicEnabled = true
-retentionDays    = 30
+heuristic_enabled = true
+retention_days    = 30
 ```
 
 ### `[storage.sql]`
@@ -3623,9 +3623,9 @@ clipboard = true
 inline-view = true
 
 [settings]
-heuristicEnabled = true
-historyEnabled = true
-retentionDays = 30
+heuristic_enabled = true
+history_enabled = true
+retention_days = 30
 
 [storage.sql]
 migrations = [
@@ -3638,26 +3638,26 @@ cron = "*/30 * * * *"
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"
-key = "heuristicEnabled"
+key = "heuristic_enabled"
 label = "Detect math expressions without prefix"
 
 [[settings-page.section]]
 [[settings-page.section.item]]
 type = "toggle"
-key = "historyEnabled"
+key = "history_enabled"
 label = "Save calculation history"
 
 [[settings-page.section]]
 title = "Retention"
 [[settings-page.section.item]]
 type = "slider"
-key = "retentionDays"
+key = "retention_days"
 label = "Keep entries for"
 min = 1
 max = 365
 step = 1
 format = { unit = "day", plural = "days", labels = { "365" = "1 year" } }
-enabled-when = { key = "historyEnabled", is = true }
+enabled-when = { key = "history_enabled", is = true }
 
 [[settings-page.section]]
 title = "Statistics"
@@ -3706,9 +3706,9 @@ impl Gadget for CalculatorPlugin {
         // `GadgetEvent::SettingChanged` refreshes the fields when the user
         // toggles a control in the settings panel.
         let calculator = CalculatorPlugin {
-            heuristic_enabled: settings::get_or("heuristicEnabled", true),
-            history_enabled: settings::get_or("historyEnabled", true),
-            retention_days: settings::get_or::<u32>("retentionDays", 30),
+            heuristic_enabled: settings::get_or("heuristic_enabled", true),
+            history_enabled: settings::get_or("history_enabled", true),
+            retention_days: settings::get_or::<u32>("retention_days", 30),
         };
         info!("Calculator enabled");
         Ok((calculator, Cmd::none()))

@@ -357,7 +357,7 @@ fn set_mascot_setting(key: &str, value: serde_json::Value, cx: &mut TestAppConte
 }
 
 fn set_mascot_mode(mode: &str, cx: &mut TestAppContext) {
-    set_mascot_setting("mascotMode", serde_json::json!(mode), cx);
+    set_mascot_setting("mascot_mode", serde_json::json!(mode), cx);
 }
 
 fn shown_file_size(cx: &mut TestAppContext) -> u32 {
@@ -407,7 +407,7 @@ fn a_setting_changed_while_open_decodes_for_the_scale_of_the_window(cx: &mut Tes
     cx.run_until_parked();
     assert_eq!(shown_file_size(cx), 192);
 
-    set_mascot_setting("showNsfwMascots", serde_json::json!(true), cx);
+    set_mascot_setting("show_nsfw_mascots", serde_json::json!(true), cx);
 
     assert_eq!(
         shown_file_size(cx),

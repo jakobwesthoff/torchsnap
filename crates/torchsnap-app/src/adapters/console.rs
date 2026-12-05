@@ -205,7 +205,7 @@ pub struct EarlyConsole {
 
 impl Global for EarlyConsole {}
 
-/// Builds the collector from the stored `devConsole.enabled` value,
+/// Builds the collector from the stored `dev_console.enabled` value,
 /// hands it to the logger and keeps the logger's switch in step with
 /// the setting. Runs before any step that can log, so a start with the
 /// setting on holds its own records.
@@ -264,7 +264,7 @@ fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
     });
 }
 
-/// Follows `logFile.level` for the logger, whose `log` macros format down
+/// Follows `log_file.level` for the logger, whose `log` macros format down
 /// to the level the file takes. Core's follower sets the collector's. The
 /// value is watched as plain JSON: a typed watch panics on a value that is
 /// no level, which would end this task and leave the level where it was.

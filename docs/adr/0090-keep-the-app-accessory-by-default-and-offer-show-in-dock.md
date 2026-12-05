@@ -38,7 +38,7 @@ attach to it. `NativeWindow::set_regular_activation` switches the policy,
 and the platform step of the start order turns Regular on and, 100 ms
 later, ends the phase in the state `dock::shown` holds.
 
-The `showInDock` setting (off by default, "Show in Dock" on the General
+The `show_in_dock` setting (off by default, "Show in Dock" on the General
 page) makes the app a Regular app. It applies at once, in this order:
 the policy, then the menu bar, then the activation. With it on at start,
 `dock::init` keeps the app Regular after the phase. With it off at start,

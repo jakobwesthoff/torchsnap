@@ -99,13 +99,13 @@ fn panic_record(key: &str) -> torchsnap_test_support::log_capture::Captured {
 
 #[test]
 fn a_panic_on_a_gadget_setting_is_logged_at_that_gadget() {
-    let record = panic_record("gadgets.clipboard.pollingInterval");
+    let record = panic_record("gadgets.clipboard.polling_interval");
 
     assert_eq!(record.level, log::Level::Error);
     assert_eq!(
         record.message,
         "settings: the gadget host panicked while handling \
-         `gadgets.clipboard.pollingInterval`: gadget bug"
+         `gadgets.clipboard.polling_interval`: gadget bug"
     );
     assert_eq!(record.gadget.as_deref(), Some("clipboard"));
 }
@@ -120,7 +120,7 @@ fn a_panic_on_an_enabled_switch_is_logged_at_that_gadget() {
 
 #[test]
 fn a_panic_on_a_key_outside_the_gadget_namespaces_is_a_host_record() {
-    assert_eq!(panic_record("controlChannel.enabled").gadget, None);
+    assert_eq!(panic_record("control_channel.enabled").gadget, None);
 }
 
 #[test]
@@ -165,11 +165,11 @@ fn an_announced_change_reaches_the_notifier_watchers() {
         FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
     );
     let host = Arc::new(GadgetHost::new(Arc::clone(&store), frecency));
-    let mut watch = notifier.watch_with_initial::<bool>("controlChannel.enabled", json!(false));
+    let mut watch = notifier.watch_with_initial::<bool>("control_channel.enabled", json!(false));
     spawn_settings_dispatch(&store, Arc::clone(&notifier), host);
 
-    store.set("controlChannel.enabled", json!(true));
-    store.notify("controlChannel.enabled");
+    store.set("control_channel.enabled", json!(true));
+    store.notify("control_channel.enabled");
 
     let changed = torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(Duration::from_secs(5), watch.changed()).await

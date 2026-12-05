@@ -46,10 +46,10 @@ impl Rig {
 
 #[gpui::test]
 fn the_first_read_shows_the_problems_of_the_latest_registration(cx: &mut TestAppContext) {
-    let fake = FakeShortcuts::new([("globalShortcut", ShortcutProblem::Missing)]);
+    let fake = FakeShortcuts::new([("global_shortcut", ShortcutProblem::Missing)]);
     let rig = rig(&fake, cx);
     assert_eq!(
-        rig.problem("globalShortcut", cx),
+        rig.problem("global_shortcut", cx),
         Some(ShortcutProblem::Missing)
     );
     assert_eq!(rig.problem("shortcut.open-clipboard", cx), None);
@@ -57,15 +57,15 @@ fn the_first_read_shows_the_problems_of_the_latest_registration(cx: &mut TestApp
 
 #[gpui::test]
 fn a_change_between_the_first_read_and_the_subscription_is_not_lost(cx: &mut TestAppContext) {
-    let fake = FakeShortcuts::new([("globalShortcut", ShortcutProblem::Missing)]);
+    let fake = FakeShortcuts::new([("global_shortcut", ShortcutProblem::Missing)]);
     // The host registers again right after the first read answered.
-    fake.after_next_read(|fake| fake.replace([("globalShortcut", taken("Clipboard"))]));
+    fake.after_next_read(|fake| fake.replace([("global_shortcut", taken("Clipboard"))]));
 
     let rig = rig(&fake, cx);
     cx.run_until_parked();
 
     assert_eq!(
-        rig.problem("globalShortcut", cx),
+        rig.problem("global_shortcut", cx),
         Some(taken("Clipboard")),
         "the announcement made after the first read must still arrive"
     );
@@ -73,13 +73,13 @@ fn a_change_between_the_first_read_and_the_subscription_is_not_lost(cx: &mut Tes
 
 #[gpui::test]
 fn an_announcement_replaces_the_problems_and_notifies(cx: &mut TestAppContext) {
-    let fake = FakeShortcuts::new([("globalShortcut", ShortcutProblem::Missing)]);
+    let fake = FakeShortcuts::new([("global_shortcut", ShortcutProblem::Missing)]);
     let rig = rig(&fake, cx);
 
     fake.replace([("shortcut.open-clipboard", taken("Launcher"))]);
     cx.run_until_parked();
 
-    assert_eq!(rig.problem("globalShortcut", cx), None);
+    assert_eq!(rig.problem("global_shortcut", cx), None);
     assert_eq!(
         rig.problem("shortcut.open-clipboard", cx),
         Some(taken("Launcher"))
@@ -89,9 +89,9 @@ fn an_announcement_replaces_the_problems_and_notifies(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_announcement_without_a_difference_does_not_notify(cx: &mut TestAppContext) {
-    let fake = FakeShortcuts::new([("globalShortcut", ShortcutProblem::Missing)]);
+    let fake = FakeShortcuts::new([("global_shortcut", ShortcutProblem::Missing)]);
     let rig = rig(&fake, cx);
-    fake.replace([("globalShortcut", ShortcutProblem::Missing)]);
+    fake.replace([("global_shortcut", ShortcutProblem::Missing)]);
     cx.run_until_parked();
     assert_eq!(rig.notified.get(), 0);
 }
@@ -101,14 +101,14 @@ fn a_lag_reads_everything_again(cx: &mut TestAppContext) {
     let fake = FakeShortcuts::new([]);
     let rig = rig(&fake, cx);
     // The announcement of this change was swallowed by a lag.
-    fake.set_silently([("globalShortcut", ShortcutProblem::Missing)]);
-    assert_eq!(rig.problem("globalShortcut", cx), None);
+    fake.set_silently([("global_shortcut", ShortcutProblem::Missing)]);
+    assert_eq!(rig.problem("global_shortcut", cx), None);
 
     fake.lag();
     cx.run_until_parked();
 
     assert_eq!(
-        rig.problem("globalShortcut", cx),
+        rig.problem("global_shortcut", cx),
         Some(ShortcutProblem::Missing)
     );
 }

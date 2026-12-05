@@ -9,7 +9,7 @@ error by default and down to the level the Developer page sets
 (ADR 0087).
 
 The collector holds no buffer and takes no record while the developer
-console is off. The setting `devConsole.enabled` is off by default.
+console is off. The setting `dev_console.enabled` is off by default.
 
 ## Contents
 
@@ -327,7 +327,7 @@ told from a gadget that was blocked.
 A release build writes the records of the `log` crate, of every target,
 to `~/Library/Logs/Torchsnap/torchsnap.log`, whether the console is on or
 off. Gadget records are written as well, with the target `gadget:<id>`.
-The level from which records are written is the setting `logFile.level`
+The level from which records are written is the setting `log_file.level`
 (Settings, Developer): `error`, `warn`, `info`, `debug` or `trace`, `warn`
 by default. Records of Torchsnap's own crates, of the host and of gadgets
 go in down to that level. A record of a dependency goes in at the stricter

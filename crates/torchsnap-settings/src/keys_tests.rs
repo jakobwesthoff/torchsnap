@@ -36,7 +36,7 @@ fn a_show_in_dock_of_the_wrong_type_reads_as_off_and_is_reported() {
     assert_eq!(
         wrong,
         WrongType {
-            key: "showInDock",
+            key: "show_in_dock",
             found: json!("yes"),
         }
     );
@@ -57,7 +57,7 @@ fn a_log_file_level_nobody_knows_reads_as_warn_and_is_reported() {
     for bad in [json!("verbose"), json!("Debug"), json!(3), json!(true)] {
         let (value, wrong) = read::<LogFileLevel>(Some(&bad)).expect_err("a bad level");
         assert_eq!(value, FileLevel::Warn);
-        assert_eq!(wrong.key, "logFile.level");
+        assert_eq!(wrong.key, "log_file.level");
         assert_eq!(wrong.found, bad);
     }
 }
@@ -68,7 +68,7 @@ fn destructive_actions_run_without_asking_until_the_user_turns_it_on() {
     assert_eq!(read::<ConfirmDestructive>(Some(&json!(true))), Ok(true));
     let (value, wrong) = read::<ConfirmDestructive>(Some(&json!("yes"))).expect_err("not a bool");
     assert!(!value);
-    assert_eq!(wrong.key, "launcher.confirmDestructive");
+    assert_eq!(wrong.key, "launcher.confirm_destructive");
 }
 
 #[test]
@@ -161,13 +161,13 @@ fn the_start_defaults_are_those_of_the_tauri_build() {
     assert_eq!(
         store.entries(),
         vec![
-            ("controlChannel.enabled".to_owned(), json!(false)),
+            ("control_channel.enabled".to_owned(), json!(false)),
             ("frecency.enabled".to_owned(), json!(true)),
-            ("globalShortcut".to_owned(), json!("CmdOrCtrl+Shift+Space")),
-            ("mascotMode".to_owned(), json!("center")),
-            ("randomMascots".to_owned(), json!(true)),
-            ("showNsfwMascots".to_owned(), json!(true)),
-            ("websiteMetadata.cacheTtlDays".to_owned(), json!(30)),
+            ("global_shortcut".to_owned(), json!("CmdOrCtrl+Shift+Space")),
+            ("mascot_mode".to_owned(), json!("center")),
+            ("random_mascots".to_owned(), json!(true)),
+            ("show_nsfw_mascots".to_owned(), json!(true)),
+            ("website_metadata.cache_ttl_days".to_owned(), json!(30)),
         ]
     );
 }
@@ -179,7 +179,7 @@ fn the_start_defaults_keep_a_value_the_user_set() {
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens"),
     );
-    store.set("mascotMode", json!("off"));
+    store.set("mascot_mode", json!("off"));
     ensure_start_defaults(SettingsInit::from_store(&store, "")).apply(&store, "");
-    assert_eq!(store.get("mascotMode"), Some(json!("off")));
+    assert_eq!(store.get("mascot_mode"), Some(json!("off")));
 }

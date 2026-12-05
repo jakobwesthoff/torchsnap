@@ -123,7 +123,7 @@ start_instance() {
     PROFILE="$(mktemp -d /tmp/ts-qa3.XXXXXX)"
     mkdir -p "$PROFILE/data/app.torchsnap"
     jq -n --argjson extra "${EXTRA_SETTINGS:-{\}}" \
-        '{"welcome.seenRevision": 999, "updates.automaticChecks": false} + $extra' \
+        '{"welcome.seen_revision": 999, "updates.automatic_checks": false} + $extra' \
         >"$PROFILE/data/app.torchsnap/settings.json"
     SNAPSHOTS="$PROFILE/snapshots.jsonl"
     TORCHSNAP_PROFILE_DIR="$PROFILE" TORCHSNAP_TEST_INSTANCE=1 \
@@ -220,7 +220,7 @@ window_scenario settings-general settings '{"section":"general"}'
 window_scenario settings-gadgets settings '{"section":"gadgets"}'
 window_scenario settings-appearance settings '{"section":"appearance"}'
 window_scenario settings-app-launcher settings '{"section":"app-launcher"}'
-EXTRA_SETTINGS='{"devConsole.enabled": true}' window_scenario console console
+EXTRA_SETTINGS='{"dev_console.enabled": true}' window_scenario console console
 window_scenario welcome welcome
 window_scenario update update
 launcher_scenario launcher-hide 'call show' 'call dismiss'

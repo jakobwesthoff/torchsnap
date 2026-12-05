@@ -28,8 +28,8 @@
 // `GadgetEvent::Scheduled`. `wasm32-wasip2` has no threads
 // to run it otherwise.
 //
-// Settings (`heuristicEnabled`, `historyEnabled`,
-// `retentionDays`) are read in `start` and kept current by
+// Settings (`heuristic_enabled`, `history_enabled`,
+// `retention_days`) are read in `start` and kept current by
 // `GadgetEvent::SettingChanged`.
 // =========================================================
 
@@ -103,9 +103,9 @@ impl Gadget for CalculatorPlugin {
         // `GadgetEvent::SettingChanged` refreshes the fields when the user
         // toggles a control in the settings panel.
         let calculator = CalculatorPlugin {
-            heuristic_enabled: settings::get_or("heuristicEnabled", true),
-            history_enabled: settings::get_or("historyEnabled", true),
-            retention_days: settings::get_or::<u32>("retentionDays", 30),
+            heuristic_enabled: settings::get_or("heuristic_enabled", true),
+            history_enabled: settings::get_or("history_enabled", true),
+            retention_days: settings::get_or::<u32>("retention_days", 30),
         };
         info!("Calculator enabled");
         Ok((calculator, Cmd::none()))
@@ -205,17 +205,17 @@ impl CalculatorPlugin {
     /// the calculator has no field for, changes nothing.
     fn apply_setting(&mut self, key: &str, value: serde_json::Value) {
         match key {
-            "heuristicEnabled" => {
+            "heuristic_enabled" => {
                 if let Ok(enabled) = serde_json::from_value(value) {
                     self.heuristic_enabled = enabled;
                 }
             }
-            "historyEnabled" => {
+            "history_enabled" => {
                 if let Ok(enabled) = serde_json::from_value(value) {
                     self.history_enabled = enabled;
                 }
             }
-            "retentionDays" => {
+            "retention_days" => {
                 if let Ok(days) = serde_json::from_value(value) {
                     self.retention_days = days;
                 }
@@ -448,7 +448,7 @@ impl View for CalcView {
             }
             Event::Msg(CalcMsg::HistoryChanged) => self.reload_history(calculator),
             // `Gadget::update` stored the new value before this arrives.
-            Event::SettingChanged { key, .. } if key == "historyEnabled" => {
+            Event::SettingChanged { key, .. } if key == "history_enabled" => {
                 self.reload_history(calculator)
             }
             _ => Cmd::none(),
@@ -507,7 +507,7 @@ impl View for CalcView {
     }
 
     fn subscriptions(&self) -> Sub<CalcMsg> {
-        Sub::setting("historyEnabled")
+        Sub::setting("history_enabled")
     }
 }
 

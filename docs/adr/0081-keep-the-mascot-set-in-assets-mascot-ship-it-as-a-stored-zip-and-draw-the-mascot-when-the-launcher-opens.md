@@ -104,7 +104,7 @@ The window owns the decoded image and drops it with itself, whichever way
 it goes away: the fade-out, a forced close, a refused native show, GPUI
 closing it. `LauncherSession` holds only the characters shown recently.
 When the window is released, the character of its mascot is recorded in
-the recent list if the variant was drawn with `randomMascots` on. A
+the recent list if the variant was drawn with `random_mascots` on. A
 hidden launcher holds no decoded mascot.
 
 Every way of opening the launcher (hotkey, tray menu, control channel,
@@ -114,7 +114,7 @@ out and is shown again is replaced by a new window, which draws its mascot
 anew under the current settings and for the screen it opens on. Hiding
 records the character of the fading window at once, so that draw avoids it.
 
-Changes of `mascotMode`, `randomMascots` and `showNsfwMascots` apply at
+Changes of `mascot_mode`, `random_mascots` and `show_nsfw_mascots` apply at
 once to the open launcher and decode on the calling thread. A mascot that
 such a change replaces by a draw, or removes, was on screen and is
 recorded first. While the launcher is hidden they change nothing, because

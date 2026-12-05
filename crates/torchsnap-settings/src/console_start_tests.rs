@@ -60,7 +60,7 @@ fn the_stored_log_file_level_is_the_collectors_and_warn_without_one() {
     let collector = start(&store, &SettingsNotifier::new());
     assert_eq!(collector.file_level(), FileLevel::Warn);
 
-    store.set("logFile.level", json!("trace"));
+    store.set("log_file.level", json!("trace"));
     let collector = start(&store, &SettingsNotifier::new());
     assert_eq!(collector.file_level(), FileLevel::Trace);
 }
@@ -68,7 +68,7 @@ fn the_stored_log_file_level_is_the_collectors_and_warn_without_one() {
 #[test]
 fn a_stored_log_file_level_nobody_knows_starts_as_warn() {
     let (_dir, store) = store_with(None);
-    store.set("logFile.level", json!("verbose"));
+    store.set("log_file.level", json!("verbose"));
 
     let collector = start(&store, &SettingsNotifier::new());
 
@@ -96,15 +96,15 @@ async fn the_log_file_level_follows_its_setting_and_survives_a_bad_value() {
     let notifier = SettingsNotifier::new();
     let collector = start(&store, &notifier);
 
-    notifier.notify("logFile.level", json!("debug"));
+    notifier.notify("log_file.level", json!("debug"));
     until_level(&collector, FileLevel::Debug).await;
-    notifier.notify("logFile.level", json!("verbose"));
+    notifier.notify("log_file.level", json!("verbose"));
     until_level(&collector, FileLevel::Warn).await;
-    notifier.notify("logFile.level", json!("info"));
+    notifier.notify("log_file.level", json!("info"));
     until_level(&collector, FileLevel::Info).await;
-    notifier.notify("logFile.level", serde_json::Value::Null);
+    notifier.notify("log_file.level", serde_json::Value::Null);
     until_level(&collector, FileLevel::Warn).await;
-    notifier.notify("logFile.level", json!("error"));
+    notifier.notify("log_file.level", json!("error"));
     until_level(&collector, FileLevel::Error).await;
 }
 

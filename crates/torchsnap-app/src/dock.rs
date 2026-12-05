@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Whether Torchsnap shows in the Dock. The `showInDock` setting decides
+//! Whether Torchsnap shows in the Dock. The `show_in_dock` setting decides
 //! the activation policy: on is a Regular app (Dock icon, Cmd+Tab entry,
 //! menu bar), off is the Accessory app the launcher normally is.
 //!

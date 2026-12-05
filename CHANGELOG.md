@@ -595,6 +595,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The keys of `settings.json` are snake_case where they were camelCase,
+  for example `global_shortcut`, `mascot_mode`, `updates.automatic_checks`
+  and `website_metadata.cache_ttl_days`, and the bundled gadgets' keys
+  below `gadgets.<id>.`: `retention_days`, `heuristic_enabled`,
+  `history_enabled`, `bring_to_front_on_paste` and `manual_token`. A file
+  that 0.16 wrote is renamed while it is read, with every value kept.
+  After the first save by this version, 0.16 no longer finds these
+  settings in the file.
+
 - Control API: the keys of every answer are snake_case where they were
   camelCase: `shown_count`, `target_monitor` (with `scale_factor`),
   `git_hash`, `data_dir`, `socket_path`, `tray_id`, and in `snapshot`

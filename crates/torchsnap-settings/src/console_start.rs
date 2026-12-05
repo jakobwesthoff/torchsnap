@@ -15,7 +15,7 @@ use super::notifier::SettingsNotifier;
 
 /// The settings key of the switch in the Advanced group of the General
 /// page. A boolean, off by default.
-pub const SETTING_KEY: &str = "devConsole.enabled";
+pub const SETTING_KEY: &str = "dev_console.enabled";
 
 /// Build the collector from the stored value of [`SETTING_KEY`] and
 /// keep it in step with the setting.

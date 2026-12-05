@@ -49,7 +49,7 @@ fn waiting_urls() -> Vec<String> {
 /// status and for the networks, and nobody has answered yet.
 fn start_with_token() -> Started {
     testing::start_with::<ZeroTierPlugin>(|fakes| {
-        fakes.set_setting("manualToken", "\"secret\"");
+        fakes.set_setting("manual_token", "\"secret\"");
     })
     .expect("zerotier starts")
 }
@@ -193,12 +193,12 @@ fn a_request_the_host_refuses_leaves_the_daemon_unreachable() {
 #[test]
 fn pasting_a_token_validates_it_without_a_restart() {
     let mut gadget = start_without_token();
-    Fakes::current().set_setting("manualToken", "\"secret\"");
+    Fakes::current().set_setting("manual_token", "\"secret\"");
 
     let cmd = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
-            key: "manualToken".into(),
+            key: "manual_token".into(),
             value: serde_json::json!("secret"),
         },
     );

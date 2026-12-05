@@ -168,7 +168,7 @@ fn developer_tools_start_hidden(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn developer_tools_show_at_start_while_the_setting_is_on(cx: &mut TestAppContext) {
-    let (fake, _) = installed_with(&[("devConsole.enabled", serde_json::json!(true))], cx);
+    let (fake, _) = installed_with(&[("dev_console.enabled", serde_json::json!(true))], cx);
     assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
 }
 
@@ -197,7 +197,7 @@ fn another_setting_changing_makes_no_platform_call(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn an_offer_keeps_developer_tools_shown_by_the_setting(cx: &mut TestAppContext) {
-    let (fake, _) = installed_with(&[("devConsole.enabled", serde_json::json!(true))], cx);
+    let (fake, _) = installed_with(&[("dev_console.enabled", serde_json::json!(true))], cx);
     let update = update_model(Phase::Idle, cx);
     cx.update(observe_update);
     update.announce_phase(offer("0.17.0"));

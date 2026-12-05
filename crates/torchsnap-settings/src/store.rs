@@ -7,8 +7,9 @@
 //
 // The key-value store behind `settings.json`. `FileSettingsStore` reads
 // and writes one flat JSON object whose keys are dotted names
-// (`controlChannel.enabled`, `gadgets.<id>.<key>`). The Tauri app
-// wrote the same shape, so its profile carries over.
+// (`control_channel.enabled`, `gadgets.<id>.<key>`). The Tauri app
+// wrote the same shape with camelCase key names; `migrations` renames
+// them while the file is read, so its profile carries over.
 // =========================================================
 
 use std::collections::BTreeMap;
@@ -22,6 +23,8 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 
 use torchsnap_base::error::Cause;
+
+use crate::migrations;
 
 /// How many unread changes a subscriber may fall behind before it
 /// loses the oldest ones.
@@ -273,12 +276,24 @@ fn read_entries(path: &std::path::Path) -> Result<BTreeMap<String, Value>, Entri
             ));
         }
     };
-    serde_json::from_slice(&bytes).map_err(|e| {
+    let mut entries: BTreeMap<String, Value> = serde_json::from_slice(&bytes).map_err(|e| {
         EntriesError::Unparsable(
             anyhow::Error::new(e)
                 .context(format!("parse {} as a flat JSON object", path.display())),
         )
-    })
+    })?;
+    // Every way into the store reads through here, so no reader sees a
+    // key an older release wrote. The old names leave the file with the
+    // next save.
+    let migrated = migrations::run_all(&mut entries);
+    if !migrated.is_empty() {
+        log::info!(
+            "migrated the settings in {}: {}",
+            path.display(),
+            migrated.join(", ")
+        );
+    }
+    Ok(entries)
 }
 
 /// What [`FileSettingsStore::open_or_recover`] did about a damaged file.

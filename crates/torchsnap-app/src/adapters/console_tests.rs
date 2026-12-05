@@ -20,13 +20,13 @@ async fn the_logger_follows_the_log_file_level_and_survives_a_bad_value() {
             .expect("the channel is open")
     };
 
-    notifier.notify("logFile.level", serde_json::json!("debug"));
+    notifier.notify("log_file.level", serde_json::json!("debug"));
     assert_eq!(next().await, Level::Debug);
-    notifier.notify("logFile.level", serde_json::json!("verbose"));
+    notifier.notify("log_file.level", serde_json::json!("verbose"));
     assert_eq!(next().await, Level::Warn);
-    notifier.notify("logFile.level", serde_json::Value::Null);
+    notifier.notify("log_file.level", serde_json::Value::Null);
     assert_eq!(next().await, Level::Warn);
-    notifier.notify("logFile.level", serde_json::json!("trace"));
+    notifier.notify("log_file.level", serde_json::json!("trace"));
     assert_eq!(next().await, Level::Trace, "the follower is still alive");
 }
 

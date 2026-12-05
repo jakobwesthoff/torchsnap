@@ -43,37 +43,37 @@ macro_rules! setting_key {
 setting_key!(
     /// The launcher's global shortcut, a Tauri accelerator.
     GlobalShortcut,
-    "globalShortcut",
+    "global_shortcut",
     String,
     "CmdOrCtrl+Shift+Space".to_owned()
 );
 setting_key!(
     /// Whether the control socket listens.
     ControlChannelEnabled,
-    "controlChannel.enabled",
+    "control_channel.enabled",
     bool,
     false
 );
 setting_key!(
     /// `center`, `sidekick` or `off`.
     MascotMode,
-    "mascotMode",
+    "mascot_mode",
     String,
     "center".to_owned()
 );
 setting_key!(
     /// Whether each show draws a random mascot instead of the original.
     RandomMascots,
-    "randomMascots",
+    "random_mascots",
     bool,
     true
 );
-setting_key!(ShowNsfwMascots, "showNsfwMascots", bool, true);
+setting_key!(ShowNsfwMascots, "show_nsfw_mascots", bool, true);
 setting_key!(FrecencyEnabled, "frecency.enabled", bool, true);
 setting_key!(
     /// Days a fetched website title or favicon is kept, 1 to 90.
     WebsiteMetadataCacheTtlDays,
-    "websiteMetadata.cacheTtlDays",
+    "website_metadata.cache_ttl_days",
     u32,
     30
 );
@@ -81,21 +81,21 @@ setting_key!(
     /// The answer to "check for updates automatically"; unset until the
     /// user answered, which counts as no.
     UpdatesAutomaticChecks,
-    "updates.automaticChecks",
+    "updates.automatic_checks",
     Option<bool>,
     None
 );
 setting_key!(
     /// Unix seconds of the last successful update check.
     UpdatesLastCheck,
-    "updates.lastCheck",
+    "updates.last_check",
     Option<u64>,
     None
 );
 setting_key!(
     /// The version the user chose to skip.
     UpdatesSkippedVersion,
-    "updates.skippedVersion",
+    "updates.skipped_version",
     Option<String>,
     None
 );
@@ -103,7 +103,7 @@ setting_key!(
     /// Whether the developer console collects logs and is offered in the
     /// tray and the launcher (D22).
     DevConsoleEnabled,
-    "devConsole.enabled",
+    "dev_console.enabled",
     bool,
     false
 );
@@ -111,7 +111,7 @@ setting_key!(
     /// Whether the app runs as a regular app with a Dock icon and a Cmd+Tab
     /// entry instead of an Accessory app.
     ShowInDock,
-    "showInDock",
+    "show_in_dock",
     bool,
     false
 );
@@ -179,7 +179,7 @@ impl From<torchsnap_console::Level> for FileLevel {
 setting_key!(
     /// The most verbose level the log file records (ADR 0087).
     LogFileLevel,
-    "logFile.level",
+    "log_file.level",
     FileLevel,
     FileLevel::Warn
 );
@@ -207,7 +207,7 @@ setting_key!(
     /// Whether the launcher asks before it runs an action marked as one
     /// that cannot be undone.
     ConfirmDestructive,
-    "launcher.confirmDestructive",
+    "launcher.confirm_destructive",
     bool,
     false
 );
@@ -263,7 +263,7 @@ fn ensure<K: SettingKey>(init: SettingsInit) -> SettingsInit {
 
 /// Writes the defaults of the keys the Tauri build writes at start-up
 /// into `init`, so both builds leave the same file. The update keys and
-/// `devConsole.enabled` stay unset until the user sets them.
+/// `dev_console.enabled` stay unset until the user sets them.
 pub fn ensure_start_defaults(init: SettingsInit) -> SettingsInit {
     let init = ensure::<GlobalShortcut>(init);
     let init = ensure::<MascotMode>(init);

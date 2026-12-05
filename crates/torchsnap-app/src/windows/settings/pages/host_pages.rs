@@ -34,10 +34,10 @@ use crate::windows::settings::sources::host::{HostCalls, HostSource};
 /// through [`HostCalls`] to the maintenance model.
 pub const FRECENCY_STATS: &str = "frecency.stats";
 pub const FRECENCY_CLEAR: &str = "frecency.clear";
-pub const WEBSITE_METADATA_STATS: &str = "websiteMetadata.stats";
-pub const WEBSITE_METADATA_CLEAR: &str = "websiteMetadata.clear";
+pub const WEBSITE_METADATA_STATS: &str = "website_metadata.stats";
+pub const WEBSITE_METADATA_CLEAR: &str = "website_metadata.clear";
 
-/// The stored values of `mascotMode` are the old `center`, `sidekick`
+/// The stored values of `mascot_mode` are the old `center`, `sidekick`
 /// and `off`, so a profile from the Tauri build keeps working. The page
 /// calls `center` "Full".
 const MASCOT_OFF: &str = "off";

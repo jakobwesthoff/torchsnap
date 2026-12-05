@@ -82,7 +82,7 @@ fn quit_waits_for_a_slow_gadget_flushes_settings_and_releases_the_endpoint(
     let rig = rig(cx);
     cx.update(|cx| {
         models(cx).settings.update(cx, |settings, cx| {
-            settings.set_raw("mascotMode", json!("off"), cx);
+            settings.set_raw("mascot_mode", json!("off"), cx);
         });
     });
 
@@ -90,7 +90,7 @@ fn quit_waits_for_a_slow_gadget_flushes_settings_and_releases_the_endpoint(
     cx.quit();
 
     assert_eq!(rig.shutdowns.get(), 1, "the disable finished");
-    assert_eq!(rig.settings.stored("mascotMode"), Some(json!("off")));
+    assert_eq!(rig.settings.stored("mascot_mode"), Some(json!("off")));
     assert!(
         rig.fake
             .calls()
@@ -109,7 +109,7 @@ fn quit_saves_again_what_an_earlier_failed_save_left(cx: &mut TestAppContext) {
     rig.settings.fail_saves();
     cx.update(|cx| {
         models(cx).settings.update(cx, |settings, cx| {
-            settings.set_raw("mascotMode", json!("off"), cx);
+            settings.set_raw("mascot_mode", json!("off"), cx);
         });
     });
     // The save fails; the user changes nothing more.

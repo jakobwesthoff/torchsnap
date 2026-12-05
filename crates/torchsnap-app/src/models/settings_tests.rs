@@ -111,12 +111,12 @@ fn a_set_shows_at_once_and_reaches_the_store_after_the_quiet_period(cx: &mut Tes
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
 
-    rig.set_raw("gadgets.calculator.retentionDays", json!(7), cx);
+    rig.set_raw("gadgets.calculator.retention_days", json!(7), cx);
     assert_eq!(
-        rig.raw("gadgets.calculator.retentionDays", cx),
+        rig.raw("gadgets.calculator.retention_days", cx),
         Some(json!(7))
     );
-    assert_eq!(rig.changed(), ["gadgets.calculator.retentionDays"]);
+    assert_eq!(rig.changed(), ["gadgets.calculator.retention_days"]);
     cx.run_until_parked();
     assert!(
         fake.writes().is_empty(),
@@ -125,7 +125,7 @@ fn a_set_shows_at_once_and_reaches_the_store_after_the_quiet_period(cx: &mut Tes
 
     settle(cx);
     assert_eq!(
-        fake.stored("gadgets.calculator.retentionDays"),
+        fake.stored("gadgets.calculator.retention_days"),
         Some(json!(7))
     );
     assert!(!rig.is_writing(cx));
@@ -133,20 +133,20 @@ fn a_set_shows_at_once_and_reaches_the_store_after_the_quiet_period(cx: &mut Tes
 
 #[gpui::test]
 fn two_sets_of_one_key_end_on_the_second_value_with_two_emits(cx: &mut TestAppContext) {
-    let fake = FakeSettings::new([("randomMascots", json!(true))]);
+    let fake = FakeSettings::new([("random_mascots", json!(true))]);
     let rig = rig(&fake, cx);
 
-    rig.set_raw("randomMascots", json!(false), cx);
-    rig.set_raw("randomMascots", json!(true), cx);
-    rig.set_raw("randomMascots", json!(false), cx);
+    rig.set_raw("random_mascots", json!(false), cx);
+    rig.set_raw("random_mascots", json!(true), cx);
+    rig.set_raw("random_mascots", json!(false), cx);
     settle(cx);
 
     assert_eq!(rig.changed().len(), 3);
-    assert_eq!(rig.raw("randomMascots", cx), Some(json!(false)));
-    assert_eq!(fake.stored("randomMascots"), Some(json!(false)));
+    assert_eq!(rig.raw("random_mascots", cx), Some(json!(false)));
+    assert_eq!(fake.stored("random_mascots"), Some(json!(false)));
     assert_eq!(
         fake.writes(),
-        [vec![("randomMascots".to_owned(), json!(false))]],
+        [vec![("random_mascots".to_owned(), json!(false))]],
         "one write with the final value"
     );
 }
@@ -155,10 +155,10 @@ fn two_sets_of_one_key_end_on_the_second_value_with_two_emits(cx: &mut TestAppCo
 fn the_echo_of_our_write_emits_nothing(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    rig.set_raw("mascotMode", json!("off"), cx);
-    rig.set_raw("mascotMode", json!("sidekick"), cx);
+    rig.set_raw("mascot_mode", json!("off"), cx);
+    rig.set_raw("mascot_mode", json!("sidekick"), cx);
     settle(cx);
-    assert_eq!(rig.changed(), ["mascotMode", "mascotMode"]);
+    assert_eq!(rig.changed(), ["mascot_mode", "mascot_mode"]);
 }
 
 #[gpui::test]
@@ -167,14 +167,14 @@ fn the_echo_of_an_older_write_does_not_undo_a_newer_value(cx: &mut TestAppContex
     let rig = rig(&fake, cx);
     // Both writes land before the pump reads the first echo.
     rig.model.update(cx, |model, cx| {
-        model.set_raw("mascotMode", json!("off"), cx);
+        model.set_raw("mascot_mode", json!("off"), cx);
         model.flush_blocking().expect("saves");
-        model.set_raw("mascotMode", json!("sidekick"), cx);
+        model.set_raw("mascot_mode", json!("sidekick"), cx);
         model.flush_blocking().expect("saves");
     });
     cx.run_until_parked();
-    assert_eq!(rig.raw("mascotMode", cx), Some(json!("sidekick")));
-    assert_eq!(rig.changed(), ["mascotMode", "mascotMode"]);
+    assert_eq!(rig.raw("mascot_mode", cx), Some(json!("sidekick")));
+    assert_eq!(rig.changed(), ["mascot_mode", "mascot_mode"]);
 }
 
 #[gpui::test]
@@ -493,14 +493,14 @@ fn a_foreign_change_of_another_key_is_applied_and_emitted(cx: &mut TestAppContex
 fn a_foreign_change_of_a_queued_key_loses_to_our_queued_value(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    rig.set_raw("mascotMode", json!("off"), cx);
-    fake.foreign_change("mascotMode", json!("center"));
+    rig.set_raw("mascot_mode", json!("off"), cx);
+    fake.foreign_change("mascot_mode", json!("center"));
     cx.run_until_parked();
-    assert_eq!(rig.raw("mascotMode", cx), Some(json!("off")));
+    assert_eq!(rig.raw("mascot_mode", cx), Some(json!("off")));
 
     settle(cx);
-    assert_eq!(fake.stored("mascotMode"), Some(json!("off")));
-    assert_eq!(rig.raw("mascotMode", cx), Some(json!("off")));
+    assert_eq!(fake.stored("mascot_mode"), Some(json!("off")));
+    assert_eq!(rig.raw("mascot_mode", cx), Some(json!("off")));
 }
 
 #[gpui::test]
@@ -508,7 +508,7 @@ fn a_hundred_rapid_writes_end_on_the_last_value_with_few_saves(cx: &mut TestAppC
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
     for value in 1..=100 {
-        rig.set_raw("websiteMetadata.cacheTtlDays", json!(value), cx);
+        rig.set_raw("website_metadata.cache_ttl_days", json!(value), cx);
         if value == 50 {
             // A drain in the middle of the burst.
             settle(cx);
@@ -516,11 +516,11 @@ fn a_hundred_rapid_writes_end_on_the_last_value_with_few_saves(cx: &mut TestAppC
     }
     settle(cx);
     assert_eq!(
-        fake.stored("websiteMetadata.cacheTtlDays"),
+        fake.stored("website_metadata.cache_ttl_days"),
         Some(json!(100))
     );
     assert_eq!(
-        rig.raw("websiteMetadata.cacheTtlDays", cx),
+        rig.raw("website_metadata.cache_ttl_days", cx),
         Some(json!(100))
     );
     assert_eq!(fake.writes().len(), 2);
@@ -589,10 +589,10 @@ fn a_write_the_pool_lost_fails_with_the_background_task_text(cx: &mut TestAppCon
 fn flush_writes_without_waiting_for_the_quiet_period(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    rig.set_raw("controlChannel.enabled", json!(true), cx);
+    rig.set_raw("control_channel.enabled", json!(true), cx);
     rig.model.update(cx, |model, cx| model.flush(cx));
     cx.run_until_parked();
-    assert_eq!(fake.stored("controlChannel.enabled"), Some(json!(true)));
+    assert_eq!(fake.stored("control_channel.enabled"), Some(json!(true)));
 }
 
 /// An empty window the registry can open and close, as the settings
@@ -634,13 +634,13 @@ fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestApp
         registry::register::<Blank>(cx);
         registry::open(OpenRequest::Settings { section: None }, cx).expect("the window opens");
     });
-    rig.set_raw("gadgets.calculator.historyEnabled", json!(false), cx);
+    rig.set_raw("gadgets.calculator.history_enabled", json!(false), cx);
 
     cx.update(|cx| registry::force_close(WindowId::Settings, cx));
     cx.run_until_parked();
 
     assert_eq!(
-        fake.stored("gadgets.calculator.historyEnabled"),
+        fake.stored("gadgets.calculator.history_enabled"),
         Some(json!(false))
     );
 }
@@ -649,23 +649,23 @@ fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestApp
 fn flush_blocking_writes_the_queue_on_the_calling_thread(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    rig.set_raw("controlChannel.enabled", json!(true), cx);
+    rig.set_raw("control_channel.enabled", json!(true), cx);
     let result = rig.model.update(cx, |model, _| model.flush_blocking());
     assert_eq!(result, Ok(()));
-    assert_eq!(fake.stored("controlChannel.enabled"), Some(json!(true)));
+    assert_eq!(fake.stored("control_channel.enabled"), Some(json!(true)));
     // The echo of that write is still swallowed.
     cx.run_until_parked();
-    assert_eq!(rig.changed(), ["controlChannel.enabled"]);
+    assert_eq!(rig.changed(), ["control_channel.enabled"]);
 }
 
 #[gpui::test]
 fn an_unset_option_removes_the_key(cx: &mut TestAppContext) {
-    let fake = FakeSettings::new([("updates.skippedVersion", json!("0.17.0"))]);
+    let fake = FakeSettings::new([("updates.skipped_version", json!("0.17.0"))]);
     let rig = rig(&fake, cx);
     rig.model
         .update(cx, |model, cx| model.set::<UpdatesSkippedVersion>(None, cx));
     settle(cx);
-    assert_eq!(fake.stored("updates.skippedVersion"), None);
+    assert_eq!(fake.stored("updates.skipped_version"), None);
     assert_eq!(
         rig.model
             .read_with(cx, |model, _| model.get::<UpdatesSkippedVersion>()),

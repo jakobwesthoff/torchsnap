@@ -74,7 +74,7 @@ impl Instance {
     /// A seen welcome window and no update checks keep the instance from
     /// opening a window or reaching the network on its own.
     fn start_configured(extra_settings: Value, prepare: impl FnOnce(&Path)) -> Self {
-        let mut settings = json!({"welcome.seenRevision": 999, "updates.automaticChecks": false});
+        let mut settings = json!({"welcome.seen_revision": 999, "updates.automatic_checks": false});
         settings
             .as_object_mut()
             .expect("an object")
@@ -612,7 +612,7 @@ fn a_settings_pane_is_found_and_ready_to_open() {
 #[test]
 #[ignore = "starts the app; run through `just test-control`"]
 fn the_console_opens_and_shows_records_while_it_is_enabled() {
-    let app = Instance::start_with_settings(json!({"devConsole.enabled": true}));
+    let app = Instance::start_with_settings(json!({"dev_console.enabled": true}));
 
     assert_eq!(
         app.call("window.open", json!({"id": "console"})),
@@ -630,7 +630,7 @@ fn the_console_opens_and_shows_records_while_it_is_enabled() {
 #[test]
 #[ignore = "starts the app; run through `just test-control`"]
 fn the_console_refuses_to_open_while_it_is_disabled() {
-    let app = Instance::start_with_settings(json!({"devConsole.enabled": false}));
+    let app = Instance::start_with_settings(json!({"dev_console.enabled": false}));
 
     let error = app.call_error("window.open", json!({"id": "console"}));
 
@@ -727,9 +727,9 @@ fn a_socket_a_late_predecessor_removed_is_bound_again() {
 #[test]
 #[ignore = "starts the app; run through `just test-control`"]
 fn a_fresh_profile_opens_the_welcome_on_its_first_page() {
-    // No `welcome.seenRevision`: a first start. Checks stay off so the
+    // No `welcome.seen_revision`: a first start. Checks stay off so the
     // instance reaches no network.
-    let app = Instance::start_with(json!({"updates.automaticChecks": false}), |_| {});
+    let app = Instance::start_with(json!({"updates.automatic_checks": false}), |_| {});
 
     app.eventually("the welcome opening", |app| {
         window_entry(&app.call("windows", Value::Null), "welcome")["open"] == true

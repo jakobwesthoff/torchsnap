@@ -574,7 +574,7 @@ fn the_developer_tools_entry_is_hidden_while_the_dev_console_is_off(cx: &mut Tes
     let off = backend(entries());
     let (launcher_off, cx) = launcher_with_settings(
         off,
-        FakeSettings::new([("devConsole.enabled", serde_json::json!(false))]),
+        FakeSettings::new([("dev_console.enabled", serde_json::json!(false))]),
         cx,
     );
     type_query(&launcher_off, "s", cx);
@@ -591,7 +591,7 @@ fn the_developer_tools_entry_is_listed_while_the_dev_console_is_on(cx: &mut Test
     ];
     let (launcher, cx) = launcher_with_settings(
         backend(entries),
-        FakeSettings::new([("devConsole.enabled", serde_json::json!(true))]),
+        FakeSettings::new([("dev_console.enabled", serde_json::json!(true))]),
         cx,
     );
     type_query(&launcher, "s", cx);

@@ -28,14 +28,14 @@ fn port_with(
 fn a_write_sets_saves_and_announces_each_key() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (store, port) = port_in(&dir);
-    store.set("updates.skippedVersion", json!("0.17.0"));
+    store.set("updates.skipped_version", json!("0.17.0"));
     let mut changes = port.changes();
 
     let tag = WriteTag::mint();
     port.write(
         vec![
-            ("mascotMode".to_owned(), json!("off")),
-            ("updates.skippedVersion".to_owned(), Value::Null),
+            ("mascot_mode".to_owned(), json!("off")),
+            ("updates.skipped_version".to_owned(), Value::Null),
         ],
         tag,
     )
@@ -44,11 +44,11 @@ fn a_write_sets_saves_and_announces_each_key() {
     let on_disk: Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).expect("saved"))
             .expect("JSON");
-    assert_eq!(on_disk, json!({"mascotMode": "off"}));
+    assert_eq!(on_disk, json!({"mascot_mode": "off"}));
     assert_eq!(
         block_on(changes.next()),
         Some(Broadcast::Item(SettingChange {
-            key: "mascotMode".to_owned(),
+            key: "mascot_mode".to_owned(),
             value: json!("off"),
             writer: Some(tag),
         }))
@@ -56,7 +56,7 @@ fn a_write_sets_saves_and_announces_each_key() {
     assert_eq!(
         block_on(changes.next()),
         Some(Broadcast::Item(SettingChange {
-            key: "updates.skippedVersion".to_owned(),
+            key: "updates.skipped_version".to_owned(),
             value: Value::Null,
             writer: Some(tag),
         }))
@@ -79,7 +79,7 @@ fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
             std::thread::spawn(move || {
                 for round in 0..100 {
                     let value = json!("x".repeat(1 + (thread + round) % 3 * 2000));
-                    port.write(vec![("mascotMode".to_owned(), value)], WriteTag::mint())
+                    port.write(vec![("mascot_mode".to_owned(), value)], WriteTag::mint())
                         .expect("the write saves");
                 }
             })
@@ -89,9 +89,9 @@ fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
         let store = store.clone();
         std::thread::spawn(move || {
             for round in 0..400 {
-                store.set("updates.lastCheck", json!(round));
+                store.set("updates.last_check", json!(round));
                 store.save().expect("the update machine's save succeeds");
-                store.notify("updates.lastCheck");
+                store.notify("updates.last_check");
             }
         })
     };
@@ -104,15 +104,15 @@ fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
         &std::fs::read(dir.path().join("settings.json")).expect("file exists"),
     )
     .expect("the file is valid JSON");
-    assert!(on_disk["mascotMode"].is_string());
-    assert!(on_disk["updates.lastCheck"].is_number());
+    assert!(on_disk["mascot_mode"].is_string());
+    assert!(on_disk["updates.last_check"].is_number());
 }
 
 #[test]
 fn an_empty_write_saves_the_store_and_announces_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (store, port) = port_in(&dir);
-    store.set("mascotMode", json!("off"));
+    store.set("mascot_mode", json!("off"));
     let mut changes = port.changes();
 
     port.write(Vec::new(), WriteTag::mint()).expect("saves");
@@ -120,7 +120,7 @@ fn an_empty_write_saves_the_store_and_announces_nothing() {
     let on_disk: Value =
         serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).expect("saved"))
             .expect("JSON");
-    assert_eq!(on_disk, json!({"mascotMode": "off"}));
+    assert_eq!(on_disk, json!({"mascot_mode": "off"}));
     assert!(
         changes.next().now_or_never().is_none(),
         "no key was written, so none is announced"

@@ -340,7 +340,7 @@ fn a_retention_below_one_day_counts_as_one_day() {
     let dir = tempfile::tempdir().expect("tempdir");
     let gadget = gadget_with_data_dir(dir.path());
 
-    gadget.setting_changed("retentionDays", serde_json::json!(0));
+    gadget.setting_changed("retention_days", serde_json::json!(0));
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 1);
 }
@@ -350,7 +350,7 @@ fn an_oversized_retention_saturates_instead_of_wrapping_to_zero() {
     let dir = tempfile::tempdir().expect("tempdir");
     let gadget = gadget_with_data_dir(dir.path());
 
-    gadget.setting_changed("retentionDays", serde_json::json!(4_294_967_296u64));
+    gadget.setting_changed("retention_days", serde_json::json!(4_294_967_296u64));
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), u32::MAX);
 }
@@ -360,7 +360,7 @@ fn a_retention_in_range_is_used_as_is() {
     let dir = tempfile::tempdir().expect("tempdir");
     let gadget = gadget_with_data_dir(dir.path());
 
-    gadget.setting_changed("retentionDays", serde_json::json!(90));
+    gadget.setting_changed("retention_days", serde_json::json!(90));
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 90);
 }
@@ -375,7 +375,7 @@ fn a_retention_that_is_not_a_whole_number_is_ignored() {
         serde_json::json!("7"),
         serde_json::json!(1.5),
     ] {
-        gadget.setting_changed("retentionDays", value);
+        gadget.setting_changed("retention_days", value);
     }
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 30);

@@ -1606,7 +1606,7 @@ fn an_event_the_history_does_not_handle_changes_nothing() {
     rig.open("");
 
     let reply = rig.update(&[UiEvent::Setting {
-        key: "retentionDays".into(),
+        key: "retention_days".into(),
         value: "7".into(),
     }]);
 

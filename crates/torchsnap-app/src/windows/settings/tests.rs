@@ -721,7 +721,7 @@ fn the_shortcut_row_keeps_its_own_message_while_the_banner_shows(cx: &mut TestAp
     cx.update(|_, cx| {
         let settings = crate::app_state::models(cx).settings;
         settings.update(cx, |settings, cx| {
-            settings.set_raw("globalShortcut", serde_json::json!("Control+K"), cx);
+            settings.set_raw("global_shortcut", serde_json::json!("Control+K"), cx);
         });
     });
     cx.executor()

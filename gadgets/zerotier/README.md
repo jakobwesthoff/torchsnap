@@ -8,7 +8,7 @@ A query is matched against the networks the local `zerotier-one` daemon
 lists and the ones the gadget has seen before. An entry joins or leaves a
 network, copies its id, forgets it or opens the settings. Typing a
 16-character hexadecimal id offers to connect to that network. The gadget
-finds the daemon's auth token by itself and has a `manualToken` setting
+finds the daemon's auth token by itself and has a `manual_token` setting
 for when that fails.
 
 ## What it uses

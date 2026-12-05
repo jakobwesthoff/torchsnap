@@ -71,7 +71,7 @@ pub const WINDOW_SIZE: (f32, f32) = (640.0, 520.0);
 pub const MINIMUM_SIZE: (f32, f32) = (560.0, 480.0);
 
 /// The settings key of the launcher shortcut.
-const SHORTCUT_KEY: &str = "globalShortcut";
+const SHORTCUT_KEY: &str = "global_shortcut";
 
 /// The space around the page, below the title strip.
 const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);

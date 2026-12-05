@@ -8,8 +8,8 @@ use serde_json::json;
 /// A gadget with one key of each default type and one shortcut.
 fn namespace() -> GadgetNamespace {
     let defaults = [
-        ("historyEnabled", json!(true)),
-        ("retentionDays", json!(30)),
+        ("history_enabled", json!(true)),
+        ("retention_days", json!(30)),
         ("ratio", json!(0.5)),
         ("apiKey", json!("")),
         ("mode", json!("full")),
@@ -56,7 +56,7 @@ fn toggle(key: &str) -> Item {
 
 fn slider() -> Item {
     Item::Slider {
-        key: "retentionDays".into(),
+        key: "retention_days".into(),
         label: "Keep entries for".into(),
         description: None,
         min: 1.0,
@@ -153,7 +153,7 @@ fn is(key: &str, value: Value) -> Condition {
 }
 
 fn toggle_when(conditions: Vec<Condition>) -> Item {
-    edited(toggle("historyEnabled"), |item| {
+    edited(toggle("history_enabled"), |item| {
         if let Item::Toggle { enabled_when, .. } = item {
             *enabled_when = conditions;
         }
@@ -171,12 +171,12 @@ fn page_with_every_item_type_passes() {
             Section {
                 title: Some("History".into()),
                 items: vec![
-                    toggle("historyEnabled"),
+                    toggle("history_enabled"),
                     slider(),
                     number(Some(0.0), Some(1.0)),
                     edited(text(), |item| {
                         if let Item::Text { enabled_when, .. } = item {
-                            *enabled_when = vec![is("historyEnabled", json!(true))];
+                            *enabled_when = vec![is("history_enabled", json!(true))];
                         }
                     }),
                     choice(&["off", "full", "sidekick"]),
@@ -215,7 +215,7 @@ fn section_without_items_is_rejected() {
         sections: vec![
             Section {
                 title: None,
-                items: vec![toggle("historyEnabled")],
+                items: vec![toggle("history_enabled")],
             },
             Section {
                 title: None,
@@ -235,7 +235,7 @@ fn blank_section_title_is_rejected() {
     let page = SettingsPage {
         sections: vec![Section {
             title: Some("  ".into()),
-            items: vec![toggle("historyEnabled")],
+            items: vec![toggle("history_enabled")],
         }],
     };
     let error = page
@@ -264,11 +264,11 @@ fn key_used_by_two_items_names_both() {
         sections: vec![
             Section {
                 title: Some("A".into()),
-                items: vec![toggle("historyEnabled")],
+                items: vec![toggle("history_enabled")],
             },
             Section {
                 title: Some("B".into()),
-                items: vec![stats("stats"), toggle("historyEnabled")],
+                items: vec![stats("stats"), toggle("history_enabled")],
             },
         ],
     };
@@ -278,8 +278,8 @@ fn key_used_by_two_items_names_both() {
         .to_string();
     assert_eq!(
         error,
-        "section 2 \"B\", item 2 (toggle \"historyEnabled\"): key \"historyEnabled\" \
-             is already used by section 1 \"A\", item 1 (toggle \"historyEnabled\")"
+        "section 2 \"B\", item 2 (toggle \"history_enabled\"): key \"history_enabled\" \
+             is already used by section 1 \"A\", item 1 (toggle \"history_enabled\")"
     );
 }
 
@@ -304,9 +304,9 @@ fn shortcut_used_twice_is_rejected() {
 #[test]
 fn toggle_needs_a_boolean_default() {
     assert_eq!(
-        problem(toggle("retentionDays")),
-        "section 1 \"Main\", item 1 (toggle \"retentionDays\"): \
-             default 30 of key \"retentionDays\" must be a boolean"
+        problem(toggle("retention_days")),
+        "section 1 \"Main\", item 1 (toggle \"retention_days\"): \
+             default 30 of key \"retention_days\" must be a boolean"
     );
 }
 
@@ -349,7 +349,7 @@ fn integer_flag_must_match_the_default() {
 
     let integer_default = edited(number(None, None), |item| {
         if let Item::Number { key, .. } = item {
-            *key = "retentionDays".into();
+            *key = "retention_days".into();
         }
     });
     let error = problem(integer_default);
@@ -376,13 +376,13 @@ fn the_integer_flag_messages_in_full() {
 
     let integer_default = edited(number(None, None), |item| {
         if let Item::Number { key, .. } = item {
-            *key = "retentionDays".into();
+            *key = "retention_days".into();
         }
     });
     assert_eq!(
         problem(integer_default),
-        "section 1 \"Main\", item 1 (number \"retentionDays\"): default 30 of key \
-             \"retentionDays\" is an integer, but the item stores floats"
+        "section 1 \"Main\", item 1 (number \"retention_days\"): default 30 of key \
+             \"retention_days\" is an integer, but the item stores floats"
     );
 }
 
@@ -390,10 +390,10 @@ fn the_integer_flag_messages_in_full() {
 fn text_needs_a_string_default() {
     let item = edited(text(), |item| {
         if let Item::Text { key, .. } = item {
-            *key = "historyEnabled".into();
+            *key = "history_enabled".into();
         }
     });
-    assert!(problem(item).ends_with("default true of key \"historyEnabled\" must be a string"));
+    assert!(problem(item).ends_with("default true of key \"history_enabled\" must be a string"));
 }
 
 #[test]
@@ -406,10 +406,10 @@ fn choice_needs_a_string_default_among_the_options() {
 
     let item = edited(choice(&["off", "full"]), |item| {
         if let Item::Choice { key, .. } = item {
-            *key = "retentionDays".into();
+            *key = "retention_days".into();
         }
     });
-    assert!(problem(item).ends_with("default 30 of key \"retentionDays\" must be a string"));
+    assert!(problem(item).ends_with("default 30 of key \"retention_days\" must be a string"));
 }
 
 // =====================================================
@@ -426,7 +426,7 @@ fn slider_min_must_be_below_max() {
     });
     assert_eq!(
         problem(item),
-        "section 1 \"Main\", item 1 (slider \"retentionDays\"): \
+        "section 1 \"Main\", item 1 (slider \"retention_days\"): \
              min 30 must be less than max 30"
     );
 }
@@ -549,7 +549,7 @@ fn number_default_must_respect_its_bounds() {
 #[test]
 fn integer_number_needs_whole_bounds() {
     let item = Item::Number {
-        key: "retentionDays".into(),
+        key: "retention_days".into(),
         label: "Days".into(),
         description: None,
         min: Some(0.5),
@@ -767,11 +767,11 @@ fn condition_key_must_be_declared() {
 fn condition_value_must_have_the_default_type() {
     let error = problem(toggle_when(vec![
         is("mode", json!("full")),
-        is("retentionDays", json!("30")),
+        is("retention_days", json!("30")),
     ]));
     assert!(
         error.ends_with(
-            "enabled-when is \"30\" is a string, but the default of \"retentionDays\" is 30"
+            "enabled-when is \"30\" is a string, but the default of \"retention_days\" is 30"
         ),
         "{error}"
     );
@@ -801,7 +801,7 @@ fn action_conditions_are_checked() {
 
 #[test]
 fn condition_holds_compares_values() {
-    let on = is("historyEnabled", json!(true));
+    let on = is("history_enabled", json!(true));
     assert!(on.holds(Some(&json!(true))));
     assert!(!on.holds(Some(&json!(false))));
     assert!(!on.holds(None), "a missing value equals nothing");
@@ -814,7 +814,7 @@ fn condition_holds_compares_values() {
     assert!(!not_off.holds(Some(&json!("off"))));
     assert!(not_off.holds(None));
 
-    let one = is("retentionDays", json!(1));
+    let one = is("retention_days", json!(1));
     assert!(one.holds(Some(&json!(1.0))), "numbers compare by value");
     assert!(!one.holds(Some(&json!("1"))), "a string is not a number");
 }
@@ -852,15 +852,15 @@ fn value_format_display() {
 
 #[test]
 fn items_report_type_key_and_conditions() {
-    let condition = is("historyEnabled", json!(true));
+    let condition = is("history_enabled", json!(true));
     let cases = [
         (
             toggle_when(vec![condition.clone()]),
             "toggle",
-            Some("historyEnabled"),
+            Some("history_enabled"),
             1,
         ),
-        (slider(), "slider", Some("retentionDays"), 0),
+        (slider(), "slider", Some("retention_days"), 0),
         (number(None, None), "number", Some("ratio"), 0),
         (text(), "text", Some("apiKey"), 0),
         (choice(&["a", "b"]), "choice", Some("mode"), 0),

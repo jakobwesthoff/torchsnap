@@ -14,7 +14,7 @@ api = "0.12"
 # the per-OS canonical paths fails (most often on Linux without
 # a `zerotier-one` group, or macOS users who have never run the
 # official UI). Empty string means "no override".
-manualToken = ""
+manual_token = ""
 
 [storage.sql]
 migrations = [

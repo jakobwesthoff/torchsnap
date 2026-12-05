@@ -14,7 +14,7 @@ windows (`torchsnap-app` does). A handler per method sits in `handlers/`:
 `window.screenshot`. `handler::HandlerRegistry` maps a method name to its
 handler.
 
-The setting `controlChannel.enabled` switches the server on and off.
+The setting `control_channel.enabled` switches the server on and off.
 `start_control_server_reactor` watches that setting and starts or stops the
 server while the app runs. On a target without Unix sockets the server is
 the stub in `unsupported`.

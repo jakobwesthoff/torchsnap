@@ -230,7 +230,7 @@ fn update_model(phase: Phase, cx: &mut TestAppContext) -> Arc<FakeUpdate> {
 
 #[gpui::test]
 fn the_switch_on_at_start_makes_the_app_regular(cx: &mut TestAppContext) {
-    let (fake, _, _) = started(&[("showInDock", json!(true))], cx);
+    let (fake, _, _) = started(&[("show_in_dock", json!(true))], cx);
     assert_eq!(fake.calls(), [REGULAR]);
     assert!(cx.update(|cx| shown(cx)));
 }
@@ -247,7 +247,7 @@ fn the_switch_off_at_start_leaves_the_policy_to_the_startup_phase(cx: &mut TestA
 
 #[gpui::test]
 fn starting_with_the_switch_on_does_not_take_the_focus(cx: &mut TestAppContext) {
-    let (_, _, recorder) = started_recording(&[("showInDock", json!(true))], cx);
+    let (_, _, recorder) = started_recording(&[("show_in_dock", json!(true))], cx);
     assert_eq!(recorder.activations(), 0);
 }
 
@@ -310,7 +310,7 @@ fn a_reloaded_switch_sets_the_menu_bar_and_nothing_more(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn a_start_with_the_switch_on_bounces_an_active_app(cx: &mut TestAppContext) {
-    let (_, events) = started_ordered(&[("showInDock", json!(true))], true, cx);
+    let (_, events) = started_ordered(&[("show_in_dock", json!(true))], true, cx);
     assert_eq!(logged(&events), ["regular true", "set_menus", "deactivate"]);
 
     cx.executor().advance_clock(REACTIVATE_DELAY);
@@ -322,14 +322,14 @@ fn a_start_with_the_switch_on_bounces_an_active_app(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_start_with_the_switch_on_leaves_an_inactive_app_alone(cx: &mut TestAppContext) {
-    let (_, events) = started_ordered(&[("showInDock", json!(true))], false, cx);
+    let (_, events) = started_ordered(&[("show_in_dock", json!(true))], false, cx);
     cx.executor().advance_clock(REACTIVATE_DELAY);
     assert_eq!(logged(&events), ["regular true", "set_menus"]);
 }
 
 #[gpui::test]
 fn turning_the_switch_off_drops_the_menu_bar_after_the_policy(cx: &mut TestAppContext) {
-    let (settings, events) = started_ordered(&[("showInDock", json!(true))], false, cx);
+    let (settings, events) = started_ordered(&[("show_in_dock", json!(true))], false, cx);
     events.borrow_mut().clear();
 
     choose_in_dock(&settings, false, cx);
@@ -367,7 +367,7 @@ fn a_reload_after_a_choice_does_not_activate(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn turning_the_switch_off_applies_at_once_without_activating(cx: &mut TestAppContext) {
-    let (fake, settings, recorder) = started_recording(&[("showInDock", json!(true))], cx);
+    let (fake, settings, recorder) = started_recording(&[("show_in_dock", json!(true))], cx);
     let before = recorder.activations();
 
     set_show_in_dock(&settings, false, cx);
@@ -379,7 +379,7 @@ fn turning_the_switch_off_applies_at_once_without_activating(cx: &mut TestAppCon
 
 #[gpui::test]
 fn another_setting_changing_makes_no_platform_call(cx: &mut TestAppContext) {
-    let (fake, settings, _) = started(&[("showInDock", json!(true))], cx);
+    let (fake, settings, _) = started(&[("show_in_dock", json!(true))], cx);
     let before = fake.calls().len();
 
     cx.update(|cx| {
@@ -406,7 +406,7 @@ fn init_follows_the_settings_model_of_the_app_state(cx: &mut TestAppContext) {
     let fake = Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        let settings = settings_model(FakeSettings::new([("showInDock", json!(true))]), cx);
+        let settings = settings_model(FakeSettings::new([("show_in_dock", json!(true))]), cx);
         let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let mut state = AppState::new(torchsnap_platform::Platform::unsupported());
@@ -477,13 +477,13 @@ fn the_menu_bar_comes_with_the_switch_and_goes_with_it(cx: &mut TestAppContext) 
 
 #[gpui::test]
 fn a_regular_start_has_the_menu_bar_at_once(cx: &mut TestAppContext) {
-    let _ = started(&[("showInDock", json!(true))], cx);
+    let _ = started(&[("show_in_dock", json!(true))], cx);
     assert_eq!(menu_names(cx), ["Torchsnap", "Launcher", "Edit", "Window"]);
 }
 
 #[gpui::test]
 fn the_application_menu_has_the_usual_items_in_order(cx: &mut TestAppContext) {
-    let _ = started(&[("showInDock", json!(true))], cx);
+    let _ = started(&[("show_in_dock", json!(true))], cx);
     assert_eq!(
         bar(cx)[0],
         "Torchsnap: About Torchsnap [app::ShowAbout] | --- | \
@@ -496,7 +496,7 @@ fn the_application_menu_has_the_usual_items_in_order(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_other_menus_offer_the_launcher_editing_and_windows(cx: &mut TestAppContext) {
-    let _ = started(&[("showInDock", json!(true))], cx);
+    let _ = started(&[("show_in_dock", json!(true))], cx);
     let bar = bar(cx);
     assert_eq!(bar[1], "Launcher: Open Launcher [app::OpenLauncher]");
     assert_eq!(
@@ -512,7 +512,7 @@ fn the_other_menus_offer_the_launcher_editing_and_windows(cx: &mut TestAppContex
 
 #[gpui::test]
 fn developer_tools_are_in_the_launcher_menu_only_while_the_console_is_on(cx: &mut TestAppContext) {
-    let (_, settings, _) = started(&[("showInDock", json!(true))], cx);
+    let (_, settings, _) = started(&[("show_in_dock", json!(true))], cx);
 
     set_console(&settings, true, cx);
     assert_eq!(
@@ -528,7 +528,7 @@ fn developer_tools_are_in_the_launcher_menu_only_while_the_console_is_on(cx: &mu
 #[gpui::test]
 fn the_first_menu_bar_shows_a_waiting_update(cx: &mut TestAppContext) {
     let _update = update_model(offer("0.17.0"), cx);
-    let _ = started(&[("showInDock", json!(true))], cx);
+    let _ = started(&[("show_in_dock", json!(true))], cx);
     assert!(
         bar(cx)[0].contains("Update to 0.17.0... [app::CheckForUpdates]"),
         "{}",
@@ -539,7 +539,7 @@ fn the_first_menu_bar_shows_a_waiting_update(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_waiting_update_relabels_and_its_end_restores_the_menu_item(cx: &mut TestAppContext) {
     let update = update_model(Phase::Idle, cx);
-    let (_, _, dock) = started(&[("showInDock", json!(true))], cx);
+    let (_, _, dock) = started(&[("show_in_dock", json!(true))], cx);
     let dock_sets = dock.borrow().len();
 
     update.announce_phase(offer("0.17.0"));
@@ -558,7 +558,7 @@ fn a_waiting_update_relabels_and_its_end_restores_the_menu_item(cx: &mut TestApp
 
 #[gpui::test]
 fn a_setting_that_changes_no_menu_sets_none(cx: &mut TestAppContext) {
-    let (_, settings, dock) = started(&[("showInDock", json!(true))], cx);
+    let (_, settings, dock) = started(&[("show_in_dock", json!(true))], cx);
     let bar_before = bar(cx);
     let dock_sets = dock.borrow().len();
 
@@ -593,7 +593,7 @@ fn the_dock_menu_offers_the_launcher_and_settings(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_dock_menu_adds_developer_tools_while_the_console_is_on(cx: &mut TestAppContext) {
-    let (_, settings, dock) = started(&[("devConsole.enabled", json!(true))], cx);
+    let (_, settings, dock) = started(&[("dev_console.enabled", json!(true))], cx);
     assert_eq!(
         dock_rows(&dock.borrow()[0]),
         [
@@ -643,7 +643,7 @@ fn the_console_switch_rebuilds_the_dock_menu(cx: &mut TestAppContext) {
 fn the_menus_follow_the_console_without_a_tray(cx: &mut TestAppContext) {
     // No tray was shown or installed in this app: the follower reads
     // the models itself.
-    let (_, settings, dock) = started(&[("showInDock", json!(true))], cx);
+    let (_, settings, dock) = started(&[("show_in_dock", json!(true))], cx);
     set_console(&settings, true, cx);
     assert_eq!(dock.borrow().len(), 2);
     assert!(bar(cx)[1].contains("Developer Tools..."));

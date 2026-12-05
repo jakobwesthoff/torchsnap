@@ -17,7 +17,7 @@
 //!   the next draws avoid it. The launcher calls it when the window is
 //!   released, when it hides and when a settings change replaces the mascot.
 //! - `reconcile` brings a held mascot in line with the settings. A change
-//!   of `mascotMode`, `randomMascots` or `showNsfwMascots` applies at once
+//!   of `mascot_mode`, `random_mascots` or `show_nsfw_mascots` applies at once
 //!   to the open launcher. Turning NSFW off replaces an NSFW variant in
 //!   the same step. While the launcher is hidden a change does nothing:
 //!   the next show draws with the new settings.
@@ -49,7 +49,7 @@ pub struct PreparedMascot {
     pub image: Arc<RenderImage>,
     /// The edge of the WebP file the image was decoded from.
     pub file_size: u32,
-    /// Whether `randomMascots` was on when the variant was drawn. With it
+    /// Whether `random_mascots` was on when the variant was drawn. With it
     /// off the variant is `original`, which is not a draw to remember.
     pub random: bool,
 }
@@ -101,7 +101,7 @@ pub enum Plan {
 }
 
 /// Compares the held mascot with the settings. `random` is part of the
-/// comparison because a variant held under `randomMascots` off is the
+/// comparison because a variant held under `random_mascots` off is the
 /// original, which a user who turns the setting on does not expect to
 /// keep seeing.
 pub fn plan(held: Option<&PreparedMascot>, wanted: MascotSettings, data: &MascotData) -> Plan {

@@ -8,7 +8,7 @@ icon = "heroicons:beaker"
 
 [settings]
 enabledFlag = true
-retentionDays = 30
+retention_days = 30
 greeting = "hello"
 
 [permissions]

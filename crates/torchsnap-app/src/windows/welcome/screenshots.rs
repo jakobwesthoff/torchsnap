@@ -40,7 +40,7 @@ enum Variant {
 
 fn install_fixture(variant: Variant, cx: &mut App) {
     let settings = settings_model(
-        FakeSettings::new([("globalShortcut", json!("Super+Shift+Space"))]),
+        FakeSettings::new([("global_shortcut", json!("Super+Shift+Space"))]),
         cx,
     );
     let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
@@ -58,7 +58,7 @@ fn install_fixture(variant: Variant, cx: &mut App) {
     cx.set_global(state);
     let problems = match variant {
         Variant::ShortcutRejected => vec![(
-            "globalShortcut",
+            "global_shortcut",
             ShortcutProblem::Rejected {
                 error: SharedError::msg("HotKey already registered"),
             },

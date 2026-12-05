@@ -7,7 +7,7 @@ change, and the console's start from its setting.
 ## How it works
 
 `FileSettingsStore` reads and writes one flat JSON object. Its keys are
-dotted names such as `controlChannel.enabled` or `gadgets.<id>.<key>`.
+dotted names such as `control_channel.enabled` or `gadgets.<id>.<key>`.
 `SettingsStore` is the trait the rest of the host takes, so a test can hand
 in another store.
 
@@ -26,7 +26,7 @@ keeps only the latest value of a key that changed several times while a
 callback ran.
 
 `console_start` builds the console collector from the stored
-`devConsole.enabled` and keeps it in step with the setting.
+`dev_console.enabled` and keeps it in step with the setting.
 
 The `test-support` feature adds `memory::MemorySettings`, a store in
 memory that counts saves and can be told to fail one. Only
@@ -45,7 +45,7 @@ dev-dependencies enable it.
 
    ```rust
    let enabled_watch: SettingsWatch<bool> =
-       notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
+       notifier.watch_with_initial("control_channel.enabled", Value::from(initial_enabled));
    ```
 
 3. Add a key of the host by adding it to the table in `keys.rs`, with its

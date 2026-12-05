@@ -72,9 +72,9 @@ fn automatic_checks_need_an_explicit_true() {
 
 #[test]
 fn setting_keys_match_the_tauri_build() {
-    assert_eq!(AUTOMATIC_CHECKS_KEY, "updates.automaticChecks");
-    assert_eq!(LAST_CHECK_KEY, "updates.lastCheck");
-    assert_eq!(SKIPPED_VERSION_KEY, "updates.skippedVersion");
+    assert_eq!(AUTOMATIC_CHECKS_KEY, "updates.automatic_checks");
+    assert_eq!(LAST_CHECK_KEY, "updates.last_check");
+    assert_eq!(SKIPPED_VERSION_KEY, "updates.skipped_version");
 }
 
 #[test]

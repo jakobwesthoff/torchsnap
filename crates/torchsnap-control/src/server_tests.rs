@@ -76,12 +76,12 @@ async fn the_reactor_opens_the_socket_when_the_setting_turns_on_and_closes_it_wh
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!socket.exists(), "the channel is off by default");
 
-    notifier.notify("controlChannel.enabled", json!(true));
+    notifier.notify("control_channel.enabled", json!(true));
     wait_for(&socket, true).await;
     let response = call(&socket, r#"{"jsonrpc":"2.0","id":9,"method":"windows"}"#).await;
     assert_eq!(response["result"], json!({"windows": []}));
 
-    notifier.notify("controlChannel.enabled", json!(false));
+    notifier.notify("control_channel.enabled", json!(false));
     wait_for(&socket, false).await;
 }
 
@@ -95,7 +95,7 @@ async fn the_handle_stops_the_server_and_removes_its_socket() {
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens settings"),
     );
-    store.set("controlChannel.enabled", json!(true));
+    store.set("control_channel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
     let handle = start_control_server_reactor(host, &notifier, &store);
     wait_for(&socket, true).await;
@@ -132,7 +132,7 @@ async fn the_handle_waits_for_a_starting_server_and_then_stops_it() {
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens settings"),
     );
-    store.set("controlChannel.enabled", json!(true));
+    store.set("control_channel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
     let handle = start_control_server_reactor(host, &notifier, &store);
     entered_rx.recv().expect("the reactor starts the server");
@@ -167,9 +167,9 @@ async fn run_reactor_to_its_end(
     changes: &[bool],
 ) {
     let notifier = SettingsNotifier::new();
-    let watch = notifier.watch_with_initial("controlChannel.enabled", json!(enabled));
+    let watch = notifier.watch_with_initial("control_channel.enabled", json!(enabled));
     for change in changes {
-        notifier.notify("controlChannel.enabled", json!(change));
+        notifier.notify("control_channel.enabled", json!(change));
     }
     let task = torchsnap_base::runtime::spawn(run_reactor(
         handle.clone(),
@@ -262,7 +262,7 @@ async fn a_stop_after_a_panicking_start_does_not_panic() {
         panic!("the host fails while the server starts")
     }));
     let notifier = SettingsNotifier::new();
-    let watch = notifier.watch_with_initial("controlChannel.enabled", json!(true));
+    let watch = notifier.watch_with_initial("control_channel.enabled", json!(true));
     let handle = ControlHandle::new();
     let task = torchsnap_base::runtime::spawn(run_reactor(
         handle.clone(),
@@ -289,7 +289,7 @@ async fn the_handle_leaves_a_socket_a_successor_bound() {
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens settings"),
     );
-    store.set("controlChannel.enabled", json!(true));
+    store.set("control_channel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
     let handle = start_control_server_reactor(host, &notifier, &store);
     wait_for(&socket, true).await;
@@ -311,7 +311,7 @@ async fn the_reactor_starts_at_once_when_the_stored_setting_is_on() {
         FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)
             .expect("opens settings"),
     );
-    store.set("controlChannel.enabled", json!(true));
+    store.set("control_channel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
 
     start_control_server_reactor(host, &notifier, &store);

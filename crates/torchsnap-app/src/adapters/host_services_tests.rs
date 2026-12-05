@@ -221,9 +221,9 @@ fn without_main_thread_services_every_shortcut_is_refused() {
     let refused = replace_hotkeys(
         None,
         &HotkeyHandlers::default(),
-        vec![registration("globalShortcut", "Alt+Space", &presses)],
+        vec![registration("global_shortcut", "Alt+Space", &presses)],
     );
-    assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+    assert_eq!(refused.keys().collect::<Vec<_>>(), ["global_shortcut"]);
 }
 
 thread_local! {
@@ -409,7 +409,7 @@ fn register_shortcuts_on_the_main_thread_registers_directly(cx: &mut TestAppCont
     let presses = Arc::new(AtomicUsize::new(0));
 
     let refused = services
-        .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+        .register_shortcuts(vec![registration("global_shortcut", "Alt+Space", &presses)])
         .expect("the main thread answers itself");
 
     assert!(refused.is_empty());
@@ -423,18 +423,18 @@ fn a_refused_shortcut_reports_the_reason_of_the_os(_cx: &mut TestAppContext) {
     let fake = Fake::new();
     fake.state()
         .refused_hotkeys
-        .insert("globalShortcut".into(), "HotKey already registered".into());
+        .insert("global_shortcut".into(), "HotKey already registered".into());
     fake.main_thread().install();
     let (main_thread, _recorder) = MainThread::recording();
     let (services, _events) = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
 
     let refused = services
-        .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+        .register_shortcuts(vec![registration("global_shortcut", "Alt+Space", &presses)])
         .expect("the main thread answers itself");
 
     assert_eq!(
-        refused.get("globalShortcut").map(ToString::to_string),
+        refused.get("global_shortcut").map(ToString::to_string),
         Some("HotKey already registered".to_owned())
     );
 }
@@ -447,14 +447,14 @@ fn a_round_during_a_recording_keeps_the_refusal_of_an_unchanged_shortcut(_cx: &m
     let fake = Fake::new();
     fake.state()
         .refused_hotkeys
-        .insert("globalShortcut".into(), "HotKey already registered".into());
+        .insert("global_shortcut".into(), "HotKey already registered".into());
     fake.main_thread().install();
     let (main_thread, _recorder) = MainThread::recording();
     let (services, _events) = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
     let round = || {
         services
-            .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+            .register_shortcuts(vec![registration("global_shortcut", "Alt+Space", &presses)])
             .expect("the main thread answers itself")
     };
     assert_eq!(round().len(), 1);
@@ -464,7 +464,7 @@ fn a_round_during_a_recording_keeps_the_refusal_of_an_unchanged_shortcut(_cx: &m
 
     assert_eq!(
         during_the_recording
-            .get("globalShortcut")
+            .get("global_shortcut")
             .map(ToString::to_string),
         Some("HotKey already registered".to_owned())
     );
@@ -501,7 +501,7 @@ fn register_shortcuts_off_the_main_thread_asks_it(cx: &mut TestAppContext) {
     let (main_thread, mut recorder) = MainThread::recording();
     let (services, _events) = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
-    let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+    let registrations = vec![registration("global_shortcut", "Alt+Space", &presses)];
 
     let caller = std::thread::spawn(move || services.register_shortcuts(registrations));
     assert!(cx.update(|cx| recorder.run_next(cx)));
@@ -528,7 +528,7 @@ fn register_shortcuts_reports_a_closing_main_thread_as_one_error(cx: &mut TestAp
     let (services, _events) = services(&fake, main_thread);
     let presses = Arc::new(AtomicUsize::new(0));
     let registrations = vec![
-        registration("globalShortcut", "Alt+Space", &presses),
+        registration("global_shortcut", "Alt+Space", &presses),
         registration("gadgets.notes.shortcut.new", "Alt+KeyN", &presses),
     ];
 
@@ -554,7 +554,7 @@ fn register_shortcuts_reports_a_timeout_as_one_error_and_cancels_the_closure(
         main_thread.with_timeout(std::time::Duration::from_millis(20)),
     );
     let presses = Arc::new(AtomicUsize::new(0));
-    let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+    let registrations = vec![registration("global_shortcut", "Alt+Space", &presses)];
 
     let error = std::thread::spawn(move || services.register_shortcuts(registrations))
         .join()

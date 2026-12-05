@@ -17,7 +17,7 @@ fn a_missing_file_is_an_empty_store() {
     let store = store_in(&dir);
 
     assert!(store.keys().is_empty());
-    assert_eq!(store.get("globalShortcut"), None);
+    assert_eq!(store.get("global_shortcut"), None);
 }
 
 /// The shape the Tauri store plugin writes and the benchmark tools'
@@ -28,22 +28,22 @@ fn reads_the_flat_dotted_key_file_the_tauri_store_writes() {
     std::fs::write(
         dir.path().join("settings.json"),
         r#"{
-              "controlChannel.enabled": true,
-              "gadgets.clipboard-manager.retentionDays": 30,
-              "globalShortcut": "CmdOrCtrl+Shift+Space"
+              "control_channel.enabled": true,
+              "gadgets.clipboard-manager.retention_days": 30,
+              "global_shortcut": "CmdOrCtrl+Shift+Space"
             }"#,
     )
     .expect("write fixture");
 
     let store = store_in(&dir);
 
-    assert_eq!(store.get("controlChannel.enabled"), Some(json!(true)));
+    assert_eq!(store.get("control_channel.enabled"), Some(json!(true)));
     assert_eq!(
-        store.get("gadgets.clipboard-manager.retentionDays"),
+        store.get("gadgets.clipboard-manager.retention_days"),
         Some(json!(30))
     );
     assert_eq!(
-        store.get("globalShortcut"),
+        store.get("global_shortcut"),
         Some(json!("CmdOrCtrl+Shift+Space"))
     );
 }
@@ -368,11 +368,11 @@ fn a_valid_or_missing_file_is_not_a_recovery() {
 fn delete_reports_whether_the_key_existed() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = store_in(&dir);
-    store.set("mascotMode", json!("center"));
+    store.set("mascot_mode", json!("center"));
 
-    assert!(store.delete("mascotMode"));
-    assert!(!store.delete("mascotMode"));
-    assert_eq!(store.get("mascotMode"), None);
+    assert!(store.delete("mascot_mode"));
+    assert!(!store.delete("mascot_mode"));
+    assert_eq!(store.get("mascot_mode"), None);
 }
 
 #[test]
@@ -395,14 +395,14 @@ fn set_stays_quiet_and_notify_announces_the_current_value() {
     let store = store_in(&dir);
     let mut changes = store.subscribe();
 
-    store.set("randomMascots", json!(false));
+    store.set("random_mascots", json!(false));
     assert!(changes.try_recv().is_err());
 
-    store.notify("randomMascots");
+    store.notify("random_mascots");
     assert_eq!(
         changes.try_recv().expect("announced"),
         SettingChange {
-            key: "randomMascots".to_string(),
+            key: "random_mascots".to_string(),
             value: json!(false),
             writer: None,
         }
@@ -416,13 +416,13 @@ fn notify_as_announces_the_current_value_tagged_with_its_writer() {
     let mut changes = store.subscribe();
     let writer = WriteTag::mint();
 
-    store.set("randomMascots", json!(false));
-    store.notify_as("randomMascots", writer);
+    store.set("random_mascots", json!(false));
+    store.notify_as("random_mascots", writer);
 
     assert_eq!(
         changes.try_recv().expect("announced"),
         SettingChange {
-            key: "randomMascots".to_string(),
+            key: "random_mascots".to_string(),
             value: json!(false),
             writer: Some(writer),
         }
@@ -435,7 +435,7 @@ fn notify_announces_without_a_writer() {
     let store = store_in(&dir);
     let mut changes = store.subscribe();
 
-    store.notify("randomMascots");
+    store.notify("random_mascots");
 
     assert_eq!(changes.try_recv().expect("announced").writer, None);
 }
@@ -447,9 +447,9 @@ fn a_tagged_announcement_carries_the_value_another_writer_stored_since() {
     let mut changes = store.subscribe();
     let writer = WriteTag::mint();
 
-    store.set("randomMascots", json!(false));
-    store.set("randomMascots", json!(true));
-    store.notify_as("randomMascots", writer);
+    store.set("random_mascots", json!(false));
+    store.set("random_mascots", json!(true));
+    store.notify_as("random_mascots", writer);
 
     let announced = changes.try_recv().expect("announced");
     assert_eq!(announced.value, json!(true));
@@ -592,4 +592,105 @@ fn a_broken_file_keeps_the_entries_on_reload() {
 
     assert!(store.reload().is_err());
     assert_eq!(store.get("a"), Some(json!(1)));
+}
+
+// =========================================================
+// Files written by 0.16
+// =========================================================
+
+const FILE_OF_0_16: &str = r#"{
+  "globalShortcut": "Alt+Space",
+  "mascotMode": "sidekick",
+  "gadgets.calculator.retentionDays": 30,
+  "enabled.calculator": true
+}"#;
+
+fn write_file_of_0_16(dir: &tempfile::TempDir) {
+    std::fs::write(dir.path().join("settings.json"), FILE_OF_0_16).expect("write fixture");
+}
+
+#[test]
+fn a_file_of_0_16_is_served_under_the_new_names_only() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_file_of_0_16(&dir);
+
+    let store = store_in(&dir);
+
+    assert_eq!(store.get("global_shortcut"), Some(json!("Alt+Space")));
+    assert_eq!(store.get("mascot_mode"), Some(json!("sidekick")));
+    assert_eq!(
+        store.get("gadgets.calculator.retention_days"),
+        Some(json!(30))
+    );
+    assert_eq!(store.get("enabled.calculator"), Some(json!(true)));
+    assert_eq!(store.get("globalShortcut"), None);
+    assert_eq!(store.get("gadgets.calculator.retentionDays"), None);
+}
+
+#[test]
+fn the_next_save_writes_the_migrated_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_file_of_0_16(&dir);
+    let store = store_in(&dir);
+
+    store.save().expect("saves");
+
+    let written: Value = serde_json::from_slice(
+        &std::fs::read(dir.path().join("settings.json")).expect("file exists"),
+    )
+    .expect("valid JSON");
+    assert_eq!(
+        written,
+        json!({
+            "global_shortcut": "Alt+Space",
+            "mascot_mode": "sidekick",
+            "gadgets.calculator.retention_days": 30,
+            "enabled.calculator": true,
+        })
+    );
+}
+
+#[test]
+fn a_migrated_file_reads_the_same_on_every_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_file_of_0_16(&dir);
+    store_in(&dir).save().expect("saves");
+
+    let again = store_in(&dir);
+
+    assert_eq!(again.get("mascot_mode"), Some(json!("sidekick")));
+    assert_eq!(again.keys().len(), 4);
+}
+
+#[test]
+fn the_recovering_open_migrates_too() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_file_of_0_16(&dir);
+
+    let (store, recovered) = recover(&dir);
+
+    assert!(recovered.is_none());
+    assert_eq!(store.get("mascot_mode"), Some(json!("sidekick")));
+    assert_eq!(store.get("mascotMode"), None);
+}
+
+#[test]
+fn a_reload_migrates_a_file_edited_with_old_names() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = store_in(&dir);
+    write_file_of_0_16(&dir);
+
+    let mut changed = store.reload().expect("reloads");
+    changed.sort();
+
+    assert_eq!(
+        changed,
+        [
+            "enabled.calculator",
+            "gadgets.calculator.retention_days",
+            "global_shortcut",
+            "mascot_mode",
+        ]
+    );
+    assert_eq!(store.get("mascot_mode"), Some(json!("sidekick")));
 }

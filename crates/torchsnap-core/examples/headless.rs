@@ -321,10 +321,10 @@ fn main() -> anyhow::Result<()> {
         Durability::Synced,
     )?);
     SettingsInit::from_store(&settings, "")
-        .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
-        .ensure("controlChannel.enabled", serve)
+        .ensure("global_shortcut", "CmdOrCtrl+Shift+Space")
+        .ensure("control_channel.enabled", serve)
         .ensure("frecency.enabled", true)
-        .ensure("websiteMetadata.cacheTtlDays", 30)
+        .ensure("website_metadata.cache_ttl_days", 30)
         .apply(&settings, "");
     let notifier = Arc::new(SettingsNotifier::new());
 

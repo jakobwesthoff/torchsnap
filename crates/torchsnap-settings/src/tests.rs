@@ -19,19 +19,19 @@ fn store() -> (tempfile::TempDir, Arc<dyn SettingsStore>) {
 #[test]
 fn init_fills_missing_keys_and_keeps_stored_values() {
     let (_dir, store) = store();
-    store.set("gadgets.clipboard-manager.retentionDays", json!(7));
+    store.set("gadgets.clipboard-manager.retention_days", json!(7));
 
     SettingsInit::from_store(&store, "gadgets.clipboard-manager.")
-        .ensure("retentionDays", 30)
-        .ensure("trackImages", true)
+        .ensure("retention_days", 30)
+        .ensure("track_images", true)
         .apply(&store, "gadgets.clipboard-manager.");
 
     assert_eq!(
-        store.get("gadgets.clipboard-manager.retentionDays"),
+        store.get("gadgets.clipboard-manager.retention_days"),
         Some(json!(7))
     );
     assert_eq!(
-        store.get("gadgets.clipboard-manager.trackImages"),
+        store.get("gadgets.clipboard-manager.track_images"),
         Some(json!(true))
     );
 }
@@ -53,7 +53,7 @@ fn apply_saves_the_file() {
     let (dir, store) = store();
 
     SettingsInit::from_store(&store, "")
-        .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
+        .ensure("global_shortcut", "CmdOrCtrl+Shift+Space")
         .apply(&store, "");
 
     let written = std::fs::read_to_string(dir.path().join("settings.json")).expect("saved");

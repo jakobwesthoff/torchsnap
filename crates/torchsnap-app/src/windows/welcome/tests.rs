@@ -257,7 +257,7 @@ fn the_back_arrow_goes_back_one_page_from_the_second_page_on(cx: &mut TestAppCon
 
 #[gpui::test]
 fn the_last_page_has_no_forward_button_and_shows_the_shortcut(cx: &mut TestAppContext) {
-    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
+    app(&[("global_shortcut", json!("Super+Shift+Space"))], &[], cx);
     let (handle, mut cx) = open(cx);
     go_to(4, handle, &mut cx);
 
@@ -274,7 +274,7 @@ fn the_last_page_has_no_forward_button_and_shows_the_shortcut(cx: &mut TestAppCo
 // The last page and a shortcut that does not work
 // =========================================================
 
-const STORED: (&str, fn() -> Value) = ("globalShortcut", || json!("Super+Shift+Space"));
+const STORED: (&str, fn() -> Value) = ("global_shortcut", || json!("Super+Shift+Space"));
 
 /// The last page of a window whose launcher shortcut is stored and has
 /// `problem`.
@@ -284,7 +284,7 @@ fn done_with_problem(
 ) -> (Rig, WindowHandle<Welcome>, VisualTestContext) {
     let rig = app(
         &[(STORED.0, STORED.1())],
-        &[("globalShortcut", problem)],
+        &[("global_shortcut", problem)],
         cx,
     );
     let (handle, mut visual) = open(cx);
@@ -389,7 +389,7 @@ fn a_problem_that_arrives_on_the_last_page_replaces_the_instruction(cx: &mut Tes
     assert!(exists(&mut visual, "welcome-keys"));
 
     rig.shortcuts.replace([(
-        "globalShortcut",
+        "global_shortcut",
         ShortcutProblem::Rejected {
             error: torchsnap_core::error::SharedError::msg("taken"),
         },
@@ -507,9 +507,9 @@ fn any_other_way_to_the_shortcut_page_keeps_focus_on_the_forward_button(cx: &mut
 #[gpui::test]
 fn the_shortcut_page_shows_the_recorder_and_a_problem_of_the_shortcut(cx: &mut TestAppContext) {
     app(
-        &[("globalShortcut", json!("Super+Shift+Space"))],
+        &[("global_shortcut", json!("Super+Shift+Space"))],
         &[(
-            "globalShortcut",
+            "global_shortcut",
             ShortcutProblem::TakenBy {
                 label: "Clipboard".to_owned(),
             },
@@ -525,7 +525,7 @@ fn the_shortcut_page_shows_the_recorder_and_a_problem_of_the_shortcut(cx: &mut T
 
 #[gpui::test]
 fn the_shortcut_page_has_no_problem_note_when_the_shortcut_works(cx: &mut TestAppContext) {
-    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
+    app(&[("global_shortcut", json!("Super+Shift+Space"))], &[], cx);
     let (handle, mut cx) = open(cx);
     go_to(2, handle, &mut cx);
     assert!(exists(&mut cx, "welcome-shortcut-section"));
@@ -1100,7 +1100,7 @@ fn snappy_stands_on_the_last_page_when_the_export_is_there(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_last_page_has_no_mascot_without_the_export(cx: &mut TestAppContext) {
-    app(&[("globalShortcut", json!("Super+Shift+Space"))], &[], cx);
+    app(&[("global_shortcut", json!("Super+Shift+Space"))], &[], cx);
     let (handle, mut visual) = open(cx);
     go_to(4, handle, &mut visual);
     assert!(!exists(&mut visual, "welcome-mascot"));

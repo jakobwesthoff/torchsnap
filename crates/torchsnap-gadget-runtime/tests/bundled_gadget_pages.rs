@@ -42,7 +42,7 @@ fn the_calculator_page_has_the_controls_of_its_react_panel() {
             _ => None,
         })
         .collect();
-    assert_eq!(toggles, ["heuristicEnabled", "historyEnabled"]);
+    assert_eq!(toggles, ["heuristic_enabled", "history_enabled"]);
 
     let Some(Item::Slider {
         key,
@@ -57,10 +57,10 @@ fn the_calculator_page_has_the_controls_of_its_react_panel() {
     else {
         panic!("a retention slider");
     };
-    assert_eq!((key.as_str(), *min, *max), ("retentionDays", 1.0, 365.0));
+    assert_eq!((key.as_str(), *min, *max), ("retention_days", 1.0, 365.0));
     assert_eq!(format.display(365.0), "1 year");
     assert_eq!(enabled_when.len(), 1, "off while the history is off");
-    assert_eq!(enabled_when[0].key, "historyEnabled");
+    assert_eq!(enabled_when[0].key, "history_enabled");
 
     assert!(items.iter().any(|item| matches!(
         item,

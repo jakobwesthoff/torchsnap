@@ -345,7 +345,7 @@ fn a_session_list_returns_its_selection_and_settings_without_warning() {
     let interest = rig.set.apply_session(
         &[
             ViewSubscription::Selection,
-            ViewSubscription::Setting("historyEnabled".into()),
+            ViewSubscription::Setting("history_enabled".into()),
             ViewSubscription::Setting("theme".into()),
             session_every("poll", 500),
         ],
@@ -355,7 +355,7 @@ fn a_session_list_returns_its_selection_and_settings_without_warning() {
     assert!(interest.selection);
     assert_eq!(
         interest.settings.into_iter().collect::<Vec<_>>(),
-        ["historyEnabled", "theme"]
+        ["history_enabled", "theme"]
     );
     assert!(interest.warnings.is_empty(), "{:?}", interest.warnings);
     assert_eq!(rig.set.keys(), ["poll"]);

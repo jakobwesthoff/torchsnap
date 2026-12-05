@@ -12,7 +12,7 @@ marked. An expression without a value shows why above the list. A
 history row's secondary action opens an entry view on top of it, with
 the result in the card of the inline view and its facts below. History
 is stored in the gadget's SQL database, and a scheduled task deletes
-rows older than the `retentionDays` setting.
+rows older than the `retention_days` setting.
 
 ## What it uses
 
@@ -20,7 +20,7 @@ rows older than the `retentionDays` setting.
   [CalcView, EntryView])` exports the gadget and its two views. The
   expressions are evaluated with `evalexpr`.
 - Permissions in `manifest.toml`: `clipboard` and `inline-view`.
-- Settings: `heuristicEnabled`, `historyEnabled` and `retentionDays`,
+- Settings: `heuristic_enabled`, `history_enabled` and `retention_days`,
   shown on the settings page.
 - Storage and schedule: `[storage.sql]` and the `retention-cleanup`
   schedule, which runs every 30 minutes.

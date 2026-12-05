@@ -263,7 +263,7 @@ fn a_change_from_elsewhere_reaches_the_recorder(cx: &mut TestAppContext) {
 fn a_change_of_another_key_leaves_the_recorder_alone(cx: &mut TestAppContext) {
     let (rig, cx) = rig(&[(KEY, json!("Control+Space"))], &[], cx);
     rig.settings
-        .foreign_change("globalShortcut", json!("Alt+K"));
+        .foreign_change("global_shortcut", json!("Alt+K"));
     cx.run_until_parked();
     assert_eq!(rig.caps(cx), ["⌃", "Space"]);
 }
@@ -298,7 +298,7 @@ fn the_row_message_ends_when_a_later_save_succeeds(cx: &mut TestAppContext) {
     rig.settings.heal_saves();
 
     rig.settings_model.update(cx, |settings, cx| {
-        settings.set_raw("mascotMode", json!("off"), cx);
+        settings.set_raw("mascot_mode", json!("off"), cx);
     });
     Rig::settle(cx);
 
@@ -311,7 +311,7 @@ fn a_failed_save_of_another_key_shows_nothing_on_the_row(cx: &mut TestAppContext
     let (rig, cx) = rig(&[(KEY, json!("Control+Space"))], &[], cx);
     rig.settings.fail_saves();
     rig.settings_model.update(cx, |settings, cx| {
-        settings.set_raw("mascotMode", json!("off"), cx);
+        settings.set_raw("mascot_mode", json!("off"), cx);
     });
     Rig::settle(cx);
     cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
@@ -328,7 +328,7 @@ fn a_missing_shortcut_shows_its_note_and_no_blank_cap(cx: &mut TestAppContext) {
 fn a_save_failure_before_any_recording_shows_nothing(cx: &mut TestAppContext) {
     let (rig, cx) = rig(&[], &[], cx);
     rig.settings.fail_saves();
-    rig.settings.foreign_change("mascotMode", json!("off"));
+    rig.settings.foreign_change("mascot_mode", json!("off"));
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(rig.section.read(cx).save_error(), None));
 }
@@ -421,6 +421,6 @@ fn the_note_goes_when_the_problem_is_fixed(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn another_keys_problem_is_not_shown(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(&[], &[("globalShortcut", ShortcutProblem::Missing)], cx);
+    let (rig, cx) = rig(&[], &[("global_shortcut", ShortcutProblem::Missing)], cx);
     assert_eq!(rig.problem(cx), None);
 }

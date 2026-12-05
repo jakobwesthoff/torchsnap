@@ -125,7 +125,7 @@ did not see. The gadget's calls already run one at a time on its lane
   Settings slot.
 - **Destructive actions ask first, when the user turned that on.**
   Settings, General, "Confirm destructive actions"
-  (`launcher.confirmDestructive`) is off by default, and then a
+  (`launcher.confirm_destructive`) is off by default, and then a
   destructive action runs as any other. On, an action marked destructive
   on a view's stop or on a result row opens a modal dialog over the whole
   card: `<label>: <title>?`, or `<title>?` when the title starts with the

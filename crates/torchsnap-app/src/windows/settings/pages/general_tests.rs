@@ -326,21 +326,25 @@ fn automatic_checks_are_off_until_the_user_answers(cx: &mut TestAppContext) {
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("updates.automaticChecks"),
+        rig.settings.stored("updates.automatic_checks"),
         Some(json!(true))
     );
 }
 
 #[gpui::test]
 fn automatic_checks_turn_off_by_a_stored_false(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(Fake::new(), &[("updates.automaticChecks", json!(true))], cx);
+    let (rig, cx) = rig(
+        Fake::new(),
+        &[("updates.automatic_checks", json!(true))],
+        cx,
+    );
     cx.run_until_parked();
 
     click(cx, "general-automatic-checks");
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("updates.automaticChecks"),
+        rig.settings.stored("updates.automatic_checks"),
         Some(json!(false))
     );
 }
@@ -353,18 +357,18 @@ fn show_in_dock_is_off_until_the_user_asks(cx: &mut TestAppContext) {
     click(cx, "general-show-in-dock");
     settle(cx);
 
-    assert_eq!(rig.settings.stored("showInDock"), Some(json!(true)));
+    assert_eq!(rig.settings.stored("show_in_dock"), Some(json!(true)));
 }
 
 #[gpui::test]
 fn show_in_dock_turns_off_by_a_stored_true(cx: &mut TestAppContext) {
-    let (rig, cx) = rig(Fake::new(), &[("showInDock", json!(true))], cx);
+    let (rig, cx) = rig(Fake::new(), &[("show_in_dock", json!(true))], cx);
     cx.run_until_parked();
 
     click(cx, "general-show-in-dock");
     settle(cx);
 
-    assert_eq!(rig.settings.stored("showInDock"), Some(json!(false)));
+    assert_eq!(rig.settings.stored("show_in_dock"), Some(json!(false)));
 }
 
 #[gpui::test]
@@ -415,7 +419,7 @@ fn destructive_actions_run_without_asking_until_the_switch_turns_it_on(cx: &mut 
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("launcher.confirmDestructive"),
+        rig.settings.stored("launcher.confirm_destructive"),
         Some(json!(true))
     );
 }
@@ -424,7 +428,7 @@ fn destructive_actions_run_without_asking_until_the_switch_turns_it_on(cx: &mut 
 fn the_confirm_switch_turns_off_by_a_stored_true(cx: &mut TestAppContext) {
     let (rig, cx) = rig(
         Fake::new(),
-        &[("launcher.confirmDestructive", json!(true))],
+        &[("launcher.confirm_destructive", json!(true))],
         cx,
     );
     cx.run_until_parked();
@@ -433,7 +437,7 @@ fn the_confirm_switch_turns_off_by_a_stored_true(cx: &mut TestAppContext) {
     settle(cx);
 
     assert_eq!(
-        rig.settings.stored("launcher.confirmDestructive"),
+        rig.settings.stored("launcher.confirm_destructive"),
         Some(json!(false))
     );
 }

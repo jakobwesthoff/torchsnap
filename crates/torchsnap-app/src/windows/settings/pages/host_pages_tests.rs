@@ -80,11 +80,11 @@ fn the_clear_actions_of_the_maintenance_pages_say_clear_on_their_button() {
 #[test]
 fn the_defaults_are_the_hosts_start_values() {
     let defaults = defaults();
-    assert_eq!(defaults["mascotMode"], json!("center"));
-    assert_eq!(defaults["randomMascots"], json!(true));
-    assert_eq!(defaults["showNsfwMascots"], json!(true));
+    assert_eq!(defaults["mascot_mode"], json!("center"));
+    assert_eq!(defaults["random_mascots"], json!(true));
+    assert_eq!(defaults["show_nsfw_mascots"], json!(true));
     assert_eq!(defaults["frecency.enabled"], json!(true));
-    assert_eq!(defaults["websiteMetadata.cacheTtlDays"], json!(30));
+    assert_eq!(defaults["website_metadata.cache_ttl_days"], json!(30));
 }
 
 // =========================================================
@@ -202,14 +202,18 @@ fn pairs(rows: &[(&str, &str)]) -> Vec<(String, String)> {
 
 #[gpui::test]
 fn the_mascot_choice_writes_the_stored_names_of_the_old_modes(cx: &mut TestAppContext) {
-    let mut rig = rig(HostPage::Appearance, &[("mascotMode", json!("center"))], cx);
+    let mut rig = rig(
+        HostPage::Appearance,
+        &[("mascot_mode", json!("center"))],
+        cx,
+    );
     rig.click("segment-2");
-    assert_eq!(rig.stored("mascotMode"), Some(json!("sidekick")));
+    assert_eq!(rig.stored("mascot_mode"), Some(json!("sidekick")));
     rig.click("segment-0");
-    assert_eq!(rig.stored("mascotMode"), Some(json!("off")));
+    assert_eq!(rig.stored("mascot_mode"), Some(json!("off")));
     rig.click("segment-1");
     assert_eq!(
-        rig.stored("mascotMode"),
+        rig.stored("mascot_mode"),
         Some(json!("center")),
         "Full is what the old page called center"
     );
@@ -219,15 +223,18 @@ fn the_mascot_choice_writes_the_stored_names_of_the_old_modes(cx: &mut TestAppCo
 fn cosplay_is_off_limits_while_the_mascot_is_off(cx: &mut TestAppContext) {
     let mut rig = rig(
         HostPage::Appearance,
-        &[("mascotMode", json!("off")), ("randomMascots", json!(true))],
+        &[
+            ("mascot_mode", json!("off")),
+            ("random_mascots", json!(true)),
+        ],
         cx,
     );
     rig.click("control-1-1");
-    assert_eq!(rig.stored("randomMascots"), Some(json!(true)));
+    assert_eq!(rig.stored("random_mascots"), Some(json!(true)));
 
-    rig.store("mascotMode", json!("sidekick"));
+    rig.store("mascot_mode", json!("sidekick"));
     rig.click("control-1-1");
-    assert_eq!(rig.stored("randomMascots"), Some(json!(false)));
+    assert_eq!(rig.stored("random_mascots"), Some(json!(false)));
 }
 
 #[gpui::test]
@@ -235,31 +242,31 @@ fn the_non_family_friendly_switch_needs_a_mascot_and_cosplay(cx: &mut TestAppCon
     let mut rig = rig(
         HostPage::Appearance,
         &[
-            ("mascotMode", json!("center")),
-            ("randomMascots", json!(false)),
-            ("showNsfwMascots", json!(true)),
+            ("mascot_mode", json!("center")),
+            ("random_mascots", json!(false)),
+            ("show_nsfw_mascots", json!(true)),
         ],
         cx,
     );
     rig.click("control-1-2");
     assert_eq!(
-        rig.stored("showNsfwMascots"),
+        rig.stored("show_nsfw_mascots"),
         Some(json!(true)),
         "cosplay is off"
     );
 
-    rig.store("randomMascots", json!(true));
-    rig.store("mascotMode", json!("off"));
+    rig.store("random_mascots", json!(true));
+    rig.store("mascot_mode", json!("off"));
     rig.click("control-1-2");
     assert_eq!(
-        rig.stored("showNsfwMascots"),
+        rig.stored("show_nsfw_mascots"),
         Some(json!(true)),
         "mascot off"
     );
 
-    rig.store("mascotMode", json!("center"));
+    rig.store("mascot_mode", json!("center"));
     rig.click("control-1-2");
-    assert_eq!(rig.stored("showNsfwMascots"), Some(json!(false)));
+    assert_eq!(rig.stored("show_nsfw_mascots"), Some(json!(false)));
 }
 
 #[gpui::test]
@@ -268,7 +275,7 @@ fn a_profile_without_mascot_keys_reads_as_the_start_defaults(cx: &mut TestAppCon
     // Defaults: mascot Full, cosplay on, so the dependent switches
     // are enabled and a click turns the default value off.
     rig.click("control-1-2");
-    assert_eq!(rig.stored("showNsfwMascots"), Some(json!(false)));
+    assert_eq!(rig.stored("show_nsfw_mascots"), Some(json!(false)));
 }
 
 // =========================================================
@@ -373,7 +380,7 @@ fn the_metadata_page_shows_the_domains_and_the_favicon_size(cx: &mut TestAppCont
 fn the_retention_slider_steps_by_one_day_and_writes_an_integer(cx: &mut TestAppContext) {
     let mut rig = rig(
         HostPage::WebsiteMetadata,
-        &[("websiteMetadata.cacheTtlDays", json!(30))],
+        &[("website_metadata.cache_ttl_days", json!(30))],
         cx,
     );
     let track = rig.cx.debug_bounds("slider-track").expect("the track");
@@ -389,7 +396,7 @@ fn the_retention_slider_steps_by_one_day_and_writes_an_integer(cx: &mut TestAppC
     rig.cx.simulate_keystrokes("right");
     rig.cx.run_until_parked();
 
-    let stored = rig.stored("websiteMetadata.cacheTtlDays");
+    let stored = rig.stored("website_metadata.cache_ttl_days");
     assert_eq!(stored, Some(json!(31)));
     assert!(stored.is_some_and(|value| value.is_i64()));
 }
@@ -398,7 +405,7 @@ fn the_retention_slider_steps_by_one_day_and_writes_an_integer(cx: &mut TestAppC
 fn the_retention_slider_cannot_pass_its_bounds(cx: &mut TestAppContext) {
     let mut rig = rig(
         HostPage::WebsiteMetadata,
-        &[("websiteMetadata.cacheTtlDays", json!(90))],
+        &[("website_metadata.cache_ttl_days", json!(90))],
         cx,
     );
     let track = rig.cx.debug_bounds("slider-track").expect("the track");
@@ -413,7 +420,10 @@ fn the_retention_slider_cannot_pass_its_bounds(cx: &mut TestAppContext) {
         .simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
     rig.cx.simulate_keystrokes("right");
     rig.cx.run_until_parked();
-    assert_eq!(rig.stored("websiteMetadata.cacheTtlDays"), Some(json!(90)));
+    assert_eq!(
+        rig.stored("website_metadata.cache_ttl_days"),
+        Some(json!(90))
+    );
 }
 
 #[gpui::test]

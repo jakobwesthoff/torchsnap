@@ -89,7 +89,7 @@ fn enabled_follows_the_settings_key_and_unset_means_on(cx: &mut TestAppContext) 
 fn other_settings_do_not_notify(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.settings.update(cx, |settings, cx| {
-        settings.set_raw("mascotMode", json!("off"), cx);
+        settings.set_raw("mascot_mode", json!("off"), cx);
     });
     cx.run_until_parked();
     assert_eq!(rig.notified.get(), 0);

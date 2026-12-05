@@ -23,7 +23,7 @@
 //   retention cleanup thread. When the system clipboard cannot
 //   be acquired, enable() fails. On disable(), both are stopped.
 //   The host calls setting_changed() for runtime updates to
-//   retentionDays and bringToFrontOnPaste.
+//   retention_days and bring_to_front_on_paste.
 // =========================================================
 
 mod formats;
@@ -114,12 +114,12 @@ pub struct ClipboardGadget {
     retention_condvar: Arc<Condvar>,
 
     /// Current retention days value. Updated by the host via
-    /// `setting_changed("retentionDays", ...)`. Read by the
+    /// `setting_changed("retention_days", ...)`. Read by the
     /// retention cleanup thread each cycle.
     retention_days: Arc<AtomicU32>,
 
     /// Whether to bump pasted entries to the top of history.
-    /// Updated by the host via `setting_changed("bringToFrontOnPaste", ...)`.
+    /// Updated by the host via `setting_changed("bring_to_front_on_paste", ...)`.
     bring_to_front: Arc<AtomicBool>,
 
     /// Acquires the system clipboard for the watcher. Always
@@ -203,7 +203,7 @@ impl ClipboardGadget {
     }
 }
 
-/// The stored `retentionDays` setting as a day count. The settings
+/// The stored `retention_days` setting as a day count. The settings
 /// slider offers 1 to 365, but the store accepts any number: below one
 /// day counts as one day, and values beyond `u32` saturate instead of
 /// wrapping around to zero.
@@ -291,7 +291,7 @@ fn stop_watcher(lifecycle: &Arc<Mutex<WatcherLifecycle>>, retention_condvar: &Ar
 
 /// Retention cleanup loop. Runs on a dedicated thread, sleeping
 /// for `RETENTION_CLEANUP_INTERVAL` between cycles. Reads the
-/// current `retentionDays` from the shared atomic each cycle.
+/// current `retention_days` from the shared atomic each cycle.
 /// Exits when the lifecycle transitions to not-running or app
 /// shutdown.
 fn retention_cleanup_loop(
@@ -352,8 +352,8 @@ impl Gadget for ClipboardGadget {
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {
         settings
-            .ensure("retentionDays", 30)
-            .ensure("bringToFrontOnPaste", true)
+            .ensure("retention_days", 30)
+            .ensure("bring_to_front_on_paste", true)
             .ensure("shortcut.open-clipboard", "CmdOrCtrl+Shift+V")
     }
 
@@ -400,11 +400,11 @@ impl Gadget for ClipboardGadget {
         // Read initial values for settings managed via setting_changed.
         let settings = self.caps.settings();
         let retention = settings
-            .get::<u64>("retentionDays")
+            .get::<u64>("retention_days")
             .map_or(30, retention_days_from);
         self.retention_days.store(retention, Ordering::Relaxed);
 
-        let bring_to_front: bool = settings.get("bringToFrontOnPaste").unwrap_or(true);
+        let bring_to_front: bool = settings.get("bring_to_front_on_paste").unwrap_or(true);
         self.bring_to_front.store(bring_to_front, Ordering::Relaxed);
 
         // Reset the shutdown flag in case this is a re-enable.
@@ -443,7 +443,7 @@ impl Gadget for ClipboardGadget {
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {
         match key {
-            "retentionDays" => {
+            "retention_days" => {
                 if let Some(days) = value.as_u64() {
                     self.retention_days
                         .store(retention_days_from(days), Ordering::Relaxed);
@@ -451,7 +451,7 @@ impl Gadget for ClipboardGadget {
                     self.retention_condvar.notify_all();
                 }
             }
-            "bringToFrontOnPaste" => {
+            "bring_to_front_on_paste" => {
                 if let Some(v) = value.as_bool() {
                     self.bring_to_front.store(v, Ordering::Relaxed);
                 }

@@ -33,7 +33,7 @@ const OCCASIONS_JSON: &str = include_str!(concat!(
     "/../../assets/mascot/occasions.json"
 ));
 
-/// The plain Snappy: shown with `randomMascots` off and the fallback
+/// The plain Snappy: shown with `random_mascots` off and the fallback
 /// whenever a variant is missing.
 pub const ORIGINAL: &str = ORIGINAL_MASCOT;
 

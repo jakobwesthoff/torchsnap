@@ -257,7 +257,7 @@ fn the_answer_about_automatic_checks_is_stored_under_its_key(cx: &mut TestAppCon
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert_eq!(
-        rig.settings.stored("updates.automaticChecks"),
+        rig.settings.stored("updates.automatic_checks"),
         Some(json!(true))
     );
 }

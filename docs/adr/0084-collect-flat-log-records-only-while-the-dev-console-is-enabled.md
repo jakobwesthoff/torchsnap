@@ -131,7 +131,7 @@ and its siblings and the span functions are removed.
 
 ### Opt-in and bound
 
-The setting `devConsole.enabled` (bool, default false) is a switch on
+The setting `dev_console.enabled` (bool, default false) is a switch on
 the Developer page of the settings window.
 
 While it is off, the collector holds no buffer and keeps no record in

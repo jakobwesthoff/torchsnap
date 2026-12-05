@@ -10,7 +10,7 @@
 // newline-delimited JSON (one request per line, one response
 // per line).
 //
-// The server is gated by the `controlChannel.enabled` setting
+// The server is gated by the `control_channel.enabled` setting
 // and starts/stops reactively when the setting changes.
 //
 // The server knows nothing about windows. Every method
@@ -651,7 +651,7 @@ fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
 // =========================================================
 // Lifecycle reactor
 //
-// Watches the `controlChannel.enabled` setting and starts or
+// Watches the `control_channel.enabled` setting and starts or
 // stops the Unix socket server accordingly. Runs as an async
 // task for the lifetime of the app.
 // =========================================================
@@ -732,12 +732,12 @@ pub fn start_control_server_reactor(
     store: &Arc<dyn SettingsStore>,
 ) -> ControlHandle {
     let initial_enabled: bool = store
-        .get("controlChannel.enabled")
+        .get("control_channel.enabled")
         .and_then(|v| serde_json::from_value(v).ok())
         .unwrap_or(false);
 
     let enabled_watch: SettingsWatch<bool> =
-        notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
+        notifier.watch_with_initial("control_channel.enabled", Value::from(initial_enabled));
 
     let handle = ControlHandle::new();
     torchsnap_base::runtime::spawn(run_reactor(

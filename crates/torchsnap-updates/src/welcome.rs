@@ -36,7 +36,7 @@ use torchsnap_settings::SettingsStore;
 pub const WELCOME_REVISION: u64 = 1;
 
 /// Settings key of the revision the user last finished.
-pub const SEEN_REVISION_KEY: &str = "welcome.seenRevision";
+pub const SEEN_REVISION_KEY: &str = "welcome.seen_revision";
 
 /// The welcome answers the updater's automatic-check switch for the
 /// user, so it writes the key the update state machine reads.

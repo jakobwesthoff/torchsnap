@@ -58,7 +58,7 @@ pub struct TrayView {
     /// The version of an update that waits after "Later". Relabels
     /// "Check for Updates...".
     pub waiting_update: Option<String>,
-    /// `devConsole.enabled`. "Developer Tools..." shows only while on.
+    /// `dev_console.enabled`. "Developer Tools..." shows only while on.
     pub developer_tools: bool,
 }
 
@@ -193,7 +193,7 @@ pub(crate) fn settings_model(cx: &App) -> Option<Entity<SettingsModel>> {
         .map(|models| models.settings.clone())
 }
 
-/// Shows or hides "Developer Tools..." as `devConsole.enabled` changes.
+/// Shows or hides "Developer Tools..." as `dev_console.enabled` changes.
 /// Every change of the model arrives here, and `sync` drops the ones that
 /// leave the view as it was.
 fn observe_settings(settings: &Entity<SettingsModel>, cx: &mut App) {

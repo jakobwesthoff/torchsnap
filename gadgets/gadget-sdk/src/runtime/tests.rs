@@ -1266,7 +1266,7 @@ fn a_start_can_seed_the_fakes_before_the_gadget_starts() {
 fn a_start_reads_the_manifest_of_the_directory_it_is_given() {
     fakes_fresh();
     testing::start_from::<Quiet>(&fixture("settings-seed")).expect("starts");
-    assert_eq!(crate::settings::get::<u32>("retentionDays"), Some(30));
+    assert_eq!(crate::settings::get::<u32>("retention_days"), Some(30));
     stop();
 }
 

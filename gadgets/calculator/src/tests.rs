@@ -248,8 +248,8 @@ fn settings_of(gadget: &mut testing::TestGadget<CalculatorPlugin>) -> (bool, boo
 fn start_reads_the_settings_the_host_holds() {
     assert_eq!(settings_of(&mut started()), (true, true, 30));
     let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
-        fakes.set_setting("historyEnabled", "false");
-        fakes.set_setting("retentionDays", "7");
+        fakes.set_setting("history_enabled", "false");
+        fakes.set_setting("retention_days", "7");
     })
     .expect("starts");
     assert_eq!(settings_of(&mut gadget), (true, false, 7));
@@ -259,9 +259,9 @@ fn start_reads_the_settings_the_host_holds() {
 fn a_changed_setting_reaches_the_value() {
     let mut gadget = started();
     for (key, value) in [
-        ("heuristicEnabled", serde_json::json!(false)),
-        ("historyEnabled", serde_json::json!(false)),
-        ("retentionDays", serde_json::json!(90)),
+        ("heuristic_enabled", serde_json::json!(false)),
+        ("history_enabled", serde_json::json!(false)),
+        ("retention_days", serde_json::json!(90)),
     ] {
         let cmd = testing::update(
             &mut gadget,
@@ -279,8 +279,8 @@ fn a_changed_setting_reaches_the_value() {
 fn a_setting_of_the_wrong_type_or_an_unknown_key_changes_nothing() {
     let mut gadget = started();
     for (key, value) in [
-        ("historyEnabled", serde_json::json!("yes")),
-        ("retentionDays", serde_json::json!(-3)),
+        ("history_enabled", serde_json::json!("yes")),
+        ("retention_days", serde_json::json!(-3)),
         ("somethingElse", serde_json::json!(true)),
     ] {
         let _ = testing::update(
@@ -382,7 +382,7 @@ fn text_that_is_no_math_or_does_not_evaluate_takes_no_part() {
 #[test]
 fn with_the_heuristic_off_math_takes_no_part() {
     let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
-        fakes.set_setting("heuristicEnabled", "false");
+        fakes.set_setting("heuristic_enabled", "false");
     })
     .expect("starts");
     assert!(testing::query(&gadget, "2+2").0.is_nothing());
@@ -467,7 +467,7 @@ fn copying_a_history_row_writes_the_clipboard_records_it_and_dismisses() {
 #[test]
 fn with_history_off_a_copy_is_not_recorded_and_the_view_lists_nothing() {
     let mut gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
-        fakes.set_setting("historyEnabled", "false");
+        fakes.set_setting("history_enabled", "false");
     })
     .expect("starts");
     let _ = testing::update(&mut gadget, copy("2+2", "4"));
@@ -565,7 +565,7 @@ fn the_clear_action_works_while_the_history_is_switched_off() {
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
-            key: "historyEnabled".into(),
+            key: "history_enabled".into(),
             value: json!(false),
         },
     );
@@ -1229,16 +1229,16 @@ fn switching_the_history_off_empties_an_open_view() {
     let _ = testing::update(&mut gadget, copy("1+1", "2"));
     let mut session = calc_view(&gadget, "");
     assert_eq!(session.item_keys().len(), 1);
-    assert_eq!(session.subscriptions(), Sub::setting("historyEnabled"));
+    assert_eq!(session.subscriptions(), Sub::setting("history_enabled"));
 
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
-            key: "historyEnabled".into(),
+            key: "history_enabled".into(),
             value: json!(false),
         },
     );
-    let _ = session.setting("historyEnabled", json!(false));
+    let _ = session.setting("history_enabled", json!(false));
 
     assert!(session.item_keys().is_empty());
 }
@@ -1259,7 +1259,7 @@ fn an_empty_history_says_where_copied_results_go() {
 #[test]
 fn with_history_off_the_empty_list_says_so_and_where_to_turn_it_on() {
     let gadget = testing::start_with::<CalculatorPlugin>(|fakes| {
-        fakes.set_setting("historyEnabled", "false");
+        fakes.set_setting("history_enabled", "false");
     })
     .expect("starts");
     let session = calc_view(&gadget, "");
@@ -1279,11 +1279,11 @@ fn switching_the_history_off_in_an_open_view_changes_its_empty_state() {
     let _ = testing::update(
         &mut gadget,
         GadgetEvent::SettingChanged {
-            key: "historyEnabled".into(),
+            key: "history_enabled".into(),
             value: json!(false),
         },
     );
-    let _ = session.setting("historyEnabled", json!(false));
+    let _ = session.setting("history_enabled", json!(false));
 
     assert!(holds(
         session.tree(),

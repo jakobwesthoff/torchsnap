@@ -64,7 +64,7 @@ impl fmt::Display for SettingsPageError {
 impl std::error::Error for SettingsPageError {}
 
 /// Where a problem sits, as validation messages name it:
-/// `section 2 "History", item 1 (slider "retentionDays")`. Sections and
+/// `section 2 "History", item 1 (slider "retention_days")`. Sections and
 /// items count from 1 in the messages, in the order the page lists
 /// them; the fields count from 0.
 #[derive(Debug, Clone, PartialEq, Eq)]

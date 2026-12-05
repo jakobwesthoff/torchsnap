@@ -22,7 +22,7 @@ pub struct CrashNote {
 }
 
 pub trait ConsolePort: Send + Sync + 'static {
-    /// Whether the collector runs, which is the `devConsole.enabled`
+    /// Whether the collector runs, which is the `dev_console.enabled`
     /// setting. One atomic load, so any thread may ask.
     fn enabled(&self) -> bool;
 

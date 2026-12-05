@@ -3866,7 +3866,7 @@ fn the_launcher_and_active_gadget_shortcuts_are_registered_and_announced() {
 
     assert_eq!(
         registered_keys(&fixture.services),
-        vec!["globalShortcut", "gadgets.things.openShortcut"]
+        vec!["global_shortcut", "gadgets.things.openShortcut"]
     );
     assert_eq!(
         fixture.services.calls(),
@@ -3891,7 +3891,7 @@ fn a_gadget_that_is_switched_off_registers_no_shortcut() {
 
     fixture.host.register_all_shortcuts(&fixture.services());
 
-    assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+    assert_eq!(registered_keys(&fixture.services), vec!["global_shortcut"]);
 }
 
 #[test]
@@ -4118,7 +4118,7 @@ fn a_combo_the_services_refuse_becomes_a_rejected_problem_for_its_key() {
 
     fixture.host.register_all_shortcuts(&fixture.services());
 
-    assert_eq!(registered_keys(&fixture.services), vec!["globalShortcut"]);
+    assert_eq!(registered_keys(&fixture.services), vec!["global_shortcut"]);
     assert!(matches!(
         fixture
             .host

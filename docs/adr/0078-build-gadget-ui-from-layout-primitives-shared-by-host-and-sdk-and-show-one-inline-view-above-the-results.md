@@ -236,7 +236,7 @@ author's tests. Beyond that:
   action or text is dropped (the dwell rule). An update that answers the
   user's input holds nothing back (ADR 101).
 - An action the gadget flags destructive gets a host-drawn confirmation
-  first, when the user turned `launcher.confirmDestructive` on (ADR 101).
+  first, when the user turned `launcher.confirm_destructive` on (ADR 101).
 - Five effects that change what the user works with (`set-query`,
   `select`, `open-view`, `dismiss`, `open-settings`) are honoured only
   while the user's latest interaction is current (the user-stamp rule).

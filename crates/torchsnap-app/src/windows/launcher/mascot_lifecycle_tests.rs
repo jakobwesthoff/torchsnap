@@ -345,7 +345,7 @@ fn a_shown_mascot_is_remembered_by_its_character(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_mascot_shown_with_random_off_is_not_remembered(cx: &mut TestAppContext) {
-    let rig = shown_rig(&[("randomMascots", json!(false))], cx);
+    let rig = shown_rig(&[("random_mascots", json!(false))], cx);
     release(&rig, cx);
     assert!(recent(&rig, cx).is_empty());
 }
@@ -371,8 +371,8 @@ fn the_draw_is_logged_once_with_the_decode_time(cx: &mut TestAppContext) {
 fn settings_changes_while_hidden_are_read_by_the_next_show(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.settings.update(cx, |settings, cx| {
-        settings.set_raw("mascotMode", json!("sidekick"), cx);
-        settings.set_raw("randomMascots", json!(false), cx);
+        settings.set_raw("mascot_mode", json!("sidekick"), cx);
+        settings.set_raw("random_mascots", json!(false), cx);
     });
     cx.run_until_parked();
     assert!(recent(&rig, cx).is_empty());
@@ -385,9 +385,9 @@ fn settings_changes_while_hidden_are_read_by_the_next_show(cx: &mut TestAppConte
 #[gpui::test]
 fn mascot_mode_off_removes_the_mascot_and_turning_it_on_draws_one(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
-    set(&rig, "mascotMode", json!("off"), cx);
+    set(&rig, "mascot_mode", json!("off"), cx);
     assert!(held(&rig).is_none());
-    set(&rig, "mascotMode", json!("sidekick"), cx);
+    set(&rig, "mascot_mode", json!("sidekick"), cx);
     let held = held(&rig).expect("a mascot is drawn again");
     assert_eq!(held.mode, MascotMode::Sidekick);
     assert_eq!(held.file_size, 192, "96 points at a scale of 2");
@@ -397,7 +397,7 @@ fn mascot_mode_off_removes_the_mascot_and_turning_it_on_draws_one(cx: &mut TestA
 fn changing_the_mode_keeps_the_variant(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
     let before = held(&rig).expect("a mascot is prepared");
-    set(&rig, "mascotMode", json!("sidekick"), cx);
+    set(&rig, "mascot_mode", json!("sidekick"), cx);
     let after = held(&rig).expect("a mascot is prepared");
     assert_eq!(after.variant, before.variant);
     assert_eq!(after.mode, MascotMode::Sidekick);
@@ -407,7 +407,7 @@ fn changing_the_mode_keeps_the_variant(cx: &mut TestAppContext) {
 fn a_change_while_shown_decodes_at_the_scale_of_the_show(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     show(&rig, 1.0, cx);
-    set(&rig, "mascotMode", json!("sidekick"), cx);
+    set(&rig, "mascot_mode", json!("sidekick"), cx);
     assert_eq!(
         held(&rig).expect("held").file_size,
         mascot::file_size_for(MascotMode::Sidekick.size(), 1.0)
@@ -419,7 +419,7 @@ fn turning_nsfw_off_replaces_an_nsfw_variant_at_once(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
     let nsfw = some_nsfw_variant();
     *rig.held.borrow_mut() = Some(decoded(&nsfw, MascotMode::Center));
-    set(&rig, "showNsfwMascots", json!(false), cx);
+    set(&rig, "show_nsfw_mascots", json!(false), cx);
     let after = held(&rig).expect("a mascot is prepared");
     assert_ne!(after.variant, nsfw);
     assert!(!after.info.expect("the variant is in the export").nsfw);
@@ -435,10 +435,10 @@ fn a_mascot_a_setting_replaces_was_on_screen_and_is_remembered(cx: &mut TestAppC
         .character;
     *rig.held.borrow_mut() = Some(decoded(&nsfw, MascotMode::Center));
 
-    set(&rig, "showNsfwMascots", json!(false), cx);
+    set(&rig, "show_nsfw_mascots", json!(false), cx);
     assert_eq!(recent(&rig, cx), [character], "replaced by a draw");
 
-    set(&rig, "mascotMode", json!("off"), cx);
+    set(&rig, "mascot_mode", json!("off"), cx);
     let drawn = recent(&rig, cx);
     assert_eq!(drawn.len(), 2, "removed by the mode: {drawn:?}");
 
@@ -470,7 +470,7 @@ fn a_mascot_whose_replacement_does_not_exist_is_kept_and_not_remembered(cx: &mut
     let nsfw = decoded(&some_nsfw_variant(), MascotMode::Center);
     *rig.held.borrow_mut() = Some(nsfw.clone());
 
-    set(&rig, "showNsfwMascots", json!(false), cx);
+    set(&rig, "show_nsfw_mascots", json!(false), cx);
 
     let kept = held(&rig).expect("the mascot stays when no other can be drawn");
     assert_eq!(kept.variant, nsfw.variant);
@@ -480,7 +480,7 @@ fn a_mascot_whose_replacement_does_not_exist_is_kept_and_not_remembered(cx: &mut
 #[gpui::test]
 fn a_mascot_that_only_changes_its_mode_is_not_remembered(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
-    set(&rig, "mascotMode", json!("sidekick"), cx);
+    set(&rig, "mascot_mode", json!("sidekick"), cx);
     assert!(recent(&rig, cx).is_empty());
 }
 
@@ -519,11 +519,11 @@ fn reconciling_on_the_same_scale_keeps_the_image(cx: &mut TestAppContext) {
 #[gpui::test]
 fn random_off_shows_the_original_and_random_on_draws_again(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
-    set(&rig, "randomMascots", json!(false), cx);
+    set(&rig, "random_mascots", json!(false), cx);
     let fixed = held(&rig).expect("a mascot is prepared");
     assert_eq!(fixed.variant, ORIGINAL);
     assert!(!fixed.random);
-    set(&rig, "randomMascots", json!(true), cx);
+    set(&rig, "random_mascots", json!(true), cx);
     assert!(held(&rig).expect("a mascot is prepared").random);
 }
 
@@ -531,8 +531,8 @@ fn random_off_shows_the_original_and_random_on_draws_again(cx: &mut TestAppConte
 fn two_changes_in_a_row_end_on_the_last_one(cx: &mut TestAppContext) {
     let rig = shown_rig(&[], cx);
     rig.settings.update(cx, |settings, cx| {
-        settings.set_raw("mascotMode", json!("sidekick"), cx);
-        settings.set_raw("mascotMode", json!("center"), cx);
+        settings.set_raw("mascot_mode", json!("sidekick"), cx);
+        settings.set_raw("mascot_mode", json!("center"), cx);
     });
     cx.run_until_parked();
     assert_eq!(held(&rig).expect("held").mode, MascotMode::Center);

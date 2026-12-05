@@ -34,7 +34,7 @@ pub enum MascotMode {
 }
 
 impl MascotMode {
-    /// The `mascotMode` setting; unknown values fall back to the default.
+    /// The `mascot_mode` setting; unknown values fall back to the default.
     pub fn from_setting(value: Option<&str>) -> Self {
         match value {
             Some("sidekick") => Self::Sidekick,

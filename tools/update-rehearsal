@@ -359,7 +359,7 @@ def rehearse(scratch, args):
         settings.mkdir(parents=True)
         # A quiet instance: no welcome window, no scheduled check.
         (settings / "settings.json").write_text(
-            json.dumps({"welcome.seenRevision": 999, "updates.automaticChecks": False})
+            json.dumps({"welcome.seen_revision": 999, "updates.automatic_checks": False})
         )
         env = {
             "TORCHSNAP_PROFILE_DIR": str(profile),

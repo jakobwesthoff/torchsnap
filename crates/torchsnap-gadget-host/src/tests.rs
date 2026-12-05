@@ -1839,8 +1839,8 @@ pub(crate) mod setting_dispatch {
     #[test]
     fn a_gadget_key_routes_to_its_relative_setting() {
         assert_eq!(
-            route_setting_key("gadgets.clipboard.retentionDays"),
-            Some((gid("clipboard"), setting("retentionDays")))
+            route_setting_key("gadgets.clipboard.retention_days"),
+            Some((gid("clipboard"), setting("retention_days")))
         );
     }
 
@@ -1859,7 +1859,7 @@ pub(crate) mod setting_dispatch {
 
     #[test]
     fn a_key_outside_the_gadget_namespaces_routes_nowhere() {
-        assert_eq!(route_setting_key("globalShortcut"), None);
+        assert_eq!(route_setting_key("global_shortcut"), None);
     }
 
     #[test]
@@ -2047,7 +2047,7 @@ pub(crate) mod setting_dispatch {
 
         deliver_setting_change(&slots, "gadgets.ghost.theme", json!("dark"));
         deliver_setting_change(&slots, "enabled.ghost", json!(false));
-        deliver_setting_change(&slots, "globalShortcut", json!("Cmd+Space"));
+        deliver_setting_change(&slots, "global_shortcut", json!("Cmd+Space"));
 
         for gadget in [first, second] {
             assert_eq!(gadget.disables.load(Ordering::SeqCst), 0);

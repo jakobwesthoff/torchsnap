@@ -284,7 +284,7 @@ impl WebsiteMetadataService {
         // Watch for TTL changes from the settings UI.
         let ttl_for_thread = Arc::clone(&cache_ttl_days);
         let mut ttl_watch = notifier.watch_with_initial::<u32>(
-            "websiteMetadata.cacheTtlDays",
+            "website_metadata.cache_ttl_days",
             Value::from(initial_ttl_days),
         );
         std::thread::spawn(move || {

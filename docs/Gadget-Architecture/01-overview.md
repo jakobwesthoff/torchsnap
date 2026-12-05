@@ -487,8 +487,8 @@ Three kinds of writers feed one collector in `torchsnap-core`: gadgets
 through the `logging` import, the gadget runtime in core through a `Log`
 handle, and the other crates through the `log` crate. The collector holds
 a bounded buffer for the developer console and takes nothing while the
-setting `devConsole.enabled` is off, which is the default. A release
-build also writes records from the level of the setting `logFile.level`
+setting `dev_console.enabled` is off, which is the default. A release
+build also writes records from the level of the setting `log_file.level`
 (`warn` by default), with their fields,
 durations and stacks, to `~/Library/Logs/Torchsnap/torchsnap.log`, and a panic that ends the process
 writes `crash.log` to the app data directory. [`docs/api/logging-system.md`](../api/logging-system.md)

@@ -27,6 +27,25 @@ const PROFILE_0_16: &str = r#"{
   "welcome.seenRevision": 2
 }"#;
 
+/// [`PROFILE_0_16`] under the names the app reads now.
+const PROFILE_0_16_MIGRATED: &str = r#"{
+  "control_channel.enabled": false,
+  "enabled.calculator": true,
+  "enabled.clipboard-manager": false,
+  "frecency.enabled": true,
+  "gadgets.calculator.history_enabled": true,
+  "gadgets.calculator.retention_days": 30,
+  "gadgets.clipboard-manager.shortcut.open-clipboard": "CmdOrCtrl+Shift+V",
+  "global_shortcut": "Alt+Space",
+  "mascot_mode": "sidekick",
+  "random_mascots": false,
+  "show_nsfw_mascots": true,
+  "updates.automatic_checks": true,
+  "updates.last_check": 1763200000,
+  "website_metadata.cache_ttl_days": 14,
+  "welcome.seen_revision": 2
+}"#;
+
 /// The app saves its settings to the disk, not just to the file system's
 /// cache: what the user changed must survive a power loss.
 #[test]
@@ -50,31 +69,31 @@ fn file_entries(path: &Path) -> Map<String, Value> {
 fn a_new_profile_has_the_control_channel_off_and_a_test_instance_turns_it_on() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store = open_settings(dir.path()).expect("opens");
-    assert_eq!(store.get("controlChannel.enabled"), Some(json!(false)));
+    assert_eq!(store.get("control_channel.enabled"), Some(json!(false)));
 
     enable_control_channel(&store);
 
-    assert_eq!(store.get("controlChannel.enabled"), Some(json!(true)));
+    assert_eq!(store.get("control_channel.enabled"), Some(json!(true)));
 }
 
 #[test]
-fn a_0_16_profile_opens_with_every_value_kept() {
+fn a_0_16_profile_opens_with_every_value_kept_under_its_new_name() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("settings.json"), PROFILE_0_16).expect("write");
 
     let store = open_settings(dir.path()).expect("opens");
 
-    let fixture: Map<String, Value> = serde_json::from_str(PROFILE_0_16).expect("JSON");
-    for (key, value) in &fixture {
+    let migrated: Map<String, Value> = serde_json::from_str(PROFILE_0_16_MIGRATED).expect("JSON");
+    for (key, value) in &migrated {
         assert_eq!(store.get(key).as_ref(), Some(value), "{key}");
     }
-    assert_eq!(store.keys().len(), fixture.len(), "no default was added");
+    assert_eq!(store.keys().len(), migrated.len(), "no default was added");
 }
 
-/// What the GPUI build writes must stay readable by 0.16: the same
-/// flat object, every key it did not touch unchanged.
+/// The first save after an upgrade leaves a file that holds the new names
+/// only, every key the user did not touch with its value.
 #[test]
-fn what_the_settings_port_writes_keeps_the_0_16_format() {
+fn what_the_settings_port_writes_after_an_upgrade_holds_the_new_names_only() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("settings.json");
     std::fs::write(&path, PROFILE_0_16).expect("write");
@@ -82,19 +101,32 @@ fn what_the_settings_port_writes_keeps_the_0_16_format() {
 
     port.write(
         vec![
-            ("mascotMode".to_owned(), json!("off")),
-            ("devConsole.enabled".to_owned(), json!(true)),
-            ("updates.lastCheck".to_owned(), Value::Null),
+            ("mascot_mode".to_owned(), json!("off")),
+            ("dev_console.enabled".to_owned(), json!(true)),
+            ("updates.last_check".to_owned(), Value::Null),
         ],
         WriteTag::mint(),
     )
     .expect("saves");
 
-    let mut expected: Map<String, Value> = serde_json::from_str(PROFILE_0_16).expect("JSON");
-    expected.insert("mascotMode".into(), json!("off"));
-    expected.insert("devConsole.enabled".into(), json!(true));
-    expected.remove("updates.lastCheck");
+    let mut expected: Map<String, Value> =
+        serde_json::from_str(PROFILE_0_16_MIGRATED).expect("JSON");
+    expected.insert("mascot_mode".into(), json!("off"));
+    expected.insert("dev_console.enabled".into(), json!(true));
+    expected.remove("updates.last_check");
     assert_eq!(file_entries(&path), expected);
+}
+
+/// A file the new build saved opens unchanged.
+#[test]
+fn a_migrated_profile_opens_as_it_is() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("settings.json"), PROFILE_0_16_MIGRATED).expect("write");
+
+    let store = open_settings(dir.path()).expect("opens");
+
+    let migrated: Map<String, Value> = serde_json::from_str(PROFILE_0_16_MIGRATED).expect("JSON");
+    assert_eq!(store.entries().into_iter().collect::<Map<_, _>>(), migrated);
 }
 
 #[test]
@@ -105,10 +137,10 @@ fn a_new_profile_gets_the_defaults_of_the_tauri_build() {
     let store = open_settings(&app_data_dir).expect("opens");
 
     assert_eq!(
-        store.get("globalShortcut"),
+        store.get("global_shortcut"),
         Some(json!("CmdOrCtrl+Shift+Space"))
     );
-    assert_eq!(store.get("updates.automaticChecks"), None);
+    assert_eq!(store.get("updates.automatic_checks"), None);
 }
 
 fn dirs_in(dir: &tempfile::TempDir) -> AppDirs {
@@ -129,9 +161,9 @@ fn a_damaged_settings_file_starts_on_defaults_and_stays_next_to_the_new_one() {
         std::fs::read_to_string(&recovered.moved_to).expect("kept"),
         "{ broken"
     );
-    assert_eq!(store.get("controlChannel.enabled"), Some(json!(false)));
+    assert_eq!(store.get("control_channel.enabled"), Some(json!(false)));
     assert_eq!(
-        file_entries(&dirs.app_data_dir.join("settings.json")).get("globalShortcut"),
+        file_entries(&dirs.app_data_dir.join("settings.json")).get("global_shortcut"),
         Some(&json!("CmdOrCtrl+Shift+Space")),
         "the fresh file holds the defaults"
     );
@@ -243,7 +275,7 @@ fn the_core_shutdown_removes_the_control_socket() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let store = open_settings(dir.path()).expect("opens");
-    store.set("controlChannel.enabled", json!(true));
+    store.set("control_channel.enabled", json!(true));
     let notifier = Arc::new(SettingsNotifier::new());
     let frecency =
         Arc::new(FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens"));

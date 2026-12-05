@@ -13,7 +13,7 @@
 //! Resolution order:
 //!
 //! 1. Per-OS canonical paths, first readable wins.
-//! 2. The `manualToken` gadget setting.
+//! 2. The `manual_token` gadget setting.
 //!
 //! Filesystem reads go through the manifest-allowlisted
 //! `filesystem::read` host import; paths the gadget's manifest
@@ -109,7 +109,7 @@ pub fn resolve() -> ResolvedToken {
         };
     }
 
-    let manual: String = settings::get_or_else("manualToken", String::new);
+    let manual: String = settings::get_or_else("manual_token", String::new);
     let trimmed = manual.trim();
     if !trimmed.is_empty() {
         return ResolvedToken {

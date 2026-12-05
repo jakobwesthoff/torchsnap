@@ -74,7 +74,7 @@ fn a_change_made_before_watching_is_picked_up_at_once(cx: &mut TestAppContext) {
 
 fn binding() -> HotkeyBinding {
     HotkeyBinding {
-        key: "globalShortcut".to_owned(),
+        key: "global_shortcut".to_owned(),
         accelerator: "shift+alt+KeyL".parse().expect("a valid accelerator"),
     }
 }
@@ -104,7 +104,7 @@ fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestA
     let fake = Fake::new();
     cx.update(|cx| {
         let settings = settings_model(
-            FakeSettings::new([("showInDock", serde_json::json!(true))]),
+            FakeSettings::new([("show_in_dock", serde_json::json!(true))]),
             cx,
         );
         announce_to_window_managers(fake.main_thread().window, cx);
@@ -162,7 +162,7 @@ fn a_test_instance_registers_no_global_shortcut() {
     isolate_from_the_desktop(&mut main_thread);
     let refused = main_thread.hotkeys.replace(vec![binding()]);
 
-    assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+    assert_eq!(refused.keys().collect::<Vec<_>>(), ["global_shortcut"]);
     assert!(fake.state().hotkeys.is_empty());
 }
 

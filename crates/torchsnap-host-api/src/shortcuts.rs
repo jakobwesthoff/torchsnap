@@ -21,7 +21,7 @@ pub use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::error::SharedError;
 
 /// Settings key of the launcher toggle shortcut.
-pub const LAUNCHER_SETTINGS_KEY: &str = "globalShortcut";
+pub const LAUNCHER_SETTINGS_KEY: &str = "global_shortcut";
 
 /// Emitted to every window after the shortcuts were registered again.
 pub const SHORTCUT_PROBLEMS_CHANGED: &str = "shortcut-problems-changed";

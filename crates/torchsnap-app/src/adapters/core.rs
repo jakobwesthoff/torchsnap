@@ -150,7 +150,7 @@ fn open_in(
 
 /// A test instance has no person to open Settings and flip the switch.
 fn enable_control_channel(store: &Arc<dyn SettingsStore>) {
-    store.set("controlChannel.enabled", serde_json::json!(true));
+    store.set("control_channel.enabled", serde_json::json!(true));
 }
 
 /// Opens the settings store (start step 11). A failure surfaces when

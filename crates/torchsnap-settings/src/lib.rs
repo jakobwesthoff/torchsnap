@@ -7,6 +7,7 @@ pub mod console_start;
 pub mod keys;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
+mod migrations;
 pub mod notifier;
 pub mod store;
 
@@ -52,8 +53,8 @@ use torchsnap_gadget_manifest::GadgetId;
 ///
 /// ```ignore
 /// SettingsInit::from_store(&store, "gadgets.clipboard-manager.")
-///     .ensure("pollingInterval", 500)
-///     .ensure("retentionDays", 30)
+///     .ensure("polling_interval", 500)
+///     .ensure("retention_days", 30)
 ///     .apply(&store, "gadgets.clipboard-manager.");
 /// ```
 pub struct SettingsInit {
@@ -64,8 +65,8 @@ impl SettingsInit {
     /// Load all keys matching `prefix` from the store.
     ///
     /// The prefix is stripped from keys in the returned map, so
-    /// callers work with short names (e.g., `"pollingInterval"`
-    /// rather than `"gadgets.clipboard-manager.pollingInterval"`).
+    /// callers work with short names (e.g., `"polling_interval"`
+    /// rather than `"gadgets.clipboard-manager.polling_interval"`).
     pub fn from_store(store: &Arc<dyn SettingsStore>, prefix: &str) -> Self {
         let mut entries = HashMap::new();
         for (key, value) in store.entries() {
@@ -83,8 +84,8 @@ impl SettingsInit {
     ///
     /// ```ignore
     /// settings
-    ///     .ensure("retentionDays", 30)
-    ///     .ensure("trackImages", true)
+    ///     .ensure("retention_days", 30)
+    ///     .ensure("track_images", true)
     /// ```
     #[must_use]
     pub fn ensure(mut self, key: &str, default: impl Into<Value>) -> Self {
@@ -101,8 +102,8 @@ impl SettingsInit {
     /// under the new name.
     ///
     /// ```ignore
-    /// if let Some(old) = settings.remove("pollInterval") {
-    ///     settings = settings.ensure("pollingInterval", old);
+    /// if let Some(old) = settings.remove("poll_interval") {
+    ///     settings = settings.ensure("polling_interval", old);
     /// }
     /// ```
     #[allow(dead_code)]
@@ -113,7 +114,7 @@ impl SettingsInit {
     /// Write all entries back to the store under the given prefix.
     ///
     /// Each key in the map is prefixed before writing, so
-    /// `"retentionDays"` becomes `"{prefix}retentionDays"` in the
+    /// `"retention_days"` becomes `"{prefix}retention_days"` in the
     /// store. The store is saved to disk after all writes.
     pub fn apply(self, store: &Arc<dyn SettingsStore>, prefix: &str) {
         for (key, value) in self.entries {

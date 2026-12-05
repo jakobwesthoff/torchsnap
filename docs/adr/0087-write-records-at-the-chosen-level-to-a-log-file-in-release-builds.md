@@ -33,7 +33,7 @@ file and keep logging to stderr.
 
 ### Which records
 
-- The setting `logFile.level` holds `error`, `warn`, `info`, `debug` or
+- The setting `log_file.level` holds `error`, `warn`, `info`, `debug` or
   `trace`. Its default is `warn`. A missing value, `null` and any other
   value read as `warn`. The collector in core and the logger of the app
   follow the setting while the app runs. In a debug build the setting is
