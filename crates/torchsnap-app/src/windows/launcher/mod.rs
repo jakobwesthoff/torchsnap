@@ -1170,20 +1170,22 @@ impl Launcher {
     fn request_visible_icons(&mut self, window: &Window, cx: &mut Context<Self>) {
         let pixel_size = icon_pixel_size(window);
         let visible = self.list.visible(self.results.len());
-        let assets: Vec<EntryIcon> = self.results.entries()[visible]
+        // Each icon comes with the gadget whose row shows it, whose share
+        // of the image pool its decode takes.
+        let assets: Vec<(EntryIcon, String)> = self.results.entries()[visible]
             .iter()
-            .filter_map(|entry| entry.icon.clone())
-            .filter(|icon| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
+            .filter_map(|entry| Some((entry.icon.clone()?, entry.source.clone())))
+            .filter(|(icon, _)| matches!(icon, EntryIcon::AssetIcon(_) | EntryIcon::DataUrl(_)))
             .collect();
         let mut in_view = HashSet::new();
-        for asset in assets {
+        for (asset, owner) in assets {
             let key = IconKey::new(asset, pixel_size);
             in_view.insert(key.clone());
             if self.icons.get(&key).is_none() {
-                self.load_icon(key, window, cx);
+                self.load_icon(key, owner, window, cx);
             } else if self.icons_to_ask_again.contains(&key) && !self.icon_tasks.contains_key(&key)
             {
-                self.start_icon_task(key, window, cx);
+                self.start_icon_task(key, owner, window, cx);
             }
         }
         // A load for a row that scrolled away is dropped: it is not worth
@@ -1211,19 +1213,26 @@ impl Launcher {
     /// the task first runs, so a launcher that closes before that never
     /// starts it, and the launcher owns the task. The icon cache drops
     /// evicted textures from the atlas, which needs the window.
-    fn load_icon(&mut self, key: IconKey, window: &Window, cx: &mut Context<Self>) {
+    fn load_icon(&mut self, key: IconKey, owner: String, window: &Window, cx: &mut Context<Self>) {
         self.icons.mark_loading(key.clone());
-        self.start_icon_task(key, window, cx);
+        self.start_icon_task(key, owner, window, cx);
     }
 
     /// Starts the task that loads the icon of `key`, which is marked
     /// loading in `icons`.
-    fn start_icon_task(&mut self, key: IconKey, window: &Window, cx: &mut Context<Self>) {
+    fn start_icon_task(
+        &mut self,
+        key: IconKey,
+        owner: String,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let jobs = session::session(cx).jobs.clone();
         let task = cx.spawn_in(window, {
             let key = key.clone();
             async move |this, cx| {
-                let Ok(job) = cx.update(|_, cx| jobs.icon(key.source.clone(), key.pixel_size, cx))
+                let Ok(job) =
+                    cx.update(|_, cx| jobs.icon(&owner, key.source.clone(), key.pixel_size, cx))
                 else {
                     return;
                 };

@@ -13,7 +13,7 @@ use std::future::Future;
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
-use torchsnap_core::runtime::{ImagePool, JobProbe, PoolJob, PoolRefused};
+use torchsnap_core::runtime::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
 
 use super::main_thread::BridgeError;
 
@@ -119,17 +119,22 @@ pub fn call_blocking<T: Send + 'static>(
 }
 
 /// Runs `f` on `pool`, the pool for decoding pictures that a gadget or a
-/// website supplied. It has a few threads and holds a bounded number of
-/// jobs, so a task whose job the pool refuses answers
+/// website supplied, in the share of `source` (a share of its own for
+/// `None`). The pool runs a few jobs at once and holds a bounded number,
+/// per source and in all, so a task whose job the pool refuses answers
 /// `Err(BridgeError::PoolFull)` at once. Dropping the task cancels a job no
-/// thread has taken yet; a cancelled job keeps what it captured until a
-/// thread takes and drops it.
+/// thread has taken yet, which drops what it captured.
 pub fn call_image_decode<T: Send + 'static>(
     cx: &App,
     pool: &'static ImagePool,
+    source: Option<DecodeSource>,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> DecodeJob<T> {
-    match pool.spawn(f) {
+    let job = match source {
+        Some(source) => pool.spawn_for(source, f),
+        None => pool.spawn(f),
+    };
+    match job {
         Ok(job) => await_pool_job(cx, job),
         Err(PoolRefused) => DecodeJob::untracked(
             cx.background_executor()
@@ -238,17 +243,19 @@ pub fn run_deferred_jobs() {
 }
 
 impl BlockingPool {
-    /// Runs `f` like [`run`](Self::run), and keeps what a waiter needs to
-    /// tell a job that hangs from one that waited in the queue.
+    /// Runs `f` like [`run`](Self::run), in the image pool's share of
+    /// `source` where the pool is the image pool, and keeps what a waiter
+    /// needs to tell a job that hangs from one that waited in the queue.
     pub fn run_decode<T: Send + 'static>(
         self,
         cx: &App,
+        source: DecodeSource,
         f: impl FnOnce() -> T + Send + 'static,
     ) -> DecodeJob<T> {
         match self {
-            Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), f),
+            Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), Some(source), f),
             #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, f),
+            Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, Some(source), f),
             other => DecodeJob::untracked(other.run(cx, f)),
         }
     }
@@ -260,9 +267,11 @@ impl BlockingPool {
     ) -> Task<Result<T, BridgeError>> {
         match self {
             Self::Core => call_blocking(cx, f),
-            Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), f).into_task(),
+            Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), None, f).into_task(),
             #[cfg(any(test, feature = "test-support"))]
-            Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, f).into_task(),
+            Self::ImageDecodeOn(PrivatePool(pool)) => {
+                call_image_decode(cx, pool, None, f).into_task()
+            }
             #[cfg(any(test, feature = "test-support"))]
             Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
             #[cfg(any(test, feature = "test-support"))]
@@ -359,7 +368,7 @@ mod tests {
     async fn call_image_decode_runs_on_the_image_pool(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
         let task = cx.update(|cx| {
-            call_image_decode(cx, ImagePool::shared(), || {
+            call_image_decode(cx, ImagePool::shared(), None, || {
                 std::thread::current().name().map(str::to_owned)
             })
             .into_task()

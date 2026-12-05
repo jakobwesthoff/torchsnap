@@ -16,8 +16,9 @@
 // own get.
 // =========================================================
 
+use std::collections::{HashMap, VecDeque};
 use std::future::Future;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -108,12 +109,20 @@ where
 // cannot be interrupted. Their jobs run on a pool of their own, so a
 // decode that never ends holds one of its few threads and no thread
 // that a gadget call needs.
+//
+// Within the pool each source of pictures (a gadget, a website) gets a
+// share: one running job and a short queue. A picture that hangs the
+// decoder therefore holds one thread, not all of them, and the jobs
+// queued behind it from the same source wait for it instead of taking
+// the other threads. A job that runs far longer than any picture needs
+// counts as hung: it gives its turn back and the pool starts a thread
+// in its place, up to `MAX_HUNG` such threads.
 // =========================================================
 
 /// The thread name of the image pool.
 pub const IMAGE_DECODE_THREAD: &str = "torchsnap-image-decode";
 
-/// The thread count of [`ImagePool::shared`].
+/// How many jobs of [`ImagePool::shared`] run at once.
 pub const IMAGE_DECODE_THREADS: usize = 2;
 
 /// The stack of each decode thread.
@@ -123,7 +132,22 @@ const IMAGE_DECODE_STACK_BYTES: usize = 8 * 1024 * 1024;
 /// more.
 pub const MAX_PENDING: usize = 64;
 
-/// The pool refused a job: it already holds [`MAX_PENDING`] of them.
+/// How many jobs of one source wait behind its running job before the
+/// pool refuses the source's next one.
+pub const MAX_WAITING_PER_SOURCE: usize = 8;
+
+/// How many hung jobs the pool replaces with a thread of their own. Each
+/// keeps its thread until it ends, so this bounds the threads a pool can
+/// lose to hanging input; past it, a newly hung job keeps its turn.
+pub const MAX_HUNG: usize = 6;
+
+/// How long a job runs before the pool counts it as hung. It equals the
+/// app's deadline for a picture, after which nobody waits for the job.
+pub const HUNG_AFTER: Duration = Duration::from_secs(15);
+
+/// The pool refused a job: it already holds [`MAX_PENDING`] of them, the
+/// job's source has [`MAX_WAITING_PER_SOURCE`] waiting, or the source is a
+/// gadget whose decode hung.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PoolRefused;
 
@@ -133,6 +157,17 @@ pub struct PoolRefused;
 /// hanging would fail a good picture for good.
 pub const START_GRACE: Duration = Duration::from_secs(2);
 
+/// Who supplied a picture. The pool gives each source its own share.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DecodeSource {
+    /// A gadget's icon or picture, by gadget id. A gadget whose decode hung
+    /// gets no more decodes until the process restarts.
+    Gadget(String),
+    /// A website's favicon, by host. A website whose decode hung waits until
+    /// that decode ends.
+    Website(String),
+}
+
 /// Why a blocking run on an [`ImagePool`] gave no result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageDecodeError {
@@ -141,7 +176,7 @@ pub enum ImageDecodeError {
     /// input, while one that waited in the queue, or only just started,
     /// may be fine.
     TimedOut { hung: bool },
-    /// The pool was full.
+    /// The pool refused the job.
     Refused,
     /// The job panicked or was lost.
     Failed,
@@ -155,6 +190,9 @@ pub enum JobEnd {
     Cancelled,
 }
 
+/// The time source of a pool; a test passes one it advances by hand.
+pub type PoolClock = Arc<dyn Fn() -> Instant + Send + Sync>;
+
 /// A pool of a few threads for decoding pictures from untrusted sources.
 ///
 /// It is a tokio runtime of its own that nobody drives. Only its blocking
@@ -166,18 +204,26 @@ pub enum JobEnd {
 /// work inside a job.
 ///
 /// The pool holds at most [`MAX_PENDING`] jobs, running and queued, and
-/// refuses more at once. Cancelling a job that no thread has taken drops
-/// its closure and gives its place back at once. What stays in tokio's
-/// queue is an empty shell that holds a handle to the job's cell, until a
-/// thread pops and drops it. A shell does not count against the places, so
-/// shells pile up as fast as cancelled jobs are replaced by new submits,
-/// and each submit needs a free place at that moment. A job that never ends
-/// keeps its thread and its place until the process restarts.
-#[derive(Debug)]
+/// refuses more at once. A job reaches a thread only when its source has
+/// no other job running and one of the pool's turns is free; until then
+/// it waits in the pool's own queues, where cancelling it drops its
+/// closure and gives its place back at once. A job that never ends keeps
+/// its thread until the process restarts.
 pub struct ImagePool {
-    runtime: Runtime,
+    /// Owns the threads; jobs reach them through the scheduler's handle.
+    _runtime: Runtime,
     pending: Arc<AtomicUsize>,
     grace: Duration,
+    scheduler: Arc<Scheduler>,
+}
+
+impl std::fmt::Debug for ImagePool {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ImagePool")
+            .field("pending", &self.pending())
+            .finish_non_exhaustive()
+    }
 }
 
 /// One place in the pool's count, given back when it is dropped.
@@ -203,6 +249,7 @@ enum Stage<F> {
 struct Cell<F> {
     stage: Mutex<Stage<F>>,
     grace: Duration,
+    clock: PoolClock,
 }
 
 /// What a job's holders can do with it, whatever its closure type.
@@ -213,6 +260,9 @@ trait Control: Send + Sync {
     /// Whether the job has been running for at least the grace.
     fn hung(&self) -> bool;
     fn finished(&self) -> bool;
+    fn cancelled(&self) -> bool;
+    /// When a thread took the job, while it runs.
+    fn running_since(&self) -> Option<Instant>;
 }
 
 impl<F: Send> Cell<F> {
@@ -225,7 +275,7 @@ impl<F: Send> Cell<F> {
     /// Takes the closure for running; `None` when the job was cancelled.
     fn start(&self) -> Option<(F, Slot)> {
         let mut stage = self.stage();
-        match std::mem::replace(&mut *stage, Stage::Running(Instant::now())) {
+        match std::mem::replace(&mut *stage, Stage::Running((self.clock)())) {
             Stage::Queued(work, slot) => Some((work, slot)),
             Stage::Cancelled => {
                 *stage = Stage::Cancelled;
@@ -274,11 +324,23 @@ impl<F: Send> Control for Cell<F> {
     }
 
     fn hung(&self) -> bool {
-        matches!(*self.stage(), Stage::Running(since) if since.elapsed() >= self.grace)
+        let now = (self.clock)();
+        matches!(*self.stage(), Stage::Running(since) if now.saturating_duration_since(since) >= self.grace)
     }
 
     fn finished(&self) -> bool {
         matches!(*self.stage(), Stage::Finished)
+    }
+
+    fn cancelled(&self) -> bool {
+        matches!(*self.stage(), Stage::Cancelled)
+    }
+
+    fn running_since(&self) -> Option<Instant> {
+        match *self.stage() {
+            Stage::Running(since) => Some(since),
+            _ => None,
+        }
     }
 }
 
@@ -302,7 +364,7 @@ impl JobProbe {
 
 /// A job on an [`ImagePool`]. Awaiting it gives the closure's output.
 pub struct PoolJob<R> {
-    handle: JoinHandle<Option<R>>,
+    output: tokio::sync::oneshot::Receiver<Result<R, JobEnd>>,
     control: Arc<dyn Control>,
 }
 
@@ -311,9 +373,7 @@ impl<R> PoolJob<R> {
     /// its closure at once. Returns whether a thread had taken it, in which
     /// case it runs on.
     pub fn cancel(&self) -> bool {
-        let started = self.control.cancel();
-        self.handle.abort();
-        started
+        self.control.cancel()
     }
 
     pub fn probe(&self) -> JobProbe {
@@ -328,32 +388,328 @@ impl<R> Future for PoolJob<R> {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Self::Output> {
-        std::pin::Pin::new(&mut self.handle)
+        // A cancelled job may wait in the pool's queues until its turn
+        // comes, still holding its sender; it has no output to wait for.
+        if self.control.cancelled() {
+            return std::task::Poll::Ready(Err(JobEnd::Cancelled));
+        }
+        std::pin::Pin::new(&mut self.output)
             .poll(cx)
-            .map(|joined| match joined {
-                Ok(Some(output)) => Ok(output),
-                Ok(None) => Err(JobEnd::Cancelled),
-                Err(error) if error.is_panic() => Err(JobEnd::Panicked),
-                Err(_cancelled) => Err(JobEnd::Cancelled),
+            .map(|received| received.unwrap_or(Err(JobEnd::Cancelled)))
+    }
+}
+
+// ---------------------------------------------------------
+// Shares
+// ---------------------------------------------------------
+
+/// Whose share a job takes: a named source, or a share of its own for a
+/// job submitted without one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum ShareKey {
+    Source(DecodeSource),
+    Own(u64),
+}
+
+/// Hands one waiting job to a thread of the pool's runtime.
+type Launch = Box<dyn FnOnce(&Handle) + Send>;
+
+struct Waiting {
+    id: u64,
+    control: Arc<dyn Control>,
+    launch: Launch,
+}
+
+struct RunningJob {
+    id: u64,
+    control: Arc<dyn Control>,
+    /// The job counts as hung and its turn went to another job.
+    turn_returned: bool,
+}
+
+#[derive(Default)]
+struct Share {
+    running: Option<RunningJob>,
+    waiting: VecDeque<Waiting>,
+    /// A gadget whose decode hung: its jobs are refused for good.
+    refused: bool,
+}
+
+impl Share {
+    fn idle(&self) -> bool {
+        self.running.is_none() && self.waiting.is_empty() && !self.refused
+    }
+}
+
+struct Shares {
+    /// Turns no job holds. A turn is the right to run one job that does
+    /// not count as hung.
+    free_turns: usize,
+    /// Hung jobs that gave their turn back and still hold a thread.
+    replaced: usize,
+    next_id: u64,
+    /// Sources with a waiting job and none running, in the order they
+    /// became ready.
+    ready: VecDeque<ShareKey>,
+    shares: HashMap<ShareKey, Share>,
+}
+
+/// The pool's queues and turns, shared with the runners so a finishing
+/// job can hand its turn on.
+struct Scheduler {
+    shares: Mutex<Shares>,
+    handle: Handle,
+    hung_after: Duration,
+    clock: PoolClock,
+    /// Whether the log already says that no more hung jobs are replaced.
+    replacement_limit_logged: AtomicBool,
+}
+
+/// What a change of the shares leaves to do outside the lock: jobs to
+/// hand to threads, and closures of cancelled jobs to drop.
+#[derive(Default)]
+struct AfterLock {
+    launches: Vec<Launch>,
+    dropped: Vec<Waiting>,
+}
+
+impl AfterLock {
+    fn run(self, handle: &Handle) {
+        // Closures are dropped outside the lock, as `Cell::cancel` does.
+        drop(self.dropped);
+        for launch in self.launches {
+            launch(handle);
+        }
+    }
+}
+
+impl Scheduler {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Shares> {
+        // The lock is held for queue updates only, never across a job.
+        self.shares.lock().expect("shares lock is not poisoned")
+    }
+
+    /// Queues a job for `key`, or refuses it.
+    fn submit(&self, key: ShareKey, waiting: Waiting) -> Result<(), PoolRefused> {
+        let mut after = AfterLock::default();
+        let mut guard = self.lock();
+        self.mark_overdue(&mut guard, &mut after);
+        let shares = &mut *guard;
+        let share = shares.shares.entry(key.clone()).or_default();
+        // Cancelled jobs still sit in the queue until their turn; they do
+        // not count against the source's share.
+        let (kept, cancelled): (VecDeque<_>, VecDeque<_>) = share
+            .waiting
+            .drain(..)
+            .partition(|queued| !queued.control.cancelled());
+        share.waiting = kept;
+        after.dropped.extend(cancelled);
+        let outcome = if share.refused || share.waiting.len() >= MAX_WAITING_PER_SOURCE {
+            after.dropped.push(waiting);
+            Err(PoolRefused)
+        } else {
+            let becomes_ready = share.running.is_none() && share.waiting.is_empty();
+            share.waiting.push_back(waiting);
+            if becomes_ready {
+                shares.ready.push_back(key);
+            }
+            Ok(())
+        };
+        self.dispatch(shares, &mut after);
+        drop(guard);
+        after.run(&self.handle);
+        outcome
+    }
+
+    /// The job `id` of `key` ended: its turn, unless it gave that back as
+    /// hung, goes to the next job.
+    fn ended(&self, key: &ShareKey, id: u64) {
+        let mut after = AfterLock::default();
+        let mut shares = self.lock();
+        let Shares {
+            free_turns,
+            replaced,
+            ready,
+            shares: by_key,
+            ..
+        } = &mut *shares;
+        if let Some(share) = by_key.get_mut(key)
+            && share
+                .running
+                .as_ref()
+                .is_some_and(|running| running.id == id)
+        {
+            let running = share.running.take().expect("checked above");
+            if running.turn_returned {
+                *replaced -= 1;
+            } else {
+                *free_turns += 1;
+            }
+            if share.refused {
+                after.dropped.extend(share.waiting.drain(..));
+            } else if !share.waiting.is_empty() {
+                ready.push_back(key.clone());
+            }
+            if share.idle() {
+                by_key.remove(key);
+            }
+        }
+        self.mark_overdue(&mut shares, &mut after);
+        self.dispatch(&mut shares, &mut after);
+        drop(shares);
+        after.run(&self.handle);
+    }
+
+    /// Counts the running job of `source` as hung now, whatever its age.
+    fn mark_hung(&self, source: DecodeSource) {
+        let mut after = AfterLock::default();
+        let mut shares = self.lock();
+        self.mark(&mut shares, &ShareKey::Source(source), &mut after);
+        self.dispatch(&mut shares, &mut after);
+        drop(shares);
+        after.run(&self.handle);
+    }
+
+    /// Counts every running job older than `hung_after` as hung.
+    fn mark_overdue(&self, shares: &mut Shares, after: &mut AfterLock) {
+        let now = (self.clock)();
+        let overdue: Vec<ShareKey> = shares
+            .shares
+            .iter()
+            .filter(|(_, share)| {
+                share.running.as_ref().is_some_and(|running| {
+                    !running.turn_returned
+                        && running.control.running_since().is_some_and(|since| {
+                            now.saturating_duration_since(since) >= self.hung_after
+                        })
+                })
             })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in overdue {
+            self.mark(shares, &key, after);
+        }
+    }
+
+    /// Counts the running job of `key` as hung: its turn goes to the next
+    /// job while fewer than [`MAX_HUNG`] hung jobs hold a thread, and a
+    /// gadget's queue is dropped and its later jobs refused.
+    fn mark(&self, shares: &mut Shares, key: &ShareKey, after: &mut AfterLock) {
+        let Shares {
+            free_turns,
+            replaced,
+            shares: by_key,
+            ..
+        } = shares;
+        let Some(share) = by_key.get_mut(key) else {
+            return;
+        };
+        let Some(running) = share.running.as_mut() else {
+            return;
+        };
+        if !running.turn_returned {
+            if *replaced < MAX_HUNG {
+                running.turn_returned = true;
+                *replaced += 1;
+                *free_turns += 1;
+            } else if !self.replacement_limit_logged.swap(true, Ordering::SeqCst) {
+                log::warn!(
+                    "{MAX_HUNG} picture decodes hang; the next hung decode keeps its thread's turn"
+                );
+            }
+        }
+        if matches!(key, ShareKey::Source(DecodeSource::Gadget(_))) && !share.refused {
+            share.refused = true;
+            for queued in &share.waiting {
+                queued.control.cancel();
+            }
+            after.dropped.extend(share.waiting.drain(..));
+        }
+    }
+
+    /// Hands waiting jobs to threads while turns are free, one source
+    /// after the other.
+    fn dispatch(&self, shares: &mut Shares, after: &mut AfterLock) {
+        while shares.free_turns > 0 {
+            let Some(key) = shares.ready.pop_front() else {
+                return;
+            };
+            let Some(share) = shares.shares.get_mut(&key) else {
+                continue;
+            };
+            if share.running.is_some() {
+                continue;
+            }
+            // A cancelled job gives its place in the queue to the next.
+            let next = loop {
+                match share.waiting.pop_front() {
+                    Some(queued) if queued.control.cancelled() => after.dropped.push(queued),
+                    other => break other,
+                }
+            };
+            let Some(next) = next else {
+                if share.idle() {
+                    shares.shares.remove(&key);
+                }
+                continue;
+            };
+            share.running = Some(RunningJob {
+                id: next.id,
+                control: Arc::clone(&next.control),
+                turn_returned: false,
+            });
+            shares.free_turns -= 1;
+            after.launches.push(next.launch);
+        }
+    }
+}
+
+/// Tells the scheduler that a job ended when its runner leaves, also by a
+/// panic.
+struct EndOnDrop {
+    scheduler: Arc<Scheduler>,
+    key: ShareKey,
+    id: u64,
+}
+
+impl Drop for EndOnDrop {
+    fn drop(&mut self) {
+        self.scheduler.ended(&self.key, self.id);
     }
 }
 
 impl ImagePool {
-    /// A pool of `threads` threads.
+    /// A pool that runs `threads` jobs at once, plus up to [`MAX_HUNG`]
+    /// threads for jobs that hang.
     pub fn new(threads: usize) -> Self {
+        // A stack overflow aborts the process and no panic scope catches
+        // it, so the decode threads get more than tokio's default 2 MiB
+        // for deeply nested input.
+        let runtime = Builder::new_current_thread()
+            .max_blocking_threads(threads + MAX_HUNG)
+            .thread_stack_size(IMAGE_DECODE_STACK_BYTES)
+            .thread_name(IMAGE_DECODE_THREAD)
+            .build()
+            .expect("a current-thread runtime can be built");
+        let clock: PoolClock = Arc::new(Instant::now);
+        let scheduler = Arc::new(Scheduler {
+            shares: Mutex::new(Shares {
+                free_turns: threads,
+                replaced: 0,
+                next_id: 0,
+                ready: VecDeque::new(),
+                shares: HashMap::new(),
+            }),
+            handle: runtime.handle().clone(),
+            hung_after: HUNG_AFTER,
+            clock,
+            replacement_limit_logged: AtomicBool::new(false),
+        });
         Self {
-            // A stack overflow aborts the process and no panic scope
-            // catches it, so the decode threads get more than tokio's
-            // default 2 MiB for deeply nested input.
-            runtime: Builder::new_current_thread()
-                .max_blocking_threads(threads)
-                .thread_stack_size(IMAGE_DECODE_STACK_BYTES)
-                .thread_name(IMAGE_DECODE_THREAD)
-                .build()
-                .expect("a current-thread runtime can be built"),
+            _runtime: runtime,
             pending: Arc::new(AtomicUsize::new(0)),
             grace: START_GRACE,
+            scheduler,
         }
     }
 
@@ -364,7 +720,27 @@ impl ImagePool {
         self
     }
 
-    /// The pool of the whole process, [`IMAGE_DECODE_THREADS`] threads.
+    /// The pool reading the time from `clock`, for tests that move time
+    /// on by hand. Set before the first job.
+    #[must_use]
+    pub fn with_clock(mut self, clock: PoolClock) -> Self {
+        Arc::get_mut(&mut self.scheduler)
+            .expect("the clock is set before the first job, when nothing shares the scheduler")
+            .clock = clock;
+        self
+    }
+
+    /// The pool with `hung_after` in place of [`HUNG_AFTER`]. Set before
+    /// the first job.
+    #[must_use]
+    pub fn with_hung_after(mut self, hung_after: Duration) -> Self {
+        Arc::get_mut(&mut self.scheduler)
+            .expect("the limit is set before the first job, when nothing shares the scheduler")
+            .hung_after = hung_after;
+        self
+    }
+
+    /// The pool of the whole process, [`IMAGE_DECODE_THREADS`] jobs at once.
     pub fn shared() -> &'static Self {
         static SHARED: OnceLock<ImagePool> = OnceLock::new();
         SHARED.get_or_init(|| Self::new(IMAGE_DECODE_THREADS))
@@ -375,9 +751,45 @@ impl ImagePool {
         self.pending.load(Ordering::SeqCst)
     }
 
-    /// Queues `work`. A panic of the job is caught by tokio and counts as
-    /// recovered for the panic hook.
+    /// Queues `work` in a share of its own. For work whose input has no
+    /// source to share with; a picture from a gadget or a website goes
+    /// through [`spawn_for`](Self::spawn_for).
     pub fn spawn<F, R>(&self, work: F) -> Result<PoolJob<R>, PoolRefused>
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        let own = {
+            let mut shares = self.scheduler.lock();
+            shares.next_id += 1;
+            shares.next_id
+        };
+        self.submit(ShareKey::Own(own), work)
+    }
+
+    /// Queues `work` in the share of `source`. A panic of the job is caught
+    /// and counts as recovered for the panic hook.
+    pub fn spawn_for<F, R>(&self, source: DecodeSource, work: F) -> Result<PoolJob<R>, PoolRefused>
+    where
+        F: FnOnce() -> R + Send + 'static,
+        R: Send + 'static,
+    {
+        self.submit(ShareKey::Source(source), work)
+    }
+
+    /// Turns no job holds, for tests of the shares.
+    #[cfg(test)]
+    fn free_turns(&self) -> usize {
+        self.scheduler.lock().free_turns
+    }
+
+    /// Counts the running job of `source` as hung at once, for a waiter
+    /// whose deadline passed while the job ran.
+    pub fn mark_hung(&self, source: DecodeSource) {
+        self.scheduler.mark_hung(source);
+    }
+
+    fn submit<F, R>(&self, key: ShareKey, work: F) -> Result<PoolJob<R>, PoolRefused>
     where
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
@@ -391,29 +803,74 @@ impl ImagePool {
         let cell = Arc::new(Cell {
             stage: Mutex::new(Stage::Queued(work, slot)),
             grace: self.grace,
+            clock: Arc::clone(&self.scheduler.clock),
         });
+        let (sender, output) = tokio::sync::oneshot::channel();
+        let id = {
+            let mut shares = self.scheduler.lock();
+            shares.next_id += 1;
+            shares.next_id
+        };
         let runner = Arc::clone(&cell);
-        let handle = self.runtime.handle().spawn_blocking(move || {
-            let (work, _slot) = runner.start()?;
-            let _finish = FinishOnDrop(&runner);
-            Some(crate::panics::recovering(work))
+        let end = EndOnDrop {
+            scheduler: Arc::clone(&self.scheduler),
+            key: key.clone(),
+            id,
+        };
+        let launch: Launch = Box::new(move |handle: &Handle| {
+            // The join handle is not kept: the output travels through the
+            // channel, and the end through `EndOnDrop`.
+            drop(handle.spawn_blocking(move || {
+                // Dropped on every way out: a cancelled job ends at once.
+                let end = end;
+                let Some((work, slot)) = runner.start() else {
+                    return;
+                };
+                let outcome = {
+                    let _finish = FinishOnDrop(&runner);
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        crate::panics::recovering(work)
+                    }))
+                    .map_err(|_panic| JobEnd::Panicked)
+                };
+                // The place and the turn are given back before the output
+                // is sent, so a waiter that has the output sees the pool
+                // without this job.
+                drop(slot);
+                drop(end);
+                crate::best_effort::discard(sender.send(outcome), "the waiter may have given up");
+            }));
         });
-        Ok(PoolJob {
-            handle,
-            control: cell,
-        })
+        let control: Arc<dyn Control> = cell;
+        // A refused job's cell holds its slot until it is dropped here.
+        self.scheduler.submit(
+            key,
+            Waiting {
+                id,
+                control: Arc::clone(&control),
+                launch,
+            },
+        )?;
+        Ok(PoolJob { output, control })
     }
 
-    /// Runs `work` and waits for its output from synchronous code, for at
-    /// most `timeout`. The wait includes the time in the queue. After a
-    /// timeout the job is cancelled: one that no thread has taken never
-    /// runs, one that runs keeps its thread.
-    pub fn run_blocking<F, R>(&self, work: F, timeout: Duration) -> Result<R, ImageDecodeError>
+    /// Runs `work` in the share of `source` and waits for its output from
+    /// synchronous code, for at most `timeout`. The wait includes the time
+    /// in the queue. After a timeout the job is cancelled: one that no
+    /// thread has taken never runs, one that runs keeps its thread.
+    pub fn run_blocking<F, R>(
+        &self,
+        source: DecodeSource,
+        work: F,
+        timeout: Duration,
+    ) -> Result<R, ImageDecodeError>
     where
         F: FnOnce() -> R + Send + 'static,
         R: Send + 'static,
     {
-        self.run_blocking_with(work, |receiver, _probe| receiver.recv_timeout(timeout))
+        self.run_blocking_with(source, work, |receiver, _probe| {
+            receiver.recv_timeout(timeout)
+        })
     }
 
     /// [`run_blocking`](Self::run_blocking) with the wait in the caller's
@@ -422,6 +879,7 @@ impl ImagePool {
     /// The probe tells how far the job has come.
     pub fn run_blocking_with<F, R>(
         &self,
+        source: DecodeSource,
         work: F,
         wait: impl FnOnce(&Receiver<R>, &JobProbe) -> Result<R, RecvTimeoutError>,
     ) -> Result<R, ImageDecodeError>
@@ -431,7 +889,7 @@ impl ImagePool {
     {
         let (sender, receiver) = std::sync::mpsc::channel();
         let job = self
-            .spawn(move || {
+            .spawn_for(source.clone(), move || {
                 crate::best_effort::discard(sender.send(work()), "the waiter may have given up");
             })
             .map_err(|PoolRefused| ImageDecodeError::Refused)?;
@@ -445,7 +903,12 @@ impl ImagePool {
                 // the cancel: its output is not a hang.
                 match receiver.try_recv() {
                     Ok(output) => Ok(output),
-                    Err(_empty) => Err(ImageDecodeError::TimedOut { hung }),
+                    Err(_empty) => {
+                        if hung {
+                            self.mark_hung(source);
+                        }
+                        Err(ImageDecodeError::TimedOut { hung })
+                    }
                 }
             }
             Err(RecvTimeoutError::Disconnected) => Err(ImageDecodeError::Failed),
@@ -716,13 +1179,20 @@ mod tests {
     #[test]
     fn a_blocking_run_returns_the_output() {
         let pool = ImagePool::new(2);
-        assert_eq!(pool.run_blocking(|| 3, GATE_LIMIT), Ok(3));
+        assert_eq!(
+            pool.run_blocking(website("t.example"), || 3, GATE_LIMIT),
+            Ok(3)
+        );
     }
 
     #[test]
     fn a_blocking_run_of_a_panicking_job_has_failed() {
         let pool = ImagePool::new(2);
-        let outcome = pool.run_blocking(|| -> u8 { panic!("the decode fails") }, GATE_LIMIT);
+        let outcome = pool.run_blocking(
+            website("t.example"),
+            || -> u8 { panic!("the decode fails") },
+            GATE_LIMIT,
+        );
         assert_eq!(outcome, Err(ImageDecodeError::Failed));
     }
 
@@ -740,6 +1210,7 @@ mod tests {
 
         // The wait gives up at once: the job is queued behind the two.
         let outcome = pool.run_blocking_with(
+            website("t.example"),
             move || flag.store(true, std::sync::atomic::Ordering::SeqCst),
             |_receiver, _probe| Err(RecvTimeoutError::Timeout),
         );
@@ -762,6 +1233,7 @@ mod tests {
         let (entered, entered_at) = channel();
 
         let outcome = pool.run_blocking_with(
+            website("t.example"),
             move || {
                 crate::best_effort::discard(entered.send(()), "the test may be over");
                 crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
@@ -783,6 +1255,7 @@ mod tests {
         let (entered, entered_at) = channel();
 
         let outcome = pool.run_blocking_with(
+            website("t.example"),
             move || {
                 crate::best_effort::discard(entered.send(()), "the test may be over");
                 crate::best_effort::discard(at.recv_timeout(GATE_LIMIT), "an opened gate");
@@ -806,6 +1279,7 @@ mod tests {
         let pool = ImagePool::new(2).with_start_grace(Duration::ZERO);
 
         let outcome = pool.run_blocking_with(
+            website("t.example"),
             || 7,
             |_receiver, probe| {
                 // The job is over, and its output is in the channel, once
@@ -846,10 +1320,10 @@ mod tests {
     // ---------------------------------------------------------
     // The cell's start, arm by arm
     //
-    // Through the pool a thread calls `start` once per job, and
-    // `PoolJob::cancel` aborts a queued task, which tokio then never runs.
-    // The arms for a cancelled, a running and a finished cell are
-    // therefore driven on a cell built here, one call after the other.
+    // Through the pool a thread calls `start` once per job, and only for a
+    // job the pool hands to a thread. The arms for a cancelled, a running
+    // and a finished cell are therefore driven on a cell built here, one
+    // call after the other.
     // ---------------------------------------------------------
 
     /// A queued cell holding one place of a counter that starts at 1, and
@@ -862,6 +1336,7 @@ mod tests {
         let cell = Cell {
             stage: Mutex::new(Stage::Queued(move || drop(held), Slot(Arc::clone(&places)))),
             grace,
+            clock: Arc::new(Instant::now),
         };
         (cell, places, captured)
     }
@@ -931,12 +1406,275 @@ mod tests {
             jobs.push(pool.spawn(held(held_at)).expect("room"));
         }
         assert_eq!(
-            pool.run_blocking(|| (), GATE_LIMIT),
+            pool.run_blocking(website("t.example"), || (), GATE_LIMIT),
             Err(ImageDecodeError::Refused)
         );
         drop(gates);
         for job in jobs {
             finished(job);
         }
+    }
+    // ---------------------------------------------------------
+    // Shares per source
+    // ---------------------------------------------------------
+
+    /// How long a test waits for a job it expects to end. A job held
+    /// behind a hung one would wait for `GATE_LIMIT` instead.
+    const SHORT: Duration = Duration::from_secs(5);
+
+    fn gadget(id: &str) -> DecodeSource {
+        DecodeSource::Gadget(id.to_owned())
+    }
+
+    fn website(host: &str) -> DecodeSource {
+        DecodeSource::Website(host.to_owned())
+    }
+
+    /// Awaits `job` for at most [`SHORT`]; `None` when it did not end.
+    fn ended_soon<R>(job: PoolJob<R>) -> Option<Result<R, JobEnd>> {
+        block_on(async { tokio::time::timeout(SHORT, job).await.ok() })
+    }
+
+    /// A clock the test moves on by hand.
+    fn manual_clock() -> (PoolClock, Arc<Mutex<Instant>>) {
+        let now = Arc::new(Mutex::new(Instant::now()));
+        let read = Arc::clone(&now);
+        let clock: PoolClock = Arc::new(move || *read.lock().expect("clock lock"));
+        (clock, now)
+    }
+
+    fn advance(now: &Mutex<Instant>, by: Duration) {
+        let mut now = now.lock().expect("clock lock");
+        *now += by;
+    }
+
+    /// A job that says when it starts and then waits for its gate.
+    fn entering(entered: Sender<()>, gate: Receiver<()>) -> impl FnOnce() + Send + 'static {
+        move || {
+            crate::best_effort::discard(entered.send(()), "the test may be over");
+            crate::best_effort::discard(gate.recv_timeout(GATE_LIMIT), "an opened or dropped gate");
+        }
+    }
+
+    #[test]
+    fn a_source_holding_its_jobs_does_not_delay_another_source() {
+        let pool = ImagePool::new(2);
+        let (first, first_at) = channel();
+        let (second, second_at) = channel();
+        let held_jobs = [
+            pool.spawn_for(gadget("a"), held(first_at)).expect("room"),
+            pool.spawn_for(gadget("a"), held(second_at)).expect("room"),
+        ];
+
+        let other = pool.spawn_for(gadget("b"), || 5).expect("room");
+        assert_eq!(ended_soon(other), Some(Ok(5)), "b waited behind a");
+
+        drop((first, second));
+        for job in held_jobs {
+            finished(job);
+        }
+    }
+
+    #[test]
+    fn a_sources_second_job_waits_until_its_first_ends() {
+        let pool = ImagePool::new(2);
+        let (log, moments) = channel();
+        let (first_gate, first_at) = channel();
+        let (second_gate, second_at) = channel();
+        let first = pool
+            .spawn_for(gadget("a"), logged(log.clone(), 1, first_at))
+            .expect("room");
+        let second = pool
+            .spawn_for(gadget("a"), logged(log.clone(), 2, second_at))
+            .expect("room");
+        let next = || moments.recv_timeout(GATE_LIMIT).expect("a moment arrives");
+        assert_eq!(next(), Moment::Entered(1));
+
+        // A free thread runs another source's job while the second one
+        // still waits for the first.
+        assert_eq!(
+            ended_soon(pool.spawn_for(gadget("b"), || ()).expect("room")),
+            Some(Ok(()))
+        );
+        assert!(
+            moments.try_recv().is_err(),
+            "the second job started beside the first"
+        );
+
+        first_gate.send(()).expect("job 1 waits at its gate");
+        assert_eq!(next(), Moment::Left(1));
+        assert_eq!(next(), Moment::Entered(2));
+        drop(second_gate);
+        finished(first);
+        finished(second);
+    }
+
+    #[test]
+    fn a_ninth_waiting_job_of_one_source_is_refused() {
+        let pool = ImagePool::new(2);
+        let (gate, at) = channel();
+        let mut jobs = vec![pool.spawn_for(gadget("a"), held(at)).expect("room")];
+        for _ in 0..MAX_WAITING_PER_SOURCE {
+            jobs.push(pool.spawn_for(gadget("a"), || ()).expect("room"));
+        }
+        assert!(matches!(
+            pool.spawn_for(gadget("a"), || ()),
+            Err(PoolRefused)
+        ));
+        assert!(
+            pool.spawn_for(gadget("b"), || ()).is_ok(),
+            "another source still has room"
+        );
+
+        drop(gate);
+        for job in jobs {
+            finished(job);
+        }
+    }
+
+    #[test]
+    fn two_hung_sources_do_not_stop_a_third() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(2).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate_a, at_a) = channel();
+        let (gate_b, at_b) = channel();
+        let held_jobs = [
+            pool.spawn_for(website("a.example"), entering(entered.clone(), at_a))
+                .expect("room"),
+            pool.spawn_for(website("b.example"), entering(entered, at_b))
+                .expect("room"),
+        ];
+        for _ in 0..2 {
+            entered_at
+                .recv_timeout(GATE_LIMIT)
+                .expect("both jobs start");
+        }
+
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        let third = pool.spawn_for(website("c.example"), || 7).expect("room");
+        assert_eq!(
+            ended_soon(third),
+            Some(Ok(7)),
+            "the hung jobs held every thread"
+        );
+
+        drop((gate_a, gate_b));
+        for job in held_jobs {
+            finished(job);
+        }
+    }
+
+    #[test]
+    fn past_max_hung_a_newly_hung_job_keeps_its_turn() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let mut gates = Vec::new();
+        let mut jobs = Vec::new();
+        for index in 0..=MAX_HUNG {
+            let (gate, at) = channel();
+            gates.push(gate);
+            jobs.push(
+                pool.spawn_for(
+                    website(&format!("{index}.example")),
+                    entering(entered.clone(), at),
+                )
+                .expect("room"),
+            );
+            entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+            advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        }
+        // The last submit found the job before it hung; one more submit
+        // finds the last one hung, with `MAX_HUNG` threads replaced.
+        let waiting = pool
+            .spawn_for(website("late.example"), || ())
+            .expect("room");
+        assert_eq!(
+            pool.free_turns(),
+            0,
+            "the hung job past the limit gave its turn away"
+        );
+
+        drop(gates);
+        for job in jobs {
+            finished(job);
+        }
+        finished(waiting);
+    }
+
+    #[test]
+    fn a_hung_job_that_ends_gives_no_second_turn_back() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(2).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(website("a.example"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        finished(pool.spawn_for(website("b.example"), || ()).expect("room"));
+        assert_eq!(pool.free_turns(), 2, "the hung job gave its turn back");
+
+        drop(gate);
+        finished(hung);
+        assert_eq!(
+            pool.free_turns(),
+            2,
+            "its end gave a turn back a second time"
+        );
+    }
+
+    #[test]
+    fn a_gadget_whose_decode_hung_loses_its_queue_and_gets_no_more_jobs() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(gadget("g"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        let queued = pool.spawn_for(gadget("g"), || 1).expect("room");
+
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        finished(pool.spawn_for(gadget("other"), || ()).expect("room"));
+
+        assert_eq!(ended_soon(queued), Some(Err(JobEnd::Cancelled)));
+        assert!(matches!(
+            pool.spawn_for(gadget("g"), || ()),
+            Err(PoolRefused)
+        ));
+
+        drop(gate);
+        finished(hung);
+        assert!(
+            matches!(pool.spawn_for(gadget("g"), || ()), Err(PoolRefused)),
+            "the gadget stays refused after its hung job ended"
+        );
+    }
+
+    #[test]
+    fn a_website_whose_decode_hung_keeps_its_queue_until_that_decode_ends() {
+        let (clock, now) = manual_clock();
+        let pool = ImagePool::new(1).with_clock(clock);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(website("w.example"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        let queued = pool.spawn_for(website("w.example"), || 2).expect("room");
+
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        finished(
+            pool.spawn_for(website("other.example"), || ())
+                .expect("room"),
+        );
+
+        drop(gate);
+        finished(hung);
+        assert_eq!(finished(queued), 2);
     }
 }

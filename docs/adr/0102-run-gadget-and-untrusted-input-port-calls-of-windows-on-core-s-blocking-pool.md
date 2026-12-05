@@ -35,8 +35,16 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   `LoginItemModel`.
 - The read and decode of an image that a gadget or a website supplied runs
   on the image pool, `ImagePool::shared()` in `torchsnap-core`: a runtime
-  of its own with two threads of 8 MiB stack. It holds at most 64 jobs,
-  running and queued, and refuses more at once. The launcher's icons
+  of its own that runs two jobs at once on threads of 8 MiB stack. It holds
+  at most 64 jobs, running and queued, and refuses more at once. Each source
+  of pictures has a share (`ImagePool::spawn_for` with a `DecodeSource`): a
+  gadget by its id, a website's favicon by its host or stored file. A
+  source runs one job at a time and holds at most 8 more waiting; its ninth
+  is refused. A job that has run for 15 seconds counts as hung: its turn
+  goes to the next waiting job of another source, which runs on a thread
+  of its own, for up to 6 hung jobs; a gadget whose job hung loses its
+  waiting jobs and gets no more for the process, a website's waiting jobs
+  run once the hung one ends. The launcher's icons
   (`LauncherJobs::icon`), the gadget icons of Settings
   (`GadgetsModel::icon_image`) and the decode of a website's favicon in the
   website metadata service use it. Pictures the app ships are decoded
@@ -91,27 +99,19 @@ core's pool a decode that never ends holds a thread that gadget calls need.
 - A job that already started runs to its end after its caller is gone,
   and its result is discarded. A job that no thread has taken is
   cancelled: it never runs, drops what it captured at once and gives its
-  place in the pool back. An empty shell of it stays in the pool's queue
-  until a thread pops it.
+  place in the pool back. Its entry stays in its source's queue until its
+  turn comes or the source submits again, and counts against neither.
 - A decode that never ends keeps its image pool thread until the app
-  restarts. While two such decodes run, every later image from a gadget or
-  a website falls back after 15 seconds, and icons the host made are not
-  affected. The pool's count of 64 includes running jobs; a cancelled job
-  that no thread has taken gives its place back at once. Two decodes that
-  hang and 62 queued jobs that still wait fill the pool, and the pool
-  refuses jobs while they wait. A refusal is not kept as a failure: the
-  launcher and the settings page ask again, and the pool takes jobs again
-  once places are free.
-- One source with two inputs that hang the decoder takes both threads and
-  disables the pool for the process: a gadget that lists two such icons, or
-  a site that serves two such favicons, is enough. The app has to be
-  restarted to get image decoding back. Remembering the hanging pictures
-  only stops a third and later submission of the same bytes.
-- A decode that starts less than 2 seconds before its deadline is not told
-  from a slow one: it counts as unavailable and is asked for again. On a
-  busy pool, where jobs wait in the queue until shortly before their
-  deadline, one input that hangs the decoder can therefore take both
-  threads.
+  restarts. One source holds at most one thread that way, since its next
+  job waits for the hung one. After 15 seconds the pool runs other
+  sources' jobs on replacement threads, up to 6; 8 hung jobs (6 replaced,
+  then 2 that keep their turns) stop the pool for the process, for
+  example the favicons of 8 sites that one page lists. Icons the host made
+  are not affected. The pool's count of 64 includes running jobs. A
+  refusal is not kept as a failure: the launcher and the settings page ask
+  again, and the pool takes jobs again once places are free.
+- A gadget whose decode hung shows the fallback for every later picture
+  until the app restarts, also for pictures that would decode.
 - A gadget's blocking website lookup waits for a favicon decode: at most
   10 seconds per decode. A lookup stops at the first favicon that hangs the
   decoder, so one lookup costs one wait of 10 seconds and one image pool

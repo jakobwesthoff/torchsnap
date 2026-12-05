@@ -586,6 +586,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before memory is allocated for it, and the icon falls back as for any
   picture that does not decode. Before, a file of a few KB could make the
   app allocate hundreds of MiB.
+- A gadget or website whose icon makes the image decoder hang no longer
+  stops the icons of every other gadget and website. Each gadget and each
+  website decodes one picture at a time, a decode that runs for 15 seconds
+  makes way for the next picture of someone else, and a gadget whose
+  picture hung gets no more pictures decoded until Torchsnap restarts.
 - The SDK's test fakes hold a gadget's tests to the host's size limits. A
   file read over 16 MiB fails with the host's `io` error, an HTTP body
   over the request's `max_body_size` or 16 MiB reaches the gadget as the

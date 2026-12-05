@@ -19,7 +19,7 @@ use image::ImageReader;
 
 use super::favicon_url::HOST_FAVICON_EXTENSIONS;
 use crate::icons;
-use crate::runtime::{ImageDecodeError, ImagePool};
+use crate::runtime::{DecodeSource, ImageDecodeError, ImagePool};
 use crate::storage::{FileStorage, StorageKey};
 
 /// File extension used for raster favicons converted to WebP.
@@ -209,7 +209,7 @@ impl FaviconStore {
 
         // Try to decode as a raster image and convert to WebP for
         // consistent sizing and format across all cached favicons.
-        match self.try_store_as_webp(&key, image_bytes) {
+        match self.try_store_as_webp(&key, favicon_source(favicon_url), image_bytes) {
             Decoded::Stored(stored) => return StoreOutcome::Stored(stored),
             Decoded::Unavailable => return StoreOutcome::Unavailable,
             Decoded::Hung => return StoreOutcome::Hung,
@@ -288,7 +288,12 @@ impl FaviconStore {
     /// as WebP. Bytes of no raster format (an SVG, say) or that do not
     /// decode are [`Decoded::NotRaster`]; a pool that cannot decode now is
     /// [`Decoded::Unavailable`].
-    fn try_store_as_webp(&self, key: &StorageKey, image_bytes: &[u8]) -> Decoded {
+    fn try_store_as_webp(
+        &self,
+        key: &StorageKey,
+        source: DecodeSource,
+        image_bytes: &[u8],
+    ) -> Decoded {
         // Check if already cached.
         if self.storage.metadata(key, WEBP_EXT).is_some() {
             let path = self.storage.resolve(key, WEBP_EXT);
@@ -319,6 +324,7 @@ impl FaviconStore {
         let timeout = self.decode_timeout;
         let waiter = self.waiter.clone();
         let webp = self.pool.run_blocking_with(
+            source,
             move || decoder(&bytes, format),
             move |receiver, probe| match &waiter {
                 Some(waiter) => waiter(receiver, probe),
@@ -435,10 +441,33 @@ fn ext_from_content_type(content_type: &str) -> String {
 // Tests
 // =========================================================
 
+/// The share of the image pool a favicon's decode takes: its website, by
+/// host, so one site whose icons hang the decoder holds one thread at most.
+/// A URL without a host shares by the whole URL.
+fn favicon_source(favicon_url: &str) -> DecodeSource {
+    let host = url::Url::parse(favicon_url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    DecodeSource::Website(host.unwrap_or_else(|| favicon_url.to_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use tempfile::TempDir;
+
+    #[test]
+    fn a_favicons_decode_takes_the_share_of_its_websites_host() {
+        assert_eq!(
+            favicon_source("https://example.com/favicon.ico"),
+            DecodeSource::Website("example.com".to_owned())
+        );
+        assert_eq!(
+            favicon_source("not a url"),
+            DecodeSource::Website("not a url".to_owned())
+        );
+    }
 
     /// Build a tiny solid-colour PNG at runtime via the `image` crate.
     /// We don't use a hand-rolled byte literal because the WebP encoder

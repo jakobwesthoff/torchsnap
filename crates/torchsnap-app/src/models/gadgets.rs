@@ -18,6 +18,7 @@ use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
 use torchsnap_core::gadget_host::LoadFailure;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply, StatLine};
+use torchsnap_core::runtime::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;
@@ -202,7 +203,8 @@ impl GadgetsModel {
         self.icons.insert(key.clone(), IconState::Loading);
         let port = self.port.clone();
         let gadget = id.to_owned();
-        let job = self.decode_pool.run_decode(cx, move || {
+        let source = DecodeSource::Gadget(gadget.clone());
+        let job = self.decode_pool.run_decode(cx, source, move || {
             let bytes = port.icon_image(&gadget)?;
             gadget_icon::decode_image(&bytes, pixel_size).map(Arc::new)
         });

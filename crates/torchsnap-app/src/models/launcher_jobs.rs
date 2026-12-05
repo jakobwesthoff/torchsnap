@@ -116,15 +116,23 @@ impl LauncherJobs {
     /// The icon behind `request`, read and decoded to `pixel_size` square
     /// in one job. An icon the host made itself (see
     /// `LauncherPort::is_host_icon`) runs on core's pool, any other on the
-    /// image pool, with a deadline from submission on.
-    pub fn icon(&self, request: EntryIcon, pixel_size: u32, cx: &App) -> Task<IconLoad> {
+    /// image pool, with a deadline from submission on, in the share the
+    /// port names for it and `owner`, the gadget whose row shows it.
+    pub fn icon(
+        &self,
+        owner: &str,
+        request: EntryIcon,
+        pixel_size: u32,
+        cx: &App,
+    ) -> Task<IconLoad> {
         let port = self.port.clone();
         let pool = if port.is_host_icon(&request) {
             self.pool
         } else {
             self.decode_pool
         };
-        let job = pool.run_decode(cx, move || {
+        let source = port.decode_source(owner, &request);
+        let job = pool.run_decode(cx, source, move || {
             port.icon_bytes(&request)
                 .and_then(|bytes| icons::decode_icon(&bytes, pixel_size))
                 .map(Arc::new)
@@ -213,7 +221,7 @@ mod tests {
     async fn a_lost_icon_job_answers_with_no_icon(cx: &mut TestAppContext) {
         let icon = EntryIcon::AssetIcon("app.png".into());
 
-        let image = cx.update(|cx| lost_jobs().icon(icon, 32, cx)).await;
+        let image = cx.update(|cx| lost_jobs().icon("g", icon, 32, cx)).await;
 
         assert!(matches!(image, IconLoad::Failed));
     }
@@ -317,7 +325,7 @@ mod tests {
         let port = HungIcons::new(gate);
         let jobs = LauncherJobs::new(port.clone());
 
-        cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
+        cx.update(|cx| jobs.icon("g1", request(1), 36, cx)).await;
         let action = cx
             .update(|cx| {
                 jobs.execute(
@@ -351,8 +359,8 @@ mod tests {
             BlockingPool::Core,
             BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
         );
-        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
-        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
         arrivals.wait(2);
 
         let action = cx
@@ -385,12 +393,12 @@ mod tests {
             BlockingPool::Core,
             BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
         );
-        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
-        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
         arrivals.wait(2);
 
         let app_icon = cx
-            .update(|cx| jobs.icon(EntryIcon::AssetIcon("host/app.png".into()), 36, cx))
+            .update(|cx| jobs.icon("g", EntryIcon::AssetIcon("host/app.png".into()), 36, cx))
             .await;
 
         assert!(
@@ -417,10 +425,10 @@ mod tests {
             BlockingPool::ImageDecodeOn(private),
         )
         .with_icon_deadline(Duration::from_secs(3600));
-        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
-        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
         arrivals.wait(2);
-        let third = cx.update(|cx| jobs.icon(request(3), 36, cx));
+        let third = cx.update(|cx| jobs.icon("g3", request(3), 36, cx));
 
         cx.executor().advance_clock(Duration::from_secs(3601));
 
@@ -450,10 +458,10 @@ mod tests {
             BlockingPool::Core,
             BlockingPool::ImageDecodeOn(private),
         );
-        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
-        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        let first = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon("g2", request(2), 36, cx));
         arrivals.wait(2);
-        let third = cx.update(|cx| jobs.icon(request(3), 36, cx));
+        let third = cx.update(|cx| jobs.icon("g3", request(3), 36, cx));
 
         drop(third);
         // A dropped GPUI task releases its future when the executor next
@@ -481,7 +489,7 @@ mod tests {
             BlockingPool::ImageDecodeOn(private),
         );
 
-        let image = cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
+        let image = cx.update(|cx| jobs.icon("g1", request(1), 36, cx)).await;
 
         hold.open();
         for job in held {
@@ -506,7 +514,7 @@ mod tests {
             BlockingPool::ImageDecodeOn(private),
         )
         .with_icon_deadline(Duration::from_secs(3600));
-        let slow = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        let slow = cx.update(|cx| jobs.icon("g1", request(1), 36, cx));
         arrivals.wait(1);
 
         cx.executor().advance_clock(Duration::from_secs(3601));

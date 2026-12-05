@@ -121,6 +121,21 @@ impl LauncherPort for CoreLauncher {
     fn is_host_icon(&self, icon: &EntryIcon) -> bool {
         matches!(icon, EntryIcon::AssetIcon(path) if is_below(path, self.icon_cache.root()))
     }
+
+    fn decode_source(&self, owner: &str, icon: &EntryIcon) -> runtime::DecodeSource {
+        favicon_source(icon).unwrap_or_else(|| runtime::DecodeSource::Gadget(owner.to_owned()))
+    }
+}
+
+/// A favicon's share of the image pool: the stored favicon it names, so a
+/// website whose icon hangs the decoder holds one turn whichever gadget
+/// shows it. `None` for any other icon.
+fn favicon_source(icon: &EntryIcon) -> Option<runtime::DecodeSource> {
+    let EntryIcon::AssetIcon(path) = icon else {
+        return None;
+    };
+    let stored = path.to_str()?.strip_prefix(HOST_FAVICON_SCHEME)?;
+    Some(runtime::DecodeSource::Website(stored.to_owned()))
 }
 
 /// Whether `path` names something below `root`, judged by its components
@@ -386,6 +401,23 @@ fn utf16_to_char_indices(text: &str, utf16_offsets: &[u32]) -> Vec<usize> {
 mod tests {
     use super::*;
     use torchsnap_core::commands::types::ViewRequest;
+
+    #[test]
+    fn a_favicon_decodes_in_its_own_share_and_other_icons_in_their_gadgets() {
+        use torchsnap_core::runtime::DecodeSource;
+        let favicon = EntryIcon::AssetIcon(format!("{HOST_FAVICON_SCHEME}ab12.webp").into());
+        assert_eq!(
+            favicon_source(&favicon),
+            Some(DecodeSource::Website("ab12.webp".to_owned()))
+        );
+        for other in [
+            EntryIcon::AssetIcon("torchsnap-gadget://calculator/icon.png".into()),
+            EntryIcon::DataUrl("data:image/png;base64,AAAA".to_owned()),
+            EntryIcon::HeroIcon("star".to_owned()),
+        ] {
+            assert_eq!(favicon_source(&other), None, "{other:?}");
+        }
+    }
 
     #[test]
     fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {

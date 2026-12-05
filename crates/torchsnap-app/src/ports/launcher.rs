@@ -13,6 +13,7 @@ use std::path::PathBuf;
 
 use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
+use torchsnap_core::runtime::DecodeSource;
 
 /// The fixed action slots of an entry (ADR 0055). The slot alone decides
 /// the key that runs an action.
@@ -218,5 +219,12 @@ pub trait LauncherPort: Send + Sync + 'static {
     /// check.
     fn is_host_icon(&self, _icon: &EntryIcon) -> bool {
         false
+    }
+
+    /// The share of the image pool whose turn the decode of `icon` takes:
+    /// by default the gadget `owner` whose row shows it. A port that knows
+    /// a website's favicon by its path names the website instead.
+    fn decode_source(&self, owner: &str, _icon: &EntryIcon) -> DecodeSource {
+        DecodeSource::Gadget(owner.to_owned())
     }
 }
