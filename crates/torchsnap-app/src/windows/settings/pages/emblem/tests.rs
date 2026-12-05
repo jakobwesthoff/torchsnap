@@ -119,7 +119,7 @@ fn near(measured: f32, expected: f32) -> bool {
 
 /// The offset of the picture at rest, from the geometry alone.
 fn resting_offset() -> f32 {
-    -frame().1 * scale()
+    0.0
 }
 
 fn hover_on(cx: &mut VisualTestContext, selector: &'static str) {
@@ -476,6 +476,16 @@ fn a_rim_surrounds_the_opaque_parts_in_the_rim_colour_and_keeps_them_on_top() {
         "the cream is warmer than blue, not swapped: {beside:?}"
     );
     assert_eq!(rimmed.get_pixel(0, 0).0[3], 0, "the rim fades out");
+}
+
+#[test]
+fn the_picture_is_the_frame_and_the_owls_rise_at_the_size_it_is_drawn() {
+    let side = raster_side(2.0);
+    let picture = rasterise(gpui::transparent_black(), side, 2.0).expect("the emblem rasterises");
+    let picture = rgba_from_render_image(&picture).expect("one frame");
+    let (width, height) = picture.dimensions();
+    assert!(near(width as f32, 2.0 * EMBLEM_WIDTH), "{width} wide");
+    assert!(near(height as f32, 2.0 * picture_height()), "{height} high");
 }
 
 #[test]

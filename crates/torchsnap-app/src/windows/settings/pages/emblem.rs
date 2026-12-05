@@ -108,6 +108,12 @@ pub(super) fn lift_points() -> f32 {
     LIFT * OWL.3 * scale()
 }
 
+/// The height of the picture in the box: the visible emblem and the owl's
+/// rise below it, in points.
+fn picture_height() -> f32 {
+    box_height() + lift_points()
+}
+
 /// The side of the picture to rasterise, in pixels: the whole emblem file
 /// at the size it is drawn, on a screen with `scale_factor` pixels per
 /// point.
@@ -158,8 +164,26 @@ fn with_rim(image: RgbaImage, rim: Hsla, sigma: f32) -> RgbaImage {
     halo
 }
 
-/// The emblem as a picture `side` pixels square, with the rim of `rim`
-/// when it is visible. Runs on a background thread.
+/// The window onto `image`, which is the emblem file `side` pixels square:
+/// the frame and the room the owl rises into below it. The frame reaches
+/// past the file's left edge, which stays transparent.
+fn crop_to_frame(image: &RgbaImage, side: u32) -> RgbaImage {
+    let pixels = side as f32 / SOURCE_SIDE;
+    let (x, y, width, height) = frame();
+    let size = |points: f32| (points * pixels).round() as u32;
+    let mut window = RgbaImage::new(size(width), size(height + LIFT * OWL.3));
+    image::imageops::overlay(
+        &mut window,
+        image,
+        -((x * pixels).round() as i64),
+        -((y * pixels).round() as i64),
+    );
+    window
+}
+
+/// The emblem as a picture of the frame and the owl's rise, drawn from the
+/// file `side` pixels square, with the rim of `rim` when it is visible.
+/// Runs on a background thread.
 fn rasterise(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
     let rendered = decode_trusted_square(ImageFormat::Svg, SOURCE, side)?;
     let rgba = rgba_from_render_image(&rendered)?;
@@ -168,7 +192,7 @@ fn rasterise(rim: Hsla, side: u32, scale_factor: f32) -> Option<RenderImage> {
     } else {
         rgba
     };
-    Some(render_image_from_rgba(rgba))
+    Some(render_image_from_rgba(crop_to_frame(&rgba, side)))
 }
 
 type Rasteriser = fn(Hsla, u32, f32) -> Option<RenderImage>;
@@ -322,14 +346,13 @@ impl Render for EmblemLink {
         let lifted = self.lifted(window);
         let rise = self.rise_now(lifted, window, cx);
 
-        let (x, y, ..) = frame();
-        let scale = scale();
         let picture = self.shown.clone().map(|picture| {
             img(ImageSource::Render(picture))
                 .absolute()
-                .left(px(-x * scale))
-                .top(px(-y * scale - rise * lift_points()))
-                .size(px(SOURCE_SIDE * scale))
+                .left(px(0.))
+                .top(px(-rise * lift_points()))
+                .w(px(EMBLEM_WIDTH))
+                .h(px(picture_height()))
                 .debug_selector(|| "general-emblem-image".to_owned())
         });
         let emblem = div()

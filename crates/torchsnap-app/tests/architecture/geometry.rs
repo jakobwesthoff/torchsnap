@@ -325,7 +325,7 @@ const ALLOWED: &[Allowed] = &[
         rule: "G4",
         file: "torchsnap-app/src/windows/settings/pages/emblem.rs",
         what: "render",
-        reason: "the emblem picture's zoom is a formula; whether it has a layout equivalent is undecided",
+        reason: "the owl's rise is an animation: its progress times the rise",
         waits_for: &[],
     },
     Allowed {
