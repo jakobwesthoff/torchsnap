@@ -242,5 +242,22 @@ class FontLicenseTest(unittest.TestCase):
         self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text("crates/torchsnap-ui/assets/fonts/LICENSE.txt"))
 
 
+class HeroiconsLicenseTest(unittest.TestCase):
+    def test_the_bundle_ships_the_mit_text_of_the_embedded_icons(self):
+        manifest = text("packaging/macos/resources.manifest")
+        self.assertRegex(manifest, r"(?m)^crates/torchsnap-ui/assets/heroicons/LICENSE\s+licenses/Heroicons-MIT\.txt$")
+        required = text("packaging/macos/required-resources.txt").split()
+        self.assertIn("licenses/Heroicons-MIT.txt", required)
+
+    def test_the_notices_name_heroicons_with_version_source_and_full_licence(self):
+        notices = text("THIRD-PARTY-NOTICES")
+        self.assertIn("crates/torchsnap-ui/assets/heroicons/", notices)
+        self.assertIn("Heroicons v2.2.0", notices)
+        self.assertIn("https://github.com/tailwindlabs/heroicons", notices)
+        licence = text("crates/torchsnap-ui/assets/heroicons/LICENSE")
+        indented = "\n".join(f"  {line}" if line else "" for line in licence.strip().splitlines())
+        self.assertIn(indented, notices)
+
+
 if __name__ == "__main__":
     unittest.main()
