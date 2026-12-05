@@ -26,47 +26,67 @@ offsets.
 
 The UI does not compute layout geometry that the layout engine can
 produce. Everything drawn inside a window is sized by flex, percentage
-and aspect-ratio layout. A box that must not be taller than its parent
-takes a percentage maximum height of a parent whose height the layout
-fixes: a grown flex item, or a box with a height of its own. A box that
-fills a grown box is laid over it as an absolute child of the box's full
-size, as a grown box is no definite height for a percentage height. The
-children of a detail's stack stand in the detail pane's scrolled area
-itself, so the area is their parent.
+and aspect-ratio layout.
+
+A box that must not be taller than its parent takes a percentage maximum
+height. A percentage resolves under a box with a height of its own and
+under a flex item the layout has sized, one level down, so a picture, a
+code block or a scroll area is a direct child of such a box or of a
+wrapper that is itself a flex item. A virtual list gets no height from a
+percentage of a grown box, so it is laid over the box as an absolute child
+of the box's full size. The children of a detail's stack stand in the
+detail pane's scrolled area itself, so the area is their parent.
 
 A gadget view has the height of the view's area, in every case. Its
 display nodes and its inline keep their own height; a picture, a code
 block or a scroll node gives way to the height the list needs, which keeps
 at least one row. Only the list, when there is one, and `ts.scroll` nodes
-scroll. What does not fit is clipped: a gadget that wants content larger
-than the area to scroll puts it in a `ts.scroll` node.
+scroll, and a code block scrolls its own lines. What does not fit is
+clipped: a gadget that wants content larger than the area to scroll puts
+it in a `ts.scroll` node.
 
 Two numbers stay computed in code:
 
 - The list window: which entries the host asks a gadget for must be known
   before render, so a virtual list takes its row count and its viewport
-  height for paging. The viewport height is the height its area was laid
-  out at, read after layout. It decides which rows are asked for and
-  built. The result list's page size, the whole rows of the
-  window's card height minus the card's fixed parts, and a grid's columns
-  and cell height, from the card's width and the split's share of it, are
-  part of the window too.
+  height for paging. The viewport height is the height of the pane the
+  list scrolls in, as the last frame laid it out. It decides which rows
+  are asked for and built. The result list's page size (the whole rows of
+  the window's card height minus the card's fixed parts) and a grid's
+  columns and cell height (from the card's width and the split's share of
+  it) are part of the window too, and so are the minimum heights that
+  keep a list's pane at one row and wrapped code and a detail's scroll
+  area at three lines.
 - The size of the launcher's window. GPUI cannot size a window from
   its laid-out content before layout. While a view is open the card has
   the height of the window's card and the view's area takes what the rest
   of the card leaves.
 
-Other exceptions are listed in `crates/torchsnap-app/tests/architecture/geometry.rs`,
-each with its reason:
+Other exceptions are on the allowlist in
+`crates/torchsnap-app/tests/architecture/geometry.rs`, each with its
+reason:
 
-- Reads of measured bounds after layout, for hit tests, scrolling,
-  painting and image decode.
-- Text measurement for the column widths a virtual list needs.
-- Design tokens, which are the sizes of their own components.
-- Animation progress, which layout cannot animate.
-- The room of a focus ring around a scroll area.
-- Overlay placement from the measured window and trigger bounds.
+- The virtual code list's extent: its lines times the line height.
+- The inline frame, which is as tall as its content up to
+  `INLINE_MAX_HEIGHT`, so no ancestor of its pictures and scroll areas has
+  a definite height: they are capped by that height in points.
+- Overlay placement from the measured window and trigger bounds, and the
+  height a select asks the popover for before its list is laid out.
+- Animation progress, which layout cannot animate: the switch thumb's
+  travel, the emblem's rise and the shimmer band.
+- Design tokens that are sizes of their own components: the sidebar's
+  space under its last item, the install review's scroll cap with the
+  room of the focus ring on both sides, and the column resize handle that
+  straddles the gap between two columns.
+- The author's rough estimates of a view's and an inline frame's height
+  in the vocabulary crate, which has no layout engine.
+- A name that only looks like geometry: the room a log stack has for
+  another file.
 - Screenshot harnesses, which draw scenes at fixed sizes.
+
+Reading measured bounds after layout, for hit tests, scrolling, painting
+and image decode, is not geometry the rules flag; G5 bans writing a
+measured value into a size or offset call.
 
 The rule is enforced by five source rules in the architecture test,
 written on `syn`:
@@ -81,11 +101,14 @@ written on `syn`:
   call.
 
 A finding that is not on the allowlist fails the test, and an allowlist
-entry that no longer matches a finding fails it too. An entry that waits
-for a fix names the review's violation (V1 to V18) it waits for.
+entry that no longer matches a finding fails it too. The rules read the
+sources of `torchsnap-app`, `torchsnap-ui` and the vocabulary crate
+(`gadgets/gadget-ui`).
 
 ## Consequences
 
 A new size computed in code fails the architecture test until it has a
 reason on the allowlist. The rules read names and forms, so a value
-passed through a variable escapes them.
+passed through a variable escapes them: the minimum heights of the list's
+pane and of wrapped code and detail scroll areas are such values, and the
+ADR names them for that reason.

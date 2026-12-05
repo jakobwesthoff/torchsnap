@@ -20,10 +20,8 @@
 //!   such a call. A measured value written back into layout feeds the
 //!   last frame's result into the next one.
 //!
-//! What stays is on [`ALLOWED`], each entry with its reason. An entry
-//! that waits for a fix names the violation of the layout review it
-//! waits for (`V1` to `V18`); the fix removes the entry. The list may only
-//! shrink: an entry that no longer matches a finding fails the test.
+//! What stays is on [`ALLOWED`], each entry with its reason. The list may
+//! only shrink: an entry that no longer matches a finding fails the test.
 
 use crate::syntax::*;
 use crate::workspace::*;
@@ -287,9 +285,6 @@ struct Allowed {
     /// The function or name the entry covers; `*` covers the file.
     what: &'static str,
     reason: &'static str,
-    /// The violations of the layout review the entry waits for; empty for
-    /// an exception that stays.
-    waits_for: &'static [&'static str],
 }
 
 const ALLOWED: &[Allowed] = &[
@@ -298,126 +293,108 @@ const ALLOWED: &[Allowed] = &[
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "code",
         reason: "the virtual code list's extent: its lines times the line height",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "image_box",
         reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps an image by the token in points",
-        waits_for: &[],
     },
     Allowed {
         rule: "G1",
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "scroll_view",
         reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps a scroll area by the token in points",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "torchsnap-app/src/windows/launcher/mod.rs",
         what: "full_page_card",
         reason: "the size of the launcher's window: the card of a full page of rows",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "torchsnap-app/src/windows/launcher/mod.rs",
         what: "page_rows",
         reason: "the list window: the whole rows a page holds in the window's card, decided before render",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-app/src/windows/settings/pages/emblem.rs",
         what: "render",
         reason: "the owl's rise is an animation: its progress times the rise",
-        waits_for: &[],
     },
     Allowed {
         rule: "G2",
         file: "torchsnap-ui/src/overlay/popover.rs",
         what: "place",
         reason: "placement reads the room below and above a trigger from the measured window and trigger bounds",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "gadgets/gadget-ui/src/layout.rs",
         what: "estimate_height",
         reason: "the author's rough estimate of a view's height, which the model crate makes without a layout engine; the host measures the real one",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "gadgets/gadget-ui/src/layout.rs",
         what: "fit",
         reason: "the author's rough estimate of an inline frame's height, see estimate_height",
-        waits_for: &[],
     },
     Allowed {
         rule: "G2",
         file: "torchsnap-app/src/file_log.rs",
         what: "has_room",
         reason: "not geometry: the room a log stack has for another file",
-        waits_for: &[],
     },
     Allowed {
         rule: "G2",
         file: "torchsnap-ui/src/layout/sidebar.rs",
         what: "BOTTOM_ROOM",
         reason: "a design token: the space under the last item of the scroll",
-        waits_for: &[],
     },
     Allowed {
         rule: "G2",
         file: "torchsnap-app/src/windows/launcher/gadget_view/screenshots.rs",
         what: "*",
         reason: "the screenshot harness draws scenes at fixed sizes on purpose",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "torchsnap-app/src/windows/settings/install/modal.rs",
         what: "body",
         reason: "the body's scroll cap is a token plus the room of the focus ring on both sides",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-app/src/windows/settings/install/modal.rs",
         what: "body",
         reason: "the body's scroll cap is a token plus the room of the focus ring on both sides",
-        waits_for: &[],
     },
     Allowed {
         rule: "G3",
         file: "torchsnap-ui/src/controls/select.rs",
         what: "list_height",
         reason: "the height the popover wants for its options, which placement needs before the list is laid out",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-ui/src/controls/switch.rs",
         what: "render",
         reason: "the thumb's travel follows the animation progress, which layout cannot animate",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-ui/src/loading/shimmer.rs",
         what: "band",
         reason: "paint only: the band's width follows the measured width of the skeleton",
-        waits_for: &[],
     },
     Allowed {
         rule: "G4",
         file: "torchsnap-ui/src/scroll/columns.rs",
         what: "handle",
         reason: "the resize handle straddles the gap between two columns",
-        waits_for: &[],
     },
 ];
 
@@ -501,23 +478,6 @@ fn every_allowlist_entry_still_covers_a_finding() {
         })
         .collect();
     assert!(stale.is_empty(), "leave the list: {stale:#?}");
-}
-
-#[test]
-fn an_entry_that_waits_for_a_fix_names_a_violation_of_the_review() {
-    for entry in ALLOWED {
-        for waits_for in entry.waits_for {
-            let number = waits_for
-                .strip_prefix('V')
-                .and_then(|n| n.parse::<u8>().ok());
-            assert!(
-                number.is_some_and(|n| (1..=18).contains(&n)),
-                "{} {}: `{waits_for}` is not V1 to V18",
-                entry.file,
-                entry.what
-            );
-        }
-    }
 }
 
 mod planted {
@@ -609,7 +569,6 @@ mod planted {
             file: "torchsnap-app/src/a/",
             what: "view_room",
             reason: "x",
-            waits_for: &[],
         };
         let finding = Finding {
             rule: "G2",
