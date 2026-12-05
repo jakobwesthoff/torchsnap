@@ -86,6 +86,7 @@ impl GadgetState {
         StatementBounds {
             deadline: now + left,
             max_result_bytes: MAX_RESULT_BYTES,
+            abort: self.budget.abort_flag(),
         }
     }
 
@@ -262,6 +263,31 @@ mod tests {
             "ATTACH DATABASE '{}' AS other",
             dir.path().join("other.sqlite3").display()
         )
+    }
+
+    #[test]
+    fn a_statement_of_a_call_that_is_turned_off_is_stopped() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(2),
+        );
+        state.budget.abort_handle().set();
+
+        let err = state
+            .query(
+                handle(rep),
+                "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) \
+                 SELECT count(*) FROM c"
+                    .to_string(),
+                vec![],
+            )
+            .expect_err("the abort was given before the statement");
+
+        assert!(err.contains("turned off"), "unexpected error: {err}");
     }
 
     #[test]

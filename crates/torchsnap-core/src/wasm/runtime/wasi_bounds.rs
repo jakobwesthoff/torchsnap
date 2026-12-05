@@ -59,8 +59,9 @@ pub(crate) fn bound_blocking_waits(linker: &mut Linker<GadgetState>) -> wasmtime
     Ok(())
 }
 
-/// Run a wait on the call's table, giving up at the call's ceiling. A wait
-/// that ends there traps the call like a deadline does.
+/// Run a wait on the call's table, giving up at the call's ceiling or when the
+/// call is turned off. A wait that ends there traps the call like a deadline
+/// does.
 fn wait_within_ceiling<T>(
     state: &mut GadgetState,
     wait: impl for<'a> FnOnce(&'a mut ResourceTable) -> Wait<'a, T>,
@@ -70,12 +71,27 @@ fn wait_within_ceiling<T>(
         .budget
         .remaining_ceiling(Instant::now())
         .unwrap_or(NO_CALL_WAIT);
-    let outcome = in_tokio(async { tokio::time::timeout(left, wait(&mut state.wasi_table)).await });
+    // A wait that is turned off ends the same way as a wait that ran into
+    // the ceiling: a trap the budget explains by its abort flag.
+    let signal = state.budget.abort_signal();
+    let outcome = in_tokio(async {
+        let ended = async {
+            match &signal {
+                Some(signal) => signal.wait().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            result = tokio::time::timeout(left, wait(&mut state.wasi_table)) => Some(result),
+            () = ended => None,
+        }
+    });
     match outcome {
-        Ok(result) => result,
-        Err(_elapsed) => {
+        Some(Ok(result)) => result,
+        Some(Err(_elapsed)) => {
             state.budget.mark_ceiling_reached();
             Err(wasmtime::Trap::Interrupt.into())
         }
+        None => Err(wasmtime::Trap::Interrupt.into()),
     }
 }

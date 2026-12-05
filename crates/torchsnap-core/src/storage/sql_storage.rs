@@ -511,12 +511,15 @@ impl SqlStorage {
 }
 
 /// The limits a statement of a guest runs under.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct StatementBounds {
     /// The statement is interrupted once this instant has passed.
     pub deadline: std::time::Instant,
     /// The most a statement may collect or hold in one value, in bytes.
     pub max_result_bytes: usize,
+    /// When this flag is set the statement is interrupted at once, whatever
+    /// the deadline says. `None` for a statement nobody can end from outside.
+    pub abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// The statements of one transaction, handed to the closure of
@@ -618,6 +621,7 @@ struct InstalledBounds {
     previous_length_limit: i32,
     previous_column_limit: i32,
     interrupted: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    abort: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl InstalledBounds {
@@ -640,10 +644,15 @@ impl InstalledBounds {
         let interrupted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let deadline = bounds.deadline;
         let flag = std::sync::Arc::clone(&interrupted);
+        let abort = bounds.abort.clone();
+        let watched = abort.clone();
         let installed = conn.progress_handler(
             PROGRESS_INTERVAL,
             Some(move || {
-                let past = std::time::Instant::now() >= deadline;
+                let aborted = watched
+                    .as_ref()
+                    .is_some_and(|abort| abort.load(std::sync::atomic::Ordering::SeqCst));
+                let past = aborted || std::time::Instant::now() >= deadline;
                 if past {
                     flag.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -654,6 +663,7 @@ impl InstalledBounds {
             previous_length_limit,
             previous_column_limit,
             interrupted,
+            abort,
         };
         if let Err(e) = installed {
             this.remove(conn);
@@ -682,7 +692,13 @@ impl InstalledBounds {
     /// because it passed.
     fn report<T>(&self, result: Result<T>) -> Result<T> {
         result.map_err(|e| {
-            if self.interrupted.load(std::sync::atomic::Ordering::Relaxed) {
+            let aborted = self
+                .abort
+                .as_ref()
+                .is_some_and(|abort| abort.load(std::sync::atomic::Ordering::SeqCst));
+            if aborted {
+                e.context("the statement was stopped because the gadget was turned off")
+            } else if self.interrupted.load(std::sync::atomic::Ordering::Relaxed) {
                 e.context("the statement ran past the call's time limit")
             } else {
                 e
@@ -1698,6 +1714,7 @@ mod tests {
         StatementBounds {
             deadline: std::time::Instant::now() + std::time::Duration::from_millis(ms),
             max_result_bytes,
+            abort: None,
         }
     }
 
@@ -1734,6 +1751,29 @@ mod tests {
     }
 
     #[test]
+    fn a_statement_stops_at_once_when_its_abort_flag_is_set() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let storage = items_storage(&dir);
+        let abort = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let bounds = StatementBounds {
+            abort: Some(abort),
+            ..bounds_in(5_000, 1 << 20)
+        };
+        let started = std::time::Instant::now();
+
+        let result = within_ten_seconds(move || {
+            storage.query_map_bounded(ENDLESS_COUNT, &[], &bounds, |_| Ok(()))
+        });
+
+        let err = result.expect_err("the flag was set before the statement started");
+        assert!(
+            error_chain(&err).contains("stopped because the gadget was turned off"),
+            "unexpected error: {err:#}"
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[test]
     fn an_execute_that_never_ends_stops_at_the_deadline() {
         let dir = tempfile::tempdir().expect("create temp dir");
         let storage = items_storage(&dir);
@@ -1761,6 +1801,7 @@ mod tests {
         let expired = StatementBounds {
             deadline: std::time::Instant::now(),
             max_result_bytes: 1 << 20,
+            abort: None,
         };
         let counted = within_ten_seconds(move || {
             storage

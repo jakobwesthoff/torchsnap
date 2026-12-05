@@ -16,7 +16,7 @@
 // =========================================================
 
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,7 +25,7 @@ use wasmtime::Store;
 use crate::console::{Level, Log, Operation};
 use crate::gadgets::GadgetMessage;
 
-use super::epoch::{CallTiming, RunningCall};
+use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
 use super::into_anyhow;
 use super::lane::{Event, Queued, call_stamp};
@@ -63,7 +63,7 @@ pub struct WasmGadgetInstance {
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
     /// Ends the running call at its next epoch look.
-    abort: Arc<AtomicBool>,
+    abort: Arc<AbortSignal>,
 }
 
 impl WasmGadgetInstance {
@@ -91,7 +91,7 @@ impl WasmGadgetInstance {
     /// the epoch callback: the gadget is being turned off and its store is
     /// not used again.
     pub(crate) fn abort(&self) {
-        self.abort.store(true, Ordering::SeqCst);
+        self.abort.set();
     }
 
     /// Apply a closure to a mutable reference to the gadget's

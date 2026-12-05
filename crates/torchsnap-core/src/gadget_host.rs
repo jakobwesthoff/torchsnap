@@ -899,6 +899,7 @@ impl GadgetHost {
                     let bounds = crate::storage::StatementBounds {
                         deadline: std::time::Instant::now() + migration_time_limit(),
                         max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+                        abort: None,
                     };
                     let storage =
                         crate::storage::SqlStorage::open_bounded(db_path, &migration_strs, &bounds)

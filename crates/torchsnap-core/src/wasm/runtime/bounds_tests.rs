@@ -515,3 +515,31 @@ fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
         "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
     );
 }
+
+// =========================================================
+// Turning the gadget off while it waits in the host
+// =========================================================
+
+/// An abort already given ends a WASI wait at once, where the ceiling of
+/// the call (five seconds here) would end it much later. The abort stays
+/// set, so the call runs into it wherever it is when it starts.
+#[test]
+fn an_abort_ends_a_wasi_sleep_long_before_the_ceiling() {
+    let (_runtime, instance) = instance_under(GuestLimits {
+        tick: Duration::from_millis(50),
+        host_allowance: Duration::from_secs(5),
+        ..fast_limits()
+    });
+    instance.abort();
+    let started = Instant::now();
+
+    let error = answers_within_ten_seconds(move || search(&instance, "sleep"))
+        .expect_err("a sleeping call is ended by the abort");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "the abort took {elapsed:?} to end the wait"
+    );
+}

@@ -47,6 +47,46 @@ pub(crate) enum Verdict {
     Continue(u64),
 }
 
+/// The request to end the running call, seen by everything that can hold it:
+/// the epoch callback, a blocking WASI wait and a SQL statement.
+#[derive(Default)]
+pub(crate) struct AbortSignal {
+    flag: Arc<AtomicBool>,
+    wake: tokio::sync::Notify,
+}
+
+impl AbortSignal {
+    /// Ends the call, and every later one.
+    pub(crate) fn set(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        self.wake.notify_waiters();
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+
+    /// The same flag, for code that cannot depend on this type (the SQL
+    /// progress handler).
+    pub(crate) fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.flag)
+    }
+
+    /// Resolves once the signal is set. The flag is read after the
+    /// notification is registered, so a `set` in between is not missed.
+    pub(crate) async fn wait(&self) {
+        loop {
+            let notified = self.wake.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.is_set() {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
 /// The time the running call spent waiting in host imports.
 #[derive(Default)]
 struct HostWaits {
@@ -68,7 +108,7 @@ pub(crate) struct CallBudget {
     stopped_at_ceiling: bool,
     /// Set from outside when the call must end now, so the epoch callback
     /// stops it at its next look.
-    abort: Option<Arc<AtomicBool>>,
+    abort: Option<Arc<AbortSignal>>,
 }
 
 impl CallBudget {
@@ -87,7 +127,7 @@ impl CallBudget {
     /// The flag that ends the running call at its next look. Once it has
     /// been asked for, the budget looks every tick instead of at the end of
     /// the time that is left, so an abort takes effect within one tick.
-    pub(crate) fn abort_handle(&mut self) -> Arc<AtomicBool> {
+    pub(crate) fn abort_handle(&mut self) -> Arc<AbortSignal> {
         Arc::clone(self.abort.get_or_insert_with(Arc::default))
     }
 
@@ -96,11 +136,20 @@ impl CallBudget {
         self.abort.is_some()
     }
 
+    /// The abort flag as a plain atomic, for a statement that must read it.
+    /// `None` while no abort handle was handed out.
+    pub(crate) fn abort_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.abort.as_ref().map(|signal| signal.flag())
+    }
+
+    /// The signal that ends the call from outside, for a wait that must watch it.
+    pub(crate) fn abort_signal(&self) -> Option<Arc<AbortSignal>> {
+        self.abort.clone()
+    }
+
     /// Whether the call was ended from outside.
     pub(crate) fn aborted(&self) -> bool {
-        self.abort
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        self.abort.as_ref().is_some_and(|signal| signal.is_set())
     }
 
     fn waits(&self) -> MutexGuard<'_, HostWaits> {
@@ -496,11 +545,33 @@ mod tests {
         let abort = budget.abort_handle();
 
         assert_eq!(budget.verdict(after(t0, 10)), Verdict::Continue(2));
-        abort.store(true, Ordering::SeqCst);
+        abort.set();
 
         assert_eq!(budget.verdict(after(t0, 11)), Verdict::Stop);
         assert!(budget.aborted());
         assert!(!budget.stopped_at_ceiling());
+    }
+
+    /// The wait ends whether the signal is set before or after it starts
+    /// to wait.
+    #[tokio::test]
+    async fn a_waiting_task_wakes_when_the_signal_is_set() {
+        let signal = Arc::new(AbortSignal::default());
+        let waiting = tokio::spawn({
+            let signal = Arc::clone(&signal);
+            async move { signal.wait().await }
+        });
+        tokio::task::yield_now().await;
+
+        signal.set();
+
+        tokio::time::timeout(Duration::from_secs(10), waiting)
+            .await
+            .expect("the wait ends")
+            .expect("the task does not panic");
+        tokio::time::timeout(Duration::from_secs(10), signal.wait())
+            .await
+            .expect("a signal that is already set ends a new wait at once");
     }
 
     #[test]
