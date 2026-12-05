@@ -70,6 +70,11 @@ fn decide(
         pending.get(gadget_id),
         manifest,
     );
+    // The review says what the user can do. The versions are for the
+    // gadget's developer.
+    if let Err(mismatch) = manifest.check_gadget_api() {
+        log::warn!("{gadget_id}: {mismatch}");
+    }
     if matches!(decision, InstallDecision::Reject { .. }) {
         return decision;
     }
@@ -708,7 +713,7 @@ mod tests {
         };
         assert_eq!(
             reason,
-            "This gadget cannot be installed: built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget."
+            "Gadget weather was made for an older version of Torchsnap. Install an updated version of the gadget."
         );
     }
 

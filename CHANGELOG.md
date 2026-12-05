@@ -11,10 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Gadget manifests take an optional `api = "0.3"` in `[gadget]`, the
   gadget API the component was built for. A gadget built for another API
-  fails to start with "built for gadget API 0.2, this Torchsnap needs
-  0.3, rebuild the gadget" in Settings, and the install review refuses
-  it with the same sentence. `just build-gadget` writes the field, and
-  the bundled gadgets carry it.
+  fails to start in Settings with "<Gadget> was made for an older version
+  of Torchsnap. Install an updated version of the gadget." (or "needs a
+  newer version of Torchsnap. Update Torchsnap."), and the install review
+  refuses it with the same sentence. The versions go to the log. `just
+  build-gadget` writes the field, and the bundled gadgets carry it.
 - `action` items of a gadget's settings page take an optional `button`,
   the caption of the button (default "Run"). The calculator's and the
   bangs' actions and the Clear actions of the host pages use it.

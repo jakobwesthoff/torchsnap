@@ -446,7 +446,7 @@ mod tests {
         let mismatch = m.check_gadget_api().expect_err("0.2 is not 0.3");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
         );
     }
 

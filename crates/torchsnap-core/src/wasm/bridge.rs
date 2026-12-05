@@ -30,7 +30,7 @@ use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::logging::channel::LogContext;
-use super::manifest::Manifest;
+use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
 
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
@@ -502,6 +502,13 @@ impl WasmGadgetBridge {
         self.console.write(level, target, message, Vec::new(), None);
     }
 
+    /// The error that tells the user about a gadget API mismatch. The
+    /// developer's wording goes to the log.
+    fn api_mismatch_error(&self, mismatch: &api::ApiMismatch) -> anyhow::Error {
+        self.log(Level::Warn, "gadget.enable", mismatch.to_string());
+        anyhow::anyhow!(mismatch.user_message(&self.manifest.gadget.name))
+    }
+
     /// Clone the live instance out of the slot for a guest
     /// call. Returns `None` only when the host dispatches
     /// into a disabled bridge (shouldn't happen under the
@@ -570,10 +577,12 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        // Settings show this text under the gadget's switch (ADR 63). It
-        // replaces the linker message that a component for another API
-        // would produce.
-        self.manifest.check_gadget_api()?;
+        // Settings show the error under the gadget's switch (ADR 63). The
+        // user gets what they can do about it, and the versions go to the
+        // log for the gadget's developer.
+        self.manifest
+            .check_gadget_api()
+            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
 
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance()?;
@@ -979,8 +988,11 @@ mod tests {
     }
 
     /// A bridge over the minimal fixture's component whose manifest
-    /// declares `api`.
-    fn bridge_declaring_api(api: &str, app_data_dir: &std::path::Path) -> WasmGadgetBridge {
+    /// declares `api`, and the collector that holds its records.
+    fn bridge_declaring_api(
+        api: &str,
+        app_data_dir: &std::path::Path,
+    ) -> (WasmGadgetBridge, crate::console::Collector) {
         let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
         let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
             .expect("fixture manifest is readable");
@@ -992,42 +1004,79 @@ mod tests {
         .expect("manifest with an api parses");
         let source: Arc<dyn GadgetSource + Send + Sync> =
             Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-        WasmGadgetBridge::new(
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
             manifest,
             test_runtime(),
-            LogContext::test_context(),
+            context,
             source,
             app_data_dir,
             test_caps(),
         )
-        .expect("bridge construction")
+        .expect("bridge construction");
+        (bridge, collector)
+    }
+
+    /// The messages of the records of `collector` at warn level.
+    fn warnings(collector: &crate::console::Collector) -> Vec<String> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.level == Level::Warn)
+            .map(|record| record.message.clone())
+            .collect()
     }
 
     #[test]
-    fn enabling_a_gadget_built_for_another_api_fails_with_the_mismatch() {
+    fn enabling_a_gadget_built_for_an_older_api_tells_the_user_to_update_the_gadget() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = bridge_declaring_api("0.2", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.2", tmp.path());
 
         let error = Gadget::enable(&bridge).expect_err("0.2 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
-            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+            "Minimal Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
         );
         assert!(
             bridge.current_instance().is_none(),
             "the component is not instantiated"
+        );
+        assert_eq!(
+            warnings(&collector),
+            [
+                "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+            ],
+            "developers find the versions in the log"
+        );
+    }
+
+    #[test]
+    fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = bridge_declaring_api("0.4", tmp.path());
+
+        let error = Gadget::enable(&bridge).expect_err("0.4 is not the host's API");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "Minimal Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
+        );
+        assert_eq!(
+            warnings(&collector),
+            ["built for gadget API 0.4, this Torchsnap supports up to 0.3, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let bridge = bridge_declaring_api("0.3", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.3", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
         assert!(bridge.current_instance().is_some());
+        assert_eq!(warnings(&collector), Vec::<String>::new());
     }
 
     const TWO_SHORTCUTS: &str = "[shortcuts]\n\

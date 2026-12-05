@@ -52,7 +52,22 @@ impl fmt::Display for ApiMismatch {
             write!(
                 f,
                 "built for gadget API {declared}, this Torchsnap needs \
-                 {HOST_GADGET_API}, rebuild the gadget"
+                 {HOST_GADGET_API}, rebuild the gadget against the current SDK"
+            )
+        }
+    }
+}
+
+impl ApiMismatch {
+    /// What to tell the user, who mostly did not write the gadget. The
+    /// `Display` text is for the gadget's developer and goes to the log.
+    pub fn user_message(&self, gadget_name: &str) -> String {
+        if self.newer {
+            format!("{gadget_name} needs a newer version of Torchsnap. Update Torchsnap.")
+        } else {
+            format!(
+                "{gadget_name} was made for an older version of Torchsnap. \
+                 Install an updated version of the gadget."
             )
         }
     }
@@ -139,23 +154,39 @@ mod tests {
     }
 
     #[test]
-    fn an_older_api_says_to_rebuild_the_gadget() {
+    fn an_older_api_tells_developers_to_rebuild_against_the_current_sdk() {
         let mismatch = check(Some("0.2")).expect_err("older");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget"
+            "built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
         );
     }
 
     #[test]
-    fn a_newer_api_says_to_update_torchsnap() {
+    fn an_older_api_tells_users_to_install_an_updated_gadget() {
+        let mismatch = check(Some("0.2")).expect_err("older");
+        assert_eq!(
+            mismatch.user_message("ZeroTier"),
+            "ZeroTier was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
+    }
+
+    #[test]
+    fn a_newer_api_tells_users_to_update_torchsnap() {
         let mismatch = check(Some("0.4")).expect_err("newer");
         assert_eq!(
-            mismatch.to_string(),
-            "built for gadget API 0.4, this Torchsnap supports up to 0.3, update Torchsnap"
+            mismatch.user_message("ZeroTier"),
+            "ZeroTier needs a newer version of Torchsnap. Update Torchsnap."
         );
+    }
+
+    #[test]
+    fn a_newer_major_is_a_newer_api_too() {
         let mismatch = check(Some("1.0")).expect_err("newer major");
-        assert!(mismatch.to_string().ends_with("update Torchsnap"));
+        assert_eq!(
+            mismatch.to_string(),
+            "built for gadget API 1.0, this Torchsnap supports up to 0.3, update Torchsnap"
+        );
     }
 
     #[test]

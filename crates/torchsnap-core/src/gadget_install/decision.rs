@@ -58,7 +58,7 @@ pub fn decide_install(
     // replacement or fresh install is worth reviewing.
     if let Err(mismatch) = incoming.check_gadget_api() {
         return InstallDecision::Reject {
-            reason: format!("This gadget cannot be installed: {mismatch}."),
+            reason: mismatch.user_message(&incoming.gadget.name),
             detail: None,
         };
     }
@@ -225,9 +225,23 @@ mod tests {
 
         assert_eq!(
             reason,
-            "This gadget cannot be installed: built for gadget API 0.2, this Torchsnap needs 0.3, rebuild the gadget."
+            "Weather was made for an older version of Torchsnap. Install an updated version of the gadget."
         );
         assert_eq!(detail, None);
+    }
+
+    #[test]
+    fn a_gadget_built_for_a_newer_api_is_rejected_with_the_advice_to_update_torchsnap() {
+        let incoming = manifest("1.0.0", "api = \"0.4\"");
+
+        let InstallDecision::Reject { reason, .. } = decide_install(None, None, &incoming) else {
+            panic!("a gadget for another API is refused");
+        };
+
+        assert_eq!(
+            reason,
+            "Weather needs a newer version of Torchsnap. Update Torchsnap."
+        );
     }
 
     #[test]

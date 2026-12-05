@@ -819,12 +819,13 @@ api         = "0.3"                  # optional — written by `just build-gadge
 the WIT package `torchsnap:gadget`. The host compares it with its own
 when the gadget is enabled and when an install is reviewed. A gadget
 built for another API does not start. Settings show the gadget as failed
-to start with "built for gadget API 0.2, this Torchsnap needs 0.3,
-rebuild the gadget", and the install review refuses it with the same
-sentence. A gadget built for a newer API than the host's reads "this
-Torchsnap supports up to 0.3, update Torchsnap". Without `api` the host
-cannot tell, and a component for another API fails to load with a linker
-message. `just build-gadget` writes the value of the WIT package into
+to start with "<Gadget> was made for an older version of Torchsnap.
+Install an updated version of the gadget.", and the install review
+refuses it with the same sentence. A gadget built for a newer API than
+the host's reads "<Gadget> needs a newer version of Torchsnap. Update
+Torchsnap." The log gets a warn record for the gadget's developer with
+the versions: "built for gadget API 0.2, this Torchsnap needs 0.3,
+rebuild the gadget against the current SDK". `just build-gadget` writes the value of the WIT package into
 `manifest.toml` before it packs the archive. A value that is not
 `major.minor` fails the manifest load.
 

@@ -32,12 +32,16 @@ The host holds its own gadget API, the `major.minor` of its WIT package
   instantiated. A mismatch fails the enable, and Settings show the
   message under the gadget's switch (ADR 63).
 - The install review compares the incoming manifest and refuses a
-  mismatch with the same message.
+  mismatch with the same message as its reason.
 
-The message for an older API reads "built for gadget API X, this
-Torchsnap needs 0.3, rebuild the gadget". For a newer one it reads
-"built for gadget API X, this Torchsnap supports up to 0.3, update
-Torchsnap".
+The message the user sees says what the user can do. For an older API
+it reads "<Gadget> was made for an older version of Torchsnap. Install
+an updated version of the gadget." For a newer one it reads "<Gadget>
+needs a newer version of Torchsnap. Update Torchsnap." The versions go
+to the log for the gadget's developer, as a warn record: "built for
+gadget API X, this Torchsnap needs 0.3, rebuild the gadget against the
+current SDK", or "built for gadget API X, this Torchsnap supports up to
+0.3, update Torchsnap".
 
 A manifest without `api` loads as before, and a component built for
 another API still fails with the linker message.
