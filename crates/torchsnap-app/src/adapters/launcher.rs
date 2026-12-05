@@ -111,7 +111,7 @@ impl LauncherPort for CoreLauncher {
                 self.services.as_ref(),
             )
             .map_err(SharedError::from)?;
-        Ok(convert_effects(&effects))
+        convert_effects(&effects).map_err(SharedError::msg)
     }
 
     fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
@@ -245,14 +245,20 @@ fn ui_slot(slot: Slot) -> ActionSlot {
 /// it acts on. Quit and the settings windows already ran through the
 /// host services when the core hands the effects over. A request for a
 /// view wins over `Dismiss`, so the user learns why nothing opened.
-fn convert_effects(effects: &[Effect]) -> PostAction {
+///
+/// The first `show-message` of a result action is the action's failure,
+/// which the launcher shows in the footer like any action error. A
+/// `Dismiss` closes the launcher and leaves no footer, so the message is
+/// dropped then.
+fn convert_effects(effects: &[Effect]) -> Result<PostAction, String> {
     let mut answer = PostAction::KeepOpen;
     let mut view_requested = false;
+    let mut failure: Option<&str> = None;
     for effect in effects {
         match effect {
             Effect::OpenView(_) => view_requested = true,
             Effect::Dismiss => answer = PostAction::Dismiss,
-            // The launcher has no line to show a message in.
+            Effect::ShowMessage(text) if failure.is_none() => failure = Some(text),
             other => log::warn!(
                 "Dropped the {} effect: the launcher cannot show it",
                 other.name()
@@ -260,9 +266,23 @@ fn convert_effects(effects: &[Effect]) -> PostAction {
         }
     }
     if view_requested {
-        return PostAction::ViewUnavailable;
+        warn_unused_failure(failure);
+        return Ok(PostAction::ViewUnavailable);
     }
-    answer
+    match (answer, failure) {
+        (PostAction::KeepOpen, Some(text)) => Err(text.to_owned()),
+        (answer, failure) => {
+            warn_unused_failure(failure);
+            Ok(answer)
+        }
+    }
+}
+
+/// Writes the warn for a message that no footer shows.
+fn warn_unused_failure(failure: Option<&str>) {
+    if failure.is_some() {
+        log::warn!("Dropped the show-message effect: the launcher cannot show it");
+    }
 }
 
 fn convert_message(message: core_types::SearchMessage) -> Option<SearchMessage> {
@@ -415,32 +435,39 @@ mod tests {
     #[test]
     fn effects_fold_into_what_the_launcher_acts_on() {
         let view = || Effect::OpenView(ViewRequest::named("history"));
-        let cases: [(Vec<Effect>, PostAction); 9] = [
-            (vec![], PostAction::KeepOpen),
-            (vec![Effect::Dismiss], PostAction::Dismiss),
-            (vec![view()], PostAction::ViewUnavailable),
+        let message = |text: &str| Effect::ShowMessage(text.into());
+        let cases: [(Vec<Effect>, Result<PostAction, String>); 12] = [
+            (vec![], Ok(PostAction::KeepOpen)),
+            (vec![Effect::Dismiss], Ok(PostAction::Dismiss)),
+            (vec![view()], Ok(PostAction::ViewUnavailable)),
             // The user learns why nothing opened, so the view wins.
-            (vec![Effect::Dismiss, view()], PostAction::ViewUnavailable),
-            (vec![view(), Effect::Dismiss], PostAction::ViewUnavailable),
             (
-                vec![view(), Effect::ShowMessage("done".into())],
-                PostAction::ViewUnavailable,
-            ),
-            // The launcher has no line for a message yet.
-            (
-                vec![Effect::ShowMessage("done".into())],
-                PostAction::KeepOpen,
+                vec![Effect::Dismiss, view()],
+                Ok(PostAction::ViewUnavailable),
             ),
             (
-                vec![Effect::ShowMessage("done".into()), Effect::Dismiss],
-                PostAction::Dismiss,
+                vec![view(), Effect::Dismiss],
+                Ok(PostAction::ViewUnavailable),
             ),
+            (
+                vec![view(), message("done")],
+                Ok(PostAction::ViewUnavailable),
+            ),
+            // A message of a result action is its failure, the line the
+            // footer shows under the entry's title.
+            (vec![message("x")], Err("x".into())),
+            // The first message is the failure.
+            (vec![message("x"), message("y")], Err("x".into())),
+            // A dismiss closes the launcher, so no footer is left to show it.
+            (vec![Effect::Dismiss, message("x")], Ok(PostAction::Dismiss)),
+            (vec![message("x"), Effect::Dismiss], Ok(PostAction::Dismiss)),
+            (vec![message("x"), Effect::RefreshSearch], Err("x".into())),
             (
                 vec![Effect::Extension {
                     kind: "x".into(),
                     args: Vec::new(),
                 }],
-                PostAction::KeepOpen,
+                Ok(PostAction::KeepOpen),
             ),
         ];
         for (effects, expected) in cases {
@@ -459,7 +486,7 @@ mod tests {
             },
         ];
         let records = crate::test_support::log_capture::logged_during(|| {
-            assert_eq!(convert_effects(&effects), PostAction::ViewUnavailable);
+            assert_eq!(convert_effects(&effects), Ok(PostAction::ViewUnavailable));
         });
         let warns: Vec<_> = records
             .iter()
@@ -467,8 +494,8 @@ mod tests {
             .map(|record| record.message.as_str())
             .collect();
         assert_eq!(warns.len(), 2, "{warns:?}");
-        assert!(warns[0].contains("show-message"), "{warns:?}");
-        assert!(warns[1].contains("extension"), "{warns:?}");
+        assert!(warns[0].contains("extension"), "{warns:?}");
+        assert!(warns[1].contains("show-message"), "{warns:?}");
     }
 
     #[test]
