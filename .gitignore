@@ -52,3 +52,7 @@ bench-memory-*.json
 bench-memory-*.jsonl
 *.snapshots.jsonl
 memory-benchmark.log
+
+# cargo-mutants output of a run without `-o`
+mutants.out/
+mutants.out.old/

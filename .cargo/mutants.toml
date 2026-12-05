@@ -1,0 +1,3 @@
+# cargo-mutants reads this file in every run from the repository root.
+# The `mutants` profile in Cargo.toml says why mutant builds use it.
+profile = "mutants"

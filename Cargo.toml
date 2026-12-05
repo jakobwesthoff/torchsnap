@@ -45,3 +45,21 @@ split-debuginfo = "unpacked"
 
 [profile.test.package.torchsnap-app]
 split-debuginfo = "unpacked"
+
+# Mutation testing with cargo-mutants (`.cargo/mutants.toml` selects this
+# profile). Each mutant changes one line and rebuilds the crate's test
+# binary, so the build is nearly all of a run's time. Incremental builds
+# recompile only what the mutated function touches, which the dev
+# profile turns off to save disk writes; the workspace crates also skip
+# optimisation and debug info, which no mutant run reads. Dependencies
+# keep the dev profile's `opt-level = 1`, so wasmtime and GPUI stay fast
+# enough for the tests. The profile builds into its own target
+# directory, once per worktree.
+[profile.mutants]
+inherits = "test"
+incremental = true
+opt-level = 0
+debug = "none"
+
+[profile.mutants.package."*"]
+opt-level = 1
