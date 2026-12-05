@@ -922,3 +922,313 @@ pub fn highlight_ranges(
     }
     ranges.into_iter().map(|range| (range, style)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::backend::{Action, Backend, IconBytes, SearchSink};
+    use crate::icons::HeroIconAssets;
+    use crate::shell::{HideMode, Shell};
+
+    /// Answers every search at once with the entries whose title contains
+    /// the query, and records what `execute` was asked to run.
+    struct TestBackend {
+        entries: Vec<SourcedEntry>,
+        executed: Mutex<Vec<(String, ActionSlot)>>,
+    }
+
+    impl Backend for TestBackend {
+        fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
+            let entries = self
+                .entries
+                .iter()
+                .filter(|entry| !query.is_empty() && entry.title.contains(&query))
+                .cloned()
+                .collect();
+            sink(SearchMessage::Results {
+                source: "test".into(),
+                entries,
+            });
+            sink(SearchMessage::Done);
+            SearchHandle::new(|| {})
+        }
+
+        fn execute(
+            &self,
+            _source: &str,
+            entry_id: &str,
+            slot: ActionSlot,
+        ) -> Result<PostAction, String> {
+            self.executed
+                .lock()
+                .expect("no test thread panics while holding the lock")
+                .push((entry_id.to_owned(), slot));
+            if entry_id.starts_with("failing") {
+                Err("boom".into())
+            } else {
+                Ok(PostAction::KeepOpen)
+            }
+        }
+
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
+        }
+    }
+
+    const ALL_SLOTS: [ActionSlot; 6] = [
+        ActionSlot::Primary,
+        ActionSlot::Secondary,
+        ActionSlot::Copy,
+        ActionSlot::Reveal,
+        ActionSlot::Delete,
+        ActionSlot::OpenSettings,
+    ];
+
+    /// An entry titled `title` (also its id) that fills `slots`. Scores
+    /// fall with the index, so the list keeps the given order.
+    fn entry(index: usize, title: &str, slots: &[ActionSlot]) -> SourcedEntry {
+        SourcedEntry {
+            source: "test".into(),
+            id: title.into(),
+            title: title.into(),
+            subtitle: None,
+            icon: None,
+            score: 1000 - index as u32,
+            title_positions: Vec::new(),
+            subtitle_positions: Vec::new(),
+            actions: slots.iter().map(|slot| Action::unlabeled(*slot)).collect(),
+        }
+    }
+
+    fn entries(titles: &[(&str, &[ActionSlot])]) -> Vec<SourcedEntry> {
+        titles
+            .iter()
+            .enumerate()
+            .map(|(index, (title, slots))| entry(index, title, slots))
+            .collect()
+    }
+
+    /// A launcher in a test window, on a `Shell` with `backend`.
+    fn launcher(
+        backend: Arc<TestBackend>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Launcher>, &mut VisualTestContext) {
+        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        cx.update(|cx| {
+            bind_keys(cx);
+            cx.set_global(Shell::new(
+                backend,
+                Arc::new(HeroIconAssets::new(crate_dir.join("assets"))),
+                crate_dir.join("../.."),
+                HideMode::Close,
+            ));
+        });
+        cx.add_window_view(Launcher::new)
+    }
+
+    fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
+        Arc::new(TestBackend {
+            entries,
+            executed: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn type_query(launcher: &Entity<Launcher>, text: &str, cx: &mut VisualTestContext) {
+        launcher.update_in(cx, |launcher, window, cx| {
+            launcher.set_query(text, window, cx)
+        });
+        cx.run_until_parked();
+    }
+
+    fn executed(backend: &TestBackend) -> Vec<(String, ActionSlot)> {
+        std::mem::take(
+            &mut *backend
+                .executed
+                .lock()
+                .expect("no test thread panics while holding the lock"),
+        )
+    }
+
+    fn selected(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> usize {
+        launcher.read_with(cx, |launcher, _| launcher.list.selected())
+    }
+
+    fn window_height(cx: &mut VisualTestContext) -> f32 {
+        cx.update(|window, _| f32::from(window.bounds().size.height))
+    }
+
+    fn assert_height(actual: f32, expected: f32) {
+        assert!(
+            (actual - expected).abs() < 1e-3,
+            "window height {actual}, expected {expected}"
+        );
+    }
+
+    // ---- keys ----
+
+    #[gpui::test]
+    fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("app", &ALL_SLOTS)]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+        type_query(&launcher, "app", cx);
+
+        let keys = [
+            ("enter", ActionSlot::Primary),
+            ("cmd-enter", ActionSlot::Secondary),
+            ("cmd-c", ActionSlot::Copy),
+            ("cmd-shift-r", ActionSlot::Reveal),
+            ("cmd-backspace", ActionSlot::Delete),
+            ("cmd-,", ActionSlot::OpenSettings),
+        ];
+        for (key, slot) in keys {
+            cx.simulate_keystrokes(key);
+            assert_eq!(executed(&backend), [("app".to_owned(), slot)], "{key}");
+        }
+    }
+
+    #[gpui::test]
+    fn slot_keys_do_nothing_for_empty_slots(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("app", &[ActionSlot::Primary])]));
+        let (launcher, cx) = launcher(backend.clone(), cx);
+        type_query(&launcher, "app", cx);
+
+        cx.simulate_keystrokes("cmd-enter cmd-c cmd-shift-r cmd-,");
+        assert!(executed(&backend).is_empty());
+        // Without a delete slot Cmd+Backspace edits the query instead.
+        cx.simulate_keystrokes("cmd-backspace");
+        assert!(executed(&backend).is_empty());
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    #[gpui::test]
+    fn arrow_and_page_keys_move_the_selection(cx: &mut TestAppContext) {
+        let titles: Vec<String> = (0..20).map(|index| format!("app{index:02}")).collect();
+        let list: Vec<(&str, &[ActionSlot])> = titles
+            .iter()
+            .map(|title| (title.as_str(), &[][..]))
+            .collect();
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        type_query(&launcher, "app", cx);
+
+        cx.simulate_keystrokes("down down");
+        assert_eq!(selected(&launcher, cx), 2);
+        cx.simulate_keystrokes("up");
+        assert_eq!(selected(&launcher, cx), 1);
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(selected(&launcher, cx), 9);
+        cx.simulate_keystrokes("pageup pageup");
+        assert_eq!(selected(&launcher, cx), 0);
+    }
+
+    #[gpui::test]
+    fn escape_clears_the_query_first(cx: &mut TestAppContext) {
+        let (launcher, cx) = launcher(backend(entries(&[("app", &[])])), cx);
+        type_query(&launcher, "app", cx);
+
+        cx.simulate_keystrokes("escape");
+        launcher.read_with(cx, |launcher, cx| {
+            assert_eq!(launcher.query, "");
+            assert_eq!(launcher.input.read(cx).text().as_ref(), "");
+            assert!(launcher.results.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn an_action_error_shows_until_the_next_key(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[
+            ("failing", &[ActionSlot::Primary]),
+            ("other", &[ActionSlot::Primary]),
+        ]));
+        let (launcher, cx) = launcher(backend, cx);
+        type_query(&launcher, "i", cx);
+
+        cx.simulate_keystrokes("enter");
+        launcher.read_with(cx, |launcher, _| {
+            assert_eq!(
+                launcher.action_error.as_deref(),
+                Some("failing failed: boom")
+            );
+        });
+        cx.simulate_keystrokes("down");
+        launcher.read_with(cx, |launcher, _| assert_eq!(launcher.action_error, None));
+    }
+
+    // ---- window height ----
+
+    /// Mascot headroom above the card, the shadow pad below it.
+    const EMPTY_WINDOW: f32 = CARD_TOP_OFFSET + 60.0 + 64.0;
+    /// The divider under the search row and one 56 px row.
+    const DIVIDER: f32 = 1.0;
+    const ROW: f32 = 56.0;
+    const FOOTER: f32 = 41.0;
+
+    #[gpui::test]
+    fn the_window_height_follows_the_results(cx: &mut TestAppContext) {
+        let titles: Vec<String> = (0..12).map(|index| format!("many{index:02}")).collect();
+        let mut list: Vec<(&str, &[ActionSlot])> = vec![
+            ("bare one", &[]),
+            ("bare two", &[]),
+            ("bare three", &[ActionSlot::Copy]),
+        ];
+        list.extend(titles.iter().map(|title| (title.as_str(), &[][..])));
+        let (launcher, cx) = launcher(backend(entries(&list)), cx);
+        cx.run_until_parked();
+        assert_height(window_height(cx), EMPTY_WINDOW);
+
+        // Three rows; the selected first entry has no actions, no footer.
+        type_query(&launcher, "bare", cx);
+        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 3.0 * ROW);
+
+        // Selecting the entry with a copy slot adds the footer.
+        cx.simulate_keystrokes("down down");
+        assert_height(
+            window_height(cx),
+            EMPTY_WINDOW + DIVIDER + 3.0 * ROW + FOOTER,
+        );
+
+        // Twelve matches show eight rows.
+        type_query(&launcher, "many", cx);
+        assert_height(window_height(cx), EMPTY_WINDOW + DIVIDER + 8.0 * ROW);
+
+        type_query(&launcher, "", cx);
+        assert_height(window_height(cx), EMPTY_WINDOW);
+    }
+
+    // ---- highlights ----
+
+    /// The byte ranges as `(start, end)` pairs.
+    fn ranges(text: &str, positions: &[usize]) -> Vec<(usize, usize)> {
+        highlight_ranges(text, positions, HighlightStyle::default())
+            .into_iter()
+            .map(|(range, _)| (range.start, range.end))
+            .collect()
+    }
+
+    #[test]
+    fn adjacent_positions_merge_into_one_range() {
+        assert_eq!(ranges("Safari", &[0, 1, 2]), [(0, 3)]);
+        assert_eq!(ranges("Safari", &[0, 2]), [(0, 1), (2, 3)]);
+    }
+
+    #[test]
+    fn positions_are_chars_and_ranges_are_bytes() {
+        // `ü` and `ß` take two bytes each.
+        assert_eq!(ranges("Grüße", &[2, 3]), [(2, 6)]);
+        assert_eq!(ranges("Grüße", &[4]), [(6, 7)]);
+    }
+
+    #[test]
+    fn unsorted_duplicate_and_out_of_range_positions_are_tolerated() {
+        assert_eq!(ranges("Safari", &[3, 1, 1, 2, 40]), [(1, 4)]);
+        assert!(ranges("", &[0]).is_empty());
+    }
+}
