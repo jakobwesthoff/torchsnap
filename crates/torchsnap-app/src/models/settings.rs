@@ -37,7 +37,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
@@ -73,6 +73,16 @@ pub struct SettingsSaveFailed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsSaved;
 
+/// Adds `more` to `batch`; a value replaces one of the same key.
+fn merge_values(batch: &mut Vec<(String, Value)>, more: Vec<(String, Value)>) {
+    for (key, value) in more {
+        match batch.iter_mut().find(|(present, _)| *present == key) {
+            Some((_, slot)) => *slot = value,
+            None => batch.push((key, value)),
+        }
+    }
+}
+
 pub struct SettingsModel {
     port: Arc<dyn SettingsPort>,
     entries: HashMap<String, Value>,
@@ -85,6 +95,14 @@ pub struct SettingsModel {
     pool: BlockingPool,
     quiet_timer: Option<Task<()>>,
     drain: Option<Task<()>>,
+    /// What the running drain writes. Quit writes it again itself, since
+    /// the drain's job may not have started.
+    in_flight: Vec<(String, Value)>,
+    /// Orders the drain jobs against the quit write. A job writes only
+    /// while the number is the one it was started under, and holds the
+    /// lock while it writes; quit raises the number, so a job that starts
+    /// late writes nothing over what quit saved.
+    write_order: Arc<Mutex<u64>>,
     /// Why the last write failed, until a write of this model succeeds.
     /// A save by another component (the update machine, a gadget install)
     /// that succeeds meanwhile writes the same values but is not seen
@@ -135,6 +153,8 @@ impl SettingsModel {
             pool,
             quiet_timer: None,
             drain: None,
+            in_flight: Vec::new(),
+            write_order: Arc::new(Mutex::new(0)),
             save_failure: None,
             retry_requested: false,
             unsent: Vec::new(),
@@ -211,19 +231,34 @@ impl SettingsModel {
         self.start_drain(cx);
     }
 
-    /// Writes the queue on the calling thread and returns when it is on
-    /// disk. Only for quit, where nothing may wait for a later frame. The
-    /// write also happens with an empty queue while a save has failed or
-    /// a drain is running: the port never overlaps writes, so it waits
-    /// for that drain, and saves the whole store again if the drain
-    /// failed.
+    /// Writes everything not yet on disk on the calling thread and returns
+    /// when it is on disk: what the running drain carries, the values of
+    /// a lost drain and the queue, the queue's value winning. Only for
+    /// quit, where nothing may wait for a later frame. A drain job that
+    /// has not started by then writes nothing afterwards; one that is
+    /// writing finishes first. The write also happens with nothing to
+    /// write while a save has failed, which saves the whole store again.
     pub fn flush_blocking(&mut self) -> Result<(), PortError> {
         self.quiet_timer = None;
-        let batch = self.take_queue();
-        if batch.is_empty() && self.save_failure.is_none() && self.drain.is_none() {
+        self.retry_requested = false;
+        // Dropping the task ends the drain: its result is not wanted, and
+        // the echoes of its values are awaited again below.
+        self.drain = None;
+        let in_flight = std::mem::take(&mut self.in_flight);
+        self.forget_awaited(&in_flight);
+        let mut batch = in_flight;
+        merge_values(&mut batch, self.unsent_and_queued());
+        if batch.is_empty() && self.save_failure.is_none() {
             return Ok(());
         }
+        self.await_echoes(&batch);
+        let mut order = self
+            .write_order
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *order += 1;
         let result = self.port.write(batch);
+        drop(order);
         self.save_failure = result.as_ref().err().cloned();
         result
     }
@@ -270,52 +305,87 @@ impl SettingsModel {
             return;
         }
         let port = self.port.clone();
-        let keys: Vec<String> = batch.iter().map(|(key, _)| key.clone()).collect();
-        let job = self.pool.run(cx, move || port.write(batch));
+        let sent = batch.clone();
+        self.in_flight = batch.clone();
+        let write_order = self.write_order.clone();
+        let started_under = *write_order
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let job = self.pool.run(cx, move || {
+            let order = write_order
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *order != started_under {
+                return Ok(());
+            }
+            port.write(batch)
+        });
         self.drain = Some(cx.spawn(async move |this, cx| {
             let result = job.await;
             torchsnap_ui::released::ignore_released(
-                this.update(cx, |this, cx| this.drain_finished(keys, result, cx)),
+                this.update(cx, |this, cx| this.drain_finished(sent, result, cx)),
             );
         }));
     }
 
     /// Hands the unsent values and the queue to a drain: each value now
-    /// waits for its echo. A queued value replaces an unsent one of the
-    /// same key.
+    /// waits for its echo.
     fn take_queue(&mut self) -> Vec<(String, Value)> {
+        let batch = self.unsent_and_queued();
+        self.await_echoes(&batch);
+        batch
+    }
+
+    /// Empties `unsent` and `queue` into one batch. A queued value
+    /// replaces an unsent one of the same key.
+    fn unsent_and_queued(&mut self) -> Vec<(String, Value)> {
         let mut batch = std::mem::take(&mut self.unsent);
-        for (key, value) in std::mem::take(&mut self.queue) {
-            match batch.iter_mut().find(|(unsent, _)| *unsent == key) {
-                Some((_, slot)) => *slot = value,
-                None => batch.push((key, value)),
-            }
-        }
-        for (key, value) in &batch {
+        merge_values(&mut batch, std::mem::take(&mut self.queue));
+        batch
+    }
+
+    /// Remembers each value of `batch` until its echo arrives.
+    fn await_echoes(&mut self, batch: &[(String, Value)]) {
+        for (key, value) in batch {
             self.pending
                 .entry(key.clone())
                 .or_default()
                 .push_back(value.clone());
         }
-        batch
+    }
+
+    /// Stops awaiting the echoes of `batch`, one value per key: the
+    /// echoes of earlier writes of the same key stay awaited.
+    fn forget_awaited(&mut self, batch: &[(String, Value)]) {
+        for (key, value) in batch {
+            let Some(awaited) = self.pending.get_mut(key) else {
+                continue;
+            };
+            if let Some(position) = awaited.iter().rposition(|awaited| awaited == value) {
+                awaited.remove(position);
+            }
+            if awaited.is_empty() {
+                self.pending.remove(key);
+            }
+        }
     }
 
     fn drain_finished(
         &mut self,
-        keys: Vec<String>,
+        batch: Vec<(String, Value)>,
         result: Result<Result<(), PortError>, crate::bridge::main_thread::BridgeError>,
         cx: &mut Context<Self>,
     ) {
+        let keys: Vec<String> = batch.iter().map(|(key, _)| key.clone()).collect();
         self.drain = None;
+        self.in_flight.clear();
         let mut lost = false;
         let failure = match result {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(error),
             Err(error) => {
                 // The job may never have reached the store's announcements.
-                for key in &keys {
-                    self.pending.remove(key);
-                }
+                self.forget_awaited(&batch);
                 lost = true;
                 Some(PortError::caused_by("Could not save the settings", error))
             }
@@ -326,7 +396,7 @@ impl SettingsModel {
             Some(error) => {
                 log::error!("saving the settings failed: {error}");
                 if lost {
-                    self.keep_unsent(&keys);
+                    self.keep_unsent(&batch);
                 }
                 // Set before the event, so a subscriber that reads the
                 // state sees the failure it is told about.
@@ -348,15 +418,16 @@ impl SettingsModel {
         }
     }
 
-    /// Remembers the current value of each key of a lost drain, for the
-    /// next write. A removed key is sent as `null`.
-    fn keep_unsent(&mut self, keys: &[String]) {
-        for key in keys {
-            if self.unsent.iter().any(|(unsent, _)| unsent == key) {
+    /// Remembers the values of a lost drain for the next write, those the
+    /// mirror still shows. A key whose mirror value differs changed since
+    /// (a newer set of ours is queued, a change from elsewhere is the
+    /// store's) and is not sent again. A removed key is `null`.
+    fn keep_unsent(&mut self, batch: &[(String, Value)]) {
+        for (key, sent) in batch {
+            if self.mirrored(key) != *sent || self.unsent.iter().any(|(unsent, _)| unsent == key) {
                 continue;
             }
-            let value = self.entries.get(key).cloned().unwrap_or(Value::Null);
-            self.unsent.push((key.clone(), value));
+            self.unsent.push((key.clone(), sent.clone()));
         }
     }
 
@@ -394,9 +465,11 @@ impl SettingsModel {
         if !echo {
             self.unsent.retain(|(unsent, _)| *unsent != change.key);
         }
-        // A queued value of ours goes to the store after this change, so
-        // it wins there; the mirror already shows it.
-        if self.queue.iter().any(|(queued, _)| *queued == change.key) {
+        // A queued or unsent value of ours goes to the store after this
+        // change, so it wins there; the mirror already shows it.
+        if self.queue.iter().any(|(queued, _)| *queued == change.key)
+            || (echo && self.unsent.iter().any(|(unsent, _)| *unsent == change.key))
+        {
             return;
         }
         if self.mirrored(&change.key) == change.value {
@@ -677,9 +750,8 @@ mod tests {
             // The drain's pool job panicked: nothing was written and no
             // echo will come.
             let batch = model.take_queue();
-            let keys = batch.into_iter().map(|(key, _)| key).collect();
             model.drain_finished(
-                keys,
+                batch,
                 Err(crate::bridge::main_thread::BridgeError::TaskFailed),
                 cx,
             );
@@ -1156,7 +1228,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn flush_blocking_waits_for_a_drain_that_has_not_run_yet(cx: &mut TestAppContext) {
+    fn flush_blocking_writes_the_values_of_a_drain_that_has_not_run_yet(cx: &mut TestAppContext) {
         let fake = FakeSettings::new([]);
         let rig = rig(&fake, cx);
         rig.model.update(cx, |model, cx| {
@@ -1166,10 +1238,156 @@ mod tests {
             assert!(fake.writes().is_empty());
             model.flush_blocking().expect("saves");
         });
-        assert!(
-            !fake.writes().is_empty(),
-            "the quit write goes through the port, which makes it wait for the drain"
+        assert_eq!(
+            fake.stored("a"),
+            Some(json!(1)),
+            "the quit does not leave the value to a job that may never run"
         );
+    }
+
+    #[gpui::test]
+    fn a_drain_that_runs_after_the_quit_does_not_write_over_it(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!("v1"), cx);
+            model.flush(cx);
+            model.set_raw("k", json!("v2"), cx);
+            model.flush_blocking().expect("saves");
+        });
+        cx.run_until_parked();
+
+        assert_eq!(fake.stored("k"), Some(json!("v2")));
+        assert_eq!(
+            fake.writes(),
+            [vec![("k".to_owned(), json!("v2"))]],
+            "the late drain writes nothing"
+        );
+    }
+
+    #[gpui::test]
+    fn the_quit_writes_the_values_of_a_lost_drain_that_has_not_ended_yet(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig_on(&fake, BlockingPool::Failing, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!(1), cx);
+            model.flush(cx);
+            model.flush_blocking().expect("saves");
+        });
+        assert_eq!(fake.stored("k"), Some(json!(1)));
+    }
+
+    #[gpui::test]
+    fn a_quit_leaves_no_retry_behind(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        fake.fail_saves();
+        rig.set_raw("a", json!(1), cx);
+        settle(cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+        fake.heal_saves();
+        rig.model
+            .update(cx, |model, _| model.flush_blocking())
+            .expect("saves");
+        let writes = fake.writes().len();
+        cx.run_until_parked();
+
+        assert_eq!(fake.writes().len(), writes, "nothing runs after the quit");
+        assert_eq!(rig.failure(cx), None);
+    }
+
+    #[gpui::test]
+    fn a_lost_drain_keeps_the_echo_of_an_earlier_write_apart(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!("v1"), cx);
+            let _written = model.take_queue();
+            model.set_raw("k", json!("v2"), cx);
+            let lost = model.take_queue();
+            model.drain_finished(
+                lost,
+                Err(crate::bridge::main_thread::BridgeError::TaskFailed),
+                cx,
+            );
+        });
+        // The echo of the earlier write arrives after the lost drain.
+        fake.foreign_change("k", json!("v1"));
+        cx.run_until_parked();
+
+        assert_eq!(rig.raw("k", cx), Some(json!("v2")), "our newer value stays");
+        rig.model
+            .update(cx, |model, _| model.flush_blocking())
+            .expect("saves");
+        assert_eq!(fake.stored("k"), Some(json!("v2")));
+    }
+
+    #[gpui::test]
+    fn a_value_from_elsewhere_during_a_lost_drain_is_not_sent_as_ours(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        let lost = rig.model.update(cx, |model, cx| {
+            model.set_raw("k", json!(1), cx);
+            model.take_queue()
+        });
+        fake.foreign_change("k", json!(2));
+        cx.run_until_parked();
+        // A newer value is on its way through the pump.
+        fake.set_silently("k", json!(3));
+        rig.model.update(cx, |model, cx| {
+            model.drain_finished(
+                lost,
+                Err(crate::bridge::main_thread::BridgeError::TaskFailed),
+                cx,
+            );
+        });
+
+        rig.model
+            .update(cx, |model, _| model.flush_blocking())
+            .expect("saves");
+
+        assert_eq!(fake.stored("k"), Some(json!(3)));
+    }
+
+    #[gpui::test]
+    fn a_retry_during_a_drain_that_fails_again_makes_one_more_attempt(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        fake.fail_saves();
+        rig.set_raw("a", json!(1), cx);
+        settle(cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+        cx.run_until_parked();
+
+        assert_eq!(fake.writes().len(), 3, "first, the drain, one retry");
+        assert!(rig.failure(cx).is_some());
+    }
+
+    #[gpui::test]
+    fn a_retry_during_a_drain_that_succeeds_makes_no_extra_write(cx: &mut TestAppContext) {
+        let fake = FakeSettings::new([]);
+        let rig = rig(&fake, cx);
+        fake.fail_saves();
+        rig.set_raw("a", json!(1), cx);
+        settle(cx);
+        rig.model.update(cx, |model, cx| {
+            model.set_raw("b", json!(2), cx);
+            model.flush(cx);
+            model.retry_save(cx);
+        });
+        fake.heal_saves();
+        cx.run_until_parked();
+
+        assert_eq!(fake.writes().len(), 2, "the drain alone");
+        assert_eq!(rig.failure(cx), None);
     }
 
     #[gpui::test]
@@ -1245,9 +1463,8 @@ mod tests {
             model.set_raw("a", json!(1), cx);
             let batch = model.take_queue();
             model.set_raw("b", json!(2), cx);
-            let keys = batch.into_iter().map(|(key, _)| key).collect();
             model.drain_finished(
-                keys,
+                batch,
                 Err(crate::bridge::main_thread::BridgeError::TaskFailed),
                 cx,
             );
