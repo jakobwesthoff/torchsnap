@@ -82,6 +82,15 @@ impl AppDirs {
     }
 }
 
+/// [`test_instance`] for the process's own environment.
+pub fn test_instance_from_env() -> anyhow::Result<bool> {
+    let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
+    test_instance(
+        profile.as_deref(),
+        std::env::var_os(TEST_INSTANCE_ENV).as_deref(),
+    )
+}
+
 /// Whether the process is a test instance: `flag` is the value of
 /// [`TEST_INSTANCE_ENV`]. An instance that is not on a throw-away
 /// `profile` is refused, because a test instance switches on a control

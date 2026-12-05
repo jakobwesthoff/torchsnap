@@ -443,11 +443,28 @@ fn start_server(
     }
 }
 
+/// What stops the control server from outside the reactor, at quit.
+#[derive(Clone)]
+pub struct ControlHandle {
+    server: Arc<std::sync::Mutex<Option<ControlServer>>>,
+}
+
+impl ControlHandle {
+    /// Stops the server and removes its socket file, unless another
+    /// process has bound the path since: a predecessor that quits after
+    /// an update restarted the app must leave its successor's socket.
+    pub fn stop(&self) {
+        if let Some(mut server) = self.server.lock().expect("not poisoned").take() {
+            server.stop();
+        }
+    }
+}
+
 pub fn start_control_server_reactor(
     host: Arc<dyn ControlHost>,
     notifier: &Arc<SettingsNotifier>,
     store: &Arc<dyn SettingsStore>,
-) {
+) -> ControlHandle {
     let initial_enabled: bool = store
         .get("controlChannel.enabled")
         .and_then(|v| serde_json::from_value(v).ok())
@@ -456,6 +473,11 @@ pub fn start_control_server_reactor(
     let mut enabled_watch: SettingsWatch<bool> =
         notifier.watch_with_initial("controlChannel.enabled", Value::from(initial_enabled));
 
+    let server: Arc<std::sync::Mutex<Option<ControlServer>>> = Arc::default();
+    let handle = ControlHandle {
+        server: Arc::clone(&server),
+    };
+
     crate::runtime::spawn(async move {
         // Build the handler registry once and share it across
         // server restarts.
@@ -463,11 +485,9 @@ pub fn start_control_server_reactor(
         handlers::register_all(&mut registry);
         let registry = Arc::new(registry);
 
-        let mut server: Option<ControlServer> = None;
-
         // Start immediately if the setting is already enabled.
         if initial_enabled {
-            server = start_server(&registry, &host);
+            *server.lock().expect("not poisoned") = start_server(&registry, &host);
         }
 
         // React to setting changes for the lifetime of the app.
@@ -476,18 +496,20 @@ pub fn start_control_server_reactor(
                 break; // Notifier dropped — app shutting down.
             };
 
-            if new_enabled && server.is_none() {
-                server = start_server(&registry, &host);
-            } else if !new_enabled && let Some(mut s) = server.take() {
+            let mut current = server.lock().expect("not poisoned");
+            if new_enabled && current.is_none() {
+                *current = start_server(&registry, &host);
+            } else if !new_enabled && let Some(mut s) = current.take() {
                 s.stop();
             }
         }
 
         // Final cleanup on exit.
-        if let Some(mut s) = server.take() {
+        if let Some(mut s) = server.lock().expect("not poisoned").take() {
             s.stop();
         }
     });
+    handle
 }
 
 #[cfg(test)]
@@ -1094,6 +1116,46 @@ mod server_tests {
 
         notifier.notify("controlChannel.enabled", json!(false));
         wait_for(&socket, false).await;
+    }
+
+    #[tokio::test]
+    async fn the_handle_stops_the_server_and_removes_its_socket() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        store.set("controlChannel.enabled", json!(true));
+        let notifier = Arc::new(SettingsNotifier::new());
+        let handle = start_control_server_reactor(host, &notifier, &store);
+        wait_for(&socket, true).await;
+
+        handle.stop();
+
+        assert!(!socket.exists());
+    }
+
+    #[tokio::test]
+    async fn the_handle_leaves_a_socket_a_successor_bound() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+        let store: Arc<dyn SettingsStore> = Arc::new(
+            FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+        );
+        store.set("controlChannel.enabled", json!(true));
+        let notifier = Arc::new(SettingsNotifier::new());
+        let handle = start_control_server_reactor(host, &notifier, &store);
+        wait_for(&socket, true).await;
+        std::fs::remove_file(&socket).expect("the successor replaces it");
+        let _successor = std::os::unix::net::UnixListener::bind(&socket).expect("successor binds");
+
+        handle.stop();
+
+        assert!(socket.exists());
     }
 
     #[tokio::test]

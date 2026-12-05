@@ -106,6 +106,24 @@ pub fn prepare_socket_dir(socket: &Path, uid: u32) -> PlatformResult<()> {
     prepare_dir(socket, uid, "ControlServer::prepare_socket")
 }
 
+/// The control socket of this process: in `data_dir`, or in the short
+/// directory of `TORCHSNAP_PROFILE_DIR`, with that directory created.
+/// The socket file itself is the control server's to bind.
+pub fn process_control_socket(data_dir: &Path) -> PlatformResult<PathBuf> {
+    let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let socket = socket_path(
+        profile.as_deref(),
+        data_dir,
+        uid,
+        "control.sock",
+        CONTROL_PRIVATE_DIR_RESERVE,
+    );
+    prepare_socket_dir(&socket, uid)?;
+    Ok(socket)
+}
+
 /// Creates the endpoint's directory.
 fn prepare_endpoint_dir(endpoint: &Path, uid: u32) -> PlatformResult<()> {
     prepare_dir(endpoint, uid, "SingleInstance::acquire")
