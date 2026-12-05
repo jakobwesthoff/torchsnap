@@ -355,10 +355,16 @@ runs a full unregister/re-register cycle every time it is called:
    missing or invalid launcher shortcut is skipped, not replaced.
 3. `HostServices::register_shortcuts` receives every accepted
    shortcut with its press callback and registers them. A combo the OS
-   refuses comes back as a `Rejected` problem for that shortcut only.
+   refuses comes back as a `Rejected` problem for that shortcut only. The
+   reactor makes the call on the blocking pool, since the host may wait
+   for the main thread. When the host reports that it could not carry the
+   call out, the outcome is unknown: a shortcut that did not change since
+   the last answered registration keeps its state, a new or changed one
+   shows the failure, and the reactor registers once more.
    The launcher toggle calls `HostServices::on_launcher_shortcut`;
    gadget shortcuts call `owner.handle_shortcut(&shortcut_id)`.
-4. The problems replace the previous ones and the host emits
+4. The problems replace the previous ones (after a call the host could not
+   carry out, as step 3 describes) and the host emits
    `HostEvent::ShortcutProblemsChanged`. `ShortcutsPort::problems`
    (`crates/torchsnap-app/src/ports/shortcuts.rs`) hands them to
    Settings, which words each one in `problem_sentence`

@@ -335,7 +335,9 @@ connect them, both in `torchsnap-app/src/bridge/`:
   for an answer for two seconds, fails at once when called on the thread
   that created the queue (the GPUI foreground, or a test's own thread for
   `recording()`), and fails with `ShuttingDown` after the app began
-  quitting.
+  quitting. Call `ask` from the blocking pool or a plain thread, never
+  from an async task: the wait parks an executor thread. After a
+  `Timeout` the closure may still have run.
   `MainThread::recording()` gives tests a queue they drain with
   `run_pending` or `run_next`.
 - Models reach core through `bridge::call` (`call`, `call_blocking`),

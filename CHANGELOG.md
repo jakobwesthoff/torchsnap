@@ -312,6 +312,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave the system opposite to the switch.
 - A gadget action that finishes after the launcher was hidden no longer
   closes the launcher shown next or clears the query a hide kept.
+- A shortcut change while the app is busy no longer marks every shortcut
+  as refused in Settings. When the app does not answer in time, shortcuts
+  that did not change keep their state, a changed or new one shows that
+  it may not be registered, and the registration is tried once more.
+  The wait no longer holds one of the background workers that search and
+  settings changes run on.
 - Opening the launcher no longer logs a `RefCell already borrowed`
   error in the developer console. The launcher's placement and show now
   run outside the app update, so the window callbacks AppKit makes

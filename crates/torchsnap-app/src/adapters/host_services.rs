@@ -235,21 +235,18 @@ impl HostServices for GpuiHostServices {
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, SharedError> {
+    ) -> Result<BTreeMap<String, SharedError>, HostError> {
         if self.main_thread.is_current() {
-            return replace_hotkeys(MainThreadPlatform::current(), &self.hotkeys, registrations);
+            return Ok(replace_hotkeys(
+                MainThreadPlatform::current(),
+                &self.hotkeys,
+                registrations,
+            ));
         }
-        let keys: Vec<String> = registrations
-            .iter()
-            .map(|registration| registration.settings_key.clone())
-            .collect();
         let handlers = self.hotkeys.clone();
         self.main_thread
             .ask(move |_| replace_hotkeys(MainThreadPlatform::current(), &handlers, registrations))
-            .unwrap_or_else(|error| {
-                let shared = SharedError::new(error);
-                keys.into_iter().map(|key| (key, shared.clone())).collect()
-            })
+            .map_err(|error| HostError::Shortcuts(Box::new(error)))
     }
 
     /// Nobody listening is not an error: the models subscribe after core
@@ -270,7 +267,7 @@ mod tests {
     use torchsnap_platform::fake::Fake;
 
     use super::*;
-    use crate::bridge::main_thread::Recorder;
+    use crate::bridge::main_thread::{BridgeError, Recorder};
 
     fn dirs() -> AppDirs {
         AppDirs {
@@ -573,11 +570,9 @@ mod tests {
         let (services, _events) = services(&fake, main_thread);
         let presses = Arc::new(AtomicUsize::new(0));
 
-        let refused = services.register_shortcuts(vec![registration(
-            "globalShortcut",
-            "Alt+Space",
-            &presses,
-        )]);
+        let refused = services
+            .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+            .expect("the main thread answers itself");
 
         assert!(refused.is_empty());
         assert_eq!(fake.state().hotkeys.len(), 1);
@@ -596,11 +591,9 @@ mod tests {
         let (services, _events) = services(&fake, main_thread);
         let presses = Arc::new(AtomicUsize::new(0));
 
-        let refused = services.register_shortcuts(vec![registration(
-            "globalShortcut",
-            "Alt+Space",
-            &presses,
-        )]);
+        let refused = services
+            .register_shortcuts(vec![registration("globalShortcut", "Alt+Space", &presses)])
+            .expect("the main thread answers itself");
 
         assert_eq!(
             refused.get("globalShortcut").map(ToString::to_string),
@@ -644,14 +637,22 @@ mod tests {
         let caller = std::thread::spawn(move || services.register_shortcuts(registrations));
         assert!(cx.update(|cx| recorder.run_next(cx)));
 
-        assert!(caller.join().expect("the caller did not panic").is_empty());
+        let refused = caller
+            .join()
+            .expect("the caller did not panic")
+            .expect("the main thread answered");
+        assert!(refused.is_empty());
         assert_eq!(fake.state().hotkeys.len(), 1);
     }
 
+    /// The bridge failure behind the `Err` of `register_shortcuts`.
+    fn bridge_failure(error: &HostError) -> BridgeError {
+        *torchsnap_core::error::find_source::<BridgeError>(error)
+            .expect("the host error carries the bridge failure")
+    }
+
     #[gpui::test]
-    fn register_shortcuts_reports_every_key_when_the_main_thread_is_closing(
-        cx: &mut TestAppContext,
-    ) {
+    fn register_shortcuts_reports_a_closing_main_thread_as_one_error(cx: &mut TestAppContext) {
         let fake = Fake::new();
         let (main_thread, mut recorder) = MainThread::recording();
         main_thread.begin_closing();
@@ -662,20 +663,40 @@ mod tests {
             registration("gadgets.notes.shortcut.new", "Alt+KeyN", &presses),
         ];
 
-        let refused = std::thread::spawn(move || services.register_shortcuts(registrations))
+        let error = std::thread::spawn(move || services.register_shortcuts(registrations))
             .join()
-            .expect("the caller did not panic");
+            .expect("the caller did not panic")
+            .expect_err("a closing main thread registers nothing");
 
-        assert_eq!(
-            refused.keys().collect::<Vec<_>>(),
-            ["gadgets.notes.shortcut.new", "globalShortcut"]
-        );
-        // One bridge failure covers every key, so the keys share it.
-        assert_eq!(
-            refused["globalShortcut"],
-            refused["gadgets.notes.shortcut.new"]
-        );
+        assert!(matches!(error, HostError::Shortcuts(_)));
+        assert_eq!(bridge_failure(&error), BridgeError::ShuttingDown);
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn register_shortcuts_reports_a_timeout_as_one_error_and_cancels_the_closure(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = Fake::new();
+        fake.main_thread().install();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(
+            &fake,
+            main_thread.with_timeout(std::time::Duration::from_millis(20)),
+        );
+        let presses = Arc::new(AtomicUsize::new(0));
+        let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+
+        let error = std::thread::spawn(move || services.register_shortcuts(registrations))
+            .join()
+            .expect("the caller did not panic")
+            .expect_err("nobody drains the queue");
+
+        assert_eq!(bridge_failure(&error), BridgeError::Timeout);
+        // The foreground reaches the closure only after the timeout and
+        // skips it.
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
+        assert!(fake.state().hotkeys.is_empty());
     }
 
     #[gpui::test]

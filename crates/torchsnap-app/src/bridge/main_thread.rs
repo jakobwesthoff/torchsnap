@@ -158,9 +158,17 @@ impl MainThread {
     /// Runs `f` on the GPUI foreground and waits up to [`ASK_TIMEOUT`] for
     /// its result.
     ///
+    /// The wait blocks the calling thread, so call `ask` from the blocking
+    /// pool or from a plain thread. Never call it from an async task, which
+    /// would park an executor thread for as long as the foreground is busy,
+    /// and never from the foreground itself, where it fails with
+    /// [`BridgeError::OnMainThread`].
+    ///
     /// On a timeout the queued closure is cancelled: the foreground skips
     /// it when it gets to it. A closure that had already started when the
-    /// timeout fired still runs to its end, and its result is dropped.
+    /// timeout fired still runs to its end, and its result is dropped. A
+    /// caller that gets [`BridgeError::Timeout`] therefore does not know
+    /// whether `f` ran.
     pub fn ask<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut App) -> T + Send + 'static,
@@ -350,6 +358,42 @@ mod tests {
         // The foreground reaches the closure only after the timeout.
         assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
         assert_eq!(ran.load(Ordering::SeqCst), 0, "the closure was skipped");
+    }
+
+    /// The outcome of an `ask` that timed out is unknown to its caller: a
+    /// closure the foreground had already started runs to its end.
+    #[gpui::test]
+    fn a_closure_that_started_before_the_timeout_runs_to_its_end(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        let main_thread = main_thread.with_timeout(Duration::from_millis(300));
+        let (release, released) = std_mpsc::channel::<()>();
+        let finished = Arc::new(AtomicBool::new(false));
+        let done = finished.clone();
+        let asker = std::thread::spawn(move || {
+            let answer = main_thread.ask(move |_| {
+                // Holds the closure open until the asker has given up.
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "the closure waits for the asker to time out; the bound only stops a broken test"
+                )]
+                let released = released.recv_timeout(Duration::from_secs(10));
+                released.expect("the asker released the closure");
+                done.store(true, Ordering::SeqCst);
+            });
+            release.send(()).expect("the closure waits");
+            answer
+        });
+
+        assert!(cx.update(|cx| recorder.run_next(cx)));
+
+        assert_eq!(
+            asker.join().expect("the asker did not panic"),
+            Err(BridgeError::Timeout)
+        );
+        assert!(
+            finished.load(Ordering::SeqCst),
+            "the closure ran to its end"
+        );
     }
 
     #[gpui::test]

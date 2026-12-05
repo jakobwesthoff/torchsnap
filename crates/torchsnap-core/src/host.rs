@@ -39,6 +39,11 @@ pub enum HostError {
     RevealPath(#[source] Cause),
     #[error("write to the clipboard")]
     Clipboard(#[source] Cause),
+    /// The host could not carry out a shortcut registration. The
+    /// outcome is unknown: the host may or may not have applied the
+    /// registrations.
+    #[error("register the shortcuts")]
+    Shortcuts(#[source] Cause),
 }
 
 impl HostError {
@@ -50,7 +55,8 @@ impl HostError {
             | Self::OpenUrl(source)
             | Self::OpenPath(source)
             | Self::RevealPath(source)
-            | Self::Clipboard(source) => source,
+            | Self::Clipboard(source)
+            | Self::Shortcuts(source) => source,
         }
     }
 
@@ -142,10 +148,15 @@ pub trait HostServices: Send + Sync + 'static {
     /// drop the earlier ones, register these one by one. Returns the
     /// settings key and the error for each shortcut the OS refused, so
     /// that one refused combo costs only itself.
+    ///
+    /// `Err` means the host could not carry the request out, for example
+    /// because the thread that registers did not answer in time. The
+    /// outcome is unknown: the host may or may not have applied the
+    /// registrations.
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, SharedError>;
+    ) -> Result<BTreeMap<String, SharedError>, HostError>;
 
     fn emit(&self, event: HostEvent);
 }
@@ -245,6 +256,26 @@ pub(crate) mod testing {
         /// Makes every directory request fail with this message, as a
         /// host whose profile directory cannot be resolved does.
         pub directory_error: Mutex<Option<String>>,
+        /// Decides how each `register_shortcuts` call behaves, by the
+        /// number of the call (from 0). The hook may block, for a test
+        /// that holds a registration open.
+        pub register_script: Mutex<Option<RegisterScript>>,
+        /// How many times `register_shortcuts` was called.
+        pub register_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    pub(crate) type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
+
+    /// What one `register_shortcuts` call does.
+    pub(crate) enum RegisterBehaviour {
+        /// Registers and reports the refusals of `refuse`.
+        Apply,
+        /// The host did not answer: `Err`, with the registrations applied
+        /// anyway when `applied` is set, as a closure that started before
+        /// the timeout does.
+        Unanswered { applied: bool },
+        /// The call panics.
+        Panic,
     }
 
     impl RecordingHost {
@@ -257,6 +288,8 @@ pub(crate) mod testing {
                 refuse: Mutex::default(),
                 clipboard_error: Mutex::default(),
                 directory_error: Mutex::default(),
+                register_script: Mutex::default(),
+                register_calls: std::sync::atomic::AtomicUsize::new(0),
             }
         }
 
@@ -343,10 +376,35 @@ pub(crate) mod testing {
         fn register_shortcuts(
             &self,
             registrations: Vec<ShortcutRegistration>,
-        ) -> BTreeMap<String, SharedError> {
+        ) -> Result<BTreeMap<String, SharedError>, HostError> {
+            let call = self
+                .register_calls
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            // The lock is released before the hook runs, since a hook may
+            // block.
+            let script = self.register_script.lock().expect("not poisoned").clone();
+            let behaviour = script.map_or(RegisterBehaviour::Apply, |script| script(call));
+            let mut stored = self.registrations.lock().expect("not poisoned");
+            match behaviour {
+                RegisterBehaviour::Apply => {}
+                RegisterBehaviour::Unanswered { applied } => {
+                    if applied {
+                        *stored = registrations
+                            .into_iter()
+                            .map(|registration| (registration.settings_key, registration.on_press))
+                            .collect();
+                    }
+                    return Err(HostError::Shortcuts(Box::new(std::io::Error::other(
+                        "the app did not answer in time",
+                    ))));
+                }
+                RegisterBehaviour::Panic => {
+                    drop(stored);
+                    panic!("the registration panics, as scripted");
+                }
+            }
             let refuse = self.refuse.lock().expect("not poisoned").clone();
             let mut rejected = BTreeMap::new();
-            let mut stored = self.registrations.lock().expect("not poisoned");
             stored.clear();
             for registration in registrations {
                 match refuse.get(&registration.settings_key) {
@@ -357,7 +415,7 @@ pub(crate) mod testing {
                     None => stored.push((registration.settings_key, registration.on_press)),
                 }
             }
-            rejected
+            Ok(rejected)
         }
         fn emit(&self, event: HostEvent) {
             self.record(format!("emit {event:?}"));

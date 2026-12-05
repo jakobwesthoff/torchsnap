@@ -147,8 +147,8 @@ impl HostServices for HeadlessServices {
     fn register_shortcuts(
         &self,
         _registrations: Vec<ShortcutRegistration>,
-    ) -> BTreeMap<String, SharedError> {
-        BTreeMap::new()
+    ) -> Result<BTreeMap<String, SharedError>, HostError> {
+        Ok(BTreeMap::new())
     }
     fn emit(&self, _event: HostEvent) {}
 }

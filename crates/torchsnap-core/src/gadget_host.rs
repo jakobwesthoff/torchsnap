@@ -23,7 +23,7 @@
 // interior mutability (AtomicBool, watch channels).
 // =========================================================
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,8 +49,8 @@ use crate::network::website_metadata::WebsiteMetadataService;
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
 use crate::settings::{SettingsInit, SettingsStore};
 use crate::shortcuts::{
-    LAUNCHER_SETTINGS_KEY, ShortcutPlan, ShortcutProblem, ShortcutProblems, ShortcutRequest,
-    plan_shortcuts,
+    LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
+    ShortcutRequest, plan_shortcuts,
 };
 use crate::sinks::{MessageSink, ResultSink};
 use crate::unicode::Utf16Positions;
@@ -400,11 +400,68 @@ pub struct GadgetHost {
     shortcut_signal_tx: mpsc::Sender<()>,
     shortcut_signal_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
     shortcut_problems: ShortcutProblems,
+    /// The shortcuts of the last registration the host answered, by
+    /// settings key. After a registration the host did not answer, it is
+    /// what decides which keys kept their state.
+    last_registered: std::sync::Mutex<BTreeMap<String, Shortcut>>,
     enable_failures: Arc<EnableFailures>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
     console: Log,
+}
+
+/// What `register_all_shortcuts` reports to the reactor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Registration {
+    /// The host answered, refusals included.
+    Answered,
+    /// The host could not carry the registration out, so what the OS
+    /// holds is unknown.
+    Unanswered,
+}
+
+/// Registers the shortcuts again each time `signals` carries a change.
+/// Changes that arrive while a registration runs coalesce into one more
+/// registration.
+///
+/// A registration may wait for the main thread, so it runs on the
+/// blocking pool: a worker of the async runtime stays free for the other
+/// tasks. After a registration the host did not answer, one more runs
+/// without a signal, since the unanswered one may have been applied
+/// after all. That retry is not retried; the next signal starts over.
+async fn run_shortcut_reactor(
+    host: Arc<GadgetHost>,
+    services: Arc<dyn HostServices>,
+    mut signals: mpsc::Receiver<()>,
+) {
+    let mut retry_pending = false;
+    loop {
+        if !retry_pending && signals.recv().await.is_none() {
+            break;
+        }
+        // Drain any additional queued signals to coalesce rapid changes
+        // into a single re-registration.
+        while signals.try_recv().is_ok() {}
+        let is_retry = std::mem::take(&mut retry_pending);
+
+        let round_host = Arc::clone(&host);
+        let round_services = Arc::clone(&services);
+        let round = crate::runtime::spawn_blocking(move || {
+            round_host.register_all_shortcuts(&round_services)
+        })
+        .await;
+        match round {
+            Ok(Registration::Answered) => {}
+            Ok(Registration::Unanswered) => retry_pending = !is_retry,
+            Err(error) => crate::record!(
+                host.console(),
+                Warn,
+                "shortcuts.register";
+                "A shortcut registration failed: {error}"
+            ),
+        }
+    }
 }
 
 impl GadgetHost {
@@ -419,6 +476,7 @@ impl GadgetHost {
             shortcut_signal_tx: tx,
             shortcut_signal_rx: std::sync::Mutex::new(Some(rx)),
             shortcut_problems: ShortcutProblems::default(),
+            last_registered: std::sync::Mutex::default(),
             enable_failures: Arc::new(EnableFailures::default()),
             load_failures: Vec::new(),
             console: Collector::new(false).log(),
@@ -768,18 +826,7 @@ impl GadgetHost {
             .take()
             .expect("start_shortcut_reactor called exactly once");
 
-        let host = Arc::clone(self);
-
-        crate::runtime::spawn(async move {
-            let mut rx = rx;
-            while rx.recv().await.is_some() {
-                // Drain any additional queued signals to coalesce
-                // rapid changes into a single re-registration.
-                while rx.try_recv().is_ok() {}
-
-                host.register_all_shortcuts(&services);
-            }
-        });
+        crate::runtime::spawn(run_shortcut_reactor(Arc::clone(self), services, rx));
     }
 
     /// Check whether a settings key change should trigger shortcut
@@ -839,7 +886,7 @@ impl GadgetHost {
         )
     }
 
-    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) {
+    fn register_all_shortcuts(&self, services: &Arc<dyn HostServices>) -> Registration {
         // Plan before unregistering: a missing, invalid or duplicate
         // combo is found here and costs only its own shortcut.
         let ShortcutPlan {
@@ -847,6 +894,10 @@ impl GadgetHost {
             mut problems,
         } = plan_shortcuts(self.shortcut_requests());
 
+        let requested: BTreeMap<String, Shortcut> = accepted
+            .iter()
+            .map(|(shortcut, request)| (request.settings_key.clone(), *shortcut))
+            .collect();
         let registrations = accepted
             .into_iter()
             .map(|(shortcut, request)| {
@@ -867,9 +918,31 @@ impl GadgetHost {
             })
             .collect();
 
-        for (settings_key, error) in services.register_shortcuts(registrations) {
-            problems.insert(settings_key, ShortcutProblem::Rejected { error });
-        }
+        let outcome = match services.register_shortcuts(registrations) {
+            Ok(refused) => {
+                for (settings_key, error) in refused {
+                    problems.insert(settings_key, ShortcutProblem::Rejected { error });
+                }
+                *self
+                    .last_registered
+                    .lock()
+                    .expect("last_registered lock is never poisoned") = requested;
+                Registration::Answered
+            }
+            Err(error) => {
+                // Settings shows the cause the host reported, without the
+                // step around it.
+                let error = SharedError::from(anyhow::Error::from_boxed(error.into_cause()));
+                crate::record!(
+                    self.console,
+                    Warn,
+                    "shortcuts.register";
+                    "Shortcuts not registered: {error}"
+                );
+                self.keep_unchanged_shortcut_problems(requested, &error, &mut problems);
+                Registration::Unanswered
+            }
+        };
 
         for (settings_key, problem) in &problems {
             crate::record!(
@@ -882,6 +955,39 @@ impl GadgetHost {
         }
         self.shortcut_problems.replace(problems);
         services.emit(HostEvent::ShortcutProblemsChanged);
+        outcome
+    }
+
+    /// After a registration the host did not answer, the OS may hold the
+    /// shortcuts of the last answered one or the new ones. A key whose
+    /// shortcut did not change since the last answered registration keeps
+    /// the state it had. A new or changed key shows `error`, since it may
+    /// not be registered.
+    fn keep_unchanged_shortcut_problems(
+        &self,
+        requested: BTreeMap<String, Shortcut>,
+        error: &SharedError,
+        problems: &mut BTreeMap<String, ShortcutProblem>,
+    ) {
+        let previous = self.shortcut_problems.snapshot();
+        let last_registered = self
+            .last_registered
+            .lock()
+            .expect("last_registered lock is never poisoned");
+        for (settings_key, shortcut) in requested {
+            if last_registered.get(&settings_key) == Some(&shortcut) {
+                if let Some(problem) = previous.get(&settings_key) {
+                    problems.insert(settings_key, problem.clone());
+                }
+            } else {
+                problems.insert(
+                    settings_key,
+                    ShortcutProblem::Rejected {
+                        error: error.clone(),
+                    },
+                );
+            }
+        }
     }
 
     /// Every shortcut to register, in the order that decides
@@ -3684,5 +3790,367 @@ mod host_services_tests {
             Some(ShortcutProblem::Invalid { .. })
         ));
         assert!(registered_keys(&fixture.services).is_empty());
+    }
+
+    // -------------------------------------------------------
+    // Registration the host could not carry out, and the reactor
+    // -------------------------------------------------------
+
+    use crate::host::testing::{RegisterBehaviour, RegisterScript};
+
+    /// A fixture with a launcher combo and one `ShortcutGadget` per id,
+    /// each with its own combo, so no two collide.
+    fn fixture_with_shortcuts(gadgets: &[(&'static str, &str)]) -> Fixture {
+        let mut fixture = fixture();
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+Space"));
+        for (id, combo) in gadgets {
+            fixture.store.set(
+                &format!("gadgets.{id}.openShortcut"),
+                serde_json::json!(combo),
+            );
+            fixture.add_gadget(Arc::new(ShortcutGadget {
+                id,
+                on_press: Mutex::new(None),
+            }));
+        }
+        fixture
+    }
+
+    fn script(
+        fixture: &Fixture,
+        script: impl Fn(usize) -> RegisterBehaviour + Send + Sync + 'static,
+    ) {
+        let script: RegisterScript = Arc::new(script);
+        *fixture
+            .services
+            .register_script
+            .lock()
+            .expect("not poisoned") = Some(script);
+    }
+
+    fn rejection(fixture: &Fixture, key: &str) -> Option<String> {
+        match fixture.host.shortcut_problems().remove(key) {
+            Some(ShortcutProblem::Rejected { error }) => Some(error.to_string()),
+            _ => None,
+        }
+    }
+
+    fn current_thread_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a current-thread runtime builds")
+    }
+
+    /// The pieces of a reactor test: the host and its services behind
+    /// `Arc`s, and the channel the test owns, so that dropping the sender
+    /// ends the loop.
+    struct Reactor {
+        host: Arc<GadgetHost>,
+        services: Arc<dyn HostServices>,
+        signals: mpsc::Sender<()>,
+        receiver: mpsc::Receiver<()>,
+    }
+
+    fn reactor_of(fixture: Fixture) -> (Reactor, Arc<RecordingHost>) {
+        let (signals, receiver) = mpsc::channel(1);
+        let services = fixture.services();
+        let recording = Arc::clone(&fixture.services);
+        (
+            Reactor {
+                host: Arc::new(fixture.host),
+                services,
+                signals,
+                receiver,
+            },
+            recording,
+        )
+    }
+
+    #[test]
+    fn the_reactor_does_not_starve_other_tasks_while_registering() {
+        let fixture = fixture_with_shortcuts(&[]);
+        let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = Mutex::new(gate);
+        let (entered, entered_receiver) = tokio::sync::oneshot::channel::<()>();
+        let entered = Mutex::new(Some(entered));
+        let recorded = Arc::clone(&order);
+        script(&fixture, move |_| {
+            recorded.lock().expect("not poisoned").push("registering");
+            if let Some(entered) = entered.lock().expect("not poisoned").take() {
+                crate::best_effort::discard(entered.send(()), "the test waits for it");
+            }
+            // The bound is a safety net: a reactor that blocks its only
+            // thread here makes the wait run out instead of hanging.
+            let released = gate
+                .lock()
+                .expect("not poisoned")
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .is_ok();
+            recorded.lock().expect("not poisoned").push(if released {
+                "released"
+            } else {
+                "timed out"
+            });
+            RegisterBehaviour::Apply
+        });
+        let reactor = reactor_of(fixture).0;
+
+        // The reactor and this future share the runtime's one thread. The
+        // registration itself runs where `crate::runtime::spawn_blocking`
+        // puts it, on the process-wide runtime's pool.
+        current_thread_runtime().block_on(async {
+            let task = tokio::spawn(run_shortcut_reactor(
+                reactor.host,
+                reactor.services,
+                reactor.receiver,
+            ));
+            reactor.signals.send(()).await.expect("the reactor listens");
+            entered_receiver.await.expect("the registration started");
+            order.lock().expect("not poisoned").push("other ran");
+            release.send(()).expect("the registration waits");
+            drop(reactor.signals);
+            task.await.expect("the reactor ended");
+        });
+
+        assert_eq!(
+            *order.lock().expect("not poisoned"),
+            vec!["registering", "other ran", "released"]
+        );
+    }
+
+    #[test]
+    fn an_unanswered_registration_keeps_what_did_not_change() {
+        let fixture = fixture_with_shortcuts(&[("a", "Alt+KeyA"), ("b", "Alt+KeyB")]);
+        fixture
+            .services
+            .refuse
+            .lock()
+            .expect("not poisoned")
+            .insert(
+                "gadgets.a.openShortcut".to_string(),
+                "held by another app".to_string(),
+            );
+        script(&fixture, |call| match call {
+            0 => RegisterBehaviour::Apply,
+            _ => RegisterBehaviour::Unanswered { applied: false },
+        });
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert_eq!(
+            rejection(&fixture, "gadgets.a.openShortcut").as_deref(),
+            Some("held by another app")
+        );
+
+        // The launcher combo changes and a gadget with a combo of its own
+        // appears, then the host does not answer.
+        fixture
+            .store
+            .set(LAUNCHER_SETTINGS_KEY, serde_json::json!("Alt+KeyL"));
+        let mut fixture = fixture;
+        fixture
+            .store
+            .set("gadgets.c.openShortcut", serde_json::json!("Alt+KeyC"));
+        fixture.add_gadget(Arc::new(ShortcutGadget {
+            id: "c",
+            on_press: Mutex::new(None),
+        }));
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(
+            rejection(&fixture, "gadgets.a.openShortcut").as_deref(),
+            Some("held by another app"),
+            "an unchanged key keeps the state it had"
+        );
+        assert_eq!(
+            rejection(&fixture, "gadgets.b.openShortcut"),
+            None,
+            "an unchanged key that worked still does"
+        );
+        for changed in [LAUNCHER_SETTINGS_KEY, "gadgets.c.openShortcut"] {
+            assert_eq!(
+                rejection(&fixture, changed).as_deref(),
+                Some("the app did not answer in time"),
+                "{changed} was not registered"
+            );
+        }
+        assert_eq!(
+            fixture.services.calls(),
+            vec![
+                "emit ShortcutProblemsChanged",
+                "emit ShortcutProblemsChanged"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_planning_problem_survives_an_unanswered_registration() {
+        let fixture = fixture_with_shortcuts(&[("a", "Alt+Space")]);
+        script(&fixture, |_| RegisterBehaviour::Unanswered {
+            applied: false,
+        });
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        assert_eq!(
+            fixture
+                .host
+                .shortcut_problems()
+                .get("gadgets.a.openShortcut"),
+            Some(&ShortcutProblem::TakenBy {
+                label: LAUNCHER_SHORTCUT_LABEL.to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn a_first_registration_that_is_not_answered_marks_every_requested_key() {
+        let fixture = fixture_with_shortcuts(&[("a", "Alt+KeyA")]);
+        script(&fixture, |_| RegisterBehaviour::Unanswered {
+            applied: false,
+        });
+
+        fixture.host.register_all_shortcuts(&fixture.services());
+
+        for key in [LAUNCHER_SETTINGS_KEY, "gadgets.a.openShortcut"] {
+            assert_eq!(
+                rejection(&fixture, key).as_deref(),
+                Some("the app did not answer in time"),
+                "{key}"
+            );
+        }
+        assert_eq!(fixture.host.shortcut_problems().len(), 2);
+    }
+
+    #[test]
+    fn the_reactor_tries_once_more_after_an_unanswered_registration() {
+        let fixture = fixture_with_shortcuts(&[]);
+        fixture
+            .services
+            .refuse
+            .lock()
+            .expect("not poisoned")
+            .insert(
+                LAUNCHER_SETTINGS_KEY.to_string(),
+                "held by another app".to_string(),
+            );
+        script(&fixture, |call| match call {
+            1 => RegisterBehaviour::Unanswered { applied: true },
+            _ => RegisterBehaviour::Apply,
+        });
+        fixture.host.register_all_shortcuts(&fixture.services());
+        assert!(rejection(&fixture, LAUNCHER_SETTINGS_KEY).is_some());
+        // The OS lets go of the combo, and the next registration does not
+        // answer in time although it registered.
+        fixture
+            .services
+            .refuse
+            .lock()
+            .expect("not poisoned")
+            .clear();
+        let (reactor, services) = reactor_of(fixture);
+        let host = Arc::clone(&reactor.host);
+
+        current_thread_runtime().block_on(async {
+            let task = tokio::spawn(run_shortcut_reactor(
+                reactor.host,
+                reactor.services,
+                reactor.receiver,
+            ));
+            reactor.signals.send(()).await.expect("the reactor listens");
+            drop(reactor.signals);
+            task.await.expect("the reactor ended");
+        });
+
+        assert!(host.shortcut_problems().is_empty(), "the retry settled it");
+        assert_eq!(
+            services
+                .register_calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            3
+        );
+        assert_eq!(
+            services
+                .registrations
+                .lock()
+                .expect("not poisoned")
+                .iter()
+                .map(|(key, _)| key.clone())
+                .collect::<Vec<_>>(),
+            vec![LAUNCHER_SETTINGS_KEY]
+        );
+    }
+
+    #[test]
+    fn the_reactor_does_not_retry_a_retry() {
+        let fixture = fixture_with_shortcuts(&[]);
+        script(&fixture, |_| RegisterBehaviour::Unanswered {
+            applied: false,
+        });
+        let (reactor, services) = reactor_of(fixture);
+
+        current_thread_runtime().block_on(async {
+            let task = tokio::spawn(run_shortcut_reactor(
+                reactor.host,
+                reactor.services,
+                reactor.receiver,
+            ));
+            reactor.signals.send(()).await.expect("the reactor listens");
+            drop(reactor.signals);
+            task.await.expect("the reactor ended");
+        });
+
+        assert_eq!(
+            services
+                .register_calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "one round and one retry"
+        );
+    }
+
+    #[test]
+    fn the_reactor_survives_a_registration_that_panics() {
+        let fixture = fixture_with_shortcuts(&[]);
+        let (entered, entered_receiver) = tokio::sync::oneshot::channel::<()>();
+        let entered = Mutex::new(Some(entered));
+        script(&fixture, move |call| {
+            if call == 0 {
+                if let Some(entered) = entered.lock().expect("not poisoned").take() {
+                    crate::best_effort::discard(entered.send(()), "the test waits for it");
+                }
+                return RegisterBehaviour::Panic;
+            }
+            RegisterBehaviour::Apply
+        });
+        let (reactor, services) = reactor_of(fixture);
+
+        current_thread_runtime().block_on(async {
+            let task = tokio::spawn(run_shortcut_reactor(
+                reactor.host,
+                reactor.services,
+                reactor.receiver,
+            ));
+            reactor.signals.send(()).await.expect("the reactor listens");
+            // The second signal comes while the first registration runs,
+            // after the loop drained its queue, so it is a round of its own.
+            entered_receiver.await.expect("the registration started");
+            reactor.signals.send(()).await.expect("the reactor listens");
+            drop(reactor.signals);
+            task.await.expect("the reactor ended");
+        });
+
+        assert_eq!(
+            services
+                .register_calls
+                .load(std::sync::atomic::Ordering::SeqCst),
+            2
+        );
+        assert_eq!(
+            services.registrations.lock().expect("not poisoned").len(),
+            1
+        );
     }
 }
