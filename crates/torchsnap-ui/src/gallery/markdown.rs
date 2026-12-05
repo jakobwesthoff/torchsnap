@@ -57,11 +57,5 @@ fn dropped_content(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn story_names_are_unique() {
-        assert_eq!(crate::gallery::first_duplicate(STORIES), None);
-    }
-}
+#[path = "markdown_tests.rs"]
+mod tests;

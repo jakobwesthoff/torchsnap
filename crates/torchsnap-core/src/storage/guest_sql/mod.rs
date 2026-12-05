@@ -916,6 +916,5 @@ mod tests;
 /// The tests of the function replacements of `torchsnap_gadget_sql` on a
 /// gadget's connection.
 #[cfg(test)]
-mod overrides_on_a_connection {
-    mod tests;
-}
+#[path = "overrides_on_a_connection_tests.rs"]
+mod overrides_on_a_connection;

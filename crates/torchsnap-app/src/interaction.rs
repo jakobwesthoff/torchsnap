@@ -50,28 +50,5 @@ pub fn stamp_for_test() -> UserStamp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_interaction_takes_the_next_number() {
-        let counter = InteractionCounter::default();
-        assert_eq!(counter.current(), 0);
-
-        let first = counter.bump();
-        let second = counter.bump();
-
-        assert_eq!((first.value, second.value), (1, 2));
-        assert_eq!(counter.current(), 2);
-    }
-
-    #[test]
-    fn a_clone_counts_with_the_original() {
-        let counter = InteractionCounter::default();
-        let shared = counter.clone();
-
-        counter.bump();
-
-        assert_eq!(shared.current(), 1);
-    }
-}
+#[path = "interaction_tests.rs"]
+mod tests;

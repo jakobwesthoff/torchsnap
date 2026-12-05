@@ -1,0 +1,118 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use serde_json::{Value, json};
+use tokio::sync::broadcast;
+
+use crate::settings::store::{SettingChange, SettingsStore, SettingsStoreError};
+
+/// Settings store that keeps its keys in memory, counts saves, and
+/// can be told to fail on save.
+pub struct MemorySettings {
+    entries: Mutex<BTreeMap<String, Value>>,
+    saves: AtomicUsize,
+    fail_save: bool,
+    notified: Mutex<Vec<String>>,
+    changes: broadcast::Sender<SettingChange>,
+}
+
+impl MemorySettings {
+    pub fn with_keys(keys: &[&str]) -> Self {
+        Self {
+            entries: Mutex::new(keys.iter().map(|k| (k.to_string(), json!(true))).collect()),
+            saves: AtomicUsize::new(0),
+            fail_save: false,
+            notified: Mutex::new(Vec::new()),
+            changes: broadcast::channel(4).0,
+        }
+    }
+
+    #[must_use]
+    pub fn failing_save(mut self) -> Self {
+        self.fail_save = true;
+        self
+    }
+
+    pub fn save_count(&self) -> usize {
+        self.saves.load(Ordering::SeqCst)
+    }
+
+    /// The keys announced with `notify`, in order.
+    pub fn notified(&self) -> Vec<String> {
+        self.notified
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .clone()
+    }
+}
+
+impl SettingsStore for MemorySettings {
+    fn get(&self, key: &str) -> Option<Value> {
+        self.entries
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .get(key)
+            .cloned()
+    }
+
+    fn set(&self, key: &str, value: Value) {
+        self.entries
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .insert(key.to_string(), value);
+    }
+
+    fn delete(&self, key: &str) -> bool {
+        self.entries
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .remove(key)
+            .is_some()
+    }
+
+    fn keys(&self) -> Vec<String> {
+        self.entries
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    fn entries(&self) -> Vec<(String, Value)> {
+        self.entries
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
+
+    fn save(&self) -> Result<(), SettingsStoreError> {
+        self.saves.fetch_add(1, Ordering::SeqCst);
+        if self.fail_save {
+            return Err(SettingsStoreError::Save {
+                path: PathBuf::from("settings.json"),
+                source: "disk full".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn notify(&self, key: &str) {
+        self.notified
+            .lock()
+            .expect("test settings lock is never poisoned")
+            .push(key.to_string());
+    }
+
+    fn subscribe(&self) -> broadcast::Receiver<SettingChange> {
+        self.changes.subscribe()
+    }
+}

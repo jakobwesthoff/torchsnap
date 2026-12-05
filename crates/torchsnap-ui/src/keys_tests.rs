@@ -1,0 +1,341 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::str::FromStr;
+
+use global_hotkey::hotkey::{Code, HotKey, Modifiers as HotKeyModifiers};
+
+use super::*;
+
+const CMD_SHIFT: Modifiers = Modifiers {
+    command: true,
+    shift: true,
+    ..Modifiers::NONE
+};
+
+/// The names the platform's key capture produces (`accelerator_name`).
+pub(crate) const KEY_NAMES: &[&str] = &[
+    "A",
+    "M",
+    "Z",
+    "0",
+    "5",
+    "9",
+    "Backquote",
+    "Minus",
+    "Equal",
+    "BracketLeft",
+    "BracketRight",
+    "Backslash",
+    "Semicolon",
+    "Quote",
+    "Comma",
+    "Period",
+    "Slash",
+    "Space",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Delete",
+    "Escape",
+    "Insert",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowDown",
+    "ArrowUp",
+    "F1",
+    "F5",
+    "F12",
+    "F20",
+    "Numpad0",
+    "Numpad9",
+];
+
+// ----- the accelerator string -----
+
+#[test]
+fn accelerators_keep_the_order_control_alt_shift_super_key() {
+    let all = Modifiers {
+        control: true,
+        alt: true,
+        shift: true,
+        command: true,
+    };
+    let control_alt = Modifiers {
+        control: true,
+        alt: true,
+        ..Modifiers::NONE
+    };
+    let cases = [
+        (Combo::new(control_alt, "Space"), "Control+Alt+Space"),
+        (Combo::new(CMD_SHIFT, "V"), "Shift+Super+V"),
+        (Combo::new(Modifiers::COMMAND, "5"), "Super+5"),
+        (Combo::key("F5"), "F5"),
+        (Combo::new(Modifiers::ALT, "ArrowUp"), "Alt+ArrowUp"),
+        (
+            Combo::new(all, "Backquote"),
+            "Control+Alt+Shift+Super+Backquote",
+        ),
+        (Combo::new(Modifiers::SHIFT, "F12"), "Shift+F12"),
+    ];
+    for (combo, expected) in cases {
+        assert_eq!(combo.accelerator(), expected);
+    }
+}
+
+fn parse_code(name: &str) -> Code {
+    let code = match name.len() {
+        1 if name.chars().all(|c| c.is_ascii_alphabetic()) => format!("Key{name}"),
+        1 => format!("Digit{name}"),
+        _ => name.to_owned(),
+    };
+    Code::from_str(&code).unwrap_or_else(|_| panic!("{code} is not a key code"))
+}
+
+#[test]
+fn every_captured_key_name_round_trips_through_hotkey_from_str() {
+    let modifiers = Modifiers {
+        control: true,
+        alt: true,
+        shift: true,
+        command: true,
+    };
+    for name in KEY_NAMES {
+        let accelerator = Combo::new(modifiers, *name).accelerator();
+        let hotkey = HotKey::from_str(&accelerator)
+            .unwrap_or_else(|error| panic!("{accelerator} does not parse: {error}"));
+        assert_eq!(hotkey.key, parse_code(name), "{accelerator}");
+        assert_eq!(
+            hotkey.mods,
+            HotKeyModifiers::CONTROL
+                | HotKeyModifiers::ALT
+                | HotKeyModifiers::SHIFT
+                | HotKeyModifiers::SUPER,
+            "{accelerator}"
+        );
+    }
+}
+
+#[test]
+fn each_modifier_round_trips_alone() {
+    let cases = [
+        (Modifiers::CONTROL, HotKeyModifiers::CONTROL),
+        (Modifiers::ALT, HotKeyModifiers::ALT),
+        (Modifiers::SHIFT, HotKeyModifiers::SHIFT),
+        (Modifiers::COMMAND, HotKeyModifiers::SUPER),
+    ];
+    for (modifiers, expected) in cases {
+        let hotkey = HotKey::from_str(&Combo::new(modifiers, "K").accelerator())
+            .expect("a modifier and a letter parse");
+        assert_eq!(hotkey.mods, expected);
+    }
+}
+
+// ----- what counts as complete -----
+
+#[test]
+fn ctrl_alt_or_cmd_with_a_key_is_complete() {
+    let control_alt = Modifiers {
+        control: true,
+        alt: true,
+        ..Modifiers::NONE
+    };
+    for modifiers in [
+        Modifiers::CONTROL,
+        Modifiers::ALT,
+        Modifiers::COMMAND,
+        CMD_SHIFT,
+        control_alt,
+    ] {
+        assert!(Combo::new(modifiers, "K").is_complete(), "{modifiers:?}");
+    }
+}
+
+#[test]
+fn function_keys_are_complete_alone() {
+    for key in ["F1", "F5", "F12", "F24"] {
+        assert!(Combo::key(key).is_complete(), "{key}");
+    }
+}
+
+#[test]
+fn shift_alone_or_nothing_is_not_enough() {
+    assert!(!Combo::new(Modifiers::SHIFT, "A").is_complete());
+    assert!(!Combo::key("A").is_complete());
+    assert!(!Combo::key("Space").is_complete());
+    assert!(!Combo::new(Modifiers::SHIFT, "Enter").is_complete());
+}
+
+#[test]
+fn only_f1_to_f24_are_function_keys() {
+    for key in ["F0", "F25", "F", "F01", "FA", "Fn", "Home"] {
+        assert!(!is_function_key(key), "{key}");
+    }
+}
+
+// ----- caps -----
+
+#[test]
+fn a_combo_shows_modifier_glyphs_then_the_key() {
+    let control_alt = Modifiers {
+        control: true,
+        alt: true,
+        ..Modifiers::NONE
+    };
+    assert_eq!(Combo::new(CMD_SHIFT, "V").caps(), ["⇧", "⌘", "V"]);
+    assert_eq!(Combo::new(control_alt, "Space").caps(), ["⌃", "⌥", "Space"]);
+    assert_eq!(Combo::key("F5").caps(), ["F5"]);
+    assert_eq!(Combo::new(Modifiers::COMMAND, "ArrowUp").caps(), ["⌘", "↑"]);
+    assert_eq!(Combo::new(Modifiers::COMMAND, "Enter").caps(), ["⌘", "↵"]);
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, "Backspace").caps(),
+        ["⌘", "⌫"]
+    );
+}
+
+#[test]
+fn the_page_keys_read_as_pgup_and_pgdn() {
+    assert_eq!(Combo::key("PageUp").caps(), ["PgUp"]);
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, "PageDown").caps(),
+        ["⌘", "PgDn"]
+    );
+    assert_eq!(caps_of_accelerator("PageDown"), ["PgDn"]);
+}
+
+#[test]
+fn a_punctuation_key_is_shown_as_its_character() {
+    let cases = [
+        ("Comma", ","),
+        ("Minus", "-"),
+        ("Equal", "="),
+        ("Period", "."),
+        ("Slash", "/"),
+        ("Semicolon", ";"),
+        ("Quote", "'"),
+        ("Backquote", "`"),
+        ("BracketLeft", "["),
+        ("BracketRight", "]"),
+        ("Backslash", "\\"),
+    ];
+    for (name, cap) in cases {
+        assert_eq!(key_cap(name), cap, "{name}");
+    }
+    assert_eq!(Combo::new(Modifiers::COMMAND, "Comma").caps(), ["⌘", ","]);
+}
+
+#[test]
+fn a_stored_accelerator_shows_the_same_caps() {
+    assert_eq!(
+        caps_of_accelerator("Control+Alt+Space"),
+        ["⌃", "⌥", "Space"]
+    );
+    assert_eq!(caps_of_accelerator("Shift+Super+V"), ["⇧", "⌘", "V"]);
+    assert_eq!(caps_of_accelerator("F5"), ["F5"]);
+}
+
+#[test]
+fn an_empty_or_blank_accelerator_has_no_caps() {
+    assert!(caps_of_accelerator("").is_empty());
+    assert!(caps_of_accelerator("  ").is_empty());
+}
+
+#[test]
+fn other_modifier_spellings_in_a_stored_accelerator_resolve_like_the_parser() {
+    assert_eq!(caps_of_accelerator("CmdOrCtrl+Shift+V"), ["⇧", "⌘", "V"]);
+    assert_eq!(caps_of_accelerator("ctrl+option+k"), ["⌃", "⌥", "K"]);
+    assert_eq!(caps_of_accelerator("Command+Escape"), ["⌘", "Esc"]);
+}
+
+// ----- spoken -----
+
+#[test]
+fn glyphs_are_said_by_the_name_of_the_key() {
+    assert_eq!(spoken_cap("⌘"), "Command");
+    assert_eq!(spoken_cap("K"), "K");
+    assert_eq!(spoken_combo(&["⌘", "⇧", "R"], "not set"), "Command Shift R");
+    assert_eq!(spoken_combo::<&str>(&[], "not set"), "not set");
+}
+
+#[test]
+fn the_short_names_and_punctuation_are_said_in_full() {
+    let cases = [
+        ("Esc", "Escape"),
+        ("PgUp", "Page Up"),
+        ("PgDn", "Page Down"),
+        (",", "Comma"),
+        ("⌦", "Forward Delete"),
+        ("[", "Left Bracket"),
+        ("Space", "Space"),
+        ("F5", "F5"),
+    ];
+    for (cap, spoken) in cases {
+        assert_eq!(spoken_cap(cap), spoken, "{cap}");
+    }
+}
+
+#[test]
+fn a_combo_is_spoken_modifiers_in_menu_order_then_the_key() {
+    let spoken = |modifiers, key| Combo::new(modifiers, key).spoken();
+    assert_eq!(spoken(Modifiers::NONE, "Enter"), "Return");
+    assert_eq!(spoken(Modifiers::COMMAND, "Enter"), "Command Return");
+    assert_eq!(spoken(CMD_SHIFT, "R"), "Shift Command R");
+    assert_eq!(spoken(Modifiers::COMMAND, "Backspace"), "Command Delete");
+    assert_eq!(spoken(Modifiers::COMMAND, "Comma"), "Command Comma");
+    assert_eq!(spoken(Modifiers::NONE, "ArrowUp"), "Up Arrow");
+    assert_eq!(spoken(Modifiers::NONE, "PageUp"), "Page Up");
+    assert_eq!(spoken(Modifiers::NONE, "Escape"), "Escape");
+}
+
+// ----- GPUI keystrokes -----
+
+#[test]
+fn keystrokes_name_modifiers_in_gpui_order() {
+    let keystroke = |modifiers, key| Combo::new(modifiers, key).keystroke();
+    assert_eq!(
+        keystroke(Modifiers::NONE, "Enter").as_deref(),
+        Some("enter")
+    );
+    assert_eq!(
+        keystroke(Modifiers::COMMAND, "Enter").as_deref(),
+        Some("cmd-enter")
+    );
+    assert_eq!(keystroke(CMD_SHIFT, "R").as_deref(), Some("shift-cmd-r"));
+    assert_eq!(
+        keystroke(Modifiers::COMMAND, "Comma").as_deref(),
+        Some("cmd-,")
+    );
+    assert_eq!(keystroke(Modifiers::NONE, "ArrowUp").as_deref(), Some("up"));
+    assert_eq!(
+        keystroke(Modifiers::NONE, "PageUp").as_deref(),
+        Some("pageup")
+    );
+    assert_eq!(keystroke(Modifiers::NONE, "Numpad0"), None);
+}
+
+#[test]
+fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
+    for name in KEY_NAMES {
+        let combo = Combo::new(Modifiers::COMMAND, *name);
+        assert!(!combo.caps().is_empty(), "{name}");
+        assert!(!combo.spoken().is_empty(), "{name}");
+        match combo.keystroke() {
+            Some(keystroke) => {
+                let parsed = gpui::Keystroke::parse(&keystroke)
+                    .unwrap_or_else(|error| panic!("{keystroke} does not parse: {error}"));
+                assert!(parsed.modifiers.platform, "{keystroke}");
+                assert_eq!(
+                    Some(parsed.key),
+                    gpui_key(name),
+                    "{keystroke} keeps the key apart from its modifiers"
+                );
+            }
+            None => assert!(name.starts_with("Numpad"), "{name} has no keystroke"),
+        }
+    }
+}

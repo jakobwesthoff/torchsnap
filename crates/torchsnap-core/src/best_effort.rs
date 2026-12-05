@@ -40,45 +40,5 @@ fn log_unless_missing(action: &str, path: &Path, result: io::Result<()>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::log_capture::capture;
-
-    #[test]
-    fn a_missing_leftover_is_the_goal_and_logs_nothing() {
-        let dir = tempfile::tempdir().expect("create temp dir");
-
-        let records = capture(|| remove_file(&dir.path().join("gone")));
-
-        assert!(records.is_empty(), "{records:?}");
-    }
-
-    #[test]
-    fn a_leftover_that_cannot_be_removed_is_logged_with_the_cause() {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        // A directory is no file, so removing it as one fails.
-        let target = dir.path().join("is-a-directory");
-        std::fs::create_dir(&target).expect("mkdir");
-
-        let os_error = std::fs::remove_file(&target).expect_err("a directory is not a file");
-
-        let records = capture(|| remove_file(&target));
-
-        assert_eq!(records.len(), 1, "{records:?}");
-        assert_eq!(
-            records[0].message,
-            format!("cannot remove {}: {os_error}", target.display())
-        );
-    }
-
-    #[test]
-    fn a_removed_tree_is_gone() {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        let tree = dir.path().join("a");
-        std::fs::create_dir_all(tree.join("b")).expect("mkdir");
-
-        remove_dir_all(&tree);
-
-        assert!(!tree.exists());
-    }
-}
+#[path = "best_effort_tests.rs"]
+mod tests;

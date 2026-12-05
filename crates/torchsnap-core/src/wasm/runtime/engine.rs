@@ -289,33 +289,5 @@ impl WasmRuntime {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::WasmRuntime;
-
-    /// A core module with one function that adds two 128-bit integers, each
-    /// given as two `i64` halves, with the wide-arithmetic proposal's
-    /// `i64.add128`. Raw bytes, as a text format is not a dependency.
-    const ADD128_MODULE: &[u8] = &[
-        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, // magic, version 1
-        // Type section: one type, (i64 i64 i64 i64) -> (i64 i64).
-        0x01, 0x0a, 0x01, 0x60, 0x04, 0x7e, 0x7e, 0x7e, 0x7e, 0x02, 0x7e, 0x7e,
-        // Function section: one function of type 0.
-        0x03, 0x02, 0x01, 0x00,
-        // Code section: one body without locals: local.get 0 to 3,
-        // i64.add128 (0xfc 0x13), end.
-        0x0a, 0x0e, 0x01, 0x0c, 0x00, 0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xfc, 0x13,
-        0x0b,
-    ];
-
-    /// Gadget code may use the 128-bit integer instructions; the 0.16.0
-    /// release promised it, and Winch leaves the proposal off unless the
-    /// engine asks for it.
-    #[test]
-    fn a_gadget_may_use_the_wide_arithmetic_instructions() {
-        let runtime = WasmRuntime::new().expect("the runtime builds");
-
-        let compiled = wasmtime::Module::new(runtime.engine(), ADD128_MODULE);
-
-        compiled.expect("the engine accepts i64.add128");
-    }
-}
+#[path = "engine_tests.rs"]
+mod tests;

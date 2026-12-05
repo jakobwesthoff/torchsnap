@@ -1,0 +1,205 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use gpui::{AppContext as _, Context};
+
+use super::*;
+
+fn flat(width: u32, height: u32, value: u8) -> RgbaImage {
+    RgbaImage::from_pixel(width, height, image::Rgba([value; 4]))
+}
+
+#[test]
+fn identical_images_do_not_differ() {
+    assert_eq!(
+        differing_fraction(&flat(4, 4, 9), &flat(4, 4, 9), 0),
+        Some(0.0)
+    );
+}
+
+#[test]
+fn a_channel_tolerance_forgives_small_steps_only() {
+    let mut other = flat(4, 4, 9);
+    other.put_pixel(0, 0, image::Rgba([12, 9, 9, 9]));
+    assert_eq!(differing_fraction(&flat(4, 4, 9), &other, 3), Some(0.0));
+    assert_eq!(
+        differing_fraction(&flat(4, 4, 9), &other, 2),
+        Some(1.0 / 16.0)
+    );
+}
+
+#[test]
+fn differing_sizes_have_no_fraction() {
+    assert_eq!(
+        differing_fraction(&flat(4, 4, 0), &flat(4, 5, 0), 255),
+        None
+    );
+}
+
+/// A reference and an actual directory of one test, removed when the test ends. Each test
+/// owns its own temporary directory, so parallel tests never share a reference or an actual
+/// image.
+struct Scratch(tempfile::TempDir);
+
+impl Scratch {
+    fn new() -> Self {
+        Self(tempfile::tempdir().expect("the scratch directory can be created"))
+    }
+
+    fn references(&self) -> PathBuf {
+        self.0.path().join("references")
+    }
+
+    fn actual(&self) -> PathBuf {
+        self.0.path().join("actual")
+    }
+}
+
+fn compare(
+    scratch: &Scratch,
+    actual: &RgbaImage,
+    tolerance: Tolerance,
+    update: bool,
+) -> Result<(), String> {
+    compare_to_reference(
+        &scratch.references(),
+        &scratch.actual(),
+        "shot",
+        actual,
+        tolerance,
+        update,
+    )
+}
+
+/// Stores `reference` as the reference in `scratch`, as an accepted run would.
+fn accept(scratch: &Scratch, reference: &RgbaImage) {
+    compare(scratch, reference, Tolerance::EXACT, true).expect("updating cannot fail");
+}
+
+/// A view with nothing in it.
+struct Blank;
+
+impl gpui::Render for Blank {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        gpui::div()
+    }
+}
+
+/// CoreGraphics rasterises the first glyph a process draws with
+/// different antialiasing when two threads draw at once, so tests that
+/// run in parallel threads would flake on a reference. `capture` lets
+/// one scene at a time through, and this test is what notices when it
+/// stops doing so.
+#[test]
+fn scenes_are_never_captured_at_the_same_time() {
+    let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let overlapped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let (active, overlapped) = (active.clone(), overlapped.clone());
+            std::thread::spawn(move || {
+                capture(Scene {
+                    size: gpui::size(gpui::px(16.0), gpui::px(16.0)),
+                    appearance: WindowAppearance::Light,
+                    setup: |_: &mut App| {},
+                    build: move |_: &mut Window, cx: &mut App| {
+                        use std::sync::atomic::Ordering::SeqCst;
+                        if active.fetch_add(1, SeqCst) > 0 {
+                            overlapped.store(true, SeqCst);
+                        }
+                        // Long enough for the other threads to arrive.
+                        let start = std::time::Instant::now();
+                        while start.elapsed() < std::time::Duration::from_millis(100) {
+                            std::hint::spin_loop();
+                        }
+                        active.fetch_sub(1, SeqCst);
+                        cx.new(|_| Blank)
+                    },
+                    drive: |_: &mut HeadlessAppContext, _: &WindowHandle<Blank>| {},
+                    view: std::marker::PhantomData,
+                })
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().expect("the capture does not panic");
+    }
+    assert!(
+        !overlapped.load(std::sync::atomic::Ordering::SeqCst),
+        "two scenes were captured at the same time"
+    );
+}
+
+#[test]
+fn a_missing_reference_fails_and_names_the_update_variable() {
+    let scratch = Scratch::new();
+    let error = compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false)
+        .expect_err("there is no reference");
+    assert!(error.contains("TORCHSNAP_UPDATE_REFERENCES=1"), "{error}");
+}
+
+#[test]
+fn updating_writes_the_reference_and_the_next_comparison_passes() {
+    let scratch = Scratch::new();
+    let references = scratch.references();
+    compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, true).expect("updating cannot fail");
+    assert!(references.join("shot.png").exists());
+    let image = image::open(references.join("shot.png"))
+        .expect("the reference is a PNG")
+        .into_rgba8();
+    assert_eq!(image, flat(4, 4, 9));
+}
+
+#[test]
+fn an_equal_image_passes() {
+    let scratch = Scratch::new();
+    accept(&scratch, &flat(4, 4, 9));
+    compare(&scratch, &flat(4, 4, 9), Tolerance::EXACT, false).expect("the images are equal");
+}
+
+#[test]
+fn a_changed_colour_fails_and_leaves_a_difference_image() {
+    let scratch = Scratch::new();
+    accept(&scratch, &flat(4, 4, 9));
+    let mut other = flat(4, 4, 9);
+    other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
+    let error = compare(&scratch, &other, Tolerance::EXACT, false)
+        .expect_err("one pixel has another colour");
+    assert!(error.contains("6.2500 % of the pixels differ"), "{error}");
+
+    let actual_dir = scratch.actual();
+    let diff = image::open(actual_dir.join("shot.diff.png"))
+        .expect("a failed comparison writes the difference image")
+        .into_rgba8();
+    assert_eq!(*diff.get_pixel(1, 2), image::Rgba([255, 0, 0, 255]));
+    assert_eq!(diff.get_pixel(0, 0).0[3], 3, "equal pixels fade to a third");
+}
+
+#[test]
+fn a_tolerated_change_passes() {
+    let scratch = Scratch::new();
+    accept(&scratch, &flat(4, 4, 9));
+    let mut other = flat(4, 4, 9);
+    other.put_pixel(1, 2, image::Rgba([200, 9, 9, 9]));
+    let tolerance = Tolerance {
+        channel: 0,
+        pixel_fraction: 0.07,
+    };
+    compare(&scratch, &other, tolerance, false).expect("one of sixteen is within 7 %");
+}
+
+#[test]
+fn a_different_size_fails_whatever_the_tolerance() {
+    let scratch = Scratch::new();
+    accept(&scratch, &flat(4, 4, 9));
+    let tolerance = Tolerance {
+        channel: 255,
+        pixel_fraction: 1.0,
+    };
+    let error = compare(&scratch, &flat(4, 5, 9), tolerance, false).expect_err("the sizes differ");
+    assert!(
+        error.contains("(4, 5)") && error.contains("(4, 4)"),
+        "{error}"
+    );
+}

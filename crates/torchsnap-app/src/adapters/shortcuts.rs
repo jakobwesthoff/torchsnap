@@ -63,30 +63,5 @@ fn problem_changes(events: &broadcast::Sender<HostEvent>) -> BoxStream<'static, 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_shortcut_events_and_lags_mean_the_problems_may_differ() {
-        assert!(affects_problems(&Broadcast::Item(
-            HostEvent::ShortcutProblemsChanged
-        )));
-        assert!(affects_problems(&Broadcast::Lagged(3)));
-        assert!(!affects_problems(&Broadcast::Item(
-            HostEvent::GadgetStatusChanged
-        )));
-    }
-
-    #[test]
-    fn a_subscription_sees_an_event_sent_before_its_first_poll() {
-        let (events, _keep) = broadcast::channel(8);
-        let mut changes = problem_changes(&events);
-        events
-            .send(HostEvent::GadgetStatusChanged)
-            .expect("the stream subscribed");
-        events
-            .send(HostEvent::ShortcutProblemsChanged)
-            .expect("the stream subscribed");
-        assert_eq!(futures::executor::block_on(changes.next()), Some(()));
-    }
-}
+#[path = "shortcuts_tests.rs"]
+mod tests;

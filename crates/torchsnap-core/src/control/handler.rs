@@ -114,37 +114,5 @@ impl HandlerRegistry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_variant_displays_its_message_and_keeps_its_code() {
-        let cases = [
-            (
-                ControlError::InvalidState {
-                    message: "already hidden".into(),
-                },
-                -1,
-            ),
-            (
-                ControlError::Internal {
-                    message: "the store failed".into(),
-                },
-                -3,
-            ),
-            (
-                ControlError::Unanswered {
-                    message: "no answer in time".into(),
-                },
-                -4,
-            ),
-        ];
-
-        for (error, code) in cases {
-            assert_eq!(error.to_string(), error.message());
-            assert_eq!(error.code(), code);
-            let as_error: &dyn std::error::Error = &error;
-            assert!(as_error.source().is_none());
-        }
-    }
-}
+#[path = "handler_tests.rs"]
+mod tests;

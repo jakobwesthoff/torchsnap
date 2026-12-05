@@ -1,0 +1,1006 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::path::Path;
+
+use super::*;
+use crate::frecency::FrecencyStore;
+use crate::gadget_host::{GadgetHost, ProvisioningContext};
+use crate::host::testing::RecordingHost;
+use crate::icons::IconCache;
+use crate::network::website_metadata::WebsiteMetadataService;
+use crate::settings::notifier::SettingsNotifier;
+use crate::settings::{FileSettingsStore, SettingsStore};
+use crate::wasm::logging::channel::LogContext;
+use crate::wasm::manifest::prefix_rules::PrefixContext;
+use crate::wasm::source::GadgetSourceKind;
+use crate::wasm::source_registry::new_registry;
+
+const MINIMAL_FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/minimal-gadget");
+
+/// Registration needs discoveries; these tests never search.
+struct NoApps;
+
+impl crate::platform::app_discovery::AppDiscovery for NoApps {
+    fn discover(
+        &self,
+    ) -> Result<
+        Vec<crate::platform::app_discovery::DiscoveredApp>,
+        crate::platform::app_discovery::AppDiscoveryError,
+    > {
+        Ok(Vec::new())
+    }
+
+    fn icon(
+        &self,
+        _app: &crate::platform::app_discovery::DiscoveredApp,
+    ) -> Result<Option<image::DynamicImage>, crate::platform::app_discovery::AppDiscoveryError>
+    {
+        Ok(None)
+    }
+}
+
+struct NoPanes;
+
+impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
+    fn discover(
+        &self,
+    ) -> Result<
+        Vec<crate::platform::settings_discovery::SettingsPane>,
+        crate::platform::settings_discovery::SettingsDiscoveryError,
+    > {
+        Ok(Vec::new())
+    }
+
+    fn icon(
+        &self,
+        _source: &Path,
+    ) -> Result<
+        Option<image::DynamicImage>,
+        crate::platform::settings_discovery::SettingsDiscoveryError,
+    > {
+        Ok(None)
+    }
+
+    fn pane_url(
+        &self,
+        pane_id: &str,
+    ) -> Result<String, crate::platform::settings_discovery::SettingsDiscoveryError> {
+        Err(
+            crate::platform::settings_discovery::SettingsDiscoveryError::PaneUrl(
+                format!("no pane {pane_id}").into(),
+            ),
+        )
+    }
+}
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    host: GadgetHost,
+    context: ProvisioningContext,
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(dir.path().join("settings.json")).expect("opens settings"),
+    );
+    let notifier = SettingsNotifier::new();
+    let frecency = Arc::new(
+        FrecencyStore::open(dir.path(), &notifier, store.as_ref()).expect("opens frecency"),
+    );
+    let context = ProvisioningContext {
+        services: Arc::new(RecordingHost::rooted_at(dir.path())),
+        store: Arc::clone(&store),
+        frecency: Arc::clone(&frecency),
+        icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
+        metadata_service: Arc::new(
+            WebsiteMetadataService::new(dir.path().join("metadata"), &notifier, 30)
+                .expect("metadata service"),
+        ),
+    };
+    Fixture {
+        host: GadgetHost::new(store, frecency),
+        dir,
+        context,
+    }
+}
+
+/// Copy the committed minimal gadget into `<root>/gadgets/<name>`.
+fn install_minimal(root: &Path, name: &str) {
+    let target = root.join("gadgets").join(name);
+    std::fs::create_dir_all(&target).expect("create gadget dir");
+    for file in ["manifest.toml", "minimal_gadget.wasm"] {
+        std::fs::copy(Path::new(MINIMAL_FIXTURE).join(file), target.join(file))
+            .expect("copy fixture file");
+    }
+}
+
+// ---- prefix context ------------------------------------
+
+/// The loader's context over the embedded bundled list, with
+/// `bundled_ids` as the ids of the bundled gadgets.
+fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoadContext<'a> {
+    let bundled = BundledGadgets {
+        gadgets: bundled_ids.iter().map(|id| (*id).to_owned()).collect(),
+        ..BundledGadgets::embedded()
+    };
+    GadgetLoadContext::new(
+        bundled,
+        crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+        &mut fixture.host,
+        Box::leak(Box::new(LogContext::test_context())),
+        Box::leak(Box::new(new_registry())),
+        fixture.dir.path(),
+        &fixture.context,
+    )
+}
+
+#[test]
+fn the_embedded_bundled_list_has_the_prefixes_of_the_bundled_gadgets() {
+    let bundled = BundledGadgets::embedded();
+
+    assert_eq!(
+        bundled.prefixes.get("calculator").map(Vec::as_slice),
+        Some(&["=".to_owned()][..])
+    );
+    assert_eq!(
+        bundled.prefixes.get("emoji-picker").map(Vec::as_slice),
+        Some(&[":".to_owned()][..])
+    );
+    for id in bundled.prefixes.keys() {
+        assert!(bundled.gadgets.contains(id), "{id} is not a bundled gadget");
+    }
+    let mut all = bundled.all_prefixes().to_vec();
+    all.sort();
+    assert_eq!(all, [":", "="]);
+}
+
+#[test]
+fn a_system_gadget_is_the_reference() {
+    let mut fixture = fixture();
+    let ctx = load_context(&mut fixture, &[]);
+
+    let context = prefix_context_for(&ctx, GadgetSourceKind::System, "calc");
+
+    assert!(matches!(context, PrefixContext::Bundled));
+}
+
+#[test]
+fn a_user_gadget_is_checked_against_the_prefixes_of_every_bundled_gadget() {
+    let mut fixture = fixture();
+    let ctx = load_context(&mut fixture, &[]);
+
+    let context = prefix_context_for(&ctx, GadgetSourceKind::User, "mine");
+
+    let PrefixContext::Other(list) = context else {
+        panic!("a user gadget is not bundled");
+    };
+    assert!(Arc::ptr_eq(&list, &ctx.bundled_prefixes));
+    assert!(list.contains(&"=".to_owned()) && list.contains(&":".to_owned()));
+}
+
+#[test]
+fn a_dev_gadget_listed_in_bundled_toml_is_bundled_and_an_unlisted_one_is_not() {
+    let mut fixture = fixture();
+    let ctx = load_context(&mut fixture, &["calculator"]);
+
+    let listed = prefix_context_for(&ctx, GadgetSourceKind::Dev, "calculator");
+    let unlisted = prefix_context_for(&ctx, GadgetSourceKind::Dev, "hello-world");
+
+    assert!(matches!(listed, PrefixContext::Bundled));
+    assert!(matches!(unlisted, PrefixContext::Other(_)));
+}
+
+#[test]
+fn a_user_gadget_that_takes_a_bundled_id_is_not_bundled() {
+    let mut fixture = fixture();
+    let ctx = load_context(&mut fixture, &["calculator"]);
+
+    let context = prefix_context_for(&ctx, GadgetSourceKind::User, "calculator");
+
+    assert!(matches!(context, PrefixContext::Other(_)));
+}
+
+#[test]
+fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_gadget_is_off() {
+    let mut fixture = fixture();
+    let ctx = load_context(&mut fixture, &[]);
+    // The calculator loads from the system root with a manifest that
+    // names no prefix, and it never runs.
+    prefix_context_for(&ctx, GadgetSourceKind::System, "calculator");
+
+    let PrefixContext::Other(bundled) = prefix_context_for(&ctx, GadgetSourceKind::User, "mine")
+    else {
+        panic!("a user gadget is not bundled");
+    };
+
+    let problem =
+        crate::wasm::manifest::prefix_rules::check_against_bundled(&["=x".to_owned()], &bundled)
+            .expect_err("`=x` sits under the calculator's `=`");
+    assert!(problem.to_string().contains("`=`"), "{problem}");
+}
+
+#[test]
+fn the_bundled_ids_are_the_ones_of_the_embedded_list() {
+    let ids = BundledGadgets::embedded().gadgets;
+    assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
+    assert!(!ids.iter().any(|id| id == "hello-world"), "{ids:?}");
+}
+
+#[test]
+fn the_native_gadgets_register_as_builtin() {
+    let mut fixture = fixture();
+
+    register_builtin_gadgets(&mut fixture.host, &fixture.context, NoApps, NoPanes);
+
+    let sources = fixture.host.gadget_sources();
+    let mut ids: Vec<&str> = sources.keys().map(String::as_str).collect();
+    ids.sort();
+    assert_eq!(
+        ids,
+        [
+            "app-launcher",
+            "builtin-commands",
+            "clipboard-manager",
+            "system-commands",
+            "system-preferences",
+        ]
+    );
+    assert!(
+        sources
+            .values()
+            .all(|kind| *kind == GadgetSourceKind::Builtin)
+    );
+}
+
+/// The clipboard gadget asks for the app's directories while it is
+/// registered, so a host that cannot name them fails that one
+/// registration. The start goes on without it and reports why.
+#[test]
+fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
+    let mut fixture = fixture();
+    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+    *services.directory_error.lock().expect("not poisoned") =
+        Some("the profile directory is unknown".into());
+    let context = ProvisioningContext {
+        services,
+        ..fixture.context
+    };
+
+    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+    let sources = fixture.host.gadget_sources();
+    assert!(
+        !sources.contains_key("clipboard-manager"),
+        "the failing registration left no gadget behind"
+    );
+    assert!(
+        sources.contains_key("builtin-commands"),
+        "the gadgets that need no directory still register"
+    );
+    let failures = fixture.host.load_failures();
+    let failure = failures
+        .iter()
+        .find(|failure| failure.name == "Clipboard")
+        .expect("the clipboard failure is recorded under the name Settings lists");
+    assert_eq!(failure.path, None);
+    assert!(
+        failure
+            .reason()
+            .contains("the profile directory is unknown"),
+        "{}",
+        failure.reason()
+    );
+}
+
+/// The console shows the failure with the gadget's id, the step and
+/// the host's own message, so a missing built-in gadget has a visible
+/// reason there as well as in Settings.
+#[test]
+fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
+    let mut fixture = fixture();
+    let collector = crate::console::Collector::new(true);
+    fixture.host.set_console(collector.log());
+    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+    *services.directory_error.lock().expect("not poisoned") =
+        Some("the profile directory is unknown".into());
+    let context = ProvisioningContext {
+        services,
+        ..fixture.context
+    };
+
+    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+    let records: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.target == "gadget.load")
+        .collect();
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert_eq!(records[0].level, crate::console::Level::Error);
+    assert_eq!(
+        records[0].fields,
+        [(
+            "source".to_owned(),
+            crate::console::Value::Text("Builtin".to_owned())
+        )]
+    );
+    let message = &records[0].message;
+    assert!(
+        message.starts_with("Could not register the built-in gadget clipboard-manager: "),
+        "{message}"
+    );
+    assert!(
+        message.contains("provision the capabilities of `clipboard-manager`: "),
+        "{message}"
+    );
+    assert!(
+        message.ends_with("the profile directory is unknown"),
+        "{message}"
+    );
+}
+
+/// The error of a registration that failed names the gadget and the
+/// step, above the host's own message.
+#[test]
+fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
+    let mut fixture = fixture();
+    let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+    *services.directory_error.lock().expect("not poisoned") =
+        Some("the profile directory is unknown".into());
+    let context = ProvisioningContext {
+        services,
+        ..fixture.context
+    };
+
+    register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+    let failures = fixture.host.load_failures();
+    let failure = failures
+        .iter()
+        .find(|failure| failure.name == "Clipboard")
+        .expect("the clipboard failure is recorded");
+    let chain = failure.error.to_string();
+    assert!(
+        chain.starts_with("provision the capabilities of `clipboard-manager`: "),
+        "{chain}"
+    );
+    assert!(
+        chain.ends_with("the profile directory is unknown"),
+        "{chain}"
+    );
+}
+
+/// A gadget that is off opens no database, so a migration that would
+/// never end costs the start nothing and does not fail the load.
+#[test]
+fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
+    crate::gadget_host::MIGRATION_LIMIT
+        .with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
+    let mut fixture = fixture();
+    let gadget = fixture.dir.path().join("gadgets").join("endless");
+    std::fs::create_dir_all(gadget.join("migrations")).expect("create gadget dir");
+    std::fs::copy(
+        Path::new(MINIMAL_FIXTURE).join("minimal_gadget.wasm"),
+        gadget.join("minimal_gadget.wasm"),
+    )
+    .expect("copy the component");
+    std::fs::write(
+        gadget.join("migrations/001_endless.sql"),
+        "CREATE TABLE endless AS WITH RECURSIVE c(x) AS \
+             (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT count(*) AS n FROM c;",
+    )
+    .expect("write the migration");
+    std::fs::write(
+        gadget.join("manifest.toml"),
+        "[gadget]\nid = \"endless\"\nname = \"Endless\"\ndescription = \"d\"\n\
+             version = \"0.0.0\"\nwasm = \"minimal_gadget.wasm\"\nicon = \"heroicons:beaker\"\n\
+             [storage.sql]\nmigrations = [\"migrations/001_endless.sql\"]\n",
+    )
+    .expect("write the manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("endless"),
+        Some(&GadgetSourceKind::User),
+        "{:?}",
+        fixture.host.load_failures()
+    );
+    let database = fixture
+        .context
+        .services
+        .app_data_dir()
+        .expect("app data dir")
+        .join("gadget-home/endless/sql/storage.sqlite3");
+    assert!(!database.exists(), "{}", database.display());
+}
+
+#[test]
+fn the_loader_hands_the_bundled_ids_to_the_host() {
+    let mut fixture = fixture();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let ids = fixture.host.bundled_dev_ids();
+    assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
+}
+
+#[test]
+fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let registry = new_registry();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &registry,
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("minimal-gadget"),
+        Some(&GadgetSourceKind::User)
+    );
+    assert!(
+        registry
+            .read()
+            .expect("not poisoned")
+            .contains_key("minimal-gadget")
+    );
+}
+
+#[test]
+fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
+    let mut fixture = fixture();
+    let target = fixture.dir.path().join("gadgets/under-bundled-gadget");
+    std::fs::create_dir_all(&target).expect("create gadget dir");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/under-bundled-gadget");
+    for file in ["manifest.toml", "under_bundled_gadget.wasm"] {
+        std::fs::copy(source.join(file), target.join(file)).expect("copy fixture file");
+    }
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+    fixture.context.store.set(
+        "enabled.under-bundled-gadget",
+        serde_json::Value::Bool(true),
+    );
+
+    fixture
+        .host
+        .retry_enable("under-bundled-gadget")
+        .expect("the switch is on");
+
+    let failures = fixture.host.enable_failures();
+    let failure = failures
+        .get("under-bundled-gadget")
+        .expect("the gadget failed to start");
+    assert!(
+        failure.contains("`=x`") && failure.contains("`=`"),
+        "{failure}"
+    );
+}
+
+#[test]
+fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        Some(&resources),
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("minimal-gadget"),
+        Some(&GadgetSourceKind::System)
+    );
+}
+
+#[test]
+fn a_broken_gadget_does_not_stop_the_others() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let broken = fixture.dir.path().join("gadgets/broken");
+    std::fs::create_dir_all(&broken).expect("create broken dir");
+    std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let sources = fixture.host.gadget_sources();
+    assert!(sources.contains_key("minimal-gadget"));
+    assert!(!sources.contains_key("broken"));
+}
+
+// ---- load failures -------------------------------------
+
+#[test]
+fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_line_reason() {
+    let mut fixture = fixture();
+    let broken = fixture.dir.path().join("gadgets/broken");
+    std::fs::create_dir_all(&broken).expect("create broken dir");
+    std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let failures: Vec<_> = fixture
+        .host
+        .load_failures()
+        .iter()
+        .filter(|failure| {
+            failure
+                .path
+                .as_deref()
+                .is_some_and(|path| path.ends_with("gadgets/broken"))
+        })
+        .collect();
+    assert_eq!(failures.len(), 1, "{failures:#?}");
+    assert_eq!(failures[0].name, "broken");
+    assert!(!failures[0].reason().is_empty());
+    assert!(
+        !failures[0].reason().contains('\n'),
+        "{}",
+        failures[0].reason()
+    );
+}
+
+#[test]
+fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
+    let mut fixture = fixture();
+    let broken = fixture.dir.path().join("gadgets/broken");
+    std::fs::create_dir_all(&broken).expect("create broken dir");
+    std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let failures = fixture.host.load_failures();
+    let failure = failures
+        .iter()
+        .find(|failure| failure.name == "broken")
+        .expect("the broken gadget is recorded");
+    let chain = failure.error.to_string();
+    assert!(chain.starts_with("open the gadget directory: "), "{chain}");
+}
+
+#[test]
+fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    // The manifest asks for SQL storage but names a migration that
+    // the folder lacks, so the host cannot build the gadget's caps.
+    let manifest = fixture
+        .dir
+        .path()
+        .join("gadgets/minimal-gadget/manifest.toml");
+    let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
+    text.push_str("\n[storage.sql]\nmigrations = [\"absent.sql\"]\n");
+    std::fs::write(&manifest, text).expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let failures: Vec<_> = fixture
+        .host
+        .load_failures()
+        .iter()
+        .filter(|failure| {
+            failure
+                .path
+                .as_deref()
+                .is_some_and(|path| path.ends_with("gadgets/minimal-gadget"))
+        })
+        .collect();
+    assert_eq!(failures.len(), 1, "{failures:#?}");
+    assert_eq!(failures[0].name, "Minimal Test Gadget");
+    assert!(!failures[0].reason().contains('\n'));
+}
+
+/// Loads the minimal gadget with its display name replaced by `name`
+/// and returns the host's load failure for it, if any.
+fn failure_of_minimal_gadget_named(name: &str) -> Option<crate::gadget_host::LoadFailure> {
+    failure_of_minimal_gadget_replacing("Minimal Test Gadget", name)
+}
+
+/// Loads the minimal gadget with `from` in its manifest replaced by
+/// `to`, and returns the first failure the host recorded.
+fn failure_of_minimal_gadget_replacing(
+    from: &str,
+    to: &str,
+) -> Option<crate::gadget_host::LoadFailure> {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let manifest = fixture
+        .dir
+        .path()
+        .join("gadgets/minimal-gadget/manifest.toml");
+    let text = std::fs::read_to_string(&manifest).expect("read manifest");
+    assert!(text.contains(from), "the fixture no longer holds {from:?}");
+    let text = text.replace(from, to);
+    std::fs::write(&manifest, text).expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    fixture.host.load_failures().first().cloned()
+}
+
+/// A gadget installed before versions had to be semantic no longer
+/// loads, and its card says why.
+#[test]
+fn a_version_that_is_no_semantic_version_gives_the_version_as_the_reason() {
+    let failure =
+        failure_of_minimal_gadget_replacing("version = \"0.0.0\"", "version = \"nightly\"")
+            .expect("the version is refused");
+    assert_eq!(
+        failure.reason(),
+        "invalid `gadget.version`: `nightly` is not a semantic version such as `1.2.0`: \
+             unexpected character 'n' while parsing major version number"
+    );
+}
+
+#[test]
+fn a_gadget_named_like_torchsnap_or_a_native_gadget_does_not_load() {
+    for name in [
+        "Torchsnap",
+        "TORCHSNAP",
+        "Clipboard",
+        "App Launcher",
+        "System Settings",
+        "Commands",
+        "System Commands",
+        "C0mmands",
+    ] {
+        let failure =
+            failure_of_minimal_gadget_named(name).unwrap_or_else(|| panic!("{name} loaded"));
+        assert_eq!(failure.name, name);
+        assert!(
+            failure.reason().contains("the name looks like"),
+            "{}",
+            failure.reason()
+        );
+    }
+}
+
+#[test]
+fn a_gadget_with_a_name_that_cleaning_changes_does_not_load() {
+    let failure = failure_of_minimal_gadget_named("Mini\u{200b}mal")
+        .expect("the name has an invisible character");
+    assert!(
+        failure.reason().contains("control, direction or invisible"),
+        "{}",
+        failure.reason()
+    );
+}
+
+#[test]
+fn a_gadget_with_an_ordinary_name_still_loads() {
+    assert!(failure_of_minimal_gadget_named("Weather & Time").is_none());
+}
+
+/// Loads the minimal gadget with `extra` appended to its manifest and
+/// returns the one failure the host recorded for it.
+fn failure_of_minimal_gadget_with(extra: &str) -> crate::gadget_host::LoadFailure {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let manifest = fixture
+        .dir
+        .path()
+        .join("gadgets/minimal-gadget/manifest.toml");
+    let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
+    text.push_str(extra);
+    std::fs::write(&manifest, text).expect("write manifest");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let failures = fixture.host.load_failures();
+    assert_eq!(failures.len(), 1, "{failures:#?}");
+    failures[0].clone()
+}
+
+#[test]
+fn a_bad_settings_page_gives_the_located_problem_as_the_reason() {
+    let failure = failure_of_minimal_gadget_with(
+        "\n[settings]\nflag = true\n\n[[settings-page.section]]\ntitle = \"Main\"\n\n\
+             [[settings-page.section.item]]\ntype = \"chart\"\n",
+    );
+
+    assert_eq!(
+        failure.reason(),
+        "invalid settings page: section 1 \"Main\", item 1: unknown item type \"chart\""
+    );
+}
+
+#[test]
+fn a_bad_command_rule_gives_the_rule_and_the_problem_as_the_reason() {
+    let failure = failure_of_minimal_gadget_with("\n[[permissions.command]]\nbinary = \"\"\n");
+
+    assert_eq!(
+        failure.reason(),
+        "`[[permissions.command]]` rule 0 has empty `binary`"
+    );
+}
+
+#[test]
+fn loaded_and_shadowed_gadgets_are_no_load_failures() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &LogContext::test_context(),
+        &new_registry(),
+        fixture.dir.path(),
+        Some(&resources),
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    assert!(
+        fixture.host.load_failures().iter().all(|failure| !failure
+            .path
+            .as_deref()
+            .is_some_and(|path| path.ends_with("minimal-gadget"))
+            && !failure
+                .path
+                .as_deref()
+                .is_some_and(|path| path.ends_with("minimal-gadget-copy"))),
+        "{:#?}",
+        fixture.host.load_failures()
+    );
+}
+
+// ---- console records -----------------------------------
+
+use crate::console::{Level, Origin, Record, Value};
+
+/// Everything the scan wrote, without the collector's start note.
+fn written(collector: &crate::console::Collector) -> Vec<Arc<Record>> {
+    collector.records().into_iter().skip(1).collect()
+}
+
+#[test]
+fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let (log_ctx, collector) = LogContext::test_context_collecting();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &log_ctx,
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    // A debug build also scans the repository's own gadget directory,
+    // so the records about other gadgets are not this test's.
+    let loads: Vec<_> = written(&collector)
+        .into_iter()
+        .filter(|r| r.target == "gadget.load" && r.gadget.as_deref() == Some("minimal-gadget"))
+        .collect();
+    assert_eq!(loads.len(), 1, "{loads:#?}");
+    let load = &loads[0];
+    assert_eq!(load.origin, Origin::Host);
+    assert_eq!(load.level, Level::Info);
+    assert_eq!(load.gadget.as_deref(), Some("minimal-gadget"));
+    assert!(
+        load.message.starts_with("Loaded minimal-gadget "),
+        "{}",
+        load.message
+    );
+    let keys: Vec<_> = load.fields.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, ["version", "source", "path"]);
+}
+
+#[test]
+fn a_broken_gadget_writes_one_error_record_naming_its_path() {
+    let mut fixture = fixture();
+    let broken = fixture.dir.path().join("gadgets/broken");
+    std::fs::create_dir_all(&broken).expect("create broken dir");
+    std::fs::write(broken.join("manifest.toml"), "this is not a manifest").expect("write manifest");
+    let (log_ctx, collector) = LogContext::test_context_collecting();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &log_ctx,
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let records: Vec<_> = written(&collector)
+        .into_iter()
+        .filter(|r| r.message.contains("gadgets/broken"))
+        .collect();
+    assert_eq!(records.len(), 1, "{records:#?}");
+    assert_eq!(records[0].level, Level::Error);
+    assert_eq!(records[0].target, "gadget.load");
+    assert!(
+        records[0].message.starts_with("Could not load "),
+        "{}",
+        records[0].message
+    );
+    assert!(records[0].message.contains("broken"));
+    let path = records[0]
+        .fields
+        .iter()
+        .find(|(k, _)| k == "path")
+        .expect("path field");
+    assert!(
+        matches!(&path.1, Value::Text(p) if p.ends_with("gadgets/broken")),
+        "{path:?}"
+    );
+}
+
+/// A key the host does not read is a likely typo, so the gadget's
+/// console gets one warn record per key while the gadget loads.
+#[test]
+fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    let manifest = fixture
+        .dir
+        .path()
+        .join("gadgets/minimal-gadget/manifest.toml");
+    let text = std::fs::read_to_string(&manifest).expect("read manifest");
+    let text = text.replace("[gadget]\n", "[gadget]\nauthor = \"Jane\"\n")
+        + "\n[frontend]\nlauncher-bundle = \"x.js\"\n";
+    std::fs::write(&manifest, text).expect("write manifest");
+    let (log_ctx, collector) = LogContext::test_context_collecting();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &log_ctx,
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let warnings: Vec<_> = written(&collector)
+        .into_iter()
+        .filter(|r| r.level == Level::Warn && r.gadget.as_deref() == Some("minimal-gadget"))
+        .map(|r| (r.target.clone(), r.message.clone()))
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            (
+                "gadget.load".to_owned(),
+                "manifest.toml has the key `frontend`, which this Torchsnap does not know \
+                     and ignores"
+                    .to_owned()
+            ),
+            (
+                "gadget.load".to_owned(),
+                "manifest.toml has the key `gadget.author`, which this Torchsnap does not \
+                     know and ignores"
+                    .to_owned()
+            ),
+        ]
+    );
+    assert!(
+        fixture.host.gadget_sources().contains_key("minimal-gadget"),
+        "the gadget loads all the same"
+    );
+}
+
+#[test]
+fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+    let (log_ctx, collector) = LogContext::test_context_collecting();
+
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &log_ctx,
+        &new_registry(),
+        fixture.dir.path(),
+        Some(&resources),
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+
+    let skipped: Vec<_> = written(&collector)
+        .into_iter()
+        .filter(|r| r.level == Level::Warn)
+        .collect();
+    assert_eq!(skipped.len(), 1, "{skipped:#?}");
+    assert_eq!(skipped[0].gadget.as_deref(), Some("minimal-gadget"));
+    assert!(
+        skipped[0]
+            .message
+            .contains("already loaded from an earlier root")
+    );
+}

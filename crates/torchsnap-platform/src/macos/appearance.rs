@@ -93,13 +93,5 @@ impl Drop for Observer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // The answer depends on the machine's settings, so the test pins only
-    // that the call reaches AppKit and returns off the main thread too.
-    #[test]
-    fn the_setting_is_readable_from_a_test_thread() {
-        let _ = MacAppearance::new().reduce_motion();
-    }
-}
+#[path = "appearance_tests.rs"]
+mod tests;

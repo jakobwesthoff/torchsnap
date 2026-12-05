@@ -48,6 +48,14 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// Whether `path` is the test file of a module, named `tests.rs` or
+/// `<stem>_tests.rs`. Tests live in such sibling files, never inline.
+fn is_test_file_name(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name == "tests.rs" || name.ends_with("_tests.rs"))
+}
+
 fn crate_dir(name: &str) -> PathBuf {
     workspace_root().join("crates").join(name)
 }
@@ -656,9 +664,12 @@ fn all_crate_files() -> Vec<PathBuf> {
 fn only_the_registry_removes_windows() {
     let app = crate_dir("torchsnap-app");
     let registry = app.join(REGISTRY);
+    // The registry's tests call it too, from `registry_tests.rs`.
+    let registry_tests = registry.with_file_name("registry_tests.rs");
     let offenders: Vec<PathBuf> = rust_files(&app.join("src"))
         .into_iter()
-        .filter(|file| *file != registry && calls_remove_window(&read(file)))
+        .filter(|file| *file != registry && *file != registry_tests)
+        .filter(|file| calls_remove_window(&read(file)))
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
     assert!(calls_remove_window(&read(&registry)));
@@ -766,24 +777,6 @@ fn no_source_prints_to_a_terminal() {
 // Rule: the component crate stays free of the product
 // =========================================================
 
-/// The source of a file without its test module, which follows the code
-/// in each file: everything from a `#[cfg(test)]` that opens a `mod`.
-fn without_test_module(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .iter()
-        .enumerate()
-        .position(|(index, line)| {
-            line.trim() == "#[cfg(test)]"
-                && lines.get(index + 1).is_some_and(|next| {
-                    next.trim_start().starts_with("mod ")
-                        || next.trim_start().starts_with("pub(crate) mod ")
-                })
-        })
-        .unwrap_or(lines.len());
-    lines[..end].join("\n")
-}
-
 /// Words that tie a component to Torchsnap or to the React UI it was
 /// ported from.
 const PRODUCT_WORDS: &[&str] = &[
@@ -809,16 +802,15 @@ const UI_WORD_EXEMPT: &[&str] = &[
     "src/released.rs",
 ];
 
-/// The lines of `text` (outside its test module) that hold a product
-/// word as a whole word. The name of a crate in `UI_MAY_USE`, as code
-/// spells it (`torchsnap_markdown`), does not count.
+/// The lines of `text` (a file that is not a test file) that hold a
+/// product word as a whole word. The name of a crate in `UI_MAY_USE`, as
+/// code spells it (`torchsnap_markdown`), does not count.
 fn product_word_lines(text: &str) -> Vec<String> {
     let allowed: Vec<String> = UI_MAY_USE
         .iter()
         .map(|name| name.replace('-', "_"))
         .collect();
-    without_test_module(text)
-        .lines()
+    text.lines()
         .enumerate()
         .filter(|(_, line)| {
             let line = allowed
@@ -841,9 +833,10 @@ fn the_ui_crate_names_no_product_word_outside_its_demo_content() {
             .expect("the file is under the crate")
             .to_string_lossy()
             .into_owned();
-        if UI_WORD_EXEMPT
-            .iter()
-            .any(|exempt| relative.starts_with(exempt))
+        if is_test_file_name(&file)
+            || UI_WORD_EXEMPT
+                .iter()
+                .any(|exempt| relative.starts_with(exempt))
         {
             continue;
         }
@@ -878,8 +871,7 @@ const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
 ];
 
 fn names_the_domain(text: &str) -> bool {
-    let code = without_test_module(text);
-    code.contains("crate::ports") || code.contains("crate::models")
+    text.contains("crate::ports") || text.contains("crate::models")
 }
 
 #[test]
@@ -887,6 +879,9 @@ fn shared_names_no_port_or_model_beyond_the_allowlist() {
     let shared = crate_dir("torchsnap-app").join("src/shared");
     let mut violations = Vec::new();
     for file in rust_files(&shared) {
+        if is_test_file_name(&file) {
+            continue;
+        }
         let relative = file
             .strip_prefix(&shared)
             .expect("the file is under src/shared")
@@ -918,14 +913,14 @@ fn every_allowlisted_shared_file_still_names_the_domain() {
 // =========================================================
 
 fn names_a_ui_type(text: &str) -> bool {
-    let code = without_test_module(text);
-    code.contains("torchsnap_ui") || code.contains("gpui")
+    text.contains("torchsnap_ui") || text.contains("gpui")
 }
 
 #[test]
 fn ports_name_neither_the_ui_crate_nor_gpui() {
     let offenders: Vec<_> = rust_files(&crate_dir("torchsnap-app").join("src/ports"))
         .into_iter()
+        .filter(|file| !is_test_file_name(file))
         .filter(|file| names_a_ui_type(&read(file)))
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
@@ -937,19 +932,20 @@ fn ports_name_neither_the_ui_crate_nor_gpui() {
 
 /// How many `text_size(px(<number>))` and `rounded(px(<number>))` sites
 /// the app's windows and shared components hold outside their tests,
-/// measured on 2026-11-17. Tokens (`Metrics`) are the way to size text
+/// measured on 2026-11-24. Tokens (`Metrics`) are the way to size text
 /// and corners; the count may only go down. Sizes named by a constant do
-/// not count.
-const RAW_SIZE_CEILING: usize = 47;
+/// not count. The earlier count of 47 skipped every line after a
+/// `#[cfg(test)]` line followed by `mod tests;`, which hid 13 sites of
+/// production code, 11 of them in `welcome/mod.rs`.
+const RAW_SIZE_CEILING: usize = 60;
 
 fn raw_size_sites(text: &str) -> usize {
-    let code = without_test_module(text);
     ["text_size(px(", "rounded(px("]
         .iter()
         .map(|pattern| {
-            code.match_indices(pattern)
+            text.match_indices(pattern)
                 .filter(|(at, _)| {
-                    code[at + pattern.len()..]
+                    text[at + pattern.len()..]
                         .chars()
                         .next()
                         .is_some_and(|c| c.is_ascii_digit())
@@ -966,8 +962,7 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
     let mut sites = Vec::new();
     for dir in ["windows", "shared"] {
         for file in rust_files(&app.join(dir)) {
-            // Whole-file test modules (`tests.rs`) are not product code.
-            if file.file_stem().is_some_and(|stem| stem == "tests") {
+            if is_test_file_name(&file) {
                 continue;
             }
             let count = raw_size_sites(&read(&file));
@@ -1010,31 +1005,10 @@ const BACKGROUND_ALLOWLIST: &[(&str, usize, &str)] = &[
     ),
 ];
 
-/// The source of a file without an inline test module, which follows the
-/// code in each file: everything from a `#[cfg(test)]` that opens a
-/// `mod name {` with a body. A `mod name;` line declares a file and cuts
-/// nothing.
-fn without_inline_test_module(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let end = lines
-        .iter()
-        .enumerate()
-        .position(|(index, line)| {
-            line.trim() == "#[cfg(test)]"
-                && lines.get(index + 1).is_some_and(|next| {
-                    let next = next.trim_start();
-                    (next.starts_with("mod ") || next.starts_with("pub(crate) mod "))
-                        && next.trim_end().ends_with('{')
-                })
-        })
-        .unwrap_or(lines.len());
-    lines[..end].join("\n")
-}
-
 /// How many background tasks the code of `text` starts. Comments do not
 /// count, and a call split over lines does.
 fn background_spawn_sites(text: &str) -> usize {
-    let code: String = without_inline_test_module(text)
+    let code: String = text
         .lines()
         .filter(|line| !line.trim_start().starts_with("//"))
         .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
@@ -1085,7 +1059,7 @@ fn windows_start_no_background_task_outside_the_allowlist() {
     let root = crate_dir("torchsnap-app").join("src/windows");
     let mut found = BTreeMap::new();
     for file in rust_files(&root) {
-        if is_test_file(&file) {
+        if is_test_file_name(&file) || is_test_file(&file) {
             continue;
         }
         let sites = background_spawn_sites(&read(&file));
@@ -1099,6 +1073,90 @@ fn windows_start_no_background_task_outside_the_allowlist() {
         .map(|(path, count, _)| ((*path).to_owned(), *count))
         .collect();
     assert_eq!(found, allowed);
+}
+
+// =========================================================
+// Rule: no test module is written inline
+// =========================================================
+
+/// Whether `line` is an attribute that gates the item below it on a test
+/// build only: `cfg(test)`, `cfg(all(test, ...))`, or `cfg(any(test, ...))`
+/// whose other operands are test features such as `feature = "test-support"`.
+/// An `any` with another operand, `target_os = "macos"` for one, builds in
+/// production too.
+fn is_test_cfg(line: &str) -> bool {
+    let line = line.trim();
+    if line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test,") {
+        return true;
+    }
+    line.strip_prefix("#[cfg(any(test,")
+        .and_then(|rest| rest.strip_suffix("))]"))
+        .is_some_and(|operands| {
+            operands
+                .split(',')
+                .map(str::trim)
+                .filter(|operand| !operand.is_empty())
+                .all(|operand| operand.starts_with("feature = \"") && operand.contains("test"))
+        })
+}
+
+/// Whether `line` opens a module with a body, `mod name {`, whatever its
+/// visibility. A `mod name;` line declares a file and does not match.
+fn opens_inline_module(line: &str) -> bool {
+    let line = line.trim();
+    let line = match line.strip_prefix("pub(") {
+        Some(rest) => rest.split_once(')').map_or(line, |(_, after)| after.trim()),
+        None => line.strip_prefix("pub ").unwrap_or(line),
+    };
+    line.starts_with("mod ") && line.ends_with('{')
+}
+
+/// The inline modules under a test cfg in `text`, as 1-based line numbers
+/// of the attribute. Further attributes may sit between the cfg and the
+/// `mod`.
+fn inline_test_modules(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| is_test_cfg(line))
+        .filter(|(index, _)| {
+            lines[index + 1..]
+                .iter()
+                .find(|line| !line.trim_start().starts_with("#["))
+                .is_some_and(|item| opens_inline_module(item))
+        })
+        .map(|(index, _)| index + 1)
+        .collect()
+}
+
+/// The `src` directories of the crates under `crates/`, `gadgets/` and
+/// `tools/`.
+fn all_src_dirs() -> Vec<PathBuf> {
+    ["crates", "gadgets", "tools"]
+        .iter()
+        .filter_map(|group| std::fs::read_dir(workspace_root().join(group)).ok())
+        .flat_map(|entries| entries.flatten())
+        .map(|entry| entry.path().join("src"))
+        .filter(|src| src.is_dir())
+        .collect()
+}
+
+#[test]
+fn no_production_file_writes_a_test_module_inline() {
+    let root = workspace_root();
+    let offenders: Vec<String> = all_src_dirs()
+        .iter()
+        .flat_map(|src| rust_files(src))
+        .filter(|file| !is_test_file_name(file))
+        .flat_map(|file| {
+            let relative = file.strip_prefix(&root).unwrap_or(&file).to_owned();
+            inline_test_modules(&read(&file))
+                .into_iter()
+                .map(move |line| format!("{}:{line}", relative.display()))
+        })
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
 /// The files of the app that may build a `UserActivation`, the proof a
@@ -1177,6 +1235,52 @@ mod planted {
     fn a_quoted_system_font_name_is_caught_and_the_word_in_prose_is_not() {
         assert!(names_a_system_font("gpui::font(\"Menlo\")"));
         assert!(!names_a_system_font("// not the system font Menlo"));
+    }
+
+    #[test]
+    fn an_inline_test_module_is_caught_in_each_cfg_form() {
+        for cfg in [
+            "#[cfg(test)]",
+            "#[cfg(all(test, feature = \"visual-tests\"))]",
+            "#[cfg(any(test, feature = \"test-support\"))]",
+        ] {
+            let text = format!("fn work() {{}}\n{cfg}\nmod tests {{\n}}\n");
+            assert_eq!(inline_test_modules(&text), [2], "{cfg}");
+        }
+    }
+
+    #[test]
+    fn an_inline_test_module_behind_more_attributes_or_with_visibility_is_caught() {
+        let text = "#[cfg(test)]\n#[allow(dead_code)]\npub(crate) mod helpers {\n}\n";
+        assert_eq!(inline_test_modules(text), [1]);
+    }
+
+    #[test]
+    fn an_any_cfg_with_a_production_operand_is_not_a_test_cfg() {
+        assert!(!is_test_cfg("#[cfg(any(test, target_os = \"macos\"))]"));
+        assert!(!is_test_cfg(
+            "#[cfg(any(test, feature = \"test-support\", target_os = \"macos\"))]"
+        ));
+        let text = "#[cfg(any(test, target_os = \"macos\"))]\nmod hotkey_ledger {\n}\n";
+        assert!(inline_test_modules(text).is_empty());
+    }
+
+    #[test]
+    fn a_test_module_declared_as_a_file_passes() {
+        let text = "#[cfg(test)]\n#[path = \"view_tests.rs\"]\nmod tests;\n";
+        assert!(inline_test_modules(text).is_empty());
+    }
+
+    #[test]
+    fn a_module_that_is_not_gated_on_test_passes() {
+        let text = "#[cfg(not(test))]\nmod live {\n}\n";
+        assert!(inline_test_modules(text).is_empty());
+    }
+
+    #[test]
+    fn a_test_gated_helper_function_passes() {
+        let text = "#[cfg(test)]\nfn helper() {\n}\n#[cfg(test)]\nuse std::fmt;\n";
+        assert!(inline_test_modules(text).is_empty());
     }
 
     #[test]
@@ -1451,12 +1555,13 @@ mod planted {
     }
 
     #[test]
-    fn an_inline_test_module_is_cut_and_a_declared_one_is_not() {
-        let inline =
-            "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { cx.background_spawn(x); }\n}\n";
-        assert_eq!(background_spawn_sites(inline), 0);
-        let declared = "#[cfg(test)]\nmod tests;\nfn a() { cx.background_spawn(x); }\n";
-        assert_eq!(background_spawn_sites(declared), 1);
+    fn a_test_file_is_known_by_its_name() {
+        for name in ["tests.rs", "view_tests.rs", "src/shell/registry_tests.rs"] {
+            assert!(is_test_file_name(Path::new(name)), "{name}");
+        }
+        for name in ["view.rs", "tests_view.rs", "contests.rs", "tests/mod.rs"] {
+            assert!(!is_test_file_name(Path::new(name)), "{name}");
+        }
     }
 
     #[test]
@@ -1514,23 +1619,12 @@ mod planted {
     }
 
     #[test]
-    fn a_word_inside_the_test_module_is_not_counted() {
-        let text = "fn a() {}\n#[cfg(test)]\nmod tests {\n    // the launcher\n}\n";
-        assert!(product_word_lines(text).is_empty());
-        // A `#[cfg(test)]` on a single item does not cut the file short.
-        let text = "#[cfg(test)]\nfn helper() {}\n// the launcher\n";
-        assert_eq!(product_word_lines(text).len(), 1);
-    }
-
-    #[test]
-    fn shared_naming_a_port_or_model_is_caught_outside_tests() {
+    fn shared_naming_a_port_or_model_is_caught() {
         assert!(names_the_domain("use crate::ports::launcher::Action;"));
         assert!(names_the_domain(
             "use crate::models::gadgets::GadgetsModel;"
         ));
-        assert!(!names_the_domain(
-            "fn a() {}\n#[cfg(test)]\nmod tests {\n    use crate::ports::x;\n}\n"
-        ));
+        assert!(!names_the_domain("use crate::shared::Row;"));
     }
 
     #[test]
@@ -1544,7 +1638,5 @@ mod planted {
     fn raw_sizes_count_numbers_but_not_names() {
         let text = "div().text_size(px(12.)).rounded(px(4.)).text_size(px(SIZE)).rounded(px(r))";
         assert_eq!(raw_size_sites(text), 2);
-        let with_tests = format!("{text}\n#[cfg(test)]\nmod tests {{ text_size(px(9.)) }}");
-        assert_eq!(raw_size_sites(&with_tests), 2);
     }
 }

@@ -1,0 +1,204 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use gpui::{IntoElement, TestAppContext};
+
+use super::*;
+use crate::assets::HeroIconAssets;
+use crate::controls::testing::{
+    Count, bounds_around_focus, click, focus_first_tab_stop, press, ring_pixels, ring_quad, target,
+};
+use crate::test_support::{laid_out_height, probe};
+
+fn counted(count: &Count) -> Button {
+    let count = count.clone();
+    Button::new("save", "Save").on_click(move |_, _| count.bump())
+}
+
+#[gpui::test]
+fn each_size_takes_its_fixed_height(cx: &mut TestAppContext) {
+    let regular = laid_out_height(cx, || Button::new("b", "Save").into_any_element());
+    let small = laid_out_height(cx, || Button::new("b", "Save").small().into_any_element());
+    assert_eq!(regular, Button::HEIGHT);
+    assert_eq!(small, Button::SMALL_HEIGHT);
+}
+
+#[gpui::test]
+fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        target(Button::icon(
+            "close",
+            Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
+            "Close",
+        ))
+    });
+    let bounds = cx.debug_bounds("target").expect("laid out");
+    assert_eq!(f32::from(bounds.size.width), Button::HEIGHT);
+    assert_eq!(f32::from(bounds.size.height), Button::HEIGHT);
+}
+
+#[gpui::test]
+fn a_click_runs_the_handler_once(cx: &mut TestAppContext) {
+    let count = Count::default();
+    let (_, cx) = probe(cx, {
+        let count = count.clone();
+        move || target(counted(&count))
+    });
+    click(cx);
+    assert_eq!(count.get(), 1);
+}
+
+#[gpui::test]
+fn enter_and_space_run_the_handler_on_the_focused_button(cx: &mut TestAppContext) {
+    let count = Count::default();
+    let (_, cx) = probe(cx, {
+        let count = count.clone();
+        move || target(counted(&count))
+    });
+    focus_first_tab_stop(cx);
+    press(cx, "enter");
+    assert_eq!(count.get(), 1);
+    press(cx, "space");
+    assert_eq!(count.get(), 2);
+}
+
+#[gpui::test]
+fn a_disabled_button_runs_nothing_and_takes_no_focus(cx: &mut TestAppContext) {
+    let count = Count::default();
+    let (_, cx) = probe(cx, {
+        let count = count.clone();
+        move || target(counted(&count).disabled(true))
+    });
+    click(cx);
+    focus_first_tab_stop(cx);
+    press(cx, "enter");
+    press(cx, "space");
+    assert_eq!(count.get(), 0);
+    let (before, after) = ring_pixels(
+        || Button::new("b", "Save").disabled(true).into_any_element(),
+        1,
+    );
+    assert_eq!(before, after, "a disabled control takes no focus ring");
+}
+
+#[test]
+fn the_button_is_a_tab_stop_and_shows_the_focus_ring() {
+    let (before, after) = ring_pixels(|| Button::new("b", "Save").into_any_element(), 1);
+    assert!(
+        after > before,
+        "{before} ring pixels before Tab, {after} after"
+    );
+}
+
+#[gpui::test]
+fn the_focus_ring_stands_off_the_button_and_follows_its_corners(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+    let button = cx.debug_bounds("target").expect("laid out");
+    assert!(ring_quad(cx).is_none(), "no ring before the focus");
+    focus_first_tab_stop(cx);
+    let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+    let reach = px(4.);
+    assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+    assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
+    assert_eq!(radius, 6. + 4., "the button's corners grown by the reach");
+}
+
+#[gpui::test]
+fn a_click_shows_no_ring_and_a_click_elsewhere_removes_it(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+    click(cx);
+    assert!(ring_quad(cx).is_none(), "a pointer focus shows no ring");
+    focus_first_tab_stop(cx);
+    assert!(ring_quad(cx).is_some());
+    cx.simulate_click(gpui::point(px(1.), px(1.)), gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(ring_quad(cx).is_none(), "the pointer takes the ring away");
+}
+
+#[gpui::test]
+fn the_ring_of_an_outline_button_stands_off_its_border(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        target(Button::new("b", "Save").variant(ButtonVariant::Outline))
+    });
+    let button = cx.debug_bounds("target").expect("laid out");
+    focus_first_tab_stop(cx);
+    let (ring, _) = ring_quad(cx).expect("a ring after Tab");
+    let reach = px(4.);
+    assert_eq!(ring.origin, button.origin - gpui::point(reach, reach));
+    assert_eq!(ring.size, button.size + gpui::size(reach * 2., reach * 2.));
+}
+
+#[gpui::test]
+fn the_focus_ring_leaves_a_hugging_button_where_and_as_big_as_it_was(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || target(Button::new("b", "Save")));
+    let (before, after) = bounds_around_focus(cx, &["target"]);
+    assert_eq!(before, after);
+}
+
+#[gpui::test]
+fn a_tracked_handle_focuses_the_button_and_enter_runs_it(cx: &mut TestAppContext) {
+    let count = Count::default();
+    let handle = cx.update(|cx| cx.focus_handle());
+    let (_, cx) = probe(cx, {
+        let (count, handle) = (count.clone(), handle.clone());
+        move || target(counted(&count).track_focus(&handle))
+    });
+    cx.update(|window, cx| window.focus(&handle, cx));
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+    press(cx, "enter");
+    assert_eq!(count.get(), 1);
+    // Tab reaches the same button, so the handle is a tab stop.
+    cx.update(|window, cx| window.blur(cx));
+    focus_first_tab_stop(cx);
+    assert!(cx.update(|window, _| handle.is_focused(window)));
+}
+
+#[gpui::test]
+fn a_disabled_button_leaves_its_tracked_handle_unattached(cx: &mut TestAppContext) {
+    let count = Count::default();
+    let handle = cx.update(|cx| cx.focus_handle());
+    let (_, cx) = probe(cx, {
+        let (count, handle) = (count.clone(), handle.clone());
+        move || target(counted(&count).track_focus(&handle).disabled(true))
+    });
+    focus_first_tab_stop(cx);
+    press(cx, "enter");
+    assert_eq!(count.get(), 0);
+    assert!(!cx.update(|window, _| handle.is_focused(window)));
+}
+
+#[test]
+fn an_aria_label_replaces_the_visible_text_as_the_name() {
+    let uninstall = Button::new("u", "Uninstall").aria_label("Uninstall Bangs");
+    assert_eq!(
+        uninstall.accessible(),
+        &Accessible::labelled(Role::Button, "Uninstall Bangs")
+    );
+}
+
+#[test]
+fn a_description_keeps_the_name_and_survives_a_rename() {
+    let undo = Button::new("u", "Undo")
+        .aria_description("Takes the change back")
+        .aria_label("Undo the change to Bangs");
+    assert_eq!(
+        undo.accessible(),
+        &Accessible::labelled(Role::Button, "Undo the change to Bangs")
+            .described("Takes the change back")
+    );
+}
+
+#[test]
+fn a_text_button_is_named_by_its_text_and_an_icon_button_by_its_label() {
+    let text = Button::new("save", "Save");
+    assert_eq!(
+        text.accessible(),
+        &Accessible::labelled(Role::Button, "Save")
+    );
+    let icon = Button::icon("close", Icon::emoji("x"), "Close");
+    assert_eq!(
+        icon.accessible(),
+        &Accessible::labelled(Role::Button, "Close")
+    );
+}

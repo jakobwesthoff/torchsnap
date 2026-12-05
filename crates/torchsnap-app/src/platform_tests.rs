@@ -1,0 +1,186 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use crate::bridge::main_thread::Recorder;
+use gpui::TestAppContext;
+use torchsnap_platform::HotkeyBinding;
+use torchsnap_platform::fake::Fake;
+use torchsnap_ui::theme::Theme;
+
+use super::*;
+use crate::test_support::settings::{FakeSettings, settings_model};
+
+#[gpui::test]
+fn the_system_setting_reaches_the_theme_and_follows_changes(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    cx.update(|cx| {
+        apply_reduce_motion(&fake, cx);
+        assert!(!Theme::of(cx).reduce_motion);
+        fake.state().reduce_motion = true;
+        apply_reduce_motion(&fake, cx);
+        assert!(Theme::of(cx).reduce_motion);
+        fake.state().reduce_motion = false;
+        apply_reduce_motion(&fake, cx);
+        assert!(!Theme::of(cx).reduce_motion);
+    });
+}
+
+/// The fake as the platform's appearance service, and the queue the
+/// watcher posts to, which the test drains itself.
+fn watched(fake: &Fake) -> Recorder {
+    let appearance: Arc<dyn SystemAppearance> = Arc::new(fake.clone());
+    let (main_thread, recorder) = MainThread::recording();
+    watch_reduce_motion(&appearance, Some(main_thread));
+    recorder
+}
+
+#[gpui::test]
+fn a_system_change_reaches_the_theme_through_the_main_thread_queue(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    let mut queue = watched(&fake);
+    cx.update(|cx| {
+        queue.run_pending(cx);
+        assert!(!Theme::of(cx).reduce_motion);
+    });
+
+    fake.set_reduce_motion(true);
+    cx.update(|cx| {
+        assert!(
+            !Theme::of(cx).reduce_motion,
+            "the theme changes on the foreground, not in the system's callback"
+        );
+        queue.run_pending(cx);
+        assert!(Theme::of(cx).reduce_motion);
+    });
+
+    fake.set_reduce_motion(false);
+    cx.update(|cx| {
+        queue.run_pending(cx);
+        assert!(!Theme::of(cx).reduce_motion);
+    });
+}
+
+#[gpui::test]
+fn a_change_made_before_watching_is_picked_up_at_once(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    fake.state().reduce_motion = true;
+    let mut queue = watched(&fake);
+    cx.update(|cx| {
+        assert!(queue.run_pending(cx) > 0, "the first read is queued");
+        assert!(Theme::of(cx).reduce_motion);
+    });
+}
+
+fn binding() -> HotkeyBinding {
+    HotkeyBinding {
+        key: "globalShortcut".to_owned(),
+        accelerator: "shift+alt+KeyL".parse().expect("a valid accelerator"),
+    }
+}
+
+#[gpui::test]
+fn the_app_is_regular_for_a_moment_and_then_accessory_again(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    cx.update(|cx| announce_to_window_managers(fake.main_thread().window, cx));
+    assert_eq!(fake.calls(), ["NativeWindow::set_regular_activation true"]);
+
+    cx.executor()
+        .advance_clock(REGULAR_PHASE - Duration::from_millis(1));
+    assert_eq!(fake.calls().len(), 1, "still Regular before the phase ends");
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    assert_eq!(
+        fake.calls(),
+        [
+            "NativeWindow::set_regular_activation true",
+            "NativeWindow::set_regular_activation false"
+        ]
+    );
+}
+
+#[gpui::test]
+fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    cx.update(|cx| {
+        let settings = settings_model(
+            FakeSettings::new([("showInDock", serde_json::json!(true))]),
+            cx,
+        );
+        announce_to_window_managers(fake.main_thread().window, cx);
+        crate::dock::start(fake.main_thread().window, settings, cx);
+    });
+
+    cx.executor().advance_clock(REGULAR_PHASE);
+
+    assert_eq!(
+        fake.calls(),
+        [
+            "NativeWindow::set_regular_activation true",
+            "NativeWindow::set_regular_activation true",
+            "NativeWindow::set_regular_activation true"
+        ],
+        "the announcement, the Dock setting and the end of the phase; never Accessory"
+    );
+}
+
+#[gpui::test]
+fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    let settings = cx.update(|cx| {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        announce_to_window_managers(fake.main_thread().window, cx);
+        crate::dock::start(fake.main_thread().window, settings.clone(), cx);
+        settings
+    });
+    cx.executor().advance_clock(REGULAR_PHASE / 2);
+    cx.update(|cx| {
+        settings.update(cx, |settings, cx| {
+            settings.set::<torchsnap_core::settings::keys::ShowInDock>(true, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    cx.executor().advance_clock(REGULAR_PHASE);
+
+    assert_eq!(
+        fake.calls(),
+        [
+            "NativeWindow::set_regular_activation true",
+            "NativeWindow::set_regular_activation true",
+            "NativeWindow::set_regular_activation true"
+        ],
+        "the announcement, the switch and the end of the phase; never Accessory"
+    );
+}
+
+#[test]
+fn a_test_instance_registers_no_global_shortcut() {
+    let fake = Fake::new();
+    let mut main_thread = fake.main_thread();
+
+    isolate_from_the_desktop(&mut main_thread);
+    let refused = main_thread.hotkeys.replace(vec![binding()]);
+
+    assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+    assert!(fake.state().hotkeys.is_empty());
+}
+
+#[test]
+fn alerts_stay_off_for_a_test_instance_and_for_a_refused_one() {
+    assert!(alerts_isolated(&Ok(true)));
+    assert!(alerts_isolated(&Err(anyhow::anyhow!(
+        "the flag is set without a profile"
+    ))));
+    assert!(!alerts_isolated(&Ok(false)));
+}
+
+#[test]
+fn a_normal_instance_registers_its_shortcut() {
+    let fake = Fake::new();
+
+    let refused = fake.main_thread().hotkeys.replace(vec![binding()]);
+
+    assert!(refused.is_empty());
+    assert_eq!(fake.state().hotkeys.len(), 1);
+}

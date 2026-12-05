@@ -18,19 +18,5 @@ impl SystemAppearance for Unsupported {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use super::*;
-
-    #[test]
-    fn the_watcher_is_never_called_and_the_setting_stays_off() {
-        let calls = Arc::new(AtomicUsize::new(0));
-        let seen = calls.clone();
-        Unsupported.watch_reduce_motion(Arc::new(move || {
-            seen.fetch_add(1, Ordering::SeqCst);
-        }));
-        assert!(!Unsupported.reduce_motion());
-        assert_eq!(calls.load(Ordering::SeqCst), 0);
-    }
-}
+#[path = "appearance_tests.rs"]
+mod tests;

@@ -53,12 +53,5 @@ impl Alerts for MacAlerts {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_error_is_drawn_critical_and_a_warning_as_a_warning() {
-        assert_eq!(style(AlertLevel::Error), NSAlertStyle::Critical);
-        assert_eq!(style(AlertLevel::Warning), NSAlertStyle::Warning);
-    }
-}
+#[path = "alerts_tests.rs"]
+mod tests;

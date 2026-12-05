@@ -15,21 +15,5 @@ impl Resources for Fake {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ResourceName;
-
-    #[test]
-    fn resolves_names_below_the_configured_directory() {
-        let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::write(tmp.path().join("mascots.pack"), b"pack").expect("create pack");
-        let fake = Fake::new();
-        assert_eq!(fake.resolve(ResourceName::Mascots), None);
-        fake.state().resource_dir = Some(tmp.path().to_owned());
-        assert_eq!(
-            fake.resolve(ResourceName::Mascots),
-            Some(tmp.path().join("mascots.pack"))
-        );
-        assert_eq!(fake.resolve(ResourceName::Gadgets), None);
-    }
-}
+#[path = "resources_tests.rs"]
+mod tests;

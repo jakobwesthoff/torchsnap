@@ -1,0 +1,522 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use super::*;
+use std::sync::mpsc;
+
+const TICK: Duration = Duration::from_millis(5);
+
+/// A ticker whose ticks arrive on a channel, each stamped with the
+/// time it ran. The tick action ends when the receiver is gone.
+fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<Instant>) {
+    let (sender, receiver) = mpsc::channel();
+    let ticker = EpochTicker::start(TICK, move || sender.send(Instant::now()).is_ok())
+        .expect("the ticker thread starts");
+    (ticker, receiver)
+}
+
+fn within<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        crate::best_effort::discard(
+            sender.send(work()),
+            "the test gave up waiting and dropped the receiver",
+        );
+    });
+    receiver
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the work did not finish in time")
+}
+
+const LIMIT: Duration = Duration::from_millis(100);
+const ALLOWANCE: Duration = Duration::from_millis(1_000);
+
+/// A budget for a call that starts at the returned instant.
+fn budget() -> (CallBudget, Instant) {
+    let t0 = Instant::now();
+    let mut budget = CallBudget::new(Duration::from_millis(5));
+    budget.start(t0, LIMIT, ALLOWANCE);
+    (budget, t0)
+}
+
+fn after(t0: Instant, millis: u64) -> Instant {
+    t0 + Duration::from_millis(millis)
+}
+
+// ---- FTS5 rebuilds ------------------------------------------
+
+const REBUILD: Duration = Duration::from_millis(10_000);
+
+#[test]
+fn a_rebuild_is_not_guest_time_and_lifts_the_ceiling_by_what_it_ran() {
+    let (mut budget, t0) = budget();
+    budget.allow_rebuilds(REBUILD);
+
+    budget.rebuild_ran(Duration::from_millis(5_000));
+
+    assert_eq!(budget.rebuild_time_left(), Duration::from_millis(5_000));
+    // 5 050 ms after the start: far past the limit and the ceiling of
+    // 1 100 ms, but 5 000 of them were the rebuild's.
+    let now = after(t0, 5_050);
+    assert!(matches!(budget.verdict(now), Verdict::Continue(_)));
+    assert_eq!(budget.guest_time_left(now), Some(Duration::from_millis(50)));
+    assert_eq!(
+        budget.remaining_ceiling(now),
+        Some(Duration::from_millis(1_050))
+    );
+    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 6_100)));
+}
+
+#[test]
+fn a_call_still_stops_at_its_ceiling_after_a_rebuild() {
+    let (mut budget, t0) = budget();
+    budget.allow_rebuilds(REBUILD);
+    budget.rebuild_ran(Duration::from_millis(5_000));
+
+    assert_eq!(budget.verdict(after(t0, 6_100)), Verdict::Stop);
+
+    assert!(budget.stopped_at_ceiling());
+}
+
+#[test]
+fn a_rebuild_that_ran_past_its_time_credits_only_the_time_it_had() {
+    let (mut budget, t0) = budget();
+    budget.allow_rebuilds(Duration::from_millis(1_000));
+
+    budget.rebuild_ran(Duration::from_millis(1_250));
+
+    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
+    // Nothing is left to credit, so a second rebuild adds nothing.
+    budget.rebuild_ran(Duration::from_millis(500));
+    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 2_100)));
+}
+
+#[test]
+fn the_ceiling_a_stop_names_does_not_count_the_rebuild_time() {
+    let (mut budget, _t0) = budget();
+    budget.allow_rebuilds(REBUILD);
+
+    budget.rebuild_ran(Duration::from_millis(5_000));
+
+    assert_eq!(budget.ceiling(), LIMIT + ALLOWANCE);
+}
+
+#[test]
+fn a_call_that_may_not_rebuild_credits_nothing() {
+    let (mut budget, t0) = budget();
+
+    budget.rebuild_ran(Duration::from_millis(500));
+
+    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_100)));
+}
+
+#[test]
+fn the_time_for_rebuilds_belongs_to_one_call() {
+    let (mut budget, t0) = budget();
+    budget.allow_rebuilds(REBUILD);
+    budget.rebuild_ran(Duration::from_millis(500));
+    budget.mark_rebuild_ran_out();
+    assert_eq!(budget.rebuild_total(), REBUILD);
+    assert!(budget.rebuild_ran_out());
+
+    budget.start(after(t0, 100), LIMIT, ALLOWANCE);
+
+    assert_eq!(budget.rebuild_time_left(), Duration::ZERO);
+    assert!(!budget.rebuild_ran_out());
+    assert_eq!(budget.ceiling_deadline(), Some(after(t0, 1_200)));
+}
+
+// ---- the time for rebuilds a call begins with -------------
+
+/// Hears the slow report of a call and keeps the time for rebuilds it
+/// was told.
+#[derive(Default)]
+struct HeardRebuilds(Mutex<Vec<Duration>>);
+
+impl SlowCallReport for HeardRebuilds {
+    fn slow(&self, _: &'static str, _: Duration, _: Duration, rebuilds: Duration) {
+        self.0.lock().expect("not poisoned").push(rebuilds);
+    }
+
+    fn ended(&self, _: &'static str, _: Duration, _: super::super::slow::Ended) {}
+}
+
+fn timing() -> CallTiming {
+    let ticker = EpochTicker::start(TICK, || true).expect("the ticker thread starts");
+    CallTiming::new(ticker, GuestLimits::default(), Arc::default())
+}
+
+fn store() -> Store<GadgetState> {
+    Store::new(
+        &wasmtime::Engine::default(),
+        GadgetState::default_for_test(),
+    )
+}
+
+#[test]
+fn a_call_begins_with_the_time_for_rebuilds_of_its_class() {
+    let timing = timing();
+    for (class, rebuilds) in [
+        (CallClass::Long, Duration::from_secs(300)),
+        (CallClass::Quick, Duration::ZERO),
+        (CallClass::Teardown, Duration::ZERO),
+    ] {
+        let mut store = store();
+
+        let _running = timing.begin(
+            &mut store,
+            class,
+            "update",
+            Arc::new(HeardRebuilds::default()),
+        );
+
+        let budget = &store.data().budget;
+        assert_eq!(budget.rebuild_time_left(), rebuilds, "{class:?}");
+        assert_eq!(budget.rebuild_total(), rebuilds, "{class:?}");
+    }
+    timing.ticker.close_and_join();
+}
+
+#[test]
+fn the_instantiation_of_a_component_has_no_time_for_rebuilds() {
+    let timing = timing();
+    let mut store = store();
+
+    let _running = timing.begin_instantiation(&mut store, Arc::new(HeardRebuilds::default()));
+
+    assert_eq!(store.data().budget.rebuild_time_left(), Duration::ZERO);
+    assert_eq!(
+        store.data().budget.ceiling(),
+        GuestLimits::default().long + GuestLimits::default().host_allowance
+    );
+    timing.ticker.close_and_join();
+}
+
+#[test]
+fn the_slow_report_of_a_call_hears_its_time_for_rebuilds() {
+    let timing = timing();
+    for (rebuilds, instantiation) in [(Duration::from_secs(300), false), (Duration::ZERO, true)] {
+        let heard = Arc::new(HeardRebuilds::default());
+        let mut store = store();
+        let running = if instantiation {
+            timing.begin_instantiation(&mut store, heard.clone())
+        } else {
+            timing.begin(&mut store, CallClass::Long, "update", heard.clone())
+        };
+
+        timing.watch.look(Instant::now() + Duration::from_secs(11));
+        drop(running);
+
+        assert_eq!(*heard.0.lock().expect("not poisoned"), [rebuilds]);
+    }
+    timing.ticker.close_and_join();
+}
+
+#[test]
+fn a_call_with_time_left_is_given_another_look_one_tick_late() {
+    let (mut budget, t0) = budget();
+
+    // 40 ms used, 60 ms left: 12 ticks of 5 ms, and one more.
+    assert_eq!(budget.verdict(after(t0, 40)), Verdict::Continue(13));
+}
+
+#[test]
+fn an_abort_stops_a_call_that_has_time_left() {
+    let (mut budget, t0) = budget();
+    let abort = budget.abort_handle();
+
+    assert_eq!(budget.verdict(after(t0, 10)), Verdict::Continue(2));
+    abort.set();
+
+    assert_eq!(budget.verdict(after(t0, 11)), Verdict::Stop);
+    assert!(budget.aborted());
+    assert!(!budget.stopped_at_ceiling());
+}
+
+/// The wait ends whether the signal is set before or after it starts
+/// to wait.
+#[tokio::test]
+async fn a_waiting_task_wakes_when_the_signal_is_set() {
+    let signal = Arc::new(AbortSignal::default());
+    let waiting = tokio::spawn({
+        let signal = Arc::clone(&signal);
+        async move { signal.wait().await }
+    });
+    tokio::task::yield_now().await;
+
+    signal.set();
+
+    tokio::time::timeout(Duration::from_secs(10), waiting)
+        .await
+        .expect("the wait ends")
+        .expect("the task does not panic");
+    tokio::time::timeout(Duration::from_secs(10), signal.wait())
+        .await
+        .expect("a signal that is already set ends a new wait at once");
+}
+
+#[test]
+fn a_call_that_can_be_aborted_is_looked_at_every_tick() {
+    let (mut budget, t0) = budget();
+    let _abort = budget.abort_handle();
+
+    // 60 ms are left, but an abort must not wait for them: one tick of
+    // 5 ms, and one more.
+    assert_eq!(budget.verdict(after(t0, 40)), Verdict::Continue(2));
+}
+
+#[test]
+fn a_call_that_used_its_limit_is_stopped() {
+    let (mut budget, t0) = budget();
+
+    assert_eq!(budget.verdict(after(t0, 100)), Verdict::Stop);
+    assert!(!budget.stopped_at_ceiling());
+}
+
+#[test]
+fn time_in_the_host_is_not_charged_to_the_limit() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 10));
+    budget.returned_from_host(after(t0, 410));
+
+    // 410 ms in all, 400 of them in the host: 10 ms of guest time.
+    assert_eq!(budget.verdict(after(t0, 410)), Verdict::Continue(19));
+    // 90 ms of compute later the guest has used its 100 ms.
+    assert_eq!(budget.verdict(after(t0, 500)), Verdict::Stop);
+}
+
+#[test]
+fn the_guest_time_left_leaves_out_the_waits() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 10));
+    budget.returned_from_host(after(t0, 410));
+
+    // 450 ms in all, 400 of them waiting: 50 ms of guest time used.
+    assert_eq!(
+        budget.guest_time_left(after(t0, 450)),
+        Some(Duration::from_millis(50))
+    );
+    assert_eq!(
+        budget.guest_time_left(after(t0, 5_000)),
+        Some(Duration::ZERO)
+    );
+}
+
+#[test]
+fn no_guest_time_is_left_to_a_call_that_has_not_started() {
+    let (_budget, t0) = budget();
+
+    assert_eq!(
+        CallBudget::new(Duration::from_millis(5)).guest_time_left(t0),
+        None
+    );
+}
+
+#[test]
+fn a_call_that_has_not_started_is_stopped_at_any_look() {
+    let (_budget, t0) = budget();
+    let mut idle = CallBudget::new(Duration::from_millis(5));
+
+    assert_eq!(idle.verdict(t0), Verdict::Stop);
+    assert!(!idle.stopped_at_ceiling());
+}
+
+#[test]
+fn a_wait_guard_is_open_until_it_drops() {
+    let (budget, _t0) = budget();
+
+    let outer = budget.host_wait();
+    let inner = budget.host_wait();
+    assert_eq!(budget.waits().depth, 2);
+    drop(inner);
+    assert_eq!(budget.waits().depth, 1);
+    drop(outer);
+
+    assert_eq!(budget.waits().depth, 0);
+    assert!(budget.waits().entered.is_none());
+}
+
+#[test]
+fn a_wait_that_began_before_a_new_call_does_not_carry_over() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 0));
+    budget.returned_from_host(after(t0, 300));
+
+    budget.start(
+        after(t0, 400),
+        Duration::from_millis(100),
+        Duration::from_secs(1),
+    );
+
+    assert_eq!(budget.waits().time, Duration::ZERO);
+}
+
+#[test]
+fn time_in_the_host_is_charged_to_the_ceiling() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 10));
+    budget.returned_from_host(after(t0, 1_100));
+
+    assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
+    assert!(budget.stopped_at_ceiling());
+}
+
+#[test]
+fn the_next_look_never_goes_past_the_ceiling() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 0));
+    budget.returned_from_host(after(t0, 1_050));
+
+    // 50 ms to the ceiling: 10 ticks, and one more, not the 100 ms of
+    // guest time that are left.
+    assert_eq!(budget.verdict(after(t0, 1_050)), Verdict::Continue(11));
+}
+
+#[test]
+fn nested_host_calls_count_once() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 0));
+    budget.entering_host(after(t0, 100));
+    budget.returned_from_host(after(t0, 200));
+    budget.returned_from_host(after(t0, 300));
+
+    assert_eq!(budget.verdict(after(t0, 300)), Verdict::Continue(21));
+}
+
+#[test]
+fn a_wait_the_host_ended_counts_as_reaching_the_ceiling() {
+    let (mut budget, _t0) = budget();
+
+    budget.mark_ceiling_reached();
+
+    assert!(budget.stopped_at_ceiling());
+}
+
+#[test]
+fn a_new_call_starts_with_a_clean_budget() {
+    let (mut budget, t0) = budget();
+    budget.entering_host(after(t0, 0));
+    budget.returned_from_host(after(t0, 1_100));
+    assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
+
+    budget.start(after(t0, 2_000), LIMIT, ALLOWANCE);
+
+    assert_eq!(budget.verdict(after(t0, 2_040)), Verdict::Continue(13));
+    assert!(!budget.stopped_at_ceiling());
+}
+
+#[test]
+fn the_ceiling_left_shrinks_with_the_call() {
+    let (budget, t0) = budget();
+
+    assert_eq!(
+        budget.remaining_ceiling(after(t0, 300)),
+        Some(Duration::from_millis(800))
+    );
+    assert_eq!(
+        budget.remaining_ceiling(after(t0, 5_000)),
+        Some(Duration::ZERO)
+    );
+    assert_eq!(
+        CallBudget::new(Duration::from_millis(5)).remaining_ceiling(t0),
+        None
+    );
+}
+
+#[test]
+fn the_ceiling_deadline_is_the_start_plus_the_ceiling_and_outlasts_the_call() {
+    let (mut budget, t0) = budget();
+    let deadline = Some(t0 + LIMIT + ALLOWANCE);
+
+    assert_eq!(budget.ceiling_deadline(), deadline);
+    assert_eq!(budget.verdict(after(t0, 5_000)), Verdict::Stop);
+    assert_eq!(budget.ceiling_deadline(), deadline);
+    assert_eq!(
+        CallBudget::new(Duration::from_millis(5)).ceiling_deadline(),
+        None
+    );
+}
+
+#[test]
+fn it_ticks_while_a_call_runs() {
+    let (ticker, ticks) = ticker_with_channel();
+    let _call = ticker.call_started();
+
+    for _ in 0..3 {
+        ticks
+            .recv_timeout(Duration::from_secs(10))
+            .expect("a tick arrives while a call runs");
+    }
+}
+
+#[test]
+fn it_does_not_tick_while_no_call_runs() {
+    let (_ticker, ticks) = ticker_with_channel();
+
+    let tick = ticks.recv_timeout(Duration::from_millis(200));
+
+    assert!(tick.is_err(), "an idle ticker ticked");
+}
+
+#[test]
+fn it_stops_ticking_when_the_last_call_ends() {
+    let (ticker, ticks) = ticker_with_channel();
+    let call = ticker.call_started();
+    ticks
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a tick arrives while a call runs");
+    drop(call);
+    let dropped_at = Instant::now();
+
+    // Ticks that ran before the drop may still sit in the channel. Of
+    // the ones that ran after it, the tick under way at the drop may be
+    // one, and none may follow it.
+    let late_ticks = std::iter::from_fn(|| ticks.recv_timeout(TICK * 20).ok())
+        .take(10)
+        .filter(|ran_at| *ran_at > dropped_at)
+        .count();
+
+    assert!(
+        late_ticks <= 1,
+        "the ticker went on after the last call: {late_ticks} ticks"
+    );
+}
+
+#[test]
+fn it_keeps_ticking_while_any_call_runs() {
+    let (ticker, ticks) = ticker_with_channel();
+    let first = ticker.call_started();
+    let _second = ticker.call_started();
+    drop(first);
+
+    ticks
+        .recv_timeout(Duration::from_secs(10))
+        .expect("a tick arrives while the second call runs");
+}
+
+#[test]
+fn an_idle_ticker_thread_ends_when_its_owner_drops() {
+    let (ticker, _ticks) = ticker_with_channel();
+
+    within(move || ticker.close_and_join());
+}
+
+#[test]
+fn the_thread_ends_when_the_tick_action_has_nothing_left_to_tick() {
+    let (ticker, ticks) = ticker_with_channel();
+    let _call = ticker.call_started();
+    drop(ticks);
+
+    within(move || {
+        let thread = ticker
+            .thread
+            .lock()
+            .expect("not poisoned")
+            .take()
+            .expect("the thread handle");
+        thread.join().expect("the ticker thread does not panic");
+    });
+}

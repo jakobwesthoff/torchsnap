@@ -99,23 +99,5 @@ impl RenderOnce for ListIcon {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::TestAppContext;
-
-    use super::*;
-    use crate::test_support::laid_out_height;
-
-    #[gpui::test]
-    fn every_kind_fills_the_same_box(cx: &mut TestAppContext) {
-        let builders: [fn() -> ListIcon; 4] = [
-            || ListIcon::hero("heroicons/power.svg"),
-            ListIcon::fallback,
-            || ListIcon::emoji("🧮"),
-            ListIcon::pending,
-        ];
-        for build in builders {
-            let height = laid_out_height(cx, move || build().into_any_element());
-            assert_eq!(height, ListIcon::SIZE);
-        }
-    }
-}
+#[path = "list_icon_tests.rs"]
+mod tests;

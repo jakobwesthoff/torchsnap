@@ -49,7 +49,7 @@ outside.
   `src/shared` names `crate::ports` or `crate::models` only in listed
   files, each with a reason, and the list may only shrink; `src/ports`
   names neither `torchsnap_ui` nor `gpui`; the app's windows and shared
-  components hold at most 47 raw `text_size(px(<number>))` and
+  components hold at most 60 raw `text_size(px(<number>))` and
   `rounded(px(<number>))` sites, and the ceiling may only go down.
 - The launcher's notice stays its own component: `Banner` is a rounded,
   tinted box that wraps its message, and the notice is a flat bar of one

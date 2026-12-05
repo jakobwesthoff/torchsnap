@@ -22,11 +22,5 @@ pub fn new_registry() -> GadgetSourceRegistry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_new_registry_is_empty() {
-        assert!(new_registry().read().expect("not poisoned").is_empty());
-    }
-}
+#[path = "source_registry_tests.rs"]
+mod tests;

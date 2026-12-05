@@ -1,0 +1,116 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use serde_json::json;
+
+use super::*;
+
+fn store() -> (tempfile::TempDir, Arc<dyn SettingsStore>) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store: Arc<dyn SettingsStore> =
+        Arc::new(FileSettingsStore::open(dir.path().join("settings.json")).expect("opens"));
+    (dir, store)
+}
+
+#[test]
+fn init_fills_missing_keys_and_keeps_stored_values() {
+    let (_dir, store) = store();
+    store.set("gadgets.clipboard-manager.retentionDays", json!(7));
+
+    SettingsInit::from_store(&store, "gadgets.clipboard-manager.")
+        .ensure("retentionDays", 30)
+        .ensure("trackImages", true)
+        .apply(&store, "gadgets.clipboard-manager.");
+
+    assert_eq!(
+        store.get("gadgets.clipboard-manager.retentionDays"),
+        Some(json!(7))
+    );
+    assert_eq!(
+        store.get("gadgets.clipboard-manager.trackImages"),
+        Some(json!(true))
+    );
+}
+
+#[test]
+fn init_only_sees_keys_under_its_prefix() {
+    let (_dir, store) = store();
+    store.set("gadgets.a.size", json!(1));
+    store.set("gadgets.b.size", json!(2));
+
+    let mut init = SettingsInit::from_store(&store, "gadgets.a.");
+
+    assert_eq!(init.remove("size"), Some(json!(1)));
+    assert_eq!(init.remove("gadgets.b.size"), None);
+}
+
+#[test]
+fn apply_saves_the_file() {
+    let (dir, store) = store();
+
+    SettingsInit::from_store(&store, "")
+        .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
+        .apply(&store, "");
+
+    let written = std::fs::read_to_string(dir.path().join("settings.json")).expect("saved");
+    assert!(written.contains("CmdOrCtrl+Shift+Space"));
+}
+
+#[test]
+fn gadget_settings_read_only_their_own_namespace() {
+    let (_dir, store) = store();
+    store.set("gadgets.calculator.precision", json!(4));
+    store.set("precision", json!(9));
+    let settings = GadgetSettings::new(Arc::clone(&store), "calculator");
+
+    assert_eq!(settings.get::<u32>("precision"), Some(4));
+    assert_eq!(settings.get_raw("precision"), Some("4".to_string()));
+    assert_eq!(settings.get::<u32>("missing"), None);
+    assert_eq!(settings.get_raw("missing"), None);
+}
+
+#[test]
+fn gadget_settings_ignore_a_value_of_the_wrong_type() {
+    let (_dir, store) = store();
+    store.set("gadgets.calculator.precision", json!("four"));
+    let settings = GadgetSettings::new(store, "calculator");
+
+    assert_eq!(settings.get::<u32>("precision"), None);
+}
+
+#[test]
+fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("settings.json");
+    let store: Arc<dyn SettingsStore> = Arc::new(FileSettingsStore::open(&path).expect("opens"));
+    // A directory where the file belongs makes the save fail.
+    std::fs::create_dir(&path).expect("mkdir");
+
+    let records = crate::log_capture::capture(|| {
+        SettingsInit::from_store(&store, "gadgets.demo.")
+            .ensure("limit", 3)
+            .apply(&store, "gadgets.demo.");
+    });
+
+    assert_eq!(store.get("gadgets.demo.limit"), Some(json!(3)));
+    let warnings: Vec<_> = records
+        .iter()
+        .filter(|record| record.level == log::Level::Warn)
+        .collect();
+    assert_eq!(warnings.len(), 1, "{records:?}");
+    assert!(
+        warnings[0]
+            .message
+            .starts_with("settings: save the seeded defaults: save the settings to "),
+        "{}",
+        warnings[0].message
+    );
+    assert!(
+        warnings[0]
+            .message
+            .contains("move the temporary file into place"),
+        "{}",
+        warnings[0].message
+    );
+}

@@ -123,50 +123,5 @@ fn recording_rejected(window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 #[cfg(test)]
-mod tests {
-    use gpui::TestAppContext;
-
-    use super::*;
-    use crate::gallery::Gallery;
-
-    const SELECTORS: [&str; 5] = [
-        "story-ShortcutRecorder-idle",
-        "story-ShortcutRecorder-disabled",
-        "story-ShortcutRecorder-recording waiting",
-        "story-ShortcutRecorder-recording modifiers",
-        "story-ShortcutRecorder-recording rejected",
-    ];
-
-    fn height(cx: &mut gpui::VisualTestContext, selector: &'static str) -> f32 {
-        let bounds = cx.debug_bounds(selector).expect("the story is drawn");
-        f32::from(bounds.size.height)
-    }
-
-    #[test]
-    fn the_selectors_name_the_stories() {
-        let names: Vec<_> = STORIES
-            .iter()
-            .map(|story| format!("story-{}-{}", story.group, story.name))
-            .collect();
-        assert_eq!(names, SELECTORS);
-    }
-
-    #[gpui::test]
-    fn every_recorder_story_is_drawn(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(STORIES.to_vec(), window, cx));
-        for selector in SELECTORS {
-            assert!(height(cx, selector) > 0.0, "{selector}");
-        }
-    }
-
-    #[gpui::test]
-    fn a_recording_story_has_a_hint_line_below_the_row(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|window, cx| Gallery::new(STORIES.to_vec(), window, cx));
-        let idle = height(cx, SELECTORS[0]);
-        let waiting = height(cx, SELECTORS[2]);
-        let rejected = height(cx, SELECTORS[4]);
-        assert!(waiting > idle, "{waiting} is not above {idle}");
-        // The rejection hint is longer, so it may wrap to a second line.
-        assert!(rejected >= waiting);
-    }
-}
+#[path = "shortcut_recorder_tests.rs"]
+mod tests;

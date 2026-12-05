@@ -65,38 +65,5 @@ impl GadgetState {
 }
 
 #[cfg(test)]
-pub(crate) mod test_support {
-    use std::sync::Arc;
-
-    use crate::caps::ProvisionedCaps;
-    use crate::console::{Collector, Level, Record};
-
-    use super::GadgetState;
-
-    /// The operation id the records of `state_with_console` carry.
-    pub(crate) const OP: u64 = 41;
-
-    /// A state whose console collects and writes as "test-gadget" under
-    /// the operation `OP`.
-    pub(crate) fn state_with_console(collector: &Collector) -> GadgetState {
-        GadgetState {
-            console: collector.log().for_gadget("test-gadget"),
-            current_op: Some(OP),
-            ..GadgetState::default_for_test()
-        }
-    }
-
-    /// Changes the capabilities of a state that owns them alone.
-    pub(crate) fn edit_caps(state: &mut GadgetState, edit: impl FnOnce(&mut ProvisionedCaps)) {
-        edit(Arc::get_mut(&mut state.caps).expect("a fresh test state owns its caps"));
-    }
-
-    /// The failure records of one capability, oldest first.
-    pub(crate) fn failures(collector: &Collector, target: &str) -> Vec<Arc<Record>> {
-        collector
-            .records()
-            .into_iter()
-            .filter(|record| record.target == target && record.level == Level::Warn)
-            .collect()
-    }
-}
+#[path = "test_support_tests.rs"]
+pub(crate) mod test_support;

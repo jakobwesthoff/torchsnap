@@ -1,0 +1,574 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use super::*;
+use crate::gadget_install::intake::InstallOrigin;
+use crate::gadget_install::paths::InstallPaths;
+use crate::gadget_install::registered::{RegisteredGadgets, Registration};
+use crate::gadget_install::review::ReviewAction;
+use crate::gadget_install::staging::StagingArea;
+use crate::wasm::manifest::test_helpers::{
+    archive_with_manifest, write_archive, write_archive_without_manifest,
+};
+use crate::wasm::source::{ArchiveSource, GadgetSource};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+struct Fixture {
+    root: tempfile::TempDir,
+    queue: InstallQueue,
+    context: QueueContext,
+    published: Mutex<watch::Receiver<Vec<InstallRequestView>>>,
+}
+
+impl Fixture {
+    fn new(registered: RegisteredGadgets) -> Self {
+        let root = tempfile::tempdir().expect("create temp dir");
+        let queue = InstallQueue::new();
+        let published = Mutex::new(queue.subscribe());
+        let context = QueueContext {
+            installer: GadgetInstaller::new(
+                InstallPaths::new(&root.path().join("data")),
+                registered,
+            ),
+            staging: StagingArea::new(root.path().join("staging")),
+            platform: Some(Arc::new(crate::paths::PlatformPaths {
+                home: root.path().join("home"),
+                xdg_config: root.path().join("config"),
+                xdg_data: root.path().join("xdg-data"),
+            })),
+        };
+        Self {
+            root,
+            queue,
+            context,
+            published,
+        }
+    }
+
+    fn started(registered: RegisteredGadgets) -> Self {
+        let fixture = Self::new(registered);
+        let buffered = fixture.queue.start(fixture.context.clone());
+        assert!(buffered.is_empty());
+        fixture
+    }
+
+    /// True when a snapshot was published since the last call.
+    fn announced(&self) -> bool {
+        let mut published = self.published.lock().expect("receiver lock");
+        let changed = published.has_changed().expect("queue is alive");
+        published.borrow_and_update();
+        changed
+    }
+
+    fn staged_files(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.root.path().join("staging"))
+            .map(|entries| entries.map(|e| e.expect("dir entry").path()).collect())
+            .unwrap_or_default()
+    }
+
+    fn submit(&self, path: &Path) -> RequestId {
+        match self.queue.submit(
+            path.as_os_str(),
+            Path::new("/"),
+            InstallOrigin::SettingsPicker,
+        ) {
+            Submitted::Queued(id) => id,
+            other => panic!("expected a queued request, got {other:?}"),
+        }
+    }
+
+    fn submit_and_process(&self, path: &Path) -> RequestId {
+        let id = self.submit(path);
+        self.queue.process(&id);
+        id
+    }
+}
+
+fn state_of(queue: &InstallQueue, id: &str) -> RequestStateView {
+    queue
+        .snapshot()
+        .into_iter()
+        .find(|request| request.id == id)
+        .unwrap_or_else(|| panic!("request {id} not in the queue"))
+        .state
+}
+
+fn registered_user(id: &str, version: &str) -> RegisteredGadgets {
+    let (_dir, archive) = archive_with_manifest(id, version, "");
+    let manifest = ArchiveSource::open(&archive)
+        .expect("fixture opens")
+        .manifest()
+        .clone();
+    RegisteredGadgets::from_entries([(
+        id.to_string(),
+        Registration::User {
+            manifest: Box::new(manifest),
+            is_directory: false,
+        },
+    )])
+}
+
+// =========================================================
+// Submitting
+// =========================================================
+
+#[test]
+fn requests_before_start_are_buffered_until_start() {
+    let fixture = Fixture::new(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+
+    let submitted = fixture.queue.submit(
+        archive.as_os_str(),
+        Path::new("/"),
+        InstallOrigin::OsOpenFile,
+    );
+
+    assert!(matches!(submitted, Submitted::Buffered));
+    assert!(fixture.queue.snapshot().is_empty());
+
+    let started = fixture.queue.start(fixture.context.clone());
+
+    assert_eq!(started.len(), 1);
+    let snapshot = fixture.queue.snapshot();
+    assert_eq!(snapshot.len(), 1);
+    assert_eq!(snapshot[0].origin, InstallOrigin::OsOpenFile);
+    assert_eq!(snapshot[0].state, RequestStateView::Staging);
+}
+
+#[test]
+fn inputs_that_are_not_archives_are_ignored() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+
+    let submitted = fixture.queue.submit(
+        OsStr::new("/tmp/notes.txt"),
+        Path::new("/"),
+        InstallOrigin::SettingsDrop,
+    );
+
+    assert!(matches!(submitted, Submitted::Ignored));
+    assert!(fixture.queue.snapshot().is_empty());
+    assert!(!fixture.announced());
+}
+
+/// The raw input can hold what a person dropped or typed, and a warning
+/// reaches the log file.
+#[test]
+fn an_ignored_install_input_is_not_logged_by_its_text() {
+    crate::log_capture::install();
+    let fixture = Fixture::started(RegisteredGadgets::default());
+
+    let submitted = fixture.queue.submit(
+        OsStr::new("/tmp/SECRET-notes.txt"),
+        Path::new("/"),
+        InstallOrigin::SettingsDrop,
+    );
+
+    assert!(matches!(submitted, Submitted::Ignored));
+    let records = crate::log_capture::records_of(std::thread::current().id());
+    let ours: Vec<_> = records
+        .iter()
+        .filter(|record| record.target.ends_with("gadget_install::queue"))
+        .collect();
+    assert!(!ours.is_empty(), "the input is logged as ignored");
+    assert!(ours.iter().all(|record| !record.message.contains("SECRET")));
+}
+
+#[test]
+fn the_same_file_is_queued_once_while_pending() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let first = fixture.submit(&archive);
+
+    let again = fixture.queue.submit(
+        archive.as_os_str(),
+        Path::new("/"),
+        InstallOrigin::OsOpenFile,
+    );
+
+    assert!(matches!(again, Submitted::Ignored));
+    fixture.queue.dismiss(&first).expect("dismiss");
+    assert!(matches!(
+        fixture.queue.submit(
+            archive.as_os_str(),
+            Path::new("/"),
+            InstallOrigin::OsOpenFile
+        ),
+        Submitted::Queued(_)
+    ));
+}
+
+#[test]
+fn requests_keep_their_arrival_order() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_a, first) = archive_with_manifest("weather", "1.0.0", "");
+    let (_b, second) = archive_with_manifest("calendar", "1.0.0", "");
+
+    let first_id = fixture.submit(&first);
+    let second_id = fixture.submit(&second);
+
+    let ids: Vec<_> = fixture.queue.snapshot().into_iter().map(|r| r.id).collect();
+    assert_eq!(ids, vec![first_id, second_id]);
+}
+
+// =========================================================
+// Processing
+// =========================================================
+
+#[test]
+fn processing_stages_the_archive_and_builds_the_review() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) =
+        archive_with_manifest("weather", "1.0.0", "[permissions]\nclipboard = true\n");
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    assert_eq!(review.gadget.id, "weather");
+    assert_eq!(review.permissions.len(), 1);
+    assert_eq!(fixture.staged_files().len(), 1);
+}
+
+/// The resolved check of command rules runs at review time, so a
+/// gadget that would not load is refused visibly instead of
+/// failing after the restart.
+#[test]
+fn a_command_rule_rooted_in_the_app_data_is_rejected_in_the_review() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let inside = fixture.root.path().join("data/gadget-home/weather/repos");
+    let (_src, archive) = archive_with_manifest(
+        "weather",
+        "1.0.0",
+        &format!(
+            "[[permissions.command]]\nbinary = \"/bin/pwd\"\ncwd = \"{}\"\n",
+            inside.display()
+        ),
+    );
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    let ReviewAction::Reject { reason, detail } = &review.action else {
+        panic!("expected a rejection, got {:?}", review.action);
+    };
+    assert_eq!(
+        reason,
+        "This gadget asks to run programs in a way Torchsnap does not allow."
+    );
+    let detail = detail.as_deref().expect("the rejection carries the error");
+    assert!(detail.contains("can write"), "{detail}");
+    assert!(!detail.contains("does not allow"), "{detail}");
+    // The review shows the error as it is; it carries no Markdown.
+    assert!(!detail.contains('`'), "{detail}");
+}
+
+#[test]
+fn a_gadget_built_for_another_api_is_rejected_in_the_review_with_the_mismatch() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "api = \"0.2\"\n");
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    let ReviewAction::Reject { reason, .. } = &review.action else {
+        panic!("expected a rejection, got {:?}", review.action);
+    };
+    assert_eq!(
+        reason,
+        "Gadget weather was made for an older version of Torchsnap. Install an updated version of the gadget."
+    );
+}
+
+#[test]
+fn a_name_that_looks_like_an_installed_gadget_is_rejected_in_the_review() {
+    let fixture = Fixture::started(registered_user("weather", "1.0.0"));
+    // The installed gadget is named "Gadget weather"; this one uses a
+    // Cyrillic "e" under another id.
+    let manifest = r#"
+            [gadget]
+            id = "shell"
+            name = "Gadget w\u0435ather"
+            description = "Look-alike"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+        "#;
+    let (_src, archive) = write_archive(manifest, &[("gadget.wasm", b"fake wasm")]);
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    let ReviewAction::Reject { reason, detail } = &review.action else {
+        panic!("expected a rejection, got {:?}", review.action);
+    };
+    assert!(reason.contains("looks like \"Gadget weather\""), "{reason}");
+    assert_eq!(detail, &None);
+}
+
+#[test]
+fn a_command_rule_outside_the_app_data_is_installable() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest(
+        "weather",
+        "1.0.0",
+        "[[permissions.command]]\nbinary = \"/bin/pwd\"\ncwd = \"${home}/projects\"\n",
+    );
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    assert_eq!(review.action, ReviewAction::Install);
+}
+
+#[test]
+fn a_broken_archive_fails_with_its_error() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = write_archive_without_manifest(&[("README.md", b"no manifest")]);
+    let broken = archive.with_file_name("broken.torchsnap");
+    std::fs::rename(&archive, &broken).expect("rename fixture");
+
+    let id = fixture.submit_and_process(&broken);
+
+    let RequestStateView::Failed { message } = state_of(&fixture.queue, &id) else {
+        panic!("expected a failed request");
+    };
+    assert!(message.contains("staged gadget archive"), "{message}");
+    assert!(fixture.staged_files().is_empty());
+}
+
+#[test]
+fn an_archive_without_its_component_fails_with_the_read_error() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = write_archive(
+        r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Test gadget"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            "#,
+        &[],
+    );
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Failed { message } = state_of(&fixture.queue, &id) else {
+        panic!("expected a failed request");
+    };
+    assert!(
+        message.contains("read the gadget file `gadget.wasm` from the archive"),
+        "{message}"
+    );
+    assert!(fixture.staged_files().is_empty());
+}
+
+#[test]
+fn every_state_change_is_announced() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+
+    let id = fixture.submit(&archive);
+    assert!(fixture.announced());
+    assert_eq!(fixture.queue.subscribe().borrow().len(), 1);
+    fixture.queue.process(&id);
+    assert!(fixture.announced());
+    fixture.queue.confirm(&id).expect("confirm");
+    assert!(fixture.announced());
+    assert!(fixture.queue.subscribe().borrow().is_empty());
+
+    let other = fixture.submit_and_process(&archive);
+    fixture.announced();
+    fixture.queue.dismiss(&other).expect("dismiss");
+    assert!(fixture.announced());
+    assert!(fixture.queue.subscribe().borrow().is_empty());
+}
+
+// =========================================================
+// Dismissing
+// =========================================================
+
+#[test]
+fn dismissing_removes_the_request_and_its_staged_copy() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+
+    fixture.queue.dismiss(&id).expect("dismiss should succeed");
+
+    assert!(fixture.queue.snapshot().is_empty());
+    assert!(fixture.staged_files().is_empty());
+}
+
+/// Staging runs outside the queue lock, so a dismiss can land while
+/// it is still copying. The copy must not outlive the request.
+#[test]
+fn a_request_dismissed_during_staging_leaves_no_copy() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit(&archive);
+
+    fixture.queue.dismiss(&id).expect("dismiss should succeed");
+    fixture.queue.process(&id);
+
+    assert!(fixture.queue.snapshot().is_empty());
+    assert!(fixture.staged_files().is_empty());
+}
+
+#[test]
+fn dismissing_an_unknown_request_is_an_error() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+
+    assert!(fixture.queue.dismiss("01unknown").is_err());
+}
+
+// =========================================================
+// Confirming
+// =========================================================
+
+#[test]
+fn confirming_installs_and_removes_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+
+    let info = fixture.queue.confirm(&id).expect("confirm should succeed");
+
+    assert_eq!(info.id, "weather");
+    assert!(
+        fixture
+            .context
+            .installer
+            .paths()
+            .archive("weather")
+            .exists()
+    );
+    assert!(fixture.queue.snapshot().is_empty());
+    assert!(fixture.staged_files().is_empty());
+}
+
+#[test]
+fn a_second_confirm_of_the_same_request_is_rejected() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+    fixture.queue.confirm(&id).expect("first confirm");
+
+    assert!(fixture.queue.confirm(&id).is_err());
+}
+
+#[test]
+fn confirming_a_request_that_is_not_ready_is_rejected() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let staging = fixture.submit(&archive);
+
+    let error = fixture.queue.confirm(&staging).expect_err("still staging");
+    assert!(format!("{error:#}").contains("not ready"));
+
+    let (_b, broken) = write_archive_without_manifest(&[("README.md", b"x")]);
+    let failed = fixture.submit_and_process(&broken);
+    assert!(fixture.queue.confirm(&failed).is_err());
+}
+
+#[test]
+fn confirming_a_rejected_review_is_refused() {
+    let fixture = Fixture::started(RegisteredGadgets::from_entries([(
+        "weather".to_string(),
+        Registration::Builtin,
+    )]));
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+
+    assert!(fixture.queue.confirm(&id).is_err());
+    assert!(
+        !fixture
+            .context
+            .installer
+            .paths()
+            .archive("weather")
+            .exists()
+    );
+}
+
+/// Two queued files for the same id: after the first one installs,
+/// the second one's review ("fresh install") no longer describes
+/// what confirming it would do.
+#[test]
+fn a_decision_that_changed_since_the_review_fails_the_request() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let (_a, v1) = archive_with_manifest("weather", "1.0.0", "");
+    let (_b, v2) = archive_with_manifest("weather", "2.0.0", "");
+    let first = fixture.submit_and_process(&v1);
+    let second = fixture.submit_and_process(&v2);
+    fixture.queue.confirm(&first).expect("first install");
+
+    let error = fixture.queue.confirm(&second).expect_err("stale review");
+
+    assert!(format!("{error:#}").contains("changed since"));
+    assert!(matches!(
+        state_of(&fixture.queue, &second),
+        RequestStateView::Failed { .. }
+    ));
+}
+
+#[test]
+fn an_uninstall_after_the_review_fails_the_request() {
+    let fixture = Fixture::started(registered_user("weather", "1.0.0"));
+    let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
+    let id = fixture.submit_and_process(&v2);
+    fixture
+        .context
+        .installer
+        .lock_pending()
+        .record_uninstall("weather", true);
+
+    let error = fixture.queue.confirm(&id).expect_err("stale review");
+
+    assert!(format!("{error:#}").contains("changed since"));
+}
+
+#[test]
+fn confirming_publishes_the_pending_overview() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    let mut overview = fixture.context.installer.subscribe_pending();
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+    let id = fixture.submit_and_process(&archive);
+    assert!(!overview.has_changed().expect("installer is alive"));
+
+    fixture.queue.confirm(&id).expect("confirm");
+
+    assert_eq!(
+        overview.borrow_and_update()["weather"].kind,
+        crate::gadget_install::pending::PendingKind::Installed
+    );
+}
+
+#[test]
+fn a_failed_confirm_publishes_no_overview() {
+    let fixture = Fixture::started(registered_user("weather", "1.0.0"));
+    let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
+    let id = fixture.submit_and_process(&v2);
+    fixture
+        .context
+        .installer
+        .lock_pending()
+        .record_uninstall("weather", true);
+    let overview = fixture.context.installer.subscribe_pending();
+
+    fixture.queue.confirm(&id).expect_err("stale review");
+
+    assert!(!overview.has_changed().expect("installer is alive"));
+}
