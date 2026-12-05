@@ -94,15 +94,27 @@ fn vanished_package(resolve: &Resolve, package: PackageId, name: &str) -> Vec<Fi
         .map(|interface| interface_gone(name, interface))
         .collect();
     for (world_name, world_id) in &data.worlds {
-        let world = &resolve.worlds[*world_id];
-        for (direction, items) in [("import", &world.imports), ("export", &world.exports)] {
-            for key in items.keys() {
-                findings.push(world_item_gone(
-                    &format!("{name}/world/{world_name}"),
-                    direction,
-                    &item_name(resolve, key, name),
-                ));
-            }
+        findings.extend(world_items_gone(resolve, name, world_name, *world_id));
+    }
+    findings
+}
+
+/// Every import and export of a world the live contract no longer has.
+fn world_items_gone(
+    resolve: &Resolve,
+    package: &str,
+    world_name: &str,
+    world: wit_parser::WorldId,
+) -> Vec<Finding> {
+    let world = &resolve.worlds[world];
+    let mut findings = Vec::new();
+    for (direction, items) in [("import", &world.imports), ("export", &world.exports)] {
+        for key in items.keys() {
+            findings.push(world_item_gone(
+                &format!("{package}/world/{world_name}"),
+                direction,
+                &item_name(resolve, key, package),
+            ));
         }
     }
     findings
@@ -139,14 +151,20 @@ fn compare_package(released: Side, current: Side, package: &str, findings: &mut 
         }
     }
     for (name, released_world) in &released_package.worlds {
-        if let Some(current_world) = current_package.worlds.get(name) {
-            compare_world(
+        match current_package.worlds.get(name) {
+            Some(current_world) => compare_world(
                 released,
                 current,
                 (*released_world, *current_world),
                 (package, name),
                 findings,
-            );
+            ),
+            None => findings.extend(world_items_gone(
+                released.resolve,
+                package,
+                name,
+                *released_world,
+            )),
         }
     }
 }
@@ -237,8 +255,24 @@ fn type_ref(resolve: &Resolve, ty: &Type) -> String {
     };
     let definition = &resolve.types[id];
     match &definition.name {
-        Some(name) => name.clone(),
+        Some(name) => owned(resolve, definition, name),
         None => anonymous(resolve, &definition.kind),
+    }
+}
+
+/// A named type with the interface that defines it. Two interfaces may
+/// name different types alike, so which one a function or a `use` means is
+/// part of the contract.
+fn owned(resolve: &Resolve, definition: &wit_parser::TypeDef, name: &str) -> String {
+    let wit_parser::TypeOwner::Interface(interface) = definition.owner else {
+        return name.to_owned();
+    };
+    let interface = &resolve.interfaces[interface];
+    match (interface.package, &interface.name) {
+        (Some(package), Some(interface_name)) => {
+            format!("{}/{interface_name}.{name}", package_key(resolve, package))
+        }
+        _ => name.to_owned(),
     }
 }
 
@@ -784,6 +818,61 @@ mod tests {
         assert_eq!(
             ids(&compare(&released(), &live, false)),
             ["R3 torchsnap:host/things/alias-of-item"]
+        );
+    }
+
+    // ----- named types belong to their interface ---------
+
+    /// Two interfaces that both define `item`, and a third that uses the
+    /// one of `from`. Which one it uses is part of the contract.
+    fn using(version: &str, from: &str) -> Resolve {
+        resolve(&[&host(
+            version,
+            &format!(
+                "interface a {{ record item {{ name: string }} }}
+                 interface b {{ record item {{ size: u32 }} }}
+                 interface c {{ use {from}.{{item}}; take: func(x: item); }}"
+            ),
+        )])
+    }
+
+    #[test]
+    fn a_use_that_points_at_another_type_of_the_same_name_is_r3() {
+        let findings = compare(&using("0.10.0", "a"), &using("0.11.0", "b"), false);
+        assert_eq!(ids(&findings), ["R3 torchsnap:host/c/item"]);
+    }
+
+    #[test]
+    fn a_use_that_stays_passes() {
+        assert_eq!(
+            compare(&using("0.10.0", "a"), &using("0.11.0", "a"), false),
+            []
+        );
+    }
+
+    // ----- a world only the release has -------------------
+
+    #[test]
+    fn a_world_that_is_gone_loses_each_import_and_export_as_r5() {
+        let before = resolve(&[&host(
+            "0.10.0",
+            "interface a { f: func(); }
+             interface b { g: func(); }
+             world legacy { import a; export b; }
+             world current { import a; }",
+        )]);
+        let after = resolve(&[&host(
+            "0.11.0",
+            "interface a { f: func(); }
+             interface b { g: func(); }
+             world current { import a; }",
+        )]);
+        assert_eq!(
+            ids(&compare(&before, &after, false)),
+            [
+                "R5 torchsnap:host/world/legacy/export/b",
+                "R5 torchsnap:host/world/legacy/import/a",
+            ]
         );
     }
 
