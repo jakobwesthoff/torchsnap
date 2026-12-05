@@ -249,6 +249,10 @@ struct InstanceSlot {
     /// looks here before it opens the database and once the instance is in
     /// the slot.
     abort_requested: Arc<AtomicBool>,
+    /// Set when the last `enable()` failed, until the next one begins. The
+    /// host turns the gadget off only once `enable()` returned, so calls
+    /// that passed its gate before find the slot empty.
+    start_failed: AtomicBool,
     /// The request table of every instance this slot built, kept so a test
     /// can look into one after its start failed and the lane is gone.
     #[cfg(test)]
@@ -742,6 +746,7 @@ impl WasmGadgetBridge {
             published: std::sync::RwLock::new(None),
             starting: AtomicBool::new(false),
             abort_requested: Arc::new(AtomicBool::new(false)),
+            start_failed: AtomicBool::new(false),
             #[cfg(test)]
             built_tables: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -1007,35 +1012,48 @@ impl WasmGadgetBridge {
         anyhow::anyhow!(mismatch.user_message(&self.manifest.gadget.name))
     }
 
-    /// Clone the live instance out of the slot for a guest
-    /// call. Returns `None` only when the host dispatches
-    /// into a disabled bridge (shouldn't happen under the
-    /// current `AtomicBool` gating, but can occur
-    /// transiently if the bridge tore its instance down
-    /// after a guest `enable()` failure — see the
-    /// `Gadget::enable → Result` follow-up todo).
+    /// Clone the live instance out of the slot for a guest call. `None`
+    /// while the gadget is off, starts and has no instance yet, failed to
+    /// start, or crashed.
     fn current_instance(&self) -> Option<Arc<WasmGadgetInstance>> {
         self.slot.current_instance()
     }
 
-    /// Log a call that found no instance. After a crash that is the
-    /// expected tail: calls that passed the host's gate just before the
-    /// gadget was turned off. Any other empty slot is a host bug, the
-    /// known window after a guest `enable()` failure.
+    /// Whether a call that finds no instance is a known gap between the
+    /// host's gate and the slot: the gadget starts and has no instance yet,
+    /// or its last start failed and the host has not turned it off yet.
+    fn between_gate_and_instance(&self) -> bool {
+        self.slot.starting.load(Ordering::SeqCst) || self.slot.start_failed.load(Ordering::SeqCst)
+    }
+
+    /// Log a call that found no instance. Three empty slots are expected,
+    /// the calls that passed the host's gate before the gadget's state
+    /// changed: the tail of a crash, a start that opens the database and
+    /// runs the migrations before it builds the instance, and a failed
+    /// start, until the next start, since the host turns the gadget off
+    /// only once `enable()` returned. Any other empty slot is a host bug.
     fn log_dispatched_while_disabled(&self, method: &str) {
-        if self.slot.crashed.load(Ordering::Relaxed) {
-            self.log(
+        let expected = if self.slot.crashed.load(Ordering::Relaxed) {
+            Some("on a crashed gadget")
+        } else if self.slot.starting.load(Ordering::SeqCst) {
+            Some("while the gadget starts")
+        } else if self.slot.start_failed.load(Ordering::SeqCst) {
+            Some("after the gadget failed to start")
+        } else {
+            None
+        };
+        match expected {
+            Some(when) => self.log(
                 Level::Debug,
                 "gadget.bridge",
-                format!("{method} dispatched on a crashed gadget"),
-            );
-            return;
+                format!("{method} dispatched {when}"),
+            ),
+            None => self.log(
+                Level::Error,
+                "gadget.bridge",
+                format!("bug: {method} dispatched on disabled gadget"),
+            ),
         }
-        self.log(
-            Level::Error,
-            "gadget.bridge",
-            format!("bug: {method} dispatched on disabled gadget"),
-        );
     }
 
     /// Runs `event` alone in a `gadget-events` call on the gadget's lane and
@@ -1284,8 +1302,14 @@ impl Gadget for WasmGadgetBridge {
 
     fn enable(&self) -> anyhow::Result<()> {
         self.slot.abort_requested.store(false, Ordering::SeqCst);
+        self.slot.start_failed.store(false, Ordering::SeqCst);
         self.slot.starting.store(true, Ordering::SeqCst);
         let started = self.start_up();
+        // Set before `starting` goes, so a call in between finds one of the
+        // two and is taken as expected.
+        if started.is_err() {
+            self.slot.start_failed.store(true, Ordering::SeqCst);
+        }
         self.slot.starting.store(false, Ordering::SeqCst);
         started
     }
@@ -1592,7 +1616,11 @@ impl ErasedSearch for WasmGadgetBridge {
 
     fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
         let Some(instance) = self.current_instance() else {
-            self.log_dispatched_while_disabled("search()");
+            // A search runs per keystroke, so the expected gaps would write
+            // a record per key.
+            if !self.between_gate_and_instance() {
+                self.log_dispatched_while_disabled("search()");
+            }
             return None;
         };
         // Every keystroke would park another thread on the store behind a
@@ -4917,6 +4945,115 @@ migrations = ["migrations/001_init.sql"]
         Gadget::enable(&bridge).expect("an abort of no start leaves the next one alone");
 
         assert!(bridge.instance_is_some());
+    }
+
+    // ---- calls that find no instance -------------------------
+
+    /// The level and text of every `gadget.bridge` record of `collector`.
+    fn bridge_records(collector: &crate::console::Collector) -> Vec<(Level, String)> {
+        collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.bridge")
+            .map(|record| (record.level, record.message.clone()))
+            .collect()
+    }
+
+    /// A minimal gadget whose start runs `during_start` before its instance
+    /// exists, the window in which the database opens, and its records.
+    fn records_of_a_start_that_runs(
+        during_start: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
+    ) -> Vec<(Level, String)> {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+        *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(during_start));
+        Gadget::enable(&bridge).expect("enables");
+        bridge.disable();
+        bridge_records(&collector)
+    }
+
+    #[test]
+    fn a_search_dispatched_while_the_gadget_starts_writes_nothing() {
+        let records = records_of_a_start_that_runs(|bridge| {
+            assert!(ErasedSearch::search(bridge, "x", None).is_none());
+        });
+        assert_eq!(records, []);
+    }
+
+    #[test]
+    fn a_stats_call_dispatched_while_the_gadget_starts_writes_a_debug_record() {
+        let records = records_of_a_start_that_runs(|bridge| {
+            assert!(Gadget::stats(bridge, "item").is_err());
+        });
+        assert_eq!(
+            records,
+            [(
+                Level::Debug,
+                "stats() dispatched while the gadget starts".to_owned()
+            )]
+        );
+    }
+
+    /// A gadget whose `enable()` failed, and its records.
+    fn failed_start() -> (WasmGadgetBridge, crate::console::Collector) {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("failing-enable-gadget", tmp.path());
+        Gadget::enable(&bridge).expect_err("the fixture's enable fails");
+        (bridge, collector)
+    }
+
+    #[test]
+    fn a_search_after_a_failed_start_writes_nothing() {
+        let (bridge, collector) = failed_start();
+        assert!(ErasedSearch::search(&bridge, "x", None).is_none());
+        assert_eq!(bridge_records(&collector), []);
+    }
+
+    #[test]
+    fn a_stats_call_after_a_failed_start_writes_a_debug_record() {
+        let (bridge, collector) = failed_start();
+        assert!(Gadget::stats(&bridge, "item").is_err());
+        assert_eq!(
+            bridge_records(&collector),
+            [(
+                Level::Debug,
+                "stats() dispatched after the gadget failed to start".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_call_after_a_crash_writes_a_debug_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
+        Gadget::enable(&bridge).expect("the fixture enables");
+        assert!(ErasedSearch::search(&bridge, "trap", None).is_none());
+
+        assert!(Gadget::stats(&bridge, "item").is_err());
+
+        assert_eq!(
+            bridge_records(&collector),
+            [(
+                Level::Debug,
+                "stats() dispatched on a crashed gadget".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_search_of_a_gadget_that_was_never_started_writes_the_bug_record() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+
+        assert!(ErasedSearch::search(&bridge, "x", None).is_none());
+
+        assert_eq!(
+            bridge_records(&collector),
+            [(
+                Level::Error,
+                "bug: search() dispatched on disabled gadget".to_owned()
+            )]
+        );
     }
 
     #[test]
