@@ -417,7 +417,14 @@ fn a_looping_enable_reaches_settings_with_the_time_limit() {
     };
     let (_runtime, instance) = instance_under(limits);
     instance
-        .on_setting_changed("loop_enable", "1")
+        .update(&[super::lane::Queued {
+            event: super::lane::Event::Setting {
+                key: "loop_enable".into(),
+                value: "1".into(),
+            },
+            stamp: None,
+        }])
+        .expect("the call does not trap")
         .expect("arm the loop");
 
     let error =

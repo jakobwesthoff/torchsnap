@@ -1014,14 +1014,17 @@ impl Gadget for WasmGadgetBridge {
                 return;
             }
         };
-        let Some(instance) = self.current_instance() else {
+        let Some(lane) = self.slot.lane() else {
             self.log_dispatched_while_disabled(&format!("setting_changed({key})"));
             return;
         };
-        crate::best_effort::discard(
-            self.guest_result(&instance, instance.on_setting_changed(key, &json)),
-            "the instance records its own failures in the console",
-        );
+        lane.enqueue(Queued {
+            event: Event::Setting {
+                key: key.to_owned(),
+                value: json,
+            },
+            stamp: None,
+        });
     }
 
     /// Sends the press to the guest's `gadget-events.update` (ADR 77) and
@@ -1589,6 +1592,30 @@ mod tests {
         assert_eq!(gadget, "async-gadget");
         assert_eq!(stamp, None);
         assert_eq!(effects, vec![Effect::RefreshSearch]);
+    }
+
+    /// The rows of the fixture's log once its lane has run everything queued.
+    fn log_after_idle(bridge: &WasmGadgetBridge) -> Vec<String> {
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+        assert!(
+            lane.wait_idle(std::time::Duration::from_secs(10)),
+            "the lane runs what was queued"
+        );
+        lane.run_stats("log", std::time::Duration::from_secs(10))
+            .expect("the log answers")
+            .into_iter()
+            .map(|row| row.value)
+            .collect()
+    }
+
+    #[test]
+    fn a_setting_change_reaches_the_gadget_as_an_event_of_its_lane() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+
+        Gadget::setting_changed(&bridge, "theme", serde_json::json!("dark"));
+
+        assert_eq!(log_after_idle(&bridge), vec!["setting theme=\"dark\""]);
     }
 
     #[test]
@@ -2461,7 +2488,11 @@ migrations = ["migrations/001_init.sql"]
     #[test]
     fn a_trap_in_entries_turns_the_gadget_off() {
         a_trap_turns_the_gadget_off(|bridge| {
+            // The change is queued: entries must see it, so the lane runs it
+            // first.
+            let lane = bridge.lane().expect("an enabled gadget has a lane");
             bridge.setting_changed("trap_entries", serde_json::json!(true));
+            assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
             assert!(bridge.entries().is_empty());
         });
     }
@@ -2493,7 +2524,10 @@ migrations = ["migrations/001_init.sql"]
     #[test]
     fn a_trap_in_a_setting_change_turns_the_gadget_off() {
         a_trap_turns_the_gadget_off(|bridge| {
+            // The change is queued and the call runs on the lane's thread.
+            let lane = bridge.lane().expect("an enabled gadget has a lane");
             bridge.setting_changed("trap", serde_json::json!(1));
+            assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
         });
     }
 

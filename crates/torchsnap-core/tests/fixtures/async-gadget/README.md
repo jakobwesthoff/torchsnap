@@ -23,3 +23,7 @@ Modes:
 - `problem`, `refresh`: answer `report_problem` and `refresh_search`.
 - `timers:<n>`: from now on the gadget subscribes to `n` timers `t0` to
   `t<n-1>` of one hour; each tick is logged.
+
+A setting change, a shortcut press, a scheduled task and a settings action
+are each logged as `setting <key>=<json>`, `shortcut <id>`,
+`scheduled <id>` and `settings action <item>`.

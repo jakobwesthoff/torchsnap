@@ -467,38 +467,6 @@ impl WasmGadgetInstance {
         result
     }
 
-    /// Call the guest's `on-setting-changed` export. Used by
-    /// the bridge's `setting_changed` trait override after the
-    /// host's `CoalescingDispatcher` has deduplicated rapid
-    /// writes to the same key.
-    pub fn on_setting_changed(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        // A gadget without the export has no use for the change.
-        let Some(guest) = &self.exports.setting_events else {
-            return Ok(());
-        };
-        let op = self.console.op("gadget.setting");
-        op.field("key", key);
-        let mut call = self.begin_call(&op, GuestExport::OnSettingChanged);
-        let result = guest
-            .call_on_setting_changed(&mut *call, key, value)
-            .map_err(|trap| call.trapped(&op, "call the gadget's on_setting_changed()", trap));
-        drop(call);
-        match &result {
-            Ok(()) => op.finish_at(
-                Level::Debug,
-                format!("{} took the change of \"{key}\"", self.gadget_name()),
-            ),
-            Err(error) => op.fail(
-                format!(
-                    "{} could not take the change of \"{key}\"",
-                    self.gadget_name()
-                ),
-                error,
-            ),
-        }
-        result
-    }
-
     /// Call the guest's `tasks::run-task` export.
     ///
     /// Used by the per-gadget scheduler loop to fire a

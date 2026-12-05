@@ -34,7 +34,6 @@ const WIT_VERSION: &str = "0.5.0";
 pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
     pub(crate) gadget_events: Option<gadget_events::Guest>,
-    pub(crate) setting_events: Option<setting_events::Guest>,
     pub(crate) search: Option<search::Guest>,
     pub(crate) messaging: Option<messaging::Guest>,
     pub(crate) tasks: Option<tasks::Guest>,
@@ -120,11 +119,11 @@ impl GadgetExports {
         // still type-checked, so a component built against another version
         // of it is refused with its name.
         optional!(shortcuts, "shortcuts");
+        optional!(setting_events, "setting-events");
 
         Ok(Self {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
-            setting_events: optional!(setting_events, "setting-events"),
             search: optional!(search, "search"),
             messaging: optional!(messaging, "messaging"),
             tasks: optional!(tasks, "tasks"),

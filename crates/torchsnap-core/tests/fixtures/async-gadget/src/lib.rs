@@ -151,6 +151,22 @@ impl Gadget for AsyncGadget {
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
         match event {
             GadgetEvent::Msg(Msg::Do(mode)) => self.begin(&mode),
+            GadgetEvent::Setting { key, value } => {
+                self.log.push(format!("setting {key}={value}"));
+                Cmd::none()
+            }
+            GadgetEvent::Shortcut(id) => {
+                self.log.push(format!("shortcut {id}"));
+                Cmd::none()
+            }
+            GadgetEvent::Scheduled(id) => {
+                self.log.push(format!("scheduled {id}"));
+                Cmd::none()
+            }
+            GadgetEvent::SettingsAction(item) => {
+                self.log.push(format!("settings action {item}"));
+                Cmd::none()
+            }
             GadgetEvent::Msg(Msg::Done(text)) => {
                 self.log.push(text.clone());
                 match text.as_str() {

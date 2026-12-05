@@ -147,10 +147,7 @@ impl RequestAccess {
                 take: false,
                 cancel: true,
             },
-            GuestExport::OnSettingChanged
-            | GuestExport::RunTask
-            | GuestExport::HandleMessage
-            | GuestExport::Entries => Self::NONE,
+            GuestExport::RunTask | GuestExport::HandleMessage | GuestExport::Entries => Self::NONE,
         }
     }
 }
@@ -1170,7 +1167,6 @@ mod tests {
         let starting: Vec<GuestExport> = [
             GuestExport::Enable,
             GuestExport::Disable,
-            GuestExport::OnSettingChanged,
             GuestExport::RunTask,
             GuestExport::HandleMessage,
             GuestExport::Entries,
@@ -1219,7 +1215,6 @@ mod tests {
     #[test]
     fn the_calls_the_host_no_longer_makes_touch_no_request() {
         for export in [
-            GuestExport::OnSettingChanged,
             GuestExport::RunTask,
             GuestExport::HandleMessage,
             GuestExport::Entries,
