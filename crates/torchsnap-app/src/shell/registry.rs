@@ -178,9 +178,9 @@ pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
 
 fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), ShellError> {
     if let Some(message) = W::unavailable(cx) {
-        return Err(ShellError::OpenFailed {
+        return Err(ShellError::Unavailable {
             window: W::ID,
-            message,
+            reason: message,
         });
     }
     let existing = registry(cx)
@@ -198,10 +198,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         });
         if reopened.is_err() {
             registry(cx).open.remove(&W::ID);
-            return Err(ShellError::OpenFailed {
-                window: W::ID,
-                message: "the window was gone; the next open creates it".into(),
-            });
+            return Err(ShellError::Gone { window: W::ID });
         }
         if W::PRESENTATION == Presentation::Activate {
             present::activate_app(cx);
@@ -229,7 +226,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         })
         .map_err(|error| ShellError::OpenFailed {
             window: W::ID,
-            message: error.to_string(),
+            source: error.into(),
         })?;
     registry(cx).open.insert(W::ID, handle.into());
 
@@ -280,10 +277,7 @@ fn show_panel<W: WindowSpec>(
         return Ok(());
     }
     force_close(W::ID, cx);
-    Err(ShellError::OpenFailed {
-        window: W::ID,
-        message: "the panel could not be placed and shown".into(),
-    })
+    Err(ShellError::NotShown { window: W::ID })
 }
 
 /// Re-reads `may_close` and enables or disables the close button to
@@ -455,10 +449,13 @@ pub fn screenshot(id: WindowId, path: &std::path::Path, cx: &mut App) -> Result<
         .copied()
         .ok_or(ShellError::NotOpen(id))?;
     let image = render(id, handle, cx)?;
-    image.save(path).map_err(|error| ShellError::OpenFailed {
-        window: id,
-        message: format!("cannot write {}: {error}", path.display()),
-    })
+    image
+        .save(path)
+        .map_err(|source| ShellError::ScreenshotNotWritten {
+            window: id,
+            path: path.to_path_buf(),
+            source,
+        })
 }
 
 #[cfg(feature = "window-screenshot")]
@@ -474,11 +471,11 @@ fn render(
         })
         .map_err(|error| ShellError::OpenFailed {
             window: id,
-            message: error.to_string(),
+            source: error.into(),
         })?
         .map_err(|error| ShellError::OpenFailed {
             window: id,
-            message: error.to_string(),
+            source: error.into(),
         })
 }
 
@@ -693,7 +690,7 @@ mod tests {
             assert!(!is_open(WindowId::Launcher, cx));
             result
         });
-        assert!(matches!(result, Err(ShellError::OpenFailed { .. })));
+        assert!(matches!(result, Err(ShellError::NotShown { .. })));
         cx.run_until_parked();
         assert!(cx.windows().is_empty());
     }
@@ -748,7 +745,10 @@ mod tests {
     #[gpui::test]
     fn an_unregistered_window_does_not_open(cx: &mut TestAppContext) {
         let result = cx.update(|cx| open(OpenRequest::Console, cx));
-        assert_eq!(result, Err(ShellError::NotRegistered(WindowId::Console)));
+        assert!(matches!(
+            result,
+            Err(ShellError::NotRegistered(WindowId::Console))
+        ));
     }
 
     #[gpui::test]
@@ -823,7 +823,7 @@ mod tests {
                 },
                 cx,
             );
-            assert_eq!(open(settings("x"), cx), Ok(()));
+            open(settings("x"), cx).expect("opens");
         });
     }
 
@@ -833,8 +833,8 @@ mod tests {
             register::<Probe>(cx);
             open(settings("gadgets"), cx).expect("opens");
             assert_eq!(
-                snapshot(WindowId::Settings, cx),
-                Ok(serde_json::json!({"section": "gadgets"}))
+                snapshot(WindowId::Settings, cx).expect("a snapshot"),
+                serde_json::json!({"section": "gadgets"})
             );
         });
     }
@@ -846,8 +846,8 @@ mod tests {
             open(settings("general"), cx).expect("opens");
             open(settings("gadgets"), cx).expect("reopens");
             assert_eq!(
-                snapshot(WindowId::Settings, cx),
-                Ok(serde_json::json!({"section": "gadgets"}))
+                snapshot(WindowId::Settings, cx).expect("a snapshot"),
+                serde_json::json!({"section": "gadgets"})
             );
         });
     }
@@ -855,15 +855,15 @@ mod tests {
     #[gpui::test]
     fn a_snapshot_of_a_closed_or_unknown_window_is_an_error(cx: &mut TestAppContext) {
         cx.update(|cx| {
-            assert_eq!(
+            assert!(matches!(
                 snapshot(WindowId::Settings, cx),
                 Err(ShellError::NotRegistered(WindowId::Settings))
-            );
+            ));
             register::<Probe>(cx);
-            assert_eq!(
+            assert!(matches!(
                 snapshot(WindowId::Settings, cx),
                 Err(ShellError::NotOpen(WindowId::Settings))
-            );
+            ));
         });
     }
 
@@ -873,10 +873,10 @@ mod tests {
             register::<Probe>(cx);
             open(settings("general"), cx).expect("opens");
             register_opener(WindowId::Settings, |_, _| Ok(()), cx);
-            assert_eq!(
+            assert!(matches!(
                 snapshot(WindowId::Settings, cx),
                 Err(ShellError::NotOpen(WindowId::Settings))
-            );
+            ));
         });
     }
 
@@ -911,10 +911,10 @@ mod tests {
         cx.update(|cx| {
             register::<Probe>(cx);
             open(settings("general"), cx).expect("opens");
-            assert_eq!(
+            assert!(matches!(
                 screenshot(WindowId::Settings, std::path::Path::new("/tmp/x.png"), cx),
                 Err(ShellError::NoRenderer)
-            );
+            ));
         });
     }
 
@@ -922,10 +922,10 @@ mod tests {
     fn a_screenshot_of_a_window_that_is_not_open_is_an_error(cx: &mut TestAppContext) {
         cx.update(|cx| {
             register::<Probe>(cx);
-            assert_eq!(
+            assert!(matches!(
                 screenshot(WindowId::Settings, std::path::Path::new("/tmp/x.png"), cx),
                 Err(ShellError::NotOpen(WindowId::Settings))
-            );
+            ));
         });
     }
 }

@@ -107,12 +107,6 @@ pub fn run_startup(
     Startup { reopen_settings }
 }
 
-/// The failure of an install operation as the page shows it: a fixed
-/// sentence for the user, core's reason for the log and a copy button.
-fn failure(message: &str, error: &anyhow::Error) -> PortError {
-    PortError::new(message).with_detail(format!("{error:#}"))
-}
-
 impl InstallPort for CoreInstall {
     fn queue(&self) -> Vec<InstallRequestView> {
         self.queue.snapshot()
@@ -133,14 +127,14 @@ impl InstallPort for CoreInstall {
         self.installer
             .uninstall(id)
             .map(|_| ())
-            .map_err(|error| failure("The gadget was not uninstalled", &error))
+            .map_err(|error| PortError::caused_by("The gadget was not uninstalled", error))
     }
 
     fn undo(&self, id: &str) -> Result<(), PortError> {
         self.installer
             .undo(id)
             .map(|_| ())
-            .map_err(|error| failure("The change was not undone", &error))
+            .map_err(|error| PortError::caused_by("The change was not undone", error))
     }
 
     fn submit(&self, paths: &[PathBuf], origin: InstallOrigin) {
@@ -153,19 +147,19 @@ impl InstallPort for CoreInstall {
         self.queue
             .confirm(id)
             .map(|_| ())
-            .map_err(|error| failure("The gadget was not installed", &error))
+            .map_err(|error| PortError::caused_by("The gadget was not installed", error))
     }
 
     fn dismiss(&self, id: &str) -> Result<(), PortError> {
         self.queue
             .dismiss(id)
-            .map_err(|error| failure("The request was not dismissed", &error))
+            .map_err(|error| PortError::caused_by("The request was not dismissed", error))
     }
 
     fn restart_to_apply(&self) -> Result<(), PortError> {
         self.installer
             .restart_to_apply(|| (self.relaunch)())
-            .map_err(|error| failure("Torchsnap did not restart", &error))
+            .map_err(|error| PortError::caused_by("Torchsnap did not restart", error))
     }
 }
 

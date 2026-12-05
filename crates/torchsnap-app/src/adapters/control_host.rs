@@ -15,6 +15,8 @@ use torchsnap_core::control::handler::ControlError;
 use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 
+use torchsnap_core::error::Chain;
+
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::{OpenRequest, ShellError, WindowId};
@@ -160,16 +162,17 @@ fn control_error(error: BridgeError) -> ControlError {
 }
 
 fn shell_error(error: ShellError) -> ControlError {
+    let message = Chain(&error).to_string();
     match error {
-        ShellError::OpenFailed { .. } => ControlError::Internal {
-            message: error.to_string(),
-        },
+        ShellError::OpenFailed { .. }
+        | ShellError::Unavailable { .. }
+        | ShellError::Gone { .. }
+        | ShellError::NotShown { .. }
+        | ShellError::ScreenshotNotWritten { .. } => ControlError::Internal { message },
         ShellError::NotRegistered(_)
         | ShellError::WrongRequest(_)
         | ShellError::NotOpen(_)
-        | ShellError::NoRenderer => ControlError::InvalidState {
-            message: error.to_string(),
-        },
+        | ShellError::NoRenderer => ControlError::InvalidState { message },
     }
 }
 

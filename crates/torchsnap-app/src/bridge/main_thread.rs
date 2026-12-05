@@ -11,7 +11,6 @@
 //! that a foreground task drains; calls that need an answer wait for it
 //! with a timeout.
 
-use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
@@ -28,31 +27,22 @@ pub const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 type Job = Box<dyn FnOnce(&mut App) + Send>;
 
 /// Why a crossing between the threads has no answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BridgeError {
     /// `ask` was called on the main thread, which would wait for itself.
+    #[error("the main thread cannot wait for itself")]
     OnMainThread,
     /// The app is quitting, or the foreground task is gone.
+    #[error("the app is shutting down")]
     ShuttingDown,
     /// The main thread did not answer within the timeout.
+    #[error("the app did not answer in time")]
     Timeout,
     /// A `call` or `call_blocking` job panicked or was cancelled by core's
     /// runtime shutting down.
+    #[error("a background task failed")]
     TaskFailed,
 }
-
-impl fmt::Display for BridgeError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::OnMainThread => "the main thread cannot wait for itself",
-            Self::ShuttingDown => "the app is shutting down",
-            Self::Timeout => "the app did not answer in time",
-            Self::TaskFailed => "a background task failed",
-        })
-    }
-}
-
-impl std::error::Error for BridgeError {}
 
 /// A handle to the foreground queue. Cheap to clone and `Send`. Clones
 /// share the queue and the closing state.

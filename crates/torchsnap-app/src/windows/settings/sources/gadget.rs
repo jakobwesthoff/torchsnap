@@ -15,6 +15,7 @@ use std::rc::Rc;
 use gpui::{App, Entity, SharedString, Subscription, Task, Window};
 use serde::Deserialize;
 use serde_json::Value;
+use torchsnap_core::error::SharedError;
 use torchsnap_core::settings::page::SettingsPage;
 
 use crate::app_state;
@@ -120,7 +121,10 @@ struct ActionReply {
 }
 
 fn unreadable(error: serde_json::Error) -> PortError {
-    PortError::new("The gadget sent an answer the page cannot read").with_detail(error.to_string())
+    PortError::caused_by(
+        "The gadget sent an answer the page cannot read",
+        SharedError::new(error),
+    )
 }
 
 /// `{"rows":[{"label":"..","value":".."}]}`
@@ -198,6 +202,10 @@ mod tests {
                 "The gadget sent an answer the page cannot read"
             );
             assert!(error.detail.is_some(), "{answer} names its cause");
+            assert!(
+                error.cause.is_some(),
+                "{answer} keeps its cause for the log"
+            );
         }
     }
 

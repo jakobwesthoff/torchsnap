@@ -5,9 +5,10 @@
 //! What a window is to the registry: its id, how it opens, and the
 //! request that names it with its parameters.
 
-use std::fmt;
+use std::path::PathBuf;
 
 use gpui::{App, Context, Render, Window, WindowOptions};
+use torchsnap_core::error::Cause;
 use torchsnap_platform::Rect;
 
 /// One id per kind of window; at most one window of each exists.
@@ -89,39 +90,47 @@ impl OpenRequest {
 }
 
 /// Why a window did not open.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error)]
 pub enum ShellError {
     /// No window registered for the id.
+    #[error("no window is registered as {0:?}")]
     NotRegistered(WindowId),
     /// The request does not carry the parameters the window takes.
+    #[error("the request does not open {0:?}")]
     WrongRequest(WindowId),
     /// The window is registered but not open.
+    #[error("the {0:?} window is not open")]
     NotOpen(WindowId),
     /// This build cannot render windows to an image.
+    #[error(
+        "this build cannot render a window to an image; build with the `window-screenshot` feature"
+    )]
     NoRenderer,
-    /// GPUI refused to open the window.
-    OpenFailed { window: WindowId, message: String },
+    /// The window says it cannot open right now (`WindowSpec::unavailable`).
+    #[error("the {window:?} window did not open: {reason}")]
+    Unavailable { window: WindowId, reason: String },
+    /// The registry held a handle to a window that no longer exists.
+    #[error("the {window:?} window did not open: the window was gone; the next open creates it")]
+    Gone { window: WindowId },
+    /// A panel opened but could not be placed and shown.
+    #[error("the {window:?} window did not open: the panel could not be placed and shown")]
+    NotShown { window: WindowId },
+    /// GPUI refused to open or draw the window.
+    #[error("the {window:?} window did not open")]
+    OpenFailed {
+        window: WindowId,
+        #[source]
+        source: Cause,
+    },
+    /// The screenshot of the window could not be written.
+    #[error("the {window:?} window did not open: cannot write {}", path.display())]
+    ScreenshotNotWritten {
+        window: WindowId,
+        path: PathBuf,
+        #[source]
+        source: image::ImageError,
+    },
 }
-
-impl fmt::Display for ShellError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotRegistered(id) => write!(f, "no window is registered as {id:?}"),
-            Self::WrongRequest(id) => write!(f, "the request does not open {id:?}"),
-            Self::NotOpen(id) => write!(f, "the {id:?} window is not open"),
-            Self::NoRenderer => write!(
-                f,
-                "this build cannot render a window to an image; \
-                 build with the `window-screenshot` feature"
-            ),
-            Self::OpenFailed { window, message } => {
-                write!(f, "the {window:?} window did not open: {message}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ShellError {}
 
 /// A window the registry opens, focuses and closes.
 pub trait WindowSpec: Render + Sized + 'static {
@@ -165,6 +174,7 @@ pub trait WindowSpec: Render + Sized + 'static {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use torchsnap_core::error::{Chain, find_source};
 
     #[test]
     fn a_window_is_named_by_its_label_or_its_lower_case_name() {
@@ -181,6 +191,79 @@ mod tests {
         for (name, id) in names {
             assert_eq!(WindowId::from_name(name), Some(id), "{name}");
         }
+    }
+
+    #[test]
+    fn a_shell_error_words_itself_as_it_always_did() {
+        let window = WindowId::Console;
+        let texts = [
+            (
+                ShellError::NotRegistered(window),
+                "no window is registered as Console",
+            ),
+            (
+                ShellError::WrongRequest(window),
+                "the request does not open Console",
+            ),
+            (
+                ShellError::NotOpen(window),
+                "the Console window is not open",
+            ),
+            (
+                ShellError::NoRenderer,
+                "this build cannot render a window to an image; build with the \
+                 `window-screenshot` feature",
+            ),
+            (
+                ShellError::Unavailable {
+                    window,
+                    reason: "collection is off".into(),
+                },
+                "the Console window did not open: collection is off",
+            ),
+            (
+                ShellError::Gone { window },
+                "the Console window did not open: the window was gone; the next open creates it",
+            ),
+            (
+                ShellError::NotShown { window },
+                "the Console window did not open: the panel could not be placed and shown",
+            ),
+        ];
+        for (error, text) in texts {
+            assert_eq!(error.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn an_open_failure_keeps_the_cause_after_the_colon() {
+        let error = ShellError::OpenFailed {
+            window: WindowId::Console,
+            source: anyhow::anyhow!("no display").into(),
+        };
+
+        assert_eq!(error.to_string(), "the Console window did not open");
+        assert_eq!(
+            Chain(&error).to_string(),
+            "the Console window did not open: no display"
+        );
+    }
+
+    #[test]
+    fn a_screenshot_that_cannot_be_written_names_the_file_and_keeps_the_image_error() {
+        let cause = image::ImageError::IoError(std::io::Error::other("disk full"));
+        let cause_text = cause.to_string();
+        let error = ShellError::ScreenshotNotWritten {
+            window: WindowId::Console,
+            path: "/tmp/x.png".into(),
+            source: cause,
+        };
+
+        assert_eq!(
+            Chain(&error).to_string(),
+            format!("the Console window did not open: cannot write /tmp/x.png: {cause_text}")
+        );
+        assert!(find_source::<image::ImageError>(&error).is_some());
     }
 
     #[test]

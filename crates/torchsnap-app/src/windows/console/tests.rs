@@ -54,7 +54,7 @@ fn feed(fake: &Arc<FakeConsole>, from: u64, count: u64, cx: &mut VisualTestConte
 #[gpui::test]
 fn the_window_opens_while_collection_is_on(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
-    assert_eq!(open(&fake, cx), Ok(()));
+    open(&fake, cx).expect("opens");
     assert!(cx.update(|cx| registry::is_open(WindowId::Console, cx)));
 }
 
@@ -65,7 +65,7 @@ fn the_window_refuses_to_open_while_collection_is_off(cx: &mut TestAppContext) {
     assert!(
         matches!(
             result,
-            Err(ShellError::OpenFailed {
+            Err(ShellError::Unavailable {
                 window: WindowId::Console,
                 ..
             })
