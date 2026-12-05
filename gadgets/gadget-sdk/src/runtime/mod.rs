@@ -353,6 +353,8 @@ pub fn stop() {
     executor::drop_owner(Owner::Gadget);
     HELD.with(|held| held.borrow_mut().clear());
     catalog::forget_published();
+    // The host ends every session of a gadget it disables.
+    crate::views::forget_sessions();
     if let Some(held) = take_held() {
         (held.stop)(held.value);
     }

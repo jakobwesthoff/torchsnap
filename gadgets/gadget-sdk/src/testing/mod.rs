@@ -47,12 +47,16 @@ pub(crate) mod host;
 #[cfg(test)]
 mod inline_tests;
 mod manifest;
+mod session;
+#[cfg(test)]
+mod session_tests;
 mod state;
 #[cfg(test)]
 mod tests;
 
 pub use answer::{Validated, content_text, dump, validate};
 pub use driver::*;
+pub use session::{TestSession, open};
 use state::Held;
 pub use state::{LogRecord, Opened, StartedRequest};
 
@@ -244,6 +248,14 @@ impl Fakes {
     /// lifts it.
     pub fn published_catalogs(&self) -> Vec<WireTree> {
         state::with(|s| s.published.clone())
+    }
+
+    // ---- views ----------------------------------------------
+
+    /// Every `notify` the gadget sent, oldest first: the session it named
+    /// (none for every session) and the message as the host carries it.
+    pub fn notified(&self) -> Vec<(Option<u64>, String)> {
+        state::with(|s| s.notified.clone())
     }
 }
 

@@ -64,6 +64,8 @@ pub mod settings_page;
 pub mod sql_storage;
 pub mod time;
 mod tree;
+#[doc(hidden)]
+pub mod views;
 pub mod website_metadata;
 
 #[cfg(feature = "testing")]
@@ -98,8 +100,10 @@ pub use gadget::{Gadget, GadgetEvent, StartContext};
 pub use settings_page::StatsReply;
 pub use torchsnap::gadget::ui_types as wit_ui_types;
 pub use torchsnap_gadget_ui::{
-    Action, Actions, Cmd, Effect, Icon, Never, Scored, SearchResponse, Slot, Sub, ViewRequest, ui,
+    Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, Scored, SearchResponse, Slot,
+    Sub, View, ViewInfo, ViewRequest, ui,
 };
+pub use views::{GadgetViews, notify, to_gadget};
 
 // =========================================================
 // Host import re-exports
@@ -125,8 +129,12 @@ use crate::torchsnap::host as imports;
 // does not cover.
 #[cfg(feature = "testing")]
 use crate::testing::host::catalog as catalog_import;
+#[cfg(feature = "testing")]
+use crate::testing::host::ui_host as ui_host_import;
 #[cfg(not(feature = "testing"))]
 use crate::torchsnap::gadget::catalog as catalog_import;
+#[cfg(not(feature = "testing"))]
+use crate::torchsnap::gadget::ui_host as ui_host_import;
 
 pub use imports::logging as logging_host;
 pub use imports::settings as settings_host;
@@ -147,10 +155,10 @@ pub mod prelude {
     //! import modules (`assets`, `clipboard`, `frecency`, `opener`,
     //! ...) and the logging macros.
     pub use super::{
-        Action, Actions, Cmd, Effect, Icon, Never, RequestError, Scored, SearchResponse, Slot, Sub,
-        ViewRequest, ui,
+        Action, Actions, Cmd, Effect, Event, Icon, Never, OpenRequest, RequestError, Scored,
+        SearchResponse, Slot, Sub, View, ViewRequest, ui,
     };
-    pub use super::{Gadget, GadgetEvent, StartContext, StatsReply};
+    pub use super::{Gadget, GadgetEvent, StartContext, StatsReply, notify, to_gadget};
     pub use super::{
         assets, clipboard, filesystem, frecency, opener, path_resolver, platform,
         website_metadata_host,
@@ -182,10 +190,52 @@ pub mod prelude {
 ///
 /// The argument is an identifier (a plain type name like
 /// `MyGadget`).
+///
+/// A gadget with views lists them: `define_gadget!(Calculator, views:
+/// [CalcView, EntryView])`. Each view's `Context` is the gadget type.
+///
+/// ```compile_fail
+/// // A view runs with its gadget's value as its context, so a view whose
+/// // `Context` is another type does not belong to this gadget.
+/// use torchsnap_gadget_sdk::prelude::*;
+///
+/// struct Calculator;
+/// struct Other;
+///
+/// impl Gadget for Calculator {
+///     type Msg = String;
+///     fn start(_ctx: StartContext) -> Result<(Self, Cmd<String>), String> {
+///         Ok((Calculator, Cmd::none()))
+///     }
+/// }
+///
+/// struct CalcView;
+///
+/// impl View for CalcView {
+///     const NAME: &'static str = "calc";
+///     type Context = Other;
+///     type Msg = String;
+///     fn open(_: &Other, _: OpenRequest) -> Result<(Self, Cmd<String>), String> {
+///         Ok((CalcView, Cmd::none()))
+///     }
+///     fn update(&mut self, _: &Other, _: Event<String>) -> Cmd<String> {
+///         Cmd::none()
+///     }
+///     fn view(&self) -> ui::Node<String> {
+///         ui::text("calc").into()
+///     }
+/// }
+///
+/// torchsnap_gadget_sdk::wire_gadget!(Wiring for Calculator, views: [CalcView]);
+/// ```
 #[macro_export]
 macro_rules! define_gadget {
     ($gadget:ident) => {
         $crate::wire_gadget!(__TorchsnapGadgetWiring for $gadget);
+        $crate::export!(__TorchsnapGadgetWiring);
+    };
+    ($gadget:ident, views: [$($view:ty),* $(,)?]) => {
+        $crate::wire_gadget!(__TorchsnapGadgetWiring for $gadget, views: [$($view),*]);
         $crate::export!(__TorchsnapGadgetWiring);
     };
 }
@@ -198,6 +248,95 @@ macro_rules! define_gadget {
 #[macro_export]
 macro_rules! wire_gadget {
     ($wiring:ident for $gadget:ty) => {
+        $crate::wire_gadget!(@gadget $wiring for $gadget);
+
+        // A gadget without views describes none and opens none; the host
+        // never opens a view `describe` did not name.
+        impl $crate::UiGuest for $wiring {
+            fn describe() -> Vec<$crate::wit_ui_types::ViewInfo> {
+                Vec::new()
+            }
+
+            fn open(
+                _session: u64,
+                _request: $crate::wit_ui_types::OpenRequest,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                Err("the gadget has no views".to_owned())
+            }
+
+            fn update(
+                _session: u64,
+                _events: Vec<$crate::wit_ui_types::Event>,
+                _state: $crate::wit_ui_types::HostState,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                Err("the gadget has no views".to_owned())
+            }
+
+            fn close(_session: u64) {}
+        }
+
+        impl $crate::GadgetViews for $gadget {
+            fn views() -> Vec<$crate::ViewInfo> {
+                Vec::new()
+            }
+        }
+    };
+    ($wiring:ident for $gadget:ty, views: [$($view:ty),* $(,)?]) => {
+        $crate::wire_gadget!(@gadget $wiring for $gadget);
+
+        // Each call reaches the view it names: `open` by the request's
+        // view, `update` and `close` by the view the session shows.
+        impl $crate::UiGuest for $wiring {
+            fn describe() -> Vec<$crate::wit_ui_types::ViewInfo> {
+                $crate::views::describe::<$gadget>()
+            }
+
+            fn open(
+                session: u64,
+                request: $crate::wit_ui_types::OpenRequest,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                $(
+                    if request.view == <$view as $crate::View>::NAME {
+                        return $crate::views::open_export::<$gadget, $view>(session, request);
+                    }
+                )*
+                Err(format!("the gadget has no view {:?}", request.view))
+            }
+
+            fn update(
+                session: u64,
+                events: Vec<$crate::wit_ui_types::Event>,
+                state: $crate::wit_ui_types::HostState,
+            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
+                let view = $crate::views::session_view(session)
+                    .ok_or_else(|| format!("no session {session} is open"))?;
+                $(
+                    if view == <$view as $crate::View>::NAME {
+                        return $crate::views::update_export::<$gadget, $view>(session, events, state);
+                    }
+                )*
+                Err(format!("the gadget has no view {view:?}"))
+            }
+
+            fn close(session: u64) {
+                let Some(view) = $crate::views::session_view(session) else {
+                    return;
+                };
+                $(
+                    if view == <$view as $crate::View>::NAME {
+                        $crate::views::close_export::<$gadget, $view>(session);
+                    }
+                )*
+            }
+        }
+
+        impl $crate::GadgetViews for $gadget {
+            fn views() -> Vec<$crate::ViewInfo> {
+                vec![$($crate::ViewInfo::of::<$view>()),*]
+            }
+        }
+    };
+    (@gadget $wiring:ident for $gadget:ty) => {
         struct $wiring;
 
         impl $crate::LifecycleGuest for $wiring {
@@ -233,31 +372,6 @@ macro_rules! wire_gadget {
             ) -> $crate::wit_search::SearchResponse {
                 $crate::adapter::search::<$gadget>(query, matched_prefix)
             }
-        }
-
-        // A gadget without views describes none and opens none; the host
-        // never opens a view `describe` did not name.
-        impl $crate::UiGuest for $wiring {
-            fn describe() -> Vec<$crate::wit_ui_types::ViewInfo> {
-                Vec::new()
-            }
-
-            fn open(
-                _session: u64,
-                _request: $crate::wit_ui_types::OpenRequest,
-            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
-                Err("the gadget has no views".to_owned())
-            }
-
-            fn update(
-                _session: u64,
-                _events: Vec<$crate::wit_ui_types::Event>,
-                _state: $crate::wit_ui_types::HostState,
-            ) -> Result<$crate::wit_ui_types::ViewUpdate, String> {
-                Err("the gadget has no views".to_owned())
-            }
-
-            fn close(_session: u64) {}
         }
     };
 }

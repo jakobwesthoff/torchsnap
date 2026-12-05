@@ -285,7 +285,7 @@ const MOST_WAKES: usize = 100;
 /// Run what is ready, and again while the gadget asks to be called again
 /// (its tasks are still ready after one call's round bound), as the host
 /// does with a call that carries no event.
-fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
+pub(super) fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
     let mut all = runtime::Driven::default();
     for _ in 0..MOST_WAKES {
         let driven = runtime::drive_as::<G>(entry);
@@ -611,7 +611,7 @@ pub fn published<G: Gadget>(_gadget: &TestGadget<G>) -> usize {
 // What the host would object to
 // =========================================================
 
-fn fail_on_drops(dropped: &[Dropped]) {
+pub(super) fn fail_on_drops(dropped: &[Dropped]) {
     if let Some(Dropped { effect, entry }) = dropped.first() {
         panic!(
             "the gadget asked for the `{effect}` effect at the {} entry point, which has no \

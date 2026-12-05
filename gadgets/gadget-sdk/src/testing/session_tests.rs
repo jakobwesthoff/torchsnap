@@ -1,0 +1,280 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The harness for views: `testing::open` and the session it returns.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Slot, Sub, View, ui};
+
+use crate::testing;
+use crate::{Gadget, GadgetEvent, StartContext, time};
+
+struct Tasks {
+    done: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum TasksMsg {
+    Finish(String),
+    Later,
+    Slept,
+}
+
+impl Gadget for Tasks {
+    type Msg = TasksMsg;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<TasksMsg>), String> {
+        Ok((Tasks { done: Vec::new() }, Cmd::none()))
+    }
+
+    fn update(&mut self, event: GadgetEvent<TasksMsg>) -> Cmd<TasksMsg> {
+        match event {
+            GadgetEvent::Msg(TasksMsg::Finish(task)) => {
+                self.done.push(task);
+                Cmd::none()
+            }
+            GadgetEvent::Msg(TasksMsg::Later) => Cmd::task("later", async {
+                let _ = time::sleep(Duration::from_secs(5)).await;
+                TasksMsg::Slept
+            }),
+            _ => Cmd::none(),
+        }
+    }
+}
+
+/// A checklist: the current task as an inline, the done ones below.
+struct Checklist {
+    query: String,
+    done: Vec<String>,
+    mistake: Option<Mistake>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+enum Mistake {
+    /// Two status lines, which the host refuses.
+    TwoStatus,
+    /// Settings from a timer, which the host drops.
+    SettingsOnTick,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum ChecklistMsg {
+    Finish,
+    Later,
+    Spawn,
+    Settings,
+    Copy(String),
+    Make(Mistake),
+    Tick,
+}
+
+impl View for Checklist {
+    const NAME: &'static str = "checklist";
+    type Context = Tasks;
+    type Msg = ChecklistMsg;
+
+    fn open(tasks: &Tasks, request: OpenRequest) -> Result<(Self, Cmd<ChecklistMsg>), String> {
+        Ok((
+            Checklist {
+                query: request.query,
+                done: tasks.done.clone(),
+                mistake: None,
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, tasks: &Tasks, event: Event<ChecklistMsg>) -> Cmd<ChecklistMsg> {
+        match event {
+            Event::Query(query) => {
+                self.query = query;
+                Cmd::none()
+            }
+            Event::Msg(ChecklistMsg::Finish) => {
+                let task = self.query.clone();
+                self.done.push(task.clone());
+                crate::to_gadget::<Tasks, _>(TasksMsg::Finish(task))
+            }
+            Event::Msg(ChecklistMsg::Later) => crate::to_gadget::<Tasks, _>(TasksMsg::Later),
+            Event::Msg(ChecklistMsg::Spawn) => Cmd::task("mine", async { ChecklistMsg::Tick }),
+            Event::Msg(ChecklistMsg::Settings) => Cmd::open_settings(),
+            Event::Msg(ChecklistMsg::Copy(text)) => {
+                crate::clipboard::write_text(&text).ok();
+                Cmd::dismiss()
+            }
+            Event::Msg(ChecklistMsg::Make(mistake)) => {
+                self.mistake = Some(mistake);
+                Cmd::none()
+            }
+            Event::Msg(ChecklistMsg::Tick) if self.mistake == Some(Mistake::SettingsOnTick) => {
+                Cmd::open_settings()
+            }
+            Event::Selected { .. } => {
+                self.done = tasks.done.clone();
+                Cmd::none()
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<ChecklistMsg> {
+        let mut stack = ui::vstack();
+        if !self.query.is_empty() {
+            stack = stack.child(
+                ui::inline(
+                    "current",
+                    self.query.as_str(),
+                    ui::text(self.query.as_str()),
+                )
+                .primary("Finish", ChecklistMsg::Finish),
+            );
+        }
+        stack = stack.child(ui::status(format!("{} done", self.done.len())));
+        if self.mistake == Some(Mistake::TwoStatus) {
+            stack = stack.child(ui::status("again"));
+        }
+        stack
+            .child(
+                ui::list("Done")
+                    .items(
+                        &self.done,
+                        |task| task.as_str(),
+                        |task| {
+                            ui::item(task.as_str(), task.as_str())
+                                .subtitle("finished")
+                                .copy(ChecklistMsg::Copy(task.clone()))
+                        },
+                    )
+                    .empty(ui::empty("Nothing done yet")),
+            )
+            .into()
+    }
+
+    fn subscriptions(&self) -> Sub<ChecklistMsg> {
+        if self.mistake == Some(Mistake::SettingsOnTick) {
+            Sub::every("clock", Duration::from_secs(1), ChecklistMsg::Tick)
+        } else {
+            Sub::none()
+        }
+    }
+}
+
+crate::wire_gadget!(TasksWiring for Tasks, views: [Checklist]);
+
+fn session(query: &str) -> testing::TestSession<Checklist> {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    testing::open::<Checklist>(&tasks, OpenRequest::new(query)).expect("opens")
+}
+
+#[test]
+fn query_sends_query_changed() {
+    let mut checklist = session("");
+    assert!(checklist.tree().inline().is_none());
+    let cmd = checklist.query("water plants");
+    assert_eq!(cmd.effects(), []);
+    assert_eq!(
+        checklist.tree().inline().expect("the current task").title(),
+        "water plants"
+    );
+}
+
+#[test]
+fn run_slot_runs_the_stop_action_as_the_user() {
+    let mut checklist = session("water plants");
+    let _ = checklist.run_slot("current", Slot::Primary);
+    assert_eq!(checklist.item_keys(), ["water plants"]);
+    assert_eq!(checklist.tree().status(), Some("1 done"));
+
+    let cmd = checklist.run_slot("water plants", Slot::Copy);
+    assert_eq!(cmd.effects(), [Effect::Dismiss]);
+    assert_eq!(testing::clipboard_text().as_deref(), Some("water plants"));
+}
+
+#[test]
+fn to_gadget_reaches_the_gadget_and_its_tasks_run_after_the_call() {
+    let mut tasks = testing::start::<Tasks>().expect("starts");
+    let mut checklist =
+        testing::open::<Checklist>(&tasks, OpenRequest::new("water plants")).expect("opens");
+    let _ = checklist.run_slot("current", Slot::Primary);
+    let done = testing::with_gadget(&mut tasks, |tasks| tasks.done.clone());
+    assert_eq!(done, ["water plants"]);
+
+    // The gadget's sleep starts in the gadget-scope call that follows the
+    // view's, which the harness makes as the host does.
+    let cmd = checklist.send(ChecklistMsg::Later);
+    assert_eq!(cmd.effects(), []);
+    assert_eq!(testing::pending().len(), 1);
+}
+
+#[test]
+fn the_empty_state_and_the_outline_follow_the_tree() {
+    let mut checklist = session("");
+    assert_eq!(checklist.outline(), ["option \"Nothing done yet\" 1 of 1"]);
+    let _ = checklist.query("water plants");
+    let _ = checklist.run_slot("current", Slot::Primary);
+    assert_eq!(
+        checklist.outline(),
+        [
+            "option \"water plants\" 1 of 2",
+            "option \"water plants, finished\" 2 of 2"
+        ]
+    );
+}
+
+#[test]
+#[should_panic(expected = "the host refuses the tree of the view checklist (MisplacedKind)")]
+fn testing_open_validates_every_tree_and_fails_on_a_refusal() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::Make(Mistake::TwoStatus));
+}
+
+#[test]
+#[should_panic(
+    expected = "the host drops the open-settings effect of the view checklist after a timer"
+)]
+fn an_effect_the_host_drops_fails_the_test() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
+    let _ = checklist.tick("clock");
+}
+
+#[test]
+fn a_user_action_may_open_settings() {
+    let mut checklist = session("");
+    let cmd = checklist.send(ChecklistMsg::Settings);
+    assert_eq!(cmd.effects(), [Effect::OpenSettings]);
+}
+
+#[test]
+#[should_panic(expected = "asked for the tasks [\"mine\"], which a view cannot run")]
+fn a_task_from_a_view_fails_the_test() {
+    let mut checklist = session("");
+    let _ = checklist.send(ChecklistMsg::Spawn);
+}
+
+#[test]
+fn testing_open_keeps_the_fakes() {
+    let tasks = testing::start::<Tasks>().expect("starts");
+    crate::clipboard::write_text("kept").ok();
+    let _checklist = testing::open::<Checklist>(&tasks, OpenRequest::new("")).expect("opens");
+    assert_eq!(testing::clipboard_text().as_deref(), Some("kept"));
+}
+
+#[test]
+fn close_ends_the_session() {
+    let checklist = session("");
+    let id = checklist.id();
+    checklist.close();
+    assert_eq!(crate::views::session_view(id), None);
+}
+
+#[test]
+fn subscriptions_are_the_view_s_own() {
+    let mut checklist = session("");
+    assert_eq!(checklist.subscriptions(), Sub::none());
+    let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
+    assert_eq!(checklist.subscriptions().entries().len(), 1);
+}

@@ -121,6 +121,14 @@ pub mod catalog {
     }
 }
 
+pub mod ui_host {
+    use super::state;
+
+    pub fn notify(session: Option<u64>, message: &str) {
+        state::with(|s| s.notified.push((session, message.to_owned())));
+    }
+}
+
 pub mod logging {
     pub use crate::torchsnap::host::logging::*;
 

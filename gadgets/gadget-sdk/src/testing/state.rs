@@ -136,6 +136,11 @@ pub(crate) struct State {
     /// restart builds a new instance on the host, which holds nothing of
     /// what the one before it was sent.
     pub instance_publishes_from: usize,
+    /// Every `ui-host.notify` the gadget made, oldest first: the session
+    /// it named, or none for all, and the message as the host gets it.
+    pub notified: Vec<(Option<u64>, String)>,
+    /// The id the last session `testing::open` opened got.
+    pub next_session: u64,
 }
 
 impl Default for State {
@@ -163,6 +168,8 @@ impl Default for State {
             sql: None,
             published: Vec::new(),
             instance_publishes_from: 0,
+            notified: Vec::new(),
+            next_session: 0,
         }
     }
 }
@@ -188,5 +195,6 @@ pub(crate) fn try_with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 pub(crate) fn reset() {
     // The tasks of the previous test wait on its requests; they go first.
     crate::executor::reset();
+    crate::views::forget_sessions();
     STATE.with(|state| *state.borrow_mut() = State::default());
 }
