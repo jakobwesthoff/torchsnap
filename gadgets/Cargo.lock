@@ -993,6 +993,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "toml",
+ "unicode-normalization",
  "url",
 ]
 

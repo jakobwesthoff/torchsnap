@@ -229,7 +229,10 @@ pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
         return Err(GadgetIdError::Empty);
     }
     if id.starts_with('-') || id.ends_with('-') {
-        return Err(GadgetIdError::HyphenAtEdge { id: id.to_string() });
+        return Err(GadgetIdError::HyphenAtEdge {
+            id: id.to_string(),
+            suggestion: GadgetIdError::suggest(id),
+        });
     }
     if let Some(character) = id
         .chars()
@@ -238,6 +241,7 @@ pub fn validate_gadget_id(id: &str) -> Result<(), GadgetIdError> {
         return Err(GadgetIdError::InvalidCharacter {
             id: id.to_string(),
             character,
+            suggestion: GadgetIdError::suggest(id),
         });
     }
     Ok(())
@@ -625,5 +629,86 @@ mod tests {
             "{:?}",
             manifest.unknown_keys
         );
+    }
+
+    // ----- gadget ids ----------------------------------------------------
+
+    /// A refused id names the id the author most likely meant: accents and
+    /// ligatures folded to plain letters, lowercase, every other character a
+    /// hyphen, no hyphen at either end. Each case is checked on its own.
+    #[test]
+    fn a_refused_id_names_the_id_it_most_likely_meant() {
+        let allowed = "only lowercase letters, digits and hyphens are allowed";
+        let wrong: Vec<String> = [
+            (
+                "app.calc",
+                format!("gadget id `app.calc` contains invalid character `.`: {allowed}, use `app-calc`"),
+            ),
+            (
+                "Upper",
+                format!("gadget id `Upper` contains invalid character `U`: {allowed}, use `upper`"),
+            ),
+            (
+                "my_gadget",
+                format!("gadget id `my_gadget` contains invalid character `_`: {allowed}, use `my-gadget`"),
+            ),
+            (
+                "app..calc",
+                format!("gadget id `app..calc` contains invalid character `.`: {allowed}, use `app--calc`"),
+            ),
+            (
+                "pl\u{fc}gin",
+                format!("gadget id `pl\u{fc}gin` contains invalid character `\u{fc}`: {allowed}, use `plugin`"),
+            ),
+            (
+                "Caf\u{e9}",
+                format!("gadget id `Caf\u{e9}` contains invalid character `C`: {allowed}, use `cafe`"),
+            ),
+            (
+                "\u{fb01}le",
+                format!("gadget id `\u{fb01}le` contains invalid character `\u{fb01}`: {allowed}, use `file`"),
+            ),
+            (
+                "Weather.",
+                format!("gadget id `Weather.` contains invalid character `W`: {allowed}, use `weather`"),
+            ),
+            (
+                "-leading",
+                "gadget id `-leading` must not start or end with a hyphen, use `leading`".to_owned(),
+            ),
+            (
+                "trailing-",
+                "gadget id `trailing-` must not start or end with a hyphen, use `trailing`".to_owned(),
+            ),
+            (
+                "-",
+                "gadget id `-` must not start or end with a hyphen".to_owned(),
+            ),
+            (
+                "__",
+                format!("gadget id `__` contains invalid character `_`: {allowed}"),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(id, text)| match validate_gadget_id(id) {
+            Ok(()) => Some(format!("{id:?}: accepted")),
+            Err(error) if error.to_string() == text => None,
+            Err(error) => Some(format!("{id:?}: {error}")),
+        })
+        .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn two_hyphens_in_a_row_are_allowed() {
+        validate_gadget_id("app--calc").expect("`--` is allowed");
+    }
+
+    #[test]
+    fn a_manifest_with_a_refused_id_names_the_id_it_most_likely_meant() {
+        let error = Manifest::parse(&minimal("").replace("test-gadget", "app.calc"))
+            .expect_err("the id has a dot");
+        let text = crate::chain::Chain(&error).to_string();
+        assert!(text.contains(", use `app-calc`"), "{text}");
     }
 }

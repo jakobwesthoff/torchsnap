@@ -736,8 +736,8 @@ fn a_gadget_id_with_an_invalid_character() {
     assert_eq!(
         rejected_manifest(&minimal("").replace("test-gadget", "Bad")),
         "invalid manifest: TOML parse error at line 3, column 14\n  |\n3 |         id = \"Bad\"\n  |              ^^^^^\n\
-         gadget id `Bad` contains invalid character `B` \u{2014} only lowercase alphanumeric \
-         and hyphens are allowed\n"
+         gadget id `Bad` contains invalid character `B`: only lowercase letters, digits and \
+         hyphens are allowed, use `bad`\n"
     );
 }
 
@@ -746,12 +746,19 @@ fn gadget_ids_that_break_a_rule() {
     use super::validate_gadget_id;
     for (id, text) in [
         ("", "gadget id must not be empty"),
-        ("-a", "gadget id `-a` must not start or end with a hyphen"),
-        ("a-", "gadget id `a-` must not start or end with a hyphen"),
+        (
+            "-a",
+            "gadget id `-a` must not start or end with a hyphen, use `a`",
+        ),
+        (
+            "a-",
+            "gadget id `a-` must not start or end with a hyphen, use `a`",
+        ),
+        ("-", "gadget id `-` must not start or end with a hyphen"),
         (
             "aB",
-            "gadget id `aB` contains invalid character `B` \u{2014} only lowercase alphanumeric \
-             and hyphens are allowed",
+            "gadget id `aB` contains invalid character `B`: only lowercase letters, digits and \
+             hyphens are allowed, use `ab`",
         ),
     ] {
         assert_eq!(validate_gadget_id(id).unwrap_err().to_string(), text);
@@ -916,7 +923,8 @@ mod typed_manifest {
             validate_gadget_id("aB"),
             Err(GadgetIdError::InvalidCharacter {
                 id: "aB".into(),
-                character: 'B'
+                character: 'B',
+                suggestion: Some("ab".into()),
             })
         );
     }

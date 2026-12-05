@@ -109,17 +109,63 @@ impl fmt::Display for ManifestPath {
 }
 
 /// A gadget id the manifest cannot use.
+///
+/// `suggestion` is the id the author most likely meant, which the message
+/// names when there is one ([`GadgetIdError::suggest`]).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GadgetIdError {
     #[error("gadget id must not be empty")]
     Empty,
-    #[error("gadget id `{id}` must not start or end with a hyphen")]
-    HyphenAtEdge { id: String },
+    #[error("gadget id `{id}` must not start or end with a hyphen{}", use_instead(.suggestion))]
+    HyphenAtEdge {
+        id: String,
+        suggestion: Option<String>,
+    },
     #[error(
-        "gadget id `{id}` contains invalid character `{character}` \u{2014} only lowercase \
-         alphanumeric and hyphens are allowed"
+        "gadget id `{id}` contains invalid character `{character}`: only lowercase letters, \
+         digits and hyphens are allowed{}",
+        use_instead(.suggestion)
     )]
-    InvalidCharacter { id: String, character: char },
+    InvalidCharacter {
+        id: String,
+        character: char,
+        suggestion: Option<String>,
+    },
+}
+
+impl GadgetIdError {
+    /// The id `id` most likely meant: accents and ligatures folded to
+    /// plain letters (`plügin` to `plugin`, `ﬁ` to `fi`), lowercase, every
+    /// character still outside `a-z0-9-` a hyphen, no hyphen at either
+    /// end. Runs of hyphens stay, as an id may hold them. `None` when
+    /// nothing is left.
+    pub fn suggest(id: &str) -> Option<String> {
+        use unicode_normalization::UnicodeNormalization as _;
+        use unicode_normalization::char::is_combining_mark;
+
+        let mapped: String = id
+            .nfkd()
+            .filter(|c| !is_combining_mark(*c))
+            .map(|c| c.to_ascii_lowercase())
+            .map(|c| {
+                if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let trimmed = mapped.trim_matches('-');
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    }
+}
+
+/// The end of a refusal that names the id to use instead, if any.
+fn use_instead(suggestion: &Option<String>) -> String {
+    suggestion
+        .as_deref()
+        .map(|id| format!(", use `{id}`"))
+        .unwrap_or_default()
 }
 
 /// A `[permissions]` entry that fails validation. Every variant names
