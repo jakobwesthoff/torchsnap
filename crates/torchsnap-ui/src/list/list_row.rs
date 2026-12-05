@@ -241,8 +241,12 @@ impl RenderOnce for ListRow {
         });
 
         let row = div().id(self.id.clone());
+        // The row sets its own alignment so that a parent which centres its
+        // text, like the welcome page's column, does not move title and
+        // subtitle.
         accessible
             .apply(row)
+            .text_left()
             .flex()
             .items_center()
             .gap(px(12.))

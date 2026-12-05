@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use torchsnap_ui::test_support::screenshot::Tolerance;
 
+mod alignment;
 mod harness;
 mod stories;
 

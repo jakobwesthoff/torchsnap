@@ -31,3 +31,57 @@ fn the_hint_margin_keeps_the_value_the_mascot_anchors_were_tuned_with() {
     // An anchor inside the padding does not push the hint right.
     assert_eq!(hint_margin(Some(10.0)), 0.0);
 }
+
+/// The launcher's search row under a parent that centres its text, as on
+/// the welcome page's first page, which shows the launcher as a picture.
+#[cfg(feature = "visual-tests")]
+mod under_a_parent {
+    use gpui::{
+        App, Context, HeadlessAppContext, Render, Window, WindowAppearance, WindowHandle, px, size,
+    };
+    use image::RgbaImage;
+    use torchsnap_ui::test_support::screenshot::{Scene, capture};
+    use torchsnap_ui::theme;
+
+    use super::*;
+
+    /// Which alignment the parent around the search row sets.
+    #[derive(Clone, Copy)]
+    enum Parent {
+        Centred,
+        Left,
+    }
+
+    struct Frame(Parent);
+
+    impl Render for Frame {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let parent = theme::window_root(cx).w_full();
+            let parent = match self.0 {
+                Parent::Centred => parent.text_center(),
+                Parent::Left => parent.text_left(),
+            };
+            parent.child(search_row(div().child("gho"), None, "Close"))
+        }
+    }
+
+    fn picture(parent: Parent, appearance: WindowAppearance) -> RgbaImage {
+        capture(Scene::new(
+            size(px(440.), px(80.)),
+            appearance,
+            |_: &mut App| {},
+            move |_: &mut Window, cx: &mut App| cx.new(|_| Frame(parent)),
+            |_: &mut HeadlessAppContext, _: &WindowHandle<Frame>| {},
+        ))
+    }
+
+    #[test]
+    fn the_search_row_keeps_its_text_left_under_a_centring_parent() {
+        for appearance in [WindowAppearance::Light, WindowAppearance::Dark] {
+            assert!(
+                picture(Parent::Centred, appearance) == picture(Parent::Left, appearance),
+                "the {appearance:?} rendering changes under a parent that centres its text"
+            );
+        }
+    }
+}

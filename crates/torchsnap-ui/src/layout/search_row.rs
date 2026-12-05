@@ -53,7 +53,10 @@ impl SearchRow {
 impl RenderOnce for SearchRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
+        // The row sets its own alignment so that a parent which centres its
+        // text, like the welcome page's column, does not move the input.
         h_flex()
+            .text_left()
             .items_center()
             .gap(px(12.))
             .px(px(Self::PADDING_RIGHT))
