@@ -347,6 +347,20 @@ pub(crate) fn resolve_entry_icon(
             ));
             *slot = None;
         }
+        AssetPathClass::Backslash => {
+            warnings.push(format!(
+                "AssetIcon path `{path}` has a backslash; asset paths \
+                 separate their segments with `/`. Dropping icon."
+            ));
+            *slot = None;
+        }
+        AssetPathClass::Colon => {
+            warnings.push(format!(
+                "AssetIcon path `{path}` has a colon before its first `/`, \
+                 which reads as a scheme or a drive. Dropping icon."
+            ));
+            *slot = None;
+        }
     }
 }
 
@@ -357,6 +371,9 @@ enum AssetPathClass {
     HostFavicon,
     InvalidHostFavicon,
     ParentSegment,
+    Backslash,
+    /// A `:` before the first `/`: a scheme or a drive letter.
+    Colon,
 }
 
 fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
@@ -387,6 +404,15 @@ fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
     // here keeps the rule from resting on that one check.
     if path.split(['/', '\\']).any(|segment| segment == "..") {
         return AssetPathClass::ParentSegment;
+    }
+    // The containment check at read time would stop these too; the rule
+    // here keeps a path inside the gadget's root without resting on it.
+    if path.contains('\\') {
+        return AssetPathClass::Backslash;
+    }
+    let first_segment = path.split('/').next().unwrap_or_default();
+    if first_segment.contains(':') {
+        return AssetPathClass::Colon;
     }
     AssetPathClass::Relative
 }
@@ -753,6 +779,43 @@ mod tests {
             assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
             assert!(warnings[0].contains("`..`"), "{}", warnings[0]);
         }
+    }
+
+    #[test]
+    fn a_backslash_drops_the_icon_and_warns() {
+        for path in ["assets\\icon.svg", "icon.svg\\", "\\icon.svg"] {
+            let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
+            let mut warnings = Vec::new();
+            resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+            assert!(slot.is_none(), "`{path}` must drop the icon");
+            assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
+            assert!(warnings[0].contains("backslash"), "{}", warnings[0]);
+        }
+    }
+
+    #[test]
+    fn a_colon_before_the_first_slash_drops_the_icon_and_warns() {
+        for path in ["C:icon.svg", "a:b/c.svg", "data:image/png", "x:"] {
+            let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
+            let mut warnings = Vec::new();
+            resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+            assert!(slot.is_none(), "`{path}` must drop the icon");
+            assert_eq!(warnings.len(), 1, "`{path}`: {warnings:?}");
+            assert!(warnings[0].contains("colon"), "{}", warnings[0]);
+        }
+    }
+
+    #[test]
+    fn a_colon_after_the_first_slash_is_part_of_a_file_name() {
+        let path = "assets/12:30.svg";
+        let mut slot = Some(native::EntryIcon::AssetIcon(path.into()));
+        let mut warnings = Vec::new();
+        resolve_entry_icon(&mut slot, "any-gadget", None, &mut warnings);
+        assert!(
+            matches!(&slot, Some(native::EntryIcon::AssetIcon(p)) if p.ends_with(path)),
+            "{slot:?}"
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
     }
 
     #[test]

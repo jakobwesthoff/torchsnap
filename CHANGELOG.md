@@ -1251,6 +1251,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on all addresses stays reachable that way. VPN tools that answer names
   with addresses from `198.18.0.0/15` (fake-IP mode) resolve names
   themselves, so the check does not hold under them.
+- A gadget's asset path with a backslash, or with a colon before its first
+  `/`, is refused like an absolute path, so a path stays inside the
+  gadget's own files without resting on the check at read time alone.
 
 ## [0.16.0] - 2026-11-06
 
