@@ -40,6 +40,24 @@ use crate::commands::types::{CatalogEntry, GadgetResponse, PostAction, ScoredEnt
 use crate::settings::SettingsInit;
 
 // =========================================================
+// GadgetMetadata: how Settings presents a native gadget
+// =========================================================
+
+/// The label, description and icon Settings show for a native gadget.
+/// Each native gadget module has a `metadata()` function; the commands
+/// and system-commands gadgets have none because they are internal and
+/// always on, so Settings never lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GadgetMetadata {
+    /// The gadget's `Gadget::id`.
+    pub id: &'static str,
+    pub label: &'static str,
+    pub description: &'static str,
+    /// An Iconify name, such as `heroicons:cog-8-tooth`.
+    pub icon: &'static str,
+}
+
+// =========================================================
 // GadgetShortcut — global shortcut declaration
 // =========================================================
 

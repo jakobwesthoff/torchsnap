@@ -287,6 +287,41 @@ fn retention_cleanup_loop(
 // Gadget Implementation
 // =========================================================
 
+/// How Settings presents this gadget.
+pub fn metadata() -> super::GadgetMetadata {
+    super::GadgetMetadata {
+        id: PLUGIN_ID,
+        label: "Clipboard",
+        description: "Clipboard history with search and paste",
+        icon: "heroicons:clipboard-document-list",
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::PLUGIN_ID;
+    use super::metadata;
+    use crate::gadgets::GadgetMetadata;
+
+    #[test]
+    fn strings_are_the_ones_settings_lists() {
+        assert_eq!(
+            metadata(),
+            GadgetMetadata {
+                id: "clipboard-manager",
+                label: "Clipboard",
+                description: "Clipboard history with search and paste",
+                icon: "heroicons:clipboard-document-list",
+            }
+        );
+    }
+
+    #[test]
+    fn metadata_id_is_the_gadget_id() {
+        assert_eq!(metadata().id, PLUGIN_ID);
+    }
+}
+
 impl Gadget for ClipboardGadget {
     fn id(&self) -> &str {
         PLUGIN_ID
