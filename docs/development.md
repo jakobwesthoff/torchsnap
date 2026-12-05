@@ -588,7 +588,9 @@ fullcycle`. `just lint` compiles and lints them with the feature on.
 
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes
-references that no story produces any more. It skips the app crate's
+story references of this platform that no story produces any more. The
+references of the app crate's windows have no such check, so remove those
+of a deleted window test by hand. The recipe skips the app crate's
 tests that plant a changed pixel, since an update would store the planted
 pixel as the reference.
 

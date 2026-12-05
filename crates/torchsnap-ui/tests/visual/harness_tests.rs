@@ -59,7 +59,7 @@ fn a_story_expects_a_light_and_a_dark_reference() {
     let dir = references_with(&["badge-neutral-light.png", "badge-neutral-dark.png"]);
     assert_eq!(
         stale_references(dir.path(), &[story("Badge", "neutral")]),
-        Vec::<String>::new()
+        Vec::<PathBuf>::new()
     );
 }
 
@@ -73,8 +73,44 @@ fn references_of_removed_stories_are_stale() {
     ]);
     assert_eq!(
         stale_references(dir.path(), &[story("Badge", "neutral")]),
-        ["tag-neutral-light"]
+        [
+            torchsnap_ui::test_support::screenshot::platform_references(dir.path())
+                .join("tag-neutral-light.png")
+        ]
     );
+}
+
+#[test]
+fn the_update_deletes_the_stale_reference_of_this_platform_only() {
+    let dir = references_with(&["tag-neutral-light.png"]);
+    let platform = torchsnap_ui::test_support::screenshot::platform_references(dir.path());
+    let other = dir.path().join("tag-neutral-light.png");
+    // On macOS the platform directory is the base directory itself, so
+    // there is no second file to keep and the file below is the stale one.
+    let keeps_other = platform != dir.path();
+    if keeps_other {
+        std::fs::write(&other, b"").expect("the scratch file can be written");
+    }
+
+    delete_stale_references(dir.path(), &[story("Badge", "neutral")]);
+
+    assert!(!platform.join("tag-neutral-light.png").exists());
+    assert_eq!(
+        other.exists(),
+        keeps_other,
+        "the other platform's file stays"
+    );
+}
+
+#[test]
+fn the_update_deletes_a_stale_reference_without_a_file_for_the_other_platform() {
+    let dir = references_with(&["tag-neutral-light.png", "badge-neutral-light.png"]);
+    let platform = torchsnap_ui::test_support::screenshot::platform_references(dir.path());
+
+    delete_stale_references(dir.path(), &[story("Badge", "neutral")]);
+
+    assert!(!platform.join("tag-neutral-light.png").exists());
+    assert!(platform.join("badge-neutral-light.png").exists());
 }
 
 #[test]
@@ -83,7 +119,7 @@ fn a_missing_reference_directory_has_no_stale_references() {
     let dir = scratch.path().join("absent");
     assert_eq!(
         stale_references(&dir, &[story("Badge", "neutral")]),
-        Vec::<String>::new()
+        Vec::<PathBuf>::new()
     );
 }
 

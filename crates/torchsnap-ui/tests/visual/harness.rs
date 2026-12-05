@@ -19,7 +19,8 @@ use gpui::{
 };
 
 use torchsnap_ui::test_support::screenshot::{
-    Scene, Tolerance, capture, compare_to_reference, reference_names, screenshots_dir,
+    Scene, Tolerance, capture, compare_to_reference, platform_references, reference_names,
+    screenshots_dir,
 };
 use torchsnap_ui::theme::{self, Theme};
 
@@ -139,10 +140,12 @@ pub fn reference_name(story: &Story, suffix: &str) -> String {
     format!("{}-{suffix}", reference_stem(story))
 }
 
-/// The references in `references` no story produces any more, as file
-/// stems. A removed or renamed story would otherwise leave an image that
-/// nothing compares and nobody deletes.
-pub fn stale_references(references: &Path, stories: &[Story]) -> Vec<String> {
+/// The reference files of this platform in `references` that no story
+/// produces any more. A removed or renamed story would otherwise leave an
+/// image that nothing compares and nobody deletes. The paths point into the
+/// directory the listing read, so deleting them cannot touch another
+/// platform's references.
+pub fn stale_references(references: &Path, stories: &[Story]) -> Vec<PathBuf> {
     let expected: BTreeSet<String> = stories
         .iter()
         .flat_map(|story| {
@@ -154,7 +157,15 @@ pub fn stale_references(references: &Path, stories: &[Story]) -> Vec<String> {
     reference_names(references)
         .into_iter()
         .filter(|name| !expected.contains(name))
+        .map(|name| platform_references(references).join(format!("{name}.png")))
         .collect()
+}
+
+/// Deletes the references that no story produces any more.
+pub fn delete_stale_references(references: &Path, stories: &[Story]) {
+    for path in stale_references(references, stories) {
+        std::fs::remove_file(&path).expect("a stale reference can be deleted");
+    }
 }
 
 /// The first reference stem that two stories share. Names that differ
@@ -197,14 +208,14 @@ pub fn check_stories(references: &Path, stories: &[Story], tolerance: Tolerance)
         }
     }
 
-    for name in stale_references(references, stories) {
-        if update {
-            std::fs::remove_file(references.join(format!("{name}.png")))
-                .expect("a stale reference can be deleted");
-        } else {
+    if update {
+        delete_stale_references(references, stories);
+    } else {
+        for path in stale_references(references, stories) {
             failures.push(format!(
-                "{name}: reference without a story. Run with TORCHSNAP_UPDATE_REFERENCES=1 \
-                 to delete it."
+                "{}: reference without a story. Run with TORCHSNAP_UPDATE_REFERENCES=1 \
+                 to delete it.",
+                path.display()
             ));
         }
     }

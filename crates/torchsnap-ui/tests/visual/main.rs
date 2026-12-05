@@ -72,6 +72,6 @@ fn rendering_twice_gives_the_same_pixels() {
 fn no_reference_is_left_without_a_story() {
     assert_eq!(
         stale_references(&references(), &stories::stories()),
-        Vec::<String>::new()
+        Vec::<PathBuf>::new()
     );
 }

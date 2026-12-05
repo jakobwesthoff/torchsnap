@@ -37,7 +37,7 @@ What would be lost: an end-to-end proof per crate that a planted pixel fails wit
 
 ## Effort and risk
 
-Small. Only test code. Opus's finding in `01M8MJMFJNNPAV48E4DD2PQA4F` touches the stale-reference code in the same function; do both together.
+Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover `delete_stale_references` and `stale_references`; keep them when trimming.
 
 ## To assess
 
