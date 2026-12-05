@@ -1,12 +1,11 @@
 ---
-title: "Decide how the gadget UI tree should cross the WIT boundary"
-kind: investigation
+title: "Send the gadget UI tree across WIT as strict JSON with one declaration per node kind"
+kind: refactor
 component: gadget-sdk
-status: needs-discussion
 origin: review
 tags: [gpui-rewrite]
 ---
-# Decide how the gadget UI tree should cross the WIT boundary
+# Send the gadget UI tree across WIT as strict JSON with one declaration per node kind
 
 ADR 115 makes the gadget UI tree cross WIT as node kind names with
 property lists, plus `extension` cases for events, effects and
@@ -18,7 +17,7 @@ review. Part of that check is needed anyway, since a gadget's tree is
 untrusted input. Jakob asked on 2026-11-24 what the table brings and
 whether it can be solved better, and chose a targeted investigation.
 
-## Options to compare on the real code
+## Options compared (2026-11-24, decided below)
 
 - **a) Typed WIT variants** for nodes, events and effects: less run-time
   checking, but every new component breaks every gadget built before it,
@@ -31,7 +30,7 @@ whether it can be solved better, and chose a targeted investigation.
   decoding.
 - **c) The current design** (ADR 115).
 
-## Deliverable
+## Deliverable of the investigation (done)
 
 For each option: which code goes, which stays (the untrusted-input
 checks stay in any design), what authors and the additive promise of
@@ -49,7 +48,7 @@ Jakob decides; a change of design becomes a new ADR amending ADR 115.
 - Recommendation: keep the WIT (c). Declare each kind once as a serde struct over the prop list and derive decoder, encoder and `vocabulary.json` from it. Saves roughly 700 to 900 lines (estimate) and removes the 4-way duplication. Effort: spike S, move M.
 - Open: keep the version-skew machinery (`requires-ui`, `fallback`, class; about 110 lines, unused so far)? Recommend keep. Decide the blob before 1.0? Recommend after the spike. A serde-over-props spike is needed first: serde fails whole on a bad value, today's rule repairs one property.
 
-Full report: [UI tree wire format review 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-decide-how-the-gadget-ui-tree-should-cross-the-wit-boundary/wire-format-review-2026-11-24.md)
+Full report: [UI tree wire format review 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-send-the-gadget-ui-tree-across-wit-as-strict-json-with-one-declaration/wire-format-review-2026-11-24.md)
 
 ## Spike results (2026-11-24)
 
@@ -79,12 +78,14 @@ the WASM boundary under Winch):
   mapping instead of a hand-written converter and a depth guard. Its
   first step, one serde struct per node kind, is the same as option (e)'s.
 
-Full report: [Wire format spike 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-decide-how-the-gadget-ui-tree-should-cross-the-wit-boundary/wire-format-spike-2026-11-24.md)
+Full report: [Wire format spike 2026-11-24](_assets/01M87AY71AY3WJG708SCF1XA0S-send-the-gadget-ui-tree-across-wit-as-strict-json-with-one-declaration/wire-format-spike-2026-11-24.md)
 
 ## Decisions
 
 - 2026-11-24, Jakob: examine option (b), the tree as one serialized blob with shared serde types, further, and compare JSON with binary formats, measured (speed, size). A spike on the throwaway branch rw-wirespike does that; the decision follows its report.
 - 2026-11-24, Jakob: drop the version-skew layer (`requires-ui`, `fallback`, class): a newer gadget need not run on an older host. An older gadget must keep running on a newer host within a major version. This amends ADR 115 when the wire change lands.
+- 2026-11-24, Jakob: the tree crosses WIT as JSON (option b), decoded strictly: a type error or an unknown closed-set value refuses the tree with its path and reason in the gadget's console; data rules (lengths, counts, text cleaning, links) stay repairs after decoding as in ADR 114. Conditions from the spike: one generic command mapping instead of a hand-written converter, a depth limit.
+- 2026-11-24, Jakob: one work item, two commits: first one serde declaration per node kind with the wire unchanged (the wire tests and visual references prove nothing changed), then the JSON transport with the version-skew layer removed, an ADR amending ADR 115, and every gadget rebuilt.
 
 ## Relations
 
