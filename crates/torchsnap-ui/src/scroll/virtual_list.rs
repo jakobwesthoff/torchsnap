@@ -298,6 +298,18 @@ impl VirtualList {
         cx.notify();
     }
 
+    /// Scrolls by `distance` pixels, down when positive, kept within the
+    /// content, for a view that scrolls the list from the keyboard.
+    pub fn scroll_by(&mut self, distance: f32, cx: &mut Context<Self>) {
+        let metrics = self.metrics();
+        let target = (metrics.offset + distance).clamp(0.0, metrics.max_offset());
+        match &self.rows {
+            Rows::Variable(state) => state.set_offset(target),
+            Rows::Uniform(handle) => handle.set_offset(target),
+        }
+        cx.notify();
+    }
+
     /// Every row may have changed height, for a change of the rows' own
     /// layout such as a column that got wider. Heights are measured again
     /// as rows are laid out, and the scroll position stays.

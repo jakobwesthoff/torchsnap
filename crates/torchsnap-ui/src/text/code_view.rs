@@ -12,12 +12,15 @@
 //! 20 point row and a line wider than the pane is cut at its edge: the
 //! pane never scrolls sideways. With wrapping a long line takes as many
 //! rows as it needs, measured as it comes into view.
+//!
+//! A view made [`focusable`](CodeView::focusable) is a tab stop: focused,
+//! Up and Down scroll it by a line and Page Up and Page Down by a page.
 
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ElementId, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window, div, px,
+    AnyElement, App, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, RenderOnce, SharedString, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -91,6 +94,7 @@ pub struct CodeView {
     list: Entity<VirtualList>,
     label: SharedString,
     line_count: usize,
+    focus: Option<FocusHandle>,
 }
 
 impl CodeView {
@@ -100,7 +104,17 @@ impl CodeView {
             list,
             label: "Code".into(),
             line_count,
+            focus: None,
         }
+    }
+
+    /// Makes the view a tab stop through `focus`, which outlives the frame
+    /// and becomes a tab stop itself. Focused, the view scrolls with the
+    /// keys and shows an accent border.
+    #[must_use]
+    pub fn focusable(mut self, focus: &FocusHandle) -> Self {
+        self.focus = Some(focus.clone().tab_stop(true));
+        self
     }
 
     /// The name assistive technology reads for the view, "Code" unless
@@ -123,10 +137,39 @@ impl CodeView {
 }
 
 impl RenderOnce for CodeView {
-    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let accessible = self.accessible();
         let id = ElementId::named_usize("code-view", self.list.entity_id().as_u64() as usize);
-        accessible.apply(div().id(id).size_full().min_h_0().child(self.list))
+        let view = div().id(id).size_full().min_h_0();
+        let view = match &self.focus {
+            None => view,
+            Some(focus) => {
+                let list = self.list.clone();
+                view.track_focus(focus)
+                    .border_1()
+                    .border_color(if focus.is_focused(window) {
+                        theme::palette(cx).accent
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .on_key_down(move |event, _, cx| {
+                        if event.keystroke.modifiers.modified() {
+                            return;
+                        }
+                        let page = list.read(cx).metrics().viewport;
+                        let distance = match event.keystroke.key.as_str() {
+                            "up" => -CODE_LINE_HEIGHT,
+                            "down" => CODE_LINE_HEIGHT,
+                            "pageup" => -page,
+                            "pagedown" => page,
+                            _ => return,
+                        };
+                        list.update(cx, |list, cx| list.scroll_by(distance, cx));
+                        cx.stop_propagation();
+                    })
+            }
+        };
+        accessible.apply(view.child(self.list))
     }
 }
 
@@ -135,7 +178,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use gpui::{AppContext as _, Context, Render, TestAppContext, VisualTestContext};
+    use gpui::{AppContext as _, Context, FocusHandle, Render, TestAppContext, VisualTestContext};
 
     use super::*;
 
@@ -210,5 +253,96 @@ mod tests {
                 "wrap {wrap}: {distinct} of 10 000 lines were drawn"
             );
         }
+    }
+
+    // ---------------------------------------------------------
+    // Focus and keys
+    // ---------------------------------------------------------
+
+    struct FocusablePane {
+        list: Entity<VirtualList>,
+        focus: FocusHandle,
+    }
+
+    impl Render for FocusablePane {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(320.))
+                .h(px(160.))
+                .child(CodeView::new(self.list.clone(), cx).focusable(&self.focus))
+        }
+    }
+
+    /// A focusable view of 200 lines, wrapped or not, after its first
+    /// frames.
+    fn mount_focusable(
+        cx: &mut TestAppContext,
+        wrap: bool,
+    ) -> (Entity<FocusablePane>, &mut VisualTestContext) {
+        let text = (0..200)
+            .map(|ix| format!("line {ix}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let (pane, cx) = cx.add_window_view(move |_, cx| FocusablePane {
+            list: cx.new(|_| code_list("code", &text, wrap)),
+            focus: cx.focus_handle(),
+        });
+        settle(cx);
+        (pane, cx)
+    }
+
+    fn scrolled(pane: &Entity<FocusablePane>, cx: &mut VisualTestContext) -> f32 {
+        let list = cx.read_entity(pane, |pane, _| pane.list.clone());
+        cx.read_entity(&list, |list, _| list.metrics().offset)
+    }
+
+    fn focus(pane: &Entity<FocusablePane>, cx: &mut VisualTestContext) {
+        let focus = cx.read_entity(pane, |pane, _| pane.focus.clone());
+        cx.update(|window, cx| window.focus(&focus, cx));
+        settle(cx);
+    }
+
+    #[gpui::test]
+    fn the_keys_scroll_the_focused_view(cx: &mut TestAppContext) {
+        for wrap in [false, true] {
+            let (pane, cx) = mount_focusable(cx, wrap);
+            focus(&pane, cx);
+
+            cx.simulate_keystrokes("down down");
+            assert!(
+                (scrolled(&pane, cx) - 2.0 * CODE_LINE_HEIGHT).abs() < 0.5,
+                "wrap {wrap}"
+            );
+            cx.simulate_keystrokes("up");
+            assert!(
+                (scrolled(&pane, cx) - CODE_LINE_HEIGHT).abs() < 0.5,
+                "wrap {wrap}"
+            );
+            cx.simulate_keystrokes("pagedown");
+            let paged = scrolled(&pane, cx);
+            assert!(paged > CODE_LINE_HEIGHT + 100.0, "wrap {wrap}: {paged}");
+            cx.simulate_keystrokes("pageup");
+            assert!(
+                (scrolled(&pane, cx) - CODE_LINE_HEIGHT).abs() < 0.5,
+                "wrap {wrap}"
+            );
+            cx.simulate_keystrokes("up up up");
+            assert_eq!(scrolled(&pane, cx), 0.0, "wrap {wrap}: past the top");
+        }
+    }
+
+    #[gpui::test]
+    fn the_keys_do_nothing_while_the_view_is_not_focused(cx: &mut TestAppContext) {
+        let (pane, cx) = mount_focusable(cx, false);
+        cx.simulate_keystrokes("down pagedown");
+        assert_eq!(scrolled(&pane, cx), 0.0);
+    }
+
+    #[gpui::test]
+    fn a_focusable_view_is_a_tab_stop(cx: &mut TestAppContext) {
+        let (pane, cx) = mount_focusable(cx, false);
+        crate::controls::testing::focus_first_tab_stop(cx);
+        let focus = cx.read_entity(&pane, |pane, _| pane.focus.clone());
+        assert!(cx.update(|window, _| focus.is_focused(window)));
     }
 }
