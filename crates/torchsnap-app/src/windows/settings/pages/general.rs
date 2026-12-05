@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The General page: launch at login, Show in Dock, the launcher shortcut, updates, the
-//! About section with the acknowledgements, and below them the emblem, which links to
-//! torchsnap.app, with the build line.
+//! The General page: launch at login, Show in Dock, the launcher shortcut,
+//! updates, the About section with the acknowledgements, and below them
+//! the emblem, which links to torchsnap.app, with the build line.
 //!
 //! Launch at login lives in the operating system, not in `settings.json`,
 //! so the page reads it from the platform and shows what it read. A change

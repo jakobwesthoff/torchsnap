@@ -8,8 +8,8 @@
 //!
 //! This module also owns the menus that go with it: the Dock icon's menu
 //! and the menu bar. Both are built from the same facts as the tray menu
-//! (`TrayView`) and from its labels, so the three offer the same things
-//! under the same names.
+//! (`TrayView`). The menu bar takes its labels from the tray's constants.
+//! The Dock menu has labels of its own, without the ellipsis.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -432,15 +432,18 @@ mod tests {
     use std::cell::RefCell;
     use std::sync::Arc;
 
-    use gpui::{OwnedMenuItem, TestAppContext};
+    use gpui::{AppContext as _, OwnedMenuItem, TestAppContext};
     use serde_json::json;
     use torchsnap_core::updates::state::{Available, Phase};
     use torchsnap_platform::fake::Fake;
     use torchsnap_platform::{PlatformResult, RawWindowHandle, Rect, Screen};
 
     use super::*;
+    use crate::app_state::{AppState, Models};
     use crate::bridge::call::BlockingPool;
+    use crate::models::launcher_session::LauncherSession;
     use crate::ports::update::UpdatePort;
+    use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
     use crate::test_support::settings::{FakeSettings, settings_model};
     use crate::test_support::update::FakeUpdate;
 
@@ -817,6 +820,42 @@ mod tests {
     }
 
     #[gpui::test]
+    fn init_follows_the_settings_model_of_the_app_state(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.main_thread().install();
+        cx.update(|cx| {
+            let settings = settings_model(FakeSettings::new([("showInDock", json!(true))]), cx);
+            let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let mut state = AppState::new(torchsnap_platform::Platform::unsupported());
+            state.models = Some(Models {
+                settings,
+                gadgets,
+                launcher_session,
+            });
+            cx.set_global(state);
+            init(cx);
+        });
+        assert_eq!(fake.calls(), [REGULAR]);
+        assert!(cx.update(|cx| shown(cx)));
+    }
+
+    #[gpui::test]
+    fn the_hide_actions_leave_the_platform_alone_while_the_app_is_accessory(
+        cx: &mut TestAppContext,
+    ) {
+        let _ = started(&[], cx);
+        // GPUI's test platform panics when it is asked to hide or unhide
+        // the app, so reaching the end is the assertion.
+        cx.update(|cx| {
+            actions::init(cx);
+            cx.dispatch_action(&actions::HideApp);
+            cx.dispatch_action(&actions::HideOthers);
+            cx.dispatch_action(&actions::ShowAll);
+        });
+    }
+
+    #[gpui::test]
     fn without_the_models_the_app_stays_as_it_is(cx: &mut TestAppContext) {
         let fake = Fake::new();
         fake.main_thread().install();
@@ -986,7 +1025,13 @@ mod tests {
             ]
         );
         set_console(&settings, false, cx);
-        assert_eq!(dock_rows(&dock.borrow()[1]).len(), 2);
+        assert_eq!(
+            dock_rows(&dock.borrow()[1]),
+            [
+                "Open Launcher [app::OpenLauncher]",
+                "Settings [app::OpenSettings]"
+            ]
+        );
     }
 
     #[gpui::test]
@@ -996,11 +1041,24 @@ mod tests {
 
         set_console(&settings, true, cx);
         assert_eq!(dock.borrow().len(), 2);
-        assert_eq!(dock.borrow()[1].len(), 3);
+        assert_eq!(
+            dock_rows(&dock.borrow()[1]),
+            [
+                "Open Launcher [app::OpenLauncher]",
+                "Settings [app::OpenSettings]",
+                "Developer Tools [app::OpenConsole]"
+            ]
+        );
 
         set_console(&settings, false, cx);
         assert_eq!(dock.borrow().len(), 3);
-        assert_eq!(dock.borrow()[2].len(), 2);
+        assert_eq!(
+            dock_rows(&dock.borrow()[2]),
+            [
+                "Open Launcher [app::OpenLauncher]",
+                "Settings [app::OpenSettings]"
+            ]
+        );
     }
 
     #[gpui::test]
