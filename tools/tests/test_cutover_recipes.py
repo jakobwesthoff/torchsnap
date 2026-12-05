@@ -315,6 +315,26 @@ class FontLicenseTest(unittest.TestCase):
         self.assertIn("SIL OPEN FONT LICENSE Version 1.1", text("crates/torchsnap-ui/assets/fonts/LICENSE.txt"))
 
 
+class GeistMonoLicenseTest(unittest.TestCase):
+    def test_the_bundle_ships_the_ofl_text_of_geist_mono(self):
+        manifest = text("packaging/macos/resources.manifest")
+        self.assertRegex(manifest, r"(?m)^crates/torchsnap-ui/assets/fonts/GeistMono-OFL\.txt\s+licenses/GeistMono-OFL\.txt$")
+        required = text("packaging/macos/required-resources.txt").split()
+        self.assertIn("licenses/GeistMono-OFL.txt", required)
+
+    def test_the_licence_source_is_the_ofl_of_the_geist_project(self):
+        licence = text("crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt")
+        self.assertIn("SIL OPEN FONT LICENSE Version 1.1", licence)
+        self.assertIn("Copyright 2024 The Geist Project Authors", licence)
+
+    def test_the_notices_name_geist_mono_with_version_source_and_licence(self):
+        notices = text("THIRD-PARTY-NOTICES")
+        self.assertIn("crates/torchsnap-ui/assets/fonts/GeistMono-", notices)
+        self.assertIn("Geist Mono 1.9.0", notices)
+        self.assertIn("https://github.com/vercel/geist-font", notices)
+        self.assertIn("Copyright 2024 The Geist Project Authors", notices)
+
+
 class HeroiconsLicenseTest(unittest.TestCase):
     def test_the_bundle_ships_the_mit_text_of_the_embedded_icons(self):
         manifest = text("packaging/macos/resources.manifest")

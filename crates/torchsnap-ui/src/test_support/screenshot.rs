@@ -71,9 +71,9 @@ pub struct Scene<V, Setup, Build, Drive> {
     pub view: std::marker::PhantomData<V>,
 }
 
-/// Registers the Inter faces, like `main` does.
-fn load_inter(cx: &App) {
-    crate::assets::load_fonts(cx).expect("the crate ships its Inter fonts");
+/// Registers the embedded fonts, like `main` does.
+fn load_embedded_fonts(cx: &App) {
+    crate::assets::load_fonts(cx).expect("the crate ships its fonts");
 }
 
 /// Held while a scene is rendered. CoreGraphics rasterises the first glyph
@@ -109,7 +109,7 @@ where
     );
 
     cx.update(|cx| {
-        load_inter(cx);
+        load_embedded_fonts(cx);
         (scene.setup)(cx);
     });
     let handle = cx

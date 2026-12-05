@@ -10,6 +10,8 @@ Amends [27. Use string-based icon identifiers instead of React component referen
 
 Amended by [92. Ship the mascots as one stored zip archive](0092-ship-the-mascots-as-one-stored-zip-archive.md)
 
+Amended by [105. Embed Geist Mono](0105-embed-geist-mono.md)
+
 ## Context
 
 The GPUI build read its fonts and icons from `crates/torchsnap-ui/assets/`

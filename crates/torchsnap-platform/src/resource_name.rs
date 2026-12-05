@@ -53,6 +53,7 @@ pub const REQUIRED_RESOURCES: &[&str] = &[
     "gadgets/",
     "mascots.pack",
     "licenses/Inter-OFL.txt",
+    "licenses/GeistMono-OFL.txt",
     "licenses/Heroicons-MIT.txt",
     "licenses/Rust-crates.txt",
     "THIRD-PARTY-NOTICES",

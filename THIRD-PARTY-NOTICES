@@ -42,6 +42,13 @@ crates/torchsnap-ui/assets/fonts/
   Licensed under the SIL Open Font License, Version 1.1
   (crates/torchsnap-ui/assets/fonts/LICENSE.txt).
 
+crates/torchsnap-ui/assets/fonts/GeistMono-*.ttf
+  Geist Mono 1.9.0 (https://github.com/vercel/geist-font), the Regular,
+  SemiBold, Italic and SemiBoldItalic files of the release, unmodified.
+  Copyright 2024 The Geist Project Authors
+  Licensed under the SIL Open Font License, Version 1.1
+  (crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt).
+
 crates/torchsnap-ui/assets/heroicons/
   The icons are SVGs from Heroicons v2.2.0 (24 px outline set,
   https://github.com/tailwindlabs/heroicons), copied from the npm

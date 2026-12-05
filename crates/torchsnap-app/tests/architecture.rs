@@ -529,6 +529,23 @@ fn no_selectable_text_type_exists() {
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
+/// A system font looked up by name makes a reference image depend on the
+/// macOS that drew it. The text of the UI is set in embedded fonts.
+fn names_a_system_font(text: &str) -> bool {
+    text.contains("\"Menlo\"")
+}
+
+#[test]
+fn no_source_names_a_system_font() {
+    // This file names the font in its planted tests.
+    let this_file = crate_dir("torchsnap-app").join("tests/architecture.rs");
+    let offenders: Vec<PathBuf> = all_crate_files()
+        .into_iter()
+        .filter(|file| *file != this_file && names_a_system_font(&read(file)))
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
 /// The attribute that keeps a window's pixel-exact screenshot tests out
 /// of `cargo test --workspace`: they run only from `just test-visual`.
 const SCREENSHOT_GATE: &str = "#[cfg(all(test, feature = \"visual-tests\"))]";
@@ -824,6 +841,12 @@ mod planted {
             graph.entry((*to).to_owned()).or_default();
         }
         graph
+    }
+
+    #[test]
+    fn a_quoted_system_font_name_is_caught_and_the_word_in_prose_is_not() {
+        assert!(names_a_system_font("gpui::font(\"Menlo\")"));
+        assert!(!names_a_system_font("// not the system font Menlo"));
     }
 
     #[test]

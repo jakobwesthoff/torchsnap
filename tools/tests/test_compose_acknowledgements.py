@@ -31,6 +31,7 @@ class PackagingFilesTest(unittest.TestCase):
         shipped = [destination for _, destination in manifest_entries(MANIFEST)]
         for name in (
             "licenses/Inter-OFL.txt",
+            "licenses/GeistMono-OFL.txt",
             "licenses/Heroicons-MIT.txt",
             "licenses/Rust-crates.txt",
             "THIRD-PARTY-NOTICES",
@@ -64,6 +65,7 @@ class ComposeTest(unittest.TestCase):
         self.sources = {
             "notices": "notice text\n",
             "inter": "inter licence text\n",
+            "geist-mono": "geist mono licence text\n",
             "heroicons": "heroicons licence text\n",
             "rust-crates": "Licences of the Rust crates in Torchsnap\n\ncrate texts\n",
         }
@@ -88,6 +90,7 @@ class ComposeTest(unittest.TestCase):
             for marker in (
                 "notice text",
                 "inter licence text",
+                "geist mono licence text",
                 "heroicons licence text",
                 "crate texts",
             )
@@ -101,6 +104,7 @@ class ComposeTest(unittest.TestCase):
         for title in (
             "Third-party notices",
             "Inter typeface",
+            "Geist Mono typeface",
             "Heroicons",
             "Rust crates",
         ):
@@ -130,6 +134,12 @@ class ComposeTest(unittest.TestCase):
         self.assertIn("empty", result.stderr)
         self.assertFalse(out.exists())
 
+    def test_a_missing_geist_mono_licence_fails(self):
+        result, out = self.compose(**{"geist-mono": self.scratch / "nowhere"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("nowhere", result.stderr)
+        self.assertFalse(out.exists())
+
     def test_a_failed_run_keeps_the_previous_file(self):
         result, out = self.compose()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -150,6 +160,7 @@ class ComposeTest(unittest.TestCase):
         for path in (
             "THIRD-PARTY-NOTICES",
             "crates/torchsnap-ui/assets/fonts/LICENSE.txt",
+            "crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt",
             "crates/torchsnap-ui/assets/heroicons/LICENSE",
         ):
             self.assertIn((REPO / path).read_text().strip(), text, path)

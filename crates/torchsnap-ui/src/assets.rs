@@ -15,6 +15,12 @@
 //! `opsz` 14, with the name table reduced to `Inter` and the style. GPUI
 //! cannot load woff2.
 //!
+//! The monospace faces are Geist Mono 1.9.0 (SIL Open Font License 1.1,
+//! `assets/fonts/GeistMono-OFL.txt`, https://github.com/vercel/geist-font):
+//! `GeistMono-Regular.ttf`, `GeistMono-SemiBold.ttf`,
+//! `GeistMono-Italic.ttf` and `GeistMono-SemiBoldItalic.ttf` from the
+//! `GeistMono/ttf/` folder of the v1.9.0 release, unmodified.
+//!
 //! The Heroicons are SVGs from Heroicons v2.2.0 (MIT,
 //! `assets/heroicons/LICENSE`), converted from
 //! `@heroicons/react/24/outline`. `build.rs` lists them into a sorted
@@ -32,11 +38,11 @@ include!(concat!(env!("OUT_DIR"), "/heroicons.rs"));
 /// The text font of every window.
 pub const FONT_FAMILY: &str = "Inter";
 
-/// Key caps use `font-mono`, which is SF Mono in WebKit; Menlo is the
-/// monospace face AppKit exposes by name.
-pub const MONO_FONT_FAMILY: &str = "Menlo";
+/// The monospace font of key caps, code and the developer console: the
+/// embedded Geist Mono faces of [`MONO_FONT_FACES`].
+pub const MONO_FONT_FAMILY: &str = "Geist Mono";
 
-/// One embedded Inter file and the weight and style GPUI selects it for.
+/// One embedded font file and the weight and style GPUI selects it for.
 pub struct FontFace {
     pub weight: FontWeight,
     pub style: FontStyle,
@@ -44,8 +50,8 @@ pub struct FontFace {
 }
 
 /// The Inter faces of the app. GPUI synthesises neither italics nor
-/// weights, so text asks for a style the table lacks gets the nearest
-/// face instead.
+/// weights, so text that asks for a style the table lacks gets the
+/// nearest face instead.
 pub static FONT_FACES: [FontFace; 5] = [
     FontFace {
         weight: FontWeight::NORMAL,
@@ -74,6 +80,30 @@ pub static FONT_FACES: [FontFace; 5] = [
     },
 ];
 
+/// The Geist Mono faces: the weights and styles that mono text asks for.
+pub static MONO_FONT_FACES: [FontFace; 4] = [
+    FontFace {
+        weight: FontWeight::NORMAL,
+        style: FontStyle::Normal,
+        bytes: include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::SEMIBOLD,
+        style: FontStyle::Normal,
+        bytes: include_bytes!("../assets/fonts/GeistMono-SemiBold.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::NORMAL,
+        style: FontStyle::Italic,
+        bytes: include_bytes!("../assets/fonts/GeistMono-Italic.ttf"),
+    },
+    FontFace {
+        weight: FontWeight::SEMIBOLD,
+        style: FontStyle::Italic,
+        bytes: include_bytes!("../assets/fonts/GeistMono-SemiBoldItalic.ttf"),
+    },
+];
+
 /// Registers the fonts, the start step of this module. Without them the
 /// system font stands in.
 pub fn init(cx: &mut App) {
@@ -82,24 +112,28 @@ pub fn init(cx: &mut App) {
     }
 }
 
-/// Registers the embedded Inter faces.
+/// Registers the embedded Inter and Geist Mono faces. Each family goes in
+/// a call of its own, so a file the text system refuses takes only its
+/// own family down.
 pub fn load_fonts(cx: &App) -> gpui::Result<()> {
+    let text_system = cx.text_system();
+    register_fonts("Inter", |fonts| text_system.add_fonts(fonts), &FONT_FACES)?;
     register_fonts(
-        |fonts| cx.text_system().add_fonts(fonts),
-        FONT_FACES
-            .iter()
-            .map(|face| Cow::Borrowed(face.bytes))
-            .collect(),
+        "Geist Mono",
+        |fonts| text_system.add_fonts(fonts),
+        &MONO_FONT_FACES,
     )
 }
 
-/// Hands `fonts` to `add`, the text system's registration, and says
-/// what was being registered when it refuses.
+/// Hands the bytes of `faces` to `add`, the text system's registration,
+/// and says which family was being registered when it refuses.
 fn register_fonts(
+    family: &str,
     add: impl FnOnce(Vec<Cow<'static, [u8]>>) -> gpui::Result<()>,
-    fonts: Vec<Cow<'static, [u8]>>,
+    faces: &[FontFace],
 ) -> gpui::Result<()> {
-    add(fonts).context("register the Inter fonts")
+    let fonts = faces.iter().map(|face| Cow::Borrowed(face.bytes)).collect();
+    add(fonts).with_context(|| format!("register the {family} fonts"))
 }
 
 /// Serves `heroicons/<name>.svg` from the embedded table.
@@ -164,7 +198,8 @@ mod tests {
     fn a_font_registration_the_text_system_refuses_keeps_its_cause() {
         let refusal = |_: Vec<Cow<'static, [u8]>>| Err(anyhow::anyhow!("no face in the file"));
 
-        let error = register_fonts(refusal, Vec::new()).expect_err("the text system refuses");
+        let error =
+            register_fonts("Inter", refusal, &FONT_FACES).expect_err("the text system refuses");
 
         assert_eq!(error.to_string(), "register the Inter fonts");
         assert_eq!(
@@ -173,10 +208,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_refused_family_is_named_in_the_error() {
+        let refusal = |_: Vec<Cow<'static, [u8]>>| Err(anyhow::anyhow!("bad"));
+
+        let error = register_fonts("Geist Mono", refusal, &MONO_FONT_FACES)
+            .expect_err("the text system refuses");
+
+        assert_eq!(error.to_string(), "register the Geist Mono fonts");
+    }
+
     #[gpui::test]
     fn the_embedded_fonts_register(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| load_fonts(cx))
-            .expect("the crate ships its Inter fonts");
+            .expect("the crate ships its fonts");
     }
 
     #[test]
@@ -217,6 +262,75 @@ mod tests {
         let names: Vec<_> = HeroIconAssets::names().collect();
         assert!(names.len() > 300, "the whole outline set is embedded");
         assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn the_mono_fonts_are_embedded_truetype_faces() {
+        for face in &MONO_FONT_FACES {
+            assert_eq!(&face.bytes[..4], &[0, 1, 0, 0], "a TrueType file");
+        }
+    }
+
+    #[test]
+    fn the_mono_faces_cover_regular_and_semibold_upright_and_italic() {
+        let mut have: Vec<(u32, FontStyle)> = MONO_FONT_FACES
+            .iter()
+            .map(|face| (face.weight.0 as u32, face.style))
+            .collect();
+        have.sort_by_key(|(weight, style)| (*weight, *style as u8));
+        assert_eq!(
+            have,
+            [
+                (400, FontStyle::Normal),
+                (400, FontStyle::Italic),
+                (600, FontStyle::Normal),
+                (600, FontStyle::Italic),
+            ]
+        );
+    }
+
+    /// The faces are registered in a text system of their own, so a
+    /// system-installed font of the same name cannot answer for a broken
+    /// embed. The advance of Geist Mono is 0.6 em in every face.
+    #[test]
+    fn gpui_selects_each_mono_face_and_the_family_is_monospace_at_0_6_em() {
+        let text_system = gpui_apple::AppleTextSystem::new();
+        text_system
+            .add_fonts(
+                MONO_FONT_FACES
+                    .iter()
+                    .map(|face| Cow::Borrowed(face.bytes))
+                    .collect(),
+            )
+            .expect("the embedded mono faces are valid fonts");
+        let mut selected = Vec::new();
+        for face in &MONO_FONT_FACES {
+            let mut font = gpui::font(MONO_FONT_FAMILY);
+            font.weight = face.weight;
+            font.style = face.style;
+            let id = text_system
+                .font_id(&font)
+                .expect("the mono family is registered");
+            let glyph = text_system
+                .glyph_for_char(id, 'm')
+                .expect("the face has an m");
+            let advance = text_system
+                .advance(id, glyph)
+                .expect("m has an advance")
+                .width
+                / text_system.font_metrics(id).units_per_em as f32;
+            assert!(
+                (advance - 0.6).abs() < 0.001,
+                "{:?} {:?}: advance {advance} em",
+                face.weight,
+                face.style
+            );
+            selected.push(id);
+        }
+        let mut distinct = selected.clone();
+        distinct.sort_by_key(|id| id.0);
+        distinct.dedup();
+        assert_eq!(distinct.len(), MONO_FONT_FACES.len(), "{selected:?}");
     }
 
     #[test]

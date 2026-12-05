@@ -451,7 +451,12 @@ mod tests {
     }
 
     fn styled(inlines: &[Inline]) -> StyledInlines {
-        style_inlines(inlines, &TextStyle::default(), "Menlo", &Colors::light())
+        style_inlines(
+            inlines,
+            &TextStyle::default(),
+            crate::assets::MONO_FONT_FAMILY,
+            &Colors::light(),
+        )
     }
 
     #[test]
@@ -500,7 +505,10 @@ mod tests {
         ]);
         assert_eq!(out.runs[0].font.weight, FontWeight::SEMIBOLD);
         assert_eq!(out.runs[1].font.style, FontStyle::Italic);
-        assert_eq!(out.runs[2].font.family.as_ref(), "Menlo");
+        assert_eq!(
+            out.runs[2].font.family.as_ref(),
+            crate::assets::MONO_FONT_FAMILY
+        );
         assert_eq!(
             out.runs[2].background_color,
             Some(Colors::light().surface_inset)

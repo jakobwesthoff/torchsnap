@@ -16,7 +16,8 @@
 #
 # Usage:
 #   tools/compose-acknowledgements --out <file> [--notices <file>]
-#       [--inter <file>] [--heroicons <file>] [--rust-crates <file>]
+#       [--inter <file>] [--geist-mono <file>] [--heroicons <file>]
+#       [--rust-crates <file>]
 #
 
 import argparse
@@ -36,8 +37,9 @@ HEADER = (
     "Sections:\n"
     "  1. Third-party notices\n"
     "  2. Inter typeface\n"
-    "  3. Heroicons\n"
-    "  4. Rust crates\n"
+    "  3. Geist Mono typeface\n"
+    "  4. Heroicons\n"
+    "  5. Rust crates\n"
 )
 
 RULE = "=" * 72
@@ -61,13 +63,14 @@ def section(number, title, body):
     return f"\n{RULE}\n{number}. {title}\n{RULE}\n\n{body}"
 
 
-def compose(out, notices, inter, heroicons, rust_crates):
+def compose(out, notices, inter, geist_mono, heroicons, rust_crates):
     text = (
         HEADER
         + section(1, "Third-party notices", read(notices))
         + section(2, "Inter typeface (SIL Open Font License 1.1)", read(inter))
-        + section(3, "Heroicons (MIT License)", read(heroicons))
-        + section(4, "Rust crates", read(rust_crates))
+        + section(3, "Geist Mono typeface (SIL Open Font License 1.1)", read(geist_mono))
+        + section(4, "Heroicons (MIT License)", read(heroicons))
+        + section(5, "Rust crates", read(rust_crates))
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     # The temporary file sits in the destination directory so the rename
@@ -93,6 +96,11 @@ def main():
         default=REPO / "crates/torchsnap-ui/assets/fonts/LICENSE.txt"
     )
     parser.add_argument(
+        "--geist-mono",
+        type=pathlib.Path,
+        default=REPO / "crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt"
+    )
+    parser.add_argument(
         "--heroicons",
         type=pathlib.Path,
         default=REPO / "crates/torchsnap-ui/assets/heroicons/LICENSE"
@@ -104,7 +112,14 @@ def main():
     )
     args = parser.parse_args()
     try:
-        compose(args.out, args.notices, args.inter, args.heroicons, args.rust_crates)
+        compose(
+            args.out,
+            args.notices,
+            args.inter,
+            args.geist_mono,
+            args.heroicons,
+            args.rust_crates,
+        )
     except ComposeError as error:
         print(f"compose-acknowledgements: {error}", file=sys.stderr)
         return 1

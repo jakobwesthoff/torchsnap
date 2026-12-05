@@ -651,7 +651,7 @@ mod tests {
     }
 
     fn mono() -> Font {
-        gpui::font("Menlo")
+        gpui::font(crate::assets::MONO_FONT_FAMILY)
     }
 
     fn measure(cx: &mut TestAppContext, scale: f32, size: f32, texts: &[&str]) -> Pixels {

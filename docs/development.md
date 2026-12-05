@@ -254,8 +254,8 @@ the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
 "Dependencies"). A new crate in the workspaces declares its `license`.
 
 `just stage-acknowledgements` runs after it. `tools/compose-acknowledgements`
-joins `THIRD-PARTY-NOTICES`, the Inter and Heroicons licences and the
-crate licences into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`, shipped
+joins `THIRD-PARTY-NOTICES`, the Inter, Geist Mono and Heroicons
+licences and the crate licences into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`, shipped
 as `ACKNOWLEDGEMENTS.txt` in `Contents/Resources`. The "Acknowledgements"
 row in the About section of Settings, General has an "Open" button that
 opens that file in the default viewer. The separate files stay in the
@@ -281,9 +281,10 @@ read:
   builds with `--remap-path-prefix` for both directories, outside the
   home directory.
 - `resources.manifest` also copies `crates/torchsnap-ui/assets/fonts/LICENSE.txt`
-  to `licenses/Inter-OFL.txt`. The fonts embedded in the binary are under
-  the SIL Open Font License 1.1, which asks for its text to travel with
-  them, and `required-resources.txt` lists the file.
+  to `licenses/Inter-OFL.txt` and `GeistMono-OFL.txt` from the same
+  directory to `licenses/GeistMono-OFL.txt`. The fonts embedded in the
+  binary are under the SIL Open Font License 1.1, which asks for its text
+  to travel with them, and `required-resources.txt` lists both files.
 
 `.github/workflows/ci.yml` runs `just fullcycle` on every push to `main`,
 on pull requests and on demand, on a `macos-latest` runner. It runs only

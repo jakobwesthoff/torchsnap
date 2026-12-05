@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings, General has an About section with an "Acknowledgements" row
   and an "Open" button. It opens `ACKNOWLEDGEMENTS.txt` in the default
   text viewer, one file in `Contents/Resources` that joins the
-  third-party notices, the Inter and Heroicons licences and the licence
+  third-party notices, the Inter, Geist Mono and Heroicons licences and the licence
   texts of the Rust crates. A debug build outside a bundle opens the
   checkout's `THIRD-PARTY-NOTICES`, and a release binary outside a bundle
   leaves the section out.
@@ -169,6 +169,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Key caps, code in the update notes and the Developer Tools console are
+  set in Geist Mono, which the app embeds, instead of the system font
+  Menlo. The licence text ships as `licenses/GeistMono-OFL.txt`.
 - The Developer Tools console shows the fields of a record dimmer than its
   message: keys in the muted text tone, values one step above.
 - `settings.json` is readable by its owner only.
