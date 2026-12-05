@@ -788,13 +788,13 @@ pub mod sql_storage {
     /// in `step` of `call`. SQLite reports a statement past its instruction
     /// limit as out of memory, and the host names that limit in front.
     fn failed(call: &str, step: &str, error: &rusqlite::Error) -> SqlError {
-        use torchsnap_gadget_sql::failure::{SqlFailure, classify};
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
         // SQLite reports a statement past its instruction limit as out of
         // memory, and the host says that it is too large.
         if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
             return SqlError::TooLarge;
         }
-        let message = format!("{call}: {step}: {error}");
+        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
         match classify(error) {
             SqlFailure::Full => SqlError::Full,
             SqlFailure::TooLarge => SqlError::TooLarge,
@@ -855,8 +855,10 @@ pub mod sql_storage {
             injected()?;
             sized(&self.connection, || {
                 torchsnap_gadget_sql::vacuum::vacuum(&self.connection).map_err(|e| {
-                    use torchsnap_gadget_sql::failure::{SqlFailure, classify};
-                    let message = format!("vacuum: {e:#}");
+                    use torchsnap_gadget_sql::failure::{
+                        MAX_TEXT_BYTES, SqlFailure, cap_text, classify,
+                    };
+                    let message = cap_text(format!("vacuum: {e:#}"), MAX_TEXT_BYTES);
                     match classify(e.as_ref()) {
                         SqlFailure::Full => SqlError::Full,
                         SqlFailure::TooLarge => SqlError::TooLarge,
@@ -911,6 +913,9 @@ pub mod sql_storage {
     }
 
     pub fn connection() -> Result<SqlHandle, SqlError> {
+        if let Some(error) = state::with(|s| s.connection_failure.take()) {
+            return Err(error);
+        }
         Ok(SqlHandle {
             connection: shared_connection(),
         })

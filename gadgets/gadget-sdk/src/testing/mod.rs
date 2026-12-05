@@ -217,6 +217,13 @@ impl Fakes {
 
     // ---- sql ------------------------------------------------
 
+    /// Make the next `connection()` of the gadget fail with `error`, as the
+    /// host does when it has no open database for the gadget. The handle
+    /// comes back all the same, and every call on it fails with `error`.
+    pub fn fail_connection(&self, error: crate::sql_storage::SqlError) {
+        state::with(|s| s.connection_failure = Some(error.into()));
+    }
+
     /// Make the next statement of the gadget fail with `error`, as the host
     /// does for what a test cannot make SQLite do (`busy`, `full`). One call
     /// fails one `execute`, `query` or `vacuum`.

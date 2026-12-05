@@ -5,7 +5,7 @@
 use anyhow::Context as _;
 use rusqlite::Connection;
 
-use super::{SqlFailure, classify};
+use super::{SqlFailure, cap_text, classify};
 use crate::limits::TOO_LARGE;
 
 /// The failure of `sql` on `conn`, as a gadget's call would carry it.
@@ -93,14 +93,56 @@ fn a_value_or_statement_past_a_limit_is_too_large() {
     let failure = failure_of(&conn, "SELECT zeroblob(1000000);");
     assert_eq!(failure, SqlFailure::TooLarge);
 
-    // SQLite reports a statement past its instruction limit as out of memory
-    // and the host names the limit in front of it.
+    // SQLite reports a statement past its instruction limit as out of
+    // memory.
     let out_of_memory = rusqlite::Error::SqliteFailure(
         rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOMEM),
         None,
     );
-    let error = anyhow::Error::new(out_of_memory).context(TOO_LARGE);
-    assert_eq!(classify(error.as_ref()), SqlFailure::TooLarge);
+    assert_eq!(
+        classify(anyhow::Error::new(out_of_memory).as_ref()),
+        SqlFailure::TooLarge
+    );
+}
+
+/// The text of a failure is no switch: a statement that raises the words
+/// of the host's limit is still the failure its code says.
+#[test]
+fn a_message_that_repeats_the_hosts_limit_text_changes_nothing() {
+    let raised = rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT),
+        Some(TOO_LARGE.to_owned()),
+    );
+    let failure = classify(anyhow::Error::new(raised).as_ref());
+    assert_eq!(failure, SqlFailure::Constraint(TOO_LARGE.to_owned()));
+    let wrapped = anyhow::Error::new(rusqlite::Error::QueryReturnedNoRows).context(TOO_LARGE);
+    assert!(matches!(classify(wrapped.as_ref()), SqlFailure::Other(_)));
+}
+
+#[test]
+fn a_statement_that_returns_rows_to_an_execute_is_invalid() {
+    let failure = classify(anyhow::Error::new(rusqlite::Error::ExecuteReturnedResults).as_ref());
+    assert!(
+        matches!(failure, SqlFailure::InvalidStatement(_)),
+        "{failure:?}"
+    );
+}
+
+#[test]
+fn a_long_text_is_cut_in_the_middle_to_the_bound() {
+    assert_eq!(cap_text("short".to_owned(), 4096), "short");
+    let long = format!("start{}end", "x".repeat(10_000));
+    let cut = cap_text(long.clone(), 4096);
+    assert!(cut.len() <= 4096, "{}", cut.len());
+    assert!(cut.starts_with("start"), "the head stays");
+    assert!(
+        cut.ends_with("end"),
+        "the tail stays: SQLite's reason is last"
+    );
+    assert!(cut.contains("bytes left out"), "{cut}");
+    // A cut never falls inside a character.
+    let multibyte = "é".repeat(5_000);
+    assert!(cap_text(multibyte, 4096).len() <= 4096);
 }
 
 #[test]

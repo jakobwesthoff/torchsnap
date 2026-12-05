@@ -240,14 +240,30 @@ fn signature(resolve: &Resolve, function: &Function) -> String {
 /// type moves when another type is declared before it, and a method must
 /// not read as changed for that.
 fn kind_name(resolve: &Resolve, kind: &wit_parser::FunctionKind) -> String {
-    let Some(id) = kind.resource() else {
-        return format!("{kind:?}");
+    use wit_parser::FunctionKind as K;
+    let resource = |id: &TypeId| {
+        resolve.types[*id]
+            .name
+            .clone()
+            .unwrap_or_else(|| "<anonymous>".to_owned())
     };
-    let resource = resolve.types[id].name.as_deref().unwrap_or("<anonymous>");
-    // `Method(Id { idx: 9 })` becomes `Method(handle)`.
-    let label = format!("{kind:?}");
-    let label = label.split('(').next().unwrap_or("Method");
-    format!("{label}({resource})")
+    // Every kind is named here, so a kind a later wit-parser adds fails to
+    // compile instead of reading as a Debug text with a type id in it.
+    match kind {
+        K::Freestanding => "Freestanding".to_owned(),
+        K::AsyncFreestanding => "AsyncFreestanding".to_owned(),
+        K::Getter => "Getter".to_owned(),
+        K::Setter => "Setter".to_owned(),
+        K::Method(id) => format!("Method({})", resource(id)),
+        K::AsyncMethod(id) => format!("AsyncMethod({})", resource(id)),
+        K::Static(id) => format!("Static({})", resource(id)),
+        K::AsyncStatic(id) => format!("AsyncStatic({})", resource(id)),
+        K::Constructor(id) => format!("Constructor({})", resource(id)),
+        K::MethodGetter(id) => format!("MethodGetter({})", resource(id)),
+        K::MethodSetter(id) => format!("MethodSetter({})", resource(id)),
+        K::StaticGetter(id) => format!("StaticGetter({})", resource(id)),
+        K::StaticSetter(id) => format!("StaticSetter({})", resource(id)),
+    }
 }
 
 /// A type as another type or a function mentions it: by its name when it
@@ -796,9 +812,9 @@ mod tests {
         assert_eq!(ids(&findings), Vec::<String>::new());
     }
 
-    /// Every kind of method names its resource by name, the async ones and
-    /// the getters and setters included, so a type declared earlier does not
-    /// make them read as changed.
+    /// Every kind of function of a resource names it by name, the async
+    /// ones included, so a type declared earlier does not make them read as
+    /// changed.
     #[test]
     fn every_kind_of_resource_function_survives_a_shifted_type_id() {
         let body = |extra: &str| {

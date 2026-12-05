@@ -596,8 +596,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `frecency`, `http`, `logging`, `opener`, `path_resolver`, `platform` and
   `website_metadata` name their errors, results and records themselves
   (`FsError`, `HttpResponse`, `CommandResult`, `CacheEntry`,
-  `FrecencyItem`, `Os`, `Level`, and so on), the errors and enums are
-  `#[non_exhaustive]`, and a test builds a record with `new`. No public
+  `FrecencyItem`, `Os`, `Level`, and so on), the error types, `Os`,
+  `Arch`, `Level`, `Value`, `HttpMethod` and `Metadata` and the records of
+  responses and results are `#[non_exhaustive]` (`SqlValue`, which has
+  SQLite's five storage classes, and `Field` are not), and a test builds a
+  record with `new`. No public
   item of the SDK is a generated type; the generated bindings stay in a
   hidden module for the macros. `Fakes::set_frecency`, `set_platform`,
   `set_website`, `finish_*` and `answer_*` take the SDK's types, a started
@@ -609,10 +612,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `busy`, `constraint`, `invalid-statement`, `other`) instead of text, and
   `connection` returns an error, where it ended the call before, when the
   gadget has no open database. In the Rust SDK `sql_storage` has its own
-  `SqlValue` and `SqlError`, `Fakes::fail_next_sql` makes the next
-  statement fail with a case a test cannot make SQLite give, such as
-  `busy`, and the fake and the host classify a failure with the same
-  function.
+  `SqlHandle`, `SqlValue` and `SqlError`: `execute`, `query`, `vacuum`,
+  `query_all` and `query_one` return `SqlError` instead of `String`, and
+  `connection()` still hands out a handle, whose calls fail with the
+  error the host gave. `Fakes::fail_next_sql` makes the next statement
+  fail with a case a test cannot make SQLite give, such as `busy`,
+  `Fakes::fail_connection` makes the connection fail, and the fake and
+  the host classify a failure with the same function. SQLite's limits on
+  the shape of a statement (columns, function arguments, depth) are an
+  `invalid-statement`, and a text of an error is cut to 4 KiB. A key of a
+  result row that starts with `view:` is no longer recorded for frecency,
+  since that prefix belongs to the items of views.
 - The install review and the gadget cards in Settings no longer list
   reading a gadget's own settings or usage history.
 - Uninstalling a gadget also deletes the usage history Torchsnap kept

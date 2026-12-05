@@ -13,16 +13,14 @@ use std::error::Error;
 
 use rusqlite::ErrorCode;
 
-use crate::limits::TOO_LARGE;
-
 /// The way a statement failed, as the gadget is told.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SqlFailure {
     /// The database has no room left: the disk is full or the gadget's
     /// size bound is reached.
     Full,
-    /// The statement or a value of it is longer than SQLite or the host
-    /// allows, or it compiles to more instructions than a statement may.
+    /// A value, a row or a result is longer than SQLite or the host allows,
+    /// or the statement compiles to more instructions than a statement may.
     TooLarge,
     /// Another connection holds the database and the statement waited as
     /// long as it may.
@@ -30,11 +28,44 @@ pub enum SqlFailure {
     /// A constraint failed. The text is SQLite's, which names it.
     Constraint(String),
     /// The statement does not parse, names what does not exist, is more
-    /// than one statement, has the wrong number of parameters or is one
-    /// the host does not run for a gadget.
+    /// than one statement, has the wrong number of parameters, goes past one
+    /// of SQLite's limits on its shape (columns, function arguments,
+    /// variables, the depth of an expression or of triggers, the terms of a
+    /// compound select), is a SELECT sent to `execute`, or is one the host
+    /// does not run for a gadget.
     InvalidStatement(String),
     /// A failure no case above names. The text is its whole chain.
     Other(String),
+}
+
+/// The longest text of an error a gadget reads: SQLite quotes the
+/// statement in its message, and a statement may be a mebibyte long.
+pub const MAX_TEXT_BYTES: usize = 4096;
+
+/// `text` cut to `max` bytes: its start and its end stay, since SQLite
+/// puts its reason last, and a marker names how much was left out. A cut
+/// falls on character boundaries.
+pub fn cap_text(text: String, max: usize) -> String {
+    if text.len() <= max {
+        return text;
+    }
+    let marker = |left_out: usize| format!(" ... [{left_out} bytes left out] ... ");
+    // The digits of the marker are bounded by those of the whole length.
+    let keep = max.saturating_sub(marker(text.len()).len());
+    let mut head_end = keep - keep / 2;
+    while !text.is_char_boundary(head_end) {
+        head_end -= 1;
+    }
+    let mut tail_start = text.len() - keep / 2;
+    while !text.is_char_boundary(tail_start) {
+        tail_start += 1;
+    }
+    format!(
+        "{}{}{}",
+        &text[..head_end],
+        marker(tail_start - head_end),
+        &text[tail_start..]
+    )
 }
 
 /// The text of `error` with the contexts around it.
@@ -56,9 +87,6 @@ pub fn classify(error: &(dyn Error + 'static)) -> SqlFailure {
     let mut sqlite: Option<&rusqlite::Error> = None;
     let mut at = Some(error);
     while let Some(item) = at {
-        if item.to_string() == TOO_LARGE {
-            return SqlFailure::TooLarge;
-        }
         if sqlite.is_none() {
             sqlite = item.downcast_ref::<rusqlite::Error>();
         }
@@ -80,6 +108,10 @@ pub fn classify(error: &(dyn Error + 'static)) -> SqlFailure {
         return match failure.code {
             ErrorCode::DiskFull => SqlFailure::Full,
             ErrorCode::TooBig => SqlFailure::TooLarge,
+            // SQLite reports a statement past its instruction limit as out
+            // of memory. The gadget's own memory budget is no failure of a
+            // statement: it ends the call before this is asked.
+            ErrorCode::OutOfMemory => SqlFailure::TooLarge,
             ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked => SqlFailure::Busy,
             ErrorCode::ConstraintViolation => SqlFailure::Constraint(text),
             // The code of a statement that does not parse, and of the
@@ -95,6 +127,7 @@ pub fn classify(error: &(dyn Error + 'static)) -> SqlFailure {
         | rusqlite::Error::InvalidParameterCount(..)
         | rusqlite::Error::InvalidParameterName(_)
         | rusqlite::Error::InvalidQuery
+        | rusqlite::Error::ExecuteReturnedResults
         | rusqlite::Error::NulError(_) => SqlFailure::InvalidStatement(sqlite.to_string()),
         _ => SqlFailure::Other(chain_text(error)),
     }

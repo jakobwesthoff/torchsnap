@@ -2471,7 +2471,18 @@ impl GadgetHost {
             entry_id,
             slot,
         ) {
-            Ok(command) => command,
+            Ok(command) => {
+                if !records_use(entry_id) {
+                    crate::record!(
+                        self.console.for_gadget(source),
+                        Warn,
+                        "gadget.execute",
+                        entry = entry_id;
+                        "Entry '{entry_id}' of {source} is not recorded for frecency: the prefix `view:` of a key is reserved for the items of views"
+                    );
+                }
+                command
+            }
             Err(Unresolved::UnknownEntry) => {
                 crate::record!(
                     self.console.for_gadget(source),
@@ -2759,6 +2770,14 @@ fn view_frecency_key(
     Some(format!("view:{}:{key}", activated.view))
 }
 
+/// Whether a use of the result row `entry_id` is recorded. The prefix
+/// `view:` belongs to the items of views, which are recorded as
+/// `view:<view>:<key>`, so a row whose key starts with it would count for
+/// the item of a view of that name.
+fn records_use(entry_id: &str) -> bool {
+    !entry_id.starts_with("view:")
+}
+
 /// Resolve the command in `slot` of the stored entry and record the
 /// selection for frecency. Recording happens before the gadget runs
 /// the command, so a use counts even when the action fails. An
@@ -2772,7 +2791,7 @@ fn resolve_and_record_use(
     slot: Slot,
 ) -> Result<String, Unresolved> {
     let command = resolve_command(store, source, entry_id, slot)?;
-    if slot != Slot::OpenSettings {
+    if slot != Slot::OpenSettings && records_use(entry_id) {
         frecency.record(source, entry_id);
     }
     Ok(command)
@@ -3308,6 +3327,33 @@ pub(super) mod tests {
 
         assert_eq!(command, Ok("join".to_string()));
         assert!(frecency.score("gadget-a", "e1") > 0);
+    }
+
+    // The prefix `view:` belongs to the items of views, which the host
+    // records as `view:<view>:<key>`, so a result row whose key starts with
+    // it is not recorded: it would count for an item of a view of that name.
+    #[test]
+    fn a_result_row_in_the_prefix_of_the_views_is_not_recorded() {
+        let (frecency, _dir) = FrecencyStore::for_tests();
+        let store = EntryStore::new();
+        let generation = store.begin_search();
+        let mut entry = scored_entry("view:picker:a", 1);
+        entry.actions = EntryActions::new().primary("Join", "join".to_string());
+        store.insert(generation, "gadget-a", &[entry]);
+
+        let command = resolve_and_record_use(
+            &store,
+            &frecency,
+            "gadget-a",
+            "view:picker:a",
+            Slot::Primary,
+        );
+
+        assert_eq!(command, Ok("join".to_string()), "the action still runs");
+        assert_eq!(frecency.score("gadget-a", "view:picker:a"), 0);
+        assert!(!records_use("view:picker:a"));
+        assert!(records_use("picker:a"));
+        assert!(records_use("View:a"), "the prefix is matched byte for byte");
     }
 
     // Frecency ranks what the user runs. An id the current search did

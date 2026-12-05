@@ -352,6 +352,7 @@ pub(super) fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
 // =========================================================
 
 /// What a started request is.
+#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestKind {
     Http,

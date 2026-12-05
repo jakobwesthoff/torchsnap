@@ -4,9 +4,10 @@
 
 //! Ergonomic wrappers around the host's `sql-storage` interface.
 //!
-//! The WIT `sql-handle` resource exposes a raw
-//! `query(sql, params) -> Vec<Vec<SqlValue>>` API; real gadget
-//! code always wants typed column access, so this module
+//! This module has the gadget's own [`SqlHandle`], [`SqlValue`] and
+//! [`SqlError`], so a gadget names no generated type. The WIT `sql-handle`
+//! resource exposes a raw `query(sql, params) -> Vec<Vec<SqlValue>>` API;
+//! real gadget code always wants typed column access, so this module
 //! layers:
 //!
 //! - A `Row` newtype with `integer` / `text` / `real` / `blob`
@@ -64,27 +65,33 @@ impl From<SqlValue> for wit::SqlValue {
     }
 }
 
-/// Why a statement or a connection failed. A statement that ran past its
-/// time limit and a database that needed more memory than a gadget may use
-/// are no case of this: they end the call.
+/// Why a statement or a connection failed. A statement the host had to give
+/// up because it did not stop at its time limit, and a database that needed
+/// more memory than a gadget may use, are no case of this: they end the call.
+/// A statement that stopped at its time limit, an FTS5 rebuild that used up
+/// its time and one stopped because the gadget is being turned off come back
+/// as `Other` with the reason, and the call goes on. A text is cut to 4 KiB.
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SqlError {
     /// The database has no room left: the disk is full, or the gadget's
     /// size bound is reached.
     Full,
-    /// The statement, or a value or a result of it, is longer than SQLite
-    /// or the host allows, or it compiles to more instructions than a
+    /// A value, a row or a result is longer than SQLite or the host
+    /// allows, or the statement compiles to more instructions than a
     /// statement may.
     TooLarge,
     /// Another connection holds the database and the statement waited as
     /// long as it may.
     Busy,
-    /// A constraint failed. The text is SQLite's and names it.
+    /// A constraint failed. The text names the call and gives SQLite's
+    /// words, which name the constraint.
     Constraint(String),
     /// The statement does not parse, names what does not exist, is more
-    /// than one statement, has the wrong number of parameters, or is one
-    /// the host does not run for a gadget.
+    /// than one statement, has the wrong number of parameters, goes past one
+    /// of SQLite's limits on its shape (columns, function arguments,
+    /// variables, the depth of an expression or of triggers), is a SELECT
+    /// sent to `execute`, or is one the host does not run for a gadget.
     InvalidStatement(String),
     /// A failure no case above names, with its text.
     Other(String),
@@ -143,7 +150,9 @@ pub struct SqlHandle {
     inner: Result<host::SqlHandle, SqlError>,
 }
 
-/// The gadget's database.
+/// The gadget's database. This never fails: when the host has no open
+/// database for the gadget, it comes back as the error of every call on the
+/// handle.
 pub fn connection() -> SqlHandle {
     SqlHandle {
         inner: host::connection().map_err(Into::into),
@@ -397,6 +406,34 @@ mod tests {
 
         assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
         assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
+    }
+
+    #[test]
+    fn a_connection_the_host_refuses_comes_back_as_the_error_of_every_call() {
+        let fakes = crate::testing::fakes();
+        fakes.fail_connection(SqlError::Other("the gadget's database is not open".into()));
+
+        let db = connection();
+
+        let expected = SqlError::Other("the gadget's database is not open".into());
+        assert_eq!(db.execute("SELECT 1", &[]), Err(expected.clone()));
+        assert_eq!(db.query("SELECT 1", &[]), Err(expected.clone()));
+        assert_eq!(db.vacuum(), Err(expected));
+    }
+
+    #[test]
+    fn the_text_of_a_failure_is_cut_to_four_kib() {
+        crate::testing::fakes();
+        let statement = format!("SELEC {}", " ".repeat(900 * 1024));
+
+        let error = connection()
+            .query(&statement, &[])
+            .expect_err("no such verb");
+
+        let SqlError::InvalidStatement(text) = error else {
+            panic!("an invalid statement, got {error:?}");
+        };
+        assert!(text.len() <= 4096, "{} bytes", text.len());
     }
 
     #[test]

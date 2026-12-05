@@ -184,8 +184,9 @@ impl GadgetState {
     /// up ends the call with a trap, which `bound_hit` explains by the
     /// budget: the gadget is turned off as for any call past its limit. So
     /// does a statement that needed more memory than the gadget's
-    /// connection may hold. Any other failure reaches the gadget as text,
-    /// and the host records the same text.
+    /// connection may hold. Any other failure, a statement stopped at its
+    /// deadline or by the turn-off included, reaches the gadget as a
+    /// `sql-error` (cut to 4 KiB), and the host records the same text.
     fn sql_failure<T>(
         &mut self,
         call: &str,
@@ -216,14 +217,22 @@ impl GadgetState {
                 Err(wasmtime::Error::new(SqlMemoryBound { budget }))
             }
             GuestSqlError::Failed(failure) => Ok(Err(typed(&failure, message))),
-            GuestSqlError::Unusable => Ok(Err(SqlError::Other(message))),
+            GuestSqlError::Unusable => Ok(Err(SqlError::Other(
+                torchsnap_gadget_sql::failure::cap_text(
+                    message,
+                    torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
+                ),
+            ))),
         }
     }
 
     /// The error of a SQL call refused before it reached the database.
     fn refused(&self, call: &str, message: String) -> SqlError {
         self.log_cap_error("gadget.cap.sql", call, &message);
-        SqlError::Other(message)
+        SqlError::Other(torchsnap_gadget_sql::failure::cap_text(
+            message,
+            torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
+        ))
     }
 }
 
@@ -231,7 +240,8 @@ impl GadgetState {
 /// and the host's own limits give it (`torchsnap_gadget_sql::failure`), with
 /// the whole text `message` where the case carries one.
 fn typed(failure: &anyhow::Error, message: String) -> SqlError {
-    use torchsnap_gadget_sql::failure::{SqlFailure, classify};
+    use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+    let message = cap_text(message, MAX_TEXT_BYTES);
     // A result past the cap the host collects for a statement is a size
     // failure like a statement past its limits.
     if failure.chain().any(|cause| {
@@ -598,6 +608,24 @@ mod tests {
         );
 
         assert!(matches!(error, SqlError::TooLarge), "{error:?}");
+    }
+
+    #[test]
+    fn the_text_of_a_failure_is_cut_to_four_kib() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = open_handle(&mut state).rep();
+        // SQLite quotes the statement in its message, and 900 KiB fit the
+        // statement limit.
+        let statement = format!("SELEC {}", " ".repeat(900 * 1024));
+
+        let error = failure_of(&mut state, rep, &statement);
+
+        let SqlError::InvalidStatement(text) = error else {
+            panic!("an invalid statement, got {error:?}");
+        };
+        assert!(text.len() <= 4096, "{} bytes", text.len());
+        assert!(text.starts_with("execute: "), "{text}");
     }
 
     #[test]

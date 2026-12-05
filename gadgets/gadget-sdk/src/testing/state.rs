@@ -27,6 +27,7 @@ use crate::torchsnap::host::requests::StartError;
 use crate::torchsnap::host::website_metadata::{LookupResult, WebsiteMetadataError};
 
 /// One record a gadget wrote through the logging fake.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub struct LogRecord {
     pub level: Level,
@@ -45,6 +46,7 @@ pub struct Repair {
 }
 
 /// One call the opener fake recorded.
+#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opened {
     Url(String),
@@ -83,6 +85,7 @@ pub(crate) struct OpenerGrant {
 }
 
 /// A request the gadget started through the `requests` fake.
+#[non_exhaustive]
 #[derive(Debug, Clone)]
 pub enum StartedRequest {
     Http(HttpRequest),
@@ -178,6 +181,8 @@ pub(crate) struct State {
     pub refusals: Vec<(super::RequestKind, StartError)>,
     /// The statements the test made fail, oldest first.
     pub sql_failures: Vec<crate::torchsnap::host::sql_storage::SqlError>,
+    /// The failure of the next `connection()`, which the test asked for.
+    pub connection_failure: Option<crate::torchsnap::host::sql_storage::SqlError>,
 }
 
 impl Default for State {
@@ -214,6 +219,7 @@ impl Default for State {
             repairs: Vec::new(),
             refusals: Vec::new(),
             sql_failures: Vec::new(),
+            connection_failure: None,
         }
     }
 }
