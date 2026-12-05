@@ -89,7 +89,9 @@ it ends: Info with the duration and the collected fields on success,
 Error with the error chain on failure, Warn when it was dropped without
 a result. Records written while an operation runs carry its id. An
 operation that has been open for 5 s gets one Warn record saying that
-it is still running.
+it is still running. It is written to the console while records are
+collected and to the log file of a release build also while the console
+is off.
 
 A message is cut to 4 KiB, a text value to 512 bytes and a field key to
 64 bytes, and a record keeps at most 16 fields. Cut content keeps its

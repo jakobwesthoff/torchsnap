@@ -100,8 +100,9 @@ impl Log {
     }
 
     /// Start an operation. It writes exactly one record, when it ends.
-    /// While the collector is off it is inert: no clock is read and no
-    /// id is taken.
+    /// While the collector is off it is inert: no console id is taken and
+    /// no field is kept. With a log file mirror set it is still watched,
+    /// so a call that never returns leaves its "still running" line there.
     pub fn op(&self, target: &'static str) -> Operation {
         if !self.enabled() {
             return Operation {
@@ -109,6 +110,7 @@ impl Log {
                 target,
                 inner: None,
                 cold: Mutex::new(Cold::default()),
+                watched: self.collector.watch_inert_for_file(target, self.gadget()),
                 ended: false,
             };
         }
@@ -123,6 +125,7 @@ impl Log {
                 progress: Mutex::new(Progress::default()),
             }),
             cold: Mutex::new(Cold::default()),
+            watched: None,
             ended: false,
         }
     }
@@ -201,6 +204,8 @@ pub struct Operation {
     target: &'static str,
     inner: Option<OperationState>,
     cold: Mutex<Cold>,
+    /// The id under which an inert operation is watched for the log file.
+    watched: Option<OpId>,
     ended: bool,
 }
 
@@ -227,6 +232,13 @@ impl Operation {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         })
+    }
+
+    /// Ends the watch of an inert operation. Safe to call twice.
+    fn unwatch(&mut self) {
+        if let Some(id) = self.watched.take() {
+            self.log.collector.untrack_operation(id);
+        }
     }
 
     fn cold(&self) -> std::sync::MutexGuard<'_, Cold> {
@@ -271,6 +283,7 @@ impl Operation {
     /// nothing to report. A failure still writes one through `fail`.
     pub fn discard(mut self) {
         self.ended = true;
+        self.unwatch();
         if let Some(state) = &self.inner {
             self.log.collector.untrack_operation(state.id);
         }
@@ -311,6 +324,9 @@ impl Operation {
     /// and the file. An inert one writes to the file only.
     fn write_end(&mut self, level: Level, message: String) {
         self.ended = true;
+        // Before the end line, so the watchdog cannot report a call that
+        // has already ended.
+        self.unwatch();
         match &self.inner {
             Some(state) => {
                 let fields = std::mem::take(
@@ -340,6 +356,7 @@ impl Operation {
 
 impl Drop for Operation {
     fn drop(&mut self) {
+        self.unwatch();
         if self.ended {
             return;
         }

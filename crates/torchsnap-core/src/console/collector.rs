@@ -244,6 +244,9 @@ struct OpenOperation {
     gadget: Option<String>,
     started: Instant,
     reported: bool,
+    /// Tracked for the log file alone: the console holds no record under
+    /// this operation's id, so a warning about it names none.
+    watched_only: bool,
 }
 
 pub(super) struct Shared {
@@ -484,7 +487,17 @@ impl Collector {
             state.epoch += 1;
             let newest = state.next_seq;
             self.shared.newest.send_modify(|value| *value = newest);
-            self.shared.open_operations().clear();
+            // With a file mirror the operations stay watched: a call that
+            // began while the console was on can still hang. The console
+            // has no record under their ids from here on.
+            let mut open = self.shared.open_operations();
+            if self.shared.file_mirror.get().is_some() {
+                for op in open.values_mut() {
+                    op.watched_only = true;
+                }
+            } else {
+                open.clear();
+            }
         }
     }
 
@@ -639,9 +652,33 @@ impl Collector {
     }
 
     pub(super) fn track_operation(&self, id: OpId, target: &str, gadget: Option<&str>) {
+        self.track(id, target, gadget, false);
+    }
+
+    /// Watch an operation that started while the console was off, so that
+    /// a call which never returns still leaves its "is still running"
+    /// line in the log file. Nothing is tracked without a file mirror.
+    /// The caller has already decided the operation is inert, so the
+    /// console state is not asked again: the console may switch on
+    /// between that decision and this call.
+    pub(super) fn watch_inert_for_file(&self, target: &str, gadget: Option<&str>) -> Option<OpId> {
+        self.shared.file_mirror.get()?;
+        let id = self.next_op_id();
+        self.track(id, target, gadget, true).then_some(id)
+    }
+
+    /// Whether a watchdog tick has anyone to tell: the console, or the
+    /// log file through its mirror.
+    fn watches(&self) -> bool {
+        self.is_enabled() || self.shared.file_mirror.get().is_some()
+    }
+
+    /// Whether the entry was taken: the bound of
+    /// [`MAX_TRACKED_OPERATIONS`] leaves later operations unwatched.
+    fn track(&self, id: OpId, target: &str, gadget: Option<&str>, watched_only: bool) -> bool {
         let mut open = self.shared.open_operations();
         if open.len() >= MAX_TRACKED_OPERATIONS {
-            return;
+            return false;
         }
         open.insert(
             id,
@@ -650,8 +687,10 @@ impl Collector {
                 gadget: gadget.map(str::to_owned),
                 started: Instant::now(),
                 reported: false,
+                watched_only,
             },
         );
+        true
     }
 
     pub(super) fn untrack_operation(&self, id: OpId) {
@@ -662,7 +701,7 @@ impl Collector {
     /// `threshold` at `now` and has not been reported yet. `now` is a
     /// parameter so that tests inject the time.
     pub fn report_stuck_operations(&self, now: Instant, threshold: Duration) {
-        let stuck: Vec<(OpId, String, Option<String>, Duration)> = {
+        let stuck: Vec<(OpId, String, Option<String>, Duration, bool)> = {
             let mut open = self.shared.open_operations();
             open.iter_mut()
                 .filter(|(_, op)| !op.reported && now.duration_since(op.started) >= threshold)
@@ -673,11 +712,12 @@ impl Collector {
                         op.target.clone(),
                         op.gadget.clone(),
                         now.duration_since(op.started),
+                        op.watched_only,
                     )
                 })
                 .collect()
         };
-        for (id, target, gadget, open_for) in stuck {
+        for (id, target, gadget, open_for, watched_only) in stuck {
             let subject = gadget
                 .as_deref()
                 .map_or(String::new(), |g| format!(" for {g}"));
@@ -691,7 +731,7 @@ impl Collector {
                 ),
             );
             record.gadget = gadget;
-            record.op = Some(id);
+            record.op = (!watched_only).then_some(id);
             self.file_feed(
                 Origin::Host,
                 record.gadget.as_deref(),
@@ -701,6 +741,13 @@ impl Collector {
                 &[],
             );
             self.push(record);
+        }
+    }
+
+    /// One look of the watchdog: report what is stuck at `now`.
+    pub fn watchdog_tick(&self, now: Instant) {
+        if self.watches() {
+            self.report_stuck_operations(now, STUCK_AFTER);
         }
     }
 
@@ -714,9 +761,7 @@ impl Collector {
                 tick.tick().await;
                 let Some(shared) = weak.upgrade() else { return };
                 let collector = Collector { shared };
-                if collector.is_enabled() {
-                    collector.report_stuck_operations(Instant::now(), STUCK_AFTER);
-                }
+                collector.watchdog_tick(Instant::now());
             }
         });
     }
@@ -1806,5 +1851,179 @@ mod tests {
             collector.track_operation(id, "gadget.task", None);
         }
         assert_eq!(collector.open_operation_count(), 256);
+    }
+
+    // ---- operations watched for the log file ---------------------
+
+    /// A collector with a file mirror whose lines it returns, and
+    /// whose console starts as `enabled` says.
+    fn watched(enabled: bool) -> (Collector, SeenRecords) {
+        host_mirrored(enabled)
+    }
+
+    /// A time at which an operation started just now counts as stuck.
+    fn when_stuck() -> Instant {
+        Instant::now() + STUCK_AFTER + Duration::from_secs(1)
+    }
+
+    fn still_running(seen: &SeenRecords) -> Vec<FileRecord> {
+        taken(seen)
+            .into_iter()
+            .filter(|r| r.message.contains("is still running after"))
+            .collect()
+    }
+
+    #[test]
+    fn a_hung_operation_with_the_console_off_and_a_file_mirror_writes_one_still_running_line() {
+        let (collector, seen) = watched(false);
+        let op = collector.log().for_gadget("g").op("gadget.search");
+
+        let now = when_stuck();
+        collector.watchdog_tick(now);
+        collector.watchdog_tick(now);
+
+        let lines = still_running(&seen);
+        assert_eq!(lines.len(), 1, "{:?}", taken(&seen));
+        assert_eq!(lines[0].target, "gadget.search");
+        assert_eq!(lines[0].gadget.as_deref(), Some("g"));
+        drop(op);
+    }
+
+    #[test]
+    fn with_no_mirror_and_the_console_off_nothing_is_tracked() {
+        let collector = Collector::build(false, Limits::default(), None);
+        let _op = collector.log().op("gadget.search");
+        assert_eq!(collector.open_operation_count(), 0);
+        collector.watchdog_tick(when_stuck());
+    }
+
+    #[test]
+    fn every_way_an_operation_ends_stops_its_watch() {
+        type End = fn(crate::console::Operation);
+        let endings: [(&str, End); 6] = [
+            ("finish", |op| op.finish("done")),
+            ("finish_at", |op| op.finish_at(Level::Warn, "slow")),
+            ("fail", |op| op.fail("broke", &"why")),
+            ("discard", |op| op.discard()),
+            ("drop", drop),
+            ("unwind", |op| {
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                    let _held = op;
+                    panic!("unwinding through the operation");
+                }));
+                assert!(outcome.is_err());
+            }),
+        ];
+        for (name, end) in endings {
+            let (collector, _seen) = watched(false);
+            let op = collector.log().op("gadget.search");
+            assert_eq!(collector.open_operation_count(), 1, "{name}: watched");
+            end(op);
+            assert_eq!(collector.open_operation_count(), 0, "{name}: unwatched");
+        }
+    }
+
+    #[test]
+    fn an_end_line_is_written_after_the_watch_of_its_operation_is_gone() {
+        type End = fn(crate::console::Operation);
+        let endings: [(&str, End); 3] = [
+            ("finish_at", |op| op.finish_at(Level::Warn, "slow")),
+            ("fail", |op| op.fail("broke", &"why")),
+            ("drop", drop),
+        ];
+        for (name, end) in endings {
+            let collector = Collector::build(false, Limits::default(), None);
+            let open_at_line = Arc::new(Mutex::new(Vec::new()));
+            let asked = collector.clone();
+            let sink = Arc::clone(&open_at_line);
+            assert!(collector.set_file_mirror(move |_| {
+                sink.lock()
+                    .expect("a test sink is never poisoned")
+                    .push(asked.open_operation_count());
+            }));
+            end(collector.log().op("gadget.search"));
+            assert_eq!(
+                *open_at_line.lock().expect("never poisoned"),
+                [0],
+                "{name}: the entry is gone when the line is written"
+            );
+        }
+    }
+
+    #[test]
+    fn at_most_256_operations_are_watched_with_the_console_off() {
+        let (collector, _seen) = watched(false);
+        let log = collector.log();
+        let ops: Vec<_> = (0..300).map(|_| log.op("gadget.search")).collect();
+        assert_eq!(collector.open_operation_count(), 256);
+        drop(ops);
+        assert_eq!(collector.open_operation_count(), 0);
+    }
+
+    #[test]
+    fn switching_the_console_off_keeps_every_watch_when_a_mirror_is_set() {
+        let (collector, seen) = watched(true);
+        let began_on = collector.log().for_gadget("g").op("gadget.search");
+        collector.set_enabled(false);
+        let began_off = collector.log().for_gadget("h").op("gadget.search");
+        assert_eq!(collector.open_operation_count(), 2);
+
+        collector.watchdog_tick(when_stuck());
+
+        let gadgets: Vec<_> = still_running(&seen)
+            .into_iter()
+            .filter_map(|r| r.gadget)
+            .collect();
+        assert_eq!(gadgets.len(), 2, "{gadgets:?}");
+        assert!(gadgets.contains(&"g".to_owned()) && gadgets.contains(&"h".to_owned()));
+        drop((began_on, began_off));
+    }
+
+    #[test]
+    fn switching_the_console_off_without_a_mirror_forgets_every_operation() {
+        let collector = Collector::build(true, Limits::default(), None);
+        let _op = collector.log().op("gadget.search");
+        assert_eq!(collector.open_operation_count(), 1);
+        collector.set_enabled(false);
+        assert_eq!(collector.open_operation_count(), 0);
+    }
+
+    #[test]
+    fn the_watchdog_reports_only_when_something_listens() {
+        // Nothing listens: console off, no mirror.
+        let nobody = Collector::build(false, Limits::default(), None);
+        nobody.track_operation(1, "gadget.search", None);
+        nobody.watchdog_tick(when_stuck());
+        assert!(nobody.records().is_empty());
+
+        // The console listens.
+        let console = on();
+        console.track_operation(1, "gadget.search", None);
+        console.watchdog_tick(when_stuck());
+        assert!(console.records().iter().any(|r| r.level == Level::Warn));
+
+        // The log file listens.
+        let (file, seen) = watched(false);
+        let _op = file.log().op("gadget.search");
+        file.watchdog_tick(when_stuck());
+        assert_eq!(still_running(&seen).len(), 1);
+    }
+
+    #[test]
+    fn a_watched_warn_that_reaches_the_console_later_names_no_operation() {
+        let (collector, seen) = watched(false);
+        let _op = collector.log().for_gadget("g").op("gadget.search");
+        collector.set_enabled(true);
+
+        collector.watchdog_tick(when_stuck());
+
+        let warns: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|r| r.level == Level::Warn)
+            .collect();
+        assert_eq!(warns.len(), 1, "{warns:?}");
+        assert_eq!(warns[0].op, None);
+        assert_eq!(still_running(&seen).len(), 1);
     }
 }

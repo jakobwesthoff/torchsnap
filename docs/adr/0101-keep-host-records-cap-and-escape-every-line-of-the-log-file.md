@@ -8,6 +8,8 @@ Accepted
 
 Amends [91. Write warn and error records to a log file in release builds](0091-write-warn-and-error-records-to-a-log-file-in-release-builds.md)
 
+Amended by [107. Watch operations for the log file while the console is off](0107-watch-operations-for-the-log-file-while-the-console-is-off.md)
+
 ## Context
 
 ADR 0091 sends the `warn` and `error` records of the `log` crate and of
@@ -75,9 +77,7 @@ Core builds one file copy of each record and the app formats it.
 - The writer counts the lines a full queue dropped and writes one line
   with the count once the queue has room. The panic hook flushes the
   queue with a bounded wait, so a stalled disk cannot hang a crash.
-- A hung gadget call with the console off leaves no trace, because the
-  watchdog tracks only operations of a live console. That stays open in
-  `01M7MVVCB5WG9G8VGPDDJYFQEB-a-hung-gadget-call-leaves-no-trace-while-the-console-is-off.md`.
+- A hung gadget call with the console off is covered by ADR 107.
 
 Amendment to ADR 0091: its consequence "Records of gadgets bypass the
 `log` crate ... Fields and durations stay with the console" now reads

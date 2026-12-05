@@ -299,6 +299,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget call that never returns now leaves a "still running" line in
+  `torchsnap.log` after 5 s, also with the developer console off.
 - Cmd+Backspace in the launcher runs the Delete action of the selected
   entry. The text field's own Cmd+Backspace took the key and deleted
   the query text instead, whether or not the entry had a delete action.

@@ -8,6 +8,8 @@ Accepted
 
 Amended by [91. Write warn and error records to a log file in release builds](0091-write-warn-and-error-records-to-a-log-file-in-release-builds.md)
 
+Amended by [107. Watch operations for the log file while the console is off](0107-watch-operations-for-the-log-file-while-the-console-is-off.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span
