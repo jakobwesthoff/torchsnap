@@ -160,6 +160,64 @@ not change (`tools/stage-bundled-archives`). Cargo compares timestamps,
 so a bundle build in which no bundled gadget changed does not recompile
 the app (ADR 68).
 
+### Building and testing efficiently
+
+`cargo test --workspace` links every test executable downstream of an
+edit. After a one-file change in `torchsnap-app`, that is 43 s and
+0.49 GB written to the disk; building only the executable of one
+integration test (`crash_hook`) is 2 s and 0.11 GB. Running all tests of
+both workspaces writes another 1.63 GB (temporary directories and
+SQLite files). Three recipes build only what a run needs:
+
+| You want | Run | It calls |
+|---|---|---|
+| One integration test file or directory of `crates/*/tests/` | `just test-target crash_hook` | `cargo test --workspace --test crash_hook` |
+| The unit tests of one crate | `just test-unit torchsnap-ui keys::` | `cargo test -p torchsnap-ui --lib keys::` |
+| The same tests many times, for ordering, thread and timer tests | `just test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `tools/test-repeat` |
+| Everything, as `just fullcycle` does | `just test` | `cargo test --workspace` and the gadget and tool tests |
+
+Both of the first two take further arguments for cargo, such as a test
+name filter. `just test-target` and `just test-unit` leave an unknown
+name to cargo's error message, which lists the test targets. The two
+forms differ in how cargo resolves features. `--workspace --test <name>`
+keeps the workspace's features and builds only that executable. `-p
+<crate>` resolves the features of that package alone, so in a worktree
+that has not built that feature set yet it recompiles once: one
+`cargo test -p` pass over all packages after a workspace build compiled
+916 crates and wrote 11.2 GB. A worktree that has built those features
+does not pay this. A fresh worktree pays 80 s and 4.04 GB for its first
+`cargo test --workspace --no-run`, even with kache hits. For the unit
+tests of one crate after touching its `lib.rs`, `just test-unit` and
+`cargo test --workspace --lib <filter>` measured:
+
+| Crate | `just test-unit` | `cargo test --workspace --lib` |
+|---|---|---|
+| `torchsnap-base` | 2 s, 0.01 GB | 106 s, 1.28 GB |
+| `torchsnap-ui` | 18 s, 0.12 GB | 50 s, 0.40 GB |
+
+`just test-repeat <runs> <crate-or-test> <test name>...` builds with
+cargo once, then starts the test executable `runs` times with
+`--exact` and the names, so each run executes only those tests. A
+crate name under `crates/` selects its unit tests, any other name an
+integration test. Name the tests in full, as `cargo test -- --list`
+prints them. The recipe prints each run as passed or failed with the
+failing test names and exits 1 when a run failed. Repeating whole modules
+instead is costly: one ten-run loop over a module of 238 tests wrote
+2.76 GB. The executable starts in the package directory with
+`CARGO_MANIFEST_DIR` set; the other variables cargo sets for a test run
+(`CARGO_PKG_*`, `CARGO_BIN_EXE_*`) are not set.
+
+Two more practices keep build output down. `.kache.toml` leaves test
+executables out of kache's store, since an executable of a changed crate
+never hits the cache ([Test executables and
+kache](docs/development.md#test-executables-and-kache) has the
+numbers). On macOS, a worktree or checkout keeps its build output in
+`target.noindex` with `target` as a symlink to it:
+
+    mkdir target.noindex && ln -s target.noindex target
+
+`.gitignore` ignores both names.
+
 ### Debug info in test builds
 
 `cargo test` builds the test executables of the workspace crates with

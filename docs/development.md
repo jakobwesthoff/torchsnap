@@ -576,6 +576,11 @@ pixel as the reference.
 
 ## Test executables and kache
 
+`just test-target`, `just test-unit` and `just test-repeat` build only the
+test executable a run needs; the README's [Building and testing
+efficiently](../README.md#building-and-testing-efficiently) has the
+measurements.
+
 `.kache.toml` sets `cache.cache_executables = false`, so kache, the rustc
 wrapper, does not store linked test executables or run `dsymutil` on
 them. A test executable of a crate that just changed never gets a cache

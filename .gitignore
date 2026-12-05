@@ -19,8 +19,10 @@ logs
 # Cargo workspace (the GPUI crates) and also holds the staging
 # dir for bundled gadgets (`target/bundled-gadgets/`,
 # populated by `just stage-bundled-gadgets`). `gadgets/` keeps
-# its own `target/` dir.
-/target/
+# its own `target/` dir. `/target` also matches a symlink to
+# `target.noindex/` (see "Building and testing efficiently" in the README).
+/target
+/target.noindex/
 
 # Rust build artifacts — the gadget workspace owns a single
 # `gadgets/target/` directory; per-gadget `target/` dirs are
