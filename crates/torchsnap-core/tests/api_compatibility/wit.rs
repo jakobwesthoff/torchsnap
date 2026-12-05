@@ -85,13 +85,35 @@ fn guarded_packages(resolve: &Resolve) -> std::collections::BTreeMap<String, Pac
 }
 
 /// A released package that the live contract no longer has: each of its
-/// interfaces is gone.
+/// interfaces is gone, and so is every import and export of its worlds.
 fn vanished_package(resolve: &Resolve, package: PackageId, name: &str) -> Vec<Finding> {
-    resolve.packages[package]
+    let data = &resolve.packages[package];
+    let mut findings: Vec<Finding> = data
         .interfaces
         .keys()
         .map(|interface| interface_gone(name, interface))
-        .collect()
+        .collect();
+    for (world_name, world_id) in &data.worlds {
+        let world = &resolve.worlds[*world_id];
+        for (direction, items) in [("import", &world.imports), ("export", &world.exports)] {
+            for key in items.keys() {
+                findings.push(world_item_gone(
+                    &format!("{name}/world/{world_name}"),
+                    direction,
+                    &item_name(resolve, key, name),
+                ));
+            }
+        }
+    }
+    findings
+}
+
+fn world_item_gone(world_path: &str, direction: &str, name: &str) -> Finding {
+    Finding::new(
+        "R5",
+        format!("{world_path}/{direction}/{name}"),
+        format!("the world no longer {direction}s `{name}`"),
+    )
 }
 
 fn interface_gone(package: &str, interface: &str) -> Finding {
@@ -306,7 +328,14 @@ fn shape_of(resolve: &Resolve, kind: &TypeDefKind) -> String {
         TypeDefKind::FixedLengthList(ty, length) => {
             format!("list<{}, {length}>", type_ref(resolve, ty))
         }
-        other => anonymous(resolve, other),
+        TypeDefKind::List(_)
+        | TypeDefKind::Option(_)
+        | TypeDefKind::Result(_)
+        | TypeDefKind::Tuple(_)
+        | TypeDefKind::Handle(_) => anonymous(resolve, kind),
+        // Debug text carries arena ids, which differ between two
+        // contracts, so a kind this match does not know reads as changed.
+        other => format!("{other:?}"),
     }
 }
 
@@ -336,11 +365,7 @@ fn compare_world(
         for (key, item) in before {
             let name = item_name(released.resolve, key, package_name);
             let Some(live_item) = live.get(&name) else {
-                findings.push(Finding::new(
-                    "R5",
-                    format!("{path}/{direction}/{name}"),
-                    format!("the world no longer {direction}s `{name}`"),
-                ));
+                findings.push(world_item_gone(&path, direction, &name));
                 continue;
             };
             if direction == "export" {
@@ -827,6 +852,90 @@ mod tests {
                 "R5 torchsnap:host/world/gadget/export/ui"
             ]
         );
+    }
+
+    #[test]
+    fn a_vanished_package_is_one_r1_per_interface_and_one_r5_per_world_item() {
+        let gadget = "package torchsnap:gadget@0.10.0;
+            interface a { f: func(); }
+            interface b { g: func(); }
+            world gadget { import a; export b; }";
+        let before = resolve(&[gadget, &host("0.10.0", THINGS)]);
+        let after = resolve(&[&host("0.10.0", THINGS)]);
+        assert_eq!(
+            ids(&compare(&before, &after, false)),
+            [
+                "R1 torchsnap:gadget/a",
+                "R1 torchsnap:gadget/b",
+                "R5 torchsnap:gadget/world/gadget/export/b",
+                "R5 torchsnap:gadget/world/gadget/import/a",
+            ]
+        );
+    }
+
+    /// A type whose shape this check does not read in detail still counts
+    /// as changed when its content does.
+    #[test]
+    fn a_change_inside_a_future_a_stream_a_map_or_a_fixed_list_is_r3() {
+        for (before, after) in [
+            ("future<u32>", "future<u64>"),
+            ("stream<u32>", "stream<u64>"),
+            ("map<string, u32>", "map<string, u64>"),
+            ("list<u32, 4>", "list<u32, 5>"),
+            ("future<u32>", "stream<u32>"),
+        ] {
+            let at = |version: &str, ty: &str| {
+                resolve(&[&host(
+                    version,
+                    &format!("interface t {{ type held = {ty}; }}"),
+                )])
+            };
+            let findings = compare(&at("0.10.0", before), &at("0.11.0", after), false);
+            assert_eq!(
+                ids(&findings),
+                ["R3 torchsnap:host/t/held"],
+                "{before} -> {after}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_named_list_option_result_or_tuple_is_compared_by_content() {
+        let at = |version: &str, element: &str| {
+            resolve(&[&host(
+                version,
+                &format!(
+                    "interface t {{ type a = list<{element}>; type b = option<{element}>;
+                     type c = result<{element}, string>; type d = tuple<{element}, bool>; }}"
+                ),
+            )])
+        };
+        assert_eq!(
+            compare(&at("0.10.0", "u32"), &at("0.10.0", "u32"), false),
+            []
+        );
+        let findings = compare(&at("0.10.0", "u32"), &at("0.11.0", "u64"), false);
+        assert_eq!(
+            ids(&findings),
+            [
+                "R3 torchsnap:host/t/a",
+                "R3 torchsnap:host/t/b",
+                "R3 torchsnap:host/t/c",
+                "R3 torchsnap:host/t/d",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_change_to_or_from_an_error_context_is_r2() {
+        let at = |version: &str, ty: &str| {
+            resolve(&[&host(
+                version,
+                &format!("interface t {{ f: func(e: {ty}); }}"),
+            )])
+        };
+        let findings = compare(&at("0.10.0", "error-context"), &at("0.11.0", "u32"), false);
+        assert_eq!(ids(&findings), ["R2 torchsnap:host/t/f"]);
     }
 
     #[test]
