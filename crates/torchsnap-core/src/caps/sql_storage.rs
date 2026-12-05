@@ -129,6 +129,21 @@ impl SqlStorageCap {
             crate::storage::DatabaseLimits::GADGET,
         )
         .map_err(crate::storage::GuestSqlError::into_anyhow)
+        .inspect_err(|error| self.record_refused_schema(error))
+    }
+
+    /// A database whose schema names one of SQLite's internal `ALTER TABLE`
+    /// functions does not open, so the gadget does not start; its console
+    /// says why, beside the reason its card shows.
+    fn record_refused_schema(&self, error: &anyhow::Error) {
+        let Some(refused) =
+            error.downcast_ref::<torchsnap_gadget_sql::statement::SchemaNamesAlterFunction>()
+        else {
+            return;
+        };
+        if let Some(notes) = self.host_notes.get() {
+            crate::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
+        }
     }
 }
 
@@ -263,6 +278,49 @@ mod tests {
         );
         assert!(database.wait_exited(Duration::from_secs(60)));
         cap.open().expect("the statement has ended");
+    }
+
+    /// A database an older host let the gadget write with one of SQLite's
+    /// internal `ALTER TABLE` functions in its schema does not open, and the
+    /// gadget's console says why.
+    #[test]
+    fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
+        use crate::console::{Collector, Level};
+        use crate::gadget_status::{HostNotes, ProblemNotes};
+
+        let tmp = TempDir::new().expect("temp dir");
+        let cap = items_cap(&tmp);
+        std::fs::create_dir_all(cap.db_path().parent().expect("a directory")).expect("mkdir");
+        let older = crate::storage::raw_connection(cap.db_path());
+        older
+            .execute_batch(
+                "PRAGMA writable_schema = ON;
+                 CREATE TABLE h (a);
+                 UPDATE sqlite_schema SET sql = 'CREATE TABLE h (a CHECK (sqlite_fail(a, 1)))'
+                 WHERE name = 'h';
+                 PRAGMA writable_schema = OFF;",
+            )
+            .expect("plant the schema");
+        drop(older);
+        let collector = Collector::new(true);
+        cap.set_host_notes(HostNotes::new(
+            "things",
+            Arc::new(ProblemNotes::default()),
+            collector.log().for_gadget("things"),
+        ));
+
+        let refused = cap.open().map(|_| ()).expect_err("the schema is refused");
+
+        let text = "the gadget's database names SQLite's internal function sqlite_fail in its \
+                    schema, which a gadget's SQL may not name";
+        assert_eq!(format!("{refused:#}"), text);
+        let records: Vec<(Level, String)> = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.cap.sql")
+            .map(|record| (record.level, record.message.to_string()))
+            .collect();
+        assert_eq!(records, [(Level::Error, text.to_owned())]);
     }
 
     /// Only the migration's own progress handler and the wait for it read

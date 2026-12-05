@@ -226,6 +226,11 @@ impl HostNotes {
             .set_host_note(&self.gadget_id, kind, text.into(), &self.console);
     }
 
+    /// The gadget's console, for a line that is no note.
+    pub fn console(&self) -> &Log {
+        &self.console
+    }
+
     /// Remove the note of `kind`, see [`ProblemNotes::clear_host_note`].
     pub fn clear(&self, kind: HostNoteKind, resolved: &str) {
         self.notes

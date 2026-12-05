@@ -2449,7 +2449,9 @@ keeps working.
   gadget's SQL may not name SQLite's internal function <name>", in any
   case, quoted or not, and also in a string or a comment. A CHECK that
   `ALTER TABLE` adds would run them with the gadget's arguments. A
-  longer name such as `sqlite_failure_count` is fine.
+  longer name such as `sqlite_failure_count` is fine. A database whose
+  schema names one, written by an earlier Torchsnap, does not open: the
+  gadget does not start, and its card and console name the function.
 - Triggers, foreign key actions included, may fire each other at most 16
   levels deep; past that the statement fails with "too many levels of
   trigger recursion". A trigger does not fire itself.

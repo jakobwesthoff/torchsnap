@@ -189,7 +189,17 @@ statement, or migration file, that names one of the nine `ALTER TABLE`
 functions is refused before SQLite sees it, with "a gadget's SQL may not
 name SQLite's internal function <name>". A name counts in any ASCII case
 and wherever no identifier character of SQLite stands next to it, in a
-string or a comment as well. The open fails if a replacement cannot be
+string or a comment as well. The replacement does not reach into the
+nested parse either for an expression the schema holds: a generated
+column that the row check of `ADD CHECK` or `SET NOT NULL` reads is
+computed there with SQLite's own function, and an older host let a gadget
+write such a column, since the replacement passed for an ordinary
+function. So when the host opens a gadget's database, before the gadget
+runs anything on it, it reads the schema, and a database whose schema
+names one of the nine does not open: the gadget does not start, with
+"the gadget's database names SQLite's internal function <name> in its
+schema, which a gadget's SQL may not name" on its card and in its console.
+The open fails if a replacement cannot be
 registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,

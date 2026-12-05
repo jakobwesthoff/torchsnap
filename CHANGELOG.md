@@ -195,7 +195,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that names one of SQLite's internal functions for `ALTER TABLE`
   (`sqlite_fail`, `sqlite_drop_column` and the like) fails with "a
   gadget's SQL may not name SQLite's internal function <name>", since an
-  added CHECK would run it with the gadget's arguments. Triggers may fire each other at
+  added CHECK would run it with the gadget's arguments. A gadget whose
+  database an earlier version let it write with such a name in its schema
+  does not start; its card and console name the function. Triggers may fire each other at
   most 16 levels deep, and a trigger cannot fire itself. A function takes
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails

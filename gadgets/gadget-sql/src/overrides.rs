@@ -18,7 +18,12 @@
 // function up among the connection's own functions first, so the
 // replacement wins wherever SQLite would have called the original. The
 // nested parse of `ALTER TABLE` prefers the built-in functions, so its
-// internal functions keep working there.
+// internal functions keep working there, and so does an internal function
+// that an expression of the gadget's schema names when that parse reads
+// it: a CHECK that `ADD CHECK` adds, or a generated column that the row
+// check of `ADD CHECK` or `SET NOT NULL` computes. The replacement does not
+// stop those, so a gadget's SQL may not name one (`statement.rs`), and the
+// host does not open a database whose schema names one.
 //
 // The set is computed from `pragma_function_list` on the open connection,
 // so a function a later SQLite or an extension adds is replaced without

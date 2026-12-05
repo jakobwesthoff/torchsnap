@@ -153,3 +153,27 @@ fn a_statement_that_names_other_functions_prepares() {
         prepare_one(&conn, sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
     }
 }
+
+/// A schema that an older host let a gadget write names the function in a
+/// CHECK; a schema without one names none.
+#[test]
+fn the_schema_check_finds_an_alter_function_the_schema_names() {
+    let conn = conn();
+    conn.execute_batch("CREATE TABLE kept (a TEXT CHECK (length(a) < 10));")
+        .expect("create");
+    assert_eq!(super::schema_alter_function(&conn).expect("read"), None);
+
+    conn.execute_batch(
+        "PRAGMA writable_schema = ON;
+         CREATE TABLE h (a);
+         UPDATE sqlite_schema SET sql = 'CREATE TABLE h (a CHECK (SQLITE_FAIL(a, 1)))'
+         WHERE name = 'h';
+         PRAGMA writable_schema = OFF;",
+    )
+    .expect("plant the schema");
+
+    assert_eq!(
+        super::schema_alter_function(&conn).expect("read"),
+        Some("sqlite_fail")
+    );
+}

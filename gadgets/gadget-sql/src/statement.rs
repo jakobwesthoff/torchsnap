@@ -93,6 +93,46 @@ pub fn alter_function_named(sql: &str) -> Option<&'static str> {
         })
 }
 
+/// A gadget's database whose schema names one of SQLite's internal
+/// functions for `ALTER TABLE`. An older host let a gadget write one into a
+/// default, a CHECK or a generated column, where its replacement passed for
+/// an ordinary function; the nested parse of `ADD CHECK` or `SET NOT NULL`
+/// that reads such a column runs SQLite's own function with the schema's
+/// arguments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SchemaNamesAlterFunction {
+    pub function: &'static str,
+}
+
+impl std::fmt::Display for SchemaNamesAlterFunction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "the gadget's database names SQLite's internal function {} in its schema, which a \
+             gadget's SQL may not name",
+            self.function
+        )
+    }
+}
+
+impl std::error::Error for SchemaNamesAlterFunction {}
+
+/// The first of SQLite's internal functions for `ALTER TABLE` that the
+/// schema of `conn`'s main database names. The host reads it right after it
+/// opens a gadget's database, before the gadget's rules are on the
+/// connection.
+pub fn schema_alter_function(conn: &Connection) -> rusqlite::Result<Option<&'static str>> {
+    let mut statement = conn.prepare("SELECT sql FROM main.sqlite_schema WHERE sql IS NOT NULL")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let sql: String = row.get(0)?;
+        if let Some(function) = alter_function_named(&sql) {
+            return Ok(Some(function));
+        }
+    }
+    Ok(None)
+}
+
 /// SQLite's identifier characters: ASCII letters and digits, `_`, `$` and
 /// every byte of a character past ASCII (`IdChar` in its tokenizer).
 fn is_identifier_byte(byte: u8) -> bool {

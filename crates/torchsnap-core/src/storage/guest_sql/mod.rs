@@ -639,6 +639,15 @@ fn open_and_migrate(
     limits: &DatabaseLimits,
 ) -> anyhow::Result<Connection> {
     let mut conn = open_confined(path)?;
+    // Before the gadget runs anything on it (`statement.rs` in
+    // `torchsnap-gadget-sql` says why).
+    if let Some(function) = torchsnap_gadget_sql::statement::schema_alter_function(&conn)
+        .context("read the database's schema")?
+    {
+        return Err(anyhow::Error::new(
+            torchsnap_gadget_sql::statement::SchemaNamesAlterFunction { function },
+        ));
+    }
     // Set while no authorizer refuses the pragmas.
     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)

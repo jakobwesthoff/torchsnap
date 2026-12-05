@@ -68,17 +68,37 @@ fn insert_with_default(database: &GuestDatabase, call: &str) -> Result<usize, Gu
     execute(database, "INSERT INTO defaults (a) VALUES (1)")
 }
 
-/// [`insert_with_default`] on a table an older host wrote, for a call the
-/// gadget's own SQL may not name.
-fn insert_with_default_written_before(
+/// Opens a database whose table an older host wrote with a column that
+/// defaults to `call`, which the gadget's own SQL may not name.
+fn open_with_default_written_before(
     dir: &tempfile::TempDir,
     call: &str,
-) -> Result<usize, GuestSqlError> {
+) -> Result<GuestDatabase, GuestSqlError> {
     written_before(
         dir,
         &format!("CREATE TABLE defaults (a, b DEFAULT ({call}));"),
     );
-    execute(&open_in(dir), "INSERT INTO defaults (a) VALUES (1)")
+    GuestDatabase::open(
+        &database_path(dir),
+        vec!["CREATE TABLE unused (a);".to_owned()],
+        bounds(),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    )
+}
+
+#[track_caller]
+fn assert_schema_names(opened: Result<GuestDatabase, GuestSqlError>, function: &str) {
+    match opened {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains(&format!(
+                "names SQLite's internal function {function} in its schema"
+            )),
+            "{function}: {error:#}"
+        ),
+        Err(other) => panic!("{function}: {other:?}"),
+        Ok(_) => panic!("{function}: the database opened"),
+    }
 }
 
 // =========================================================
@@ -190,7 +210,8 @@ fn every_listed_function_the_allowlist_omits_is_replaced() {
 // SQLite refuses these in ordinary SQL only while it resolves an
 // expression, and a default is never resolved. `sqlite_drop_column` reads
 // the schema at an index it does not check. A gadget's SQL may not name
-// them, so these defaults come from a database an older host wrote.
+// them, and a database an older host let a gadget write with one in its
+// schema does not open.
 // =========================================================
 
 #[test]
@@ -211,41 +232,46 @@ fn a_gadget_cannot_write_a_default_that_names_an_alter_function() {
 #[test]
 fn a_default_cannot_reach_sqlite_rename_column() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(
-        &dir,
-        "sqlite_rename_column(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    assert_schema_names(
+        open_with_default_written_before(
+            &dir,
+            "sqlite_rename_column(NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        ),
+        "sqlite_rename_column",
     );
-    assert_not_allowed(inserted, "sqlite_rename_column");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_rename_table() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(
-        &dir,
-        "sqlite_rename_table(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    assert_schema_names(
+        open_with_default_written_before(
+            &dir,
+            "sqlite_rename_table(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        ),
+        "sqlite_rename_table",
     );
-    assert_not_allowed(inserted, "sqlite_rename_table");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_rename_test() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(
-        &dir,
-        "sqlite_rename_test(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+    assert_schema_names(
+        open_with_default_written_before(
+            &dir,
+            "sqlite_rename_test(NULL, NULL, NULL, NULL, NULL, NULL, NULL)",
+        ),
+        "sqlite_rename_test",
     );
-    assert_not_allowed(inserted, "sqlite_rename_test");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_drop_column() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(
-        &dir,
-        "sqlite_drop_column(0, 'CREATE TABLE x(p, q)', 1)",
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_drop_column(0, 'CREATE TABLE x(p, q)', 1)"),
+        "sqlite_drop_column",
     );
-    assert_not_allowed(inserted, "sqlite_drop_column");
 }
 
 /// Index 2 is past the two schemas a connection has without an attach, so
@@ -253,47 +279,55 @@ fn a_default_cannot_reach_sqlite_drop_column() {
 #[test]
 fn a_default_cannot_make_sqlite_drop_column_read_past_the_schemas() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(
-        &dir,
-        "sqlite_drop_column(2, 'CREATE TABLE x(p, q)', 0)",
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_drop_column(2, 'CREATE TABLE x(p, q)', 0)"),
+        "sqlite_drop_column",
     );
-    assert_not_allowed(inserted, "sqlite_drop_column");
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_rename_quotefix() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(&dir, "sqlite_rename_quotefix(NULL, NULL)");
-    assert_not_allowed(inserted, "sqlite_rename_quotefix");
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_rename_quotefix(NULL, NULL)"),
+        "sqlite_rename_quotefix",
+    );
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_drop_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(&dir, "sqlite_drop_constraint(NULL, NULL)");
-    assert_not_allowed(inserted, "sqlite_drop_constraint");
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_drop_constraint(NULL, NULL)"),
+        "sqlite_drop_constraint",
+    );
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_fail() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(&dir, "sqlite_fail(NULL, NULL)");
-    assert_not_allowed(inserted, "sqlite_fail");
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_fail(NULL, NULL)"),
+        "sqlite_fail",
+    );
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_add_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted =
-        insert_with_default_written_before(&dir, "sqlite_add_constraint(NULL, NULL, NULL)");
-    assert_not_allowed(inserted, "sqlite_add_constraint");
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_add_constraint(NULL, NULL, NULL)"),
+        "sqlite_add_constraint",
+    );
 }
 
 #[test]
 fn a_default_cannot_reach_sqlite_find_constraint() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    let inserted = insert_with_default_written_before(&dir, "sqlite_find_constraint(NULL, NULL)");
-    assert_not_allowed(inserted, "sqlite_find_constraint");
+    assert_schema_names(
+        open_with_default_written_before(&dir, "sqlite_find_constraint(NULL, NULL)"),
+        "sqlite_find_constraint",
+    );
 }
 
 // =========================================================
@@ -514,6 +548,88 @@ fn a_gadget_cannot_call_the_alter_functions_itself() {
             other => panic!("{sql} ran: {other:?}"),
         }
     }
+}
+
+unsafe extern "C" fn answers_null(
+    ctx: *mut rusqlite::ffi::sqlite3_context,
+    _argc: std::ffi::c_int,
+    _argv: *mut *mut rusqlite::ffi::sqlite3_value,
+) {
+    // SAFETY: the context of the running call.
+    unsafe { rusqlite::ffi::sqlite3_result_null(ctx) };
+}
+
+/// A schema an older host let a gadget write may name one of SQLite's
+/// internal `ALTER TABLE` functions in a generated column. The nested
+/// parse of `ADD CHECK` or `SET NOT NULL` that reads such a column runs
+/// SQLite's own function with the schema's arguments, so the host does not
+/// open such a database. The argument 0 here is one `sqlite_drop_column`
+/// reads without harm; another would read past the connection's schemas.
+#[track_caller]
+fn assert_schema_refused(schema: &str, alter: &str) {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    // An older host's gadget connection replaced the function by one of its
+    // own, which SQLite took for an ordinary function in the schema.
+    let older = crate::storage::raw_connection(&database_path(&dir));
+    // SAFETY: the open connection, no data, a callback that answers NULL.
+    let registered = unsafe {
+        rusqlite::ffi::sqlite3_create_function_v2(
+            older.handle(),
+            c"sqlite_drop_column".as_ptr(),
+            -1,
+            rusqlite::ffi::SQLITE_UTF8 | rusqlite::ffi::SQLITE_DETERMINISTIC,
+            std::ptr::null_mut(),
+            Some(answers_null),
+            None,
+            None,
+            None,
+        )
+    };
+    assert_eq!(registered, rusqlite::ffi::SQLITE_OK);
+    older.execute_batch(schema).expect("write the schema");
+    drop(older);
+
+    let opened = GuestDatabase::open(
+        &database_path(&dir),
+        vec!["CREATE TABLE unused (a);".to_owned()],
+        bounds(),
+        Arc::default(),
+        DatabaseLimits::GADGET,
+    );
+
+    match opened {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains(
+                "the gadget's database names SQLite's internal function sqlite_drop_column \
+                 in its schema, which a gadget's SQL may not name"
+            ),
+            "{error:#}"
+        ),
+        Err(other) => panic!("{other:?}"),
+        Ok(database) => {
+            let altered = execute(&database, alter);
+            panic!("the database opened, and `{alter}` gave {altered:?}")
+        }
+    }
+}
+
+const GENERATED_DROP_COLUMN: &str = "CREATE TABLE h (a, g AS \
+     (sqlite_drop_column(0, 'CREATE TABLE x(a, b)', 1))); INSERT INTO h (a) VALUES (1);";
+
+#[test]
+fn a_schema_whose_generated_column_reaches_an_alter_function_through_add_check_is_refused() {
+    assert_schema_refused(
+        GENERATED_DROP_COLUMN,
+        "ALTER TABLE h ADD CHECK (g IS NOT NULL)",
+    );
+}
+
+#[test]
+fn a_schema_whose_generated_column_reaches_an_alter_function_through_set_not_null_is_refused() {
+    assert_schema_refused(
+        GENERATED_DROP_COLUMN,
+        "ALTER TABLE h ALTER COLUMN g SET NOT NULL",
+    );
 }
 
 /// SQLite runs its own `sqlite_drop_constraint` for these in a nested
