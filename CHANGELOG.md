@@ -61,6 +61,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Screen readers read a disabled control of the GPUI build as disabled:
   button, switch, checkbox, filter pill, segmented control, select,
   slider, drop zone, text field and the label of a settings row.
+- Screen readers on macOS read the chosen segment of a segmented control
+  of the GPUI build as on and the other segments as off. The state was
+  not read before.
 - The GPUI developer console list is one tab stop with a keyboard
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and

@@ -379,8 +379,8 @@ does today.
 - GPUI reports an element to the screen reader only when it has an id and
   a role. `Accessible` (`crates/torchsnap-ui/src/a11y.rs`) carries the
   role, a label, a value, a description, a position in a set, the modal,
-  hidden and disabled flags, the selected state and a placeholder, and
-  `apply` sets them on an element.
+  hidden and disabled flags, the selected and toggled states and a
+  placeholder, and `apply` sets them on an element.
   `Accessible::new(role)` is for a control that a visible text names.
   `Accessible::labelled(role, label)` is for one that has no such text,
   and a control that repeats on a page, such as Undo or Uninstall, takes

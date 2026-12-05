@@ -39,6 +39,9 @@ pub struct Accessible {
     /// Whether the item is the current choice of its list, `None` for an
     /// item that is not part of a choice. Set through [`Selectable`].
     pub selected: Option<bool>,
+    /// Whether a radio button, checkbox or switch is on, `None` for an
+    /// element that has no such state.
+    pub toggled: Option<bool>,
 }
 
 impl Accessible {
@@ -55,6 +58,7 @@ impl Accessible {
             placeholder: None,
             disabled: false,
             selected: None,
+            toggled: None,
         }
     }
 
@@ -71,6 +75,7 @@ impl Accessible {
             placeholder: None,
             disabled: false,
             selected: None,
+            toggled: None,
         }
     }
 
@@ -123,6 +128,12 @@ impl Accessible {
         if self.disabled {
             node.set_disabled();
         }
+    }
+
+    /// Marks a radio button, checkbox or switch as on or off.
+    pub fn toggled(mut self, toggled: bool) -> Self {
+        self.toggled = Some(toggled);
+        self
     }
 
     /// Adds the hint a text input shows while it is empty.
@@ -181,6 +192,10 @@ impl Accessible {
         };
         let element = match self.selected {
             Some(selected) => element.aria_selected(selected),
+            None => element,
+        };
+        let element = match self.toggled {
+            Some(toggled) => element.aria_toggled(gpui::Toggled::from(toggled)),
             None => element,
         };
         match &self.placeholder {
@@ -307,6 +322,14 @@ mod tests {
         let other = Accessible::new(Role::Tab).selected(false);
         assert_eq!(other.selected, Some(false));
         assert!(!other.is_selected());
+    }
+
+    #[test]
+    fn a_toggled_description_keeps_unset_apart_from_off() {
+        assert_eq!(Accessible::new(Role::RadioButton).toggled, None);
+        let on = Accessible::new(Role::RadioButton).toggled(true);
+        let off = Accessible::new(Role::RadioButton).toggled(false);
+        assert_eq!((on.toggled, off.toggled), (Some(true), Some(false)));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    SharedString, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -84,9 +84,13 @@ impl SegmentedControl {
     }
 }
 
-/// A segment is one radio button of the group, named by its text.
-fn segment_accessible(label: &SharedString) -> Accessible {
+/// A segment is one radio button of the group, named by its text. The
+/// chosen one is on: a radio button's state is its toggled state, not
+/// `selected`.
+fn segment_accessible(label: &SharedString, chosen: bool, disabled: bool) -> Accessible {
     Accessible::labelled(Role::RadioButton, label.clone())
+        .toggled(chosen)
+        .disabled(disabled)
 }
 
 impl RenderOnce for SegmentedControl {
@@ -139,9 +143,8 @@ impl RenderOnce for SegmentedControl {
                     .rounded(px(6.))
                     .text_size(px(13.))
                     .line_height(px(16.))
-                    .whitespace_nowrap()
-                    .aria_selected(is_selected);
-                let segment_accessible = segment_accessible(&option.label).disabled(disabled);
+                    .whitespace_nowrap();
+                let segment_accessible = segment_accessible(&option.label, is_selected, disabled);
                 let segment = segment.child(option.label);
                 let segment = if is_selected {
                     segment
@@ -399,10 +402,27 @@ mod tests {
 
     #[test]
     fn a_segment_is_a_radio_button_named_by_its_label() {
-        assert_eq!(
-            segment_accessible(&"List".into()),
-            Accessible::labelled(Role::RadioButton, "List")
-        );
+        let segment = segment_accessible(&"List".into(), false, false);
+        assert_eq!(segment.role, Role::RadioButton);
+        assert_eq!(segment.label.as_deref(), Some("List"));
+    }
+
+    /// macOS reads the state of a radio button from its toggled state;
+    /// `selected` is only read for a tab.
+    #[test]
+    fn the_chosen_segment_is_toggled_on_and_the_others_off() {
+        let chosen = segment_accessible(&"List".into(), true, false);
+        let other = segment_accessible(&"Tree".into(), false, false);
+        assert_eq!(chosen.toggled, Some(true));
+        assert_eq!(other.toggled, Some(false));
+        assert_eq!(chosen.selected, None);
+        assert_eq!(other.selected, None);
+    }
+
+    #[test]
+    fn a_disabled_control_disables_each_of_its_segments() {
+        assert!(segment_accessible(&"List".into(), true, true).disabled);
+        assert!(!segment_accessible(&"List".into(), true, false).disabled);
     }
 
     #[test]
