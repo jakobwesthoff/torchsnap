@@ -768,4 +768,62 @@ mod tests {
         let named = named_keys(&view(ui::vstack().child(group).into()));
         assert_eq!(named, HashSet::from([StoreKey::Bytes("photo".into())]));
     }
+
+    #[test]
+    fn named_keys_reach_the_content_pane_of_a_split() {
+        let list = ui::list::<String>("L").item(ui::item("a", "A"));
+        let split = ui::split(
+            ui::Share::TwoFifths,
+            list,
+            ui::image(ui::ImageRef::key("pane"), ui::Alt::decorative()),
+        );
+        let named = named_keys(&view(split.into()));
+        assert_eq!(named, HashSet::from([StoreKey::Bytes("pane".into())]));
+    }
+
+    fn file(n: usize, size: usize) -> (String, Arc<[u8]>) {
+        (format!("img/{n}.png"), Arc::from(vec![0u8; size]))
+    }
+
+    #[test]
+    fn the_cache_drops_its_oldest_file_past_the_count() {
+        let mut files = VecDeque::new();
+        for n in 0..=CACHE_FILES {
+            let (path, content) = file(n, 1);
+            cache(&mut files, &path, &content);
+        }
+        assert_eq!(files.len(), CACHE_FILES);
+        assert_eq!(files.front().expect("entries").0, "img/1.png");
+        assert_eq!(
+            files.back().expect("entries").0,
+            format!("img/{CACHE_FILES}.png")
+        );
+    }
+
+    #[test]
+    fn the_cache_drops_old_files_past_its_bytes_but_keeps_the_newest() {
+        let mut files = VecDeque::new();
+        let (path, content) = file(0, CACHE_BYTES / 2 + 1);
+        cache(&mut files, &path, &content);
+        let (path, content) = file(1, CACHE_BYTES / 2 + 1);
+        cache(&mut files, &path, &content);
+        assert_eq!(
+            files
+                .iter()
+                .map(|(path, _)| path.as_str())
+                .collect::<Vec<_>>(),
+            ["img/1.png"]
+        );
+
+        let (path, content) = file(2, CACHE_BYTES + 1);
+        cache(&mut files, &path, &content);
+        assert_eq!(
+            files
+                .iter()
+                .map(|(path, _)| path.as_str())
+                .collect::<Vec<_>>(),
+            ["img/2.png"],
+            "a single file over the budget stays as the newest entry"
+        );
+    }
 }

@@ -470,4 +470,59 @@ mod tests {
         );
         assert_eq!(parsed.links.len(), 1);
     }
+
+    #[test]
+    fn markdown_in_the_content_pane_of_a_split_is_parsed() {
+        let list = ui::list::<String>("L").item(ui::item("a", "A"));
+        let split = ui::split(
+            ui::Share::TwoFifths,
+            list,
+            ui::markdown("[pane](https://pane.example)"),
+        );
+        let parsed = MarkdownIntake::default().take(ONE, &view(split.into()), &mut Vec::new());
+        assert_eq!(
+            parsed
+                .links
+                .iter()
+                .map(|(_, link)| link.url())
+                .collect::<Vec<_>>(),
+            ["https://pane.example"]
+        );
+        assert_eq!(parsed.documents.len(), 1);
+    }
+
+    #[test]
+    fn links_in_list_items_are_checked_and_code_blocks_are_skipped() {
+        let source = "- [a](http://a.example)\n- [b](https://b.example)\n\n```\nfn main() {}\n```\n\n[c](http://c.example)";
+        let parsed = MarkdownIntake::default().take_permitted(
+            ONE,
+            &markdown_view(&[source]),
+            &|url: &str| url.starts_with("https:"),
+            &mut Vec::new(),
+        );
+
+        assert_eq!(
+            parsed
+                .links
+                .iter()
+                .map(|(_, link)| link.url())
+                .collect::<Vec<_>>(),
+            ["https://b.example"],
+            "only the permitted link of the list keeps a target"
+        );
+        let mut document = (**parsed.documents.values().next().expect("a document")).clone();
+        let mut targets = Vec::new();
+        for_each_inline(&mut document.blocks, &mut |inline| {
+            targets.push((inline.text.clone(), inline.link.clone()));
+        });
+        assert_eq!(
+            targets,
+            [
+                ("a".to_owned(), None),
+                ("b".to_owned(), Some("https://b.example".to_owned())),
+                ("c".to_owned(), None),
+            ],
+            "the list items and the paragraph are visited, the code block has no inlines"
+        );
+    }
 }
