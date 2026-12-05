@@ -35,7 +35,6 @@ pub(crate) struct GadgetExports {
     pub(crate) lifecycle: lifecycle::Guest,
     pub(crate) gadget_events: Option<gadget_events::Guest>,
     pub(crate) setting_events: Option<setting_events::Guest>,
-    pub(crate) shortcuts: Option<shortcuts::Guest>,
     pub(crate) search: Option<search::Guest>,
     pub(crate) messaging: Option<messaging::Guest>,
     pub(crate) tasks: Option<tasks::Guest>,
@@ -117,11 +116,15 @@ impl GadgetExports {
             };
         }
 
+        // The host sends a press through `gadget-events`. The interface is
+        // still type-checked, so a component built against another version
+        // of it is refused with its name.
+        optional!(shortcuts, "shortcuts");
+
         Ok(Self {
             lifecycle,
             gadget_events: optional!(gadget_events, "gadget-events"),
             setting_events: optional!(setting_events, "setting-events"),
-            shortcuts: optional!(shortcuts, "shortcuts"),
             search: optional!(search, "search"),
             messaging: optional!(messaging, "messaging"),
             tasks: optional!(tasks, "tasks"),
@@ -132,16 +135,17 @@ impl GadgetExports {
 impl GadgetExports {
     /// Check that the component exports what its manifest declares.
     ///
-    /// A `[[tasks]]` entry fires `run-task`, a `[shortcuts]` entry calls
-    /// `shortcut-pressed` and a prefix routes queries to `search`. Without
+    /// A `[[tasks]]` entry fires `run-task`, a `[shortcuts]` entry sends
+    /// a `shortcut` event to `gadget-events` and a prefix routes queries to `search`. Without
     /// the export each of them fails on every use, quietly, so the enable
     /// refuses and Settings shows which interface is missing.
     pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
         if !manifest.tasks.is_empty() && self.tasks.is_none() {
             return Err(missing_export("tasks")).context("the manifest declares [[tasks]]");
         }
-        if !manifest.shortcuts.is_empty() && self.shortcuts.is_none() {
-            return Err(missing_export("shortcuts")).context("the manifest declares [shortcuts]");
+        if !manifest.shortcuts.is_empty() && self.gadget_events.is_none() {
+            return Err(missing_export("gadget-events"))
+                .context("the manifest declares [shortcuts]");
         }
         if !manifest.gadget.prefixes.is_empty() && self.search.is_none() {
             return Err(missing_export("search")).context("the manifest declares prefixes");

@@ -174,7 +174,6 @@ pub enum GuestExport {
     Enable,
     Disable,
     OnSettingChanged,
-    ShortcutPressed,
     RunTask,
     HandleMessage,
     Entries,
@@ -187,11 +186,10 @@ pub enum GuestExport {
 impl GuestExport {
     /// Every export, so a test can check that each has a class.
     #[cfg(test)]
-    const ALL: [GuestExport; 11] = [
+    const ALL: [GuestExport; 10] = [
         GuestExport::Enable,
         GuestExport::Disable,
         GuestExport::OnSettingChanged,
-        GuestExport::ShortcutPressed,
         GuestExport::RunTask,
         GuestExport::HandleMessage,
         GuestExport::Entries,
@@ -206,7 +204,6 @@ impl GuestExport {
     pub fn class(self) -> CallClass {
         match self {
             GuestExport::Search
-            | GuestExport::ShortcutPressed
             | GuestExport::OnSettingChanged
             | GuestExport::Entries
             | GuestExport::Disable => CallClass::Quick,
@@ -269,7 +266,6 @@ mod tests {
             (GuestExport::Enable, Long),
             (GuestExport::Disable, Quick),
             (GuestExport::OnSettingChanged, Quick),
-            (GuestExport::ShortcutPressed, Quick),
             (GuestExport::RunTask, Long),
             (GuestExport::HandleMessage, Long),
             (GuestExport::Entries, Quick),

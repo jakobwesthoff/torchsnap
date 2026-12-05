@@ -499,43 +499,6 @@ impl WasmGadgetInstance {
         result
     }
 
-    /// Call the guest's `shortcut-pressed` export for the shortcut `id`
-    /// declared in the manifest. A gadget error comes back as `Err`
-    /// with the gadget's text.
-    pub fn shortcut_pressed(
-        &self,
-        id: &str,
-    ) -> anyhow::Result<crate::commands::types::NativeOutcome> {
-        let Some(guest) = &self.exports.shortcuts else {
-            return Err(missing_export("shortcuts"));
-        };
-        let op = self.console.op("gadget.shortcut");
-        op.field("shortcut", id);
-        let mut call = self.begin_call(&op, GuestExport::ShortcutPressed);
-        let result = guest
-            .call_shortcut_pressed(&mut *call, id)
-            .map_err(|trap| call.trapped(&op, "call the gadget's shortcut_pressed()", trap));
-        drop(call);
-
-        let outcome = match result {
-            Ok(Ok(effects)) => Ok(crate::wasm::bindings::outcome_of(effects, &self.console)),
-            Ok(Err(msg)) => Err(anyhow::anyhow!(
-                "gadget shortcut_pressed() returned error: {msg}"
-            )),
-            Err(error) => Err(error),
-        };
-        match &outcome {
-            Ok(_) => op.finish_at(
-                Level::Debug,
-                format!("{} took the press of \"{id}\"", self.gadget_name()),
-            ),
-            // The host's shortcut dispatch writes the Error record for
-            // a failed press, whoever owns the gadget.
-            Err(_) => op.discard(),
-        }
-        outcome
-    }
-
     /// Call the guest's `tasks::run-task` export.
     ///
     /// Used by the per-gadget scheduler loop to fire a

@@ -148,7 +148,6 @@ impl RequestAccess {
                 cancel: true,
             },
             GuestExport::OnSettingChanged
-            | GuestExport::ShortcutPressed
             | GuestExport::RunTask
             | GuestExport::HandleMessage
             | GuestExport::Entries => Self::NONE,
@@ -1172,7 +1171,6 @@ mod tests {
             GuestExport::Enable,
             GuestExport::Disable,
             GuestExport::OnSettingChanged,
-            GuestExport::ShortcutPressed,
             GuestExport::RunTask,
             GuestExport::HandleMessage,
             GuestExport::Entries,
@@ -1222,7 +1220,6 @@ mod tests {
     fn the_calls_the_host_no_longer_makes_touch_no_request() {
         for export in [
             GuestExport::OnSettingChanged,
-            GuestExport::ShortcutPressed,
             GuestExport::RunTask,
             GuestExport::HandleMessage,
             GuestExport::Entries,

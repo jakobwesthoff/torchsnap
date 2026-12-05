@@ -1024,14 +1024,11 @@ impl Gadget for WasmGadgetBridge {
         );
     }
 
-    /// Calls the guest's `shortcut-pressed` export (ADR 77) and returns
-    /// the post action it answers with.
+    /// Sends the press to the guest's `gadget-events.update` (ADR 77) and
+    /// returns the effects it answers with.
     fn handle_shortcut(&self, shortcut_id: &str) -> anyhow::Result<NativeOutcome> {
-        let Some(instance) = self.current_instance() else {
-            self.log_dispatched_while_disabled(&format!("handle_shortcut({shortcut_id})"));
-            anyhow::bail!("handle_shortcut() called on disabled gadget");
-        };
-        self.guest_result(&instance, instance.shortcut_pressed(shortcut_id))
+        let update = self.run_alone("handle_shortcut", Event::Shortcut(shortcut_id.to_owned()))?;
+        Ok(outcome_of(update.effects, &self.console))
     }
 
     fn search_prefixes(&self) -> &[String] {
@@ -1680,9 +1677,9 @@ mod tests {
                 },
             );
         });
-        let error = Gadget::enable(&bridge).expect_err("no shortcuts export");
+        let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/shortcuts@0.5.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.5.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -1714,10 +1711,10 @@ mod tests {
                 .contains("the gadget does not export torchsnap:gadget/gadget-events@0.5.0"),
             "{execute:#}"
         );
-        let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no shortcuts export");
+        let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
             format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/shortcuts@0.5.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.5.0"),
             "{press:#}"
         );
         let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
@@ -1745,8 +1742,11 @@ mod tests {
             NativeOutcome::dismiss()
         );
         assert!(ErasedSearch::execute(&bridge, "other").is_err());
-        let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no shortcuts export");
-        assert!(format!("{press:#}").contains("shortcuts"), "{press:#}");
+        // A press the component's `update` has no use for answers nothing.
+        assert_eq!(
+            Gadget::handle_shortcut(&bridge, "id").expect("the press is taken"),
+            NativeOutcome::none()
+        );
     }
 
     #[test]
