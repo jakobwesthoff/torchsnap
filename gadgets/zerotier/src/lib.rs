@@ -24,6 +24,7 @@ use std::cell::RefCell;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::messaging;
 use torchsnap_gadget_sdk::platform::Os;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
@@ -40,28 +41,28 @@ use api::{ApiError, Client, Network, NetworkStatus};
 use auth::{ResolvedToken, TokenSource};
 use query::{Intent, NetworkRow, NetworkState, ScoredMatch};
 
-struct ZeroTierPlugin;
-define_legacy_gadget!(ZeroTierPlugin);
-
-// =========================================================
-// Per-instance runtime state
-//
-// `wasm32-wasip2` is single-threaded per guest instance, so
-// `thread_local!` here is effectively per-instance state.
-// `RefCell` interior mutability lets the `&mut` -free guest
-// trait methods (`fn enable()`, `fn search(query, ...)`)
-// mutate state through borrows.
-// =========================================================
-
-thread_local! {
-    static RUNTIME: RefCell<Runtime> = RefCell::new(Runtime::new());
+/// The gadget's value. `search` takes `&self` and still has to retry a
+/// failed auth and refresh the network cache, so the runtime sits in a
+/// `RefCell`: every borrow is released before the gadget calls the host
+/// again.
+struct ZeroTierPlugin {
+    runtime: RefCell<Runtime>,
 }
 
+define_gadget!(ZeroTierPlugin);
+
+// =========================================================
+// Runtime state
+//
+// The value `start` returns holds one `Runtime`. It sits in a
+// `RefCell` because `search` takes `&self` and still has to retry
+// a failed auth and refresh the network cache.
+// =========================================================
+
 struct Runtime {
-    /// Resolved auth-token result. `None` between
-    /// instantiation and the first `enable()`. After
-    /// `enable()` it is always present, possibly with
-    /// `TokenSource::None`.
+    /// Resolved auth-token result. `None` until the first
+    /// `initialize`, which `start` runs, so it is always present on a
+    /// started gadget, possibly with `TokenSource::None`.
     auth: Option<ResolvedToken>,
     /// API client built from the resolved token.
     client: Option<Client>,
@@ -141,40 +142,7 @@ enum AuthState {
 }
 
 // =========================================================
-// Lifecycle
-// =========================================================
-
-impl Lifecycle for ZeroTierPlugin {
-    fn enable() -> Result<(), String> {
-        RUNTIME.with(|cell| {
-            let mut runtime = cell.borrow_mut();
-            *runtime = Runtime::new();
-            initialize(&mut runtime);
-        });
-        Ok(())
-    }
-
-    fn disable() {
-        RUNTIME.with(|cell| {
-            *cell.borrow_mut() = Runtime::new();
-        });
-    }
-
-    fn on_setting_changed(key: String, _value: String) {
-        if key == "manualToken" {
-            // The user pasted a new token; re-resolve and
-            // re-validate against the daemon.
-            RUNTIME.with(|cell| {
-                let mut runtime = cell.borrow_mut();
-                runtime.network_cache.invalidate();
-                initialize(&mut runtime);
-            });
-        }
-    }
-}
-
-// =========================================================
-// One-time setup shared by `enable()` and the manual-token
+// One-time setup shared by `start` and the manual-token
 // re-resolve path. Resolves the token, validates it, opens
 // the SQLite handle, and merges `saved_networks.json` on
 // macOS.
@@ -246,14 +214,45 @@ enum Command {
     OpenSettings,
 }
 
-// Query-only gadget: `entries()` keeps the trait's empty default.
-impl Search for ZeroTierPlugin {
-    type Command = Command;
+// Query-only gadget: it keeps no catalog entries.
+impl Gadget for ZeroTierPlugin {
+    type Msg = Command;
 
-    fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse<Command> {
-        let intent = query::intent_for(&query);
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
+        let mut runtime = Runtime::new();
+        initialize(&mut runtime);
+        let zerotier = ZeroTierPlugin {
+            runtime: RefCell::new(runtime),
+        };
+        Ok((zerotier, Cmd::none()))
+    }
+
+    fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+        match event {
+            GadgetEvent::Msg(command) => match self.run(command) {
+                Ok(cmd) => cmd,
+                Err(failure) => Cmd::show_message(failure),
+            },
+            GadgetEvent::Setting { key, .. } if key == "manualToken" => {
+                // The user pasted a new token; re-resolve and
+                // re-validate against the daemon.
+                let runtime = self.runtime.get_mut();
+                runtime.network_cache.invalidate();
+                initialize(runtime);
+                Cmd::none()
+            }
+            _ => Cmd::none(),
+        }
+    }
+
+    fn search(
+        &self,
+        query: &str,
+        _matched_prefix: Option<&str>,
+    ) -> (SearchResponse<Command>, Cmd<Command>) {
+        let intent = query::intent_for(query);
         if matches!(intent, Intent::None) {
-            return SearchResponse::nothing();
+            return (SearchResponse::nothing(), Cmd::none());
         }
 
         // Remembered networks come from the local history table,
@@ -262,26 +261,33 @@ impl Search for ZeroTierPlugin {
         let known = load_known_rows();
         let known_rows = merge_live_and_known(&[], &known);
 
-        RUNTIME.with(|cell| {
-            {
-                let mut runtime = cell.borrow_mut();
-                if should_retry_auth(&runtime, &intent, &known_rows, Instant::now()) {
-                    initialize(&mut runtime);
-                    runtime.network_cache.invalidate();
-                }
+        {
+            let mut runtime = self.runtime.borrow_mut();
+            if should_retry_auth(&runtime, &intent, &known_rows, Instant::now()) {
+                initialize(&mut runtime);
+                runtime.network_cache.invalidate();
             }
+        }
 
-            let runtime = cell.borrow();
-            let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
-            if entries.is_empty() {
-                SearchResponse::nothing()
-            } else {
-                SearchResponse::results(entries)
-            }
-        })
+        let runtime = self.runtime.borrow();
+        let entries = build_search_entries(&runtime, &intent, &known, &known_rows);
+        let response = if entries.is_empty() {
+            SearchResponse::nothing()
+        } else {
+            SearchResponse::results(entries)
+        };
+        (response, Cmd::none())
     }
 
-    fn execute(command: Command) -> Result<Cmd<Never>, String> {
+    fn handle_message(&mut self, method: &str, payload: &str) -> Result<String, String> {
+        let reply = self.answer(messaging::decode_request::<Request>(method, payload)?)?;
+        messaging::to_response(&reply)
+    }
+}
+
+impl ZeroTierPlugin {
+    /// Run the action of a result row.
+    fn run(&self, command: Command) -> Result<Cmd<Command>, String> {
         match command {
             Command::OpenSettings => Ok(Cmd::open_settings()),
 
@@ -296,7 +302,7 @@ impl Search for ZeroTierPlugin {
             }
 
             Command::Toggle(network_id) => {
-                change_membership(&network_id, |runtime, client, db, joined| {
+                change_membership(&self.runtime, &network_id, |runtime, client, db, joined| {
                     if joined {
                         actions::disconnect(client, &network_id)
                     } else {
@@ -307,7 +313,7 @@ impl Search for ZeroTierPlugin {
             }
 
             Command::Forget(network_id) => {
-                change_membership(&network_id, |_, client, db, joined| {
+                change_membership(&self.runtime, &network_id, |_, client, db, joined| {
                     actions::forget(client, db, &network_id, joined)
                 })
             }
@@ -320,23 +326,22 @@ impl Search for ZeroTierPlugin {
 /// network is currently joined, and invalidates the network cache
 /// afterwards so the next search shows the new state.
 fn change_membership(
+    runtime: &RefCell<Runtime>,
     network_id: &str,
     change: impl FnOnce(&Runtime, &Client, &SqlHandle, bool) -> Result<(), String>,
-) -> Result<Cmd<Never>, String> {
-    RUNTIME.with(|cell| {
-        let runtime = cell.borrow_mut();
-        let Some(client) = runtime.client.as_ref() else {
-            return Err("ZeroTier auth not configured".into());
-        };
-        let client = client.clone();
-        let db = history::connection();
-        let live = current_live_state(&runtime);
-        let currently_joined = live.iter().any(|n| n.id.eq_ignore_ascii_case(network_id));
-        let result = change(&runtime, &client, &db, currently_joined);
-        runtime.network_cache.invalidate();
-        result?;
-        Ok(Cmd::dismiss())
-    })
+) -> Result<Cmd<Command>, String> {
+    let runtime = runtime.borrow_mut();
+    let Some(client) = runtime.client.as_ref() else {
+        return Err("ZeroTier auth not configured".into());
+    };
+    let client = client.clone();
+    let db = history::connection();
+    let live = current_live_state(&runtime);
+    let currently_joined = live.iter().any(|n| n.id.eq_ignore_ascii_case(network_id));
+    let result = change(&runtime, &client, &db, currently_joined);
+    runtime.network_cache.invalidate();
+    result?;
+    Ok(Cmd::dismiss())
 }
 
 // =========================================================
@@ -641,15 +646,13 @@ enum Request {
     ListKnown,
 }
 
-impl Messaging for ZeroTierPlugin {
-    type Request = Request;
-
-    fn handle(request: Request) -> Result<serde_json::Value, String> {
+impl ZeroTierPlugin {
+    /// Answer one message of the former settings panel.
+    fn answer(&self, request: Request) -> Result<serde_json::Value, String> {
+        let runtime = &self.runtime;
         match request {
             Request::Refresh => {
-                RUNTIME.with(|cell| {
-                    cell.borrow_mut().network_cache.invalidate();
-                });
+                runtime.borrow().network_cache.invalidate();
                 Ok(serde_json::json!({ "ok": true }))
             }
 
@@ -658,8 +661,8 @@ impl Messaging for ZeroTierPlugin {
                 Ok(serde_json::json!({ "inserted": inserted }))
             }
 
-            Request::Forget { id } => RUNTIME.with(|cell| {
-                let runtime = cell.borrow();
+            Request::Forget { id } => {
+                let runtime = runtime.borrow();
                 let Some(client) = runtime.client.as_ref() else {
                     return Err("ZeroTier auth not configured".into());
                 };
@@ -667,20 +670,20 @@ impl Messaging for ZeroTierPlugin {
                 let joined = live.iter().any(|n| n.id == id);
                 actions::forget(client, &history::connection(), &id, joined)?;
                 Ok(serde_json::json!({ "ok": true }))
-            }),
+            }
 
             Request::ClearAll => {
                 history::clear_all(&history::connection())?;
                 Ok(serde_json::json!({ "ok": true }))
             }
 
-            Request::ValidateToken => RUNTIME.with(|cell| {
-                let runtime = cell.borrow();
+            Request::ValidateToken => {
+                let runtime = runtime.borrow();
                 Ok(serde_json::json!({ "state": auth_state_name(runtime.auth_state) }))
-            }),
+            }
 
-            Request::AuthState => RUNTIME.with(|cell| {
-                let runtime = cell.borrow();
+            Request::AuthState => {
+                let runtime = runtime.borrow();
                 let source = match runtime.auth.as_ref().map(|a| a.source) {
                     Some(TokenSource::AutoDetected) => "auto",
                     Some(TokenSource::ManualPaste) => "manual",
@@ -693,10 +696,10 @@ impl Messaging for ZeroTierPlugin {
                     is_macos,
                 })
                 .map_err(|e| e.to_string())
-            }),
+            }
 
-            Request::ListKnown => RUNTIME.with(|cell| {
-                let runtime = cell.borrow();
+            Request::ListKnown => {
+                let runtime = runtime.borrow();
                 let live = current_live_state(&runtime);
                 let known = load_known_rows();
                 let mut by_id = std::collections::HashMap::new();
@@ -721,7 +724,7 @@ impl Messaging for ZeroTierPlugin {
                     })
                     .collect();
                 serde_json::to_value(networks).map_err(|e| e.to_string())
-            }),
+            }
         }
     }
 }
@@ -736,8 +739,6 @@ fn auth_state_name(state: AuthState) -> &'static str {
     }
 }
 
-impl_noop_tasks!(ZeroTierPlugin);
-
 // =========================================================
 // Tests
 // =========================================================
@@ -746,6 +747,251 @@ impl_noop_tasks!(ZeroTierPlugin);
 mod tests {
     use super::*;
     use torchsnap_gadget_sdk::messaging;
+
+    // ----- the gadget against the fakes ----------------------
+
+    use torchsnap_gadget_sdk::logging::Level;
+    use torchsnap_gadget_sdk::testing::{self, Fakes};
+    use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpResponse;
+
+    const STATUS_URL: &str = "http://localhost:9993/status";
+    const NETWORK_URL: &str = "http://localhost:9993/network";
+    const JOINED_ID: &str = "8056c2e21c000001";
+
+    fn answer(status: u16, body: &str) -> HttpResponse {
+        HttpResponse {
+            status,
+            headers: Vec::new(),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    fn joined_networks() -> String {
+        format!(r#"[{{"id":"{JOINED_ID}","name":"home","status":"OK"}}]"#)
+    }
+
+    /// A daemon that accepts the manual token and knows one network.
+    fn start_validated() -> testing::TestGadget<ZeroTierPlugin> {
+        testing::start_with::<ZeroTierPlugin>(|fakes| {
+            fakes.set_setting("manualToken", "\"secret\"");
+            fakes.respond_http(
+                STATUS_URL,
+                answer(200, r#"{"address":"abcdef1234","online":true}"#),
+            );
+            fakes.respond_http(NETWORK_URL, answer(200, &joined_networks()));
+        })
+        .expect("zerotier starts")
+    }
+
+    fn start_without_token() -> testing::TestGadget<ZeroTierPlugin> {
+        testing::start::<ZeroTierPlugin>().expect("zerotier starts")
+    }
+
+    fn auth_state_of(gadget: &mut testing::TestGadget<ZeroTierPlugin>) -> AuthState {
+        testing::with_gadget(gadget, |zerotier| zerotier.runtime.borrow().auth_state)
+    }
+
+    fn titles(gadget: &testing::TestGadget<ZeroTierPlugin>, query: &str) -> Vec<String> {
+        let (response, _) = testing::search(gadget, query);
+        response
+            .rows()
+            .iter()
+            .map(|row| row.item.title_text().to_owned())
+            .collect()
+    }
+
+    fn errors() -> Vec<String> {
+        Fakes::current()
+            .take_logs()
+            .into_iter()
+            .filter(|record| record.level as u8 == Level::Error as u8)
+            .map(|record| record.message)
+            .collect()
+    }
+
+    #[test]
+    fn without_a_token_the_gadget_starts_unconfigured_and_warns_only_about_zerotier_queries() {
+        let mut gadget = start_without_token();
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Unconfigured);
+        assert_eq!(
+            titles(&gadget, "zerotier"),
+            ["ZeroTier token not configured"]
+        );
+        assert!(titles(&gadget, "firefox").is_empty());
+        assert!(
+            Fakes::current().http_requests().is_empty(),
+            "no daemon call without a token"
+        );
+    }
+
+    #[test]
+    fn a_token_the_daemon_accepts_validates() {
+        let mut gadget = start_validated();
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+        assert_eq!(
+            titles(&gadget, "home"),
+            ["home · Disconnect ZeroTier Network"]
+        );
+    }
+
+    #[test]
+    fn a_token_the_daemon_rejects_is_reported() {
+        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
+            fakes.set_setting("manualToken", "\"wrong\"");
+            fakes.respond_http(STATUS_URL, answer(401, ""));
+        })
+        .expect("starts");
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Rejected);
+        assert_eq!(
+            titles(&gadget, "zerotier"),
+            ["ZeroTier authentication failed"]
+        );
+    }
+
+    #[test]
+    fn a_daemon_that_does_not_answer_is_reported_as_not_running() {
+        let mut gadget = testing::start_with::<ZeroTierPlugin>(|fakes| {
+            fakes.set_setting("manualToken", "\"secret\"");
+        })
+        .expect("starts");
+        assert_eq!(auth_state_of(&mut gadget), AuthState::DaemonUnreachable);
+        assert_eq!(titles(&gadget, "zerotier"), ["ZeroTier daemon not running"]);
+    }
+
+    #[test]
+    fn pasting_a_token_validates_it_without_a_restart() {
+        let mut gadget = start_without_token();
+        let fakes = Fakes::current();
+        fakes.set_setting("manualToken", "\"secret\"");
+        fakes.respond_http(
+            STATUS_URL,
+            answer(200, r#"{"address":"abcdef1234","online":true}"#),
+        );
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Setting {
+                key: "manualToken".into(),
+                value: serde_json::json!("secret"),
+            },
+        );
+        assert!(cmd.effects().is_empty());
+        assert_eq!(auth_state_of(&mut gadget), AuthState::Validated);
+    }
+
+    #[test]
+    fn toggling_a_joined_network_leaves_it_and_dismisses() {
+        let mut gadget = start_validated();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::Toggle(JOINED_ID.into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        let requests = Fakes::current().http_requests();
+        assert!(
+            requests
+                .iter()
+                .any(|url| url == &format!("{NETWORK_URL}/{JOINED_ID}")),
+            "{requests:?}"
+        );
+    }
+
+    #[test]
+    fn forgetting_a_network_without_a_client_fails_with_that_message_and_no_record_of_its_own() {
+        let mut gadget = start_without_token();
+        for command in [
+            Command::Toggle(JOINED_ID.into()),
+            Command::Forget(JOINED_ID.into()),
+        ] {
+            let cmd = testing::update(&mut gadget, GadgetEvent::Msg(command));
+            assert_eq!(
+                cmd.effects(),
+                [Effect::ShowMessage("ZeroTier auth not configured".into())]
+            );
+        }
+        assert!(errors().is_empty());
+    }
+
+    #[test]
+    fn copying_an_id_writes_the_clipboard_and_a_failing_clipboard_shows_the_error() {
+        let mut gadget = start_without_token();
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyId(JOINED_ID.into())),
+        );
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some(JOINED_ID));
+
+        Fakes::current().fail_clipboard(true);
+        let cmd = testing::update(
+            &mut gadget,
+            GadgetEvent::Msg(Command::CopyId(JOINED_ID.into())),
+        );
+        match cmd.effects() {
+            [Effect::ShowMessage(text)] => assert!(text.starts_with("clipboard write: "), "{text}"),
+            other => panic!("expected the failure message, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_settings_entry_opens_the_settings() {
+        let mut gadget = start_without_token();
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::OpenSettings));
+        assert_eq!(cmd.effects(), [Effect::OpenSettings]);
+    }
+
+    #[test]
+    fn the_settings_panel_reads_the_auth_state_and_the_platform() {
+        let mut gadget = start_validated();
+        let state = testing::message(&mut gadget, "validate_token", "{}").expect("answers");
+        assert_eq!(state, r#"{"state":"validated"}"#);
+        let auth = testing::message(&mut gadget, "auth_state", "{}").expect("answers");
+        let auth: serde_json::Value = serde_json::from_str(&auth).expect("JSON");
+        assert_eq!(
+            auth,
+            serde_json::json!({"state": "validated", "source": "manual", "is_macos": true})
+        );
+        Fakes::current().set_platform(
+            torchsnap_gadget_sdk::torchsnap::host::platform::Os::Linux,
+            torchsnap_gadget_sdk::torchsnap::host::platform::Arch::X8664,
+        );
+        let auth = testing::message(&mut gadget, "auth_state", "{}").expect("answers");
+        assert!(auth.contains(r#""is_macos":false"#), "{auth}");
+    }
+
+    #[test]
+    fn the_settings_panel_lists_known_networks_and_clears_them() {
+        let mut gadget = start_validated();
+        let db = sql_storage::connection();
+        db.execute(
+            "INSERT INTO networks (id, name, first_seen, last_seen) VALUES ('aaaaaaaaaaaaaaaa', 'old', 1, 2)",
+            &[],
+        )
+        .expect("inserts");
+        let listed = testing::message(&mut gadget, "list_known", "{}").expect("answers");
+        assert!(listed.contains(r#""state":"known-only""#), "{listed}");
+        assert_eq!(
+            testing::message(&mut gadget, "clear_all", "{}").expect("clears"),
+            r#"{"ok":true}"#
+        );
+        assert_eq!(
+            testing::message(&mut gadget, "list_known", "{}").expect("answers"),
+            "[]"
+        );
+    }
+
+    #[test]
+    fn the_settings_panel_cannot_forget_or_reimport_without_what_it_needs() {
+        let mut gadget = start_without_token();
+        let error = testing::message(&mut gadget, "forget", r#"{"id":"aaaaaaaaaaaaaaaa"}"#)
+            .expect_err("no client");
+        assert_eq!(error, "ZeroTier auth not configured");
+        let error = testing::message(&mut gadget, "reimport", "{}").expect_err("no path variable");
+        assert!(error.contains("saved_networks"), "{error}");
+        assert_eq!(
+            testing::message(&mut gadget, "refresh", "{}").expect("answers"),
+            r#"{"ok":true}"#
+        );
+    }
 
     #[test]
     fn settings_requests_decode_from_the_payloads_the_panel_sends() {
@@ -943,7 +1189,8 @@ mod tests {
             .primary
             .expect("settings action")
             .command;
-        let cmd = <ZeroTierPlugin as Search>::execute(command).expect("the command runs");
+        let mut gadget = start_without_token();
+        let cmd = testing::update(&mut gadget, GadgetEvent::Msg(command));
         assert_eq!(cmd.effects(), [Effect::OpenSettings]);
     }
 
