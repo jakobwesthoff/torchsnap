@@ -1102,6 +1102,23 @@ mod tests {
     }
 
     #[gpui::test]
+    fn a_second_faded_close_does_not_restart_the_fade_out(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        cx.executor().advance_clock(FADE_OUT / 2);
+        close_faded(&Rc::new(Cell::new(0)), cx);
+
+        cx.executor()
+            .advance_clock(FADE_OUT / 2 + Duration::from_millis(1));
+        cx.run_until_parked();
+
+        assert!(
+            cx.windows().is_empty(),
+            "the window outlived the first fade-out"
+        );
+    }
+
+    #[gpui::test]
     fn a_forced_close_during_the_fade_removes_the_window_and_runs_the_callback_once(
         cx: &mut TestAppContext,
     ) {
@@ -1130,6 +1147,10 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(closed.get(), 1);
+        cx.update(|cx| {
+            assert!(!is_open(WindowId::Launcher, cx));
+            assert!(!is_closing(WindowId::Launcher, cx));
+        });
 
         // The next show creates a new window, which the old timer must not close.
         cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens"));
@@ -1175,6 +1196,7 @@ mod tests {
         cx.update(|cx| force_close(WindowId::Launcher, cx));
         close_faded(&closed, cx);
         assert_eq!(closed.get(), 0);
+        cx.update(|cx| assert!(!is_closing(WindowId::Launcher, cx)));
     }
 
     // =========================================================
