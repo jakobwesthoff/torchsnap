@@ -485,4 +485,88 @@ mod tests {
 
         assert!(rig.runs().is_empty());
     }
+
+    /// A timer that outlives its gadget's state finds nothing to run.
+    #[test]
+    fn a_window_that_ends_for_an_unknown_gadget_runs_nothing() {
+        let rig = rig();
+
+        rig.gate.window_ended("nobody");
+
+        assert!(rig.runs().is_empty());
+        assert!(rig.timers.delays().is_empty());
+        assert!(rig.gate.lock().is_empty(), "no state was made for it");
+    }
+
+    /// The guard of a gadget without state ends without a run and without
+    /// counting a search down below zero.
+    #[test]
+    fn a_keystroke_guard_of_an_unknown_gadget_ends_quietly() {
+        let rig = rig();
+
+        drop(KeystrokeSearch {
+            gate: Arc::clone(&rig.gate),
+            gadget: "nobody".to_owned(),
+        });
+
+        assert!(rig.runs().is_empty());
+        assert!(rig.gate.lock().is_empty(), "no state was made for it");
+    }
+
+    fn a_sink() -> Arc<dyn ResultSink> {
+        Arc::new(|_message| Ok(()))
+    }
+
+    /// What the answer of an older search says about a gadget is no part
+    /// of the search on screen.
+    #[test]
+    fn an_answer_of_another_search_is_not_recorded() {
+        let hub = RefreshHub::new();
+        let store = crate::entry_store::EntryStore::new();
+        let older = store.begin_search();
+        let newer = store.begin_search();
+        hub.begin(newer, a_sink());
+
+        hub.record(older, "weather", "paris", None);
+        assert!(hub.ticket("weather").is_none());
+
+        hub.record(newer, "weather", "paris", Some("w"));
+        let (_, searched) = hub.ticket("weather").expect("the current search counts");
+        assert_eq!(
+            searched,
+            Searched {
+                query: "paris".to_owned(),
+                prefix: Some("w".to_owned()),
+            }
+        );
+    }
+
+    /// Without a search on screen, an answer has nothing to belong to.
+    #[test]
+    fn an_answer_without_a_search_on_screen_is_not_recorded() {
+        let hub = RefreshHub::new();
+        let generation = crate::entry_store::EntryStore::new().begin_search();
+
+        hub.record(generation, "weather", "paris", None);
+
+        assert!(hub.ticket("weather").is_none());
+    }
+
+    /// A gadget's refresh that has no host to run through, because none
+    /// was bound or it is gone, uses up its window and runs nothing.
+    #[test]
+    fn a_refresh_without_a_live_host_is_dropped() {
+        let unbound = RefreshHub::new();
+        unbound.ask("weather");
+        let gone = RefreshHub::new();
+        gone.bind(Weak::new());
+        gone.ask("weather");
+
+        for hub in [&unbound, &gone] {
+            let gadgets = hub.gate.lock();
+            let state = &gadgets["weather"];
+            assert!(state.last_run.is_some(), "the ask took its run");
+            assert!(!state.held, "the ask is not held for later");
+        }
+    }
 }

@@ -2528,6 +2528,99 @@ mod tests {
         finished(slow);
     }
 
+    /// A job counts as hung after the pool's own limit, which a pool can
+    /// set shorter than [`HUNG_AFTER`].
+    #[test]
+    fn a_pool_with_its_own_hung_after_judges_a_job_by_that_limit() {
+        let (clock, now) = manual_clock();
+        let limit = Duration::from_secs(3);
+        let pool = ImagePool::new(1).with_clock(clock).with_hung_after(limit);
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let slow = pool
+            .spawn_for(website("a.example"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+
+        advance(&now, limit - Duration::from_secs(1));
+        pool.check_overdue();
+        assert_eq!(
+            pool.replaced(),
+            0,
+            "the job had run for less than the limit"
+        );
+
+        advance(&now, Duration::from_secs(1));
+        pool.check_overdue();
+        assert_eq!(pool.replaced(), 1, "the job had run for the limit");
+        assert_eq!(pool.free_turns(), 1, "its turn went back to the pool");
+        drop(gate);
+        finished(slow);
+    }
+
+    /// A mark for a source that holds no share, as when the source's last
+    /// job ended before the mark came, changes nothing.
+    #[test]
+    fn a_mark_for_a_source_without_a_share_changes_nothing() {
+        let pool = ImagePool::new(2);
+
+        pool.mark_job(&website("gone.example"), 7);
+
+        assert_eq!(pool.replaced(), 0);
+        assert_eq!(pool.free_turns(), 2);
+    }
+
+    /// Once the limit of replaced threads is reached, every hung job past
+    /// it keeps its turn, however many follow.
+    #[test]
+    fn every_job_hung_past_max_hung_keeps_its_turn() {
+        let (clock, now) = manual_clock();
+        let threads = 2;
+        let pool = ImagePool::new(threads).with_clock(clock);
+        let mut hung = Vec::new();
+        for index in 0..MAX_HUNG + 2 {
+            hung.push(hang(&pool, &now, website(&format!("{index}.example"))));
+        }
+
+        assert_eq!(pool.replaced(), MAX_HUNG);
+        assert_eq!(
+            pool.free_turns(),
+            0,
+            "the two jobs past the limit hold their turns"
+        );
+        assert_turns(&pool, threads);
+        assert!(
+            pool.scheduler
+                .replacement_limit_logged
+                .load(Ordering::SeqCst)
+        );
+
+        for (job, gate) in hung {
+            drop(gate);
+            finished(job);
+        }
+        assert_turns(&pool, threads);
+        assert_eq!(pool.free_turns(), threads);
+    }
+
+    /// The pool says how many jobs it holds, nothing more.
+    #[test]
+    fn a_pool_debug_shows_the_jobs_it_holds() {
+        let pool = ImagePool::new(1);
+        assert_eq!(format!("{pool:?}"), "ImagePool { pending: 0, .. }");
+
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let job = pool
+            .spawn_for(website("a.example"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+
+        assert_eq!(format!("{pool:?}"), "ImagePool { pending: 1, .. }");
+        drop(gate);
+        finished(job);
+    }
+
     /// The job a mark was meant for ended and the next job of its source
     /// took the turn before the mark came. The mark names the ended job,
     /// so it leaves the next one alone.
