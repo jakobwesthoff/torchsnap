@@ -13,6 +13,9 @@ workspace = "../../src-tauri"
 # Builders for manifests and `.torchsnap` archives, for the tests of
 # crates that depend on this one.
 test-support = []
+# Lets the updater trust `TORCHSNAP_UPDATE_PUBKEY` and an http feed on
+# 127.0.0.1, for the local update rehearsal. Never enabled in a release.
+test-update-trust = []
 
 [dependencies]
 addr = "0.15"
