@@ -15,6 +15,7 @@
 pub mod base_controls;
 pub mod markdown;
 pub mod modal;
+pub mod select;
 pub mod shortcut_recorder;
 pub mod slider;
 
@@ -37,6 +38,7 @@ pub const SOURCES: &[&[Story]] = &[
     markdown::STORIES,
     modal::STORIES,
     shortcut_recorder::STORIES,
+    select::STORIES,
 ];
 
 /// Every registered story.
