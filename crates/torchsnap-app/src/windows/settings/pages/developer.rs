@@ -22,7 +22,7 @@ use torchsnap_core::settings::keys::{
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::switch::Switch;
+use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
@@ -168,20 +168,19 @@ impl Developer {
         label: &'static str,
         on: bool,
         write: fn(&mut SettingsModel, bool, &mut Context<SettingsModel>),
-    ) -> Row {
+    ) -> SwitchRow {
         let settings = self.services.settings.clone();
         let set = move |enabled: bool, cx: &mut App| {
             settings.update(cx, |settings, cx| write(settings, enabled, cx));
         };
-        Row::new(SharedString::from(format!("{id}-row")), label)
-            .control(selectable(
-                id,
-                Switch::new(SharedString::from(format!("{id}-switch")), on, label).on_change({
-                    let set = set.clone();
-                    move |enabled, _, cx| set(*enabled, cx)
-                }),
-            ))
-            .on_label_click(move |_, cx| set(!on, cx))
+        SwitchRow::new(
+            SharedString::from(format!("{id}-row")),
+            SharedString::from(format!("{id}-switch")),
+            label,
+            on,
+        )
+        .selector(id)
+        .on_change(move |enabled, _, cx| set(enabled, cx))
     }
 }
 

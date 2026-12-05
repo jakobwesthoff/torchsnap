@@ -18,6 +18,7 @@ mod selectable;
 pub mod sidebar;
 pub mod split_pane;
 pub mod stat_row;
+pub mod switch_row;
 pub mod window_chrome;
 
 pub use card::Card;
@@ -27,6 +28,7 @@ pub use hint_bar::{HintBar, HintItem};
 pub use search_row::SearchRow;
 pub use selectable::selectable;
 pub use split_pane::{SplitPane, SplitShare};
+pub use switch_row::SwitchRow;
 
 use std::rc::Rc;
 

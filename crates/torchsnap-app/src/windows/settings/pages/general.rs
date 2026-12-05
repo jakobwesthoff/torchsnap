@@ -36,7 +36,7 @@ use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
-use torchsnap_ui::controls::switch::Switch;
+use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
@@ -357,18 +357,15 @@ impl Render for General {
                 login.update(cx, |login, cx| login.set(enabled, cx));
             }
         };
-        let login_row = Row::new("general-launch-row", "Launch at login")
-            .control(selectable(
-                "general-launch-at-login",
-                Switch::new("general-launch-switch", launch, "Launch at login")
-                    .disabled(!ready)
-                    .on_change({
-                        let toggle = toggle_login.clone();
-                        move |enabled, _, cx| toggle(*enabled, cx)
-                    }),
-            ))
-            .disabled(!ready)
-            .on_label_click(move |_, cx| toggle_login(!launch, cx));
+        let login_row = SwitchRow::new(
+            "general-launch-row",
+            "general-launch-switch",
+            "Launch at login",
+            launch,
+        )
+        .selector("general-launch-at-login")
+        .disabled(!ready)
+        .on_change(move |enabled, _, cx| toggle_login(enabled, cx));
         // The Dock icon follows the key at once (`dock.rs` observes the
         // settings model), so the page only writes it.
         let in_dock = settings.read(cx).get::<ShowInDock>();
@@ -378,16 +375,15 @@ impl Render for General {
                 crate::dock::choose_show_in_dock(&settings, enabled, cx);
             }
         };
-        let dock_row = Row::new("general-dock-row", "Show in Dock")
-            .description(DOCK_DESCRIPTION)
-            .control(selectable(
-                "general-show-in-dock",
-                Switch::new("general-dock-switch", in_dock, "Show in Dock").on_change({
-                    let write = write_in_dock.clone();
-                    move |enabled, _, cx| write(*enabled, cx)
-                }),
-            ))
-            .on_label_click(move |_, cx| write_in_dock(!in_dock, cx));
+        let dock_row = SwitchRow::new(
+            "general-dock-row",
+            "general-dock-switch",
+            "Show in Dock",
+            in_dock,
+        )
+        .description(DOCK_DESCRIPTION)
+        .selector("general-show-in-dock")
+        .on_change(move |enabled, _, cx| write_in_dock(enabled, cx));
         let startup = Section::new("general-startup")
             .title("Startup")
             .child(login_row)
@@ -453,21 +449,15 @@ impl Render for General {
                 });
             }
         };
-        let confirm_row = Row::new("general-confirm-row", "Confirm destructive actions")
-            .description(CONFIRM_DESCRIPTION)
-            .control(selectable(
-                "general-confirm-destructive",
-                Switch::new(
-                    "general-confirm-switch",
-                    confirms,
-                    "Confirm destructive actions",
-                )
-                .on_change({
-                    let write = write_confirms.clone();
-                    move |enabled, _, cx| write(*enabled, cx)
-                }),
-            ))
-            .on_label_click(move |_, cx| write_confirms(!confirms, cx));
+        let confirm_row = SwitchRow::new(
+            "general-confirm-row",
+            "general-confirm-switch",
+            "Confirm destructive actions",
+            confirms,
+        )
+        .description(CONFIRM_DESCRIPTION)
+        .selector("general-confirm-destructive")
+        .on_change(move |enabled, _, cx| write_confirms(enabled, cx));
         let launcher = Section::new("general-launcher")
             .title("Launcher")
             .child(confirm_row)
@@ -487,21 +477,15 @@ impl Render for General {
                 });
             }
         };
-        let automatic_row = Row::new("general-automatic-row", "Check for updates automatically")
-            .description(PRIVACY)
-            .control(selectable(
-                "general-automatic-checks",
-                Switch::new(
-                    "general-automatic-switch",
-                    automatic,
-                    "Check for updates automatically",
-                )
-                .on_change({
-                    let write = write_automatic.clone();
-                    move |enabled, _, cx| write(*enabled, cx)
-                }),
-            ))
-            .on_label_click(move |_, cx| write_automatic(!automatic, cx));
+        let automatic_row = SwitchRow::new(
+            "general-automatic-row",
+            "general-automatic-switch",
+            "Check for updates automatically",
+            automatic,
+        )
+        .description(PRIVACY)
+        .selector("general-automatic-checks")
+        .on_change(move |enabled, _, cx| write_automatic(enabled, cx));
         let buttons = h_flex()
             .justify_end()
             .gap(px(8.))

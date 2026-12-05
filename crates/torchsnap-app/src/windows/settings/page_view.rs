@@ -28,9 +28,10 @@ use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPa
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
     Button, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption,
-    Slider, Switch,
+    Slider,
 };
 use torchsnap_ui::focus_ring::{Placement, focus_ring};
+use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
@@ -664,16 +665,13 @@ impl PageView {
                         source.set_value(&key, json!(value), cx);
                     })
                 };
-                let switch = Switch::new(self.element_id(pos, "switch"), on, label.clone())
-                    .disabled(off)
-                    .on_change({
-                        let write = write.clone();
-                        move |value, _, cx| write(*value, cx)
-                    });
-                let mut row = row(row_id, label, description, control(pos, switch), off);
-                if enabled {
-                    // The label acts as the switch's click target.
-                    row = row.on_label_click(move |_, cx| write(!on, cx));
+                let mut row =
+                    SwitchRow::new(row_id, self.element_id(pos, "switch"), label.clone(), on)
+                        .selector(format!("control-{}-{}", pos.0, pos.1))
+                        .disabled(off)
+                        .on_change(move |value, _, cx| write(value, cx));
+                if let Some(description) = description {
+                    row = row.description(description.clone());
                 }
                 vec![row.into_any_element()]
             }
