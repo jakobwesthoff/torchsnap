@@ -7,8 +7,11 @@
 //! Appearance, Frecency and Website Metadata pages are declared as data
 //! in `pages::host_pages`.
 
-use gpui::{AnyElement, Context, FontWeight, IntoElement, ParentElement, Styled, Window, div, px};
-use torchsnap_ui::theme;
+use gpui::{
+    AnyElement, App, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
+    Stateful, Styled, Window, div, px,
+};
+use torchsnap_ui::{a11y_text, theme};
 
 use super::pages::host_pages::{self, HostPage};
 use super::{Destination, Settings, pages};
@@ -31,15 +34,19 @@ pub fn page(
     }
 }
 
-/// The title line of a page.
-fn heading(title: String, cx: &mut Context<Settings>) -> AnyElement {
-    div()
+/// The title line of a page: a level 1 heading that screen readers list
+/// and that names the page. `id` is unique per page, as only one page is
+/// shown at a time.
+pub(super) fn heading(
+    id: impl Into<ElementId>,
+    title: impl Into<SharedString>,
+    cx: &App,
+) -> Stateful<Div> {
+    a11y_text::heading(id, 1, title)
         .text_size(px(20.))
         .line_height(px(28.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::palette(cx).text_primary)
-        .child(title)
-        .into_any_element()
 }
 
 /// A page of the host's own: its title, then the declared page.
@@ -53,7 +60,11 @@ fn host_page(
         .flex()
         .flex_col()
         .gap(px(16.))
-        .child(heading(title.to_owned(), cx))
+        .child(heading(
+            SharedString::from(format!("page-title-{title}")),
+            title.to_owned(),
+            cx,
+        ))
         .child(host_pages::page_view(page, window, cx))
         .into_any_element()
 }
@@ -75,6 +86,17 @@ mod tests {
     use crate::shell::spec::OpenRequest;
     use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
     use crate::test_support::settings::{FakeSettings, settings_model};
+
+    #[gpui::test]
+    fn a_page_title_is_a_level_one_heading_named_after_the_page(cx: &mut TestAppContext) {
+        use gpui::{Element as _, Role, accesskit::Node};
+        let title = cx.update(|cx| heading("page-title-General", "General", cx));
+        assert_eq!(title.a11y_role(), Some(Role::Heading));
+        let mut node = Node::new(Role::Heading);
+        title.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some("General"));
+        assert_eq!(node.level(), Some(1));
+    }
 
     /// The app state over fakes, with `calculator` declaring a page of
     /// one switch and a stats block, and `bangs` declaring none.

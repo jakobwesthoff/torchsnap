@@ -17,12 +17,13 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, Entity, Hsla,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Styled as _,
-    Subscription, Task, WeakEntity, Window, div, px,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use serde_json::{Value, json};
 use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
     Button, ButtonSize, ButtonVariant, ConfirmButton, SegmentOption, SegmentedControl, Select,
     SelectOption, Slider, Switch,
@@ -719,6 +720,7 @@ impl PageView {
                 if let Some(problem) = &field.problem {
                     elements.push(note_under(
                         format!("problem-{}-{}", pos.0, pos.1),
+                        self.element_id(pos, "problem"),
                         problem.clone(),
                         theme::palette(cx).error,
                     ));
@@ -793,6 +795,7 @@ impl PageView {
                 if let Some(error) = state.and_then(|state| state.error.clone()) {
                     elements.push(note_under(
                         format!("action-error-{}-{}", pos.0, pos.1),
+                        self.element_id(pos, "action-error"),
                         error,
                         palette.error,
                     ));
@@ -814,7 +817,11 @@ impl PageView {
                     .text_size(px(13.))
                     .line_height(px(18.))
                     .text_color(theme::palette(cx).text_secondary)
-                    .child(text.clone());
+                    .child(a11y_text::text(
+                        &ElementId::from(self.element_id(pos, "note")),
+                        "text",
+                        text.clone(),
+                    ));
                 if let Some(link) = link {
                     let url = link.url.clone();
                     let open = self.open_link.clone();
@@ -916,7 +923,11 @@ impl PageView {
             elements.push(
                 selected_as(
                     format!("stat-{}-{}-{n}", pos.0, pos.1),
-                    StatRow::new(line.label.clone(), line.value.clone()),
+                    StatRow::new(
+                        self.element_id(pos, &format!("stat-{n}")),
+                        line.label.clone(),
+                        line.value.clone(),
+                    ),
                 )
                 .into_any_element(),
             );
@@ -924,6 +935,7 @@ impl PageView {
         if let Some(error) = &block.error {
             elements.push(note_under(
                 format!("stats-error-{}-{}", pos.0, pos.1),
+                self.element_id(pos, "stats-error"),
                 error.clone(),
                 theme::palette(cx).error,
             ));
@@ -970,7 +982,11 @@ impl PageView {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(color)
-            .child(message.text.clone());
+            .child(a11y_text::text(
+                &ElementId::from(self.element_id(pos, "message")),
+                "text",
+                message.text.clone(),
+            ));
         let selector = format!("action-message-{}-{}", pos.0, pos.1);
         let note = if message.fading {
             note.with_animation(
@@ -1015,7 +1031,7 @@ fn control(pos: Pos, element: impl IntoElement) -> impl IntoElement {
 
 /// A line of small text under a row: why a draft was refused, what an
 /// action or a load reported.
-fn note_under(selector: String, text: String, color: Hsla) -> AnyElement {
+fn note_under(selector: String, owner: SharedString, text: String, color: Hsla) -> AnyElement {
     selected_as(
         selector,
         div()
@@ -1024,7 +1040,7 @@ fn note_under(selector: String, text: String, color: Hsla) -> AnyElement {
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(color)
-            .child(text),
+            .child(a11y_text::text(&ElementId::from(owner), "text", text)),
     )
     .into_any_element()
 }

@@ -4,13 +4,19 @@
 
 //! `ShortcutKeys`: a key combination as key caps side by side.
 
-use gpui::{App, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window, div, px};
+use gpui::{
+    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    Styled, Window, div, px,
+};
 
-use super::key_cap::KeyCap;
+use super::key_cap::{KeyCap, spoken_combo};
+use crate::a11y::{Accessible, Role};
 
 #[derive(IntoElement)]
 pub struct ShortcutKeys {
     caps: Vec<SharedString>,
+    /// The id of a row that is one node for assistive technology.
+    spoken: Option<ElementId>,
 }
 
 impl ShortcutKeys {
@@ -22,7 +28,23 @@ impl ShortcutKeys {
     pub fn new<T: Into<SharedString>>(caps: impl IntoIterator<Item = T>) -> Self {
         Self {
             caps: caps.into_iter().map(Into::into).collect(),
+            spoken: None,
         }
+    }
+
+    /// Makes the row one group a reader says as the combination in words
+    /// ("Command Shift R"), with the caps inside silent. A row inside a
+    /// group that already names the combination stays silent as it is.
+    pub fn spoken(mut self, id: impl Into<ElementId>) -> Self {
+        self.spoken = Some(id.into());
+        self
+    }
+
+    /// What the row tells assistive technology, if it is a node.
+    fn accessible(&self) -> Option<Accessible> {
+        self.spoken
+            .as_ref()
+            .map(|_| Accessible::labelled(Role::Group, spoken_combo(&self.caps)))
     }
 
     #[cfg(test)]
@@ -33,12 +55,17 @@ impl ShortcutKeys {
 
 impl RenderOnce for ShortcutKeys {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div()
+        let accessible = self.accessible();
+        let row = div()
             .flex()
             .flex_none()
             .items_center()
             .gap(px(2.))
-            .children(self.caps.into_iter().map(KeyCap::new))
+            .children(self.caps.into_iter().map(KeyCap::new));
+        match (accessible, self.spoken) {
+            (Some(accessible), Some(id)) => accessible.apply(row.id(id)).into_any_element(),
+            _ => row.into_any_element(),
+        }
     }
 }
 
@@ -62,6 +89,16 @@ mod tests {
         let three = laid_out_width(cx, || ShortcutKeys::new(["⌘", "⇧", "R"]));
         assert_eq!(one, KeyCap::MIN_WIDTH);
         assert_eq!(three, 3.0 * KeyCap::MIN_WIDTH + 2.0 * 2.0);
+    }
+
+    #[test]
+    fn a_spoken_row_is_a_group_named_by_the_combination_in_words() {
+        let keys = ShortcutKeys::new(["⌘", "⇧", "R"]).spoken("keys");
+        assert_eq!(
+            keys.accessible(),
+            Some(Accessible::labelled(Role::Group, "Command Shift R"))
+        );
+        assert_eq!(ShortcutKeys::new(["⌘"]).accessible(), None);
     }
 
     #[test]

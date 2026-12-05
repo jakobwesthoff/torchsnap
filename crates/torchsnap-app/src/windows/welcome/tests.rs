@@ -622,3 +622,35 @@ fn the_last_page_has_no_mascot_without_the_export(cx: &mut TestAppContext) {
     assert!(!exists(&mut visual, "welcome-mascot"));
     assert!(exists(&mut visual, "welcome-keys"));
 }
+
+#[test]
+fn every_page_heading_is_a_level_one_heading_with_its_own_id() {
+    use gpui::{Element as _, Role, accesskit::Node};
+    use std::collections::HashSet;
+
+    let pages = [Page::Welcome, Page::Shortcut, Page::Choices, Page::Done];
+    let mut ids = HashSet::new();
+    for page in pages {
+        let heading = heading(page);
+        assert_eq!(heading.a11y_role(), Some(Role::Heading), "{page:?}");
+        let mut node = Node::new(Role::Heading);
+        heading.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some(page.heading()), "{page:?}");
+        assert_eq!(node.level(), Some(1), "{page:?}");
+        ids.insert(gpui::Element::id(&heading).expect("a heading has an id"));
+    }
+    assert_eq!(ids.len(), pages.len());
+}
+
+#[test]
+fn a_paragraph_is_a_text_node_below_the_welcome_window() {
+    let paragraph = prose("intro", pages::INTRO);
+    assert_eq!(
+        paragraph.id(),
+        Some(&gpui::ElementId::from((
+            gpui::ElementId::from("welcome"),
+            "intro"
+        )))
+    );
+    assert_eq!(paragraph.text().as_ref(), pages::INTRO);
+}

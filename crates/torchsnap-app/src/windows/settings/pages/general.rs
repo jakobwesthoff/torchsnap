@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, Global, InteractiveElement as _,
+    AnyElement, App, AppContext as _, Context, Entity, Global, InteractiveElement as _,
     IntoElement, ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div,
     px,
 };
@@ -46,6 +46,7 @@ use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
 use crate::shortcuts;
+use crate::windows::settings::routes::heading;
 
 use super::super::Settings;
 
@@ -409,14 +410,7 @@ impl Render for General {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(
-                div()
-                    .text_size(px(20.))
-                    .line_height(px(28.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(palette.text_primary)
-                    .child("General"),
-            )
+            .child(heading("page-title-General", "General", cx))
             .child(startup)
             .child(shortcut)
             .child(updates)

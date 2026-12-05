@@ -6,11 +6,12 @@
 //! card, with a hairline between neighbouring rows.
 
 use gpui::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window, div, px,
+    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Stateful, Styled, Window, div, px,
 };
 
 use crate::a11y::{Accessible, Role};
+use crate::a11y_text;
 use crate::theme;
 
 #[derive(IntoElement)]
@@ -53,6 +54,11 @@ fn accessible(title: &SharedString) -> Accessible {
     Accessible::labelled(Role::Group, title.clone())
 }
 
+/// The title line of a section, a heading below the page title.
+fn title_node(section: &ElementId, title: SharedString) -> Stateful<Div> {
+    a11y_text::heading((section.clone(), "title"), 2, title)
+}
+
 impl RenderOnce for Section {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -72,16 +78,15 @@ impl RenderOnce for Section {
             body = body.child(row);
         }
 
-        let mut section = div().id(self.id).flex().flex_col().flex_none();
+        let mut section = div().id(self.id.clone()).flex().flex_col().flex_none();
         if let Some(title) = self.title {
             section = accessible(&title).apply(section).child(
-                div()
+                title_node(&self.id, title.clone())
                     .h(px(Self::TITLE_BLOCK_HEIGHT))
                     .px(px(4.))
                     .text_size(px(12.))
                     .line_height(px(16.))
-                    .text_color(palette.text_muted)
-                    .child(title),
+                    .text_color(palette.text_muted),
             );
         }
         section.child(body)
@@ -100,6 +105,19 @@ mod tests {
         (0..count)
             .map(|index| Row::new(("row", index), "Label").into_any_element())
             .collect()
+    }
+
+    #[test]
+    fn the_title_of_a_section_is_a_level_two_heading_named_by_it() {
+        use gpui::{Element, accesskit::Node};
+        let title = title_node(&ElementId::from("startup"), "Startup".into());
+        assert_eq!(title.a11y_role(), Some(Role::Heading));
+        let mut node = Node::new(Role::Heading);
+        title.write_a11y_info(&mut node);
+        assert_eq!(node.label(), Some("Startup"));
+        assert_eq!(node.level(), Some(2));
+        let other = title_node(&ElementId::from("updates"), "Startup".into());
+        assert_ne!(Element::id(&title), Element::id(&other));
     }
 
     #[gpui::test]

@@ -146,23 +146,27 @@ fn shortcut_keys(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn badge_neutral(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("Bundled").into_any_element()
+    Badge::new("gallery-badge-bundled", "Bundled").into_any_element()
 }
 
 fn badge_accent(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("Local").tone(Tone::Accent).into_any_element()
+    Badge::new("gallery-badge-local", "Local")
+        .tone(Tone::Accent)
+        .into_any_element()
 }
 
 fn badge_error(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("Failed").tone(Tone::Error).into_any_element()
+    Badge::new("gallery-badge-failed", "Failed")
+        .tone(Tone::Error)
+        .into_any_element()
 }
 
 fn tag_neutral(_: &mut Window, _: &mut App) -> AnyElement {
-    Tag::new("Network").into_any_element()
+    Tag::new("gallery-tag-network", "Network").into_any_element()
 }
 
 fn tag_accent(_: &mut Window, _: &mut App) -> AnyElement {
-    Tag::new("Broad access")
+    Tag::new("gallery-tag-broad", "Broad access")
         .tone(Tone::Accent)
         .into_any_element()
 }

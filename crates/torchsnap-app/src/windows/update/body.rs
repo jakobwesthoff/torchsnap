@@ -6,11 +6,12 @@
 //! and the buttons.
 
 use gpui::{
-    AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, Styled, Window, div, px,
+    AnyElement, App, Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, Stateful, Styled, Window, div, px,
 };
 use torchsnap_core::updates::state::{Available, Phase};
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ProgressBar};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
@@ -164,6 +165,13 @@ fn failed_view(message: &str, detail: &str, cx: &App) -> impl IntoElement {
         )))
 }
 
+/// The heading above the notes of one release, below the window's title.
+pub(super) fn release_heading(index: usize, text: &str) -> Stateful<Div> {
+    a11y_text::heading(("update-release-heading", index), 2, text.to_owned())
+        .text_size(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
 fn available_view(
     window: &UpdateWindow,
     available: &Available,
@@ -182,11 +190,8 @@ fn available_view(
             .flex_col()
             .gap(px(6.))
             .child(
-                div()
-                    .debug_selector(move || format!("update-release-{index}"))
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(SharedString::from(section.heading.clone())),
+                release_heading(index, &section.heading)
+                    .debug_selector(move || format!("update-release-{index}")),
             )
             .child(
                 MarkdownView::new(
@@ -210,7 +215,11 @@ fn available_view(
                 .debug_selector(|| "update-hint".into())
                 .text_size(px(12.))
                 .text_color(palette.text_secondary)
-                .child(SharedString::from(text))
+                .child(a11y_text::text(
+                    &ElementId::from("update-hint"),
+                    "text",
+                    text,
+                ))
         }))
         .child(
             div()
