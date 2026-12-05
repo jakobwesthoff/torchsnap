@@ -234,8 +234,28 @@ release-build version:
         || fail "$archive has entries outside Torchsnap.app"
     [ -z "$(grep -E ' (.*/)?\._' <<<"$entries" || true)" ] \
         || fail "$archive holds AppleDouble (._) entries"
+    # The temporary directories and the mounted DMG of the steps below go
+    # away on every exit. Each step in `cleanup` tolerates failure so that
+    # one stuck detach does not skip the rest.
+    unpacked=""
+    mount_dir=""
+    mounted=""
+    detach_dmg() {
+        # A volume that was just read is often still busy for a moment.
+        for _ in 1 2 3 4 5; do
+            hdiutil detach "$mounted" >/dev/null && return 0
+            sleep 1
+        done
+        hdiutil detach -force "$mounted" >/dev/null
+    }
+    cleanup() {
+        if [ -n "$mounted" ]; then detach_dmg || true; fi
+        # `rmdir` never removes the contents of a volume that stayed mounted.
+        if [ -n "$mount_dir" ]; then rmdir "$mount_dir" 2>/dev/null || true; fi
+        if [ -n "$unpacked" ]; then rm -rf "$unpacked"; fi
+    }
+    trap cleanup EXIT
     unpacked=$(mktemp -d)
-    trap 'rm -rf "$unpacked"' EXIT
     tar -xzf "$archive" -C "$unpacked"
     check_notarized_app "$unpacked/Torchsnap.app" "the app in $archive"
 
@@ -257,6 +277,19 @@ release-build version:
     spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1 | grep -q 'source=Notarized Developer ID' \
         || fail "Gatekeeper does not accept $dmg as notarized"
     xcrun stapler validate -q "$dmg" || fail "$dmg has no stapled ticket"
+
+    # Users run the copy of the app inside the image, and dmgbuild put it
+    # there. The checks of the bundle above say nothing about that copy, so
+    # the finished image is mounted read-only and the copy gets the same
+    # checks. `mounted` is set before the attach so that an interrupt
+    # between the attach and the assignment still detaches.
+    mount_dir=$(mktemp -d "${TMPDIR:-/tmp}/torchsnap-dmg-mount.XXXXXX")
+    mounted="$mount_dir"
+    hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg" >/dev/null \
+        || { mounted=""; fail "could not mount $dmg"; }
+    check_notarized_app "$mount_dir/Torchsnap.app" "the app in $dmg"
+    detach_dmg || fail "could not detach $dmg"
+    mounted=""
 
     # =====================================================
     # Feed

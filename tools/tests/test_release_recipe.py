@@ -7,7 +7,8 @@
 # a copy of release.just and stubs the recipes the release calls
 # (`fullcycle`, `bundle`, `sign-bundle`, `notarize-app`), the tools of
 # `tools/` and the commands that need Apple, the network or GitHub
-# (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`). The
+# (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`,
+# `hdiutil`, which "mounts" a copy of the bundle). The
 # remote is a bare repository next to the scratch repository. Nothing
 # reaches a real keychain, key, notary service or release; the credential
 # file is one the test writes with made-up values.
@@ -92,6 +93,9 @@ exit "${STUB_NOTARIZE_EXIT:-0}"
     "verify-bundle": """\
 #!/usr/bin/env bash
 echo "verify-bundle $*" >> "$STUB_LOG"
+case "$1" in
+    *torchsnap-dmg-mount*) [ -z "${STUB_VERIFY_BUNDLE_FAIL_MOUNTED:-}" ] || exit 1 ;;
+esac
 [ -z "${STUB_VERIFY_BUNDLE_FAIL:-}" ]
 """,
     "release-feed": """\
@@ -155,6 +159,34 @@ echo "spctl $*" >> "$STUB_LOG"
 echo "xcrun $*" >> "$STUB_LOG"
 [ -z "${STUB_STAPLE_FAIL:-}" ]
 """,
+    "hdiutil": """\
+#!/usr/bin/env bash
+echo "hdiutil $*" >> "$STUB_LOG"
+case "$1" in
+    attach)
+        [ -z "${STUB_ATTACH_FAIL:-}" ] || exit 1
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                -mountpoint) mountpoint="$2"; shift ;;
+                -*) ;;
+                *) image="$1" ;;
+            esac
+            shift
+        done
+        [ -f "$image" ] || exit 1
+        cp -R target/bundle/Torchsnap.app "$mountpoint/"
+        if [ -n "${STUB_MOUNTED_VERSION:-}" ]; then
+            plutil -replace CFBundleShortVersionString -string "$STUB_MOUNTED_VERSION" \
+                "$mountpoint/Torchsnap.app/Contents/Info.plist"
+        fi
+        ;;
+    detach)
+        [ -z "${STUB_DETACH_STUCK:-}" ] || exit 1
+        [ "$2" = -force ] || [ -z "${STUB_DETACH_BUSY:-}" ] || exit 1
+        rm -rf "${!#}/Torchsnap.app"
+        ;;
+esac
+""",
     "security": """\
 #!/usr/bin/env bash
 echo '  1) ABCDEF "Developer ID Application: Example (TEAM123456)"'
@@ -204,6 +236,8 @@ class ReleaseCase(unittest.TestCase):
         self.home.mkdir()
         self.log = self.scratch / "calls.log"
         self.log.touch()
+        self.tmp = self.scratch / "tmp"
+        self.tmp.mkdir()
 
         for name, text in COMMANDS.items():
             write_executable(self.stubs / name, text)
@@ -274,6 +308,7 @@ class ReleaseCase(unittest.TestCase):
         env.update(
             PATH=f"{self.stubs}:{env['PATH']}",
             HOME=str(self.home),
+            TMPDIR=str(self.tmp),
             STUB_LOG=str(self.log),
             STUB_BINARY=str(self.binary),
             STUB_APP_VERSION=VERSION,
@@ -304,6 +339,12 @@ class ReleaseCase(unittest.TestCase):
                 return i
         self.fail(f"no call starting with {prefix!r} in {self.calls()}")
 
+    def attach_call(self):
+        """The mount point and the image of the one `hdiutil attach` call."""
+        [call] = self.calls_starting("hdiutil attach")
+        words = call.split()
+        return pathlib.Path(words[words.index("-mountpoint") + 1]), words[-1]
+
     @property
     def dist(self):
         return self.repo / "target/release-dist"
@@ -331,7 +372,9 @@ class BuildHappyPathTest(ReleaseCase):
         self.build()
         order = [
             "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
-            "verify-update", "build-dmg", "codesign", "notarize ", "release-feed",
+            "verify-update", "build-dmg", "codesign", "notarize ",
+            "xcrun stapler validate -q target/release-dist/Torchsnap.dmg",
+            "hdiutil attach", "hdiutil detach", "release-feed",
         ]
         positions = [self.index_of(step) for step in order]
         self.assertEqual(positions, sorted(positions), self.calls())
@@ -350,14 +393,29 @@ class BuildHappyPathTest(ReleaseCase):
         self.assertEqual(listing[0], "Torchsnap.app/")
         self.assertTrue(all(line.startswith("Torchsnap.app/") for line in listing), listing)
 
-    def test_the_archive_and_the_unpacked_app_are_checked_signed_and_stapled(self):
+    def test_the_app_is_checked_in_the_bundle_the_archive_and_the_dmg(self):
         self.build()
         checks = self.calls_starting("verify-bundle")
-        self.assertEqual(len(checks), 2, checks)
+        self.assertEqual(len(checks), 3, checks)
         self.assertTrue(all(c.endswith("--signed --stapled") for c in checks), checks)
-        self.assertTrue(checks[0].startswith("verify-bundle target/bundle/Torchsnap.app"))
-        self.assertEqual(len(self.calls_starting("spctl -a -vv -t exec")), 2)
+        mountpoint, _ = self.attach_call()
+        paths = [c.split()[1] for c in checks]
+        self.assertEqual(paths[0], "target/bundle/Torchsnap.app")
+        self.assertTrue(paths[1].endswith("/Torchsnap.app") and not paths[1].startswith("target/"), paths)
+        self.assertEqual(paths[2], f"{mountpoint}/Torchsnap.app")
+        self.assertEqual(len(self.calls_starting("spctl -a -vv -t exec")), 3)
         self.assertEqual(len(self.calls_starting("spctl -a -vv -t open --context context:primary-signature")), 1)
+
+    def test_the_dmg_is_mounted_read_only_and_detached_once(self):
+        self.build()
+        [attach] = self.calls_starting("hdiutil attach")
+        self.assertIn(" -readonly ", attach)
+        self.assertIn(" -nobrowse ", attach)
+        mountpoint, image = self.attach_call()
+        self.assertEqual(image, "target/release-dist/Torchsnap.dmg")
+        self.assertEqual(mountpoint.parent, self.tmp)
+        self.assertEqual(self.calls_starting("hdiutil detach"), [f"hdiutil detach {mountpoint}"])
+        self.assertFalse(mountpoint.exists(), "the mount directory is removed")
 
     def test_the_dmg_is_signed_notarized_and_stapled(self):
         self.build()
@@ -587,6 +645,36 @@ class BuildFailureTest(ReleaseCase):
     def test_a_failing_update_signer_fails(self):
         self.assert_build_fails(self.build(STUB_SIGN_FAIL="1"), "")
 
+    def test_a_dmg_whose_app_fails_the_bundle_check_fails_and_is_detached(self):
+        result = self.build(STUB_VERIFY_BUNDLE_FAIL_MOUNTED="1")
+        self.assert_build_fails(result, "tools/verify-bundle rejects the app in")
+        mountpoint, _ = self.attach_call()
+        self.assertEqual(self.calls_starting("hdiutil detach"), [f"hdiutil detach {mountpoint}"])
+        self.assertFalse(mountpoint.exists(), "the mount directory is removed")
+        self.assertEqual(self.calls_starting("release-feed"), [])
+
+    def test_a_dmg_whose_app_has_another_version_fails(self):
+        self.assert_build_fails(self.build(STUB_MOUNTED_VERSION="0.16.0"), "reports version 0.16.0")
+
+    def test_a_dmg_that_cannot_be_mounted_fails_without_detaching(self):
+        self.assert_build_fails(self.build(STUB_ATTACH_FAIL="1"), "could not mount")
+        mountpoint, _ = self.attach_call()
+        self.assertEqual(self.calls_starting("hdiutil detach"), [])
+        self.assertFalse(mountpoint.exists(), "the mount directory is removed")
+
+    def test_a_detach_that_stays_busy_is_retried_and_then_forced(self):
+        write_executable(self.stubs / "sleep", "#!/usr/bin/env bash\necho \"sleep $*\" >> \"$STUB_LOG\"\n")
+        result = self.build(STUB_DETACH_BUSY="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        mountpoint, _ = self.attach_call()
+        self.assertEqual(len(self.calls_starting("hdiutil detach /")), 5, self.calls())
+        self.assertEqual(self.calls_starting("hdiutil detach -force"), [f"hdiutil detach -force {mountpoint}"])
+        self.assertFalse(mountpoint.exists(), "the mount directory is removed")
+
+    def test_a_detach_that_cannot_be_forced_fails(self):
+        write_executable(self.stubs / "sleep", "#!/usr/bin/env bash\n")
+        self.assert_build_fails(self.build(STUB_DETACH_STUCK="1"), "could not detach")
+
     def test_a_failed_notarization_of_the_app_fails(self):
         self.assert_build_fails(self.build(STUB_NOTARIZE_APP_FAIL="1"), "")
         self.assertEqual(self.calls_starting("cargo run"), [])
@@ -807,6 +895,10 @@ class RecipeTextTest(unittest.TestCase):
         body = recipe_body(BUILD)
         self.assertRegex(body, r"(?m)^just bundle$")
         self.assertNotIn("cargo build --release -p torchsnap-app", body)
+
+    def test_the_dmg_is_mounted_read_only_without_a_finder_volume(self):
+        body = recipe_body(BUILD)
+        self.assertIn("hdiutil attach -readonly -nobrowse", body)
 
     def test_the_build_runs_the_archive_check_of_the_binary(self):
         self.assertIn("--verify-update", recipe_body(BUILD))

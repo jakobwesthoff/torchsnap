@@ -302,7 +302,8 @@ The steps run in this order; each one checks what the earlier ones left.
    feed serves (`TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1` skips that check).
    It runs `just fullcycle`, builds the bundle, signs and notarizes the app,
    builds, signs and notarizes the DMG, verifies them and the app
-   inside the update archive, and stages in `target/release-dist/`:
+   inside the update archive and inside the DMG (mounted read-only),
+   and stages in `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
    `.sig`, and `release.json`, the update feed written by
    `tools/release-feed` (ADR 0053). It needs network access to Apple's
