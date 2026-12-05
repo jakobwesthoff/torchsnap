@@ -6,6 +6,7 @@
 //! request that names it with its parameters.
 
 use std::fmt;
+use std::time::Duration;
 
 use gpui::{App, Context, Render, Window, WindowOptions};
 use torchsnap_platform::Rect;
@@ -123,12 +124,24 @@ impl fmt::Display for ShellError {
 
 impl std::error::Error for ShellError {}
 
+/// How long a window takes to fade in when it opens and to fade out
+/// before it closes. See [`crate::shell::fade`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FadeSpec {
+    pub fade_in: Duration,
+    pub fade_out: Duration,
+}
+
 /// A window the registry opens, focuses and closes.
 pub trait WindowSpec: Render + Sized + 'static {
     const ID: WindowId;
     const PRESENTATION: Presentation;
     /// What the window opens with, such as the settings section.
     type Params: 'static;
+    /// Set for a transparent, borderless panel that fades: the registry
+    /// then fades it in when it opens and `fade::close_faded` fades it
+    /// out. The window draws the fade with `motion::window_fade`.
+    const FADE: Option<FadeSpec> = None;
 
     /// The parameters `request` carries for this window, `None` when it
     /// names another window.
@@ -143,6 +156,10 @@ pub trait WindowSpec: Render + Sized + 'static {
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
     /// The window is open and was asked for again.
     fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
+    /// The window was fading out to close and is shown again instead, so
+    /// it brings its view back to what a fresh window shows. Called only
+    /// then, never for a window that was open all along.
+    fn revive(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {}
     /// Why the window cannot open now, `None` when it can. A window that
     /// exists only while a setting is on says so here.
     fn unavailable(_cx: &App) -> Option<String> {

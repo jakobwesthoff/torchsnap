@@ -12,24 +12,39 @@
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::time::Duration;
 
-use gpui::{AnyWindowHandle, App, AppContext as _, Global, Window, WindowHandle};
+use gpui::{AnyWindowHandle, App, AppContext as _, Global, Task, Window, WindowHandle};
 use torchsnap_core::control::host::{StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 
 use torchsnap_platform::MainThreadPlatform;
 
+use super::fade;
 use super::present;
-use super::spec::{OpenRequest, Presentation, ShellError, WindowId, WindowSpec};
+use super::spec::{FadeSpec, OpenRequest, Presentation, ShellError, WindowId, WindowSpec};
 
 type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
+type OnClosed = Box<dyn FnOnce(&mut App)>;
 type Snapshotter = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Option<serde_json::Value>>;
 
 struct Registered {
     open: Opener,
     may_close: Option<MayClose>,
     snapshot: Option<Snapshotter>,
+    fade: Option<FadeSpec>,
+}
+
+/// A window that fades out and is removed when its timer ends. It is
+/// not in `open` meanwhile, so everything that asks what is open sees
+/// the window as gone while GPUI still draws it.
+struct Closing {
+    handle: AnyWindowHandle,
+    /// Dropping the task cancels the timer.
+    timer: Task<()>,
+    /// Runs once when the window is removed, whichever way that happens.
+    on_closed: Option<OnClosed>,
 }
 
 /// The launcher's controls for callers that cannot import the launcher
@@ -50,6 +65,7 @@ pub struct LauncherControl {
 struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
+    closing: BTreeMap<WindowId, Closing>,
     launcher: Option<LauncherControl>,
     /// A show asked for before the launcher registered. Any number of
     /// early shows are one, since the launcher is either shown or not.
@@ -76,6 +92,15 @@ fn watch_closes(cx: &mut App) {
     cx.on_window_closed(|cx, _| {
         let alive: Vec<AnyWindowHandle> = cx.windows();
         registry(cx).open.retain(|_, handle| alive.contains(handle));
+        let gone: Vec<WindowId> = registry(cx)
+            .closing
+            .iter()
+            .filter(|(_, closing)| !alive.contains(&closing.handle))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in gone {
+            finish_close(id, End::WindowGone, cx);
+        }
     })
     .detach();
 }
@@ -109,6 +134,7 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
             open,
             may_close: Some(may_close),
             snapshot: Some(snapshot),
+            fade: W::FADE,
         },
     );
 }
@@ -127,6 +153,7 @@ pub fn register_opener(
             open: Rc::new(open),
             may_close: None,
             snapshot: None,
+            fade: None,
         },
     );
 }
@@ -183,6 +210,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             message,
         });
     }
+    // A window that is fading out to close is shown again instead of
+    // being replaced, so nothing flashes and no second window exists.
+    let revived = cancel_close(W::ID, cx);
     let existing = registry(cx)
         .open
         .get(&W::ID)
@@ -192,6 +222,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         // without the registry noticing is reported, not opened anew.
         let reopened = handle.update(cx, |view, window, cx| {
             view.reopen(params, window, cx);
+            if revived {
+                view.revive(window, cx);
+            }
             if W::PRESENTATION == Presentation::Activate {
                 window.activate_window();
             }
@@ -205,6 +238,14 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
         }
         if W::PRESENTATION == Presentation::Activate {
             present::activate_app(cx);
+        }
+        if revived {
+            // The window may have lost key status while it faded out, and
+            // a panel becomes key only through its presentation.
+            if W::PRESENTATION == Presentation::Panel {
+                show_panel(handle, MainThreadPlatform::current().as_ref(), cx)?;
+            }
+            fade::revived::<W>(handle, cx);
         }
         return Ok(());
     }
@@ -225,6 +266,8 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
                 Presentation::Panel => present::prepare_panel(window, platform.as_ref()),
                 Presentation::Activate => present::prepare_auxiliary(window, platform.as_ref()),
             }
+            // Before the first frame, so that frame is already transparent.
+            fade::opened::<W>(window, cx);
             cx.new(|cx| W::build(params, window, cx))
         })
         .map_err(|error| ShellError::OpenFailed {
@@ -333,10 +376,102 @@ pub fn close(id: WindowId, cx: &mut App) -> bool {
 }
 
 /// Closes the window `id` whatever its `may_close` says: quit, and a
-/// window that finished its job.
+/// window that finished its job. A window that is fading out is removed
+/// at once.
 pub fn force_close(id: WindowId, cx: &mut App) {
     if let Some(handle) = registry(cx).open.remove(&id) {
         handle.update(cx, |_, window, _| remove_window(window)).ok();
+    }
+    finish_close(id, End::Forced, cx);
+}
+
+/// The fade the window `id` was registered with.
+pub(super) fn fade_spec(id: WindowId, cx: &mut App) -> Option<FadeSpec> {
+    registry(cx).windows.get(&id)?.fade
+}
+
+/// The handle of the open window `id`, for the fade to start on.
+pub(super) fn open_handle(id: WindowId, cx: &mut App) -> Option<AnyWindowHandle> {
+    registry(cx).open.get(&id).copied()
+}
+
+/// Removes the window `id` after `delay`, and runs `on_closed` once it is
+/// gone, however that happens (the timer, `force_close`, GPUI closing the
+/// window). Until then the window is not open as far as the registry is
+/// concerned, and opening it again cancels the close. A window that is
+/// already closing keeps its first timer and callback.
+pub(super) fn close_after(
+    id: WindowId,
+    delay: Duration,
+    on_closed: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
+    if registry(cx).closing.contains_key(&id) {
+        return;
+    }
+    let Some(handle) = registry(cx).open.remove(&id) else {
+        return;
+    };
+    let timer = cx.spawn(async move |cx| {
+        cx.background_executor().timer(delay).await;
+        cx.update(|cx| finish_close(id, End::Timer, cx));
+    });
+    registry(cx).closing.insert(
+        id,
+        Closing {
+            handle,
+            timer,
+            on_closed: Some(Box::new(on_closed)),
+        },
+    );
+}
+
+/// Brings a window that is fading out back to `open` and drops its timer
+/// and callback unrun. Returns whether there was one.
+fn cancel_close(id: WindowId, cx: &mut App) -> bool {
+    let Some(closing) = registry(cx).closing.remove(&id) else {
+        return false;
+    };
+    registry(cx).open.insert(id, closing.handle);
+    true
+}
+
+/// Whether the window `id` is fading out to close.
+pub fn is_closing(id: WindowId, cx: &App) -> bool {
+    cx.try_global::<Registry>()
+        .is_some_and(|registry| registry.closing.contains_key(&id))
+}
+
+/// How a closing window ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// The timer ran out: the window is removed.
+    Timer,
+    /// A forced close during the fade: the window is removed and the
+    /// timer is dropped.
+    Forced,
+    /// GPUI already closed the window: only the entry goes.
+    WindowGone,
+}
+
+/// Ends the close of `id` and runs its callback. The one place a closing
+/// window ends, so the callback runs exactly once.
+fn finish_close(id: WindowId, end: End, cx: &mut App) {
+    let Some(mut closing) = registry(cx).closing.remove(&id) else {
+        return;
+    };
+    if end == End::Timer {
+        // Dropping the task would cancel the code that is running it.
+        closing.timer.detach();
+    }
+    if end != End::WindowGone {
+        closing
+            .handle
+            .update(cx, |_, window, _| remove_window(window))
+            .ok();
+    }
+    if let Some(on_closed) = closing.on_closed.take() {
+        on_closed(cx);
     }
 }
 
@@ -351,6 +486,7 @@ pub fn remove_window(window: &mut Window) {
 /// window by itself, so the entry does not outlive the window.
 pub fn forget(id: WindowId, cx: &mut App) {
     registry(cx).open.remove(&id);
+    finish_close(id, End::WindowGone, cx);
 }
 
 // =========================================================
@@ -496,7 +632,7 @@ pub fn is_open(id: WindowId, cx: &App) -> bool {
 mod tests {
     use std::cell::Cell;
 
-    use gpui::{Context, IntoElement, Render, TestAppContext, WindowOptions, div};
+    use gpui::{Context, IntoElement, Render, Styled as _, TestAppContext, WindowOptions, div};
 
     use torchsnap_platform::fake::Fake;
     use torchsnap_platform::{Rect, Screen};
@@ -612,6 +748,241 @@ mod tests {
         fn snapshot(&self, _: &App) -> serde_json::Value {
             serde_json::Value::Null
         }
+    }
+
+    thread_local! {
+        static REVIVES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    const FADE_OUT: Duration = Duration::from_millis(100);
+
+    /// A panel that fades, like the launcher.
+    struct FadePanel;
+
+    impl Render for FadePanel {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            torchsnap_ui::motion::window_fade(div().size_full(), window, cx)
+        }
+    }
+
+    impl WindowSpec for FadePanel {
+        const ID: WindowId = WindowId::Launcher;
+        const PRESENTATION: Presentation = Presentation::Panel;
+        const FADE: Option<FadeSpec> = Some(FadeSpec {
+            fade_in: Duration::from_millis(80),
+            fade_out: FADE_OUT,
+        });
+        type Params = ();
+
+        fn params(request: OpenRequest) -> Option<Self::Params> {
+            matches!(request, OpenRequest::Launcher).then_some(())
+        }
+
+        fn options(_: &Self::Params, _: &App) -> WindowOptions {
+            WindowOptions::default()
+        }
+
+        fn place(&mut self, work_area: Rect) -> Option<Rect> {
+            Some(Rect::new(work_area.x, work_area.y, 100.0, 50.0))
+        }
+
+        fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+            Self
+        }
+
+        fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+
+        fn revive(&mut self, _: &mut Window, _: &mut Context<Self>) {
+            REVIVES.with(|count| count.set(count.get() + 1));
+        }
+
+        fn snapshot(&self, _: &App) -> serde_json::Value {
+            serde_json::Value::Null
+        }
+    }
+
+    /// Opens a fading panel and returns a counter of how often the
+    /// callback given to `close_faded` ran.
+    fn open_fading(cx: &mut TestAppContext) -> (Fake, Rc<Cell<usize>>) {
+        let fake = fake_platform();
+        REVIVES.with(|count| count.set(0));
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        (fake, Rc::new(Cell::new(0)))
+    }
+
+    fn close_faded(closed: &Rc<Cell<usize>>, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let closed = closed.clone();
+            fade::close_faded(
+                WindowId::Launcher,
+                move |_| closed.set(closed.get() + 1),
+                cx,
+            );
+        });
+    }
+
+    fn show_count(fake: &Fake) -> usize {
+        fake.calls()
+            .iter()
+            .filter(|call| *call == "NativeWindow::show_without_activation")
+            .count()
+    }
+
+    #[gpui::test]
+    fn a_faded_close_removes_the_window_when_the_fade_ends(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        cx.update(|cx| {
+            assert!(
+                !is_open(WindowId::Launcher, cx),
+                "a closing window is not open"
+            );
+            assert!(is_closing(WindowId::Launcher, cx));
+        });
+        assert_eq!(
+            cx.windows().len(),
+            1,
+            "the window is still drawn while it fades"
+        );
+        assert_eq!(closed.get(), 0);
+
+        cx.executor()
+            .advance_clock(FADE_OUT - Duration::from_millis(1));
+        cx.run_until_parked();
+        assert_eq!(cx.windows().len(), 1, "removed before the fade ended");
+
+        cx.executor().advance_clock(Duration::from_millis(2));
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert_eq!(closed.get(), 1);
+        cx.update(|cx| assert!(!is_closing(WindowId::Launcher, cx)));
+    }
+
+    #[gpui::test]
+    fn opening_a_closing_window_revives_it_without_a_second_window(cx: &mut TestAppContext) {
+        let (fake, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        let shown = show_count(&fake);
+
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
+        cx.update(|cx| {
+            assert!(is_open(WindowId::Launcher, cx));
+            assert!(!is_closing(WindowId::Launcher, cx));
+            assert_eq!(created_count(WindowId::Launcher, cx), 1, "no second window");
+        });
+        assert_eq!(REVIVES.with(Cell::get), 1);
+        assert_eq!(show_count(&fake), shown + 1, "the panel is presented again");
+
+        cx.executor().advance_clock(FADE_OUT * 3);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.windows().len(),
+            1,
+            "the cancelled timer closed the window"
+        );
+        assert_eq!(
+            closed.get(),
+            0,
+            "the callback ran although the close was cancelled"
+        );
+    }
+
+    #[gpui::test]
+    fn reopening_a_window_that_is_not_closing_does_not_revive_it(cx: &mut TestAppContext) {
+        let (_, _) = open_fading(cx);
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
+        assert_eq!(REVIVES.with(Cell::get), 0);
+    }
+
+    #[gpui::test]
+    fn a_second_faded_close_keeps_the_first_timer_and_callback(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        let second = Rc::new(Cell::new(0));
+        close_faded(&second, cx);
+        cx.executor().advance_clock(FADE_OUT * 2);
+        cx.run_until_parked();
+        assert_eq!((closed.get(), second.get()), (1, 0));
+    }
+
+    #[gpui::test]
+    fn a_forced_close_during_the_fade_removes_the_window_and_runs_the_callback_once(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        cx.update(|cx| force_close(WindowId::Launcher, cx));
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert_eq!(closed.get(), 1);
+        cx.executor().advance_clock(FADE_OUT * 3);
+        cx.run_until_parked();
+        assert_eq!(closed.get(), 1, "the dropped timer ran the callback again");
+    }
+
+    #[gpui::test]
+    fn a_window_gpui_closes_during_the_fade_runs_the_callback_and_leaves_no_stale_timer(
+        cx: &mut TestAppContext,
+    ) {
+        let (_, closed) = open_fading(cx);
+        close_faded(&closed, cx);
+        let handle = cx.windows()[0];
+        cx.update(|cx| {
+            handle
+                .update(cx, |_, window, _| window.remove_window())
+                .ok()
+        });
+        cx.run_until_parked();
+        assert_eq!(closed.get(), 1);
+
+        // The next show creates a new window, which the old timer must not close.
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens"));
+        cx.executor().advance_clock(FADE_OUT * 3);
+        cx.run_until_parked();
+        assert_eq!(
+            cx.windows().len(),
+            1,
+            "the stale timer closed the new window"
+        );
+        cx.update(|cx| assert!(is_open(WindowId::Launcher, cx)));
+        assert_eq!(closed.get(), 1);
+    }
+
+    #[gpui::test]
+    fn reduce_motion_closes_at_once_and_runs_the_callback(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        cx.update(|cx| torchsnap_ui::theme::Theme::set_reduce_motion(true, cx));
+        close_faded(&closed, cx);
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert_eq!(closed.get(), 1);
+        cx.update(|cx| assert!(!is_closing(WindowId::Launcher, cx)));
+    }
+
+    #[gpui::test]
+    fn a_window_without_a_fade_closes_at_once(cx: &mut TestAppContext) {
+        fake_platform();
+        cx.update(|cx| {
+            register::<PanelProbe>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+        let closed = Rc::new(Cell::new(0));
+        close_faded(&closed, cx);
+        cx.run_until_parked();
+        assert!(cx.windows().is_empty());
+        assert_eq!(closed.get(), 1);
+    }
+
+    #[gpui::test]
+    fn a_faded_close_of_a_window_that_is_not_open_does_nothing(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        cx.update(|cx| force_close(WindowId::Launcher, cx));
+        close_faded(&closed, cx);
+        assert_eq!(closed.get(), 0);
     }
 
     /// Installs a fresh recording fake as the main-thread platform.
