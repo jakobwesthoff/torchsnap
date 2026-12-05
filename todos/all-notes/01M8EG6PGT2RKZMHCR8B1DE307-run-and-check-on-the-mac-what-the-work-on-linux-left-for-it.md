@@ -41,9 +41,9 @@ Jakob's hand checks on 2026-12-01 (asqr round 104):
   settings entry uses its primary action), so the slot binding only shows
   in the tests that cover it.
 
-The docs site's screenshots of the developer console and the Gadgets page
-were taken on the Mac on 2026-12-01 with a separate test instance and are in
-torchsnap-docs-gpui-rewrite (`65ec424`); the old `devtools-flat-*` pictures
+The docs site's pictures of the developer console and the Gadgets page are
+rendered by the docs gallery (`9801808f1`, `0770e9ed5`, torchsnap-docs
+`52240cd`), no longer taken on the Mac; the old `devtools-flat-*` pictures
 went, as the rewrite's console has no flat view.
 
 What remains:
@@ -73,8 +73,7 @@ What remains:
   every track (2026-12-03: every picture that shows a bar),
   and the framed fields (2026-12-01: `console-*`, `settings-weather-*`,
   `settings-developer-*`, every `text-field-*` plus the new `text-field-invalid`,
-  every `select-*`, `shared-states-*`, `column-header-*`). The docs site's
-  console screenshot shows the old toolbar; take it again on the Mac.
+  every `select-*`, `shared-states-*`, `column-header-*`).
   Also `settings-developer-*` again for the log level's Off choice
   (2026-12-02), and from the night of 2026-12-02: the story pictures
   `primitives-rows-in-their-states-*`, `primitives-virtual-list-with-sections-*`,
