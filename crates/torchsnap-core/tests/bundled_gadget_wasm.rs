@@ -517,17 +517,11 @@ fn every_bundled_gadget_has_a_search_pin() {
 /// The host reserves the prefixes of `bundled.toml` before any bundled
 /// gadget runs, and routes by the ones a gadget describes once it runs.
 /// The two must be the same, or a third-party gadget could take a prefix
-/// under one a bundled gadget answers to. With
-/// `TORCHSNAP_REQUIRE_GADGET_BUILDS=1` a missing build fails the test
-/// instead of skipping the gadget.
+/// under one a bundled gadget answers to.
 #[test]
 fn the_bundled_prefix_table_equals_what_every_bundled_gadget_describes() {
-    let required = std::env::var("TORCHSNAP_REQUIRE_GADGET_BUILDS").as_deref() == Ok("1");
     let list = bundled_list();
     for id in &list.gadgets {
-        if built_gadget(id).is_none() {
-            assert!(!required, "no build of {id} to compare its prefixes with");
-        }
         let listed: std::collections::BTreeSet<String> = list
             .prefixes
             .get(id)

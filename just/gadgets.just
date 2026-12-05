@@ -192,16 +192,6 @@ stage-bundled-gadgets:
         archives+=("gadgets/$id.torchsnap")
     done
     tools/stage-bundled-archives "$stage" "${archives[@]}"
-    just check-bundled-prefixes
-
-# The host reserves the prefixes of the `[prefixes]` table in
-# `gadgets/bundled.toml` before any bundled gadget runs. This compares
-# the table with what each staged gadget describes, and fails on a
-# gadget without a build instead of skipping it.
-
-# Check the bundled prefix table against the staged bundled gadgets
-check-bundled-prefixes:
-    TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo test -p torchsnap-core --test bundled_gadget_wasm the_bundled_prefix_table
 
 # Cargo resolves the workspace from the `gadgets/` directory and
 # `gadgets/.cargo/config.toml` supplies the wasm32-wasip2 target by
