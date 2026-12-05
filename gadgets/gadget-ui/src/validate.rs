@@ -101,7 +101,7 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
     }
     if wire.nodes.len() > caps.nodes {
         let counts = format!("{} nodes, the limit is {}", wire.nodes.len(), caps.nodes);
-        let detail = match node_past_the_limit(wire, caps.nodes) {
+        let detail = match node_past_the_limit(wire, caps) {
             Some(path) => format!(
                 "{path}: node number {} of the table brings the tree past its limit, {counts}",
                 caps.nodes + 1
@@ -206,13 +206,19 @@ enum Edge {
     Property,
 }
 
-/// The path of the node at table index `limit`, the first one past the
-/// cap, as the walk would name it; `None` when the table is not a tree.
-/// Runs before the wire rules, so it checks what it relies on (every
-/// reference in range, after its node and made once, the node reachable)
-/// and gives up otherwise. A node reached through a property is named by
-/// the node that holds the property, the place an author can act on.
-fn node_past_the_limit(wire: &WireTree, limit: usize) -> Option<String> {
+/// The longest path a refusal text names; a longer one is cut.
+const NAMED_PATH_BYTES: usize = 256;
+
+/// The path of the node at table index `caps.nodes`, the first one past the
+/// cap, as the walk would name it; `None` when the table is not a tree or
+/// the walk would not produce that node. Runs before the wire rules and
+/// the other caps, so it checks what it relies on and gives up otherwise:
+/// every reference in range, after its node and made once, the node
+/// reachable, no more levels than the depth cap, no key longer than the
+/// raw key cap and no position the walk cuts. A node reached through a
+/// property has no path of its own and is named by the node that holds
+/// the property, the place an author can act on.
+fn node_past_the_limit(wire: &WireTree, caps: &Caps) -> Option<String> {
     let mut parents: Vec<Option<(usize, Edge)>> = vec![None; wire.nodes.len()];
     for (index, node) in wire.nodes.iter().enumerate() {
         let children = node
@@ -235,24 +241,40 @@ fn node_past_the_limit(wire: &WireTree, limit: usize) -> Option<String> {
         }
     }
 
-    // Every step goes to a lower index, so the climb ends at the root.
+    // Every step goes to a lower index, so the climb ends at the root. An
+    // edge through a property drops what was climbed below it: the holder
+    // is the node to name.
     let mut climb = Vec::new();
-    let mut at = limit;
+    let mut at = caps.nodes;
     while at != 0 {
         let (parent, edge) = parents[at]?;
-        climb.push((at, edge));
+        match edge {
+            Edge::Child(position) if position >= caps.container_children => return None,
+            Edge::Child(position) => climb.push((at, position)),
+            Edge::Property => climb.clear(),
+        }
+        if climb.len() >= caps.depth {
+            return None;
+        }
         at = parent;
     }
-    let mut path = node_path(
-        None,
-        wire.nodes[0].key.as_deref().map(clean_text).as_deref(),
-        0,
-    );
-    for (index, edge) in climb.into_iter().rev() {
-        if let Edge::Child(position) = edge {
-            let key = wire.nodes[index].key.as_deref().map(clean_text);
-            path = node_path(Some(&path), key.as_deref(), position);
+    let key_of = |index: usize| -> Option<Option<String>> {
+        match wire.nodes[index].key.as_deref() {
+            Some(key) if key.len() > caps.raw_key_bytes => None,
+            key => Some(key.map(clean_text)),
         }
+    };
+    let mut path = node_path(None, key_of(0)?.as_deref(), 0);
+    for (index, position) in climb.into_iter().rev() {
+        path = node_path(Some(&path), key_of(index)?.as_deref(), position);
+    }
+    if path.len() > NAMED_PATH_BYTES {
+        let mut end = NAMED_PATH_BYTES;
+        while !path.is_char_boundary(end) {
+            end -= 1;
+        }
+        path.truncate(end);
+        path.push('\u{2026}');
     }
     Some(path)
 }

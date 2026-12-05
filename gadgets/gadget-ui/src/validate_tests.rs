@@ -1251,31 +1251,73 @@ fn padded(mut nodes: Vec<WireNode>, count: usize) -> WireTree {
     tree(nodes)
 }
 
+const PAST_THE_LIMIT: &str = "node number 2001 of the table brings the tree past its limit, \
+                              2001 nodes, the limit is 2000";
+
+/// A root over `groups` containers that share 2001 - 1 - `groups` leaves
+/// in runs of 223, so no container holds more children than the cap. The
+/// last leaf is the node that crosses the limit.
+fn broad(root_key: Option<&str>, last_group_key: Option<&str>) -> WireTree {
+    const GROUPS: usize = 9;
+    let leaves = 2001 - 1 - GROUPS;
+    let mut root = stack((1..=GROUPS as u32).collect());
+    root.key = root_key.map(str::to_owned);
+    let mut nodes = vec![root];
+    for group in 0..GROUPS {
+        let first = GROUPS + 1 + group * 223;
+        let last = (first + 223).min(GROUPS + 1 + leaves);
+        let mut container = stack((first as u32..last as u32).collect());
+        if group == GROUPS - 1 {
+            container.key = last_group_key.map(str::to_owned);
+        }
+        nodes.push(container);
+    }
+    nodes.extend((0..leaves).map(|_| text_node("x")));
+    tree(nodes)
+}
+
 #[test]
 fn the_node_limit_refusal_names_the_node_that_crosses_it() {
     assert_eq!(
-        detail_of(&flat(2001)),
-        "/#1999: node number 2001 of the table brings the tree past its limit, \
-         2001 nodes, the limit is 2000"
+        detail_of(&broad(None, None)),
+        format!("/#8/#206: {PAST_THE_LIMIT}")
     );
 }
 
 #[test]
 fn the_node_limit_refusal_names_the_path_through_keyed_containers() {
-    let mut nodes = vec![stack(vec![1, 2]), text_node("x")];
-    nodes.push(keyed("results", stack((3..=2000).collect())));
     assert_eq!(
-        detail_of(&padded(nodes, 2001)),
-        "/results/#1997: node number 2001 of the table brings the tree past its limit, \
-         2001 nodes, the limit is 2000"
+        detail_of(&broad(None, Some("results"))),
+        format!("/results/#206: {PAST_THE_LIMIT}")
     );
-
-    let mut keyed_root = vec![keyed("app", stack((1..=2000).collect()))];
-    keyed_root.extend((0..2000).map(|_| text_node("x")));
     assert_eq!(
-        detail_of(&tree(keyed_root)),
-        "/app/#1999: node number 2001 of the table brings the tree past its limit, \
-         2001 nodes, the limit is 2000"
+        detail_of(&broad(Some("app"), None)),
+        format!("/app/#8/#206: {PAST_THE_LIMIT}")
+    );
+}
+
+#[test]
+fn a_node_past_the_cut_of_its_container_is_not_named() {
+    // The walk keeps 256 children of a container; a node further along
+    // has no path of its own.
+    let table = |first: u32| {
+        let mut nodes = vec![
+            stack(vec![1, 2]),
+            stack((first..=2000).collect()),
+            stack((3..first).collect()),
+        ];
+        nodes.extend((3..2001).map(|_| text_node("x")));
+        tree(nodes)
+    };
+    assert_eq!(
+        detail_of(&table(1745)),
+        format!("/#0/#255: {PAST_THE_LIMIT}"),
+        "the 256th child is the last one the walk keeps"
+    );
+    assert_eq!(
+        detail_of(&table(1744)),
+        "2001 nodes, the limit is 2000",
+        "the 257th is cut and replaced by a more row"
     );
 }
 
@@ -1311,6 +1353,51 @@ fn a_table_over_the_limit_that_is_no_tree_is_refused_without_a_path() {
         assert_eq!(refusal(&table), RefusalKind::TooManyNodes, "{name}");
         assert_eq!(detail_of(&table), plain, "{name}");
     }
+}
+
+#[test]
+fn a_deep_table_with_long_keys_is_refused_without_building_a_path() {
+    // The table is no valid tree: 2000 levels with the longest raw keys.
+    // The path would be megabytes long, so the text names none.
+    let key = "%".repeat(512);
+    let mut nodes: Vec<WireNode> = (0..2000u32)
+        .map(|level| keyed(&key, stack(vec![level + 1])))
+        .collect();
+    nodes.push(text_node("x"));
+    let detail = detail_of(&tree(nodes));
+    assert_eq!(detail, "2001 nodes, the limit is 2000");
+}
+
+#[test]
+fn a_long_path_is_cut_to_a_fixed_size() {
+    // 20 levels of the longest raw keys, each 1 536 bytes once `%` is
+    // escaped, with the last leaf crossing the limit.
+    let key = "%".repeat(512);
+    let spine = 20usize;
+    let leaves_per_level = 99usize;
+    let mut nodes = Vec::new();
+    for level in 0..spine {
+        let mut children: Vec<u32> = Vec::new();
+        if level + 1 < spine {
+            children.push(level as u32 + 1);
+        }
+        let first = spine + level * leaves_per_level;
+        let count = if level + 1 == spine {
+            2001 - first
+        } else {
+            leaves_per_level
+        };
+        children.extend((first..first + count).map(|leaf| leaf as u32));
+        nodes.push(keyed(&key, stack(children)));
+    }
+    nodes.extend((spine..2001).map(|_| text_node("x")));
+    let detail = detail_of(&tree(nodes));
+    assert!(detail.len() < 1024, "{} bytes", detail.len());
+    assert!(detail.starts_with("/%25%25"), "{detail}");
+    assert!(
+        detail.contains(&format!("\u{2026}: {PAST_THE_LIMIT}")),
+        "{detail}"
+    );
 }
 
 #[test]
